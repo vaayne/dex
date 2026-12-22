@@ -9,7 +9,7 @@ import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board
 import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
-import { MainPane, ShellContext } from "../components/page";
+import { InsetCard, MainPane, ShellContext, Tray } from "../components/page";
 import { TaskDetailPane } from "./task-detail";
 import { Button } from "../components/ui/button";
 import {
@@ -98,6 +98,7 @@ export function BoardPage({
   const { questions, results, setup, held: heldEvents } = items;
 
   const groups = partitionBoardTasks(tasks.data?.tasks ?? []);
+  const completedDoneCount = groups.completed.filter((item) => item.status === "done").length;
 
   // The same items as attentionItems().count. Tasks come from the full list so each row can show
   // its state; the server counts the same Tasks in taskAttention.
@@ -205,14 +206,35 @@ export function BoardPage({
       headerActions={headerActions}
     >
       <div className="flex h-full min-h-0 flex-1 overflow-hidden">
-        <div className="w-full overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-6 lg:w-[380px] lg:shrink-0 lg:border-r lg:border-border lg:bg-sidebar lg:p-4">
+        <div className="w-full overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-6 lg:w-[380px] lg:shrink-0 lg:border-r lg:border-border/60 lg:bg-card lg:p-4">
           <h1
             id="page-title"
             tabIndex={-1}
-            className="mb-4 text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none max-sm:sr-only max-sm:mb-0 lg:text-2xl"
+            className="mb-4 font-display text-3xl leading-tight font-semibold tracking-[-0.02em] text-foreground outline-none max-sm:sr-only max-sm:mb-0"
           >
             Board
           </h1>
+
+          <div data-board-kpi-strip className="mb-4 grid grid-cols-3 gap-2.5">
+            <BoardKpi
+              name="needs-you"
+              label="Needs you"
+              count={tasks.isSuccess && summary.isSuccess && held.isSuccess ? boardNeedsYouCount : "—"}
+              dotClass="bg-orange-solid"
+            />
+            <BoardKpi
+              name="in-progress"
+              label="In progress"
+              count={tasks.isSuccess ? groups.inProgress.length : "—"}
+              dotClass="bg-green-solid"
+            />
+            <BoardKpi
+              name="completed"
+              label="Completed"
+              count={tasks.isSuccess ? completedDoneCount : "—"}
+              dotClass="bg-muted-foreground/50"
+            />
+          </div>
 
           <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} selectionActive={selectionActive} />
 
@@ -247,16 +269,14 @@ export function BoardPage({
               </p>
             ) : null}
             {boardNeedsYouCount > 0 ? (
-              <BoardSection title="Needs you" count={boardNeedsYouCount} emphasis="needs">
-                <ul className={groupClass}>
-                  <NeedsYouRows
-                    items={items}
-                    groups={groups}
-                    botOf={botOf}
-                    selectedTaskKey={selectedTaskKey}
-                    onSelectTask={selectTaskOnDesktop}
-                  />
-                </ul>
+              <BoardSection title="Needs you" count={boardNeedsYouCount} dotClass="bg-orange-solid">
+                <NeedsYouRows
+                  items={items}
+                  groups={groups}
+                  botOf={botOf}
+                  selectedTaskKey={selectedTaskKey}
+                  onSelectTask={selectTaskOnDesktop}
+                />
               </BoardSection>
             ) : null}
 
@@ -272,41 +292,31 @@ export function BoardPage({
                   <BoardSection
                     title="In Progress"
                     count={groups.inProgress.length}
-                    dotClass="size-2 shrink-0 rounded-full bg-green-solid"
+                    dotClass="bg-green-solid"
                   >
-                    <ul className={groupClass}>
-                      {groups.inProgress.map((item) => (
-                        <TaskRow
-                          key={item.id}
-                          task={item}
-                          bot={botOf(item.assigneeBotId)}
-                          selected={selectedTaskKey === item.key}
-                          onSelectTask={selectTaskOnDesktop}
-                        />
-                      ))}
-                    </ul>
+                    {groups.inProgress.map((item) => (
+                      <TaskRow
+                        key={item.id}
+                        task={item}
+                        bot={botOf(item.assigneeBotId)}
+                        selected={selectedTaskKey === item.key}
+                        onSelectTask={selectTaskOnDesktop}
+                      />
+                    ))}
                   </BoardSection>
                 ) : null}
 
                 {upNextCount > 0 ? (
-                  <BoardSection
-                    title="Up Next"
-                    count={upNextCount}
-                    dotClass="size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60"
-                  >
-                    {upNextPrimary.length > 0 ? (
-                      <ul className={groupClass}>
-                        {upNextPrimary.map((item) => (
-                          <TaskRow
-                            key={item.id}
-                            task={item}
-                            bot={botOf(item.assigneeBotId)}
-                            selected={selectedTaskKey === item.key}
-                            onSelectTask={selectTaskOnDesktop}
-                          />
-                        ))}
-                      </ul>
-                    ) : null}
+                  <BoardSection title="Up Next" count={upNextCount} dotClass="border border-foreground/60">
+                    {upNextPrimary.map((item) => (
+                      <TaskRow
+                        key={item.id}
+                        task={item}
+                        bot={botOf(item.assigneeBotId)}
+                        selected={selectedTaskKey === item.key}
+                        onSelectTask={selectTaskOnDesktop}
+                      />
+                    ))}
                   </BoardSection>
                 ) : null}
               </div>
@@ -324,36 +334,22 @@ export function BoardPage({
             ) : null}
 
             {groups.completed.length > 0 ? (
-              <section aria-label="Completed">
-                <button
-                  type="button"
-                  aria-expanded={showCompleted}
-                  onClick={() => setShowCompleted(!showCompleted)}
-                  className="flex max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  {showCompleted ? (
-                    <ChevronDown className="size-4" aria-hidden />
-                  ) : (
-                    <ChevronRight className="size-4" aria-hidden />
-                  )}
-                  <span>Completed</span>
-                  <span className="font-mono text-xs">{groups.completed.length}</span>
-                </button>
-                {showCompleted ? (
-                  <ul className={cn(groupClass, "mt-1")}>
-                    {groups.completed.map((item) => (
-                      <TaskRow
-                        key={item.id}
-                        task={item}
-                        bot={botOf(item.assigneeBotId)}
-                        muted
-                        selected={selectedTaskKey === item.key}
-                        onSelectTask={selectTaskOnDesktop}
-                      />
-                    ))}
-                  </ul>
-                ) : null}
-              </section>
+              <BoardSection
+                title="Completed"
+                count={groups.completed.length}
+                disclosure={{ expanded: showCompleted, toggle: () => setShowCompleted((open) => !open) }}
+              >
+                {groups.completed.map((item) => (
+                  <TaskRow
+                    key={item.id}
+                    task={item}
+                    bot={botOf(item.assigneeBotId)}
+                    muted
+                    selected={selectedTaskKey === item.key}
+                    onSelectTask={selectTaskOnDesktop}
+                  />
+                ))}
+              </BoardSection>
             ) : null}
           </div>
         </div>
@@ -426,119 +422,171 @@ function BoardUpdates({
     <BoardSection
       title="Updates"
       count={results.length}
-      action={
-        results.length > 1 && !selected.size ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={() => dismissAll.mutate(results.map((run) => run.runId))}
-          >
-            Mark all done
-          </Button>
+      footer={
+        selected.size || results.length > 1 || batch.error || dismissAll.error ? (
+          <>
+            {selected.size ? (
+              <div
+                className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
+                role="group"
+                aria-label="Selected updates"
+              >
+                <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
+                  <span className="text-xs font-medium tabular-nums sm:mr-auto" role="status">
+                    {selected.size} selected
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                    disabled={pending}
+                    onClick={(event) => {
+                      returnKeyboardFocus(event);
+                      batch.reset();
+                      setSelection(new Set());
+                    }}
+                  >
+                    Clear selection
+                  </Button>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  disabled={pending}
+                  onClick={(event) => void apply("read", event)}
+                >
+                  Mark selected read
+                </Button>
+                <Button
+                  size="sm"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  disabled={pending}
+                  onClick={(event) => void apply("done", event)}
+                >
+                  Mark selected done
+                </Button>
+              </div>
+            ) : results.length > 1 ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                disabled={pending}
+                onClick={(event) => {
+                  returnKeyboardFocus(event);
+                  dismissAll.mutate(results.map((run) => run.runId));
+                }}
+              >
+                Mark all done
+              </Button>
+            ) : null}
+            {batch.error ? (
+              <Failure
+                title={`Could not mark ${failed} ${failed === 1 ? "update" : "updates"} ${failedAction}`}
+                error={batch.error}
+              />
+            ) : null}
+            {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
+          </>
         ) : null
       }
     >
-      {selected.size ? (
-        <div
-          className="grid grid-cols-2 gap-2 border-b border-border py-2 sm:flex sm:flex-wrap sm:items-center"
-          role="group"
-          aria-label="Selected updates"
-        >
-          <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
-            <span className="text-xs font-medium tabular-nums sm:mr-auto" role="status">
-              {selected.size} selected
-            </span>
-            <Button
-              size="xs"
-              variant="ghost"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              disabled={pending}
-              onClick={(event) => {
-                returnKeyboardFocus(event);
-                batch.reset();
-                setSelection(new Set());
-              }}
-            >
-              Clear selection
-            </Button>
-          </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={(event) => void apply("read", event)}
-          >
-            Mark selected read
-          </Button>
-          <Button
-            size="sm"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={(event) => void apply("done", event)}
-          >
-            Mark selected done
-          </Button>
-        </div>
-      ) : null}
-      {batch.error ? (
-        <Failure
-          title={`Could not mark ${failed} ${failed === 1 ? "update" : "updates"} ${failedAction}`}
-          error={batch.error}
+      {groupResults(results).map((group) => (
+        <ResultGroupRow
+          key={group.automationId}
+          group={group}
+          bot={botOf(group.botId)}
+          selected={selected}
+          onSelect={select}
+          pending={pending}
         />
-      ) : null}
-      {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
-      <ul className={groupClass}>
-        {groupResults(results).map((group) => (
-          <ResultGroupRow
-            key={group.automationId}
-            group={group}
-            bot={botOf(group.botId)}
-            selected={selected}
-            onSelect={select}
-            pending={pending}
-          />
-        ))}
-      </ul>
+      ))}
     </BoardSection>
   );
 }
 
 const openLaneGridClass = "grid grid-cols-1 gap-5";
 
+function BoardKpi({
+  name,
+  label,
+  count,
+  dotClass,
+}: {
+  name: string;
+  label: string;
+  count: number | "—";
+  dotClass: string;
+}) {
+  return (
+    <InsetCard data-board-kpi={name} className="flex flex-col gap-1 p-3">
+      <div className="flex flex-1 items-start justify-between gap-1 text-xs text-muted-foreground">
+        {label}
+        <span aria-hidden className={cn("mt-1 size-2 shrink-0 rounded-full", dotClass)} />
+      </div>
+      <span className="font-display text-2xl leading-tight font-semibold tracking-[-0.02em] text-foreground tabular-nums">
+        {count}
+      </span>
+    </InsetCard>
+  );
+}
+
 function BoardSection({
   title,
   count,
-  emphasis,
   dotClass,
-  action,
+  disclosure,
+  footer,
   children,
 }: {
   title: string;
   count: number;
-  emphasis?: "needs";
   dotClass?: string;
-  action?: React.ReactNode;
+  disclosure?: { expanded: boolean; toggle: () => void };
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const isNeeds = emphasis === "needs";
+  const countLabel = (
+    <span className="font-sans text-sm font-medium text-muted-foreground tabular-nums">{count}</span>
+  );
 
   return (
     <section aria-label={title} className="dex-section min-w-0">
-      <div className="mb-2 flex min-h-7 items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {isNeeds ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" /> : null}
-          {dotClass ? <span aria-hidden className={dotClass} /> : null}
-          <h2 className="dex-section-label text-base font-dex-display tracking-[-0.01em] text-foreground">
-            {title}
-          </h2>
-          <span className="font-mono text-sm text-muted-foreground tabular-nums">{count}</span>
-        </div>
-        {action}
-      </div>
-      {children}
+      <Tray className="dex-group flex flex-col gap-2">
+        <h2 className="dex-section-label font-display text-base font-semibold tracking-[-0.01em] text-foreground">
+          {disclosure ? (
+            <button
+              type="button"
+              aria-expanded={disclosure.expanded}
+              onClick={disclosure.toggle}
+              className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-muted max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target"
+            >
+              {disclosure.expanded ? (
+                <ChevronDown className="size-4" aria-hidden />
+              ) : (
+                <ChevronRight className="size-4" aria-hidden />
+              )}
+              {title}
+              {countLabel}
+            </button>
+          ) : (
+            <span className="flex min-h-7 items-center gap-2 px-2">
+              {dotClass ? (
+                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotClass)} />
+              ) : null}
+              {title}
+              {countLabel}
+            </span>
+          )}
+        </h2>
+        {!disclosure || disclosure.expanded ? (
+          <InsetCard>
+            <ul className="divide-y divide-border px-2 dex-touch:px-3">{children}</ul>
+          </InsetCard>
+        ) : null}
+        {footer ? <div className="px-2">{footer}</div> : null}
+      </Tray>
     </section>
   );
 }
@@ -574,7 +622,7 @@ function QuickAddTask({
   return (
     <div className="space-y-2">
       <form
-        className="dex-group flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 transition-[border-color,box-shadow] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+        className="flex items-center gap-2 rounded-xl border border-border bg-popover shadow-inset-card px-3 py-1.5 transition-[border-color,box-shadow] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
         onSubmit={(event) => {
           event.preventDefault();
 
@@ -612,7 +660,7 @@ function QuickAddTask({
             type="submit"
             size="xs"
             variant={selectionActive ? "default" : "accent"}
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target"
             disabled={!canSubmit}
           >
             Add
@@ -623,10 +671,6 @@ function QuickAddTask({
     </div>
   );
 }
-
-/** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
-const groupClass =
-  "dex-group divide-y divide-border rounded-2xl border border-border bg-card px-2 dex-touch:px-3 dark:lg:bg-background";
 
 function TaskRow({
   task,
@@ -654,7 +698,7 @@ function TaskRow({
         className={cn(
           rowLinkClass,
           "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
-          selected && "lg:bg-card lg:ring-1 lg:ring-border dark:lg:bg-accent",
+          selected && "lg:bg-sidebar-accent/70 lg:text-sidebar-accent-foreground lg:hover:bg-sidebar-accent",
         )}
       >
         <span

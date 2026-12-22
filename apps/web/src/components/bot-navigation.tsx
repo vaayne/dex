@@ -154,7 +154,7 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
                 selectTab();
                 setArtifactsOpen(false);
               }}
-              className="flex items-center justify-between text-xs font-medium text-primary hover:underline"
+              className="flex items-center justify-between text-xs font-medium text-sidebar-accent-foreground hover:underline"
             >
               <span>All artifacts</span>
               <ChevronRight size={13} aria-hidden />

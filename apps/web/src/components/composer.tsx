@@ -298,12 +298,12 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-2xl border border-border bg-card px-1.5 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-2xl border border-border bg-popover shadow-composer px-1.5 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls &&
             (expandedSettings
               ? "grid-cols-[auto_auto_minmax(0,1fr)_auto]"
               : "grid-cols-[auto_minmax(0,1fr)_auto_auto]"),
-          "@lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:bg-sidebar @lg/composer:p-3 dark:@lg/composer:bg-background",
+          "@lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:rounded-3xl @lg/composer:border-input @lg/composer:p-3",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -333,7 +333,7 @@ export function Composer({
           ref={area}
           rows={1}
           className={cn(
-            "dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-2.5 text-sm leading-6 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base @lg/composer:order-2 @lg/composer:col-span-full @lg/composer:min-h-[48px] @lg/composer:px-0.5 @lg/composer:py-0 @lg/composer:leading-5",
+            "dex-composer-textarea dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-2.5 text-sm leading-6 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base @lg/composer:order-2 @lg/composer:col-span-full @lg/composer:min-h-[48px] @lg/composer:px-0.5 @lg/composer:py-0 @lg/composer:leading-5",
             expandedSettings ? "order-2 col-span-full" : "order-3 col-start-2",
           )}
           maxLength={32000}
@@ -489,6 +489,7 @@ export function Composer({
               variant="default"
               size="icon-sm"
               aria-label="Stop run"
+              data-stop-run=""
               title="Stop this run and its background work"
               // A missing model blocks new messages, not stopping the current run.
               disabled={pending}
@@ -503,7 +504,7 @@ export function Composer({
             <div
               className={cn(
                 "flex h-8 shrink-0 items-stretch overflow-hidden rounded-4xl transition-colors duration-150 max-sm:h-11 pointer-coarse:h-11",
-                canSend ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+                canSend ? "dex-primary-surface text-primary-foreground" : "bg-muted text-muted-foreground",
               )}
             >
               <button
@@ -575,11 +576,9 @@ export function Composer({
               title={command ? "Run command (Enter)" : blocked || sendLabel}
               disabled={command ? pending : !canSend}
               className={cn(
-                "shrink-0 rounded-xl transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:rounded-lg @lg/composer:px-3",
+                "shrink-0 rounded-xl transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:rounded-full @lg/composer:px-3",
                 // A disabled button is gray, so the accent color always means "you can send".
-                canSend || command
-                  ? "bg-primary text-primary-foreground hover:bg-primary/95 dark:hover:bg-primary/85"
-                  : "bg-muted text-muted-foreground disabled:opacity-100",
+                !(canSend || command) && "bg-muted text-muted-foreground disabled:opacity-100",
               )}
             >
               <ArrowUp className="size-4 @lg/composer:hidden" />

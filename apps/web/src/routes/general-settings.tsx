@@ -21,7 +21,7 @@ export function GeneralSettingsPage() {
     <SettingsPage page="/settings/general" title="General">
       {phoneQuota ? <QuotaButton /> : null}
       <Section title="Appearance">
-        <Panel className="rounded-xl">
+        <Panel>
           <div className="flex flex-col gap-3 p-4">
             <div>
               <p className="text-sm font-medium text-foreground">Theme</p>

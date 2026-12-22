@@ -202,6 +202,8 @@ const CSS_EXCEPTIONS = new Map([
   ])],
   // The working indicator uses a 15px circular ring.
   [".dex-spinner", new Map([["width", "15px"], ["height", "15px"], ["border-radius", "50%"]])],
+  // The default Switch track uses optical dimensions. Its touch target is separate.
+  ['[data-slot="switch"][data-size="default"]', new Map([["width", "38px"], ["height", "22px"]])],
 ]);
 const STYLES_CSS = "apps/web/src/styles.css";
 
@@ -423,6 +425,7 @@ const selfTestCases = [
   ["web", 'import { useHostFeatures } from "../lib/native-host"', false],
   ["web", 'import { hostCapabilities } from "../lib/native-host"', false, "apps/web/src/components/shell.tsx"],
   ["web", `<p className="text-[13px]">x</p>`, true],
+  ["web", `<p className="text-[15px]">x</p>`, true],
   ["web", `<p className="text-sm text-dex-body">x</p>`, false],
   ["web", `<p className="font-[560]">x</p>`, true],
   ["web", `<p className="leading-[1.4] font-dex-display">x</p>`, true],
@@ -505,6 +508,10 @@ const selfTestCases = [
   ["css", `.stream-caret { width: 3px; }`, true],
   ["css", `.dex-spinner { width: 15px; }`, true, "apps/web/src/components/ui/probe.css"],
   ["css", `.dex-spinner, .x { width: 15px; }`, true],
+  ["css", `[data-slot="switch"][data-size="default"] { width: 38px; height: 22px; }`, false],
+  ["css", `[data-slot="switch"][data-size="default"] { width: 38px; }`, true, "apps/web/src/components/ui/probe.css"],
+  ["css", `[data-slot="switch"][data-size="default"] { width: 39px; }`, true],
+  ["css", `[data-slot="switch"][data-size="default"], .x { height: 22px; }`, true],
   ["css", `.stream-caret { padding: 3px; }`, true],
   ["web", `<div className="mt-[6px] gap-[2px] p-[1px]" />`, false],
   ["web", `<div className="mt-[10px]" />`, true],
@@ -513,6 +520,7 @@ const selfTestCases = [
   ["web", `<div className="p-4.5" />`, true],
   ["web", `<div className="gap-7" />`, true],
   ["web", `<div className="gap-8 space-y-6" />`, false],
+  ["web", `<div className="shadow-pane shadow-inset-card shadow-composer shadow-primary font-display" />`, false],
   ["web", `<div className="shadow-card" />`, true],
   ["web", `<section className="shadow-card">Content</section>`, true, "apps/web/src/routes/session.tsx"],
   ["web", `<section className="shadow-card">Content</section>`, true, `${UI}card.tsx`],

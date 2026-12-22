@@ -11,6 +11,7 @@ import type {
 } from "../api/generated/types.gen";
 import { Failure } from "../components/feedback";
 import { Input, Select } from "../components/form";
+import { Panel } from "../components/page";
 import { Button } from "../components/ui/button";
 import { type McpDraft, requiresVault } from "../lib/mcp-declaration";
 import { matchMcpPreset, type McpPreset, mcpPresetIcon, mcpPresets } from "../lib/mcp-presets";
@@ -34,8 +35,15 @@ function useCatalogSearch() {
   return { text, setText, q, settled: trimmed === q };
 }
 
-const directoryGrid =
-  "dex-directory dex-group grid grid-cols-1 gap-x-10 gap-y-4 rounded-2xl border border-border bg-card p-4 sm:bg-sidebar dark:sm:bg-background md:grid-cols-2";
+function DirectoryList({ children }: { children: ReactNode }) {
+  return (
+    <Panel>
+      <ul role="list" className="dex-directory grid grid-cols-1 gap-x-10 gap-y-4 p-4 md:grid-cols-2">
+        {children}
+      </ul>
+    </Panel>
+  );
+}
 
 const iconTile =
   "flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground";
@@ -151,7 +159,7 @@ export function SkillCatalog({
         />
       </div>
       {shared?.length ? (
-        <ul role="list" className={directoryGrid}>
+        <DirectoryList>
           {shared.map((skill) => (
             <li key={skill.name} className="flex min-w-0 items-start gap-3 [overflow-wrap:anywhere]">
               <span className={iconTile} aria-hidden>
@@ -168,7 +176,7 @@ export function SkillCatalog({
               </div>
             </li>
           ))}
-        </ul>
+        </DirectoryList>
       ) : shared ? (
         <p className="text-sm text-muted-foreground">No shared skills yet.</p>
       ) : null}
@@ -380,17 +388,13 @@ export function McpCatalog({
 
       {filter === "All" || filter === "Configured" ? (
         visibleServers.length ? (
-          <ul role="list" className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <DirectoryList>
             {visibleServers.map((server) => (
-              <ServerRow
-                key={server.name}
-                server={server}
-                className="rounded-xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background"
-              />
+              <ServerRow key={server.name} server={server} className="p-0" />
             ))}
-          </ul>
+          </DirectoryList>
         ) : servers ? (
-          <section className="rounded-xl border border-border bg-card p-4 sm:bg-sidebar dark:sm:bg-background">
+          <Panel className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-medium text-foreground">
@@ -412,7 +416,7 @@ export function McpCatalog({
                 </span>
               ) : null}
             </div>
-          </section>
+          </Panel>
         ) : null
       ) : null}
 
@@ -464,7 +468,7 @@ export function McpCatalog({
                   </Button>
                 ) : null}
               </div>
-              <ul role="list" className={directoryGrid}>
+              <DirectoryList>
                 {(preview ? matches.slice(0, 4) : matches).map((preset) => (
                   <li key={preset.name} className="group/preset flex min-w-0 items-center gap-3">
                     <span className={cn(iconTile, "font-mono text-sm font-medium")} aria-hidden>
@@ -491,7 +495,7 @@ export function McpCatalog({
                     </Button>
                   </li>
                 ))}
-              </ul>
+              </DirectoryList>
             </div>
           ))}
         </section>
@@ -619,11 +623,7 @@ function CatalogResults({
       {empty && !query.isPending && !query.error ? (
         <p className="text-xs text-muted-foreground">{empty}</p>
       ) : null}
-      {!empty ? (
-        <ul role="list" className={directoryGrid}>
-          {children}
-        </ul>
-      ) : null}
+      {!empty ? <DirectoryList>{children}</DirectoryList> : null}
       {query.hasNextPage && !query.isFetchNextPageError ? (
         <Button
           size="sm"

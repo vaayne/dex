@@ -233,7 +233,7 @@ export function FeishuChannel() {
                 ]}
               />
             </Panel>
-            <Panel className="mt-3 px-4 py-3.5">
+            <Panel trayClassName="mt-3" className="px-4 py-3.5">
               <details>
                 <summary className="cursor-pointer text-sm text-muted-foreground">Replace the app</summary>
                 <div className="mt-3">{setupForm}</div>

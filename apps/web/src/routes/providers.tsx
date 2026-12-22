@@ -258,7 +258,10 @@ function ProviderCard({
             <Badge variant="secondary">{p.args ? (cliNames.get(p.args) ?? p.args) : "CLI"}</Badge>
           ) : null}
           {users.length ? (
-            <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-xs text-primary">
+            <Badge
+              variant="secondary"
+              className="h-5 max-w-full bg-sidebar-accent px-2 text-xs text-sidebar-accent-foreground"
+            >
               <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
             </Badge>
           ) : null}
@@ -343,7 +346,7 @@ function ProviderCard({
               title={m.id}
               className={
                 used.has(m.id)
-                  ? "inline-flex h-6 max-w-full items-center rounded-full bg-primary/10 px-2.5 text-xs font-medium text-primary"
+                  ? "inline-flex h-6 max-w-full items-center rounded-full bg-sidebar-accent px-2.5 text-xs font-medium text-sidebar-accent-foreground"
                   : "inline-flex h-6 max-w-full items-center rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground"
               }
             >

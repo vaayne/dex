@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { FramedPage, Panel, Section, SettingRow } from "../components/page";
+import { FramedPage, InsetCard, Panel, Section, SettingRow, Tray } from "../components/page";
 import { BotAvatar } from "../components/bot-avatar";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -20,11 +20,13 @@ const colorRoles: readonly (readonly [string, string, string?])[] = [
   ["card", "bg-card"],
   ["popover", "bg-popover"],
   ["sidebar-accent", "bg-sidebar-accent"],
+  ["sidebar-accent-foreground", "bg-sidebar-accent-foreground"],
   ["secondary", "bg-secondary"],
   ["muted", "bg-muted"],
   ["accent", "bg-accent"],
   ["primary", "bg-primary"],
   ["primary-foreground", "bg-primary-foreground"],
+  ["primary-highlight", "bg-primary-highlight"],
   ["foreground", "bg-foreground"],
   ["muted-foreground", "bg-muted-foreground"],
   ["border", "bg-border"],
@@ -137,8 +139,7 @@ export function DesignPreviewPage() {
 
           <Section title="Colors">
             <p className="mb-3 text-sm text-muted-foreground">
-              Every role resolves from theme/tokens.json Radix steps; there are no literals in product code.
-              Alpha roles keep real transparency.
+              Color swatches use the generated theme tokens. Translucent roles show the surface below.
             </p>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {colorRoles.map(([name, swatch, sample]) => (
@@ -151,7 +152,7 @@ export function DesignPreviewPage() {
                   >
                     {sample}
                   </div>
-                  <p className="font-mono text-xs text-muted-foreground">{name}</p>
+                  <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{name}</p>
                 </div>
               ))}
             </div>
@@ -159,10 +160,10 @@ export function DesignPreviewPage() {
 
           <Section title="Type">
             <div className="space-y-3">
-              <p className="text-3xl leading-tight font-dex-display tracking-[-0.03em]">
+              <p className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em]">
                 显示标题 Display title
               </p>
-              <p className="text-lg font-dex-display tracking-[-0.02em]">Section heading 18/560</p>
+              <p className="font-display text-lg font-semibold tracking-[-0.015em]">Section heading 18/600</p>
               <p className="text-dex-body">
                 Body at the generated dex-body size, Geist with system CJK fallbacks.
               </p>
@@ -193,10 +194,17 @@ export function DesignPreviewPage() {
                 </div>
               </Specimen>
               <Specimen label="Shadows">
-                <div className="flex flex-wrap gap-3">
-                  <span className="h-10 w-16 rounded-dex-field bg-card" />
-                  <span className="h-10 w-16 rounded-dex-field bg-card shadow-raised" />
-                  <span className="h-10 w-16 rounded-dex-field bg-card shadow-lg" />
+                <div className="grid gap-3">
+                  {[
+                    ["Pane", "bg-card shadow-pane"],
+                    ["Inset card", "bg-popover shadow-inset-card"],
+                    ["Composer", "bg-popover shadow-composer"],
+                    ["Primary action", "bg-primary text-primary-foreground shadow-primary"],
+                  ].map(([label, material]) => (
+                    <div key={label} className={cn("rounded-dex-field px-3 py-2 text-xs", material)}>
+                      {label}
+                    </div>
+                  ))}
                 </div>
               </Specimen>
             </div>
@@ -248,12 +256,10 @@ export function DesignPreviewPage() {
                 </div>
               </Panel>
               <div className="flex max-w-[640px] flex-col gap-2">
-                <p className="self-end rounded-2xl bg-foreground px-3 py-2 text-sm text-background">
-                  User bubble: inverted foreground/background pairing.
+                <p className="self-end rounded-2xl rounded-br-sm border border-border bg-background px-4 py-2.5 text-sm text-foreground shadow-inset-card dex-touch:rounded-dex-group dex-touch:text-dex-body">
+                  Could you summarize the open tasks?
                 </p>
-                <p className="text-sm">
-                  Assistant text stays on the page field, left aligned, in the body tier.
-                </p>
+                <p className="text-sm">Two tasks are in progress. One needs your review.</p>
               </div>
             </div>
           </Section>
@@ -278,7 +284,7 @@ export function DesignPreviewPage() {
                 </SettingRow>
               </Panel>
               <div
-                className="flex overflow-hidden rounded-dex-group border border-border"
+                className="flex overflow-hidden rounded-dex-group border border-border shadow-pane"
                 aria-label="Core page composition specimen"
               >
                 <div className="hidden w-44 shrink-0 space-y-2 bg-sidebar p-3 sm:block">
@@ -289,14 +295,14 @@ export function DesignPreviewPage() {
                   <p className="text-dex-caption text-muted-foreground">Bots · Sessions</p>
                   <p className="text-dex-caption text-muted-foreground">Board · Settings</p>
                 </div>
-                <div className="min-w-0 flex-1 bg-background p-4">
-                  <p className="text-2xl font-dex-display tracking-[-0.03em]">Page title</p>
+                <div className="min-w-0 flex-1 bg-card p-4">
+                  <p className="font-display text-2xl font-semibold tracking-[-0.02em]">Page title</p>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Canvas, surface, and elevated layers stay distinguishable.
                   </p>
-                  <Panel className="mt-3">
-                    <div className="px-3 py-2 text-sm">A grouped card row on the surface layer.</div>
-                  </Panel>
+                  <Tray className="mt-3">
+                    <InsetCard className="px-3 py-2 text-sm">Inset card inside a tray</InsetCard>
+                  </Tray>
                 </div>
               </div>
             </div>

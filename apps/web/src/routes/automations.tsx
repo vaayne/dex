@@ -356,7 +356,7 @@ function RunBlock({
             <Link
               to="/b/$botId/s/$sessionId"
               params={{ botId, sessionId: String(run.sessionId) }}
-              className="ml-auto text-xs font-medium text-primary hover:underline"
+              className="ml-auto text-xs font-medium text-sidebar-accent-foreground hover:underline"
             >
               Open session
             </Link>
@@ -581,7 +581,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
                 <Link
                   to="/b/$botId/s/$sessionId"
                   params={{ botId, sessionId: String(latestRun.sessionId) }}
-                  className="font-medium text-primary hover:underline"
+                  className="font-medium text-sidebar-accent-foreground hover:underline"
                 >
                   Open session
                 </Link>

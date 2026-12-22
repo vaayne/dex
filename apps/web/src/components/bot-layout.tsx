@@ -362,9 +362,9 @@ function BotPane({ settings }: { settings: Settings }) {
 
   return (
     <InPaneContext.Provider value>
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar">
+      <section className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar">
         {!embedded ? (
-          <header className="dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border bg-sidebar pr-2 pl-3 sm:bg-card sm:pl-4">
+          <header className="dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar pr-2 pl-3 sm:bg-card sm:pl-4">
             <MenuButton />
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               {isChat ? (
@@ -560,15 +560,20 @@ function BotHeaderMenu({
               id={onMain ? "page-title" : undefined}
               className={cn(
                 "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:px-2.5 pointer-coarse:min-h-11",
-                onMain
-                  ? "font-medium text-foreground"
-                  : "shrink-0 text-muted-foreground hover:text-foreground",
+                onMain ? "text-foreground" : "shrink-0 text-muted-foreground hover:text-foreground",
               )}
             />
           }
         >
           <BotAvatar bot={bot} className="size-6 shrink-0 rounded-md text-xs" />
-          <span className={cn("truncate", !onMain && "max-w-20 sm:max-w-28")}>{bot.name}</span>
+          <span
+            className={cn(
+              "truncate",
+              onMain ? "font-display text-base font-semibold tracking-[-0.01em]" : "max-w-20 sm:max-w-28",
+            )}
+          >
+            {bot.name}
+          </span>
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         </DropdownMenuTrigger>
       )}

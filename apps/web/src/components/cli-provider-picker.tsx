@@ -636,7 +636,7 @@ function CliRuntimeDetail({
                 href={authUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline"
+                className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-sidebar-accent-foreground underline"
               >
                 Open sign-in page <ArrowUpRight className="size-4" aria-hidden />
               </a>

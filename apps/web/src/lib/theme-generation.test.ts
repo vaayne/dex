@@ -6,6 +6,35 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vite-plus/test";
 
+const themeUrl = new URL("../../theme/tokens.json", import.meta.url);
+
+function cssToken(css: string, block: string, token: string) {
+  const start = css.indexOf(`${block} {`);
+  const section = css.slice(start, css.indexOf("\n}", start));
+
+  return section.match(new RegExp(`--${token}:\\s*([^;]+)`))?.[1];
+}
+
+const srgb = (hex: string) =>
+  hex
+    .slice(1)
+    .match(/../g)!
+    .map((x) => parseInt(x, 16) / 255);
+
+function nativeColor(mode: string, field: string) {
+  const go = readFileSync(
+    new URL("../../../../apps/native/internal/theme/tokens_gen.go", import.meta.url),
+    "utf8",
+  );
+
+  const section = go.split(`func ${mode}() Colors {`)[1]?.split("\n}")[0];
+  const hex = section?.match(new RegExp(`\\b${field}:\\s*0x([0-9a-f]{6}),`))?.[1];
+
+  if (!hex) throw new Error(`Missing native color ${mode} ${field}`);
+
+  return srgb(`#${hex}`);
+}
+
 test("theme drift reports each stale artifact without rewriting it", () => {
   const cwd = mkdtempSync(join(tmpdir(), "dex-theme-"));
 
@@ -14,7 +43,7 @@ test("theme drift reports each stale artifact without rewriting it", () => {
 
     const outputs = ["apps/web/theme/tokens.gen.css", "apps/native/internal/theme/tokens_gen.go"];
 
-    const theme = readFileSync(new URL("../../theme/tokens.json", import.meta.url), "utf8");
+    const theme = readFileSync(themeUrl, "utf8");
 
     const generator = fileURLToPath(new URL("../../theme/generate.mjs", import.meta.url));
 
@@ -45,7 +74,7 @@ test("theme drift reports each stale artifact without rewriting it", () => {
       write(path, baseline[i]!);
     }
 
-    write(source, theme.replace('"sidebar": "gray.2"', '"sidebar": "gray.3"'));
+    write(source, theme.replace('"popover": "gold.1"', '"popover": "gold.2"'));
 
     const checked = run("--check");
 
@@ -77,48 +106,74 @@ test("generated light and dark semantic colors meet WCAG AA", () => {
   const css = readFileSync(new URL("../../theme/tokens.gen.css", import.meta.url), "utf8");
 
   const color = (block: string, token: string) => {
-    const section = css.slice(css.indexOf(block), css.indexOf("\n}", css.indexOf(block)));
+    const value = cssToken(css, block, token);
 
-    const value = section.match(new RegExp(`--${token}: (#[0-9a-f]+)`))?.[1];
+    if (!value || !/^#[0-9a-f]{6}$/i.test(value)) throw new Error(`Missing sRGB color ${token} in ${block}`);
 
-    if (!value) throw new Error(`Missing ${token} in ${block}`);
-
-    return value;
+    return srgb(value);
   };
 
-  const luminance = (hex: string) =>
-    hex
-      .slice(1)
-      .match(/../g)!
-      .map((x) => parseInt(x, 16) / 255)
-      .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+  const luminance = (channels: number[]) =>
+    channels
+      .map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
       .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i]!, 0);
 
-  const contrast = (a: string, b: string) => {
-    const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  const contrast = (a: number[], b: number[]) => {
+    const x = luminance(a);
+    const y = luminance(b);
 
-    return (x + 0.05) / (y + 0.05);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
   };
 
   for (const block of [":root", ".dark"]) {
     for (const [fg, bg] of [
       ["foreground", "background"],
       ["foreground", "card"],
+      ["foreground", "sidebar"],
+      ["foreground", "popover"],
       ["muted-foreground", "background"],
       ["muted-foreground", "card"],
+      ["muted-foreground", "sidebar"],
       ["primary-foreground", "primary"],
+      ["sidebar-accent-foreground", "sidebar-accent"],
       ["green", "green-tint"],
       ["orange", "orange-tint"],
       ["red", "red-tint"],
+      ["destructive-foreground", "destructive"],
+      ["destructive", "card"],
     ]) {
       expect(contrast(color(block, fg), color(block, bg)), `${block} ${fg}/${bg}`).toBeGreaterThanOrEqual(
-        fg === "green" || fg === "orange" || fg === "red" ? 4.2 : 4.5,
+        4.5,
       );
     }
 
-    expect(contrast("#ffffff", color(block, "destructive")), `${block} destructive`).toBeGreaterThanOrEqual(
-      3.9,
-    );
+    const primary = color(block, "primary");
+    const label = color(block, "primary-foreground");
+    const foreground = color(block, "foreground");
+
+    const endpoints =
+      block === ".dark"
+        ? ([
+            [90, foreground],
+            [82, foreground],
+            [92, foreground],
+            [92, label],
+          ] as const)
+        : [86, 92, 78, 70].map((weight) => [weight, foreground] as const);
+
+    for (const [weight, other] of endpoints) {
+      const mixed = primary.map((channel, i) => (channel * weight + other[i]! * (100 - weight)) / 100);
+      const mixWith = other === label ? "primary-foreground" : "foreground";
+      expect(contrast(label, mixed), `${block} ${weight}% primary with ${mixWith}`).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    }
+
+    const mode = block === ".dark" ? "Dark" : "Light";
+
+    for (const field of ["PrimaryHover", "PrimaryPressed"]) {
+      expect(contrast(label, nativeColor(mode, field)), `${mode} ${field}`).toBeGreaterThanOrEqual(4.5);
+    }
 
     expect(
       contrast(color(block, "ring"), color(block, "background")),
@@ -135,75 +190,99 @@ test("theme schema rejects invalid Radix role assignments", () => {
 
     const generator = fileURLToPath(new URL("../../theme/generate.mjs", import.meta.url));
 
-    const theme = JSON.parse(readFileSync(new URL("../../theme/tokens.json", import.meta.url), "utf8"));
+    const theme = JSON.parse(readFileSync(themeUrl, "utf8"));
 
     mkdirSync(join(cwd, "apps/web/theme"), { recursive: true });
 
-    for (const [name, mutate] of [
+    for (const [message, mutate] of [
       [
-        "surface",
-        (t: any) => {
-          t.cssVars.dark.sidebar = "gray.3";
+        "dark sidebar, background, and card must use three rising gold steps",
+        (t: typeof theme) => {
+          t.cssVars.dark.sidebar = "gold.2";
         },
       ],
       [
-        "solid",
-        (t: any) => {
-          t.cssVars.light["green-solid"] = "green.12";
+        "light background, sidebar, card, and popover must use falling gold steps",
+        (t: typeof theme) => {
+          t.cssVars.light.popover = "gold.3";
         },
       ],
       [
-        "alpha",
-        (t: any) => {
-          t.cssVars.light.accent = "gray.4";
+        "green-solid must use step 9",
+        (t: typeof theme) => {
+          t.cssVars.light["green-solid"] = "jade.12";
         },
       ],
       [
-        "hex literal",
-        (t: any) => {
-          t.cssVars.light.overlay = "#000000";
+        "accent must use a solid gold.2-5 well",
+        (t: typeof theme) => {
+          t.cssVars.light.accent = "goldA.4";
         },
       ],
       [
-        "blackA step out of range",
-        (t: any) => {
+        "Unsupported theme color reference: #000000",
+        (t: typeof theme) => {
+          t.cssVars.light["chart-5"] = "#000000";
+        },
+      ],
+      [
+        "Unsupported Radix color step: blackA.13",
+        (t: typeof theme) => {
           t.cssVars.light.overlay = "blackA.13";
         },
       ],
       [
-        "overlay must stay alpha",
-        (t: any) => {
-          t.cssVars.dark["overlay-soft"] = "gray.3";
+        "overlay-soft must use whiteA",
+        (t: typeof theme) => {
+          t.cssVars.dark["overlay-soft"] = "gold.3";
         },
       ],
       [
-        "vibrant chrome must stay alpha per mode",
-        (t: any) => {
+        "vibrant-border must use blackA",
+        (t: typeof theme) => {
           t.cssVars.light["vibrant-border"] = "whiteA.2";
         },
       ],
       [
-        "overlay-strong must stay blackA",
-        (t: any) => {
+        "overlay-strong must use a blackA alpha step",
+        (t: typeof theme) => {
           t.cssVars.dark["overlay-strong"] = "whiteA.6";
         },
       ],
       [
-        "shadow colors must stay alpha steps from the JSON source",
-        (t: any) => {
-          t.meta.shadows.raised = "gray.2";
+        "primary-highlight must use whiteA.1-12",
+        (t: typeof theme) => {
+          t.cssVars.dark["primary-highlight"] = "goldA.4";
         },
       ],
       [
-        "shadow card needs two configured layers",
-        (t: any) => {
+        "meta.shadows.raised must configure exactly one alpha step",
+        (t: typeof theme) => {
+          t.meta.shadows.raised = "gold.2";
+        },
+      ],
+      [
+        "meta.shadows.pane must configure exactly two alpha steps",
+        (t: typeof theme) => {
+          t.meta.shadows.pane.dark = ["blackA.9", "tomatoA.13"];
+        },
+      ],
+      [
+        "meta.shadows.card must configure exactly two alpha steps",
+        (t: typeof theme) => {
           t.meta.shadows.card = ["blackA.1"];
         },
       ],
       [
-        "paper must stay near-white",
-        (t: any) => {
-          t.cssVars.dark.paper = "gray.12";
+        "paper must use whiteA.12 in dark",
+        (t: typeof theme) => {
+          t.cssVars.dark.paper = "gold.12";
+        },
+      ],
+      [
+        "destructive-foreground must use gold.1",
+        (t: typeof theme) => {
+          t.cssVars.dark["destructive-foreground"] = "whiteA.12";
         },
       ],
     ] as const) {
@@ -211,7 +290,8 @@ test("theme schema rejects invalid Radix role assignments", () => {
       mutate(copy);
       writeFileSync(join(cwd, source), JSON.stringify(copy));
       const result = spawnSync(process.execPath, [generator, "--check"], { cwd, encoding: "utf8" });
-      expect(result.status, name).toBe(1);
+      expect(result.status, message).toBe(1);
+      expect(result.stderr).toContain(message);
     }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -221,18 +301,14 @@ test("theme schema rejects invalid Radix role assignments", () => {
 test("generated overlay roles keep their Radix alpha steps", () => {
   const css = readFileSync(new URL("../../theme/tokens.gen.css", import.meta.url), "utf8");
 
-  const value = (block: string, token: string) => {
-    const section = css.slice(css.indexOf(block), css.indexOf("\n}", css.indexOf(block)));
-
-    return section.match(new RegExp(`--${token}: ([^;]+)`))?.[1];
-  };
+  const value = (block: string, token: string) => cssToken(css, block, token);
 
   expect(value(":root", "overlay")).toBe("rgba(0, 0, 0, 0.3)");
   expect(value(".dark", "overlay")).toBe("rgba(0, 0, 0, 0.3)");
   expect(value(":root", "overlay-soft")).toBe("rgba(0, 0, 0, 0.05)");
   expect(value(".dark", "overlay-soft")).toBe("rgba(255, 255, 255, 0.05)");
-  expect(value(":root", "destructive-foreground")).toBe("#fcfcfc");
-  expect(value(".dark", "destructive-foreground")).toBe("rgba(255, 255, 255, 0.95)");
+  expect(value(":root", "destructive-foreground")).toBe("#fdfdfc");
+  expect(value(".dark", "destructive-foreground")).toBe("#121211");
   expect(value(":root", "overlay-strong")).toBe("rgba(0, 0, 0, 0.4)");
   expect(value(".dark", "vibrant-border")).toBe("rgba(255, 255, 255, 0.1)");
   expect(value(":root", "vibrant-muted-foreground")).toBe("rgba(0, 0, 0, 0.6)");
@@ -262,4 +338,27 @@ test("native generated colors are strict 24-bit sRGB", () => {
   const values = [...go.matchAll(/0x[0-9a-f]+/gi)].map(([value]) => value);
   expect(values.length).toBeGreaterThan(0);
   expect(values.every((value) => /^0x[\da-f]{6}$/i.test(value))).toBe(true);
+});
+
+test("generated semantic shadows and primary highlight use alpha colors in both modes", () => {
+  const css = readFileSync(new URL("../../theme/tokens.gen.css", import.meta.url), "utf8");
+
+  for (const block of [":root", ".dark"]) {
+    for (const token of [
+      "dex-shadow-pane",
+      "dex-shadow-inset-card",
+      "dex-shadow-composer",
+      "dex-shadow-primary",
+      "dex-shadow-secondary",
+      "dex-shadow-switch-track",
+      "dex-shadow-switch-on",
+      "dex-shadow-switch-thumb",
+      "dex-shadow-input",
+      "primary-highlight",
+    ]) {
+      const value = cssToken(css, block, token);
+      expect(value, `${block} ${token}`).toMatch(/rgba\(/);
+      expect(value, `${block} ${token}`).not.toMatch(/#[0-9a-f]/i);
+    }
+  }
 });

@@ -303,7 +303,7 @@ export function ToolDetails({
             href={item.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="group/link w-fit max-w-full rounded-md py-0.5 text-foreground transition-colors outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30"
+            className="group/link w-fit max-w-full rounded-md py-0.5 text-foreground transition-colors outline-none hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
           >
             <TraceLine>
               <TraceIcon>
