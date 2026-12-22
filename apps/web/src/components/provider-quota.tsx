@@ -32,7 +32,7 @@ import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 import { Tray, InsetCard } from "./page";
-import { ProviderLogo, providerKind } from "./provider-logo";
+import { ProviderLogo, providerKind, type ProviderKind } from "./provider-logo";
 
 type Summary = {
   current: boolean;
