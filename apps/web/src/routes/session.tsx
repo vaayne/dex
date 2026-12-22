@@ -6,7 +6,13 @@ import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useSta
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Check, Clock, GitBranch, Send } from "lucide-react";
-import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from "../api/generated/types.gen";
+import type {
+  Attachment,
+  BoundaryItem,
+  UserItem,
+  MessageInput,
+  Session as SessionInfo,
+} from "../api/generated/types.gen";
 import {
   getSessionOptions,
   getSessionQueryKey,
@@ -34,6 +40,8 @@ import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
 import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
+import { latestTurnUsage } from "../components/context-usage-data";
+import { providerKind } from "../components/provider-logo";
 import { SessionMonitors } from "../components/session-monitors";
 import {
   ContextRing,
@@ -389,7 +397,8 @@ function Session({
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
   useCurrentCLI(visible, hasSession ? effectiveModelProvider : undefined);
 
-  const cliProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "oar");
+  const provider = settings.providers.find((p) => p.id === effectiveModelProvider);
+  const cliProvider = provider?.api === "oar" ? provider : undefined;
 
   const isCli = Boolean(cliProvider);
   const canCompact = !isCli || Boolean(cliProvider?.cliCapabilities?.compact);
@@ -675,6 +684,8 @@ function Session({
       });
       failedCompact.current = null;
 
+      if (isCli) void refetchSession();
+
       return true;
     },
   };
@@ -699,11 +710,30 @@ function Session({
     compactUnavailable ? { ...compactCommand, unavailable: compactUnavailable } : compactCommand,
   ];
 
+  const compacting =
+    compact.isPending ||
+    state.cli?.phase === "compacting" ||
+    items.some(
+      (item) => item.kind === "boundary" && item.boundary === "compaction" && item.status === "pending",
+    );
+
+  const compactOutcome = items.findLast(
+    (item): item is BoundaryItem & { kind: "boundary" } =>
+      item.kind === "boundary" &&
+      item.boundary === "compaction" &&
+      item.status !== "pending" &&
+      item.status !== "queued",
+  );
+
+  const lastTurn = latestTurnUsage(state.history ? [...state.history, ...items] : items);
+
   const contextUsage = resolveContextUsage(
     isCli,
     items,
     session.data?.cliUsage,
-    settings.bot.contextWindow ?? settings.contextWindow,
+    settings.bot.contextWindow ??
+      settings.contextWindow ??
+      (model.ok ? model : fallback).model?.contextWindow,
   );
 
   async function sendText(
@@ -957,19 +987,28 @@ function Session({
                   open={locationOpen}
                   onOpen={() => setLocationOpen(true)}
                 />
-                {contextUsage ? (
-                  <ContextRing
-                    usage={contextUsage}
-                    botId={botId}
-                    sessionId={sessionId}
-                    isCli={isCli}
-                    onCompact={
-                      canCompact && !empty && !running && !pending
-                        ? () => void compactCommand.run("").catch(() => {})
-                        : undefined
-                    }
-                  />
-                ) : null}
+                <ContextRing
+                  usage={contextUsage}
+                  botId={botId}
+                  sessionId={sessionId}
+                  isCli={isCli}
+                  modelName={(model.ok ? model : fallback).label}
+                  provider={providerKind(
+                    model.ok || !fallback.ok
+                      ? provider
+                      : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
+                  )}
+                  lastTurn={lastTurn}
+                  compacting={compacting}
+                  compactOutcome={compactOutcome}
+                  onCompact={
+                    canCompact && !empty && !running && !pending && !compacting
+                      ? async () => {
+                          await compactCommand.run("");
+                        }
+                      : undefined
+                  }
+                />
               </>
             ) : null
           }
