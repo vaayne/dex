@@ -1180,7 +1180,7 @@ test("Main keeps deliverables and terminal events without empty system turns", a
   );
 });
 
-test("a stopped turn uses a compact command failure and keeps a single failed step in the trace", async () => {
+test("a stopped turn uses a compact command failure even for one failed step", async () => {
   const failure = tool("failed", "error", "private stderr\nexit status 9");
 
   const renderTurn = (items: Item[]) =>
@@ -1195,9 +1195,10 @@ test("a stopped turn uses a compact command failure and keeps a single failed st
   expect(stopped).not.toContain('role="alert"');
 
   const single = await renderTurn(turn("1", [failure]).slice(0, -1));
-  expect(single).not.toContain('data-slot="process-card"');
-  expect(single).toContain('data-slot="trace-line"');
-  expect(single).toContain("exit 9");
+  expect(single).toContain('data-slot="process-card"');
+  expect(single).toContain(">Command failed</span>");
+  expect(single).toContain(">exit 9</span>");
+  expect(single).not.toContain('role="alert"');
 });
 
 test("a running Process Card keeps one failure chip and one thought preview", async () => {

@@ -156,8 +156,9 @@ export function groupExploreRuns(steps: Step[]): TimelineEntry[] {
 /**
  * Fold a turn's intermediate steps and narration into a single disclosure once the turn has a
  * non-empty final assistant answer, or once the turn has ended (followed by another turn or no
- * longer running), provided there are >= 2 visible non-card steps or intermediate assistant
- * narration. Works even when pagination truncated the leading user message.
+ * longer running). Fold two or more visible non-card steps, intermediate assistant narration,
+ * or a single failed tool in a turn without an answer. Session calls with dedicated labels keep
+ * their single rows. Pagination can omit the leading user message.
  */
 export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)[] {
   const out: (Block | TurnFold)[] = [];
@@ -213,7 +214,19 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
         block.kind === "item" && block.item.kind === "assistant" && block.item.text.trim().length > 0,
     );
 
-    if ((hasFinalAnswer || endedWithoutAnswer) && allFoldable && (visibleSteps.length >= 2 || hasNarration)) {
+    const singleTerminalFailure =
+      endedWithoutAnswer &&
+      visibleSteps.length === 1 &&
+      visibleSteps[0].kind === "tool" &&
+      visibleSteps[0].status === "error" &&
+      !isParentReport(visibleSteps[0]) &&
+      !threadCall(visibleSteps[0]);
+
+    if (
+      (hasFinalAnswer || endedWithoutAnswer) &&
+      allFoldable &&
+      (visibleSteps.length >= 2 || hasNarration || singleTerminalFailure)
+    ) {
       if (hasTurnStart) out.push(first);
       out.push({
         kind: "fold",

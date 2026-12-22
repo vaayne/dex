@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useMemo, useRef, useState, type ReactElement } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -89,7 +89,6 @@ export function SessionSwitcherPanel({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [botMenuOpen, setBotMenuOpen] = useState(false);
   const botTriggerRef = useRef<HTMLButtonElement>(null);
-  const disclosureRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fade = useScrollFade(scroller, "bottom");
@@ -100,19 +99,6 @@ export function SessionSwitcherPanel({
   }
 
   useNativeBackOverlay(botMenuOpen, closeBotMenu);
-
-  useEffect(() => {
-    if (!botMenuOpen) return;
-
-    function dismiss(event: PointerEvent) {
-      if (event.target instanceof Node && !disclosureRef.current?.contains(event.target))
-        setBotMenuOpen(false);
-    }
-
-    document.addEventListener("pointerdown", dismiss);
-
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [botMenuOpen]);
 
   const botsQuery = useQuery(listBotsOptions());
   const bots = botsQuery.data?.bots ?? [];
@@ -337,23 +323,29 @@ export function SessionSwitcherPanel({
               </Button>
             ))}
           </div>
-          <div ref={disclosureRef} className="relative min-w-0">
-            <Button
-              ref={botTriggerRef}
-              variant="ghost"
-              size="sm"
-              type="button"
-              aria-label={`Switch Bot: ${selectedBot.name}`}
-              aria-expanded={botMenuOpen}
-              onClick={() => setBotMenuOpen(!botMenuOpen)}
-              className={cn("max-w-full gap-1.5 whitespace-nowrap", mobile && "min-h-11")}
-            >
-              <BotAvatar bot={selectedBot} className="size-5 shrink-0 rounded-full" />
-              <span className="min-w-0 truncate">{selectedBot.name}</span>
-              <ChevronDown aria-hidden />
-            </Button>
-            {botMenuOpen ? (
-              <div className="absolute top-full right-0 z-30 mt-1.5 max-h-64 w-max min-w-52 max-w-[min(400px,calc(100dvw-2rem))] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-pane">
+          <div className="min-w-0">
+            <Popover open={botMenuOpen} onOpenChange={setBotMenuOpen}>
+              <PopoverTrigger
+                render={
+                  <Button
+                    ref={botTriggerRef}
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    aria-label={`Switch Bot: ${selectedBot.name}`}
+                    className={cn("max-w-full gap-1.5 whitespace-nowrap", mobile && "min-h-11")}
+                  >
+                    <BotAvatar bot={selectedBot} className="size-5 shrink-0 rounded-full" />
+                    <span className="min-w-0 truncate">{selectedBot.name}</span>
+                    <ChevronDown aria-hidden />
+                  </Button>
+                }
+              />
+              <PopoverContent
+                align="end"
+                sideOffset={6}
+                className="z-[70] flex max-h-64 w-max min-w-52 max-w-[min(400px,calc(100dvw-2rem))] flex-col gap-0 overflow-y-auto rounded-xl p-1"
+              >
                 {botsQuery.isError ? (
                   <Button variant="ghost" onClick={() => void botsQuery.refetch()}>
                     Retry Bots
@@ -386,7 +378,7 @@ export function SessionSwitcherPanel({
                       size="sm"
                       aria-label={`Show ${bot.name} sessions`}
                       aria-pressed={selected}
-                      className={cn("w-full min-w-0 justify-start gap-2", mobile && "min-h-11")}
+                      className={cn("w-full min-w-0 shrink-0 justify-start gap-2", mobile && "min-h-11")}
                       onClick={() => {
                         playHaptic("selection");
                         setSelectedBotId(id);
@@ -416,8 +408,8 @@ export function SessionSwitcherPanel({
                     </Button>
                   );
                 })}
-              </div>
-            ) : null}
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
       </div>

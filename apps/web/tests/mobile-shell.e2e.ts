@@ -178,10 +178,14 @@ test("phone search opens a different Bot's session and Back returns to its paren
   const allSessions = sheet.getByRole("link", { name: /^All sessions · \d+$/ });
   await expect(allSessions).toBeVisible();
 
-  const sheetBox = (await sheet.boundingBox())!;
-  const footerLink = (await allSessions.boundingBox())!;
+  await expect
+    .poll(async () => {
+      const sheetBox = (await sheet.boundingBox())!;
+      const footerLink = (await allSessions.boundingBox())!;
 
-  expect(sheetBox.y + sheetBox.height - (footerLink.y + footerLink.height)).toBeLessThanOrEqual(8);
+      return sheetBox.y + sheetBox.height - (footerLink.y + footerLink.height);
+    })
+    .toBeLessThanOrEqual(8);
   await browser.keyboard.press("Escape");
   const more = screen.getByRole("button", "More", { exact: true });
   await more.click();

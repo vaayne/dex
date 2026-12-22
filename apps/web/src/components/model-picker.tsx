@@ -106,7 +106,8 @@ const modelKey = ({ provider, id }: Pick<Model, "provider" | "id">) => `${provid
 const modelRow =
   "flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left data-[checked=true]:bg-sidebar-accent data-[checked=true]:font-semibold data-[checked=true]:text-sidebar-accent-foreground";
 
-const providerRow = "w-full min-w-0 justify-start gap-2 aria-pressed:bg-accent";
+const providerRow =
+  "w-full min-w-0 justify-start gap-2 aria-pressed:bg-sidebar-accent aria-pressed:font-semibold aria-pressed:text-sidebar-accent-foreground";
 
 type ModelPick = { model: Model | null; level: ThinkingLevel; close: boolean };
 
@@ -263,7 +264,6 @@ function ModelList({
   const currentLevel = override?.thinkingLevel ?? bot?.thinkingLevel ?? "";
   const all = models.data?.models ?? [];
   const currentModel = all.find((model) => modelKey(model) === current);
-  const targetModel = previewModel ?? currentModel;
   const supportsThinking = !override || override.thinkingLevel !== undefined;
   const dirty = !override && instructionsDirty(draft, bot);
   const busy = pending !== undefined;
@@ -314,6 +314,15 @@ function ModelList({
     query,
   );
 
+  const visibleModels = shown.flatMap((group) => group.models);
+
+  const activePreview =
+    previewModel && visibleModels.some((model) => modelKey(model) === modelKey(previewModel))
+      ? previewModel
+      : null;
+
+  const targetModel = activePreview ?? currentModel;
+
   const shownIds = shown.map(({ id }) => id);
 
   const openIds = searching
@@ -337,8 +346,14 @@ function ModelList({
   }
 
   function changeQuery(value: string) {
+    onPreview(null);
     setQuery(value);
     setSearchExpanded(undefined);
+  }
+
+  function selectProvider(id: string) {
+    onPreview(null);
+    setProvider(id);
   }
 
   const clear = query ? (
@@ -415,7 +430,7 @@ function ModelList({
     >
       {supportsThinking ? (
         <section aria-label="Thinking level" className="px-3 py-2">
-          {override && !override.value && !previewModel ? (
+          {override && !override.value && !activePreview ? (
             <p className="text-xs text-muted-foreground">Following bot default</p>
           ) : targetModel?.reasoning && targetModel.thinkingLevels.length > 0 ? (
             <>
@@ -609,6 +624,10 @@ function ModelList({
           )
             return;
 
+          const model = visibleModels.find((item) => modelKey(item) === highlighted);
+
+          if (model) onPreview(model);
+
           keyboardPreview.current = true;
           queueMicrotask(() => {
             keyboardPreview.current = false;
@@ -619,12 +638,12 @@ function ModelList({
 
           if (!keyboardPreview.current) return;
 
-          const model = all.find((item) => modelKey(item) === value);
+          const model = visibleModels.find((item) => modelKey(item) === value);
 
           if (model) onPreview(model);
         }}
       >
-        <div className="relative shrink-0 border-b border-border p-1">
+        <div className="relative shrink-0 border-b border-border p-1 [&_[data-slot=input-group]]:border-input [&_[data-slot=input-group]]:bg-popover">
           <CommandInput
             ref={searchRef}
             autoFocus
@@ -633,7 +652,7 @@ function ModelList({
             disabled={busy}
             value={query}
             onValueChange={changeQuery}
-            className={cn(query && "pr-10")}
+            className={cn("text-foreground placeholder:text-muted-foreground", query && "pr-10")}
           />
           {clear}
         </div>
@@ -651,7 +670,7 @@ function ModelList({
               size="sm"
               aria-pressed={!provider}
               disabled={busy}
-              onClick={() => setProvider("")}
+              onClick={() => selectProvider("")}
               className={cn(providerRow, "shrink-0")}
             >
               <span className="min-w-0 flex-1 truncate text-left">All providers</span>
@@ -665,7 +684,7 @@ function ModelList({
                 size="sm"
                 aria-pressed={provider === group.id}
                 disabled={busy}
-                onClick={() => setProvider(group.id)}
+                onClick={() => selectProvider(group.id)}
                 className={cn(providerRow, "shrink-0")}
                 title={group.name}
               >

@@ -181,9 +181,11 @@ never repeat a title the native shell already shows.
   intermediate messages in order. Group consecutive read-only steps together.
   When the final reply starts, keep the same card and its open state. A closed
   card becomes compact in place over 200 ms. Remove motion when the user requests
-  reduced motion. A finished turn with one step and no intermediate message opens
-  the step details directly. Keep human approval, child, Task, and Artifact
-  Version cards outside the Process Card in both states.
+  reduced motion. A finished turn with one step and no intermediate message
+  shows the step directly. A single failure without a reply uses the compact
+  failure summary. A failed session call with its own label keeps that label.
+  Keep human approval, child, Task, and Artifact Version cards outside the
+  Process Card in both states.
 - **Do** use the shared Tray and InsetCard for nested surfaces. Use the
   approved semantic gradients and the named scale. Avoid arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or

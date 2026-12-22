@@ -264,6 +264,57 @@ test("docks the 320px sidebar on a touch tablet instead of the drawer", async ({
   }
 });
 
+test("opens every Bot choice even when the current Bot has no child sessions", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const prefix = `Switcher fixture ${randomUUID().slice(0, 8)}`;
+
+  const bots = await Promise.all(
+    Array.from({ length: 8 }, (_, index) =>
+      createBot({
+        client,
+        body: { name: `${prefix} ${index}`, provider: "faux", modelId: "echo" },
+        throwOnError: true,
+      }),
+    ),
+  );
+
+  const first = bots[0].data;
+
+  await app.open(`/b/${first.id}`);
+  await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
+  const switcher = browser.locator('[data-testid="session-switcher"]');
+  await expect(switcher.getByRole("link", { name: "All sessions · 0" })).toBeVisible();
+  const disclosure = switcher.getByRole("button", { name: /^Switch Bot:/ });
+  await disclosure.click();
+  const options = screen.getByRole("button", { name: /^Show .+ sessions$/ });
+  await expect(screen.getByRole("button", { name: new RegExp(`^Show ${prefix}`) })).toHaveCount(8);
+  const last = options.last();
+  const name = (await last.getAttribute("aria-label"))!.slice(5, -" sessions".length);
+  await last.click({ timeout: 5000 });
+  await expect(disclosure).toHaveAttribute("aria-label", `Switch Bot: ${name}`);
+  await disclosure.click();
+  await last.press("Escape");
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(disclosure).toBeFocused();
+  await expect(switcher).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(switcher).toBeHidden();
+
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open(`/b/${first.id}`);
+  await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
+  await disclosure.click();
+  await last.click({ timeout: 5000 });
+  await expect(disclosure).toHaveAttribute("aria-label", `Switch Bot: ${name}`);
+  await expect(switcher).toBeVisible();
+});
+
 test("Session Switcher shows statuses, marks unread without navigating, and searches", async ({
   app,
   browser,
@@ -348,7 +399,7 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     await expect(botDropdown).toHaveAttribute("aria-expanded", "false");
     await expect(botDropdown).toBeFocused();
     await botDropdown.click();
-    const botOption = switcher.getByRole("button", { name: `Show ${bot.name} sessions` });
+    const botOption = screen.getByRole("button", { name: `Show ${bot.name} sessions` });
     const panelBox = (await switcher.boundingBox())!;
     const optionBox = (await botOption.boundingBox())!;
 
@@ -413,7 +464,7 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     // New session is the unique primary action and opens the created Session.
     await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
     await botDropdown.click();
-    await switcher.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
+    await screen.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
     await browser
       .locator('[data-testid="session-switcher"]')
       .getByRole("button", { name: "New session", exact: true })

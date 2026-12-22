@@ -651,16 +651,51 @@ test("previews desktop thinking levels only after moving to a model", async ({ a
   await high.hover();
   await expect(high).toBeVisible();
   await expect(inherited).toHaveCount(0);
+  await search.fill("echo");
+  await expect(panel.getByRole("option", /^echo\b/i).first()).toBeVisible();
+  await expect(inherited).toBeVisible();
+  await expect(high).toHaveCount(0);
+
   await browser.keyboard.press("Escape");
   await expect(panel).toBeHidden();
-
   await screen.getByRole("button", "Set model", { exact: true }).click();
-  const footer = panel.getByRole("region", "Thinking level");
   await expect(inherited).toBeVisible();
-  // Go to the provider's final model. Search stays focused as cmdk moves its highlight.
   await search.press("End");
   await expect(inherited).toHaveCount(0);
-  await expect(footer).toBeVisible();
+});
+
+test("previews and saves the only matching thinking model with the keyboard", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Keyboard preview", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+  await app.open(`/b/${bot.id}/s/${session.id}`);
+  await screen.getByRole("textbox", "Message Keyboard preview").waitFor();
+  await openSettings(screen);
+  const trigger = screen.getByRole("button", "Set model", { exact: true });
+  await trigger.click();
+  const panel = screen.getByRole("dialog", "Session model");
+  const search = panel.getByLabel("Search models");
+  await search.fill("think");
+  await expect(panel.getByRole("option")).toHaveCount(1);
+  await expect(panel.getByText("Following bot default", { exact: true })).toBeVisible();
+  await search.press("ArrowDown");
+  const high = panel.getByRole("button", "High", { exact: true });
+  await expect(high).toBeVisible();
+  await high.press("Enter");
+  await expect(panel).toBeHidden();
+  await expect(trigger).toContainText("High");
 });
 
 test("rejects a project save if another client changes the previewed Runner", async ({ app, browser }) => {
