@@ -663,6 +663,36 @@ test("MCP retries match the same parameters regardless of object key order", () 
   expect(toolRetryMatches({ ...task, status: "error" }, task)).toBe(true);
 });
 
+test.each(["call_mcp_tool", "mcp__filesystem__search_files", "grep", "find"])(
+  "%s retries require the same pattern in the same directory",
+  (name) => {
+    const call = (pattern: string): ToolItem => {
+      const args = { path: "/workspace", pattern };
+
+      return {
+        ...base,
+        name,
+        args:
+          name === "call_mcp_tool"
+            ? { ServerName: "filesystem", ToolName: "search_files", Arguments: args }
+            : args,
+      };
+    };
+
+    const failed = { ...call("*.log"), status: "error" as const };
+
+    expect(toolRetryMatches(failed, call("*.md"))).toBe(false);
+    expect(toolRetryMatches(failed, call("*.log"))).toBe(true);
+  },
+);
+
+test("edit_file retries can change the target text in the same file", () => {
+  const edit = { ...base, name: "edit_file", args: { Path: "/workspace/file.ts", Target: "new target" } };
+  const failed = { ...edit, status: "error" as const, args: { ...edit.args, Target: "old target" } };
+
+  expect(toolRetryMatches(failed, edit)).toBe(true);
+});
+
 test("only the last standalone exit line can describe the tool result", () => {
   const command = { ...base, name: "run_command" };
 

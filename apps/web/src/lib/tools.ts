@@ -632,7 +632,11 @@ export function toolRetryMatches(failed: ToolItem, retry: ToolItem) {
   const path = toolPath(first.tool);
   const retriedPath = toolPath(next.tool);
 
-  if (path || retriedPath) return path === retriedPath;
+  const fileOperation =
+    first.server === undefined &&
+    (kind === "read" || kind === "edit" || kind === "write" || kind === "delete" || kind === "move");
+
+  if (fileOperation && (path || retriedPath)) return path === retriedPath;
 
   const args = normalizedRetryArgs(first.tool.args);
 
