@@ -85,6 +85,8 @@ public final class WorkspaceView extends FrameLayout {
 
     public void setOnWorkspaceListener(Listener listener) { events = listener; }
 
+    public void setDark(boolean dark) {}
+
     public void setConfig(String raw) {
         if (origin != null) return;
         try {
@@ -125,7 +127,7 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setSupportMultipleWindows(true); // Send popup requests to onCreateWindow so they can be denied.
         prefs.setUserAgentString(prefs.getUserAgentString() +
-            " DexWorkspace/1 DexPlatform/Android DexEmbedded/1 DexArtifactViewer/1");
+            " DexWorkspace/1 DexPlatform/Android DexShell/2 DexArtifactViewer/1");
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
         page.setWebChromeClient(new Chrome());

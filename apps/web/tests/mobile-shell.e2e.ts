@@ -470,3 +470,100 @@ test("desktop and tablet keep their sidebar navigation", async ({ app, browser, 
   await expect(browser).toHaveURL("/board");
   await expect(screen.getByRole("navigation", "Primary navigation")).toBeHidden();
 });
+
+test("mobile thin shell restores its route, reports Back, and opens a shared draft", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport(phone);
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
+    });
+    Object.assign(window, {
+      __dexHostToken: "mobile-test",
+      dexHost: {
+        postMessage(_token: string, raw: string) {
+          const message = JSON.parse(raw);
+
+          if (message.op === "canGoBack") sessionStorage.setItem("test.can-go-back", raw);
+        },
+      },
+    });
+  });
+
+  const backState = () =>
+    browser.evaluate(() => JSON.parse(sessionStorage.getItem("test.can-go-back") ?? "null"));
+
+  // Given a fresh workspace, the root opens Bots and offers Back to Android.
+  await app.open("/");
+  await expect(browser).toHaveURL("/bots");
+  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: false });
+
+  // When a sheet opens, then Back goes to Web until the sheet closes.
+  await screen.getByRole("button", "New bot", { exact: true }).click();
+  await expect(screen.getByRole("dialog", "Create bot")).toBeVisible();
+  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
+  const back = () => browser.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back")));
+
+  await back();
+  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: false });
+
+  // A share on Board opens the selected Bot's Main and prefills its draft.
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Share target", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await screen
+    .getByRole("navigation", "Primary navigation")
+    .getByRole("link", /^Board/)
+    .click();
+  await expect(browser).toHaveURL("/board");
+  await browser.evaluate((botId) => {
+    window.dispatchEvent(new CustomEvent("dex-native-share", { detail: { botId, text: "Shared notes" } }));
+  }, bot.id);
+  const target = `/b/${bot.id}`;
+
+  await expect(browser).toHaveURL(target);
+  await expect(screen.getByRole("textbox", "Message Share target")).toHaveValue("Shared notes");
+  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
+
+  // A new document at the workspace root restores the last route.
+  await app.open("/");
+  await expect(browser).toHaveURL(target);
+  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
+  await back();
+  await expect(browser).toHaveURL("/bots");
+  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: false });
+});
+
+test("the collapsed iPad sidebar toggle clears the top safe area", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 834, height: 1194 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
+    const matchMedia = window.matchMedia.bind(window);
+
+    window.matchMedia = (query) => matchMedia(query.replace("(pointer: coarse)", "(min-width: 0px)"));
+  });
+  await app.open("/b/default");
+  const collapse = screen.getByRole("button", "Collapse sidebar");
+
+  await expect(collapse).toBeVisible();
+  await browser.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: { top: 24, right: 0, bottom: 0, left: 0, keyboard: 0 },
+      }),
+    );
+  });
+  await collapse.click();
+  const toggle = screen.getByRole("button", "Show sidebar", { exact: true });
+
+  await expect(toggle).toBeVisible();
+  await expect.poll(async () => (await toggle.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+});

@@ -19,6 +19,7 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 		c.Cancel()
 		w.Hide()
 	})
+	desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
 	desktop.SetWindowMaterial(cx, core.WindowMaterialSidebar)
 	showWindow := w.Focus
 	switchWorkspace := func() { showWindow(); openSettings() }
@@ -52,6 +53,7 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 		desktop.SetApplicationMenu(cx, []core.MenuItem{
 			{Label: "Dex", Items: dex},
 			{Label: locales.MenuFile(cx), Items: []core.MenuItem{
+				item(locales.MenuNewSession(cx), "mod+n", "new-session"),
 				{Label: locales.QuickAskMenu(cx), OnSelect: toggleQuickAsk},
 				item(locales.MenuOpenBoard(cx), "mod+shift+b", "board"),
 				separator,
@@ -64,8 +66,8 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 			}},
 			{Label: locales.MenuView(cx), Items: []core.MenuItem{
 				item(locales.MenuSearch(cx), "mod+k", "search"),
-				item(locales.MenuToggleSidebar(cx), `mod+\`, "toggleSidebar"),
-				item(locales.AllSessions(cx), "", "allSessions"),
+				item(locales.MenuToggleSidebar(cx), `mod+\`, "toggle-sidebar"),
+				item(locales.MenuSessions(cx), "mod+j", "switcher"),
 				separator,
 				{Role: core.MenuToggleFullScreen},
 			}},

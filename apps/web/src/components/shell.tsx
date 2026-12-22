@@ -5,6 +5,9 @@ import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { getMainSessionOptions } from "../api/generated/@tanstack/react-query.gen";
+import type { NotificationsEvent } from "../api/generated/types.gen";
 import { NavigationContext, useNavigationModel, useNavigation } from "../lib/navigation-model";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { PanelLeft, X } from "lucide-react";
@@ -16,6 +19,7 @@ import {
   type NativeCommand,
   type NativeShare,
   closeTopNativeOverlay,
+  documentInBackground,
   handoffNativeRoute,
   isEmbeddedNativeWeb,
   isNativeThinShell,
@@ -23,6 +27,7 @@ import {
   nativeUpgradeURL,
   listenToEmbeddedShell,
   listenToThinShell,
+  isNativeMobile,
   postNativeHost,
   sessionRoute,
   useNativeOverlayCount,
@@ -383,6 +388,53 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const [lastBot, setLastBot] = useState<string>();
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
   const switcher = useRef<() => void>(undefined);
+  const watchedBot = routeBot ?? lastBot ?? "default";
+
+  const { data: mainSession } = useQuery({
+    ...getMainSessionOptions({ path: { botId: watchedBot } }),
+    enabled: thinShell,
+  });
+
+  const mainId = mainSession?.id;
+
+  const onCurrentMainForeground = useEffectEvent(() => {
+    const normalized = path.replace(/\/+$/, "");
+    const botPath = `/b/${watchedBot}`;
+
+    return (
+      (normalized === botPath || (mainId !== undefined && normalized === `${botPath}/s/${mainId}`)) &&
+      !documentInBackground()
+    );
+  });
+
+  useEffect(() => {
+    if (!thinShell || !mainId) return;
+    const source = new EventSource(`/api/bots/${encodeURIComponent(watchedBot)}/sessions/${mainId}/events`);
+
+    source.addEventListener("notifications", (message: MessageEvent<string>) => {
+      try {
+        const event: NotificationsEvent = JSON.parse(message.data);
+
+        if (event.initial || onCurrentMainForeground()) return;
+
+        for (const notice of event.notifications) {
+          postNativeHost({
+            op: "notify",
+            kind: "notice",
+            botId: watchedBot,
+            sessionSeg: "main",
+            itemId: notice.id,
+            title: "Dex",
+            body: notice.text,
+          });
+        }
+      } catch {
+        // Skip an invalid notice event.
+      }
+    });
+
+    return () => source.close();
+  }, [thinShell, watchedBot, mainId]);
 
   const registerSwitcher = useCallback((open: () => void) => {
     switcher.current = open;
@@ -434,8 +486,29 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   });
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
-    putMainSessionDraft(share.botId ?? routeBot ?? lastBot ?? "default", share.text, share.files);
+    const targetBot = share.botId ?? routeBot ?? lastBot ?? "default";
+    putMainSessionDraft(targetBot, share.text, share.files);
+    const targetHref = sessionRoute(targetBot, "main");
+
+    if (location.href !== targetHref) void router.navigate({ href: targetHref });
   });
+
+  const canGoBack = overlays > 0 || !tabRoot;
+  const reportCanGoBack = useEffectEvent(() => postNativeHost({ op: "canGoBack", canGoBack }));
+
+  useEffect(() => {
+    if (thinShell && isNativeMobile() && path !== "/") {
+      try {
+        localStorage.setItem("dex.last-route", location.href);
+      } catch {
+        // Keep navigation available if storage is disabled.
+      }
+    }
+  }, [thinShell, path, location.href]);
+
+  useEffect(() => {
+    if (thinShell) postNativeHost({ op: "canGoBack", canGoBack });
+  }, [thinShell, canGoBack]);
 
   const resendBadge = useEffectEvent(() => postNativeHost({ op: "badge", count: attentionCount }));
 
@@ -445,7 +518,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         onBack: receiveBack,
         onShare: receiveShare,
         onCommand: receiveCommand,
-        onReady: resendBadge,
+        onReady: () => {
+          resendBadge();
+          reportCanGoBack();
+        },
       });
   }, [router, thinShell]);
 
@@ -627,7 +703,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
               aria-label="Show sidebar"
               title="Show sidebar"
               onClick={togglePad}
-              className="absolute top-2 left-2 z-20 flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="dex-pad-sidebar-toggle absolute z-20 flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <PanelLeft size={16} />
             </button>

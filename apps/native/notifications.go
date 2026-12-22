@@ -59,6 +59,7 @@ func (h *workspaceHost) openNotification(id string) {
 
 type nativeNotifications struct {
 	requested  bool
+	seen       map[string]struct{}
 	pending    []core.Notification // Non-nil while the first permission request is outstanding.
 	badge      int
 	generation uint64
@@ -66,6 +67,7 @@ type nativeNotifications struct {
 
 func (n *nativeNotifications) clearPending() {
 	n.generation++
+	clear(n.seen)
 	if n.pending != nil {
 		n.pending = n.pending[:0]
 	}
@@ -76,6 +78,13 @@ func (n *nativeNotifications) show(cx *core.Scope, target string, msg hostMessag
 	if _, _, ok := parseNotificationID(id); !ok || msg.Title == "" {
 		return
 	}
+	if _, seen := n.seen[id]; seen {
+		return
+	}
+	if n.seen == nil {
+		n.seen = make(map[string]struct{})
+	}
+	n.seen[id] = struct{}{}
 	notice := core.Notification{ID: id, Title: msg.Title, Body: msg.Body}
 	if n.pending != nil {
 		n.pending = append(n.pending, notice)

@@ -7,7 +7,7 @@ import { applySessionEvent, emptySessionState } from "./session-state";
 import { refreshSessions } from "./queries";
 import { checkSession } from "./session";
 import { dexTool } from "./tools";
-import { documentInBackground, isNativeWorkspace, postNativeHost } from "./native-host";
+import { documentInBackground, isNativeThinShell, isNativeWorkspace, postNativeHost } from "./native-host";
 
 // A reconnect replaces live items with a snapshot and keeps the loaded history prefix.
 export function useSessionStream(sessionId: number, knownMain = false) {
@@ -68,6 +68,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
             event.type === "notifications" &&
             !event.initial &&
             isNativeWorkspace() &&
+            !(isNativeThinShell() && mainSession()) &&
             documentInBackground()
           ) {
             for (const notice of event.notifications) {

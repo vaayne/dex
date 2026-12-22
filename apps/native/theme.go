@@ -13,41 +13,6 @@ func androidPlatform(cx *core.Scope) bool {
 	return cx.Env().OS() == core.OSAndroid
 }
 
-// stackNavigation covers platforms whose chat header keeps a stack title and
-// a More menu instead of the desktop breadcrumb.
-func stackNavigation(cx *core.Scope) bool {
-	return touchPlatform(cx) || cx.Env().OS() == core.OSMacOS
-}
-
-// workspaceSidebar reports whether the platform uses the workspace sidebar.
-// It is false only for iPhone, which navigates with tabs and a stack.
-func workspaceSidebar(cx *core.Scope) bool {
-	return stackNavigation(cx) && showSidebarDrawer(cx)
-}
-
-func iphoneNav(cx *core.Scope) bool {
-	return !showSidebarDrawer(cx) && phoneNav(cx)
-}
-
-func phoneNav(cx *core.Scope) bool {
-	return (androidPlatform(cx) || !showSidebarDrawer(cx)) && windowLayoutTier(cx.Env().Window()) == tierMobile
-}
-
-// largeHeaderText reports that the header needs the large-text layout: one
-// wrapping title instead of the compact two-line stack.
-func largeHeaderText(cx *core.Scope) bool {
-	return (iphoneNav(cx) || androidPlatform(cx)) && cx.Env().FontScale() > 1.2
-}
-
-// showSidebarDrawer reports whether the desktop-style sidebar drawer is
-// mounted. Only iPhone excludes it; iPad, Android, and macOS keep their
-// existing drawer path. It keys on the device idiom, not the window tier,
-// so resizing a window never flips the mount and remounts the warm canvas.
-func showSidebarDrawer(cx *core.Scope) bool {
-	env := cx.Env()
-	return env.OS() != core.OSIOS || env.Idiom() != core.IdiomPhone
-}
-
 func shellSizes(cx *core.Scope) tokens.Sizes {
 	if touchPlatform(cx) {
 		sizes := tokens.Touch()

@@ -18,30 +18,15 @@ Dex uses a native shell with one warm WebView for each open workspace. See
 
 ## Native-first boundaries
 
-- **Native shell:** All platforms share one responsive `SidebarShell` driven by
-  window size. Mobile (`width < 640` or `height < 500`) uses bottom tabs on
-  iOS and Android. At Pad width (640 to 1023 pt with at least 500 pt
-  height), Android and pointer windows use a rail and drawer. Desktop
-  docks the sidebar at 1024 pt or wider. On macOS and Android, collapse the sidebar
-  to a rail. At Pad width, use the macOS title bar or the Android rail to open the drawer.
-  NSGo owns the macOS title bar, material, and menus.
-- **iPad, macOS and Android tablets:** The sidebar lists Board and Integrations
-  under Workspace, the Bots list, and Settings. It has no Sessions list; the
-  Chat header opens the shared Session Switcher Popover (`⌘J` on desktop) and
-  phones open the Switcher Sheet. The iPad split view has no tabs. Its sidebar
-  opens in landscape and remembers the portrait toggle. The default width is
-  340 pt. The unified More menu holds Artifacts, Remote desktop when
-  available, Automations, and Bot Settings; New session lives only in the
-  Switcher.
-- **Warm canvas:** Mount one `DexEmbedded/1` WebView at workspace startup.
-  It stays mounted across layout tier
-  changes and shows Chat, Board, Task Detail, Artifacts, Integrations, and
-  configuration pages.
-  Hiding it on the native Bots and Sessions pages preserves the loaded document, stream,
-  and current Web drafts until the workspace closes. Drafts follow standalone
-  Web rules. Switching workspaces, forgetting a workspace, or returning to
-  sign-in removes the canvas. See the
-  [embedded pane contract](web.md#embedded-pane-contract).
+- **Thin shell:** Mount one full-screen `DexShell/2` WebView at the workspace
+  root. Keep it mounted across routes, window sizes, and rotation.
+  Switching workspaces, forgetting a workspace, or returning to sign-in
+  removes the WebView.
+- **Workspace UI:** Web owns routes, tabs, the sidebar, the Session Switcher,
+  and workspace pages at every size. See the [thin shell contract](web.md#thin-native-shell-contract).
+- **OS services:** Native owns the connection screen, secure credentials,
+  the workspace switcher, file pickers, the separate HTML preview, notices,
+  the status widget, Live Activities, and macOS Quick Ask.
 
 ## Connection and sign-in
 
@@ -58,21 +43,21 @@ Dex writes a host-only `dex_session` cookie before it loads an authenticated
 WebView. The cookie has `HttpOnly`, `SameSite=Strict`, and `Path=/`. HTTPS
 origins also use `Secure`. On Apple, Dex waits for the write to the isolated
 `WKWebsiteDataStore`. On Android, Dex writes through `CookieManager` and flushes
-the store before loading. JavaScript cannot read the token. An embedded 401
+the store before loading. JavaScript cannot read the token. A workspace 401
 returns to native sign-in.
 
 On switch or forget, run `ClearSiteData` and delete the old origin's token
 with `Secrets.Delete`. Keep data for two ports on the same host separate.
 Android cookies are host-scoped, so clearing before a switch is mandatory.
 
-## Embedded WebView bridge
+## Workspace WebView bridge
 
 The pane uses these signals and transports:
 
 - The host adds `DexWorkspace/1` to the user agent, followed by
   `DexPlatform/macOS`, `DexPlatform/iOS`, or `DexPlatform/Android`. The
-  pane also sends `DexEmbedded/1`. The Web client uses this token to omit
-  its workspace shell and Bot title bar. `BotLayout` still owns the Main timeline.
+  WebView also sends `DexShell/2`. Web still accepts the legacy
+  `DexEmbedded/1` token during the transition.
 - Web opens `dex-workspace://settings`. The host opens the native workspace
   switcher. This does not select a workspace or clear sign-in data.
 - In local mode, the bridge sends HTTP requests to the in-process Dex server
@@ -101,69 +86,34 @@ not UI state. Quick Ask and the native store use the same workspace client.
 - **Workspace recovery:** A saved remote server gets a recovery screen if the
   connection or pane fails. **Retry** checks the same origin. **Switch Workspace**
   opens the connection form. Opening the form alone does not clear sign-in data.
-- **macOS:** `SidebarShell` owns the title bar, window drag area, and sidebar.
-  The connection screen uses its own native drag area. Dex saves the sidebar
-  width and visibility. The Dex, File, and View menus open native Settings,
-  Board, and Search, or toggle the sidebar. The close button hides the main
-  window. Use the Dock icon, tray **Show Dex**, or `Control+Option+Cmd+D`
-  to restore it. `Cmd+Q` stops the local runtime and exits.
-- **iOS and Android:** Restore the last valid route for each workspace.
-  A launch link or shared draft takes priority. On first launch, open Bots
-  in the Mobile tier and the default Bot Main Chat at larger sizes.
-  In Mobile, show tabs on Bots, Board, Integrations, and Settings → General.
-  iPhone and Android keep tabs on child pages. Hide tabs while a Web overlay, dialog,
-  or keyboard is open.
-  Board shows the attention count, capped at `99+`. Tap Bots again to scroll
-  to the top. Pull to refresh or hold a Bot row to open its menu. On phones,
-  the centered two-line Chat trigger opens the Session Switcher sheet: the
-  only New session action, search, Bot pills, Main chat, the complete
-  parent/child tree with live statuses and mark-read actions, and All sessions.
-  On Android the sheet also contains the parent Session and Task links when
-  available. The unified More menu is identical on iOS, Android, and Web:
-  Artifacts, Remote desktop: <Runner> when available, Automations with its
-  failure indicator, and Bot settings with its draft indicator. At large text
-  sizes, header titles wrap instead of clipping. On iPhone the Bots header has
-  only Create Bot.
-- **Back:** Close native dialogs and Activity first. Then send
-  `dex-native-back` for a Web overlay. Otherwise open the parent page.
-  In the tab layout, Main Chat returns to Bots and task detail returns to
-  Board. On Apple devices and Android, Bot Settings and Board return to the Chat that
-  opened them. Integrations for a Bot returns to Bot Settings first.
-  Global Automations and Artifacts
-  return to Bots. All sessions returns to its source across filter changes.
-  On iPhone, swipe from the leading edge for the same action.
-- **Search:** `Cmd+K` or the native Search button opens `CommandDialog`. It
-  filters the navigation model locally. Questions appear under Sessions.
-  Find Tasks on Board or in Web search. The dialog also offers Switch
-  Workspace, Quick Ask on macOS and Check for App Updates where available.
-- **Appearance:** Settings → General stores and updates the choice of System,
-  Light, or Dark through the `appearance` host message. Dex restores it at
-  launch and sends `dex-native-appearance` to the ready pane. The widget
-  follows the OS surface appearance. The native surfaces use the
-  [Dex theme](../../apps/web/theme/tokens.json).
-- **Reading width:** Desktop layout tier (`width >= 1024` and `height >= 500`)
-  stores the chat reading width (`centered` or `wide`, up to `1280px`) under
-  `dex.chat.width`, exposes a quick toggle in the Desktop chat header and the
-  **Wide reading width** switch in **Settings → General** under Appearance, and
-  synchronizes it bidirectionally with the ready embedded pane via
-  `dex-native-chat-width` and `chatWidth`.
-- **Pane readiness:** Web sends `{op: "ready", embedded: true}` after it attaches
-  its listeners. Android sends a readiness event after it adds the page token.
-  The host sends `dex-native-navigate` when it selects a different Web route.
-  Web confirms the route with `embeddedRoute`, sends a child session title
-  with `embeddedTitle`, reports the Runner desktop entry for the shell
-  header with `embeddedDesktop` (the shell answers with
-  `dex-native-desktop-toggle`), and reports open overlays with
-  `embeddedOverlay`.
-  The [quota bridge](web.md#cli-quota) supplies the sidebar, drawer and pointer Pad rail.
-  Closing quota details returns keyboard focus to the entry or to the control
-  that opened the drawer if the drawer has closed.
-  On phones, the embedded General page shows quota above its settings.
-  The host sends `dex-native-action` for selections. Web resolves routes.
-  While a native list is visible, the host accepts a Chat handoff through
-  `openNativeRoute` only from a ready pane with a confirmed route and no
-  pending navigation. Other Web destinations require a selection before
-  a route report can replace the list. Web sends `authRequired` on a 401.
+- **macOS:** NSGo hides the system title bar and keeps the traffic lights.
+  It adds an 8 pt drag strip and a leading drag area up to 52 pt wide.
+  Both areas disappear in full screen. Dex reports the title bar height
+  and traffic light width in `dex-native-geometry`. The app menus send
+  `dex-native-command` for Settings, New Session, Board, Search, Sessions,
+  and Toggle Sidebar. The close button hides the window. Use the Dock,
+  tray **Show Dex**, or `Control+Option+Cmd+D` to restore it.
+- **Startup on iOS and Android:** Web restores the last route for the
+  workspace. On first launch, Web opens Bots below 40 rem and Main at
+  larger widths. A queued system link or share can select another route.
+- **Back:** The native workspace switcher and HTML preview take Back first.
+  Web reports `canGoBack` when an overlay is open or the route has a parent.
+  Native sends `dex-native-back` only when Web can handle it. Web closes the
+  top overlay first or opens the parent route. Android can leave Dex at a
+  root page. On iOS, swipe from the leading edge for the same action.
+- **Appearance:** Web sends the saved System, Light, or Dark choice with
+  `appearance`. Native applies it and sends `dex-native-appearance` to Web.
+  The native container and WebView use the Atelier background color before
+  the page loads. Local macOS keeps the background clear so the sidebar
+  window material shows through. Remote macOS and iOS use an opaque color.
+  Android shows the themed root behind the WebView.
+- **Geometry:** Web applies safe-area insets on all mobile window sizes.
+  Native reserves the keyboard inset only while the keyboard is visible.
+- **Readiness:** Web installs its listeners and sends
+  `{op: "ready", embedded: false}`. Android repeats the handshake after
+  it sets the page token. The host then sends waiting routes with
+  `dex-native-navigate` and sends pending shares. Web sends `authRequired`
+  when the server returns 401.
 - **MCP OAuth and files:** The ready pane can request `mcpOAuth` with the start
   URL and nonce. The host opens the system session only for the workspace
   origin or local relay. It checks the callback and nonce before sending
@@ -182,9 +132,9 @@ not UI state. Quick Ask and the native store use the same workspace client.
   options).
 - **Share intake:** Dex holds mobile text, links, images, and PDFs for the
   active workspace. It reads at most 10 files and 10 MiB per batch. Switching
-  workspaces drops pending shares. Dex opens Main for the active Bot or the
-  default Bot. The host sends `dex-native-share` with that Bot ID after Web
-  reports readiness. Web adds the text and files to the matching Main draft.
+  workspaces drops pending shares. The host sends `dex-native-share` after
+  Web reports readiness. Web chooses the target Bot, adds the text and files
+  to its draft, and opens Main.
 - **Artifacts:** The workspace entry opens `/artifacts` in the canvas. The Chat
   More menu's Artifacts item opens the same global directory filtered to the
   current Bot; there is no header popover. Back from a Chat entry returns to
@@ -217,7 +167,7 @@ not UI state. Quick Ask and the native store use the same workspace client.
 - **Network limit:** These platform controls do not promise offline HTML.
   In a browser the original response sandbox and CSP are unchanged; see
   [Artifacts](files.md#artifacts-and-file-delivery).
-- **App info and updates bridge:** Once the embedded pane reports readiness,
+- **App info and updates bridge:** Once the workspace reports readiness,
   the host pushes `dex-native-app-info` with the app version, build, update
   management mode (`self`, `page`, `store`, `development`, `channel`, or
   `unavailable`), store name, available version, last check time, and in-app
@@ -227,9 +177,9 @@ not UI state. Quick Ask and the native store use the same workspace client.
   only when ready and `ManagedSelf` or `ManagedPage`.
 - **Updates:** Stable Mac and Android releases update from their appcasts.
   Across macOS, iOS, and Android, **Settings → About** renders **This app**
-  from `dex-native-app-info`, shows **Check for app updates** (and Search
-  offers **Check for App Updates…**) for `self` and `page` builds, and shows
-  a channel explanation for development or store-managed builds. Local
+  from `dex-native-app-info`, shows **Check for app updates** for `self` and
+  `page` builds, and shows a channel explanation for development or
+  store-managed builds. Local
   workspaces hide server self-upgrade controls and explain that the workspace
   updates with the app. Development builds use `-channel none` and do not
   check. See
@@ -255,40 +205,12 @@ closes. A failed or cancelled attempt does not close the relay because another
 attempt can use it. See [MCP browser authorization](skills-and-integrations.md#mcp-browser-authorization)
 for the server contract.
 
-## Native workspace views
+## Workspace pages
 
-- **Bots and Sessions:** Web sends `navigationModel` with root items, badges,
-  Bots, the current Bot, Session groups and Session Artifacts. Each update
-  replaces the previous snapshot. Until the first snapshot arrives, the
-  shell shows a loading message. If the pane or model stays unavailable,
-  **Reload** starts a new pane. A host reset restarts the same two-second warning.
-  Pull to refresh sends `refreshNavigation` to Web and keeps the pane mounted.
-- **Sessions:** Tap the Chat title on a phone to open the Session Switcher
-  Sheet, or the desktop/iPad header trigger to open the Popover (also `⌘J`).
-  Its shared panel holds New session, search, Bot pills, Main chat, the
-  complete parent/child tree, live statuses, unread mark-read actions, and All
-  sessions. Native uses the same surface instead of a sidebar Sessions group.
-  **All sessions** filters by title, kind and Bot. Delegated rows match both
-  the source Bot and the executing Bot. The executing Bot owns the action.
-  Web supplies the available actions. Native keeps the controls for Fork,
-  Compact, Clear Main and marking one or all unread results as read.
-- **Bot menu:** Row and header menus use the same action order from Web:
-  Artifacts, Remote desktop when available, Automations, Bot settings. Main
-  has a real Session ID even when its route omits it.
-- **Board and Task Detail:** Board loads task lists on demand and keeps attention
-  data in the native store. A question opens its Chat. An owner review opens Task
-  Detail. An approval uses the review sequence shown on that screen. If the
-  server returns a conflict, Dex reloads the Task and waits for a new decision.
-  Request Changes requires a note.
-- **Chat:** Dex streams the active Session and reloads its details when the
-  session topic changes. It keeps earlier committed messages across reconnects.
-  The history request has separate cursors for messages and notices. Expand a
-  tool or reasoning block to load its full content if the server shortened it.
-  Message and question retries use the same request ID if the request is unchanged.
-  The Web canvas owns responsive composer settings and Jump placement. The host
-  owns the keyboard and safe-area geometry. On iOS, a workspace file input opens
-  an action sheet offering Photo Library (the system photo picker) or Choose
-  Files (the document picker); picked photos reach WebKit as temporary files.
+Web uses its [workspace navigation](web.md#workspace-navigation) and
+[Session controls](web.md#session-controls) on each platform. On iOS, a
+workspace file input offers Photo Library or Choose Files. Dex gives WebKit
+temporary files for the photos.
 
 ## Quick Ask, widgets, and Live Activities
 

@@ -94,6 +94,34 @@ func TestUserOpensSessionFromNotifyUserNotification(t *testing.T) {
 	}
 }
 
+func TestUserSeesOneNotificationForEachNoticeID(t *testing.T) {
+	t.Parallel()
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		var notices nativeNotifications
+		show := func(body string) {
+			notices.show(cx, "local", hostMessage{
+				Kind: "notice", BotID: "default", SessionSeg: "main", ItemID: "notify:default/42",
+				Title: "Dex", Body: body,
+			})
+		}
+		return core.View{Children: []core.Node{
+			ui.Button{Text: "First", OnPress: func() { show("First delivery") }},
+			ui.Button{Text: "Repeat", OnPress: func() { show("Repeat delivery") }},
+			ui.Button{Text: "Reset", OnPress: notices.clearPending},
+		}}
+	})
+	app.Press("role:button First")
+	app.Press("role:button Repeat")
+	if len(app.Notifications) != 1 || app.Notifications[0].Body != "First delivery" {
+		t.Fatalf("the duplicate changed the notice: %+v", app.Notifications)
+	}
+	app.Press("role:button Reset")
+	app.Press("role:button Repeat")
+	if len(app.Notifications) != 1 || app.Notifications[0].Body != "Repeat delivery" {
+		t.Fatalf("the reset kept the old notice ID: %+v", app.Notifications)
+	}
+}
+
 func TestUserCannotOpenMalformedNotificationRoutes(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{

@@ -89,6 +89,7 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 		cx.Post(onFailure)
 		return nil
 	}
+	configJSON := string(encoded)
 	active, alert := true, false
 	cx.Cleanup(func() { active = false })
 	ref := new(core.Ref)
@@ -126,7 +127,7 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 	}
 	return core.Native{
 		Component: dexWebComponent,
-		Props:     map[string]any{"config": string(encoded)},
+		PropsFunc: func() map[string]any { return map[string]any{"config": configJSON, "dark": cx.Dark()} },
 		Ref:       ref,
 		TestID:    "dex-workspace",
 		Style:     core.Style{FlexGrow: 1},

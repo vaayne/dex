@@ -11,20 +11,20 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 ## Use Dex on macOS
 
 - Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Quick Ask…**, **Switch Workspace**, and **Quit Dex**.
-- Press `Cmd+K` to search Bots, recent Sessions, items that need attention (questions, CLI waits, Task reviews, and Task attention items), workspace pages (including **Automations** and **All sessions**), and actions (including **Check for App Updates…** on release builds).
+- Press `Cmd+K` to search Bots, recent Sessions, items that need attention (questions, CLI waits, Task reviews, and Task attention items), and workspace pages (including **Automations** and **All sessions**).
 - Press `Control+Option+Cmd+Space` to open or hide **Quick Ask**. Use it in a local workspace, an open Dex service at `127.0.0.1`, or a remote workspace after you sign in. To sign in again, open the main window.
 - Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.
 - Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
-- On release builds, open **Settings → About** or choose **Check for Updates…** from the menu bar or Search to check for app updates. Development builds and store-managed builds display the app version and update channel note without a check button. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
+- On release builds, open **Settings → About** or choose **Check for Updates…** from the menu bar to check for app updates. Development builds and store-managed builds display the app version and update channel note without a check button. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
 
-The native shell keeps one warm `DexEmbedded/1` canvas for Chat, Board, Task Detail, Automations, Artifacts, Integrations, and Settings. It hides the canvas on the native Bots and Sessions pages. On desktop, the chat header toggle and **Settings → General → Wide reading width** switch the chat column between centered and wide layouts.
+Dex opens the full workspace in one `DexShell/2` WebView. Web owns workspace navigation and pages. Native owns connections, secure sign-in, the workspace switcher, OS services, and macOS Quick Ask.
 
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 
 ## Download the Android app
 
-On a 64-bit ARM phone with Android 9 or later, download `dex-<version>-android-arm64.apk` and its `.sha256` file from the same GitHub Release. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. A stable release checks for the next stable release when you open it, at most once a day, and you can also check manually from **Settings → About** or **Search** (**Check for App Updates…**). Confirm the prompt to install it. You can also install later releases over the existing app yourself; the app keeps your workspace data and selection. Debug builds use another key and cannot update a release install.
+On a 64-bit ARM phone with Android 9 or later, download `dex-<version>-android-arm64.apk` and its `.sha256` file from the same GitHub Release. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. A stable release checks for the next stable release when you open it, at most once a day, and you can also check manually from **Settings → About**. Confirm the prompt to install it. You can also install later releases over the existing app yourself; the app keeps your workspace data and selection. Debug builds use another key and cannot update a release install.
 
 The app uses Android System WebView. Keep it up to date; older versions can lack the browser features your server uses. There is no Play Store release.
 
@@ -42,7 +42,7 @@ On Android 13 or later, Live Updates require notification permission. Dex asks f
 
 ## Open a local workspace
 
-On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the native workspace. The embedded canvas sends requests through an in-process bridge and does not need a Dex access token. On macOS, a separate loopback listener accepts only `/api/cli/mcp` with a bearer token for the active CLI turn. Mobile opens no TCP listener at startup.
+On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the native workspace. The workspace WebView sends requests through an in-process bridge and does not need a Dex access token. On macOS, a separate loopback listener accepts only `/api/cli/mcp` with a bearer token for the active CLI turn. Mobile opens no TCP listener at startup.
 
 - **Mac:** The default is `~/Library/Application Support/io.recally.dex/dex`. A non-empty `DEX_DATA_DIR` in the app's environment changes this path.
 - **iPhone and Android:** The app uses the `dex` subdirectory in its private data directory (the iOS app container or Android `filesDir`). The app ignores `DEX_DATA_DIR`. Mobile tools do not inherit a login shell environment. Shell tools and stdio MCP servers need executables and process support from the device OS.
@@ -57,11 +57,11 @@ The app saves your workspace choice and reopens it on launch. Local mode can mak
 - **iPhone and Android:** Enter a reachable HTTPS origin, such as `https://dex.example.com`. The app has no default address. An origin contains a scheme, host, and optional port. Do not include a path, query, fragment, or credentials.
 - **Remote access:** Follow [Deploy an HTTPS entry point](../../README.md#deploy-an-https-entry-point). The server must require a Dex token even when the reverse proxy uses a loopback upstream. Use a certificate the client trusts. Do not disable certificate checks or expose a plain HTTP listener to the network.
 
-To switch between local and remote workspaces, use **Switch Workspace** in the sidebar or the native **Settings** tab. The switcher does not clear sign-in until you select a different workspace or forget the current one.
+To switch between local and remote workspaces, use **Switch Workspace** in the sidebar or **Settings → General**. The switcher does not clear sign-in until you select a different workspace or forget the current one.
 
 If the app cannot reach a saved server at launch or the native workspace view fails, the app shows a recovery screen for that server. **Retry** opens the same server without changing the saved address or clearing sign-in data. **Switch Workspace** opens the connection screen. A network interruption while the workspace view stays open uses the web UI's existing reconnect behavior.
 
-Enter the access token in the **Remote Server** card when Dex asks for it. Run `dex token` on the server to get the token. If Dex cannot save the token in the platform secure store, it leaves the sign-in form open. The embedded canvas signs in automatically. If the remote server does not support embedded mode, Dex shows an upgrade notice. Selecting another workspace or selecting **Forget server** deletes the old server token and clears its WebView sign-in. **Forget Workspace** leaves local workspace files in place. The WebView blocks navigation outside the configured scheme, host, and port.
+Enter the access token in the **Remote Server** card when Dex asks for it. Run `dex token` on the server to get the token. If Dex cannot save the token in the platform secure store, it leaves the sign-in form open. The workspace WebView signs in automatically. Selecting another workspace or selecting **Forget server** deletes the old server token and clears its WebView sign-in. **Forget Workspace** leaves local workspace files in place. The WebView blocks navigation outside the configured scheme, host, and port.
 
 MCP OAuth uses the system authentication session on macOS, iOS, and Android. It works in local and remote workspaces when both the app and server support it. A local workspace opens a temporary loopback relay only when MCP OAuth starts. No OAuth listener opens at startup. The macOS OAR listener is separate. If an older remote server does not support in-app OAuth, open the Dex origin in your browser and start OAuth there.
 
@@ -142,7 +142,7 @@ The command does not need a connected phone. It does not use `-run`. A future de
 
 `updates.key` in `nsgo.yaml` is the public key from `mise exec -- go tool nsgo keygen`. The secret key is in the password manager and in the repository secret `NSGO_UPDATES_KEY`. The release builds the Mac and Android apps with `-channel direct`. NSGo writes a signed `nsgo-update.yaml` for current apps and signs the disk image and APK for legacy apps. The legacy feeds are `appcast-macos_arm64.xml` and `appcast-android_arm64.xml`.
 
-The apps check the latest stable GitHub release. Android also requires the same distribution key. See [Publication order](../../docs/dev/releasing.md#publication-order) for staged updates. Across macOS, iOS, and Android, **Settings → About** shows the native app version and update channel, and offers **Check for app updates** (as well as **Check for App Updates…** in native Search) on self-updating and store/release-page builds; development and store-managed builds show their version and channel note instead.
+The apps check the latest stable GitHub release. Android also requires the same distribution key. See [Publication order](../../docs/dev/releasing.md#publication-order) for staged updates. Across macOS, iOS, and Android, **Settings → About** shows the native app version and update channel, and offers **Check for app updates** on self-updating and store/release-page builds; development and store-managed builds show their version and channel note instead.
 
 Do not change the update key. Apps with the old key reject updates signed with a new one, so their users must install the next release by hand. Do not rename the app files on a release: the signed update files name them.
 

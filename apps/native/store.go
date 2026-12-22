@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -20,14 +19,10 @@ import (
 
 // The notification feed stays live when the OS suspends the Web pane.
 type workspaceStore struct {
-	attention      *core.Signal[*api.BoardAttention]
-	held           *core.Signal[*api.ListHeldEvents200JSONResponse]
-	cliCount       *core.Signal[int]
-	connected      *core.Signal[bool]
-	avatarImages   *core.Signal[map[string][]byte]
-	avatarInflight map[string]bool
-	avatarBots     func() []navigationBot
-	avatarMu       sync.Mutex
+	attention *core.Signal[*api.BoardAttention]
+	held      *core.Signal[*api.ListHeldEvents200JSONResponse]
+	connected *core.Signal[bool]
+	bots      *core.Signal[[]api.Bot]
 }
 
 func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspaceHost, notices *nativeNotifications, onAuthExpired func()) *workspaceStore {
@@ -35,10 +30,8 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	s := &workspaceStore{
 		attention: core.NewSignal[*api.BoardAttention](cx, nil),
 		held:      core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
-		cliCount:  core.NewSignal(cx, 0), connected: core.NewSignal(cx, false),
+		bots:      core.NewSignalFunc(cx, []api.Bot(nil), nil), connected: core.NewSignal(cx, false),
 	}
-	s.avatarImages = core.NewSignalFunc(cx, map[string][]byte{}, func(_, _ map[string][]byte) bool { return false })
-	s.avatarInflight = map[string]bool{}
 	post := func(apply func()) {
 		cx.Post(func() {
 			if ctx.Err() == nil {
@@ -47,21 +40,9 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		})
 	}
 	expire := func() { post(onAuthExpired) }
-	cx.Effect(func() { s.loadAvatarImages(ctx, client, s.avatarBots(), post, false) })
-	refreshAvatars := func() {
-		post(func() { s.loadAvatarImages(ctx, client, s.avatarBots(), post, true) })
-	}
 	refreshAttention := workspaceFeed(ctx, post, client.GetBoardAttention, s.attention.Set, expire)
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
-	refreshSettings := workspaceFeed(ctx, post, client.GetSettings, func(settings *api.Settings) {
-		cli := 0
-		for _, p := range settings.Providers {
-			if p.Api == "oar" {
-				cli++
-			}
-		}
-		s.cliCount.Set(cli)
-	}, expire)
+	refreshBots := workspaceFeed(ctx, post, client.ListBots, s.bots.Set, expire)
 	var tick func()
 	tick = func() {
 		if attention := s.attention.GetUntracked(); s.connected.GetUntracked() && attention != nil && slices.ContainsFunc(attention.Sessions, func(session api.BoardAttentionSession) bool {
@@ -75,8 +56,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	board := func() { refreshAttention(); refreshHeld() }
 	go client.streamChanges(ctx, func() {
 		board()
-		refreshAvatars()
-		refreshSettings()
+		refreshBots()
 		post(func() { s.connected.Set(true) })
 	}, func(topics []string) {
 		for _, topic := range topics {
@@ -84,9 +64,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 			case "board":
 				board()
 			case "bots":
-				refreshAvatars()
-			case "settings":
-				refreshSettings()
+				refreshBots()
 			}
 		}
 	}, expire, func() { post(func() { s.connected.Set(false) }) })
@@ -169,10 +147,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	cx.Effect(func() {
 		attention, held := s.attention.Get(), s.held.Get()
 		transcripts := mainTranscripts.Get()
-		var bots []navigationBot
-		if s.avatarBots != nil {
-			bots = s.avatarBots()
-		}
+		bots := s.bots.Get()
 		if attention == nil {
 			syncMainStreams(nil)
 			return
@@ -260,7 +235,7 @@ func streamMainTranscript(ctx context.Context, client *workspaceClient, botID st
 	}
 }
 
-func mainActivityInputs(attention *api.BoardAttention, bots []navigationBot, transcripts map[string]mainTranscriptSummary) []mainActivityInput {
+func mainActivityInputs(attention *api.BoardAttention, bots []api.Bot, transcripts map[string]mainTranscriptSummary) []mainActivityInput {
 	if attention == nil {
 		return nil
 	}
@@ -305,59 +280,6 @@ func mainActivityInputs(attention *api.BoardAttention, bots []navigationBot, tra
 		out = append(out, in)
 	}
 	return out
-}
-
-// A replacement upload keeps the same avatar name. Refresh it on a Bots
-// change or reconnect. Other navigation snapshots only need missing images.
-func (s *workspaceStore) loadAvatarImages(ctx context.Context, client *workspaceClient, bots []navigationBot, post func(func()), refresh bool) {
-	if bots == nil {
-		return
-	}
-	want := map[string]bool{}
-	for _, bot := range bots {
-		if bot.Avatar == "upload" && notificationSegment(bot.ID) {
-			want[bot.ID] = true
-		}
-	}
-	s.avatarMu.Lock()
-	for id := range s.avatarImages.GetUntracked() {
-		if !want[id] {
-			next := map[string][]byte{}
-			maps.Copy(next, s.avatarImages.GetUntracked())
-			for kept := range next {
-				if !want[kept] {
-					delete(next, kept)
-				}
-			}
-			s.avatarImages.Set(next)
-			break
-		}
-	}
-	var fetch []string
-	for id := range want {
-		if !s.avatarInflight[id] && (refresh || s.avatarImages.GetUntracked()[id] == nil) {
-			s.avatarInflight[id] = true
-			fetch = append(fetch, id)
-		}
-	}
-	s.avatarMu.Unlock()
-	for _, id := range fetch {
-		go func(botID string) {
-			data, err := client.BotAvatarImage(ctx, botID)
-			s.avatarMu.Lock()
-			delete(s.avatarInflight, botID)
-			s.avatarMu.Unlock()
-			if err != nil || len(data) == 0 {
-				return
-			}
-			post(func() {
-				next := map[string][]byte{}
-				maps.Copy(next, s.avatarImages.GetUntracked())
-				next[botID] = data
-				s.avatarImages.Set(next)
-			})
-		}(id)
-	}
 }
 
 // One request per resource can run at a time. An invalidation during a request
@@ -459,7 +381,7 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 	return count, working
 }
 
-func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []navigationBot) string {
+func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []api.Bot) string {
 	var parts []string
 	if session.TaskKey != nil {
 		if key := strings.TrimSpace(*session.TaskKey); key != "" {

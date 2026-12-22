@@ -17,14 +17,11 @@ type workspaceHost struct {
 	generation  uint64
 	send        func(string, any)
 	ready       bool
-	onContext   func(ready bool)
 	route       string
 	shares      []sharedDraft
-	onShare     func()
 	status      *nativeStatus
 	nativeStore *workspaceStore
 	pane        *webview.HostController
-	navigate    func(string) bool
 	oauthID     uint64
 	oauthCancel func()
 }
@@ -41,9 +38,6 @@ func (h *workspaceHost) switchTarget(target string) {
 }
 
 func (h *workspaceHost) openRoute(route string) {
-	if h.navigate != nil && h.navigate(route) {
-		return
-	}
 	if validStatusRoute(route) {
 		h.route = route
 		h.deliver()
@@ -52,8 +46,8 @@ func (h *workspaceHost) openRoute(route string) {
 
 func (h *workspaceHost) setReady(ready bool) {
 	h.ready = ready
-	if h.onContext != nil {
-		h.onContext(ready)
+	if h.pane != nil && h.pane.SetReady != nil {
+		h.pane.SetReady(ready)
 	}
 	h.deliver()
 }
@@ -68,15 +62,11 @@ func (h *workspaceHost) queueShare(generation uint64, draft sharedDraft) {
 		return
 	}
 	h.shares = append(h.shares, draft)
-	if h.onShare != nil {
-		h.onShare()
-		return
-	}
 	h.deliver()
 }
 
 func (h *workspaceHost) deliver() {
-	if h.onShare != nil || h.pane != nil || !h.ready || h.send == nil {
+	if !h.ready || h.send == nil {
 		return
 	}
 	if h.route != "" {
@@ -90,38 +80,22 @@ func (h *workspaceHost) deliver() {
 }
 
 type hostMessage struct {
-	Model         *navigationModel `json:"model,omitempty"`
-	Quota         *quotaSummary    `json:"quota,omitempty"`
-	Open          bool             `json:"open"`
-	Op            string           `json:"op"`
-	Embedded      bool             `json:"embedded"`
-	Value         string           `json:"value"`
-	Kind          string           `json:"kind"`
-	BotID         string           `json:"botId"`
-	SessionSeg    string           `json:"sessionSeg"`
-	ItemID        string           `json:"itemId"`
-	Title         string           `json:"title"`
-	Main          *bool            `json:"main"`
-	Channel       string           `json:"channel"`
-	AutomationID  string           `json:"automationId"`
-	ParentID      int64            `json:"parentId"`
-	ParentBotID   string           `json:"parentBotId"`
-	ParentBotName string           `json:"parentBotName"`
-	ParentTitle   string           `json:"parentTitle"`
-	ParentMain    *bool            `json:"parentMain"`
-	TaskKey       string           `json:"taskKey"`
-	TaskTitle     string           `json:"taskTitle"`
-	Body          string           `json:"body"`
-	Count         int              `json:"count"`
-	Name          string           `json:"name"`
-	ArtifactID    string           `json:"artifactId"`
-	Version       int              `json:"version"`
-	Route         string           `json:"route"`
-	URL           string           `json:"url"`
-	Nonce         string           `json:"nonce"`
-	// embeddedDesktop reports the pane's Runner desktop entry for the header.
-	DesktopAvailable  *bool  `json:"available,omitempty"`
-	DesktopRunnerName string `json:"runnerName,omitempty"`
+	Op         string `json:"op"`
+	CanGoBack  bool   `json:"canGoBack"`
+	Embedded   bool   `json:"embedded"`
+	Value      string `json:"value"`
+	Kind       string `json:"kind"`
+	BotID      string `json:"botId"`
+	SessionSeg string `json:"sessionSeg"`
+	ItemID     string `json:"itemId"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Count      int    `json:"count"`
+	Name       string `json:"name"`
+	ArtifactID string `json:"artifactId"`
+	Version    int    `json:"version"`
+	URL        string `json:"url"`
+	Nonce      string `json:"nonce"`
 }
 
 func (h *workspaceHost) setBadge(cx *core.Scope, notices *nativeNotifications, count int) {

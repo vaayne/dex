@@ -246,7 +246,9 @@ body,
 }
 
 html.dex-macos-vibrancy,
-html.dex-macos-vibrancy body {
+html.dex-macos-vibrancy body,
+html.dex-macos-vibrancy .dex-shell,
+html.dex-macos-vibrancy .dex-sidebar {
   background-color: transparent;
 }
 
@@ -269,6 +271,18 @@ html.dex-macos-vibrancy body {
 :is(.dex-markdown, input, textarea, [contenteditable]:not([contenteditable="false"]), pre, code) {
   -webkit-user-select: text;
   user-select: text;
+}
+
+.dex-pad-sidebar-toggle {
+  top: calc(var(--dex-safe-top) + 8px);
+  left: calc(var(--dex-safe-left) + 8px);
+}
+
+html.dex-thin-shell.dex-mobile .dex-shell {
+  padding-top: var(--dex-safe-top);
+  padding-right: var(--dex-safe-right);
+  padding-bottom: var(--dex-safe-bottom);
+  padding-left: var(--dex-safe-left);
 }
 
 @media (width < 40rem) {

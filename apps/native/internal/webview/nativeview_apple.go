@@ -23,6 +23,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/vaayne/dex/apps/native/internal/bridge"
+	tokens "github.com/vaayne/dex/apps/native/internal/theme"
 	"github.com/vaayne/dex/internal/artifact"
 )
 
@@ -246,13 +247,24 @@ type dexWorkspaceHost struct {
 	page       *dexAppleWebView
 	emit       func(string, any)
 	configured bool
+	dark       bool
 	closed     bool
 }
 
 func (h *dexWorkspaceHost) View() any { return h.container }
 
 func (h *dexWorkspaceHost) SetProp(name string, value any) {
-	if name != "config" || h.configured || h.closed {
+	if h.closed {
+		return
+	}
+	if name == "dark" {
+		h.dark, _ = value.(bool)
+		if h.page != nil {
+			applyDexAppleBackground(h.container, h.page.view, h.page.local != nil, h.dark)
+		}
+		return
+	}
+	if name != "config" || h.configured {
 		return
 	}
 	h.configured = true
@@ -292,6 +304,7 @@ func (h *dexWorkspaceHost) mount(page *dexAppleWebView, err error, address strin
 	h.page = page
 	// A failed local isolation rule must also suppress the capability in geometry.
 	h.emit("htmlPreview", page.previews != nil)
+	applyDexAppleBackground(h.container, page.view, page.local != nil, h.dark)
 	dexMountAppleWebView(h.container, page.view)
 	if runtime.GOOS == "darwin" {
 		if class, err := dexFocusContainerClass(); err == nil && h.container.Class() == class {
@@ -496,7 +509,7 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	if runtime.GOOS == "ios" {
 		agent = "DexWorkspace/1 DexPlatform/iOS"
 	}
-	agent += " DexEmbedded/1"
+	agent += " DexShell/2"
 	if preview {
 		agent += " " + artifactPreviewUA
 	}
@@ -528,7 +541,6 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 		return nil, errors.New("WebKit could not create the Dex web view")
 	}
 	view.Send(dexSel("setAllowsLinkPreview:"), false)
-	setDexAppleBackground(view)
 	w.view = view
 	dexWebViews[w.delegate] = w
 	view.Send(dexSel("setNavigationDelegate:"), w.delegate)
@@ -536,33 +548,34 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	return w, nil
 }
 
-func setDexAppleBackground(view objc.ID) {
-	colorClass, colorName := "NSColor", "clearColor"
+func applyDexAppleBackground(container, view objc.ID, local, dark bool) {
+	rgb := tokens.Light().Background
+	if dark {
+		rgb = tokens.Dark().Background
+	}
+	r := float64(uint8(rgb>>16)) / 255.0
+	g := float64(uint8(rgb>>8)) / 255.0
+	b := float64(uint8(rgb)) / 255.0
+	var color objc.ID
 	if runtime.GOOS == "darwin" {
-		no := dexClass("NSNumber").Send(dexSel("numberWithBool:"), false)
-		view.Send(dexSel("setValue:forKey:"), no, dexNSString("drawsBackground"))
+		class := dexClass("NSColor")
+		draw := dexClass("NSNumber").Send(dexSel("numberWithBool:"), !local)
+		view.Send(dexSel("setValue:forKey:"), draw, dexNSString("drawsBackground"))
+		if local {
+			color = class.Send(dexSel("clearColor"))
+		} else {
+			color = class.Send(dexSel("colorWithSRGBRed:green:blue:alpha:"), r, g, b, 1.0)
+			container.Send(dexSel("setWantsLayer:"), true)
+			container.Send(dexSel("layer")).Send(dexSel("setBackgroundColor:"), color.Send(dexSel("CGColor")))
+		}
 	} else {
-		// Use UIKit's adaptive color. purego can copy a block from a stale Go stack pointer.
-		colorClass, colorName = "UIColor", "systemBackgroundColor"
-	}
-	class, get := dexClass(colorClass), dexSel(colorName)
-	responds := dexSel("respondsToSelector:")
-	if class == 0 || !objc.Send[bool](class, responds, get) {
-		return
-	}
-	color := class.Send(get)
-	if color == 0 {
-		return
+		color = dexClass("UIColor").Send(dexSel("colorWithRed:green:blue:alpha:"), r, g, b, 1.0)
+		container.Send(dexSel("setBackgroundColor:"), color)
+		view.Send(dexSel("setBackgroundColor:"), color)
 	}
 	underPage := dexSel("setUnderPageBackgroundColor:")
-	if objc.Send[bool](view, responds, underPage) {
+	if objc.Send[bool](view, dexSel("respondsToSelector:"), underPage) {
 		view.Send(underPage, color)
-	}
-	if runtime.GOOS == "ios" {
-		background := dexSel("setBackgroundColor:")
-		if objc.Send[bool](view, responds, background) {
-			view.Send(background, color)
-		}
 	}
 }
 

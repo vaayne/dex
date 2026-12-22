@@ -143,7 +143,7 @@ func assertMacTitleBar(t *testing.T, app *nsgotest.App) {
 	t.Fatal("no title bar configuration")
 }
 
-func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
+func TestUserKeepsNativeMacChromeAcrossWorkspaceSwitch(t *testing.T) {
 	t.Parallel()
 	app := startMacRemoteWorkspace(t, nil)
 	assertMacTitleBar(t, app)
@@ -153,16 +153,6 @@ func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 		t.Fatal("sidebar window material not requested")
 	}
 	app.FindMounted(workspaceView)
-	app.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","chrome":true}`)
-	app.Find("id:embedded-upgrade")
-	if len(app.Query("id:dex-workspace")) != 0 {
-		t.Fatal("old server canvas remains visible behind the upgrade notice")
-	}
-	assertMacTitleBar(t, app)
-	readyNavigation(t, app)
-	app.ChooseMenu("Dex", "Settings…")
-	expectNativeRoute(t, app, `{"action":"settings"}`, "/settings")
-	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
 	app.ChooseMenu("Dex", "Switch Workspace…")
 	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
 	assertMacTitleBar(t, app)
@@ -181,9 +171,11 @@ func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {
 	})
 	commands := []struct{ menu, label, shortcut, command string }{
 		{"Dex", "Settings…", "mod+,", "settings"},
+		{"File", "New Session", "mod+n", "new-session"},
+		{"View", "Sessions…", "mod+j", "switcher"},
 		{"File", "Open Board", "mod+shift+b", "board"},
 		{"View", "Search…", "mod+k", "search"},
-		{"View", "Toggle Sidebar", `mod+\`, "toggleSidebar"},
+		{"View", "Toggle Sidebar", `mod+\`, "toggle-sidebar"},
 	}
 	item := func(menu, label string) nsgotest.MenuItem {
 		t.Helper()

@@ -171,7 +171,7 @@ func TestUserGetsHostEventsInTheRemoteWebView(t *testing.T) {
 			const post = (value) => webkit.messageHandlers.dexHost.postMessage(value);
 			window.addEventListener('dex-native-share', (event) => post(JSON.stringify([event.detail, window.remoteEvalRan])));
 			window.addEventListener('load', () => {
-				post(navigator.userAgent.includes('DexWorkspace/1 DexPlatform/macOS') && navigator.userAgent.includes(' DexEmbedded/1') && !webkit.messageHandlers.dexLocal ? 'ready' : 'bad bridge');
+				post(navigator.userAgent.includes('DexWorkspace/1 DexPlatform/macOS') && navigator.userAgent.includes(' DexShell/2') && !webkit.messageHandlers.dexLocal ? 'ready' : 'bad bridge');
 			});
 		</script>`)
 	}))
@@ -389,7 +389,7 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	var page *dexAppleWebView
 	var hostErr error
 	loaded := make(chan string, 4)
-	webReady, handoff := make(chan string, 4), make(chan string, 4)
+	webReady := make(chan string, 4)
 	if err := dexOnAppleMain(func() {
 		origin, _ := dexParseOrigin(bridge.AppleOrigin)
 		page, hostErr = makeDexAppleWebView(origin, uuid.Nil(), func(event string, data any) {
@@ -410,14 +410,10 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 				var msg struct {
 					Op       string `json:"op"`
 					Embedded bool   `json:"embedded"`
-					Route    string `json:"route"`
 				}
 				if raw, ok := data.(string); ok && json.Unmarshal([]byte(raw), &msg) == nil {
-					if msg.Op == "ready" && msg.Embedded {
+					if msg.Op == "ready" && !msg.Embedded {
 						webReady <- "ready"
-					}
-					if msg.Op == "openNativeRoute" {
-						handoff <- msg.Route
 					}
 				}
 			}
@@ -534,11 +530,16 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := await(handoff); got != "/b/default/sessions" {
-		t.Fatalf("native handoff = %q", got)
-	}
-	if got := query(); got != "sse ready|/board?bot=default|true" {
-		t.Fatalf("the pane navigated to a native route: %q", got)
+
+	for {
+		if got := query(); got == "sse ready|/sessions?bot=default|true" {
+			break
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatal("the workspace did not open All Sessions")
+		}
 	}
 }
 
@@ -553,8 +554,8 @@ func TestUserBootstrapsIsolatedWebKitSignInAndForgetsIt(t *testing.T) {
 		if r.URL.Path != "/settings/providers" || r.URL.Query().Get("fixture") != "one" {
 			t.Errorf("loaded path %q", r.URL.RequestURI())
 		}
-		if !strings.Contains(r.UserAgent(), " DexEmbedded/1") {
-			t.Error("the WebView did not announce embedded mode")
+		if !strings.Contains(r.UserAgent(), " DexShell/2") {
+			t.Error("the WebView did not announce thin shell mode")
 		}
 		cookie, _ := r.Cookie("dex_session")
 		seen <- cookie != nil && cookie.Value == token

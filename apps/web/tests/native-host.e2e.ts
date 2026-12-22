@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
+import type { NotificationsEvent } from "../src/api/generated/types.gen";
 import {
   createBot,
   createBotSession,
@@ -17,6 +18,143 @@ import {
 import { publishArtifact, waitForArtifactTurn } from "./fixtures/artifact";
 
 const hostOpsKey = "dex-test-host-ops";
+
+test("the thin shell delivers Main notices when Main is out of view", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Thin shell notices", provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const mainPath = `/b/${bot.id}`;
+
+  const sendNotice = (content: string) =>
+    sendMessage({
+      client,
+      path: { botId: bot.id, sessionId: main.id },
+      body: { id: randomUUID(), text: `notify_user ${JSON.stringify({ content })}` },
+      throwOnError: true,
+    });
+
+  await app.open(mainPath);
+  const history = "Historical Main notice";
+  await sendNotice(history);
+  await expect(screen.getByRole("article", "Notification").getByText(history)).toBeVisible();
+  await waitForArtifactTurn(client, { botId: bot.id, sessionId: main.id });
+
+  await browser.addInitScript((eventsPath) => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
+    });
+    const received: NotificationsEvent[] = [];
+    const notices: unknown[] = [];
+
+    Object.assign(window, {
+      __dexHostToken: "thin-notice-test",
+      dexHost: {
+        postMessage(_token: string, raw: string) {
+          const message = JSON.parse(raw);
+
+          if (message.op === "notify") {
+            notices.push(message);
+            sessionStorage.setItem("thin-notices", JSON.stringify(notices));
+          }
+        },
+      },
+      EventSource: class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+
+          if (url === eventsPath) {
+            this.addEventListener("notifications", (event: MessageEvent<string>) => {
+              received.push(JSON.parse(event.data));
+              sessionStorage.setItem("thin-notice-events", JSON.stringify(received));
+            });
+          }
+        }
+      },
+    });
+  }, `/api/bots/${bot.id}/sessions/${main.id}/events`);
+  const notices = () => browser.evaluate(() => JSON.parse(sessionStorage.getItem("thin-notices") ?? "[]"));
+
+  const seen = (content: string, historical: boolean) =>
+    browser.evaluate(
+      ({ text, initial }) => {
+        const events: NotificationsEvent[] = JSON.parse(sessionStorage.getItem("thin-notice-events") ?? "[]");
+
+        return events.filter(
+          (event) => event.initial === initial && event.notifications.some((notice) => notice.text === text),
+        ).length;
+      },
+      { text: content, initial: historical },
+    );
+
+  const focus = (focused: boolean) =>
+    browser.evaluate((value) => (document.documentElement.dataset.windowFocused = String(value)), focused);
+
+  const payload = (body: string) =>
+    expect.objectContaining({ op: "notify", kind: "notice", botId: bot.id, sessionSeg: "main", body });
+
+  // Given a fresh pane, then the Main transcript shows its history without a system notice.
+  await browser.reload();
+  await focus(true);
+  await expect.poll(() => seen(history, true)).toBe(2);
+  expect(await notices()).toEqual([]);
+
+  // When Main is in the foreground, a live notice stays in the transcript.
+  const foreground = "Live notice on the open Main";
+  await sendNotice(foreground);
+  await expect(screen.getByRole("article", "Notification").getByText(foreground)).toBeVisible();
+  await expect.poll(() => seen(foreground, false)).toBe(2);
+  expect(await notices()).toEqual([]);
+  await waitForArtifactTurn(client, { botId: bot.id, sessionId: main.id });
+
+  // When the same Main is opened by numeric session ID (e.g. from All sessions), foreground still suppresses notices.
+  const numericMainPath = `/b/${bot.id}/s/${main.id}`;
+  await browser.evaluate(
+    (detail) => window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail })),
+    numericMainPath,
+  );
+  await expect(browser).toHaveURL(numericMainPath);
+  const numericForeground = "Live notice on numeric Main route";
+  await sendNotice(numericForeground);
+  await expect(screen.getByRole("article", "Notification").getByText(numericForeground)).toBeVisible();
+  // FullShell, the mounted Main timeline, and SessionPage all observe the numeric Main route.
+  await expect.poll(() => seen(numericForeground, false)).toBe(3);
+  expect(await notices()).toEqual([]);
+  await waitForArtifactTurn(client, { botId: bot.id, sessionId: main.id });
+
+  // When the user returns to Bots, a short Main turn still sends a system notice.
+  await browser.evaluate(
+    (detail) => window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail })),
+    "/bots",
+  );
+  await expect(browser).toHaveURL("/bots");
+  const away = "Live notice after returning to Bots";
+  await sendNotice(away);
+  await expect.poll(notices).toEqual([payload(away)]);
+  await waitForArtifactTurn(client, { botId: bot.id, sessionId: main.id });
+
+  // When the open Main moves to the background, both streams see one notice.
+  await browser.evaluate(
+    (detail) => window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail })),
+    mainPath,
+  );
+  await expect(browser).toHaveURL(mainPath);
+  await expect(screen.getByRole("article", "Notification").getByText(away)).toBeVisible();
+  await focus(false);
+  const background = "Live notice on the background Main";
+  await sendNotice(background);
+  await expect(screen.getByRole("article", "Notification").getByText(background)).toBeVisible();
+  await expect.poll(notices).toEqual([payload(away), payload(background)]);
+  await expect.poll(() => seen(background, false)).toBe(2);
+  expect(await notices()).toEqual([payload(away), payload(background)]);
+});
 
 test("a background native pane opened on Automations delivers live Main notices", async ({
   app,
