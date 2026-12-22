@@ -48,7 +48,13 @@ export function blocks(items: Item[]): Block[] {
   return out;
 }
 
-export type TurnFold = { kind: "fold"; key: string; blocks: ContentBlock[]; steps: Step[] };
+export type TurnFold = {
+  kind: "fold";
+  key: string;
+  blocks: ContentBlock[];
+  steps: Step[];
+  withoutAnswer?: boolean;
+};
 
 export type ActiveProcess = Omit<TurnFold, "kind"> & { kind: "process" };
 
@@ -214,6 +220,7 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
         key: processKey(first, middle),
         blocks: middle,
         steps: visibleSteps,
+        withoutAnswer: endedWithoutAnswer,
       });
 
       if (hasFinalAnswer && last) out.push(last);

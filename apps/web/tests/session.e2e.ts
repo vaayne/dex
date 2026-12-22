@@ -246,7 +246,7 @@ describe("Sessions", () => {
 
     const openAllSessions = async () => {
       await openSwitcher();
-      await screen.getByRole("link", "All sessions", { exact: true }).tap();
+      await screen.getByRole("link", { name: /^All sessions · \d+$/ }).tap();
     };
 
     await openAllSessions();

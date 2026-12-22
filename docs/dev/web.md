@@ -34,21 +34,27 @@ opens General at these widths.
 The unified Session Header and Session Switcher own session navigation. On Chat
 routes the desktop header shows `Bot / Session title` as a Popover trigger
 (`⌘J` / `Ctrl+J`); phones show the same identity as a centered two-line trigger
-that opens a Bottom Sheet. Both render `SessionSwitcherPanel`: the only
-`+ New session` action, title/Task-key search, Bot avatar pills, a pinned Main
-chat row, the complete parent/child Session tree ordered by latest activity,
-live statuses that update in place, per-row and bulk mark-read actions, and an
-`All sessions` link to `/sessions?bot=<botId>`. The sidebar and drawer contain
-no Sessions list.
+that opens a Bottom Sheet. Both surfaces use a two-row header with search,
+`+ New`, All, Chats, Tasks, and a Bot dropdown. The Main link appears when the
+Owner can go back to Main or open another Bot. Group trees as Active, Today,
+or Earlier. Open active trees and trees that contain the current Session by
+default. Search ignores the category filter and shows flat title and Task-key
+matches. The scroll area has per-row and bulk mark-read actions. The fixed
+footer links to `/sessions?bot=<botId>` and shows the total for that Bot.
 
 The header's unified `More` menu is identical on Web and native: `Artifacts`,
 `Remote desktop: <Runner>` when available, `Automations`, and `Bot settings`.
-Artifacts opens `/artifacts?bot=<current Bot>`; there is no Session artifacts
-popover. On Bot sub-pages the header shows a breadcrumb instead of the
+Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
+the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
 switcher trigger and omits chat-only actions.
 
-Select a model and its thinking level in one operation. Default clears the
-level override. Use default clears both Session overrides.
+The desktop Model Picker uses a Provider rail and a searchable model list.
+On phones, Provider groups open in a vertical accordion. The Thinking bar
+stays below the list. On desktop, hover a model or use the arrow keys to
+preview its thinking levels. On phones, select a reasoning model first. The
+sheet stays open so the Owner can select a thinking level. Selecting a level
+saves the model and closes the picker. Default clears the level override.
+Use default clears both Session overrides.
 
 The location editor keeps a separate draft path for each Runner until it
 closes. Only Follow bot inherits a custom Bot path. A new explicit selection

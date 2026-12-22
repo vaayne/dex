@@ -17,20 +17,37 @@ export function BottomSheet({
   onOpenChange,
   title,
   className,
+  pending = false,
+  finalFocus,
+  visibleTitle = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   className?: string;
+  pending?: boolean;
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
+  visibleTitle?: boolean;
   children: ReactNode;
 }) {
-  useNativeBackOverlay(open, () => onOpenChange(false));
+  useNativeBackOverlay(open, () => {
+    if (!pending) onOpenChange(false);
+  });
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className={className}>
-        <DrawerTitle className="sr-only">{title}</DrawerTitle>
+    <Drawer
+      open={open}
+      disablePointerDismissal={pending}
+      onOpenChange={(next, event) => {
+        if (pending) event.cancel();
+        else onOpenChange(next);
+      }}
+    >
+      <DrawerContent className={className} finalFocus={finalFocus}>
+        <DrawerTitle className={visibleTitle ? "shrink-0 px-4 py-2 text-base font-semibold" : "sr-only"}>
+          {title}
+        </DrawerTitle>
         {open ? children : null}
       </DrawerContent>
     </Drawer>

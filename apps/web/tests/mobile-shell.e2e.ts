@@ -173,7 +173,15 @@ test("phone search opens a different Bot's session and Back returns to its paren
   expect(Math.abs(rect.x + rect.width / 2 - phone.width / 2)).toBeLessThanOrEqual(4);
   await switcher.click();
   const sheet = screen.getByRole("dialog", "Sessions");
-  await expect(sheet.getByRole("link", "All sessions", { exact: true })).toBeVisible();
+  await expect(sheet.getByRole("link", "Back to Mobile Search Bot", { exact: true })).toBeVisible();
+  expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
+  const allSessions = sheet.getByRole("link", { name: /^All sessions · \d+$/ });
+  await expect(allSessions).toBeVisible();
+
+  const sheetBox = (await sheet.boundingBox())!;
+  const footerLink = (await allSessions.boundingBox())!;
+
+  expect(sheetBox.y + sheetBox.height - (footerLink.y + footerLink.height)).toBeLessThanOrEqual(8);
   await browser.keyboard.press("Escape");
   const more = screen.getByRole("button", "More", { exact: true });
   await more.click();
@@ -532,6 +540,19 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   await expect(browser).toHaveURL(target);
   await expect(screen.getByRole("textbox", "Message Share target")).toHaveValue("Shared notes");
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
+
+  await screen.getByRole("button", /^Switch session: Share target/).click();
+  const sheet = screen.getByRole("dialog", "Sessions");
+  const bots = sheet.getByRole("button", "Switch Bot: Share target", { exact: true });
+  await bots.click();
+  await expect(bots).toHaveAttribute("aria-expanded", "true");
+  await back();
+  await expect(bots).toHaveAttribute("aria-expanded", "false");
+  await expect(bots).toBeFocused();
+  await expect(sheet).toBeVisible();
+  await back();
+  await expect(sheet).toBeHidden();
+  await expect(browser).toHaveURL(target);
 
   // A new document at the workspace root restores the last route.
   await app.open("/");

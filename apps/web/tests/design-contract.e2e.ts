@@ -1273,21 +1273,28 @@ for (const theme of ["light", "dark"] as const) {
     await expect(screen.getByText("files: done", { exact: true })).toBeVisible();
     const card = '[data-slot="process-card"]';
     const head = `${card} .dex-process-head`;
-    const banner = `${card} [role="alert"]`;
+    const chip = `${head} .bg-red-tint`;
 
-    await expect(browser.locator(banner)).toBeVisible();
-    await expect(browser.locator(head)).toContainText("2 failed · 2 steps");
+    await expect(browser.locator(`${card} [role="alert"]`)).toHaveCount(0);
+    await expect(browser.locator(chip)).toHaveText("2 failed");
     expectContrast(
       await browser.evaluate(renderedContrast, { selector: `${head} > span.font-medium` }),
       `${theme} Process Card header`,
     );
     expectContrast(
-      await browser.evaluate(renderedContrast, { selector: banner }),
+      await browser.evaluate(renderedContrast, { selector: chip }),
       `${theme} Process Card error`,
     );
 
     expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await browser.locator(head).tap();
+
+    const failure = `${card} .dex-process-timeline [data-slot="trace-line"][data-status="error"]`;
+    await expect(browser.locator(failure).first()).toBeVisible();
+    expectContrast(
+      await browser.evaluate(renderedContrast, { selector: failure }),
+      `${theme} expanded Process Card error`,
+    );
 
     const geometry = await browser.evaluate(
       ({ card: cardSelector, head: headSelector }) => {

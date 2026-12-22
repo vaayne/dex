@@ -136,9 +136,9 @@ test("a running turn uses one process card across narration and shows the latest
   expect(html).not.toContain("data-tool");
   expect(html).toContain("Running · cd /workspace/dex &amp;&amp; printf ready");
   expect(html).toContain('data-status="error"');
-  expect(html).toContain('role="alert"');
-  expect(html).toContain("exit 1");
-  expect(html).toContain("diagnostic");
+  expect(html).not.toContain('role="alert"');
+  expect(html).toContain("1 failed");
+  expect(html).not.toContain("diagnostic");
   expect(html).not.toContain("private stack");
   expect(html).not.toContain("Next, verify the build.");
   expect(html).not.toContain('aria-expanded="true"');
@@ -813,10 +813,10 @@ test("a historical fold keeps failure status and the final answer visible withou
     }),
   );
 
-  expect(html).toContain("1 failed · 2 steps");
+  expect(html).toContain("1 failed");
   expect(html).toContain('data-status="error"');
   expect(html).toContain('aria-expanded="false"');
-  expect(html).toContain("private stack");
+  expect(html).not.toContain("private stack");
   expect(html).toContain("Answer 1");
   expect(html).not.toContain("Narration");
   expect(html).not.toContain("data-tool");
@@ -843,10 +843,10 @@ test.each([
     }),
   );
 
-  expect(html).toContain(recovered ? "1 error recovered · 2 steps" : "1 failed · 2 steps");
-  expect(html).toContain('role="alert"');
-  expect(html).toContain("Failed to run · Check tests");
-  expect(html).toContain("test failed");
+  expect(html).toContain(recovered ? "1 retried" : "1 failed");
+  expect(html.includes('data-status="error"')).toBe(!recovered);
+  expect(html).not.toContain('role="alert"');
+  expect(html).not.toContain("test failed");
   expect(html).not.toContain("exit status 1");
 });
 
@@ -875,8 +875,8 @@ test("recovery requires a later successful tool for the same full path", async (
       }),
     );
 
-  expect(await transcript(3)).toContain("1 failed · 3 steps");
-  expect(await transcript(4)).toContain("1 error recovered · 4 steps");
+  expect(await transcript(3)).toContain("1 failed");
+  expect(await transcript(4)).toContain("1 retried");
 });
 
 test("a streaming final answer folds completed steps into a single summary when nothing was manually opened", async () => {
@@ -1178,4 +1178,46 @@ test("Main keeps deliverables and terminal events without empty system turns", a
   expect(html).not.toMatch(
     /process-card|data-tool=|Worked ·|internal trace|Private maintenance|secret trace/i,
   );
+});
+
+test("a stopped turn uses a compact command failure and keeps a single failed step in the trace", async () => {
+  const failure = tool("failed", "error", "private stderr\nexit status 9");
+
+  const renderTurn = (items: Item[]) =>
+    render(
+      createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
+    );
+
+  const stopped = await renderTurn(turn("1", [tool("first", "done", "ok"), failure]).slice(0, -1));
+  expect(stopped).toContain(">Command failed</span>");
+  expect(stopped).toContain(">exit 9</span>");
+  expect(stopped).not.toContain("private stderr");
+  expect(stopped).not.toContain('role="alert"');
+
+  const single = await renderTurn(turn("1", [failure]).slice(0, -1));
+  expect(single).not.toContain('data-slot="process-card"');
+  expect(single).toContain('data-slot="trace-line"');
+  expect(single).toContain("exit 9");
+});
+
+test("a running Process Card keeps one failure chip and one thought preview", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [
+        tool("failed", "error", "private stderr"),
+        { kind: "thinking", id: "thought", text: "Check the next step." },
+      ],
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("Thinking…");
+  expect(html).toContain("1 failed");
+  expect(html.match(/dex-process-whisper/g)).toHaveLength(1);
+  expect(html).toContain("Check the next step.");
+  expect(html).not.toContain("private stderr");
+  expect(html).not.toContain('role="alert"');
 });

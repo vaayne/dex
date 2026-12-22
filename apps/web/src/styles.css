@@ -384,15 +384,13 @@ input[type="radio"] {
 }
 
 .dex-process-card[data-status="error"] {
-  border-color: color-mix(in oklch, var(--destructive) 35%, var(--border));
-  background-color: color-mix(in oklch, var(--red-tint) 35%, var(--background));
+  border-color: color-mix(in oklch, var(--destructive) 28%, var(--border));
 }
 
 .dex-process-head .text-destructive {
   color: color-mix(in oklch, var(--destructive) 85%, var(--foreground));
 }
 
-.dex-process-card > [role="alert"],
 .dex-process-timeline [data-status="error"],
 .dex-process-timeline [data-status="error"] .text-red {
   color: color-mix(in oklch, var(--red) 85%, var(--foreground));
@@ -473,8 +471,7 @@ input[type="radio"] {
     outline-offset: -2px;
   }
 
-  .dex-process-card[data-status="error"],
-  .dex-process-card > [role="alert"] {
+  .dex-process-card[data-status="error"] {
     border-color: CanvasText;
   }
 }
@@ -1117,6 +1114,14 @@ p:has(+ .stream-caret) {
   --dex-scroll-fade-bg: var(--card);
 }
 
+.dex-scroll-fade-popover {
+  --dex-scroll-fade-bg: var(--popover);
+}
+
+.dex-scroll-fade-mask-bottom {
+  background-image: linear-gradient(to top, var(--dex-scroll-fade-bg, var(--card)), transparent);
+}
+
 .dex-scroll-fade-mask {
   background-image: linear-gradient(to bottom, var(--dex-scroll-fade-bg, var(--card)), transparent);
 }
@@ -1189,6 +1194,7 @@ p:has(+ .stream-caret) {
   }
 
   .dex-scroll-fade-mask,
+  .dex-scroll-fade-mask-bottom,
   .dex-empty-halo::before {
     background-image: none;
   }

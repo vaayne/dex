@@ -580,7 +580,11 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
   await expect(screen.getByRole("button", "Send message")).toBeEnabled();
 });
 
-test("selects the model and level together and clears both overrides", async ({ app, browser, screen }) => {
+test("keeps the phone Sheet open for a reasoning model and saves thinking effort independently", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/");
   const origin = new URL(await browser.url()).origin;
@@ -602,23 +606,61 @@ test("selects the model and level together and clears both overrides", async ({ 
   await trigger.click();
   const panel = screen.getByRole("dialog", "Session model");
   const search = panel.getByLabel("Search models");
+  await expect(panel.getByText("Following bot default", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", /^faux/i)).toHaveAttribute("aria-expanded", "true");
+  await panel.getByRole("button", "Collapse all", { exact: true }).click();
+  await expect(panel.getByRole("option", /think/i)).toHaveCount(0);
   await search.fill("think");
-  await search.press("Enter");
-  await panel.getByRole("button", "Back", { exact: true }).click();
-  await expect(search).toHaveValue("think");
-  await search.press("Enter");
+  await panel.getByRole("option", /think/i).click();
+  await expect(panel.getByRole("button", "High", { exact: true })).toBeEnabled();
+  expect(await settings()).toMatchObject({ modelId: "think" });
   await panel.getByRole("button", "High", { exact: true }).click();
   await expect(panel).toHaveCount(0);
   expect(await settings()).toMatchObject({ modelId: "think", thinkingLevel: "high" });
+
   await trigger.click();
   await panel.getByRole("option", /think/i).click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("button", "High", { exact: true })).toHaveAttribute("aria-pressed", "true");
   await panel.getByRole("button", "Default", { exact: true }).click();
   await expect(panel).toHaveCount(0);
   expect((await settings()).thinkingLevel).toBeFalsy();
+
   await trigger.click();
   await panel.getByRole("option", /Use default/).click();
   await expect(panel).toHaveCount(0);
   expect((await settings()).modelId).toBeFalsy();
+});
+
+test("previews desktop thinking levels only after moving to a model", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/b/default");
+  await openSettings(screen);
+  await screen.getByRole("button", "Set model", { exact: true }).click();
+  const panel = screen.getByRole("dialog", "Session model");
+  const search = panel.getByLabel("Search models");
+  const inherited = panel.getByText("Following bot default", { exact: true });
+  await search.fill("think");
+  const model = panel.getByRole("option", /^think\b/i);
+  await expect(model).toBeVisible();
+  await expect(inherited).toBeVisible();
+
+  await model.hover();
+  const high = panel.getByRole("button", "High", { exact: true });
+  await expect(high).toBeVisible();
+  await high.hover();
+  await expect(high).toBeVisible();
+  await expect(inherited).toHaveCount(0);
+  await browser.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+
+  await screen.getByRole("button", "Set model", { exact: true }).click();
+  const footer = panel.getByRole("region", "Thinking level");
+  await expect(inherited).toBeVisible();
+  // Go to the provider's final model. Search stays focused as cmdk moves its highlight.
+  await search.press("End");
+  await expect(inherited).toHaveCount(0);
+  await expect(footer).toBeVisible();
 });
 
 test("rejects a project save if another client changes the previewed Runner", async ({ app, browser }) => {

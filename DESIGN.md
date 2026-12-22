@@ -92,9 +92,31 @@ text enlarges, never crop focus or body text.
 
 ### Sidebar, Chat, Board, and Settings geometry
 
-**Sidebar and drawer.** The global sidebar and drawer keep only stable entities: Workspace navigation (Board and Integrations), the Search entry, the Bots list with per-Bot aggregate status, and the footer (CLI quota, the workspace switcher for native workspaces, Settings, or Preferences on Settings routes). Sessions never appear in the sidebar. On desktop, expanded Board, Integrations, Bot, Settings, and Preferences rows share 8px side padding, a 20px first column, a 10px column gap, and 36px height, so body text starts 46px from the sidebar's inner edge at every sidebar width (180–380). Icons and Bot avatars center in the first column; the collapsed rail keeps recognizable icon buttons and keyboard access per row. The selected row uses the shared well and radius, and Bot status uses a dot plus accessible name, never color alone. Tablet drawer rows use at least 44px targets, and the drawer footer stays anchored below the scrolling Bots list.
+**Sidebar and drawer.** Keep Workspace links in this order: Board, Artifacts,
+Integrations. Keep Search, the Bots list with live status, and the footer
+with CLI quota, workspace switching where available, and Settings. On desktop,
+expanded rows share 8px side padding, a 20px first column, a 10px column gap,
+and 36px height. Body text starts 46px from the sidebar's inner edge at every
+sidebar width (180–380). Center icons and Bot avatars in the first column and
+keep the same links in the 52px icon rail. Give tablet drawer rows at least
+44px touch targets. Anchor the drawer footer below the scrolling Bots list.
+Keep Session navigation in the Chat header.
 
-**Session Switcher.** Session switching lives in one shared surface: a desktop Header Popover (~384px, `⌘J` / `Ctrl+J`) and a mobile Bottom Sheet opened from the two-line Chat header. Its fixed top holds the only `+ New session` action, a search field (title or Task key), and Bot avatar pills to inspect another Bot's history. Main chat is pinned first, followed by the selected Bot's complete Session tree ordered by latest activity. Parent/child Sessions indent clearly and show a live status glyph (Needs you, Stalled, Offline, Running, Queued, Done, Failed, Idle; unread results use the unread dot and label). A run that finishes updates in place and never disappears from the list. Searching returns a flat list of matching rows. Unread rows can be marked read individually or all at once without navigating. The bottom always links to `/sessions?bot=<botId>` as the complete-history fallback.
+**Session Switcher.** Use a 440px Header Popover on desktop (`⌘J` / `Ctrl+J`)
+and a Bottom Sheet on phones. The fixed header has two rows. Put search and
+`+ New` in the first row. Put All, Chats, Tasks, and a Bot dropdown in the
+second row. From a child Session, show `Back to <Bot>`. When the Owner selects
+a different Bot, show `Open <Bot>`. Hide these links in search and on the
+selected Bot's Main chat.
+
+Group complete Session trees as Active, Today, or Earlier. Chats includes
+active trees. Tasks shows trees with a Task key on any node. Open active trees
+and trees that contain the current Session by default. Collapse other trees
+with a child count. Indent child rows along one left rail. Show a Task key on
+root rows and flat search results. Search across all categories. Show relative
+times and live status signals. Allow single and bulk mark-read actions without
+navigation. Fade the bottom of the scroll area when more rows are below it.
+Keep `All sessions · N` visible with the selected Bot's deduplicated total.
 
 **Chat.** Prose is the Spectrum Body style (14px at a 150% line height,
 170% for a CJK-dominant message — Dex selects per message by character
@@ -150,9 +172,12 @@ never repeat a title the native shell already shows.
 - **Do** show reasoning and tool steps in one Warm Paper Process Card per
   running turn in non-Main sessions. Between tool calls, show “Thinking next step…” in the header.
   When the card is closed during thinking or between tools, show a short
-  preview of the last thought. Show the most recent unresolved tool error in
-  the closed card. After a successful retry of the same action, keep the error
-  summary visible and mark it as recovered. Open the card to show the steps and
+  preview of the last thought. Add a failure count chip to the running header
+  when a failure remains. Keep a finished card as one compact summary. Use a
+  short failure title and exit code for a stopped turn without a reply, or a
+  failure count chip for other unresolved errors. Keep error details in the
+  open timeline. After a successful retry, show the warm paper completion
+  state with a neutral retry count. Open the card to show the steps and
   intermediate messages in order. Group consecutive read-only steps together.
   When the final reply starts, keep the same card and its open state. A closed
   card becomes compact in place over 200 ms. Remove motion when the user requests
@@ -509,7 +534,7 @@ sets the order of the shell and workspace changes.
   `Main chat` plus `⌄`), and at most two right controls: a compact Task key pill
   when linked and the `More (...)` menu. There is no `+` in the header or More
   menu. Tapping the middle trigger opens the Session Switcher bottom sheet with
-  its single `New session` action, search, Bot pills, Main row, complete tree,
+  its single `New session` action, search, Bot dropdown, grouped tree,
   and `All sessions` link. The unified More menu is identical on iOS, Android,
   and Mobile Web: `Artifacts`, `Remote desktop: <Runner>` when available,
   `Automations` (failure dot), and `Bot settings` (unsaved-draft dot). Show one
@@ -517,9 +542,8 @@ sets the order of the shell and workspace changes.
   the Bots header and CLI quota in the Bots page. Mobile headers use 56px
   (`h-14`). Web subpages use a 44px Back control in the header.
 - **Pad / iPad:** Use a 320 px touch sidebar. Collapse it in landscape and
-  save the portrait choice. Show Board, Integrations, Bots, and Settings.
-  Open Sessions from the Chat header. Show Settings pages in the sidebar
-  on Settings routes.
+  save the portrait choice. Show Board, Artifacts, Integrations, Bots, and Settings.
+  Open Sessions from the Chat header.
 - **Desktop / macOS:** The sidebar can collapse to a 52 px icon rail.
   The Chat header opens the Session Switcher popover. On macOS, `⌘J`
   opens the same popover through the View menu.
@@ -555,7 +579,7 @@ sets the order of the shell and workspace changes.
   input; child sessions, Tasks, and Automations never light the dot. Do not put
   any Sessions list in the sidebar or drawer on Web or native: sessions are
   reached only through the Session Switcher and the `All sessions` fallback.
-  Desktop geometry for Board, Integrations, Bot, Settings, and Preferences rows
+  Desktop geometry for Board, Artifacts, Integrations, Bot, and Settings rows
   is 8px container inset, 8px row padding, a 20px first column, a 10px column
   gap, and 36px row height, so titles start 46px from the sidebar edge
   (the tablet drawer grows rows to at least 44px). Native touch platforms use
@@ -565,9 +589,7 @@ sets the order of the shell and workspace changes.
   quota first, then workspace/settings controls.
 - **Session navigation.** Use the shared Session Switcher: a Header Popover on
   desktop and native macOS/iPad, and a Bottom Sheet on phones (Mobile Web,
-  iOS, Android). The Switcher holds the only `New session` action, search, Bot
-  pills, Main chat, the complete parent/child tree with live statuses and
-  unread actions, and the `All sessions` fallback link.
+  iOS, Android). Use the same Session Switcher header, groups, and footer on both surfaces.
 - **Chat.** Show a teapot badge with a warm halo, a serif welcome heading,
   and a 2 × 2 grid of cards with live data or shortcuts in the empty state.
   Use warm oat user bubbles and warm paper code blocks with a header.
@@ -631,8 +653,8 @@ sets the order of the shell and workspace changes.
   44×44 controls on narrow panes. Trace uses a muted pill collapsible trigger
   (`bg-muted/70`, `rounded-xl`) and a bordered live running step card
   (`rounded-xl border bg-card`).
-- **Artifacts.** Put the global `/artifacts` directory between Automations and
-  Integrations. Use a collapsible list beside the preview on desktop and
+- **Artifacts.** Put the shared `/artifacts` link between Board and Integrations
+  in Workspace navigation. Use a collapsible list beside the preview on desktop and
   list-to-detail navigation with a Back control on phones. Keep standard
   Dex controls for Artifact search, Bot and type filters, and Version selection.
   Primary phone actions use 44px touch targets. The Chat header has no Session
@@ -644,8 +666,8 @@ sets the order of the shell and workspace changes.
 - **Settings.** Group settings with `Tray` and `InsetCard`. Use the 38 × 22px
   round-thumb Switch from the shared skin (E10). Keep four Global Settings areas (`General`,
   `Providers`, `Runners`, and `About`). On desktop Web, open Settings directly
-  at General and show the `Preferences` sub-navigation inside the main left
-  sidebar (no nested second sidebar). On Mobile Web (`< 48rem`), iOS, and
+  at General. Show horizontal Settings tabs at the top of the main pane.
+  Keep global navigation and Bots visible. On Mobile Web (`< 640px`), iOS, and
   Android, open `/settings` as a grouped navigation list (`Preferences`,
   `Infrastructure`, `About`), then push General, Providers, Runners, or About
   with a Settings back control. Render `AppearanceSegments` as a 3-column

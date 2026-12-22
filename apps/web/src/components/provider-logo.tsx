@@ -1,3 +1,4 @@
+import type { Provider } from "../api/generated/types.gen";
 import { Gauge } from "lucide-react";
 import { cn } from "../lib/utils";
 
@@ -45,4 +46,24 @@ export function ProviderLogo({ kind, className }: Props) {
       <path d={paths[kind]} />
     </svg>
   );
+}
+
+export function providerKind(provider?: Pick<Provider, "id" | "name" | "args">): ProviderKind {
+  const value = [provider?.id, provider?.name, provider?.args].filter(Boolean).join(" ").toLowerCase();
+
+  if (value.includes("antigravity")) return "antigravity";
+
+  if (value.includes("codex") || value.includes("openai")) return "codex";
+
+  if (value.includes("claude") || value.includes("anthropic")) return "claude";
+
+  if (value.includes("gemini")) return "gemini";
+
+  if (value.includes("deepseek")) return "deepseek";
+
+  if (value.includes("cursor")) return "cursor";
+
+  if (value.includes("opencode")) return "opencode";
+
+  return "unknown";
 }

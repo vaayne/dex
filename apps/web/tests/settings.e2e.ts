@@ -45,16 +45,16 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await expect(screen.getByRole("heading", "General", { exact: true })).toBeVisible();
   expect(new URL(await browser.url()).pathname).toBe("/settings/general");
 
-  const pages = screen.getByRole("navigation", "Preferences", { exact: true });
+  const pages = screen.getByRole("navigation", "Settings pages", { exact: true });
   await expect(pages.getByRole("link")).toHaveCount(4);
   await expect(pages.getByRole("link", "General", { exact: true })).toHaveAttribute("aria-current", "page");
   expect(
     await browser.evaluate(() => {
-      const nav = document.querySelector('nav[aria-label="Preferences"]')!.getBoundingClientRect();
+      const nav = document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect();
       const heading = [...document.querySelectorAll("h2")].find((item) => item.textContent === "Appearance")!;
       const title = heading.getBoundingClientRect();
 
-      return nav.right <= title.left && nav.bottom > title.top;
+      return nav.bottom <= title.top && nav.left <= title.left;
     }),
   ).toBe(true);
   await expect(screen.getByRole("button", "System mode", { exact: true })).toHaveAttribute(
@@ -92,6 +92,10 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await expect(screen.getByRole("heading", "Bot defaults", { exact: true })).toBeVisible();
   await expect(screen.getByRole("link", /^Switch workspace/)).toHaveCount(0);
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
+  const bots = screen.getByRole("navigation", "Bots", { exact: true });
+  await expect(bots).toBeVisible();
+  await bots.getByRole("link", { name: /^Dex/ }).click();
+  await expect(browser).toHaveURL("/b/default");
   // Legacy settings URLs redirect to their unified destinations.
   await app.open("/settings/integrations");
   await expect(browser).toHaveURL("/integrations?section=plugins");
@@ -186,7 +190,7 @@ test("sets an API model context window and clears a Bot override back to inherit
     await screen.getByRole("option", /window-small/i).click();
     await expect(screen.getByText("faux/window-small")).toBeVisible();
     await screen.getByRole("button", /^(Choose|Change) fallback$/).click();
-    await screen.getByRole("option", /^echo$/i).click();
+    await screen.getByRole("option").getByText("echo", { exact: true }).click();
     await expect(screen.getByText("faux/echo", { exact: true })).toBeVisible();
     await edit.click();
     await expect(save).toBeHidden();

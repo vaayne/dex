@@ -76,8 +76,11 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
     await expect(locationDialog).toHaveCount(0);
     const picker = screen.getByRole("button", "Set model");
     await picker.tap();
-    await screen.getByRole("navigation", "Model providers").getByRole("button", name, { exact: true }).tap();
-    await screen.getByRole("option", "Model A", { exact: true }).tap();
+    await screen
+      .getByRole("navigation", "Model providers")
+      .getByRole("button", { name: new RegExp(`^${name}\\b`) })
+      .tap();
+    await screen.getByRole("option", { name: /^Model A\b/ }).tap();
     await expect(picker).toContainText("Model A");
     await expect(screen.getByRole("combobox", "Search models")).toHaveCount(0);
 
