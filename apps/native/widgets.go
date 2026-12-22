@@ -20,10 +20,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/widget"
-	"github.com/vaayne/dex/apps/assets"
 	tokens "github.com/vaayne/dex/apps/native/internal/theme"
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/engine"
 )
 
@@ -674,36 +672,13 @@ func buildActionButtons(actions []widget.ActivityAction, phase mainActivityPhase
 	}
 }
 
-func activityAvatarData(in mainActivityInput) []byte {
-	if in.Avatar == bot.AvatarUpload && len(in.AvatarImage.data) > 0 {
-		return in.AvatarImage.data
-	}
-	mascot, hasMascot := strings.CutPrefix(in.Avatar, "mascot:")
-	var path string
-	switch {
-	case hasMascot && slices.Contains(bot.Mascots, mascot):
-		path = "bots/" + mascot + ".webp"
-	case in.BotID == "default":
-		path = "dex-avatar.png"
-	default:
-		// Match the code-point hash in Web's bot-avatar.tsx.
-		hash := 0
-		for _, r := range cmp.Or(in.BotID, in.BotName) {
-			hash = (hash*31 + int(r)) % len(bot.Mascots)
-		}
-		path = "bots/" + bot.Mascots[hash] + ".webp"
-	}
-	data, _ := assets.BotAvatars.ReadFile(path)
-	return data
-}
-
 func activityAvatarBadge(data []byte, tint widget.Color) widget.Stack {
 	// Live Activity geometry is fixed across shell density modes.
 	const avatarRadius, dotSize = 10, 8
 	return widget.Stack{
 		Style: widget.Style{AlignItems: widget.AlignEnd},
 		Children: []widget.View{
-			widget.Image{Data: data, Cover: true, Style: widget.Style{Width: 34, Height: 34, CornerRadius: avatarRadius}},
+			widget.Image{Data: data, Cover: true, Style: widget.Style{Width: activityAvatarLarge, Height: activityAvatarLarge, CornerRadius: avatarRadius}},
 			widget.Rectangle{Fill: tint, Style: widget.Style{Width: dotSize, Height: dotSize, CornerRadius: dotSize / 2}},
 		},
 	}
@@ -764,10 +739,10 @@ func buildMainActivityContent(target string, in mainActivityInput, phase mainAct
 	}
 
 	var lockIcon widget.View = widget.Symbol{Name: spec.symbol, Style: widget.Style{TextStyle: widget.Subheadline, FontWeight: ui.Semibold, Color: spec.tint}}
-	if data := activityAvatarData(in); len(data) > 0 {
-		badge := activityAvatarBadge(data, spec.tint)
+	if avatar := activityAvatar(in); len(avatar.large) > 0 {
+		badge := activityAvatarBadge(avatar.large, spec.tint)
 		lockIcon, content.Leading = badge, badge
-		compact := widget.Image{Data: data, Cover: true, Style: widget.Style{Width: 20, Height: 20, CornerRadius: 6}}
+		compact := widget.Image{Data: avatar.small, Cover: true, Style: widget.Style{Width: activityAvatarSmall, Height: activityAvatarSmall, CornerRadius: 6}}
 		content.CompactLeading, content.Minimal = compact, compact
 	}
 	lockChildren := []widget.View{
@@ -782,30 +757,41 @@ func buildMainActivityContent(target string, in mainActivityInput, phase mainAct
 		},
 		widget.Text{Content: spec.detail, Style: widget.Style{TextStyle: widget.Subheadline, Color: widget.Primary, MaxLines: 2}},
 	}
-	if spec.secondary != "" {
-		lockChildren = append(lockChildren, widget.Text{
-			Content: spec.secondary,
-			Style:   widget.Style{TextStyle: widget.Caption, Color: widget.Secondary, MaxLines: 1},
-		})
-	}
 	actionRow := buildActionButtons(actions, phase)
-	if actionRow != nil {
-		lockChildren = append(lockChildren, actionRow)
-	}
-
-	content.LockScreen = widget.Column{
+	// The island uses the top-level details, actions and timer or status.
+	lock := widget.Column{
 		Style:    widget.Style{AlignItems: widget.AlignStart, FillWidth: true, Gap: 8, Padding: core.All(16)},
 		Children: lockChildren,
 	}
-	// The iOS center, bottom and compact trailing regions use the top-level
-	// details, actions and timer or status. This saves space in the state.
-	return fitActivityContent(content)
+	if actionRow != nil {
+		lock.Children = append(lock.Children, actionRow)
+	}
+	return fitActivityContent(content, lock, spec.secondary)
 }
 
-func fitActivityContent(c widget.ActivityContent) widget.ActivityContent {
-	if _, err := widget.ActivityState(c); errors.Is(err, widget.ErrActivityTooLarge) {
+func fitActivityContent(c widget.ActivityContent, lock widget.Column, secondary string) widget.ActivityContent {
+	// ActivityKit counts the static kind and ID alongside the content state.
+	// nsgo checks the size before it rejects images for push notifications.
+	fits := func(probe widget.ActivityContent) bool {
+		probe.Title += strings.Repeat("x", 128)
+		_, err := widget.ActivityState(probe)
+		return !errors.Is(err, widget.ErrActivityTooLarge)
+	}
+	if secondary != "" {
+		full := lock
+		var caption widget.View = widget.Text{
+			Content: secondary,
+			Style:   widget.Style{TextStyle: widget.Caption, Color: widget.Secondary, MaxLines: 1},
+		}
+		full.Children = slices.Insert(slices.Clone(lock.Children), 2, caption)
+		c.LockScreen = full
+		if fits(c) {
+			return c
+		}
+	}
+	c.LockScreen = lock
+	if !fits(c) {
 		c.LockScreen = nil
-		c.Center = nil
 		c.Leading = nil
 		c.CompactLeading = nil
 		c.Minimal = nil

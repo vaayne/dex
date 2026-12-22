@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +20,8 @@ import (
 	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/engine"
+	"golang.org/x/image/draw"
+	"golang.org/x/image/webp"
 )
 
 func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
@@ -280,7 +285,7 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 			content := buildMainActivityContent("https://dex.example", tc.in, tc.phase, false, false, "")
 
 			// Then every avatar slot fits in the same activity state.
-			teapot := readTestAvatar(t, "../assets/dex-avatar.png")
+			teapot := decodeTestAvatar(t, "../assets/dex-avatar.png")
 			for _, slot := range []struct {
 				name         string
 				view         widget.View
@@ -291,9 +296,15 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 				{"compactLeading", content.CompactLeading, 20, 6},
 				{"minimal", content.Minimal, 20, 6},
 			} {
-				image := activityTestImage(slot.view)
-				if !bytes.Equal(image.Data, teapot) || !image.Cover ||
-					image.Style.Width != slot.size || image.Style.Height != slot.size || image.Style.CornerRadius != slot.radius {
+				avatar := activityTestImage(slot.view)
+				size := int(slot.size)
+				cfg, err := png.DecodeConfig(bytes.NewReader(avatar.Data))
+				if err != nil || cfg.Width != size || cfg.Height != size {
+					t.Errorf("%s PNG = %d×%d, want %d×%d: %v", slot.name, cfg.Width, cfg.Height, size, size, err)
+					continue
+				}
+				if !avatarMatches(avatar, testAvatarPixels(teapot, size)) || !avatar.Cover ||
+					avatar.Style.Width != slot.size || avatar.Style.Height != slot.size || avatar.Style.CornerRadius != slot.radius {
 					t.Errorf("%s is missing the %vpt teapot avatar", slot.name, slot.size)
 				}
 			}
@@ -301,10 +312,10 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 				return
 			}
 			// nsgo v0.7.0 checks the size before it rejects images in a pushed
-			// activity. An extra ASCII byte still fits, so the original is < 4096.
-			content.Title += "x"
+			// activity. Reserve space for the static kind and activity ID.
+			content.Title += strings.Repeat("x", 128)
 			if _, err := widget.ActivityState(content); err == nil || err.Error() != "widget: a pushed activity's views hold no images" {
-				t.Fatalf("ActivityState after adding one byte: %v", err)
+				t.Fatalf("ActivityState with static attribute allowance: %v", err)
 			}
 		})
 	}
@@ -324,8 +335,8 @@ func TestUserSeesTheSameBotMascotAsWeb(t *testing.T) {
 		t.Helper()
 		// When the activity builds its Minimal view, it shows the same asset.
 		content := buildMainActivityContent("https://dex.example", in, mainPhaseThinking, false, false, "")
-		want := readTestAvatar(t, "../assets/bots/"+mascot+".webp")
-		if got := activityTestImage(content.Minimal); !bytes.Equal(got.Data, want) {
+		want := testAvatarPixels(decodeTestAvatar(t, "../assets/bots/"+mascot+".webp"), 20)
+		if !avatarMatches(activityTestImage(content.Minimal), want) {
 			t.Errorf("Bot %q (%q), choice %q: want mascot %q", in.BotID, in.BotName, in.Avatar, mascot)
 		}
 	}
@@ -344,6 +355,41 @@ func readTestAvatar(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func decodeTestAvatar(t *testing.T, path string) image.Image {
+	t.Helper()
+	data := readTestAvatar(t, path)
+	decode := png.Decode
+	if strings.HasSuffix(path, ".webp") {
+		decode = webp.Decode
+	}
+	img, err := decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+func testAvatarPixels(square image.Image, size int) *image.NRGBA {
+	thumb := image.NewNRGBA(image.Rect(0, 0, size, size))
+	draw.BiLinear.Scale(thumb, thumb.Bounds(), square, square.Bounds(), draw.Src, nil)
+	return thumb
+}
+
+func avatarMatches(view widget.Image, want *image.NRGBA) bool {
+	img, err := png.Decode(bytes.NewReader(view.Data))
+	if err != nil || img.Bounds() != want.Bounds() {
+		return false
+	}
+	for y := range want.Bounds().Dy() {
+		for x := range want.Bounds().Dx() {
+			if color.NRGBAModel.Convert(img.At(x, y)) != want.At(x, y) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func activityTestImage(view widget.View) widget.Image {
@@ -369,8 +415,21 @@ func activityTestImage(view widget.View) widget.Image {
 func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 	// Given a running Bot with an upload that takes time to arrive.
 	cat := readTestAvatar(t, "../assets/bots/cat.webp")
-	dog := readTestAvatar(t, "../assets/bots/dog.webp")
-	teapot := readTestAvatar(t, "../assets/dex-avatar.png")
+	catImage := decodeTestAvatar(t, "../assets/bots/cat.webp")
+	// The horizontal margins must disappear from both uploaded thumbnails.
+	green := image.NewUniform(color.RGBA{G: 255, A: 255})
+	wide := image.NewRGBA(image.Rect(0, 0, 160, 80))
+	draw.Draw(wide, wide.Bounds(), image.NewUniform(color.Black), image.Point{}, draw.Src)
+	draw.Draw(wide, image.Rect(40, 0, 120, 80), green, image.Point{}, draw.Src)
+	var replacement bytes.Buffer
+	if err := png.Encode(&replacement, wide); err != nil {
+		t.Fatal(err)
+	}
+	var oversized bytes.Buffer
+	if err := png.Encode(&oversized, image.NewGray(image.Rect(0, 0, 4097, 4096))); err != nil {
+		t.Fatal(err)
+	}
+	teapot := decodeTestAvatar(t, "../assets/dex-avatar.png")
 	type avatarResponse struct {
 		etag   string
 		data   []byte
@@ -412,7 +471,7 @@ func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 		select {
 		case response := <-replies:
 			w.Header().Set("ETag", response.etag)
-			w.Header().Set("Content-Type", "image/webp")
+			w.Header().Set("Content-Type", http.DetectContentType(response.data))
 			w.WriteHeader(response.status)
 			_, _ = w.Write(response.data)
 		case <-r.Context().Done():
@@ -427,22 +486,26 @@ func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 		startWorkspaceStore(cx, &workspaceClient{origin: server.URL}, &host, new(nativeNotifications), func() {})
 		return core.View{}
 	}, nsgotest.Widgets(true), nsgotest.LiveActivities(true))
-	waitImage := func(want []byte) {
+	waitImage := func(img image.Image) {
 		t.Helper()
+		large, small := testAvatarPixels(img, 34), testAvatarPixels(img, 20)
 		app.WaitUntil(5*time.Second, func() bool {
 			records := app.LiveActivities()
 			if len(records) != 1 {
 				return false
 			}
 			changes := records[0].Changes
-			got := activityTestImage(changes[len(changes)-1].Content.Minimal)
-			return bytes.Equal(got.Data, want)
+			c := changes[len(changes)-1].Content
+			return avatarMatches(activityTestImage(c.LockScreen), large) &&
+				avatarMatches(activityTestImage(c.Leading), large) &&
+				avatarMatches(activityTestImage(c.CompactLeading), small) &&
+				avatarMatches(activityTestImage(c.Minimal), small)
 		})
 	}
 	waitImage(teapot)
 
 	// Then revalidation keeps a 304 image, detects a replacement at the same
-	// URL, and falls back when the avatar server is unreachable.
+	// URL, and falls back when an upload exceeds the pixel limit.
 	reply := func(wantETag string, response avatarResponse) {
 		t.Helper()
 		var etag string
@@ -464,14 +527,20 @@ func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 		}
 	}
 	reply("", avatarResponse{`"cat"`, cat, http.StatusOK})
-	waitImage(cat)
+	waitImage(catImage)
 	invalidate <- struct{}{}
 	reply(`"cat"`, avatarResponse{`"cat"`, nil, http.StatusNotModified})
 	invalidate <- struct{}{}
-	reply(`"cat"`, avatarResponse{`"dog"`, dog, http.StatusOK})
-	waitImage(dog)
+	reply(`"cat"`, avatarResponse{`"wide"`, replacement.Bytes(), http.StatusOK})
+	waitImage(wide.SubImage(image.Rect(40, 0, 120, 80)))
 	invalidate <- struct{}{}
-	reply(`"dog"`, avatarResponse{"", nil, http.StatusServiceUnavailable})
+	reply(`"wide"`, avatarResponse{"", nil, http.StatusServiceUnavailable})
+	waitImage(teapot)
+	invalidate <- struct{}{}
+	reply("", avatarResponse{`"cat"`, cat, http.StatusOK})
+	waitImage(catImage)
+	invalidate <- struct{}{}
+	reply(`"cat"`, avatarResponse{`"oversized"`, oversized.Bytes(), http.StatusOK})
 	waitImage(teapot)
 }
 

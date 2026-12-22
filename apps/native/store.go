@@ -25,7 +25,7 @@ type botAvatarKey struct {
 }
 
 type botAvatarImage struct {
-	data   []byte
+	activityAvatarImages
 	digest [sha256.Size]byte
 	etag   string
 }
@@ -77,17 +77,22 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 			}
 			key := botAvatarKey{host.target, b.ID, bot.AvatarUpload}
 			cached := prev[key]
-			if len(cached.data) > 0 {
+			if len(cached.large) > 0 {
 				next[key] = cached
 			}
 			go func() {
 				data, etag, err := client.GetBotAvatarImage(refreshCtx, key.botID, cached.etag)
-				image := botAvatarImage{}
-				if err == nil && data != nil {
-					image = botAvatarImage{data: data, digest: sha256.Sum256(data), etag: etag}
+				if err == nil && data == nil {
+					return
+				}
+				var image botAvatarImage
+				if err == nil {
+					image.activityAvatarImages, err = makeActivityAvatars(data)
+					image.digest = sha256.Sum256(data)
+					image.etag = etag
 				}
 				post(func() {
-					if refreshCtx.Err() != nil || (err == nil && data == nil) {
+					if refreshCtx.Err() != nil {
 						return
 					}
 					current := maps.Clone(avatars.GetUntracked())
