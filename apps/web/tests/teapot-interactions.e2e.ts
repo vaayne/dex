@@ -444,7 +444,13 @@ test("the transcript shows compact command summaries and keeps full output in th
     await expect(screen.getByText("Run stopped", { exact: true })).toBeVisible();
     const interrupted = browser.locator("[data-tool]").filter({ hasText: "dex-trace-abort" });
 
-    await expect(await showFailureRow(/^Failed to run .*started/)).toBeVisible();
+    const interruptedError = browser
+      .locator('[data-tool] [data-slot="trace-line"][data-status="error"]')
+      .filter({ hasText: "dex-trace-abort" });
+
+    await showFailureRow(/^Failed to run .*started/);
+    await expect(interrupted.getByRole("button", /^Failed to run .*started/)).toBeVisible();
+    await expect(interruptedError).toBeVisible();
     await expect(interrupted.getByRole("img", "Failed", { exact: true })).toHaveCount(0);
   } finally {
     await rm(stopGate, { recursive: true, force: true });
