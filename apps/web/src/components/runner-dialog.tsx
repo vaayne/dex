@@ -270,7 +270,7 @@ export function RunnerDialog({
           autoOpen
         />
       ) : action === "install" && existing ? (
-        <RunnerInstall runnerId={existing.id} autoIssue />
+        <RunnerInstall runnerId={existing.id} />
       ) : !kind ? (
         <div className="grid gap-2">
           {(["runner", "ssh", "e2b"] as const).map((key) => {

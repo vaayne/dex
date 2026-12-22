@@ -6,7 +6,7 @@ import { useApp } from "../lib/app-state";
 import { machineAddress, machineInstallCommand } from "../lib/runners";
 import { Mono } from "./page";
 import { Button } from "./ui/button";
-import { Spinner } from "./feedback";
+import { Failure, Spinner } from "./feedback";
 
 // RunnerInstall shows the one command that connects a machine to Dex. Dex issues the code only
 // for a saved environment, so the caller renders this after the save.
@@ -97,9 +97,7 @@ export function RunnerInstall({
           Open Dex at the HTTPS address that the machine uses, then get the command again.
         </p>
       ) : null}
-      {issue.isError ? (
-        <p className="text-sm text-red">Could not create an install command. Try again.</p>
-      ) : null}
+      {issue.isError ? <Failure title="Could not create an install command" error={issue.error} /> : null}
     </div>
   );
 }

@@ -100,12 +100,14 @@ export function QuickProviderConnect({
             key={choiceKey(choice)}
             size="sm"
             variant="outline"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            className="max-w-full max-sm:min-h-11 pointer-coarse:min-h-11"
             onClick={() => onChoose(choice)}
           >
             <ConnectionLogo choice={choice} />
-            {choice.name}
-            {choice.kind === "oar" ? ` · ${choice.runnerName}` : ""}
+            <span className="min-w-0 truncate">
+              {choice.name}
+              {choice.kind === "oar" ? ` · ${choice.runnerName}` : ""}
+            </span>
           </Button>
         ))}
       </div>
