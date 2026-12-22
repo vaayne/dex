@@ -407,6 +407,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       case "toggle-sidebar":
         if (desktop) toggleSidebar();
         else if (padTouch && padPortrait) togglePad();
+        else if (!phone && !padTouch) setMenu((open) => !open);
         break;
       case "settings":
         void router.navigate({ to: "/settings" });
@@ -422,6 +423,13 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
   const receiveBack = useEffectEvent(() => {
     if (closeTopNativeOverlay() || tabRoot) return;
+
+    if (!phone && path.startsWith("/settings/")) {
+      void router.navigate({ to: "/b/$botId", params: { botId: lastBot ?? "default" } });
+
+      return;
+    }
+
     void router.navigate({ href: mobileParentRoute(path, searchStr) });
   });
 

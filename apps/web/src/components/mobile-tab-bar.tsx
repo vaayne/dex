@@ -29,7 +29,7 @@ export function MobileTabBar({ attention, providerErrors }: { attention: number;
                   : undefined
             }
             onClick={() => playHaptic("selection")}
-            className="dex-mobile-tab flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-sidebar-accent/80 aria-[current=page]:text-primary"
+            className="dex-mobile-tab flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground"
           >
             <span className="relative">
               <Icon aria-hidden className="size-5" />

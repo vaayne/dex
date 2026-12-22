@@ -237,6 +237,47 @@ test("phone tabs clear overlays and the thin shell keyboard", async ({ app, brow
   await expect(tabs).toBeVisible();
 });
 
+test("thin shell phone Chat keeps Send above the bottom safe area", async ({ app, browser, screen }) => {
+  // Given an active Chat on a phone before the host reports its safe area.
+  await browser.setViewport(phone);
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
+  });
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Safe area fixture", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open(`/b/${bot.id}`);
+  const send = screen.getByRole("button", "Send message", { exact: true });
+  await screen.getByRole("textbox", `Message ${bot.name}`, { exact: true }).fill("Check the Chat safe area");
+  await send.click();
+  await expect(browser.locator("[data-user-message]").last()).toContainText("Check the Chat safe area");
+  await expect(send).toBeVisible();
+
+  const bottomGap = async () => {
+    const box = (await send.boundingBox())!;
+
+    return phone.height - (box.y + box.height);
+  };
+
+  const before = await bottomGap();
+
+  // When the host reports a 34px inset, then Send moves above it.
+  await browser.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: { top: 0, right: 0, bottom: 34, left: 0, keyboard: 0 },
+      }),
+    ),
+  );
+  await expect.poll(bottomGap).toBeGreaterThanOrEqual(Math.max(34, before + 30));
+});
+
 test("phone has native viewport and control selection while Chat text stays selectable", async ({
   app,
   browser,
@@ -347,6 +388,8 @@ test("thin macOS shell reserves title bar space and handles host shortcuts", asy
   await expect(browser).toHaveURL("/board");
   await command("settings");
   await expect(browser).toHaveURL("/settings/general");
+  await back();
+  await expect(browser).toHaveURL("/b/default");
   await command("new-session");
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await expect(screen.getByRole("button", /^Switch session: Dex/)).toBeVisible();
@@ -362,6 +405,53 @@ test("thin macOS shell reserves title bar space and handles host shortcuts", asy
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await back();
   await expect(browser).toHaveURL("/bots");
+});
+
+test("thin macOS shell clears the traffic lights and opens navigation in a narrow window", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given a narrow macOS window with an icon rail.
+  await browser.setViewport({ width: 800, height: 800 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS DexShell/2" });
+  });
+  await app.open("/b/default");
+  const rail = screen.getByRole("button", "Open navigation", { exact: true });
+  await expect(rail).toBeVisible();
+
+  // When the host reports its title bar, then the rail and drawer controls clear it.
+  await browser.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: {
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          keyboard: 0,
+          trafficLightWidth: 76,
+          titlebarHeight: 32,
+        },
+      }),
+    ),
+  );
+  await expect.poll(async () => (await rail.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+
+  const toggleSidebar = () =>
+    browser.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("dex-native-command", { detail: "toggle-sidebar" })),
+    );
+
+  const drawer = screen.getByRole("dialog", "Navigation", { exact: true });
+  await toggleSidebar();
+  await expect(drawer).toBeVisible();
+  const close = drawer.getByRole("button", "Close navigation", { exact: true });
+  await expect(close).toBeVisible();
+  await expect.poll(async () => (await close.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+  await toggleSidebar();
+  await expect(drawer).toBeHidden();
 });
 
 test("desktop and tablet keep their sidebar navigation", async ({ app, browser, screen }) => {

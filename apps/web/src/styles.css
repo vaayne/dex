@@ -275,6 +275,7 @@ html.dex-macos-vibrancy body {
   .dex-shell {
     padding-top: var(--dex-safe-top);
     padding-right: var(--dex-safe-right);
+    padding-bottom: var(--dex-safe-bottom);
     padding-left: var(--dex-safe-left);
   }
 
@@ -288,7 +289,6 @@ html.dex-macos-vibrancy body {
   background-color: color-mix(in oklab, var(--sidebar) 84%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   backdrop-filter: blur(18px) saturate(140%);
-  padding-bottom: var(--dex-safe-bottom);
 }
 
 .dex-mobile-tab {
@@ -324,11 +324,13 @@ html.dex-macos-vibrancy body {
   }
 }
 
-@media (min-width: 64rem) {
-  html.dex-thin-shell[data-host="macos"] #desktop-sidebar {
+@media (min-width: 40rem) {
+  html.dex-thin-shell[data-host="macos"] .dex-sidebar {
     padding-top: var(--dex-titlebar-height);
   }
+}
 
+@media (min-width: 64rem) {
   html.dex-thin-shell[data-host="macos"] .dex-shell[data-sidebar-open="false"] .dex-pane-titlebar {
     padding-left: calc(var(--dex-traffic-light-width) + 12px);
   }
