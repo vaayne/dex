@@ -114,8 +114,26 @@ test("the thin shell delivers Main notices when Main is out of view", async ({ a
   expect(await notices()).toEqual([]);
   await waitForArtifactTurn(client, { botId: bot.id, sessionId: main.id });
 
+  // When the same Main is opened by numeric session ID (e.g. from All sessions), foreground still suppresses notices.
+  const numericMainPath = `/b/${bot.id}/s/${main.id}`;
+  await browser.evaluate(
+    (detail) => window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail })),
+    numericMainPath,
+  );
+  await expect(browser).toHaveURL(numericMainPath);
+  const numericForeground = "Live notice on numeric Main route";
+  await sendNotice(numericForeground);
+  await expect(screen.getByRole("article", "Notification").getByText(numericForeground)).toBeVisible();
+  // FullShell, the mounted Main timeline, and SessionPage all observe the numeric Main route.
+  await expect.poll(() => seen(numericForeground, false)).toBe(3);
+  expect(await notices()).toEqual([]);
+  await waitForArtifactTurn(client, { botId: bot.id, sessionId: main.id });
+
   // When the user returns to Bots, a short Main turn still sends a system notice.
-  await browser.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back")));
+  await browser.evaluate(
+    (detail) => window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail })),
+    "/bots",
+  );
   await expect(browser).toHaveURL("/bots");
   const away = "Live notice after returning to Bots";
   await sendNotice(away);

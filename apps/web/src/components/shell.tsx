@@ -397,9 +397,15 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
   const mainId = mainSession?.id;
 
-  const onCurrentMainForeground = useEffectEvent(
-    () => (path === `/b/${watchedBot}` || path === `/b/${watchedBot}/`) && !documentInBackground(),
-  );
+  const onCurrentMainForeground = useEffectEvent(() => {
+    const normalized = path.replace(/\/+$/, "");
+    const botPath = `/b/${watchedBot}`;
+
+    return (
+      (normalized === botPath || (mainId !== undefined && normalized === `${botPath}/s/${mainId}`)) &&
+      !documentInBackground()
+    );
+  });
 
   useEffect(() => {
     if (!thinShell || !mainId) return;
