@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -192,7 +195,7 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 	}
 }
 
-func TestMainSessionLiveActivityPayloadFitsLimit(t *testing.T) {
+func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1_700_000_000, 0)
 	longCJK := strings.Repeat("需要确认是否执行线上数据库迁移并保留回滚脚本", 6)
@@ -272,16 +275,204 @@ func TestMainSessionLiveActivityPayloadFitsLimit(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Given a Main activity with potentially long text.
+			// When the app builds the activity for iOS.
 			content := buildMainActivityContent("https://dex.example", tc.in, tc.phase, false, false, "")
-			raw, err := widget.ActivityState(content)
-			if err != nil {
-				t.Fatalf("ActivityState failed: %v", err)
+
+			// Then every avatar slot fits in the same activity state.
+			teapot := readTestAvatar(t, "../assets/dex-avatar.png")
+			for _, slot := range []struct {
+				name         string
+				view         widget.View
+				size, radius core.Points
+			}{
+				{"lockScreen", content.LockScreen, 34, 10},
+				{"leading", content.Leading, 34, 10},
+				{"compactLeading", content.CompactLeading, 20, 6},
+				{"minimal", content.Minimal, 20, 6},
+			} {
+				image := activityTestImage(slot.view)
+				if !bytes.Equal(image.Data, teapot) || !image.Cover ||
+					image.Style.Width != slot.size || image.Style.Height != slot.size || image.Style.CornerRadius != slot.radius {
+					t.Errorf("%s is missing the %vpt teapot avatar", slot.name, slot.size)
+				}
 			}
-			if len(raw) > 4096 {
-				t.Fatalf("ActivityState size = %d, want <= 4096", len(raw))
+			if t.Failed() {
+				return
+			}
+			// nsgo v0.7.0 checks the size before it rejects images in a pushed
+			// activity. An extra ASCII byte still fits, so the original is < 4096.
+			content.Title += "x"
+			if _, err := widget.ActivityState(content); err == nil || err.Error() != "widget: a pushed activity's views hold no images" {
+				t.Fatalf("ActivityState after adding one byte: %v", err)
 			}
 		})
 	}
+}
+
+func TestUserSeesTheSameBotMascotAsWeb(t *testing.T) {
+	t.Parallel()
+	// Given the mascot order used by Web, exercise every explicit choice and
+	// every slot in the fallback hash. ASCII characters 0 through G cover
+	// the 24 residues once in sequence.
+	names := []string{
+		"cat", "dog", "fox", "bear", "panda", "red-panda", "rabbit", "owl",
+		"penguin", "frog", "koala", "capybara", "axolotl", "raccoon", "hamster", "hedgehog",
+		"octopus", "duck", "robot", "corgi", "polar-bear", "dolphin", "parrot", "cloud",
+	}
+	check := func(in mainActivityInput, mascot string) {
+		t.Helper()
+		// When the activity builds its Minimal view, it shows the same asset.
+		content := buildMainActivityContent("https://dex.example", in, mainPhaseThinking, false, false, "")
+		want := readTestAvatar(t, "../assets/bots/"+mascot+".webp")
+		if got := activityTestImage(content.Minimal); !bytes.Equal(got.Data, want) {
+			t.Errorf("Bot %q (%q), choice %q: want mascot %q", in.BotID, in.BotName, in.Avatar, mascot)
+		}
+	}
+	for i, name := range names {
+		check(mainActivityInput{BotID: "default", Avatar: "mascot:" + name}, name)
+		check(mainActivityInput{BotID: string(rune('0' + i))}, name)
+	}
+	check(mainActivityInput{BotID: "🐈修复", BotName: "Ignored", Avatar: "upload"}, "hedgehog")
+	check(mainActivityInput{BotName: "猫🐕", Avatar: "mascot:missing"}, "koala")
+}
+
+func readTestAvatar(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func activityTestImage(view widget.View) widget.Image {
+	var children []widget.View
+	switch v := view.(type) {
+	case widget.Image:
+		return v
+	case widget.Row:
+		children = v.Children
+	case widget.Column:
+		children = v.Children
+	case widget.Stack:
+		children = v.Children
+	}
+	for _, child := range children {
+		if image := activityTestImage(child); len(image.Data) > 0 {
+			return image
+		}
+	}
+	return widget.Image{}
+}
+
+func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
+	// Given a running Bot with an upload that takes time to arrive.
+	cat := readTestAvatar(t, "../assets/bots/cat.webp")
+	dog := readTestAvatar(t, "../assets/bots/dog.webp")
+	teapot := readTestAvatar(t, "../assets/dex-avatar.png")
+	type avatarResponse struct {
+		etag   string
+		data   []byte
+		status int
+	}
+	replies := make(chan avatarResponse)
+	requests := make(chan string, 8)
+	invalidate := make(chan struct{}, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/events/stream", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "event: ready\ndata: {}\n\n")
+		w.(http.Flusher).Flush()
+		for {
+			select {
+			case <-invalidate:
+				_, _ = fmt.Fprint(w, "event: invalidate\ndata: {\"topics\":[\"bots\"]}\n\n")
+				w.(http.Flusher).Flush()
+			case <-r.Context().Done():
+				return
+			}
+		}
+	})
+	mux.HandleFunc("GET /api/bots", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"bots":[{"id":"default","name":"Dex","avatar":"upload"}]}`)
+	})
+	mux.HandleFunc("GET /api/board/attention", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"sessions":[{"botId":"default","id":1,"main":true,"state":"running","busy":true}]}`)
+	})
+	mux.HandleFunc("GET /api/events/held", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"total":0}`)
+	})
+	mux.HandleFunc("GET /api/bots/default/avatar-image", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requests <- r.Header.Get("If-None-Match"):
+		case <-r.Context().Done():
+			return
+		}
+		select {
+		case response := <-replies:
+			w.Header().Set("ETag", response.etag)
+			w.Header().Set("Content-Type", "image/webp")
+			w.WriteHeader(response.status)
+			_, _ = w.Write(response.data)
+		case <-r.Context().Done():
+		}
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	// When the workspace opens, the activity shows a mascot before the upload arrives.
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		host := workspaceHost{target: server.URL, status: startNativeStatus()}
+		startWorkspaceStore(cx, &workspaceClient{origin: server.URL}, &host, new(nativeNotifications), func() {})
+		return core.View{}
+	}, nsgotest.Widgets(true), nsgotest.LiveActivities(true))
+	waitImage := func(want []byte) {
+		t.Helper()
+		app.WaitUntil(5*time.Second, func() bool {
+			records := app.LiveActivities()
+			if len(records) != 1 {
+				return false
+			}
+			changes := records[0].Changes
+			got := activityTestImage(changes[len(changes)-1].Content.Minimal)
+			return bytes.Equal(got.Data, want)
+		})
+	}
+	waitImage(teapot)
+
+	// Then revalidation keeps a 304 image, detects a replacement at the same
+	// URL, and falls back when the avatar server is unreachable.
+	reply := func(wantETag string, response avatarResponse) {
+		t.Helper()
+		var etag string
+		app.WaitUntil(5*time.Second, func() bool {
+			select {
+			case etag = <-requests:
+				return true
+			default:
+				return false
+			}
+		})
+		if etag != wantETag {
+			t.Fatalf("If-None-Match = %q, want %q", etag, wantETag)
+		}
+		select {
+		case replies <- response:
+		case <-time.After(5 * time.Second):
+			t.Fatal("avatar request ended before reply")
+		}
+	}
+	reply("", avatarResponse{`"cat"`, cat, http.StatusOK})
+	waitImage(cat)
+	invalidate <- struct{}{}
+	reply(`"cat"`, avatarResponse{`"cat"`, nil, http.StatusNotModified})
+	invalidate <- struct{}{}
+	reply(`"cat"`, avatarResponse{`"dog"`, dog, http.StatusOK})
+	waitImage(dog)
+	invalidate <- struct{}{}
+	reply(`"dog"`, avatarResponse{"", nil, http.StatusServiceUnavailable})
+	waitImage(teapot)
 }
 
 func TestMainSessionLiveActivityActions(t *testing.T) {

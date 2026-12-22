@@ -3,8 +3,10 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"maps"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,8 +16,19 @@ import (
 	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/vaayne/dex/apps/native/locales"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/engine"
 )
+
+type botAvatarKey struct {
+	target, botID, avatar string
+}
+
+type botAvatarImage struct {
+	data   []byte
+	digest [sha256.Size]byte
+	etag   string
+}
 
 // The notification feed stays live when the OS suspends the Web pane.
 type workspaceStore struct {
@@ -42,7 +55,53 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	expire := func() { post(onAuthExpired) }
 	refreshAttention := workspaceFeed(ctx, post, client.GetBoardAttention, s.attention.Set, expire)
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
-	refreshBots := workspaceFeed(ctx, post, client.ListBots, s.bots.Set, expire)
+	avatars := core.NewSignalFunc(cx, map[botAvatarKey]botAvatarImage{}, nil)
+	var cancelAvatarRefresh context.CancelFunc
+	refreshBots := workspaceFeed(ctx, post, client.ListBots, func(bots []api.Bot) {
+		s.bots.Set(bots)
+		if runtime.GOOS == "android" || !widget.ActivitiesEnabled() {
+			return
+		}
+		if cancelAvatarRefresh != nil {
+			cancelAvatarRefresh()
+		}
+		refreshCtx, cancel := context.WithCancel(ctx)
+		cancelAvatarRefresh = cancel
+		// Invalidate uploads only when the Bot list refreshes. Posting image
+		// results updates the activity but does not start another request.
+		prev := avatars.GetUntracked()
+		next := make(map[botAvatarKey]botAvatarImage)
+		for _, b := range bots {
+			if b.Avatar != bot.AvatarUpload {
+				continue
+			}
+			key := botAvatarKey{host.target, b.ID, bot.AvatarUpload}
+			cached := prev[key]
+			if len(cached.data) > 0 {
+				next[key] = cached
+			}
+			go func() {
+				data, etag, err := client.GetBotAvatarImage(refreshCtx, key.botID, cached.etag)
+				image := botAvatarImage{}
+				if err == nil && data != nil {
+					image = botAvatarImage{data: data, digest: sha256.Sum256(data), etag: etag}
+				}
+				post(func() {
+					if refreshCtx.Err() != nil || (err == nil && data == nil) {
+						return
+					}
+					current := maps.Clone(avatars.GetUntracked())
+					if err != nil {
+						delete(current, key)
+					} else {
+						current[key] = image
+					}
+					avatars.Set(current)
+				})
+			}()
+		}
+		avatars.Set(next)
+	}, expire)
 	var tick func()
 	tick = func() {
 		if attention := s.attention.GetUntracked(); s.connected.GetUntracked() && attention != nil && slices.ContainsFunc(attention.Sessions, func(session api.BoardAttentionSession) bool {
@@ -159,7 +218,11 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 			lastStatus = &next
 		}
 		syncMainStreams(attention)
-		host.status.syncMainActivities(host.target, mainActivityInputs(attention, bots, transcripts), time.Now())
+		var images map[botAvatarKey]botAvatarImage
+		if s.connected.Get() {
+			images = avatars.Get()
+		}
+		host.status.syncMainActivities(host.target, mainActivityInputs(host.target, attention, bots, transcripts, images), time.Now())
 		seed := seenQuestions == nil
 		if seed {
 			seenQuestions = make(map[string]bool)
@@ -235,29 +298,31 @@ func streamMainTranscript(ctx context.Context, client *workspaceClient, botID st
 	}
 }
 
-func mainActivityInputs(attention *api.BoardAttention, bots []api.Bot, transcripts map[string]mainTranscriptSummary) []mainActivityInput {
+func mainActivityInputs(target string, attention *api.BoardAttention, bots []api.Bot, transcripts map[string]mainTranscriptSummary, avatars map[botAvatarKey]botAvatarImage) []mainActivityInput {
 	if attention == nil {
 		return nil
 	}
-	botNames := make(map[string]string, len(bots))
-	for _, bot := range bots {
-		if name := strings.TrimSpace(bot.Name); name != "" {
-			botNames[bot.ID] = name
-		}
+	byID := make(map[string]api.Bot, len(bots))
+	for _, b := range bots {
+		byID[b.ID] = b
 	}
 	var out []mainActivityInput
 	for _, session := range attention.Sessions {
 		if !session.Main {
 			continue
 		}
+		b := byID[session.BotId]
+		avatar := b.Avatar
 		in := mainActivityInput{
-			BotID:      session.BotId,
-			BotName:    cmp.Or(botNames[session.BotId], session.BotId),
-			SessionID:  session.Id,
-			State:      session.State,
-			Busy:       session.Busy,
-			Question:   session.Question,
-			Transcript: transcripts[session.BotId],
+			BotID:       session.BotId,
+			BotName:     cmp.Or(b.Name, session.BotId),
+			Avatar:      avatar,
+			AvatarImage: avatars[botAvatarKey{target, session.BotId, avatar}],
+			SessionID:   session.Id,
+			State:       session.State,
+			Busy:        session.Busy,
+			Question:    session.Question,
+			Transcript:  transcripts[session.BotId],
 		}
 		if session.Since != nil {
 			in.Since = *session.Since

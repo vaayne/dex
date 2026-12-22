@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,8 +20,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/widget"
+	"github.com/vaayne/dex/apps/assets"
 	tokens "github.com/vaayne/dex/apps/native/internal/theme"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/engine"
 )
 
@@ -29,10 +32,11 @@ const (
 	statusActivityKind     = "dex_task"
 	mainActivityKindPrefix = "dex_main."
 
-	maxActivityBodyRunes   = 120
-	maxActivityPromptRunes = 80
-	maxActivityActionRunes = 24
-	maxActivityToolRunes   = 40
+	maxActivityBodyRunes     = 120
+	maxActivityPromptRunes   = 80
+	maxActivityActionRunes   = 18
+	maxActivityQuestionRunes = 64
+	maxActivityToolRunes     = 40
 
 	doneActivityDismissAfter   = 2 * time.Minute
 	failedActivityDismissAfter = 5 * time.Minute
@@ -232,6 +236,8 @@ func summarizeMainTranscript(state transcriptState, retry *engine.Retry) mainTra
 type mainActivityInput struct {
 	BotID          string
 	BotName        string
+	Avatar         string
+	AvatarImage    botAvatarImage
 	SessionID      int64
 	State          api.BoardAttentionSessionState
 	Busy           bool
@@ -371,15 +377,14 @@ func mainRunKey(in mainActivityInput, phase mainActivityPhase) string {
 }
 
 type activityRenderSpec struct {
-	status         string
-	centerSubtitle string
-	detail         string
-	secondary      string
-	symbol         string
-	tint           widget.Color
-	pillBG         widget.Color
-	timer          time.Time
-	stale          time.Time
+	status    string
+	detail    string
+	secondary string
+	symbol    string
+	tint      widget.Color
+	pillBG    widget.Color
+	timer     time.Time
+	stale     time.Time
 }
 
 func activityThemeColors() (light, dark tokens.Colors) {
@@ -441,19 +446,17 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 	switch phase {
 	case mainPhaseAttention:
 		spec.status = "Reply"
-		spec.centerSubtitle = "Waiting for reply"
 		spec.symbol = "hand.raised.fill"
 		spec.tint = amber
 		spec.pillBG = amberBG
 		if in.Question != nil && strings.TrimSpace(in.Question.Text) != "" {
-			spec.detail = collapseLine(in.Question.Text, maxActivityBodyRunes)
+			spec.detail = collapseLine(in.Question.Text, maxActivityQuestionRunes)
 		} else {
 			spec.detail = "Needs your reply"
 		}
 		spec.secondary = task
 	case mainPhaseThinking:
 		spec.status = "Working"
-		spec.centerSubtitle = "Thinking"
 		spec.detail = cmp.Or(prompt, "Thinking…")
 		spec.symbol = "sparkles"
 		spec.timer = runningSince()
@@ -467,10 +470,8 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 		spec.timer = runningSince()
 		spec.stale = staleAt()
 		if in.Transcript.toolName != "" {
-			spec.centerSubtitle = "Running " + in.Transcript.toolName
 			spec.detail = "Running " + in.Transcript.toolName
 		} else {
-			spec.centerSubtitle = "Running tool"
 			spec.detail = "Running tool…"
 		}
 		spec.secondary = prompt
@@ -479,7 +480,6 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 		}
 	case mainPhaseWriting:
 		spec.status = "Working"
-		spec.centerSubtitle = "Writing reply"
 		spec.detail = cmp.Or(prompt, "Writing reply…")
 		spec.symbol = "text.bubble.fill"
 		spec.timer = runningSince()
@@ -495,16 +495,13 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 		spec.timer = runningSince()
 		spec.stale = staleAt()
 		if in.Transcript.retryAttempt > 0 {
-			spec.centerSubtitle = fmt.Sprintf("Retrying (%d)", in.Transcript.retryAttempt)
 			spec.detail = fmt.Sprintf("Retrying attempt %d", in.Transcript.retryAttempt)
 		} else {
-			spec.centerSubtitle = "Retrying"
 			spec.detail = "Retrying…"
 		}
 		spec.secondary = prompt
 	case mainPhaseStalled:
 		spec.status = "Stalled"
-		spec.centerSubtitle = "No recent activity"
 		spec.detail = cmp.Or(prompt, "No recent activity")
 		spec.symbol = "exclamationmark.triangle.fill"
 		spec.tint = amber
@@ -518,15 +515,13 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 		spec.pillBG = blueBG
 		spec.timer = runningSince()
 		if in.ActiveMonitors > 1 {
-			spec.centerSubtitle = fmt.Sprintf("%d monitors active", in.ActiveMonitors)
+			spec.detail = fmt.Sprintf("%d monitors active", in.ActiveMonitors)
 		} else {
-			spec.centerSubtitle = "1 monitor active"
+			spec.detail = "1 monitor active"
 		}
-		spec.detail = spec.centerSubtitle
 		spec.secondary = prompt
 	case mainPhaseQueued:
 		spec.status = "Queued"
-		spec.centerSubtitle = "Queued"
 		spec.detail = cmp.Or(prompt, "Waiting to start")
 		spec.symbol = "clock.fill"
 		spec.tint = blue
@@ -534,7 +529,6 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 		spec.timer = runningSince()
 	case mainPhaseOffline:
 		spec.status = "Offline"
-		spec.centerSubtitle = "Runner offline"
 		spec.detail = "Waiting for Runner to reconnect"
 		spec.symbol = "wifi.slash"
 		spec.tint = amber
@@ -542,7 +536,6 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 		spec.secondary = prompt
 	case mainPhaseFailed:
 		spec.status = "Failed"
-		spec.centerSubtitle = "Failed"
 		spec.detail = cmp.Or(in.Transcript.failure, "Run failed — tap to inspect")
 		spec.symbol = "xmark.circle.fill"
 		spec.tint = red
@@ -550,12 +543,10 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 		spec.secondary = prompt
 	case mainPhaseDone:
 		spec.status = "Done"
-		spec.centerSubtitle = "Reply ready"
 		spec.detail = cmp.Or(prompt, "Reply ready")
 		spec.symbol = "checkmark.circle.fill"
 	case mainPhaseWorking:
 		spec.status = "Working"
-		spec.centerSubtitle = "Working"
 		spec.detail = cmp.Or(prompt, "Working…")
 		spec.timer = runningSince()
 		spec.stale = staleAt()
@@ -566,14 +557,12 @@ func renderSpecForMain(in mainActivityInput, phase mainActivityPhase, stopping, 
 
 	if stopping {
 		spec.status = "Stopping"
-		spec.centerSubtitle = "Stopping"
 		spec.detail = "Stopping current run…"
 		spec.timer = time.Time{}
 		spec.stale = time.Time{}
 	}
 	if answering {
 		spec.status = "Sending"
-		spec.centerSubtitle = "Sending reply"
 		if note != "" {
 			spec.detail = collapseLine(note, maxActivityBodyRunes)
 		} else {
@@ -638,26 +627,18 @@ func buildActionButtons(actions []widget.ActivityAction, phase mainActivityPhase
 	primaryBG := tokenColor(light.Primary, dark.Primary)
 	primaryFG := tokenColor(light.PrimaryForeground, dark.PrimaryForeground)
 	secondaryBG := tokenColor(light.Accent, dark.Accent)
-	secondaryFG := tokenColor(light.Foreground, dark.Foreground)
 	dangerBG := tokenAlpha(light.RedSolid, 0.14, dark.RedSolid, 0.22)
 	dangerFG := tokenColor(light.Red, dark.Red)
 
 	children := make([]widget.View, 0, len(actions))
 	for i, act := range actions {
-		bg, fg := secondaryBG, secondaryFG
+		bg, fg := secondaryBG, widget.Color{}
 		if phase == mainPhaseAttention && i == 0 {
 			bg, fg = primaryBG, primaryFG
 		} else if strings.HasPrefix(act.ID, "stop:") {
 			bg, fg = dangerBG, dangerFG
 		}
-		labelChildren := make([]widget.View, 0, 2)
-		if act.Symbol != "" {
-			labelChildren = append(labelChildren, widget.Symbol{
-				Name:  act.Symbol,
-				Style: widget.Style{FontSize: 11, FontWeight: ui.Semibold, Color: fg},
-			})
-		}
-		labelChildren = append(labelChildren, widget.Text{
+		var label widget.View = widget.Text{
 			Content: act.Title,
 			Style: widget.Style{
 				TextStyle:  widget.Caption,
@@ -666,7 +647,16 @@ func buildActionButtons(actions []widget.ActivityAction, phase mainActivityPhase
 				MaxLines:   1,
 				MinScale:   0.75,
 			},
-		})
+		}
+		if act.Symbol != "" {
+			label = widget.Row{
+				Style: widget.Style{Gap: 4, AlignItems: widget.AlignCenter},
+				Children: []widget.View{
+					widget.Symbol{Name: act.Symbol, Style: widget.Style{FontSize: 11, FontWeight: ui.Semibold, Color: fg}},
+					label,
+				},
+			}
+		}
 		children = append(children, widget.Button{
 			Action: act.ID,
 			Style: widget.Style{
@@ -675,17 +665,47 @@ func buildActionButtons(actions []widget.ActivityAction, phase mainActivityPhase
 				CornerRadius: 999,
 				Padding:      core.Symmetric(8, 12),
 			},
-			Children: []widget.View{
-				widget.Row{
-					Style:    widget.Style{Gap: 4, AlignItems: widget.AlignCenter, Justify: widget.AlignCenter},
-					Children: labelChildren,
-				},
-			},
+			Children: []widget.View{label},
 		})
 	}
 	return widget.Row{
 		Style:    widget.Style{Gap: 8, FillWidth: true, AlignItems: widget.AlignCenter},
 		Children: children,
+	}
+}
+
+func activityAvatarData(in mainActivityInput) []byte {
+	if in.Avatar == bot.AvatarUpload && len(in.AvatarImage.data) > 0 {
+		return in.AvatarImage.data
+	}
+	mascot, hasMascot := strings.CutPrefix(in.Avatar, "mascot:")
+	var path string
+	switch {
+	case hasMascot && slices.Contains(bot.Mascots, mascot):
+		path = "bots/" + mascot + ".webp"
+	case in.BotID == "default":
+		path = "dex-avatar.png"
+	default:
+		// Match the code-point hash in Web's bot-avatar.tsx.
+		hash := 0
+		for _, r := range cmp.Or(in.BotID, in.BotName) {
+			hash = (hash*31 + int(r)) % len(bot.Mascots)
+		}
+		path = "bots/" + bot.Mascots[hash] + ".webp"
+	}
+	data, _ := assets.BotAvatars.ReadFile(path)
+	return data
+}
+
+func activityAvatarBadge(data []byte, tint widget.Color) widget.Stack {
+	// Live Activity geometry is fixed across shell density modes.
+	const avatarRadius, dotSize = 10, 8
+	return widget.Stack{
+		Style: widget.Style{AlignItems: widget.AlignEnd},
+		Children: []widget.View{
+			widget.Image{Data: data, Cover: true, Style: widget.Style{Width: 34, Height: 34, CornerRadius: avatarRadius}},
+			widget.Rectangle{Fill: tint, Style: widget.Style{Width: dotSize, Height: dotSize, CornerRadius: dotSize / 2}},
+		},
 	}
 }
 
@@ -698,6 +718,22 @@ func buildMainActivityContent(target string, in mainActivityInput, phase mainAct
 	}
 	spec := renderSpecForMain(in, phase, stopping, answering, note)
 	actions := buildMainActivityActions(in, phase, stopping, answering)
+
+	content := widget.ActivityContent{
+		Title:      title,
+		Body:       spec.detail,
+		Status:     spec.status,
+		Timer:      spec.timer,
+		Symbol:     spec.symbol,
+		Actions:    actions,
+		URL:        link,
+		Tint:       spec.tint,
+		Background: tokenColor(light.Card, dark.Card),
+		Stale:      spec.stale,
+	}
+	if runtime.GOOS == "android" {
+		return content
+	}
 
 	var trailing widget.View
 	if !spec.timer.IsZero() {
@@ -727,11 +763,18 @@ func buildMainActivityContent(target string, in mainActivityInput, phase mainAct
 		}
 	}
 
+	var lockIcon widget.View = widget.Symbol{Name: spec.symbol, Style: widget.Style{TextStyle: widget.Subheadline, FontWeight: ui.Semibold, Color: spec.tint}}
+	if data := activityAvatarData(in); len(data) > 0 {
+		badge := activityAvatarBadge(data, spec.tint)
+		lockIcon, content.Leading = badge, badge
+		compact := widget.Image{Data: data, Cover: true, Style: widget.Style{Width: 20, Height: 20, CornerRadius: 6}}
+		content.CompactLeading, content.Minimal = compact, compact
+	}
 	lockChildren := []widget.View{
 		widget.Row{
 			Style: widget.Style{Gap: 6, AlignItems: widget.AlignCenter, FillWidth: true},
 			Children: []widget.View{
-				widget.Symbol{Name: spec.symbol, Style: widget.Style{TextStyle: widget.Subheadline, FontWeight: ui.Semibold, Color: spec.tint}},
+				lockIcon,
 				widget.Text{Content: title, Style: widget.Style{TextStyle: widget.Headline, FontWeight: ui.Semibold, Color: widget.Primary, MaxLines: 1, MinScale: 0.85}},
 				widget.Spacer{},
 				trailing,
@@ -750,48 +793,12 @@ func buildMainActivityContent(target string, in mainActivityInput, phase mainAct
 		lockChildren = append(lockChildren, actionRow)
 	}
 
-	var bottom widget.View
-	bottomChildren := make([]widget.View, 0, 2)
-	if spec.detail != "" && spec.detail != spec.centerSubtitle {
-		bottomChildren = append(bottomChildren, widget.Text{
-			Content: spec.detail,
-			Style:   widget.Style{TextStyle: widget.Footnote, Color: widget.Primary, MaxLines: 2},
-		})
+	content.LockScreen = widget.Column{
+		Style:    widget.Style{AlignItems: widget.AlignStart, FillWidth: true, Gap: 8, Padding: core.All(16)},
+		Children: lockChildren,
 	}
-	if actionRow != nil {
-		bottomChildren = append(bottomChildren, actionRow)
-	}
-	if len(bottomChildren) > 0 {
-		bottom = widget.Column{
-			Style:    widget.Style{AlignItems: widget.AlignStart, FillWidth: true, Gap: 8},
-			Children: bottomChildren,
-		}
-	}
-
-	content := widget.ActivityContent{
-		Title:      title,
-		Body:       spec.detail,
-		Status:     spec.status,
-		Timer:      spec.timer,
-		Symbol:     spec.symbol,
-		Actions:    actions,
-		URL:        link,
-		Tint:       spec.tint,
-		Background: tokenColor(light.Card, dark.Card),
-		Stale:      spec.stale,
-		LockScreen: widget.Column{
-			Style:    widget.Style{AlignItems: widget.AlignStart, FillWidth: true, Gap: 8, Padding: core.All(16)},
-			Children: lockChildren,
-		},
-		Center: widget.Column{
-			Style: widget.Style{AlignItems: widget.AlignStart, FillWidth: true, Gap: 2},
-			Children: []widget.View{
-				widget.Text{Content: title, Style: widget.Style{TextStyle: widget.Headline, FontWeight: ui.Semibold, Color: widget.Primary, MaxLines: 1, MinScale: 0.85}},
-				widget.Text{Content: spec.centerSubtitle, Style: widget.Style{TextStyle: widget.Caption, Color: widget.Secondary, MaxLines: 1}},
-			},
-		},
-		Bottom: bottom,
-	}
+	// The iOS center, bottom and compact trailing regions use the top-level
+	// details, actions and timer or status. This saves space in the state.
 	return fitActivityContent(content)
 }
 
@@ -799,26 +806,30 @@ func fitActivityContent(c widget.ActivityContent) widget.ActivityContent {
 	if _, err := widget.ActivityState(c); errors.Is(err, widget.ErrActivityTooLarge) {
 		c.LockScreen = nil
 		c.Center = nil
-		c.Bottom = nil
+		c.Leading = nil
+		c.CompactLeading = nil
+		c.Minimal = nil
 	}
 	return c
 }
 
 type mainRenderKey struct {
-	target    string
-	botName   string
-	sessionID int64
-	phase     mainActivityPhase
-	status    string
-	detail    string
-	secondary string
-	since     int64
-	stalledAt int64
-	runTarget string
-	question  string
-	options   string
-	stopping  bool
-	answering bool
+	target       string
+	botName      string
+	avatar       string
+	avatarDigest [sha256.Size]byte
+	sessionID    int64
+	phase        mainActivityPhase
+	status       string
+	detail       string
+	secondary    string
+	since        int64
+	stalledAt    int64
+	runTarget    string
+	question     string
+	options      string
+	stopping     bool
+	answering    bool
 }
 
 type trackedMainActivity struct {
@@ -932,20 +943,22 @@ func (n *nativeStatus) syncMainActivities(target string, sessions []mainActivity
 
 		spec := renderSpecForMain(in, phase, stopping, answering, "")
 		key := mainRenderKey{
-			target:    target,
-			botName:   cmp.Or(strings.TrimSpace(in.BotName), strings.TrimSpace(in.BotID), "Dex"),
-			sessionID: in.SessionID,
-			phase:     phase,
-			status:    spec.status,
-			detail:    spec.detail,
-			secondary: spec.secondary,
-			since:     in.Since,
-			stalledAt: in.StalledAt,
-			runTarget: in.Transcript.runTarget,
-			question:  questionID,
-			options:   strings.Join(questionOptions, "\x00"),
-			stopping:  stopping,
-			answering: answering,
+			target:       target,
+			botName:      cmp.Or(strings.TrimSpace(in.BotName), strings.TrimSpace(in.BotID), "Dex"),
+			avatar:       in.Avatar,
+			avatarDigest: in.AvatarImage.digest,
+			sessionID:    in.SessionID,
+			phase:        phase,
+			status:       spec.status,
+			detail:       spec.detail,
+			secondary:    spec.secondary,
+			since:        in.Since,
+			stalledAt:    in.StalledAt,
+			runTarget:    in.Transcript.runTarget,
+			question:     questionID,
+			options:      strings.Join(questionOptions, "\x00"),
+			stopping:     stopping,
+			answering:    answering,
 		}
 		if tracked != nil && tracked.lastRenderKey == key {
 			continue
