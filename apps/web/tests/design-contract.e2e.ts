@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
 import {
   createBot,
+  createBotSession,
   createTask,
   getMainSession,
   getTask,
@@ -1286,6 +1287,80 @@ function expectContrast(ratio: number, label: string, minimum = 4.5) {
 }
 
 for (const theme of ["light", "dark"] as const) {
+  test(`the ${theme} Process Card is readable and fits a phone with reduced motion`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await app.open("/board");
+
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+    const { data: bot } = await createBot({
+      client,
+      body: { name: `Process contrast ${theme}`, provider: "faux", modelId: "files" },
+      throwOnError: true,
+    });
+
+    const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+    const missing = `missing-${"long-name-".repeat(12)}${randomUUID()}.txt`;
+
+    await app.open(`/b/${bot.id}/s/${session.id}`);
+    await sendMessage({
+      client,
+      path: { botId: bot.id, sessionId: session.id },
+      body: { id: randomUUID(), text: JSON.stringify([missing, `second-${missing}`]) },
+      throwOnError: true,
+    });
+
+    await expect(screen.getByText("files: done", { exact: true })).toBeVisible();
+    const card = '[data-slot="process-card"]';
+    const head = `${card} .dex-process-head`;
+    const banner = `${card} [role="alert"]`;
+
+    await expect(browser.locator(banner)).toBeVisible();
+    await expect(browser.locator(head)).toContainText("2 failed · 2 steps");
+    expectContrast(
+      await browser.evaluate(renderedContrast, { selector: `${head} > span.font-medium` }),
+      `${theme} Process Card header`,
+    );
+    expectContrast(
+      await browser.evaluate(renderedContrast, { selector: banner }),
+      `${theme} Process Card error`,
+    );
+
+    expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await browser.locator(head).tap();
+
+    const geometry = await browser.evaluate(
+      ({ card: cardSelector, head: headSelector }) => {
+        const nodes = [
+          cardSelector,
+          headSelector,
+          `${cardSelector} .dex-process-chevron`,
+          `${cardSelector} .dex-process-collapse`,
+        ];
+
+        const header = document.querySelector(headSelector)!;
+
+        return {
+          transitionDurations: nodes.map(
+            (selector) => getComputedStyle(document.querySelector(selector)!).transitionDuration,
+          ),
+          height: header.getBoundingClientRect().height,
+          scrollWidth: document.documentElement.scrollWidth,
+        };
+      },
+      { card, head },
+    );
+
+    expect(geometry.transitionDurations).toEqual(["0s", "0s", "0s", "0s"]);
+    expect(geometry.height).toBeGreaterThanOrEqual(44);
+    expect(geometry.scrollWidth).toBeLessThanOrEqual(390);
+  });
+
   test(`the desktop Open session link has readable gradient endpoints in ${theme}`, async ({
     app,
     browser,

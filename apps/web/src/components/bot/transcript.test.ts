@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRootRoute, createRouter, createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
-import type { Item, ToolItem } from "../../api/generated/types.gen";
+import type { Item, TimelineNotification, ToolItem } from "../../api/generated/types.gen";
 import { blocks, foldTurns } from "../../lib/tools";
 import { ThoughtDetails, ToolDetails } from "./tool-views";
 import { Markdown, Steps, Transcript } from "./transcript";
@@ -41,8 +41,8 @@ test("a completed coding turn folds commands and drops redacted thoughts", async
     }),
   );
 
-  expect(html).toContain(">Ran 30 commands</span>");
-  expect(html).toContain('data-slot="trace-collapsible"');
+  expect(html).toContain(">Worked · 30 steps</span>");
+  expect(html).toContain('data-slot="process-card"');
   expect(html.match(/aria-expanded="false"/g)).toHaveLength(1);
   expect(html).not.toContain("data-tool");
   expect(html).not.toContain("Not shared by the provider");
@@ -72,39 +72,36 @@ test("thoughts and actions stand on the timeline in turn order", async () => {
   expect(closed.match(/aria-expanded="false"/g)).toHaveLength(3);
   expect(closed).not.toContain("<pre");
 
-  // Quiet Live Ticker: an active thought stays one collapsed line. Its first line previews
-  // as the target; the rest opens only on click and never grows the page while streaming.
   const activeThought = await render(createElement(Steps, { steps: [first[0]], active: true }));
-  expect(activeThought).toContain(">Thinking</span>");
-  expect(activeThought).toContain('data-status="running"');
+
+  expect(activeThought).toContain(">Thinking…</span>");
   expect(activeThought).toContain('aria-expanded="false"');
+  expect(activeThought).toContain("dex-process-whisper");
   expect(activeThought).toContain("Look at the files");
-  expect(activeThought).not.toContain("then decide");
+  expect(activeThought).toContain("then decide");
 
   const running = await render(
     createElement(Steps, { steps: [first[0], tool("t4", "running", "now")], active: true }),
   );
 
-  // Single-line window: the earlier thought folds into the disclosure; only the running tail shows.
-  expect(running).toContain("+1 earlier step");
-  expect(running).not.toContain(">Thought</span>");
-  expect(running).toContain(">Running</span>");
-  expect(running).toContain("printf now");
-  expect(running).toContain('data-status="running"');
-  expect(running).toContain(">2/2</span>");
+  expect(running.match(/data-slot="process-card"/g)).toHaveLength(1);
+  expect(running).toContain(">Running · printf now</span>");
+  expect(running).toContain("2 steps");
+  expect(running).not.toContain("Look at the files");
   expect(running).not.toContain("<pre");
 
   const redacted = { kind: "thinking", id: "redacted", text: " " } as const;
   const thinking = await render(createElement(Steps, { steps: [redacted], active: true }));
-  expect(thinking).toContain(">Thinking<");
-  expect(thinking).toContain('aria-expanded="false"');
+
+  expect(thinking).toContain(">Thinking…</span>");
+  expect(thinking).not.toContain("dex-process-whisper");
   expect(await render(createElement(Steps, { steps: [redacted] }))).toBe("");
 
   const truncated = await render(createElement(Steps, { steps: [{ ...redacted, truncated: true }] }));
   expect(truncated).toContain(">Thought<");
 });
 
-test("a running turn shows only its latest step across narration, failed steps stay visible", async () => {
+test("a running turn uses one process card across narration and shows the latest failure", async () => {
   const command = "cd /workspace/dex && printf ready";
 
   const first = [
@@ -113,7 +110,10 @@ test("a running turn shows only its latest step across narration, failed steps s
     tool("command-3", "done", "third"),
   ];
 
-  const failed = { ...tool("failed", "error", "diagnostic"), args: { command: "exit 1" } };
+  const failed = {
+    ...tool("failed", "error", "diagnostic\nexited with code 1\nprivate stack"),
+    args: { command: "exit 1" },
+  };
 
   const html = await render(
     createElement(Transcript, {
@@ -131,14 +131,17 @@ test("a running turn shows only its latest step across narration, failed steps s
     }),
   );
 
-  expect(html).toContain("+4 earlier steps");
-  expect(html).toContain("1 failed");
-  expect(html.match(/data-tool="[^"]+"/g)).toEqual(['data-tool="failed"', 'data-tool="command-5"']);
-  expect(html).toContain("cd /workspace/dex &amp;&amp; printf ready");
-  expect(html).toContain('data-status="running"');
+  expect(html.match(/data-slot="process-card"/g)).toHaveLength(1);
+  expect(html).toContain("6 steps");
+  expect(html).not.toContain("data-tool");
+  expect(html).toContain("Running · cd /workspace/dex &amp;&amp; printf ready");
   expect(html).toContain('data-status="error"');
+  expect(html).toContain('role="alert"');
+  expect(html).toContain("exit 1");
+  expect(html).toContain("diagnostic");
+  expect(html).not.toContain("private stack");
+  expect(html).not.toContain("Next, verify the build.");
   expect(html).not.toContain('aria-expanded="true"');
-  expect(html).not.toContain("diagnostic");
 });
 
 test("queued messages leave the active command rows running", async () => {
@@ -156,9 +159,10 @@ test("queued messages leave the active command rows running", async () => {
     }),
   );
 
-  expect(html.match(/>Running<\/span>/g)).toHaveLength(1);
-  expect(html).toContain("+1 earlier step");
-  expect(html).not.toContain(">Ran</span>");
+  expect(html.match(/data-slot="process-card"/g)).toHaveLength(1);
+  expect(html).toContain("Running · printf second");
+  expect(html).toContain("2 steps");
+  expect(html).not.toContain("printf first");
 });
 
 test("a queued message does not end the streaming answer", async () => {
@@ -179,51 +183,40 @@ test("a queued message does not end the streaming answer", async () => {
   expect(html).not.toContain('aria-label="Copy answer"');
 });
 
-test("a running trace preserves exploration groups inside the earlier-steps disclosure", async () => {
+test("exploration labels include the number of items and their target summary", async () => {
   const read = {
-    ...tool("read-1", "done", "private-output"),
-    name: "read",
-    args: { path: "/private/notes.txt" },
+    ...tool("read", "done", "private-output"),
+    name: "read_file",
+    args: { Path: "/private/notes.txt" },
   };
 
   const search = {
-    ...tool("search-1", "running", "private-output"),
-    name: "Search project",
-    cliKind: "search",
-    args: { query: "private-query" },
+    ...tool("search", "done", "private-output"),
+    name: "run_command",
+    args: { CommandLine: "rg private-query /private" },
   };
-
-  const fail = { ...read, id: "failed", status: "error" as const, output: "Read failed" };
-  const later = { ...read, id: "read-2", args: { path: "/other/other.txt" } };
-  const action = tool("run", "done", "run-output");
 
   const html = await render(
     createElement(Steps, {
-      active: true,
-      steps: [
-        read,
-        { kind: "thinking", id: "redacted", text: "" },
-        search,
-        fail,
-        later,
-        action,
-        { ...read, id: "read-3" },
-        { ...search, id: "search-2", status: "done" },
-      ],
+      steps: [read, { kind: "thinking", id: "redacted", text: "" }, search],
     }),
   );
 
-  expect(html).not.toContain(">Exploring 1 file, 1 search</span>");
-  expect(html).not.toContain('data-tool="read-1"');
-  expect(html).not.toContain('data-tool="search-1"');
-  expect(html).toContain('data-tool="failed"');
-  expect(html).not.toContain("Read failed");
-  expect(html).toContain("+5 earlier steps");
-  expect(html).toContain("1 failed");
-  expect(html).not.toContain('data-tool="read-2"');
-  expect(html).not.toContain('data-tool="run"');
-  expect(html.match(/<pre\b/g) ?? []).toHaveLength(0);
+  expect(html).toContain("Explored 2 items");
+  expect(html).toContain('title="Explored 1 file, 1 search"');
+  expect(html).not.toContain('data-tool="read"');
   expect(html).not.toContain("private-output");
+
+  const gap = await render(
+    createElement(Steps, {
+      active: true,
+      steps: [{ kind: "thinking", id: "plan", text: "Check the notes" }, read, search],
+    }),
+  );
+
+  expect(gap).toContain("Thinking next step…");
+  expect(gap).toContain("dex-process-whisper");
+  expect(gap).toContain("Check the notes");
 });
 
 test("generic CLI actions use a clean name and keep raw arguments and output closed", async () => {
@@ -820,13 +813,70 @@ test("a historical fold keeps failure status and the final answer visible withou
     }),
   );
 
-  expect(html).toContain("Ran 2 commands · 1 failed");
+  expect(html).toContain("1 failed · 2 steps");
   expect(html).toContain('data-status="error"');
   expect(html).toContain('aria-expanded="false"');
-  expect(html).not.toContain("private stack");
+  expect(html).toContain("private stack");
   expect(html).toContain("Answer 1");
   expect(html).not.toContain("Narration");
   expect(html).not.toContain("data-tool");
+});
+
+test.each([
+  ["npm test", "npm test", true],
+  ["npm test", "npm run lint", false],
+  ["npm test", "", true],
+])("a failed command %s followed by %s has recovery %s", async (command, retry, recovered) => {
+  const call = (id: string, commandLine: string, status: ToolItem["status"]) => ({
+    ...tool(id, status, status === "error" ? "test failed\nexit status 1" : ""),
+    name: "run_command",
+    args: { CommandLine: commandLine, toolSummary: "Check tests" },
+  });
+
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: turn("1", [call("fail", command, "error"), call("retry", retry, "done")]),
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain(recovered ? "1 error recovered · 2 steps" : "1 failed · 2 steps");
+  expect(html).toContain('role="alert"');
+  expect(html).toContain("Failed to run · Check tests");
+  expect(html).toContain("test failed");
+  expect(html).not.toContain("exit status 1");
+});
+
+test("recovery requires a later successful tool for the same full path", async () => {
+  const read = (id: string, path: string, status: ToolItem["status"]) => ({
+    ...tool(id, status, status === "error" ? "File missing" : ""),
+    name: "read_file",
+    args: { Path: path },
+  });
+
+  const steps = [
+    read("earlier", "/repo/notes.ts", "done"),
+    read("failed", "/repo/notes.ts", "error"),
+    read("different", "/other/notes.ts", "done"),
+    read("retry", "/repo/notes.ts", "done"),
+  ];
+
+  const transcript = (length: number) =>
+    render(
+      createElement(Transcript, {
+        sessionId: 1,
+        items: turn("1", steps.slice(0, length)),
+        running: false,
+        retry: () => {},
+        canRetry: false,
+      }),
+    );
+
+  expect(await transcript(3)).toContain("1 failed · 3 steps");
+  expect(await transcript(4)).toContain("1 error recovered · 4 steps");
 });
 
 test("a streaming final answer folds completed steps into a single summary when nothing was manually opened", async () => {
@@ -842,7 +892,7 @@ test("a streaming final answer folds completed steps into a single summary when 
     }),
   );
 
-  expect(html).toContain("Ran 2 commands");
+  expect(html).toContain("Worked · 2 steps");
   expect(html).toContain('aria-expanded="false"');
   expect(html).toContain("Answer 1");
   expect(html).not.toContain("Narration");
@@ -1009,7 +1059,7 @@ test("a system turn with a reply folds its intermediate steps into a single summ
     createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
   );
 
-  expect(html).toContain("Ran 2 commands");
+  expect(html).toContain("Worked · 2 steps");
   expect(html).toContain("All checks passed.");
   expect(html).not.toContain('data-tool="s1"');
   expect(html).not.toContain('data-tool="s2"');
@@ -1024,7 +1074,108 @@ test("a system turn with a reply folds its intermediate steps into a single summ
     }),
   );
 
-  expect(liveHtml).toContain("+1 earlier step");
-  expect(liveHtml).not.toContain('data-tool="s1"');
-  expect(liveHtml).toContain('data-tool="s2"');
+  expect(liveHtml).toContain("Thinking next step…");
+  expect(liveHtml.match(/data-slot="process-card"/g)).toHaveLength(1);
+  expect(liveHtml).not.toContain("data-tool");
+});
+
+function mainTranscript(items: Item[], running: boolean, notifications: TimelineNotification[] = []) {
+  return render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items,
+      running,
+      retry: () => {},
+      canRetry: false,
+      hideProcess: true,
+      notifications,
+    }),
+  );
+}
+
+test("Main replaces progress text with the final reply and hides every trace", async () => {
+  const request: Item = { kind: "user", id: "request", text: "Check the build" };
+  const progress: Item = { kind: "assistant", id: "progress", text: "Checking build now" };
+  const final: Item = { kind: "assistant", id: "final", text: "Build passed" };
+  const thought: Item = { kind: "thinking", id: "thought", text: "Private reasoning" };
+  const work = [request, thought, progress, tool("tool-1", "done", "private detail")];
+
+  const frames = await Promise.all([
+    mainTranscript([request, progress], true),
+    mainTranscript(work, true),
+    mainTranscript([...work, final], true),
+    mainTranscript([...work, final], false),
+    mainTranscript([request, work[3], final], false),
+  ]);
+
+  expect(frames[0]).toContain("Checking build now");
+  expect(frames[1]).not.toContain("Build passed");
+
+  for (const html of frames.slice(1)) {
+    expect(html).not.toMatch(
+      /process-card|data-tool=|Worked ·|Checking build now|Private reasoning|private detail/,
+    );
+  }
+
+  for (const html of frames.slice(2)) expect(html).toContain("Build passed");
+});
+
+test("Main keeps deliverables and terminal events without empty system turns", async () => {
+  const publish: ToolItem = {
+    ...tool("publish", "done", ""),
+    name: "artifact_publish",
+    output: JSON.stringify({
+      name: "Review notes",
+      url: "/api/artifacts/0197777a-7ac0-7c3e-979b-46c6fe840e17/versions/1",
+    }),
+  };
+
+  const task: ToolItem = {
+    ...publish,
+    id: "task",
+    name: "task_new",
+    output: '{"key":"T-138","title":"Review Task","status":"ready"}',
+  };
+
+  const child: ToolItem = {
+    ...publish,
+    id: "child",
+    name: "session_new",
+    output: '{"id":"7","title":"Review child"}',
+  };
+
+  const html = await mainTranscript(
+    [
+      { kind: "user", id: "request", text: "Review the build" },
+      child,
+      task,
+      publish,
+      { kind: "error", id: "error", reason: "Build stopped" },
+      { kind: "wake", id: "maintenance", title: "Private maintenance" },
+      tool("maintenance-check", "done", "secret trace"),
+      { kind: "wake", id: "deliverable-wake", title: "System delivery" },
+      { ...publish, id: "system-publish", output: publish.output.replace("Review notes", "System notes") },
+      { kind: "boundary", id: "compact", boundary: "compaction" },
+      { kind: "wake", id: "visible-wake", title: "Visible wake", reason: "Work is ready" },
+    ],
+    false,
+    [{ id: "notice", text: "Delivery notice", at: 1 }],
+  );
+
+  for (const label of [
+    'aria-label="Child session: Review child"',
+    'aria-label="Task T-138: Review Task"',
+    'aria-label="Artifact: Review notes"',
+    'aria-label="Artifact: System notes"',
+    'aria-label="Notification"',
+  ])
+    expect(html.split(label)).toHaveLength(2);
+
+  expect(html).toContain("Show error details");
+  expect(html).toContain("Context compacted");
+  expect(html).toContain("Visible wake");
+  expect(html).toContain("Delivery notice");
+  expect(html).not.toMatch(
+    /process-card|data-tool=|Worked ·|internal trace|Private maintenance|secret trace/i,
+  );
 });

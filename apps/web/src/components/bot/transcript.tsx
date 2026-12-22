@@ -21,6 +21,7 @@ import {
   Terminal,
   Trash2,
   Bell,
+  Sparkles,
   SquarePen,
   Zap,
 } from "lucide-react";
@@ -44,19 +45,25 @@ import type { Attachment, Item, Retry, TimelineNotification, ToolItem } from "..
 import { getSessionItemOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { formatSize, isImage } from "../../lib/attachments";
 import {
-  arg,
   blocks,
   describeTool,
   dexTool,
   exploreSummary,
+  explorationTargets,
   foldTurns,
+  groupActiveTurn,
   groupExploreRuns,
   isParentReport,
   isRedactedThought,
+  isVisibleProcessStep,
   seconds,
-  stepSummary,
+  toolCommand,
+  toolExitCode,
+  toolRetryMatches,
   toolRunnerId,
   versionRef,
+  type ActiveProcess,
+  type Block,
   type ContentBlock,
   type Step,
   type SystemBlock,
@@ -218,7 +225,7 @@ function useFull<T extends Step>(step: T) {
 
 function Output({ tool: brief }: { tool: ToolItem }) {
   const { step: tool, loading, failed } = useFull(brief);
-  const command = arg(tool, "command");
+  const command = toolCommand(tool);
 
   return (
     <div className="flex min-w-0 flex-col gap-2" aria-busy={loading}>
@@ -296,7 +303,6 @@ function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking"
 /** A timeline or exploration row. Open it to see the output or thought. */
 function StepLine({
   step,
-  stepCount,
   memory,
   shown,
   activeThought = false,
@@ -305,8 +311,6 @@ function StepLine({
   onOpenChange,
 }: {
   step: Step;
-  /** Position of this live step in its turn, e.g. "3/12". Only the running tail shows it. */
-  stepCount?: string;
   memory?: string;
   shown: boolean;
   activeThought?: boolean;
@@ -324,9 +328,9 @@ function StepLine({
   let verb =
     description?.verb ??
     (activeThought
-      ? "Thinking"
+      ? "Thinking…"
       : thoughtDurationMs && thoughtDurationMs >= 1000
-        ? `Thought for ${Math.round(thoughtDurationMs / 1000)}s`
+        ? `Thought ${Math.round(thoughtDurationMs / 1000)}s`
         : "Thought");
 
   if (dispatch) {
@@ -345,11 +349,7 @@ function StepLine({
     }
   }
 
-  // The live ticker is one line: an active thought previews its first line as the target
-  // instead of opening its streaming text and growing the page under the reader.
-  const target = thought
-    ? step.text.split("\n", 1)[0] || "Not shared by the provider"
-    : (dispatch?.title ?? description?.target ?? "");
+  const target = thought ? step.text : (dispatch?.title ?? description?.target ?? "");
 
   const lineStatus: "running" | "error" | undefined =
     activeThought || (!thought && step.status === "running")
@@ -360,6 +360,7 @@ function StepLine({
 
   const diff = !thought && !step.truncated ? toolDiff(step) : null;
   const duration = thought ? 0 : (step.durationMs ?? 0);
+  const exitCode = thought ? undefined : toolExitCode(step);
   let added = 0;
   let removed = 0;
 
@@ -371,14 +372,17 @@ function StepLine({
 
   return (
     <TraceCollapsible data-tool={thought ? undefined : step.id} open={shown} onOpenChange={onOpenChange}>
-      <TraceCollapsibleTrigger>
-        <TraceLine status={lineStatus}>
-          {activeThought ? (
-            <TraceIcon>
-              <Spinner />
-            </TraceIcon>
-          ) : thought ? (
-            <TraceIcon>
+      <TraceCollapsibleTrigger
+        data-reasoning={thought || undefined}
+        className={cn(
+          "w-full py-1.5",
+          thought && "border-l-2 border-l-primary/30",
+          lineStatus === "error" && "text-red",
+        )}
+      >
+        <TraceLine status={lineStatus} className={cn("flex-1", thought && "items-start")}>
+          {thought ? (
+            <TraceIcon className="mt-0.5">
               <Brain aria-hidden />
             </TraceIcon>
           ) : (
@@ -388,43 +392,67 @@ function StepLine({
               named={description?.statusInVerb ?? false}
             />
           )}
-          <TraceTitle className={target ? "max-w-1/2 shrink-0" : undefined} title={verb}>
-            {verb}
-          </TraceTitle>
-          {target ? (
-            <TraceDescription
-              className={cn(
-                description?.mono && "font-mono",
-                lineStatus === "error" && "text-destructive/80",
-              )}
-              title={dispatch?.title ?? description?.title ?? target}
-            >
-              {target}
-            </TraceDescription>
-          ) : null}
-          {runner ? (
-            <span
-              data-runner={runner.id}
-              title={runner.title}
-              className="inline-flex max-w-32 shrink-0 items-center gap-1 rounded-sm border border-border/60 bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-            >
-              <Server aria-hidden className="size-3 shrink-0" />
-              <span className="truncate">{runner.label}</span>
+          {thought ? (
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <TraceTitle className={activeThought ? "dex-shimmer" : undefined}>{verb}</TraceTitle>
+              {target ? (
+                <span className="line-clamp-2 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
+                  {target}
+                </span>
+              ) : null}
             </span>
-          ) : null}
-          {added || removed ? (
-            <span className="flex shrink-0 gap-1 font-mono text-xs tabular-nums">
-              <span className="text-green">+{added}</span>
-              <span className="text-red">-{removed}</span>
+          ) : (
+            <>
+              <TraceTitle
+                className={cn(target && "max-w-1/2 shrink-0", lineStatus === "running" && "dex-shimmer")}
+                title={verb}
+              >
+                {verb}
+              </TraceTitle>
+              {target ? (
+                <TraceDescription
+                  className={cn(description?.mono && "font-mono", lineStatus === "error" && "text-red")}
+                  title={dispatch?.title ?? description?.title ?? target}
+                >
+                  {target}
+                </TraceDescription>
+              ) : null}
+            </>
+          )}
+          {runner || added || removed || exitCode !== undefined || duration >= 1000 ? (
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 tabular-nums">
+              {runner ? (
+                <span
+                  data-runner={runner.id}
+                  title={runner.title}
+                  className="inline-flex max-w-24 shrink-0 items-center gap-1 rounded-md border border-border/60 bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                >
+                  <Server aria-hidden className="size-3 shrink-0" />
+                  <span className="truncate">{runner.label}</span>
+                </span>
+              ) : null}
+              {added || removed ? (
+                <span className="flex shrink-0 gap-1 font-mono text-xs tabular-nums">
+                  <span className="text-green">+{added}</span>
+                  <span className="text-red">-{removed}</span>
+                </span>
+              ) : null}
+              {exitCode !== undefined ? (
+                <span
+                  className={cn(
+                    "shrink-0 rounded-md px-1.5 py-0.5 font-mono text-xs tabular-nums",
+                    exitCode === 0 ? "bg-green-tint text-green" : "bg-red-tint text-red",
+                  )}
+                >
+                  exit {exitCode}
+                </span>
+              ) : null}
+              {duration >= 1000 ? (
+                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                  {seconds(duration)}
+                </span>
+              ) : null}
             </span>
-          ) : null}
-          {duration >= 1000 ? (
-            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-              {seconds(duration)}
-            </span>
-          ) : null}
-          {stepCount ? (
-            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{stepCount}</span>
           ) : null}
         </TraceLine>
       </TraceCollapsibleTrigger>
@@ -450,10 +478,13 @@ function ExploreRunLine({
 
   return (
     <TraceCollapsible open={open} onOpenChange={onOpenChange}>
-      <TraceCollapsibleTrigger>
-        <TraceLine status={running ? "running" : undefined}>
+      <TraceCollapsibleTrigger className="w-full py-1.5">
+        <TraceLine status={running ? "running" : undefined} className="flex-1">
           <TraceIcon>{running ? <Spinner /> : <Search aria-hidden />}</TraceIcon>
-          <TraceTitle title={title}>{title}</TraceTitle>
+          <TraceTitle title={title}>
+            {running ? "Exploring" : "Explored"} {entry.steps.length} items
+          </TraceTitle>
+          <TraceDescription title={title}>{explorationTargets(entry.steps)}</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
@@ -463,29 +494,159 @@ function ExploreRunLine({
   );
 }
 
-const visibleRunningSteps = 1;
+function ProcessCard({
+  steps,
+  active,
+  tail = steps.at(-1),
+  memory,
+  open,
+  onOpenChange,
+  thoughtDurations,
+  children,
+}: {
+  steps: Step[];
+  active: boolean;
+  tail?: Item;
+  memory?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  thoughtDurations: ReadonlyMap<string, number>;
+  children: ReactNode;
+}) {
+  const panelId = useId();
+  const [mounted, setMounted] = useState(open);
+
+  if (open && !mounted) setMounted(true);
+
+  const failures = steps.filter((step): step is ToolItem => step.kind === "tool" && step.status === "error");
+
+  const unrecovered = failures.filter(
+    (failed) =>
+      !steps
+        .slice(steps.indexOf(failed) + 1)
+        .some((step) => step.kind === "tool" && step.status === "done" && toolRetryMatches(failed, step)),
+  );
+
+  const latestFailure = unrecovered.at(-1) ?? failures.at(-1);
+  const recovered = failures.length - unrecovered.length;
+
+  const runningTool = active && tail?.kind === "tool" && tail.status === "running" ? tail : undefined;
+  const thinking = active && tail?.kind === "thinking";
+  const running = runningTool ? describeTool(runningTool, memory) : undefined;
+
+  const lastThought =
+    !open && active && !running
+      ? steps.findLast((step) => step.kind === "thinking" && step.text.trim())
+      : undefined;
+
+  const count = `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
+
+  const totalMs = steps.reduce(
+    (sum, step) =>
+      sum + (step.kind === "tool" ? (step.durationMs ?? 0) : (thoughtDurations.get(step.id) ?? 0)),
+    0,
+  );
+
+  const duration = totalMs >= 1000 ? seconds(totalMs) : "";
+  const meta = active ? [count, duration].filter(Boolean).join(" · ") : duration;
+  const recovery = `${recovered} ${recovered === 1 ? "error" : "errors"} recovered`;
+
+  let title = `Worked · ${count}`;
+  let icon = <Check aria-hidden className="size-3.5 shrink-0 text-green" />;
+
+  if (running) {
+    title = [running.verb, running.target].filter(Boolean).join(" · ");
+    icon = <Spinner />;
+  } else if (thinking) {
+    title = "Thinking…";
+    icon = <span aria-hidden className="dex-pulse-dot size-2 shrink-0 rounded-full bg-primary" />;
+  } else if (active) {
+    title = "Thinking next step…";
+    icon = <Sparkles aria-hidden className="size-3.5 shrink-0 text-primary" />;
+  } else if (latestFailure) {
+    title = `${unrecovered.length ? `${unrecovered.length} failed` : recovery} · ${count}`;
+    icon = <CircleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />;
+  }
+
+  const failure = latestFailure ? describeTool(latestFailure, memory) : undefined;
+  const exitCode = latestFailure ? toolExitCode(latestFailure) : undefined;
+  const errorLine = latestFailure?.output.trim().split("\n", 1)[0];
+
+  return (
+    <div
+      data-slot="process-card"
+      data-collapsed={!active && !open ? "true" : undefined}
+      data-status={unrecovered.length || (!active && latestFailure) ? "error" : undefined}
+      className={cn(
+        "dex-process-card flex min-w-0 flex-col gap-1 border border-border bg-background",
+        !active && !open ? "w-fit max-w-full rounded-xl p-0.5" : "w-full rounded-2xl p-1",
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+        onClick={() => onOpenChange(!open)}
+      >
+        {icon}
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate font-medium",
+            active && "dex-shimmer",
+            !active && latestFailure && "text-destructive",
+          )}
+          title={running?.title || title}
+        >
+          {title}
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-xs text-muted-foreground tabular-nums">
+          {meta}
+          <ChevronRight aria-hidden className="dex-process-chevron size-3.5 shrink-0" />
+        </span>
+      </button>
+      {lastThought?.kind === "thinking" ? (
+        <div className="dex-process-whisper relative mx-1.5 mb-1 max-h-14 overflow-hidden rounded-lg border border-border/75 bg-card px-2.5 py-2 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
+          {lastThought.text}
+        </div>
+      ) : null}
+      {!open && failure ? (
+        <div
+          role="alert"
+          className="mx-1 mb-1 min-w-0 rounded-lg border border-destructive/35 bg-red-tint px-2.5 py-2 text-xs text-red"
+        >
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <strong
+              className="line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere]"
+              title={failure.title}
+            >
+              {[failure.verb, failure.target].filter(Boolean).join(" · ")}
+            </strong>
+            {exitCode !== undefined ? <span className="font-mono tabular-nums">exit {exitCode}</span> : null}
+            {!unrecovered.length ? (
+              <span className="font-medium">{active ? recovery : "Recovered"}</span>
+            ) : null}
+          </div>
+          {errorLine ? (
+            <div className="mt-0.5 line-clamp-2 font-mono [overflow-wrap:anywhere]">{errorLine}</div>
+          ) : null}
+        </div>
+      ) : null}
+      <div id={panelId} className="dex-process-collapse" data-open={open} inert={!open}>
+        <div className="min-w-0 overflow-hidden">
+          {mounted ? (
+            <div className="dex-process-timeline flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card p-2 shadow-inset-card">
+              {children}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function stepChild(call: ThreadCall | undefined, threads: Map<number, ChildThread>) {
   return call?.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
-}
-
-function earlierTrace(steps: Step[], threads: Map<number, ChildThread>, key: string, tail?: Item) {
-  const candidates = steps
-    .filter((step) => {
-      if (step.kind === "thinking") return step === tail || !isRedactedThought(step);
-
-      return !stepChild(threadCall(step), threads);
-    })
-    .slice(0, -visibleRunningSteps);
-
-  // Failed steps are never hidden: they stay in the flow (collapsed) and the
-  // disclosure label counts them so the failure is announced, not buried.
-  const failed = candidates.filter((step) => step.kind === "tool" && step.status === "error").length;
-  const hiddenSteps = candidates.filter((step) => !(step.kind === "tool" && step.status === "error"));
-
-  return hiddenSteps.length
-    ? { key: `earlier:${key}`, steps: hiddenSteps, hidden: new Set(hiddenSteps), failed }
-    : undefined;
 }
 
 /** Keep thread cards in order without swapping the trace renderer when a turn finishes. */
@@ -497,12 +658,12 @@ export function Steps({
   threads = childThreads(steps),
   taskCards,
   folded = false,
-  window,
+  insideProcess = false,
 }: {
   steps: Step[];
   memory?: string;
   active?: boolean;
-  window?: ReturnType<typeof earlierTrace>;
+  insideProcess?: boolean;
   /** Show only the thread cards and deliverables. A folded turn hides the other steps. */
   folded?: boolean;
   /** The label of the folded trace in a silent System Turn. */
@@ -514,9 +675,6 @@ export function Steps({
   const sessionId = useContext(TranscriptSession);
   const parentDisclosure = useContext(TranscriptDisclosure);
   const tail = active ? steps.at(-1) : undefined;
-
-  const rolling =
-    window ?? (active && steps[0] ? earlierTrace(steps, threads, steps[0].id, tail) : undefined);
 
   const localActiveThoughtId = tail?.kind === "thinking" ? tail.id : undefined;
 
@@ -533,25 +691,19 @@ export function Steps({
   const thoughtDurations = parentDisclosure?.thoughtDurations ?? localThoughtDurations;
 
   const rows: ReactElement[] = [];
+  const cards: ReactElement[] = [];
+  const standalone = active && !insideProcess && !folded && !silent;
   let run: Step[] = [];
 
   function line(step: Step, dispatch?: ThreadCall) {
     const key = `step:${step.id}`;
     const isActiveThought = step.kind === "thinking" && step === tail;
 
-    // Quiet Live Ticker: nothing auto-opens. The running tail stays one line (current action
-    // plus its step position); thoughts, outputs, diffs, and errors open only on click.
     const shown = choices.get(key) ?? false;
-    const visibleSteps = steps.filter((candidate) => candidate === tail || !isRedactedThought(candidate));
-    const tailIndex = tail ? visibleSteps.indexOf(tail) : -1;
-
-    const stepCount =
-      rolling && step === tail && tailIndex >= 0 ? `${tailIndex + 1}/${visibleSteps.length}` : undefined;
 
     return (
       <StepLine
         key={step.id}
-        stepCount={stepCount}
         step={step}
         memory={memory}
         shown={shown}
@@ -583,36 +735,6 @@ export function Steps({
     });
   }
 
-  if (!folded && rolling && steps.includes(rolling.steps[0])) {
-    const disclosure = (
-      <Trace key={rolling.key}>
-        <TraceCollapsible
-          open={choices.get(rolling.key) ?? false}
-          onOpenChange={(open) => choose(rolling.key, open)}
-        >
-          <TraceCollapsibleTrigger>
-            <TraceLine>
-              <TraceTitle>{`+${rolling.steps.length} earlier ${rolling.steps.length === 1 ? "step" : "steps"}${rolling.failed ? ` · ${rolling.failed} failed` : ""}`}</TraceTitle>
-            </TraceLine>
-          </TraceCollapsibleTrigger>
-          <TraceCollapsibleContent>
-            <Trace>{traceEntries(rolling.steps)}</Trace>
-          </TraceCollapsibleContent>
-        </TraceCollapsible>
-      </Trace>
-    );
-
-    rows.push(
-      silent ? (
-        <SilentTrace key={rolling.key} label={silent}>
-          {disclosure}
-        </SilentTrace>
-      ) : (
-        disclosure
-      ),
-    );
-  }
-
   function flushRun() {
     const anchor = run[0]?.id;
     const visible = run.filter((step) => step === tail || !isRedactedThought(step));
@@ -621,13 +743,8 @@ export function Steps({
 
     if (!anchor || !visible.length || folded) return;
 
-    const windowedTail = !!rolling && visible.length === 1 && visible[0] === tail;
-
     const trace = (
-      <Trace
-        key={anchor}
-        className={windowedTail ? "dex-running-step rounded-xl border border-border bg-card" : undefined}
-      >
+      <Trace key={anchor} className={insideProcess || standalone ? "gap-1" : undefined}>
         {traceEntries(visible)}
       </Trace>
     );
@@ -644,8 +761,6 @@ export function Steps({
   }
 
   for (const step of steps) {
-    if (rolling?.hidden.has(step)) continue;
-
     const call = step.kind === "tool" ? threadCall(step) : undefined;
 
     if (!call) {
@@ -657,7 +772,12 @@ export function Steps({
     const child = stepChild(call, threads);
 
     if (child) {
-      if (child.anchor === step.id) rows.push(<ChildCard key={step.id} child={child} />);
+      if (!insideProcess && child.anchor === step.id) {
+        const card = <ChildCard key={step.id} child={child} />;
+
+        if (standalone) cards.push(card);
+        else rows.push(card);
+      }
     } else if (!folded) {
       const dispatchRow = line(step, call);
 
@@ -676,25 +796,51 @@ export function Steps({
   flushRun();
 
   // The cards are outside SilentTrace and the folded summaries, so deliverables and tasks always show.
-  const cards = taskCards ?? extractTaskCards(steps);
+  if (!insideProcess) {
+    const taskRefs = taskCards ?? extractTaskCards(steps);
 
-  for (const card of cards) {
-    rows.push(<TaskCard key={`task-${card.key}`} taskRef={card} />);
+    for (const card of taskRefs) {
+      cards.push(<TaskCard key={`task-${card.key}`} taskRef={card} />);
+    }
+
+    for (const step of steps) {
+      const ref = step.kind === "tool" ? versionRef(step) : undefined;
+
+      if (ref)
+        cards.push(
+          <VersionCard
+            key={`artifact-${step.id}`}
+            version={ref}
+            allowHtmlPreview
+            sessionId={sessionId > 0 ? sessionId : undefined}
+          />,
+        );
+    }
   }
 
-  for (const step of steps) {
-    const ref = step.kind === "tool" ? versionRef(step) : undefined;
+  if (standalone && rows.length) {
+    const key = `fold-${steps[0].id}`;
 
-    if (ref)
-      rows.push(
-        <VersionCard
-          key={`artifact-${step.id}`}
-          version={ref}
-          allowHtmlPreview
-          sessionId={sessionId > 0 ? sessionId : undefined}
-        />,
-      );
+    return (
+      <div className="flex w-full min-w-0 flex-col gap-2">
+        <ProcessCard
+          steps={steps.filter((step) => isVisibleProcessStep(step, tail))}
+          active
+          memory={memory}
+          open={choices.get(key) ?? false}
+          onOpenChange={(open) => choose(key, open)}
+          thoughtDurations={thoughtDurations}
+        >
+          {rows}
+        </ProcessCard>
+        {cards}
+      </div>
+    );
   }
+
+  rows.push(...cards);
+
+  if (folded) return rows;
 
   return rows.length ? (
     <div className={cn("flex w-full min-w-0 flex-col", silent ? "gap-3" : "gap-2")}>{rows}</div>
@@ -1256,10 +1402,48 @@ function assignTurnTaskCards(turnBlocks: ContentBlock[], out: Map<string, TaskCa
   }
 }
 
+// A reply becomes narration when another step arrives in the same turn.
+function withoutNarration<T extends Block | TurnFoldBlock | ActiveProcess>(grouped: T[]) {
+  const visible: T[] = [];
+  let followedBySteps = false;
+
+  for (const block of grouped.toReversed()) {
+    if (
+      block.kind === "system" ||
+      (block.kind === "item" && !isQueued(block.item) && isTurnStart(block.item))
+    ) {
+      followedBySteps = false;
+    } else if (block.kind !== "item") {
+      followedBySteps = true;
+    } else if (block.item.kind === "assistant" && (followedBySteps || !block.item.text.trim())) {
+      continue;
+    }
+
+    visible.push(block);
+  }
+
+  return visible.reverse();
+}
+
+function hasMainSystemMarker(item: SystemBlock["item"], child?: ChildThread) {
+  switch (item.kind) {
+    case "task_wake":
+      return true;
+    case "wake":
+      return !!item.reason?.trim();
+    case "session_result":
+      return (
+        item.status === "failed" ||
+        (!!(item.text?.trim() || item.reason?.trim()) && !(child && isFoldedChildReport(item)))
+      );
+  }
+}
+
 export function Transcript({
   sessionId,
   items,
   running,
+  hideProcess = false,
   retry,
   canRetry,
   memory,
@@ -1272,6 +1456,7 @@ export function Transcript({
   notifications?: TimelineNotification[];
   items: Item[];
   running: boolean;
+  hideProcess?: boolean;
   retry: (index: number) => void;
   canRetry: boolean;
   memory?: string;
@@ -1305,32 +1490,15 @@ export function Transcript({
     setChoices((previous) => new Map(previous).set(key, open));
   }, []);
 
-  const thoughtDurations = useThoughtDurationTracker(activeThoughtId, true);
+  const thoughtDurations = useThoughtDurationTracker(activeThoughtId, !hideProcess);
 
   const disclosure = useMemo<DisclosureContextValue>(
     () => ({ choices, choose, thoughtDurations }),
     [choices, choose, thoughtDurations],
   );
 
-  const grouped = foldTurns(blocks(items), running);
-
-  const turnStart = activeItem
-    ? items.findLastIndex((item, index) => index <= lastActive && isTurnStart(item))
-    : -1;
-
-  const turnAnchor = items[Math.max(0, turnStart)];
-
-  const window =
-    activeItem && turnAnchor
-      ? earlierTrace(
-          items
-            .slice(turnStart + 1, lastActive + 1)
-            .filter((item): item is Step => item.kind === "tool" || item.kind === "thinking"),
-          threads,
-          turnAnchor.id,
-          activeItem,
-        )
-      : undefined;
+  const grouped = groupActiveTurn(foldTurns(blocks(items), running), running);
+  const lastLiveBlock = grouped.findLast((block) => block.kind !== "item" || !isQueued(block.item));
 
   // Deduplicate TaskCards per turn (including multi-Steps unfolded turns and TurnFold blocks).
   const turnTaskCards = new Map<string, TaskCardRef[]>();
@@ -1344,7 +1512,7 @@ export function Transcript({
   };
 
   for (const block of grouped) {
-    if (block.kind === "fold") {
+    if (block.kind === "fold" || block.kind === "process") {
       flushTurn();
       assignTurnTaskCards(block.blocks, turnTaskCards);
     } else if (block.kind === "system") {
@@ -1358,10 +1526,35 @@ export function Transcript({
 
   flushTurn();
 
-  function content(block: ContentBlock, silent?: string, insideFold = false) {
+  function hasCards(block: Extract<ContentBlock, { kind: "steps" }>) {
+    return (
+      !!turnTaskCards.get(block.key)?.length ||
+      block.steps.some(
+        (step) =>
+          step.kind === "tool" &&
+          (stepChild(threadCall(step), threads)?.anchor === step.id || !!versionRef(step)),
+      )
+    );
+  }
+
+  function renderCards(block: ContentBlock) {
+    return block.kind === "steps" ? (
+      <Steps
+        key={block.key}
+        steps={block.steps}
+        threads={threads}
+        taskCards={turnTaskCards.get(block.key)}
+        folded
+      />
+    ) : null;
+  }
+
+  function content(block: ContentBlock, silent?: string, insideProcess = false) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
 
-    if (block.kind === "steps")
+    if (block.kind === "steps") {
+      if (hideProcess) return renderCards(block);
+
       return (
         <Steps
           key={block.key}
@@ -1370,10 +1563,11 @@ export function Transcript({
           taskCards={turnTaskCards.get(block.key)}
           memory={memory}
           silent={silent}
-          active={running && block.last === lastActive}
-          window={!insideFold && block.last > turnStart ? window : undefined}
+          active={insideProcess && running && block.last === lastActive}
+          insideProcess={insideProcess}
         />
       );
+    }
 
     const row = (
       <TranscriptItem
@@ -1398,37 +1592,26 @@ export function Transcript({
     );
   }
 
-  function renderFold(block: TurnFoldBlock) {
-    const hasManualOpen = turnHasManualOpen(block.blocks, choices);
-    const open = choices.get(block.key) ?? hasManualOpen;
+  function renderProcessTurn(block: TurnFoldBlock | ActiveProcess, spaced = false) {
+    const open = choices.get(block.key) ?? turnHasManualOpen(block.blocks, choices);
+    const active = block.kind === "process";
 
     return (
-      <TurnFold
-        key={block.key}
-        steps={block.steps}
-        open={open}
-        onOpenChange={(isOpen) => choose(block.key, isOpen)}
-        foldedCards={
-          open
-            ? null
-            : block.blocks.map((inner) =>
-                inner.kind === "steps" ? (
-                  <Steps
-                    key={inner.key}
-                    steps={inner.steps}
-                    threads={threads}
-                    taskCards={turnTaskCards.get(inner.key)}
-                    memory={memory}
-                    folded
-                  />
-                ) : null,
-              )
-        }
-      >
-        <div className="flex min-w-0 flex-col gap-2">
+      <div key={block.key} className={cn("flex w-full min-w-0 flex-col gap-2", spaced && "mt-4")}>
+        <ProcessCard
+          key={block.key}
+          steps={block.steps}
+          active={active}
+          tail={active ? activeItem : undefined}
+          memory={memory}
+          open={open}
+          onOpenChange={(isOpen) => choose(block.key, isOpen)}
+          thoughtDurations={thoughtDurations}
+        >
           {block.blocks.map((inner) => content(inner, undefined, true))}
-        </div>
-      </TurnFold>
+        </ProcessCard>
+        {block.blocks.map(renderCards)}
+      </div>
     );
   }
 
@@ -1438,22 +1621,19 @@ export function Transcript({
   let seenTurnStart = false;
   let prevKind: string | undefined;
 
-  grouped.forEach((block, index) => {
-    if (block.kind === "fold") {
-      const folded = renderFold(block);
+  const visible = hideProcess ? withoutNarration(grouped) : grouped;
 
-      // A folded turn follows the previous turn at the same 24px distance.
-      if (folded != null && (prevKind === "fold" || prevKind === "steps")) {
-        rows.push(
-          <div key={`turn-fold:${block.key}`} className="mt-4">
-            {folded}
-          </div>,
-        );
-      } else if (folded != null) {
-        rows.push(folded);
+  visible.forEach((block) => {
+    if (block.kind === "fold" || block.kind === "process") {
+      if (hideProcess) {
+        rows.push(...block.blocks.map(renderCards));
+
+        return;
       }
 
-      if (folded != null) seenTurnStart = true;
+      rows.push(renderProcessTurn(block, prevKind === "fold" || prevKind === "steps"));
+
+      seenTurnStart = true;
       prevKind = block.kind;
 
       return;
@@ -1467,30 +1647,48 @@ export function Transcript({
         rows.push(notificationRow(notice));
     }
 
-    const node =
-      block.kind === "system" ? (
+    let node: ReactNode;
+
+    if (block.kind === "system") {
+      const child =
+        block.item.kind === "session_result" && block.item.childSessionId
+          ? threads.get(block.item.childSessionId)
+          : undefined;
+
+      const mainMarker = hideProcess ? hasMainSystemMarker(block.item, child) : undefined;
+
+      const body = hideProcess
+        ? withoutNarration(block.blocks).filter((part) =>
+            part.kind === "steps"
+              ? hasCards(part)
+              : part.item.kind === "assistant" || part.item.kind === "error",
+          )
+        : undefined;
+
+      if (body && !body.length && !mainMarker && child?.anchor !== block.item.id) return;
+
+      node = (
         <SystemSection
           key={block.item.id}
-          block={block}
-          child={
-            block.item.kind === "session_result" && block.item.childSessionId
-              ? threads.get(block.item.childSessionId)
-              : undefined
-          }
+          block={body ? { ...block, blocks: body } : block}
+          child={child}
           content={content}
-          fold={renderFold}
-          streaming={running && index === grouped.length - 1}
+          renderProcessTurn={renderProcessTurn}
+          streaming={running && block === lastLiveBlock}
+          mainMarker={mainMarker}
         />
-      ) : (
-        content(block)
       );
+    } else {
+      node = content(block);
+    }
 
     // Quiet system wakes render nothing (see SystemSection); never wrap or count them.
     const wakeId = item?.id.toLowerCase() ?? "";
 
     const quietEmpty =
+      !hideProcess &&
       block.kind === "system" &&
-      !(running && index === grouped.length - 1) &&
+      !(running && block === lastLiveBlock) &&
       !block.blocks.some((part) => part.kind === "item" && part.item.kind === "error") &&
       item?.kind === "wake" &&
       !item.reason &&
@@ -1538,40 +1736,6 @@ function turnHasManualOpen(turnBlocks: ContentBlock[], choices: ReadonlyMap<stri
   }
 
   return false;
-}
-
-function TurnFold({
-  steps,
-  open,
-  onOpenChange,
-  foldedCards,
-  children,
-}: {
-  steps: Step[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  foldedCards: ReactNode;
-  children: ReactNode;
-}) {
-  const { text, failedId } = stepSummary(steps);
-  const title = text || "Worked";
-
-  return (
-    <div className="flex w-full min-w-0 flex-col gap-2">
-      <TraceCollapsible open={open} onOpenChange={onOpenChange}>
-        <TraceCollapsibleTrigger>
-          <TraceLine status={failedId ? "error" : undefined}>
-            <TraceIcon className={failedId ? "text-destructive" : undefined}>
-              {failedId ? <CircleAlert aria-hidden /> : <Check aria-hidden />}
-            </TraceIcon>
-            <TraceTitle title={title}>{title}</TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent>{children}</TraceCollapsibleContent>
-      </TraceCollapsible>
-      {foldedCards}
-    </div>
-  );
 }
 
 function notificationRow(notice: TimelineNotification) {
@@ -1643,14 +1807,16 @@ function SystemSection({
   block,
   child,
   content,
-  fold,
+  renderProcessTurn,
   streaming,
+  mainMarker,
 }: {
   block: SystemBlock;
   child?: ChildThread;
   content: (b: ContentBlock, silent?: string) => ReactNode;
-  fold: (b: TurnFoldBlock) => ReactNode;
+  renderProcessTurn: (b: TurnFoldBlock | ActiveProcess) => ReactNode;
   streaming: boolean;
+  mainMarker?: boolean;
 }) {
   const { item } = block;
   const card = child?.anchor === item.id ? <ChildCard child={child} /> : null;
@@ -1669,7 +1835,7 @@ function SystemSection({
 
   // An error needs the heading that names its source.
   const failed = block.blocks.some((part) => part.kind === "item" && part.item.kind === "error");
-  const marker = failed || (!quietWake && !quietResult);
+  const marker = failed || (mainMarker ?? (!quietWake && !quietResult));
 
   const body = streaming
     ? block.blocks
@@ -1683,7 +1849,7 @@ function SystemSection({
   if (streaming && !seenStreaming) setSeenStreaming(true);
 
   const silent =
-    !streaming && !seenStreaming && isSilentSystemTrace(body)
+    mainMarker === undefined && !streaming && !seenStreaming && isSilentSystemTrace(body)
       ? marker
         ? "Internal trace (silent)"
         : `${item.title} · internal trace`
@@ -1698,11 +1864,16 @@ function SystemSection({
         ? `Wake: ${item.title}`
         : item.title;
 
-  const renderedBody = silent
-    ? body.map((part) => content(part, silent))
-    : foldTurns(body, streaming).map((part) =>
-        part.kind === "fold" ? fold(part) : part.kind === "system" ? null : content(part),
-      );
+  const renderedBody =
+    mainMarker !== undefined || silent
+      ? body.map((part) => content(part, silent))
+      : groupActiveTurn(foldTurns(body, streaming), streaming).map((part) =>
+          part.kind === "fold" || part.kind === "process"
+            ? renderProcessTurn(part)
+            : part.kind === "system"
+              ? null
+              : content(part),
+        );
 
   return (
     <section aria-label={label} className="mt-5 flex min-w-0 flex-col gap-3 first:mt-0">

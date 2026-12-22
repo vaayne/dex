@@ -271,31 +271,119 @@ input[type="radio"] {
   accent-color: var(--primary);
 }
 
-/* Running-window tail: fixed single row, enter transition without layout shift. */
-@keyframes dex-step-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-
-  to {
-    opacity: 1;
-    transform: none;
+@keyframes dex-pulse-dot {
+  50% {
+    opacity: 0.45;
   }
 }
 
-.dex-running-step {
-  min-height: 2rem;
-  justify-content: center;
+.dex-pulse-dot {
+  animation: dex-pulse-dot var(--dex-duration-1100) ease-in-out infinite;
 }
 
-.dex-running-step > * {
-  animation: dex-step-in var(--dex-duration-180) ease-out;
+.dex-process-card {
+  interpolate-size: allow-keywords;
+  transition:
+    width var(--dex-duration-200) ease-out,
+    padding var(--dex-duration-200) ease-out,
+    border-radius var(--dex-duration-200) ease-out,
+    border-color var(--dex-duration-200) ease-out,
+    background-color var(--dex-duration-200) ease-out;
+}
+
+.dex-process-card[data-status="error"] {
+  border-color: color-mix(in oklch, var(--destructive) 35%, var(--border));
+  background-color: color-mix(in oklch, var(--red-tint) 35%, var(--background));
+}
+
+.dex-process-head .text-destructive {
+  color: color-mix(in oklch, var(--destructive) 85%, var(--foreground));
+}
+
+.dex-process-card > [role="alert"],
+.dex-process-timeline [data-status="error"],
+.dex-process-timeline [data-status="error"] .text-red {
+  color: color-mix(in oklch, var(--red) 85%, var(--foreground));
+}
+
+.dex-process-head {
+  transition-duration: var(--dex-duration-200);
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--muted);
+    }
+  }
+}
+
+.dex-process-chevron {
+  transition: transform var(--dex-duration-200) ease-out;
+}
+
+.dex-process-head[aria-expanded="true"] .dex-process-chevron {
+  transform: rotate(90deg);
+}
+
+.dex-process-whisper::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 12px;
+  pointer-events: none;
+  background: linear-gradient(transparent, var(--card));
+  content: "";
+}
+
+.dex-process-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--dex-duration-200) ease-out,
+    visibility var(--dex-duration-200);
+}
+
+.dex-process-card[data-collapsed="true"] .dex-process-collapse {
+  width: 0;
+  min-width: 100%;
+}
+
+.dex-process-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  visibility: visible;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dex-running-step > * {
+  .dex-pulse-dot {
     animation: none;
+  }
+
+  .dex-process-card,
+  .dex-process-head,
+  .dex-process-chevron,
+  .dex-process-collapse {
+    transition: none;
+    transition-duration: 0s !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .dex-pulse-dot {
+    background-color: Highlight;
+  }
+
+  .dex-process-whisper::after {
+    display: none;
+  }
+
+  .dex-process-head:focus-visible,
+  .dex-process-timeline [data-slot="trace-collapsible-trigger"]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .dex-process-card[data-status="error"],
+  .dex-process-card > [role="alert"] {
+    border-color: CanvasText;
   }
 }
 
@@ -903,21 +991,28 @@ p:has(+ .stream-caret) {
   background-color: var(--muted);
 }
 
-.dex-running-step [data-slot="trace-collapsible-trigger"] {
-  width: 100%;
-  border: 0;
+.dex-process-timeline [data-slot="trace-collapsible-trigger"] {
+  border-color: transparent;
   background-color: transparent;
+
+  &[data-reasoning] {
+    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+    border-inline-start-width: 2px;
+    border-inline-start-color: color-mix(in oklch, var(--primary) 30%, transparent);
+  }
+
+  &:has([data-status="error"]) {
+    color: var(--red);
+    background-color: color-mix(in oklch, var(--red-tint) 60%, transparent);
+  }
 
   @media (hover: hover) {
     &:hover {
       background-color: var(--muted);
     }
-  }
 
-  @media (forced-colors: active) {
-    &:is(:hover, :focus-visible) {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
+    &:has([data-status="error"]):hover {
+      background-color: var(--red-tint);
     }
   }
 }

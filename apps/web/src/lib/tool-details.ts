@@ -219,7 +219,7 @@ function nativeDiff(args: ToolItem["args"]): DiffLine[] | null {
       for (const row of lineDiff(lines(oldText), lines(newText))) rows.push(row);
     }
   } else {
-    const { oldText = args.old_string, newText = args.new_string } = args;
+    const { oldText = args.old_string ?? args.Target, newText = args.new_string ?? args.Replacement } = args;
 
     if (typeof oldText !== "string" || typeof newText !== "string") return null;
 

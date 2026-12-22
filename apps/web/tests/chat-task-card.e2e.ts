@@ -171,7 +171,7 @@ test("renders live interactive TaskCard in chat with zero N+1, inline actions, t
     throwOnError: true,
   });
 
-  await expect(renamedCard.getByText("In review", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(renamedCard.getByText("In Review", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(renamedCard.getByText("Ready in PR #284", { exact: true })).toBeVisible();
   await expect(renamedCard.getByText("PR #284", { exact: true }).first()).toBeVisible();
   expect(detailRequests.length).toBe(detailCountBeforeReview);

@@ -1,17 +1,20 @@
 import { expect, test } from "vite-plus/test";
-import type { TaskEntry, ToolItem } from "../api/generated/types.gen";
+import type { Item, TaskEntry, ToolItem } from "../api/generated/types.gen";
 import {
   blocks,
   describeTool,
   exploreSummary,
   foldTurns,
+  groupActiveTurn,
   groupExploreRuns,
   isEditTool,
   isParentReport,
   stepSummary,
   toolCategory,
+  toolExitCode,
   toolKind,
   toolRunnerId,
+  toolRetryMatches,
   taskDeliverables,
   versionRef,
   wrappedToolNames,
@@ -471,4 +474,237 @@ test("foldTurns does not fold the running turn when only a queued user message f
       true,
     ).map((b) => b.kind),
   ).toEqual(["item", "steps", "item"]);
+});
+
+test("CLI shell summaries take priority while the command remains available", () => {
+  const cmd = {
+    ...base,
+    name: "run_command",
+    args: { CommandLine: "npm test", toolSummary: "Check tests", description: "Run tests" },
+  };
+
+  expect(describeTool({ ...cmd, status: "running" })).toMatchObject({
+    verb: "Running",
+    target: "Check tests",
+    title: "Check tests\nnpm test",
+    mono: false,
+  });
+  expect(describeTool(cmd).verb).toBe("Ran");
+  expect(describeTool({ ...cmd, status: "error" }).verb).toBe("Failed to run");
+  expect(describeTool({ ...cmd, args: { ...cmd.args, toolSummary: "" } })).toMatchObject({
+    target: "npm test",
+    title: "Run tests\nnpm test",
+    mono: true,
+  });
+});
+
+test("CLI file actions show the filename and can join shell exploration", () => {
+  const read = { ...base, name: "read_file", args: { Path: "/project/notes.txt" } };
+  const edit = { ...read, name: "edit_file" };
+  const write = { ...read, name: "write_file" };
+  const command = { ...base, name: "run_command", args: { CommandLine: "cat /project/other.txt" } };
+
+  expect(describeTool(read)).toMatchObject({
+    verb: "Read",
+    target: "notes.txt",
+    title: "/project/notes.txt",
+  });
+  expect(describeTool(edit)).toMatchObject({ verb: "Edited", target: "notes.txt" });
+  expect(describeTool(write)).toMatchObject({ verb: "Wrote", target: "notes.txt" });
+  expect(isEditTool(edit)).toBe(true);
+  expect(isEditTool({ ...edit, cliKind: "edit" })).toBe(true);
+  expect(describeTool(command)).toMatchObject({ verb: "Read", target: "other.txt" });
+  expect(exploreSummary([read, command]).title).toBe("Explored 2 files");
+  expect(groupExploreRuns([read, command])).toHaveLength(1);
+});
+
+test("MCP wrappers use inner labels and preserve the original kind for details and cards", () => {
+  const mcp = { ...base, name: "call_mcp_tool", cliKind: "other" };
+
+  for (const args of [
+    { ToolName: "call_tool", Arguments: { name: "task_read", id: "T-137" } },
+    {
+      toolName: "call_tool",
+      serverName: "DEX",
+      arguments: { name: "task_read", arguments: { id: "T-137" } },
+    },
+    { ToolName: "task_read", ServerName: "dex", Arguments: { id: "T-137" } },
+  ]) {
+    const call = { ...mcp, args };
+
+    expect(describeTool(call)).toMatchObject({ verb: "Read Task", target: "T-137" });
+    expect(toolKind(call)).toBe("call_mcp_tool");
+  }
+
+  const notes = { ...mcp, args: { ToolName: "task_read", ServerName: "notes", Arguments: { id: "T-137" } } };
+
+  expect(describeTool(notes)).toMatchObject({
+    verb: "Task read",
+    target: "T-137 · notes",
+    icon: "mcp",
+    primary: true,
+  });
+  expect(describeTool({ ...notes, status: "error" }).verb).toBe("Failed Task read");
+  expect(describeTool(mcp).verb).toBe("Call mcp tool");
+  expect(describeTool({ ...mcp, args: { ToolName: "lookup", Arguments: ["x"] } })).toMatchObject({
+    verb: "Lookup",
+    target: "",
+    icon: "mcp",
+  });
+  expect(isParentReport({ ...mcp, args: { ToolName: "session_report" } })).toBe(false);
+  expect(
+    versionRef({
+      ...mcp,
+      args: { ToolName: "artifact_publish" },
+      output: JSON.stringify({ url: versionUrl }),
+    }),
+  ).toBeUndefined();
+
+  const read = { ...mcp, args: { ToolName: "runner_read", Arguments: { Path: "/repo/file.ts" } } };
+
+  expect(describeTool(read)).toMatchObject({ verb: "Read", target: "file.ts" });
+  expect(toolCategory(read)).toBe("exploration");
+  expect(toolCategory({ ...read, args: { ...read.args, ServerName: "notes" } })).toBe("tool");
+  expect(exploreSummary([read, { ...base, args: { path: "/repo/file.ts" } }]).title).toBe("Explored 1 file");
+});
+
+test("tool exit codes require explicit output from a finished command", () => {
+  const command = { ...base, name: "run_command" };
+
+  expect(toolExitCode({ ...command, output: "Process exited with code 0" })).toBe(0);
+  expect(toolExitCode({ ...command, status: "error", output: "EXIT CODE: 17" })).toBe(17);
+  expect(toolExitCode({ ...command, status: "error", output: "exit status 2" })).toBe(2);
+  expect(toolExitCode({ ...command, status: "error", output: "failure" })).toBeUndefined();
+  expect(toolExitCode({ ...command, status: "running", output: "exit code: 1" })).toBeUndefined();
+  expect(toolExitCode({ ...base, output: "exit code: 1" })).toBeUndefined();
+});
+
+test("a turn after a context boundary keeps the process key when the reply starts", () => {
+  const turn: Item[] = [
+    { kind: "boundary", id: "compact", boundary: "compaction" },
+    { ...base, id: "first" },
+    { ...base, id: "second" },
+  ];
+
+  const active = groupActiveTurn(foldTurns(blocks(turn), true), true);
+  const completed = foldTurns(blocks([...turn, { kind: "assistant", id: "reply", text: "Done." }]), true);
+
+  expect(active).toMatchObject([
+    { kind: "item", item: turn[0] },
+    { kind: "process", key: "fold-first" },
+  ]);
+  expect(completed).toMatchObject([
+    { kind: "item", item: turn[0] },
+    { kind: "fold", key: "fold-first" },
+    { kind: "item", item: { id: "reply" } },
+  ]);
+});
+
+test("the Process Card keeps its key through progress text after one tool", () => {
+  const request: Item = { kind: "user", id: "u", text: "Check the build" };
+  const progress: Item = { kind: "assistant", id: "progress", text: "Checking..." };
+  const next = { ...base, id: "next", status: "running" as const };
+
+  const grouped = (items: Item[], running = true) =>
+    groupActiveTurn(foldTurns(blocks(items), running), running);
+
+  expect(grouped([request, base])).toMatchObject([{ kind: "item" }, { kind: "process", key: "fold-u" }]);
+  expect(grouped([request, base, progress])).toMatchObject([
+    { kind: "item" },
+    { kind: "fold", key: "fold-u", steps: [base] },
+    { kind: "item", item: progress },
+  ]);
+  expect(grouped([request, base, progress, next])).toMatchObject([
+    { kind: "item" },
+    { kind: "process", key: "fold-u", steps: [base, next] },
+  ]);
+  expect(grouped([request, base, progress], false).map(({ kind }) => kind)).toEqual([
+    "item",
+    "steps",
+    "item",
+  ]);
+});
+
+test("recovery requires the same Runner and the same tool target", () => {
+  const failed = { ...base, status: "error" as const };
+
+  const remote = { ...failed, name: "runner_bash", args: { command: "npm test", runnerId: "netcup" } };
+
+  expect(
+    toolRetryMatches(remote, { ...remote, status: "done", args: { ...remote.args, runnerId: "local" } }),
+  ).toBe(false);
+  expect(toolRetryMatches(remote, { ...remote, status: "done" })).toBe(true);
+  expect(
+    toolRetryMatches({ ...failed, args: { path: "one", id: "T-1" } }, { ...base, args: { id: "T-1" } }),
+  ).toBe(false);
+});
+
+test("MCP retries match the same parameters regardless of object key order", () => {
+  const call = (args: ToolItem["args"]): ToolItem => ({
+    ...base,
+    name: "call_mcp_tool",
+    args: { ServerName: "notes", ToolName: "get_message", Arguments: args },
+  });
+
+  const original = {
+    ...call({ messageId: "m1", fields: { body: true, subject: true } }),
+    status: "error" as const,
+  };
+
+  expect(toolRetryMatches(original, call({ messageId: "m2", fields: { body: true, subject: true } }))).toBe(
+    false,
+  );
+  expect(
+    toolRetryMatches(original, call({ fields: { subject: true, body: true }, messageId: "m1", cursor: "" })),
+  ).toBe(true);
+
+  const task = { ...base, name: "task_read", args: { id: "T-1" } };
+
+  expect(toolRetryMatches({ ...task, status: "error" }, task)).toBe(true);
+});
+
+test.each(["call_mcp_tool", "mcp__filesystem__search_files", "grep", "find"])(
+  "%s retries require the same pattern in the same directory",
+  (name) => {
+    const call = (pattern: string): ToolItem => {
+      const args = { path: "/workspace", pattern };
+
+      return {
+        ...base,
+        name,
+        args:
+          name === "call_mcp_tool"
+            ? { ServerName: "filesystem", ToolName: "search_files", Arguments: args }
+            : args,
+      };
+    };
+
+    const failed = { ...call("*.log"), status: "error" as const };
+
+    expect(toolRetryMatches(failed, call("*.md"))).toBe(false);
+    expect(toolRetryMatches(failed, call("*.log"))).toBe(true);
+  },
+);
+
+test("edit_file retries can change the target text in the same file", () => {
+  const edit = { ...base, name: "edit_file", args: { Path: "/workspace/file.ts", Target: "new target" } };
+  const failed = { ...edit, status: "error" as const, args: { ...edit.args, Target: "old target" } };
+
+  expect(toolRetryMatches(failed, edit)).toBe(true);
+});
+
+test("only the last standalone exit line can describe the tool result", () => {
+  const command = { ...base, name: "run_command" };
+
+  expect(
+    toolExitCode({
+      ...command,
+      status: "error",
+      output: "Child check exit code: 0\nCommand exited with code 1",
+    }),
+  ).toBe(1);
+  expect(toolExitCode({ ...command, status: "error", output: "exit code: 2\nexit code: 3" })).toBe(3);
+  expect(toolExitCode({ ...command, status: "error", output: "Child check exit code: 0" })).toBeUndefined();
+  expect(toolExitCode({ ...command, status: "error", output: "exit code: 0" })).toBeUndefined();
+  expect(toolExitCode({ ...command, output: "exit code: 1" })).toBeUndefined();
 });

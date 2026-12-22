@@ -557,15 +557,26 @@ describe("runningStatusLabel", () => {
 
   test("maps API streaming state to unified phase copy", () => {
     expect(runningStatusLabel([user], "Dex")).toBe("Waiting for Dex…");
-    expect(runningStatusLabel([user, doneTool], "Dex")).toBe("Waiting for Dex…");
-    expect(runningStatusLabel([user, { kind: "thinking", id: "th1", text: "" }], "Dex")).toBe(
-      "Dex is thinking…",
-    );
+    expect(runningStatusLabel([user, doneTool], "Dex")).toBeUndefined();
+    expect(runningStatusLabel([user, { kind: "thinking", id: "th1", text: "" }], "Dex")).toBeUndefined();
     expect(runningStatusLabel([user, { kind: "thinking", id: "th1", text: "Plan" }], "Dex")).toBeUndefined();
     expect(runningStatusLabel([user, { kind: "assistant", id: "a1", text: "" }], "Dex")).toBe(
       "Dex is responding…",
     );
     expect(runningStatusLabel([user, { kind: "assistant", id: "a1", text: "Hello" }], "Dex")).toBeUndefined();
+  });
+
+  test("waits for the first visible step in the current turn", () => {
+    const redacted = { kind: "thinking", id: "redacted", text: " " } as const;
+    const childCard = { ...doneTool, name: "session_new", output: '{"id":"7"}' };
+    const next = { ...user, id: "next" };
+
+    expect(runningStatusLabel([user, runningTool, next], "Dex")).toBe("Waiting for Dex…");
+    expect(runningStatusLabel([user, redacted, childCard, queued], "Dex")).toBe("Waiting for Dex…");
+    expect(runningStatusLabel([user, { ...childCard, output: "{}" }], "Dex")).toBeUndefined();
+    expect(
+      runningStatusLabel([user, { ...redacted, text: "Read the notes" }, childCard], "Dex"),
+    ).toBeUndefined();
   });
 
   test("ignores trailing queued user messages and hides duplicate indicators", () => {
@@ -577,6 +588,29 @@ describe("runningStatusLabel", () => {
     ).toBeUndefined();
     expect(runningStatusLabel([user, runningTool], "Dex")).toBeUndefined();
     expect(runningStatusLabel([user, pendingCompact], "Dex")).toBeUndefined();
+  });
+
+  test("Main waits quietly until the final reply starts", () => {
+    const thought: Item = { kind: "thinking", id: "thought", text: "Private reasoning" };
+    const progress: Item = { kind: "assistant", id: "progress", text: "Checking..." };
+    const options = { hideProcess: true };
+    const cli = { running: true, phase: "tool", tool: "run_command" };
+
+    for (const work of [
+      [thought],
+      [runningTool],
+      [doneTool],
+      [progress, runningTool],
+      [{ ...progress, text: "" }],
+    ]) {
+      expect(runningStatusLabel([user, ...work, queued], "Dex", cli, options)).toBe("Waiting for Dex…");
+    }
+
+    expect(runningStatusLabel([user, doneTool, progress, queued], "Dex", cli, options)).toBeUndefined();
+    expect(runningStatusLabel([user], "Dex", { ...cli, phase: "compacting" }, options)).toBe(
+      "Compacting context…",
+    );
+    expect(runningStatusLabel([user, pendingCompact], "Dex", cli, options)).toBeUndefined();
   });
 
   test("maps OAR cli phases and suppresses duplicate compacting copy", () => {

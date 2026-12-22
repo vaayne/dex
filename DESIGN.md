@@ -144,19 +144,21 @@ never repeat a title the native shell already shows.
 - **Do** map task and session states to the shared status vocabulary. Keep
   business components responsible for labels and actions, while primitives own
   tone, spacing, focus, and contrast.
-- **Do** render live reasoning and tool steps as a flat, single-line `Trace`
-  timeline. While a turn runs, show only the latest step as one fixed-height
-  row (single-line preview; a live thought previews its first line instead of
-  streaming open) and collect earlier steps behind a compact `+N earlier steps`
-  disclosure, so new steps never shift the layout below; the tail row enters
-  with a short fade/slide (disabled under `prefers-reduced-motion`). Failed
-  steps are never hidden: they stay in the flow, collapsed, and the disclosure
-  label counts them (`+N earlier steps · M failed`). Keep the disclosure's open
-  state as new steps arrive. Group consecutive read-only exploration steps within
-  each part of the trace. Show failed tools as red rows with details available
-  on demand. Collapse finished turns before a non-empty final answer into a
-  single-layer `TurnFold` summary. Keep human-approval steps, child cards, task
-  cards, and deliverable cards outside disclosures.
+- **Do** hide reasoning, tool rows, Process Cards, and intermediate messages
+  in Main sessions. Show a quiet waiting indicator, child, Task, and Artifact
+  Version cards, errors, boundaries, and final replies.
+- **Do** show reasoning and tool steps in one Warm Paper Process Card per
+  running turn in non-Main sessions. Between tool calls, show “Thinking next step…” in the header.
+  When the card is closed during thinking or between tools, show a short
+  preview of the last thought. Show the most recent unresolved tool error in
+  the closed card. After a successful retry of the same action, keep the error
+  summary visible and mark it as recovered. Open the card to show the steps and
+  intermediate messages in order. Group consecutive read-only steps together.
+  When the final reply starts, keep the same card and its open state. A closed
+  card becomes compact in place over 200 ms. Remove motion when the user requests
+  reduced motion. A finished turn with one step and no intermediate message opens
+  the step details directly. Keep human approval, child, Task, and Artifact
+  Version cards outside the Process Card in both states.
 - **Do** use the shared Tray and InsetCard for nested surfaces. Use the
   approved semantic gradients and the named scale. Avoid arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or

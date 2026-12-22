@@ -4,6 +4,7 @@ import type { Item, TaskEntry, ToolItem } from "../api/generated/types.gen";
 import { artifactVersionUrl, artifactVersionUrlsIn } from "./native-host";
 import { isQueued, isSystemInput, isTurnStart, type SystemInput } from "./session-state";
 import { shellExplorationIntent } from "./shell-command";
+import { threadCall } from "./threads";
 
 type ThinkingItem = Extract<Item, { kind: "thinking" }>;
 
@@ -31,8 +32,10 @@ export function blocks(items: Item[]): Block[] {
       return;
     }
 
-    if (isTurnStart(item)) system = undefined;
-    const target = system?.blocks ?? out;
+    const queued = isQueued(item);
+
+    if (!queued && isTurnStart(item)) system = undefined;
+    const target = queued ? out : (system?.blocks ?? out);
     const last = target.at(-1);
 
     if (item.kind !== "tool" && item.kind !== "thinking") target.push({ kind: "item", item, index });
@@ -47,12 +50,72 @@ export function blocks(items: Item[]): Block[] {
 
 export type TurnFold = { kind: "fold"; key: string; blocks: ContentBlock[]; steps: Step[] };
 
+export type ActiveProcess = Omit<TurnFold, "kind"> & { kind: "process" };
+
 export type TimelineEntry = { kind: "step"; step: Step } | { kind: "explore"; id: string; steps: ToolItem[] };
 
-function isChildCardStep(step: Step) {
-  if (step.kind !== "tool" || step.status !== "done") return false;
+export function isChildCardStep(step: Step) {
+  return step.kind === "tool" && step.status === "done" && !!threadCall(step)?.thread;
+}
 
-  return toolCalls(step, "session_new", "session_fork", "session_send");
+export function isVisibleProcessStep(step: Step, tail?: Item) {
+  return step.kind === "thinking" ? step === tail || !isRedactedThought(step) : !isChildCardStep(step);
+}
+
+function processKey(first: Block, body: ContentBlock[]) {
+  const anchor = first.kind === "item" && first.item.kind === "user" ? first : body[0];
+
+  return `fold-${anchor.kind === "steps" ? anchor.key : anchor.item.id}`;
+}
+
+/** Give the running turn the same key and position as its eventual fold. */
+export function groupActiveTurn(grouped: (Block | TurnFold)[], running: boolean) {
+  if (!running) return grouped;
+
+  const end = grouped.findLastIndex((block) => block.kind !== "item" || !isQueued(block.item)) + 1;
+  let start = end;
+
+  while (start > 0) {
+    const prev = grouped[start - 1];
+
+    if (prev.kind === "fold" || prev.kind === "system") break;
+
+    if (prev.kind === "item" && isTurnStart(prev.item)) break;
+    start--;
+  }
+
+  const body = grouped
+    .slice(start, end)
+    .filter((block): block is ContentBlock => block.kind === "steps" || block.kind === "item");
+
+  const last = body.at(-1);
+
+  const answer =
+    last?.kind === "item" && last.item.kind === "assistant" && last.item.text.trim() ? last : undefined;
+
+  const work = answer ? body.slice(0, -1) : body;
+
+  if (work.some((block) => block.kind === "item" && block.item.kind !== "assistant")) return grouped;
+
+  const tail = last?.kind === "steps" ? last.steps.at(-1) : undefined;
+
+  const steps = work.flatMap((block) =>
+    block.kind === "steps" ? block.steps.filter((step) => isVisibleProcessStep(step, tail)) : [],
+  );
+
+  if (!steps.length) return grouped;
+
+  const previous = grouped[start - 1];
+  const first = previous?.kind === "item" && isTurnStart(previous.item) ? previous : work[0];
+
+  const process: ActiveProcess | TurnFold = {
+    kind: answer ? "fold" : "process",
+    key: processKey(first, work),
+    blocks: work,
+    steps,
+  };
+
+  return [...grouped.slice(0, start), process, ...grouped.slice(answer ? end - 1 : end)];
 }
 
 /** Group consecutive non-error read-only exploration runs (>= 2 steps) into a single summary entry. */
@@ -112,8 +175,8 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
       end++;
     }
 
-    const hasUser = first.kind === "item" && first.item.kind === "user";
-    const body = grouped.slice(hasUser ? start + 1 : start, end);
+    const hasTurnStart = first.kind === "item" && isTurnStart(first.item);
+    const body = grouped.slice(hasTurnStart ? start + 1 : start, end);
     const last = body.at(-1);
 
     const hasFinalAnswer =
@@ -136,9 +199,7 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
       );
 
     const visibleSteps = middle.flatMap((block) =>
-      block.kind === "steps"
-        ? block.steps.filter((step) => !isRedactedThought(step) && !isChildCardStep(step))
-        : [],
+      block.kind === "steps" ? block.steps.filter((step) => isVisibleProcessStep(step)) : [],
     );
 
     const hasNarration = middle.some(
@@ -147,18 +208,10 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
     );
 
     if ((hasFinalAnswer || endedWithoutAnswer) && allFoldable && (visibleSteps.length >= 2 || hasNarration)) {
-      const firstMiddle = middle[0];
-
-      const anchor = hasUser
-        ? first.item.id
-        : firstMiddle.kind === "steps"
-          ? firstMiddle.key
-          : firstMiddle.item.id;
-
-      if (hasUser) out.push(first);
+      if (hasTurnStart) out.push(first);
       out.push({
         kind: "fold",
-        key: `fold-${anchor}`,
+        key: processKey(first, middle),
         blocks: middle,
         steps: visibleSteps,
       });
@@ -178,6 +231,10 @@ export const arg = (tool: ToolItem, key: string) => {
 
   return typeof value === "string" ? value : "";
 };
+
+export const toolCommand = (tool: ToolItem) => arg(tool, "command") || arg(tool, "CommandLine");
+
+export const toolPath = (tool: ToolItem) => arg(tool, "path") || arg(tool, "Path");
 
 /**
  * The Dex tool name of a call, or undefined for a tool that a CLI runs itself. A Dex tool that a
@@ -259,6 +316,10 @@ export function toolRunnerId(tool: ToolItem) {
 
 const kindAliases = new Map([
   ["bash", "execute"],
+  ["run_command", "execute"],
+  ["read_file", "read"],
+  ["edit_file", "edit"],
+  ["write_file", "write"],
   ["runner_bash", "execute"],
   ["memory_read", "read"],
   ["skill_read", "read"],
@@ -314,6 +375,8 @@ export function toolKind(tool: ToolItem) {
   const name = tool.name;
   const lower = name.toLowerCase();
 
+  if (lower === "call_mcp_tool") return lower;
+
   if (mcpName.test(name)) return name;
 
   if (lower === "web_search" || lower === "search_web") return "web_search";
@@ -324,6 +387,8 @@ export function toolKind(tool: ToolItem) {
 }
 
 export function isEditTool(tool: ToolItem) {
+  if (tool.name.toLowerCase() === "edit_file") return true;
+
   const kind = toolKind(tool);
 
   return tool.cliKind
@@ -335,7 +400,7 @@ export function isEditTool(tool: ToolItem) {
 }
 
 export function toolLocation(tool: ToolItem) {
-  const path = arg(tool, "path");
+  const path = toolPath(tool);
   const line = tool.args.line;
 
   return path && typeof line === "number" ? `${path}:${line}` : path;
@@ -449,7 +514,7 @@ export function compactPath(path: string) {
 }
 
 function explorationIntent(tool: ToolItem, kind: string) {
-  return tool.status !== "error" && kind === "execute" ? shellExplorationIntent(arg(tool, "command")) : null;
+  return tool.status !== "error" && kind === "execute" ? shellExplorationIntent(toolCommand(tool)) : null;
 }
 
 function actionVerb(tool: ToolItem, action: Action) {
@@ -468,12 +533,153 @@ type ToolDescription = {
   statusInVerb: boolean;
 };
 
+function isPlainObject(value: unknown): value is ToolItem["args"] {
+  if (!value || typeof value !== "object") return false;
+
+  const prototype: unknown = Object.getPrototypeOf(value);
+
+  return prototype === Object.prototype || prototype === null;
+}
+
+// Use a separate item only for labels and exploration. Cards and details use the original call.
+function displayCall(tool: ToolItem) {
+  if (tool.name.toLowerCase() !== "call_mcp_tool") return { tool };
+
+  const name = arg(tool, "ToolName") || arg(tool, "toolName");
+
+  if (!name.trim()) return { tool };
+
+  const server = arg(tool, "ServerName") || arg(tool, "serverName");
+  const rawArgs = tool.args.Arguments ?? tool.args.arguments;
+  const args = isPlainObject(rawArgs) ? rawArgs : {};
+
+  if (server && server.toLowerCase() !== "dex") return { tool: { ...tool, name, args }, server };
+
+  const inner = { ...tool, name, args, cliKind: undefined };
+  const innerName = arg(inner, "name");
+
+  if (name === "call_tool" && innerName.trim()) {
+    inner.name = innerName;
+
+    if (isPlainObject(args.arguments)) inner.args = { ...args, ...args.arguments };
+  }
+
+  const kind = toolKind(inner);
+
+  return nativeAction(inner) || toolVerbs.has(kind) ? { tool: inner } : { tool: inner, server };
+}
+
+function customToolDescription(
+  tool: ToolItem,
+  kind: string,
+  query: string,
+  path: string,
+  mcp?: { name: string; server: string },
+): ToolDescription {
+  const label = capitalize((mcp?.name ?? tool.name).replace(/_+/g, " ")) || "Tool";
+  const identifier = arg(tool, "url") || arg(tool, "id");
+  const target = query || compactPath(path) || identifier;
+  const server = mcp?.server;
+
+  return {
+    verb: tool.status === "error" ? `Failed ${label}` : label,
+    target: [target, server].filter(Boolean).join(" · "),
+    title: [query || path || identifier, server].filter(Boolean).join(" · "),
+    icon: mcp ? "mcp" : kind,
+    primary: !!mcp,
+    statusInVerb: tool.status === "error",
+  };
+}
+
+function normalizedRetryArgs(args: ToolItem["args"]) {
+  return JSON.stringify(args, (_key, input) => {
+    const value: unknown = input;
+
+    if (!isPlainObject(value)) return value;
+
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .filter((key) => value[key] !== undefined && value[key] !== null && value[key] !== "")
+        .map((key) => [key, value[key]]),
+    );
+  });
+}
+
+export function toolRetryMatches(failed: ToolItem, retry: ToolItem) {
+  if (toolRunnerId(failed) !== toolRunnerId(retry)) return false;
+
+  const first = displayCall(failed);
+  const next = displayCall(retry);
+  const kind = toolKind(first.tool);
+
+  if (first.server?.toLowerCase() !== next.server?.toLowerCase() || kind !== toolKind(next.tool))
+    return false;
+
+  if (kind === "execute" && first.server === undefined) {
+    const command = toolCommand(first.tool);
+    const retriedCommand = toolCommand(next.tool);
+
+    if (command.trim() && retriedCommand.trim()) return command === retriedCommand;
+
+    const summary = arg(first.tool, "toolSummary");
+
+    return !!summary.trim() && summary === arg(next.tool, "toolSummary");
+  }
+
+  if (first.tool.name.toLowerCase() !== next.tool.name.toLowerCase()) return false;
+
+  const path = toolPath(first.tool);
+  const retriedPath = toolPath(next.tool);
+
+  const fileOperation =
+    first.server === undefined &&
+    (kind === "read" || kind === "edit" || kind === "write" || kind === "delete" || kind === "move");
+
+  if (fileOperation && (path || retriedPath)) return path === retriedPath;
+
+  const args = normalizedRetryArgs(first.tool.args);
+
+  return args !== "{}" && args === normalizedRetryArgs(next.tool.args);
+}
+
+export function toolExitCode(tool: ToolItem): number | undefined {
+  if (toolKind(tool) !== "execute" || tool.status === "running" || !tool.output) return undefined;
+
+  const match = [
+    ...tool.output.matchAll(
+      /^[ \t]*(?:(?:Command|Process)[ \t]+)?(?:exited with code|exit code|exit status)[: \t]+(\d+)[ \t]*$/gim,
+    ),
+  ].at(-1);
+
+  if (!match) return undefined;
+
+  const code = Number(match[1]);
+
+  return (tool.status === "done") === (code === 0) ? code : undefined;
+}
+
 /** A short target for the timeline. The full arguments stay in the details. */
-export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
+export function describeTool(original: ToolItem, memory?: string): ToolDescription {
+  const { tool, server } = displayCall(original);
+
+  if (server !== undefined) {
+    return customToolDescription(
+      tool,
+      "mcp",
+      arg(tool, "query") || arg(tool, "pattern"),
+      toolLocation(tool),
+      {
+        name: tool.name,
+        server,
+      },
+    );
+  }
+
   // A codemode row names the tools it ran, so the one-line summary carries their context
   // without opening the code or its raw result. (Codemode also has a native action entry;
   // this branch must win because its registered arguments name no target.)
-  if (dexTool(tool) === "codemode") {
+  if (dexTool(original) === "codemode") {
     const target = wrappedToolNames(tool).join(", ");
 
     return {
@@ -494,7 +700,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
         .map((key) => arg(tool, key))
         .find(Boolean) ?? "";
 
-    const path = arg(tool, "path");
+    const path = toolPath(tool);
     const file = !!path && target === path;
 
     return {
@@ -508,7 +714,8 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
   }
 
   const realKind = toolKind(tool);
-  const shell = explorationIntent(tool, realKind);
+  const summary = arg(tool, "toolSummary");
+  const shell = summary ? null : explorationIntent(tool, realKind);
   const kind = shell?.kind ?? realKind;
   const name = tool.name;
   const path = shell?.path ?? toolLocation(tool);
@@ -517,20 +724,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
   const action = toolVerbs.get(kind);
 
   if (mcp || !action) {
-    const label = capitalize((mcp?.[2] ?? name).replace(/_+/g, " ")) || "Tool";
-    const target = query || compactPath(path) || arg(tool, "url") || arg(tool, "id");
-    const server = mcp?.[1];
-
-    return {
-      verb: tool.status === "error" ? `Failed ${label}` : label,
-      target: server ? (target ? `${target} · ${server}` : server) : target,
-      title: server
-        ? [query || path || arg(tool, "url") || arg(tool, "id"), server].filter(Boolean).join(" · ")
-        : query || path || target,
-      icon: mcp ? "mcp" : kind,
-      primary: !!mcp,
-      statusInVerb: tool.status === "error",
-    };
+    return customToolDescription(tool, kind, query, path, mcp ? { name: mcp[2], server: mcp[1] } : undefined);
   }
 
   const verb = actionVerb(tool, action);
@@ -562,9 +756,13 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
     target = path ? `${prefix}in ${compactPath(path)}` : subject || namedTarget;
     title = path ? `${prefix}in ${path}` : target;
   } else if (kind === "execute") {
-    const command = arg(tool, "command");
+    const command = toolCommand(tool);
 
-    if (command) {
+    if (summary) {
+      target = summary;
+      title = command ? `${summary}\n${command}` : summary;
+      mono = false;
+    } else if (command) {
       // "Ran <description>" reads badly, so the row keeps the command and the tooltip adds the description.
       const description = arg(tool, "description");
 
@@ -590,15 +788,16 @@ export function explorationTargets(tools: ToolItem[]) {
   let searches = 0;
   let lists = 0;
 
-  for (const tool of tools) {
-    const kind = toolKind(tool);
+  for (const original of tools) {
+    const { tool, server } = displayCall(original);
+    const kind = server === undefined ? toolKind(tool) : "mcp";
     const shell = explorationIntent(tool, kind);
     const display = shell?.kind ?? kind;
 
     if (display === "search") searches++;
     else if (display === "list") lists++;
     else {
-      const path = shell?.path ?? arg(tool, "path");
+      const path = shell?.path ?? toolPath(tool);
 
       if (path) paths.add(path);
       else reads++;
@@ -643,13 +842,17 @@ const summaryActions = new Map([
   ["monitor_create", ["started", "starting", "monitor", "monitors"]],
 ]);
 
-export function toolCategory(tool: ToolItem) {
+export function toolCategory(original: ToolItem) {
+  const { tool, server } = displayCall(original);
+
+  if (server !== undefined) return "tool";
+
   const kind = toolKind(tool);
 
   if (kind === "read" || kind === "search" || kind === "list" || explorationIntent(tool, kind))
     return "exploration";
 
-  if (isParentReport(tool)) return "report";
+  if (isParentReport(original)) return "report";
 
   return summaryActions.has(kind) && (kind !== "monitor_create" || tool.name === kind) ? kind : "tool";
 }

@@ -118,19 +118,19 @@ test("user sees one card with native execution status and no copied child text",
     }),
   );
 
-  expect(html).toContain("+3 earlier steps");
+  expect(html).toContain("Thinking next step…");
+  expect(html).toContain("4 steps");
   expect(html).not.toContain('data-tool="earliest"');
   expect(html).not.toContain('data-tool="a"');
   expect(html).not.toContain('data-tool="more"');
   expect(html.match(/Child session: Check logs/g)).toHaveLength(1);
-  expect(html.indexOf("Child session")).toBeLessThan(html.indexOf('data-tool="b"'));
+  expect(html.indexOf("Child session")).toBeGreaterThan(html.indexOf("dex-process-collapse"));
   expect(html).toContain('data-state="running"');
   expect(html).not.toContain("First line");
   expect(html).not.toContain("Third line");
   // Without a panel, the card opens the child as a session page.
   expect(html).toContain('href="/b/default/s/7"');
-  // The live tail shows its target, but its output stays closed.
-  expect(html).toContain(">echo b</span>");
+  expect(html).not.toContain("echo b");
   expect(html).not.toContain("<pre");
 });
 
@@ -534,10 +534,10 @@ test("user sees a child report to its parent as a step, never as a thread line",
     transcript(milestone, final),
   ]);
 
-  expect(liveGroupedHtml.match(/>Reported to parent<\/span>/g)).toHaveLength(1);
-  expect(liveGroupedHtml).toContain("+1 earlier step");
+  expect(liveGroupedHtml).toContain("Thinking next step…");
+  expect(liveGroupedHtml).toContain("2 steps");
   expect(liveGroupedHtml).not.toContain("Half done");
-  expect(liveGroupedHtml).toContain("Checks pass");
+  expect(liveGroupedHtml).not.toContain("Checks pass");
   expect(foldedGroupedHtml).not.toContain("Sent to");
   expect(foldedGroupedHtml).not.toContain("Internal trace (silent)");
 
@@ -696,4 +696,58 @@ test("user keeps a historical child card without a link after its Bot is deleted
   expect(html).toContain("Child session: Old notes");
   expect(html).toContain("Session unavailable");
   expect(html).not.toContain('href="/b/removed/s/7"');
+});
+
+test("child, Task, and Artifact cards stay outside a running or completed process card", async () => {
+  const task = { id: "task-138", key: "T-138", title: "Check Process Card", status: "ready" };
+
+  const artifact = {
+    name: "Test report",
+    url: "/api/artifacts/0197777a-7ac0-7c3e-979b-46c6fe840e17/versions/1",
+  };
+
+  const items: Item[] = [
+    { kind: "user", id: "request", text: "Run the checks" },
+    created("child", 7, "Inspect checks"),
+    sessionTool("new-task", "task_new", {}, JSON.stringify(task)),
+    { kind: "assistant", id: "narration", text: "The checks are complete." },
+    sessionTool(
+      "update-task",
+      "task_update",
+      { status: "done" },
+      JSON.stringify({ ...task, status: "done" }),
+    ),
+    sessionTool("publish", "artifact_publish", { path: "report.md" }, JSON.stringify(artifact)),
+  ];
+
+  const states = await Promise.all(
+    [true, false].map(async (running) => ({
+      running,
+      html: await render(
+        createElement(Transcript, {
+          sessionId: 1,
+          items,
+          running,
+          retry: () => {},
+          canRetry: false,
+        }),
+      ),
+    })),
+  );
+
+  for (const { running, html } of states) {
+    const endOfPanel = html.indexOf("dex-process-collapse");
+
+    expect(html.match(/data-slot="process-card"/g)).toHaveLength(1);
+    expect(html).toContain(running ? "Thinking next step…" : "Worked · 3 steps");
+
+    for (const label of [
+      'aria-label="Child session: Inspect checks"',
+      'aria-label="Task T-138: Check Process Card"',
+      'aria-label="Artifact: Test report"',
+    ]) {
+      expect(html.split(label)).toHaveLength(2);
+      expect(html.indexOf(label)).toBeGreaterThan(endOfPanel);
+    }
+  }
 });
