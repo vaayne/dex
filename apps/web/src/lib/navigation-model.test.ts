@@ -1,10 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { buildNavigationModel } from "./navigation-model";
-import fixture from "../../../../docs/fixtures/host-bridge.json";
 
 test("navigation preserves artifact order and source, then clears on a route change", () => {
-  const sample = fixture.webToHost.find((row) => row.op === "navigationModel")!.model!;
-
   const input = {
     bots: [],
     visits: [{ botId: "default", id: 2, title: "Review", at: 1 }],
@@ -12,11 +9,20 @@ test("navigation preserves artifact order and source, then clears on a route cha
     attention: 2,
     errors: 0,
     currentBotId: "default",
-    artifacts: sample.artifacts,
+    artifacts: [
+      { id: "doc", name: "Notes", version: 2, botId: "default", sessionId: 1 },
+      { id: "html", name: "Report", version: 3, botId: "default", sessionId: 2 },
+    ],
   };
 
   const { model } = buildNavigationModel({ ...input, sessionId: 1 });
-  expect(model.items.map((item) => item.id)).toEqual(fixture.enums.navigationItem);
+  expect(model.items.map((item) => item.id)).toEqual([
+    "bots",
+    "board",
+    "integrations",
+    "settings",
+    "sessions",
+  ]);
   expect(model.items.find((item) => item.id === "board")?.badge).toBe(2);
   expect(model.sessionGroups[0].sessions[0]).toEqual({
     id: 2,
@@ -28,7 +34,7 @@ test("navigation preserves artifact order and source, then clears on a route cha
     state: "idle",
     unread: false,
   });
-  expect(model.currentSessionId).toBe(sample.currentSessionId);
+  expect(model.currentSessionId).toBe(1);
   expect(model.artifacts).toEqual([
     { id: "doc", name: "Notes", version: 2, botId: "default", sessionId: 1 },
     { id: "html", name: "Report", version: 3, botId: "default", sessionId: 2 },

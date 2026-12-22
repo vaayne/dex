@@ -6,7 +6,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { getHealthOptions, getSystemStatusOptions } from "../api/generated/@tanstack/react-query.gen";
 import { AppProvider } from "../lib/app-state";
-import { listenToEmbeddedShell, type NativeAppInfo } from "../lib/native-host";
+import { listenToThinShell, type NativeAppInfo } from "../lib/native-host";
 import { AboutPage } from "./about";
 
 const baseHealth: Health = {
@@ -46,7 +46,7 @@ async function renderAbout(
   vi.stubGlobal("navigator", { userAgent: options.userAgent ?? "Mozilla/5.0" });
   vi.stubGlobal("location", page.location);
 
-  const stop = options.appInfo ? listenToEmbeddedShell(() => {}) : undefined;
+  const stop = options.appInfo ? listenToThinShell(() => {}) : undefined;
 
   if (options.appInfo) {
     page.dispatchEvent(new CustomEvent("dex-native-app-info", { detail: options.appInfo }));
@@ -79,7 +79,7 @@ async function renderAbout(
 
 test("local workspace hides server update controls and shows app update section", async () => {
   const html = await renderAbout({
-    userAgent: "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1",
+    userAgent: "DexWorkspace/1 DexPlatform/macOS DexShell/2",
     origin: "dex-local://workspace/settings/about",
     appInfo: {
       version: "0.22.0",
@@ -106,7 +106,7 @@ test("local workspace hides server update controls and shows app update section"
 
 test("This app section adapts to page, downloading, installing, development, and store builds", async () => {
   const iosPage = await renderAbout({
-    userAgent: "DexWorkspace/1 DexPlatform/iOS DexEmbedded/1",
+    userAgent: "DexWorkspace/1 DexPlatform/iOS DexShell/2",
     origin: "https://dex.example/settings/about",
     appInfo: { version: "0.22.0", managed: "page", phase: "idle" },
   });
@@ -117,7 +117,7 @@ test("This app section adapts to page, downloading, installing, development, and
   expect(iosPage).toContain("Check for server updates");
 
   const downloading = await renderAbout({
-    userAgent: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+    userAgent: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     origin: "https://dex.example/settings/about",
     appInfo: { version: "0.22.0", managed: "self", phase: "downloading", progress: 42 },
   });
@@ -126,7 +126,7 @@ test("This app section adapts to page, downloading, installing, development, and
   expect(downloading).toContain("disabled");
 
   const installing = await renderAbout({
-    userAgent: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+    userAgent: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     origin: "https://dex.example/settings/about",
     appInfo: { version: "0.22.0", managed: "self", phase: "installing" },
   });
@@ -134,7 +134,7 @@ test("This app section adapts to page, downloading, installing, development, and
   expect(installing).toContain("Installing…");
 
   const dev = await renderAbout({
-    userAgent: "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1",
+    userAgent: "DexWorkspace/1 DexPlatform/macOS DexShell/2",
     origin: "https://dex.example/settings/about",
     appInfo: { version: "", managed: "development", phase: "idle" },
   });
@@ -145,7 +145,7 @@ test("This app section adapts to page, downloading, installing, development, and
   expect(dev).not.toContain("Check for app updates");
 
   const store = await renderAbout({
-    userAgent: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+    userAgent: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     origin: "https://dex.example/settings/about",
     appInfo: { version: "0.22.0", managed: "store", store: "Google Play", phase: "idle" },
   });

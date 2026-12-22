@@ -10,8 +10,10 @@
 - **Standalone Web (`apps/web`):** Owns the full workspace in the browser.
   Its navigation and sign-in do not change.
 
-Native apps must use v0.21.0 or later. Versions v0.1.0 through v0.20.0,
-including release candidates, show an update notice on this server.
+`DexShell/2` is the only supported native workspace protocol. Web shows an
+update notice for legacy `DexWorkspace/1` user agents without `DexShell/2`.
+Older `DexEmbedded/1` apps that time out waiting for `navigationModel` show
+"Navigation unavailable". Update those apps to a release that uses `DexShell/2`.
 
 Dex uses a native shell with one warm WebView for each open workspace. See
 [Native app setup](../../apps/native/README.md) for storage, builds, and signing.
@@ -56,8 +58,7 @@ The pane uses these signals and transports:
 
 - The host adds `DexWorkspace/1` to the user agent, followed by
   `DexPlatform/macOS`, `DexPlatform/iOS`, or `DexPlatform/Android`. The
-  WebView also sends `DexShell/2`. Web still accepts the legacy
-  `DexEmbedded/1` token during the transition.
+  WebView also sends `DexShell/2`.
 - Web opens `dex-workspace://settings`. The host opens the native workspace
   switcher. This does not select a workspace or clear sign-in data.
 - In local mode, the bridge sends HTTP requests to the in-process Dex server

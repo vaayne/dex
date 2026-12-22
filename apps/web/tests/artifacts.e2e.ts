@@ -203,75 +203,6 @@ for (const action of ["Delete", "Rename"] as const) {
   });
 }
 
-test("All sessions leaves both artifacts on the embedded Chat route for Back", async ({ app, browser }) => {
-  await app.open("/board");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
-  const path = await startArtifactSession(client);
-  const chat = `/b/default/s/${path.sessionId}`;
-  const workspace = join(process.env.DEX_E2E_DATA_DIR || ".e2e/data", "agents", "default", "workspace");
-  const files = ["notes", "report"].map((name) => `${name}-${crypto.randomUUID()}.md`);
-  const ids: string[] = [];
-
-  await mkdir(workspace, { recursive: true });
-
-  try {
-    async function publish(file: string) {
-      await writeFile(join(workspace, file), file);
-      ids.push((await publishArtifact(client, path, file)).id);
-    }
-
-    await publish(files[0]);
-    await publish(files[1]);
-    await browser.addInitScript(() => {
-      Object.defineProperty(navigator, "userAgent", {
-        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
-      });
-      Object.assign(window, {
-        __dexHostToken: "artifact-test",
-        dexHost: {
-          postMessage(_token: string, json: string) {
-            const { op, model, route } = JSON.parse(json);
-
-            if (op === "navigationModel")
-              document.documentElement.dataset.rows = JSON.stringify(model.artifacts);
-
-            if (op === "openNativeRoute") document.documentElement.dataset.handoff = route;
-          },
-        },
-      });
-    });
-    await app.open(chat);
-
-    const rows = () =>
-      browser.evaluate(() =>
-        JSON.parse(document.documentElement.dataset.rows ?? "[]")
-          .map((row: { id: string }) => row.id)
-          .sort(),
-      );
-
-    await expect.poll(rows).toEqual(ids.sort());
-    await browser.evaluate(() => {
-      window.dispatchEvent(new CustomEvent("dex-native-action", { detail: { action: "sessions" } }));
-    });
-    await expect
-      .poll(() => browser.evaluate(() => document.documentElement.dataset.handoff))
-      .toBe("/sessions");
-    await browser.evaluate(() =>
-      window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: false })),
-    );
-    await expect(browser).toHaveURL(chat);
-    await browser.evaluate(() =>
-      window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: true })),
-    );
-    expect(await rows()).toEqual(ids);
-  } finally {
-    await Promise.all([
-      ...ids.map((artifactId) => deleteArtifact({ client, path: { artifactId } })),
-      ...files.map((file) => rm(join(workspace, file), { force: true })),
-    ]);
-  }
-});
-
 test("offers Save without requesting SVG preview bytes in a Local Native workspace", async ({
   app,
   browser,
@@ -301,7 +232,7 @@ test("offers Save without requesting SVG preview bytes in a Local Native workspa
 
     await browser.addInitScript(() => {
       Object.defineProperty(navigator, "userAgent", {
-        value: "DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS",
+        value: "DexWorkspace/1 DexShell/2 DexPlatform/macOS",
       });
     });
     const versions = `/api/artifacts/${artifactId}/versions`;
@@ -313,7 +244,7 @@ test("offers Save without requesting SVG preview bytes in a Local Native workspa
 
       if (pathname.startsWith(`${versions}/`)) previewReads.push(pathname);
 
-      if (pathname === "/api/events/stream") {
+      if (pathname === "/api/events/stream" || pathname.endsWith("/events")) {
         await route.fulfill({ status: 204 });
 
         return;

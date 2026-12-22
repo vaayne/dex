@@ -40,7 +40,7 @@ Read the contracts for the code you change:
 ## Cross-platform UI
 
 For UI, navigation, interaction, or status changes, check and update Web
-(desktop and mobile) and native clients (desktop, tablet, and mobile shell
-views plus the `DexEmbedded/1` bridge). Explain any platform-specific scope
+(desktop and mobile) and native clients (desktop, tablet, and mobile).
+`DexShell/2` is the only supported native workspace protocol. Explain any platform-specific scope
 in the PR. Follow the [Web UI rules](../../apps/web/AGENTS.md) and
 [verification rules](verification.md).

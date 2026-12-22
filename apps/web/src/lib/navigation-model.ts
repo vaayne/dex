@@ -1,11 +1,10 @@
 import { createContext, useContext, useMemo } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import {
   getMainSessionOptions,
   getSettingsOptions,
   listBotsOptions,
-  listSessionsOptions,
   listArtifactsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import type { Bot, Artifact, Session, BoardAttention } from "../api/generated/types.gen";
@@ -14,16 +13,65 @@ import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } f
 import { useInstructionDrafts, type InstructionDraft } from "./app-state";
 import { instructionsDirty } from "./instructions";
 import { useNow } from "./clock";
-import { sessionActions, type NavigationModel } from "./native-host";
 import { sessionKey, useRecentSessions, type RecentSession } from "./recent-sessions";
 import { sessionDisplayTitle } from "./session-title";
-import {
-  type SessionState,
-  indexSessions,
-  sessionKind,
-  sessionState,
-  refreshRunningSessions,
-} from "./sessions";
+import { type SessionState, indexSessions, sessionKind, sessionState } from "./sessions";
+
+const navigationItems = ["bots", "board", "integrations", "settings", "sessions"] as const;
+
+const sessionActions = [
+  "openSession",
+  "openAllSessions",
+  "newSession",
+  "openArtifacts",
+  "openBotSettings",
+  "openRunner",
+  "openAutomations",
+] as const;
+
+type NavigationItem = (typeof navigationItems)[number];
+
+type SessionAction = (typeof sessionActions)[number];
+
+type SessionCommand = "fork" | "compact" | "clear" | "markRead";
+
+type SessionKind = ReturnType<typeof sessionKind>;
+
+type NavigationModel = {
+  currentSessionId?: number;
+  items: { id: NavigationItem; badge?: number }[];
+  bots: {
+    id: string;
+    name: string;
+    avatar?: string;
+    unread?: number;
+    status?: "needs" | "working";
+    automationFailed?: boolean;
+    draftDirty?: boolean;
+    actions: readonly SessionAction[];
+  }[];
+  currentBotId?: string;
+  artifacts: { id: string; name: string; version: number; botId: string; sessionId: number }[];
+  sessionGroups: {
+    id: string;
+    label: string;
+    collapsedByDefault: boolean;
+    sessions: {
+      sourceBotIds: string[];
+      kind: SessionKind;
+      actions: SessionCommand[];
+      botId: string;
+      id: number;
+      title: string;
+      state: SessionState;
+      unread: boolean;
+      parentId?: number;
+      parentBotId?: string;
+      taskKey?: string;
+      updatedAt?: number;
+    }[];
+  }[];
+};
 
 type ModelBot = Pick<Bot, "id" | "name" | "avatar" | "activity"> &
   Partial<Pick<Bot, "instructions" | "mainInstructions" | "workInstructions">>;
@@ -171,7 +219,7 @@ export function buildNavigationModel(input: {
   return { model, groups, currentVisit };
 }
 
-export function useNavigationModel(embedded: boolean) {
+export function useNavigationModel() {
   const path = useRouterState({ select: (state) => state.location.pathname });
   const [, area, id, section, segment] = path.split("/");
   const currentBotId = area === "b" ? id : undefined;
@@ -181,19 +229,15 @@ export function useNavigationModel(embedded: boolean) {
   const held = useQuery(heldEventsOptions());
   const settings = useQuery(getSettingsOptions());
 
-  const allBots = embedded ? (bots.data?.bots ?? []) : [];
-
-  const mains = useQueries({
-    queries: (embedded ? allBots.map((bot) => bot.id!) : botId && !section ? [botId] : []).map((mainBotId) =>
-      getMainSessionOptions({ path: { botId: mainBotId } }),
-    ),
-    combine: (rows) => rows.map((row) => row.data),
+  const main = useQuery({
+    ...getMainSessionOptions({ path: { botId } }),
+    enabled: Boolean(botId && !section),
   });
 
   const sessionId = !botId
     ? undefined
     : !section
-      ? mains[embedded ? allBots.findIndex((bot) => bot.id === botId) : 0]?.id
+      ? main.data?.id
       : section === "s"
         ? Number(segment)
         : undefined;
@@ -201,14 +245,6 @@ export function useNavigationModel(embedded: boolean) {
   const artifacts = useQuery({
     ...listArtifactsOptions({ query: { botId, sessionId: sessionId!, includeDescendants: true } }),
     enabled: Boolean(sessionId),
-  });
-
-  const lists = useQueries({
-    queries: allBots.map((bot) => ({
-      ...listSessionsOptions({ path: { botId: bot.id! } }),
-      refetchInterval: refreshRunningSessions,
-    })),
-    combine: (rows) => rows.map((row) => row.data?.sessions ?? []),
   });
 
   const now = useNow();
@@ -230,22 +266,8 @@ export function useNavigationModel(embedded: boolean) {
         currentBotId,
         sessionId,
         artifacts: artifacts.data?.artifacts,
-        lists: lists.map((list, i) => (mains[i] ? [mains[i], ...list] : list)),
       }),
-    [
-      bots.data,
-      drafts,
-      board.data,
-      visits,
-      now,
-      attention,
-      errors,
-      currentBotId,
-      sessionId,
-      artifacts.data,
-      lists,
-      mains,
-    ],
+    [bots.data, drafts, board.data, visits, now, attention, errors, currentBotId, sessionId, artifacts.data],
   );
 
   return { ...navigation, bots, board, attention, errors, sessionId, sources: artifacts.data?.artifacts };

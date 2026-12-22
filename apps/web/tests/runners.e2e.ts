@@ -210,7 +210,7 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
 
     await browser.addInitScript(() => {
       Object.defineProperty(navigator, "userAgent", {
-        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+        value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
       });
     });
     await app.open(path + "/bot");

@@ -1,75 +1,7 @@
 import { z } from "zod";
 import { createContext, useEffect, useEffectEvent, useSyncExternalStore } from "react";
-import type { SessionState } from "./sessions";
 
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
-
-const navigationItems = ["bots", "board", "integrations", "settings", "sessions"] as const;
-
-export const sessionActions = [
-  "openSession",
-  "openAllSessions",
-  "newSession",
-  "openArtifacts",
-  "openBotSettings",
-  "openRunner",
-  "openAutomations",
-] as const;
-
-type NavigationItem = (typeof navigationItems)[number];
-
-type SessionAction = (typeof sessionActions)[number];
-
-type SessionCommand = "fork" | "compact" | "clear" | "markRead";
-
-type SessionKind = ReturnType<typeof import("./sessions").sessionKind>;
-
-export type NavigationModel = {
-  currentSessionId?: number;
-  items: { id: NavigationItem; badge?: number }[];
-  bots: {
-    id: string;
-    name: string;
-    avatar?: string;
-    unread?: number;
-    status?: "needs" | "working";
-    automationFailed?: boolean;
-    draftDirty?: boolean;
-    actions: readonly SessionAction[];
-  }[];
-  currentBotId?: string;
-  artifacts: { id: string; name: string; version: number; botId: string; sessionId: number }[];
-  sessionGroups: {
-    id: string;
-    label: string;
-    collapsedByDefault: boolean;
-    sessions: {
-      sourceBotIds: string[];
-      kind: SessionKind;
-      actions: SessionCommand[];
-      botId: string;
-      id: number;
-      title: string;
-      state: SessionState;
-      unread: boolean;
-      parentId?: number;
-      parentBotId?: string;
-      taskKey?: string;
-      updatedAt?: number;
-    }[];
-  }[];
-};
-
-const actionSchema = z.object({
-  action: z.enum([...navigationItems, ...sessionActions, "refreshNavigation"]),
-  botId: z
-    .string()
-    .regex(/^[\w-]+$/)
-    .optional(),
-  sessionId: z.int().positive().optional(),
-});
-
-export type NativeAction = z.infer<typeof actionSchema>;
 
 const nativeCommandSchema = z.enum([
   "search",
@@ -83,36 +15,14 @@ const nativeCommandSchema = z.enum([
 export type NativeCommand = z.infer<typeof nativeCommandSchema>;
 
 type HostMessage =
-  | { op: "navigationModel"; model: NavigationModel }
   | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
   | { op: "tailRemoteExternal"; url: string }
-  | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
-  | { op: "quotaClosed" }
-  | { op: "ready"; embedded: boolean }
+  | { op: "ready"; embedded: false }
   | { op: "canGoBack"; canGoBack: boolean }
-  | { op: "openNativeRoute" | "embeddedRoute"; route: string }
-  | {
-      op: "embeddedTitle";
-      route: string;
-      title: string;
-      main: boolean;
-      channel?: string;
-      automationId?: string;
-      parentId?: number;
-      parentBotId?: string;
-      parentBotName?: string;
-      parentTitle?: string;
-      parentMain?: boolean;
-      taskKey?: string;
-      taskTitle?: string;
-    }
-  | { op: "embeddedDesktop"; route: string; available: boolean; open: boolean; runnerName: string }
-  | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }
   | { op: "unready" }
   | { op: "mcpOAuth"; url: string; nonce: string }
   | { op: "appearance"; value: "light" | "dark" | "system" }
-  | { op: "chatWidth"; value: "centered" | "wide" }
   | { op: "checkAppUpdates" }
   | { op: "badge"; count: number }
   | {
@@ -219,7 +129,7 @@ export function useNativeBackOverlay(open: boolean, onBack: () => void) {
   const back = useEffectEvent(onBack);
 
   useEffect(() => {
-    if (open && (isNativeMobile() || !isEmbeddedNativeWeb())) return registerNativeBackOverlay(() => back());
+    if (open) return registerNativeBackOverlay(() => back());
   }, [open]);
 }
 
@@ -239,10 +149,6 @@ export function isNativeWorkspace(userAgent?: string): boolean {
   return agentTokens(userAgent).includes("DexWorkspace/1");
 }
 
-export function isEmbeddedNativeWeb(userAgent?: string): boolean {
-  return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexEmbedded/1");
-}
-
 export function isNativeMobileThinShell() {
   return isNativeThinShell() && isNativeMobile();
 }
@@ -250,31 +156,14 @@ export function isNativeMobileThinShell() {
 export function isNativeThinShell(userAgent?: string): boolean {
   const tokens = agentTokens(userAgent);
 
-  return (
-    tokens.includes("DexWorkspace/1") && tokens.includes("DexShell/2") && !tokens.includes("DexEmbedded/1")
-  );
+  return tokens.includes("DexWorkspace/1") && tokens.includes("DexShell/2");
 }
 
 export function hasNativeBridge(userAgent?: string): boolean {
-  return isEmbeddedNativeWeb(userAgent) || isNativeThinShell(userAgent);
+  return isNativeThinShell(userAgent);
 }
 
 export const ArtifactPreviewVisibility = createContext(true);
-
-export function isNativeOwnedRoute(path: string, userAgent?: string): boolean {
-  // A phone embedded pane renders the Settings index itself: the native shell
-  // sends the pane to /settings and expects it to stay there.
-  if (/^\/settings\/?$/.test(path) && isEmbeddedNativeMobile(userAgent)) return false;
-
-  return /^\/(?:bots|sessions|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
-}
-
-export function handoffNativeRoute(pathname: string, href: string): boolean {
-  if (!isNativeOwnedRoute(pathname)) return false;
-  postNativeHost({ op: "openNativeRoute", route: href });
-
-  return true;
-}
 
 const artifactVersionPath =
   "/api/artifacts/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/versions/([1-9]\\d*)";
@@ -442,11 +331,6 @@ export function isNativeMobile(userAgent?: string): boolean {
   const host = hostPlatform(userAgent);
 
   return host === "ios" || host === "android";
-}
-
-/** A phone or tablet embedded pane, whose native shell sends it to /settings for the index. */
-export function isEmbeddedNativeMobile(userAgent?: string): boolean {
-  return isEmbeddedNativeWeb(userAgent) && isNativeMobile(userAgent);
 }
 
 export function nativeUpgradeURL() {
@@ -664,46 +548,14 @@ function nativeDetail<T>(schema: z.ZodType<T>, accept: (value: T) => void) {
   };
 }
 
-type ShellHandlers = {
+type ThinShellHandlers = {
   onShare?: (share: NativeShare) => void;
   onBack?: () => void;
   onReady?: () => void;
-};
-
-type EmbeddedShellHandlers = ShellHandlers & {
-  onAction?: (action: NativeAction) => void;
-  onCanvasVisible?: (visible: boolean) => void;
-};
-
-type ThinShellHandlers = ShellHandlers & {
   onCommand?: (command: NativeCommand) => void;
 };
 
-export function listenToEmbeddedShell(
-  navigate: (href: string) => void,
-  handlers: EmbeddedShellHandlers = {},
-) {
-  return listenToNativeShell(navigate, true, handlers, (signal) => {
-    const action = nativeDetail(actionSchema, (value) => handlers.onAction?.(value));
-    const canvasVisibility = nativeDetail(z.boolean(), (visible) => handlers.onCanvasVisible?.(visible));
-    window.addEventListener("dex-native-action", action, { signal });
-    window.addEventListener("dex-native-canvas-visible", canvasVisibility, { signal });
-  });
-}
-
 export function listenToThinShell(navigate: (href: string) => void, handlers: ThinShellHandlers = {}) {
-  return listenToNativeShell(navigate, false, handlers, (signal) => {
-    const command = nativeDetail(nativeCommandSchema, (value) => handlers.onCommand?.(value));
-    window.addEventListener("dex-native-command", command, { signal });
-  });
-}
-
-function listenToNativeShell(
-  navigate: (href: string) => void,
-  embedded: boolean,
-  handlers: ShellHandlers,
-  listen: (signal: AbortSignal) => void,
-) {
   const events = new AbortController();
   const { signal } = events;
   const open = nativeDetail(z.string().regex(/^\/(?!\/)[^\\#]+$/), navigate);
@@ -737,7 +589,7 @@ function listenToNativeShell(
 
   function ready() {
     clearGeometry();
-    postNativeHost({ op: "ready", embedded });
+    postNativeHost({ op: "ready", embedded: false });
     handlers.onReady?.();
   }
 
@@ -754,7 +606,8 @@ function listenToNativeShell(
   window.addEventListener("dex-native-back", () => handlers.onBack?.(), { signal });
   window.addEventListener("dex-host-ready", ready, { signal });
   window.addEventListener("dex-native-app-info", appInfo, { signal });
-  listen(signal);
+  const command = nativeDetail(nativeCommandSchema, (value) => handlers.onCommand?.(value));
+  window.addEventListener("dex-native-command", command, { signal });
   ready();
 
   return () => {
@@ -820,17 +673,3 @@ export function decodeNativeAppInfo(value: unknown): NativeAppInfo | null {
 
   return info;
 }
-
-export type QuotaSummary = {
-  current: boolean;
-  name: string;
-  mode: string;
-  label: string;
-  warning: boolean;
-  extra: string;
-  others: number;
-  status: string;
-  severity?: "warning" | "critical";
-  windows: { label: string; text: string; value: number; low: boolean; exhausted?: boolean }[];
-  kind: "codex" | "claude" | "antigravity" | "gemini" | "deepseek" | "cursor" | "opencode" | "unknown";
-};

@@ -164,7 +164,7 @@ function AutomationsSection({
   const eligibleBots = botList.filter((b) => Boolean(b.modelId));
   // Every automation uses its bot model. Without one, a new automation could not run.
   const noModel = activeBot ? !activeBot.modelId : bots.isSuccess && eligibleBots.length === 0;
-  const defaultCreateBotId = activeBot?.id ?? eligibleBots[0]?.id ?? botList[0]?.id ?? "default";
+  const defaultCreateBotId = activeBot?.id ?? botFilter ?? eligibleBots[0]?.id ?? botList[0]?.id ?? "default";
 
   return (
     <>

@@ -18,7 +18,7 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
 - On release builds, open **Settings → About** or choose **Check for Updates…** from the menu bar to check for app updates. Development builds and store-managed builds display the app version and update channel note without a check button. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
 
-Dex opens the full workspace in one `DexShell/2` WebView. Web owns workspace navigation and pages. Native owns connections, secure sign-in, the workspace switcher, OS services, and macOS Quick Ask.
+`DexShell/2` is the only supported native workspace protocol. Dex opens the full workspace in one WebView. Web owns workspace navigation and pages. Native owns connections, secure sign-in, the workspace switcher, OS services, and macOS Quick Ask.
 
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 

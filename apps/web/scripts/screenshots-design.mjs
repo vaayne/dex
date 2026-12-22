@@ -271,7 +271,7 @@ export async function captureDesign({ origin, out, before, request, say }) {
             ({ platform, themeChoice }) => {
               localStorage.setItem("dex-theme", themeChoice);
               Object.defineProperty(navigator, "userAgent", {
-                value: `${navigator.userAgent} DexWorkspace/1 DexPlatform/${platform} DexEmbedded/1`,
+                value: `${navigator.userAgent} DexWorkspace/1 DexPlatform/${platform} DexShell/2`,
               });
               Object.assign(window, {
                 webkit: {
@@ -280,7 +280,7 @@ export async function captureDesign({ origin, out, before, request, say }) {
                       postMessage(raw) {
                         const { op, embedded } = JSON.parse(raw);
 
-                        if (op === "ready" && embedded) window.dexPaneReady = true;
+                        if (op === "ready" && !embedded) window.dexPaneReady = true;
                       },
                     },
                   },

@@ -25,12 +25,7 @@ import {
   type Mode,
   type Snapshot,
 } from "../lib/quota";
-import {
-  type QuotaSummary as Summary,
-  isEmbeddedNativeWeb,
-  postNativeHost,
-  useNativeBackOverlay,
-} from "../lib/native-host";
+import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
@@ -38,6 +33,20 @@ import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 import { Tray, InsetCard } from "./page";
 import { ProviderLogo, type ProviderKind } from "./provider-logo";
+
+type Summary = {
+  current: boolean;
+  name: string;
+  mode: string;
+  label: string;
+  warning: boolean;
+  extra: string;
+  others: number;
+  status: string;
+  severity?: "warning" | "critical";
+  windows: { label: string; text: string; value: number; low: boolean; exhausted?: boolean }[];
+  kind: ProviderKind;
+};
 
 type Item = {
   p: Provider;
@@ -53,8 +62,6 @@ type Item = {
 
 // Observer updates replace query options. The query itself survives until its registration changes.
 const manualReads = new WeakSet<Query>();
-
-export const PhoneQuota = createContext(false);
 
 const Quotas = createContext<{
   items: Item[];
@@ -176,22 +183,20 @@ function useForeground() {
   return active;
 }
 
-export function QuotaScope({ children, canvas = true }: { children: ReactNode; canvas?: boolean }) {
+export function QuotaScope({ children }: { children: ReactNode }) {
   const settings = useQuery(getSettingsOptions());
-  const location = useRouterState({ select: (s) => s.location });
+  const path = useRouterState({ select: (s) => s.location.pathname });
   const [id, setId] = useState<string>();
   const [remaining, setRemaining] = useState(false);
   const [open, setOpen] = useState(false);
-  const [phone, setPhone] = useState(false);
-  const [hostVisible, setHostVisible] = useState(false);
   const [visible, setVisible] = useState<Set<HTMLElement>>(() => new Set());
   const trigger = useRef<HTMLElement | null>(null);
   const [lastTick, setNow] = useState(Date.now);
   const now = Math.max(lastTick, useNow());
   const client = useQueryClient();
-  const foreground = useForeground() && canvas;
-  const entry = hostVisible || visible.size > 0;
-  const all = open || location.pathname === "/settings/providers";
+  const foreground = useForeground();
+  const entry = visible.size > 0;
+  const all = open || path === "/settings/providers";
   const providers = settings.data?.providers.filter((p) => p.api === "oar") ?? [];
   const runners = useQuery({ ...listRunnersOptions(), enabled: all && providers.some((p) => p.runnerId) });
   const current = providers.filter((p) => p.id === id).length === 1 ? id : undefined;
@@ -271,63 +276,11 @@ export function QuotaScope({ children, canvas = true }: { children: ReactNode; c
   }
 
   const summary = summaryFor(items, mode);
-  const embedded = isEmbeddedNativeWeb();
-  useEffect(() => {
-    if (!embedded) return;
-
-    const show = (event: Event) => {
-      const state = event instanceof CustomEvent ? event.detail : false;
-      setHostVisible(state === true);
-      setPhone(state === "phone");
-    };
-
-    const expand = () => {
-      trigger.current = null;
-      setOpen(true);
-    };
-
-    window.addEventListener("dex-native-quota-visible", show);
-    window.addEventListener("dex-native-quota-open", expand);
-
-    return () => {
-      window.removeEventListener("dex-native-quota-visible", show);
-      window.removeEventListener("dex-native-quota-open", expand);
-    };
-  }, [embedded]);
-
-  const reported = useRef("");
-  useEffect(() => {
-    if (!embedded || !canvas || !settings.data) {
-      reported.current = "";
-
-      return;
-    }
-
-    const message = {
-      op: "embeddedQuota",
-      route: location.href,
-      quota: providers.length ? summary : null,
-    } as const;
-
-    const signature = JSON.stringify(message);
-
-    if (reported.current === signature) return;
-
-    // Report after the shell confirms the route.
-    const frame = requestAnimationFrame(() => {
-      postNativeHost(message);
-      reported.current = signature;
-    });
-
-    return () => cancelAnimationFrame(frame);
-  }, [embedded, canvas, settings.data, location.href, providers.length, summary]);
 
   if (open && settings.data && !providers.length) setOpen(false);
 
   function close() {
     setOpen(false);
-
-    if (embedded && !trigger.current) postNativeHost({ op: "quotaClosed" });
   }
 
   const context: NonNullable<React.ContextType<typeof Quotas>> = useMemo(
@@ -355,7 +308,7 @@ export function QuotaScope({ children, canvas = true }: { children: ReactNode; c
   return (
     <Current.Provider value={setId}>
       <Quotas.Provider value={context}>
-        <PhoneQuota.Provider value={phone}>{children}</PhoneQuota.Provider>
+        {children}
         {items.map((item) => (
           <QuotaDemand
             key={item.p.generation ?? item.p.id}

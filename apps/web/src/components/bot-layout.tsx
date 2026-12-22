@@ -5,7 +5,6 @@ import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 
-import type { Session } from "../api/generated/types.gen";
 import {
   getSessionOptions,
   getMainSessionOptions,
@@ -24,12 +23,7 @@ import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { sessionKey, updateRecents } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
-import {
-  hasNativeBridge,
-  isEmbeddedNativeWeb,
-  postNativeHost,
-  useNativeBackOverlay,
-} from "../lib/native-host";
+import { useNativeBackOverlay } from "../lib/native-host";
 
 const channelNames = new Map([
   ["telegram", "Telegram"],
@@ -60,102 +54,9 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
   }
 }
 
-type EmbeddedTitleSession = Pick<
-  Session,
-  | "main"
-  | "title"
-  | "channel"
-  | "automationId"
-  | "parentId"
-  | "parentBotId"
-  | "parentBotName"
-  | "taskKey"
-  | "taskTitle"
->;
-
-type EmbeddedTitleParent = Pick<Session, "main" | "title">;
-
-type EmbeddedTitleMessage = {
-  op: "embeddedTitle";
-  route: string;
-  title: string;
-  main: boolean;
-  channel?: string;
-  automationId?: string;
-  parentId?: number;
-  parentBotId?: string;
-  parentBotName?: string;
-  parentTitle?: string;
-  parentMain?: boolean;
-  taskKey?: string;
-  taskTitle?: string;
-};
-
-export function buildEmbeddedTitleMessage(
-  route: string,
-  session: EmbeddedTitleSession,
-  parent?: EmbeddedTitleParent,
-): EmbeddedTitleMessage {
-  const message: EmbeddedTitleMessage = {
-    op: "embeddedTitle",
-    route,
-    title: session.title || "",
-    main: session.main,
-  };
-
-  if (session.channel) message.channel = session.channel;
-
-  if (session.automationId) message.automationId = session.automationId;
-
-  if (session.parentId !== undefined) message.parentId = session.parentId;
-
-  if (session.parentBotId) message.parentBotId = session.parentBotId;
-
-  if (session.parentBotName) message.parentBotName = session.parentBotName;
-
-  if (session.taskKey) message.taskKey = session.taskKey;
-
-  if (session.taskTitle) message.taskTitle = session.taskTitle;
-
-  if (parent) {
-    message.parentTitle = parent.title || "";
-    message.parentMain = parent.main;
-  }
-
-  return message;
-}
-
-type EmbeddedDesktopMessage = {
-  op: "embeddedDesktop";
-  route: string;
-  available: boolean;
-  open: boolean;
-  runnerName: string;
-};
-
-export type EmbeddedDesktopState = { available: boolean; open: boolean; runnerName: string };
-
 /**
- * The native shell mirrors this toggle in its own top-right session actions
- * (the Web header is hidden in embedded panes), so the pane reports the
- * entry's availability, open state, and Runner name on every change.
- */
-export function buildEmbeddedDesktopMessage(
-  route: string,
-  desktop: EmbeddedDesktopState,
-): EmbeddedDesktopMessage {
-  return {
-    op: "embeddedDesktop",
-    route,
-    available: desktop.available,
-    open: desktop.available && desktop.open,
-    runnerName: desktop.available ? desktop.runnerName : "",
-  };
-}
-
-/**
- * Keep Main mounted after a visit to preserve its stream and draft. Native panes mount it
- * even on direct entry to a subpage because the stream forwards live Main notices to the host.
+ * Keep Main mounted after a visit to preserve its stream and draft.
+ * FullShell forwards live Main notices to the native host.
  */
 export function BotLayout() {
   const { botId = "default" } = useParams({ strict: false });
@@ -261,24 +162,7 @@ function BotPane({ settings }: { settings: Settings }) {
     setDesktopOpen(false);
   }
 
-  const embedded = isEmbeddedNativeWeb();
-  const mountMain = onMain || visitedMain || hasNativeBridge();
-
-  const needsParent = Boolean(
-    !session.data?.main &&
-    session.data?.parentId !== undefined &&
-    ["web", ""].includes(session.data?.channel ?? ""),
-  );
-
-  const parentBotId = session.data?.parentBotId ?? botId;
-  const parentId = session.data?.parentId ?? 0;
-
-  // Share query cache with ParentLink without blocking initial embeddedTitle dispatch.
-  const parent = useQuery({
-    ...getSessionOptions({ path: { botId: parentBotId, sessionId: parentId } }),
-    enabled: embedded && openSession > 0 && needsParent && parentId > 0,
-  });
-
+  const mountMain = onMain || visitedMain;
   const visitedSession = useRef<string | undefined>(undefined);
   const loadedTitle = session.data?.title ?? "";
   const recordVisit = !!openSession && session.isSuccess && !session.data.main;
@@ -296,28 +180,11 @@ function BotPane({ settings }: { settings: Settings }) {
     visitedSession.current = key;
   }, [recordVisit, botId, openSession, loadedTitle]);
 
-  useEffect(() => {
-    if (!embedded || !openSession || !session.data) return;
-    const message = buildEmbeddedTitleMessage(path, session.data, needsParent ? parent.data : undefined);
-
-    const report = () =>
-      queueMicrotask(() => {
-        if (location.pathname === path) postNativeHost(message);
-      });
-
-    // The shell must report the route before the host can apply its title.
-    report();
-    window.addEventListener("dex-host-ready", report);
-
-    return () => window.removeEventListener("dex-host-ready", report);
-  }, [embedded, openSession, path, session.data, needsParent, parent.data]);
-
   const isChat = chatRoute;
 
   useEffect(() => {
-    if (!embedded && isChat) return registerSwitcher?.(() => setSwitcherOpen((open) => !open));
-  }, [embedded, isChat, registerSwitcher]);
-  useNativeBackOverlay(!embedded && !phone && switcherOpen, () => setSwitcherOpen(false));
+    if (isChat) return registerSwitcher?.(() => setSwitcherOpen((open) => !open));
+  }, [isChat, registerSwitcher]);
   const isMain = onMain || Boolean(shown?.main);
   const desktopRunnerName = desktopRunner?.name ?? "";
   const desktopEntryAvailable = desktopAvailable && Boolean(desktopRunner);
@@ -330,7 +197,7 @@ function BotPane({ settings }: { settings: Settings }) {
   useNativeBackOverlay(switcherOpen && !phone, () => setSwitcherOpen(false));
 
   useEffect(() => {
-    if (embedded || !isChat) return;
+    if (!isChat) return;
 
     const shortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "j")
@@ -343,43 +210,7 @@ function BotPane({ settings }: { settings: Settings }) {
     window.addEventListener("keydown", shortcut);
 
     return () => window.removeEventListener("keydown", shortcut);
-  }, [embedded, isChat]);
-
-  // Embedded panes hide the Web header, so the native shell renders the same
-  // entry in its top-right session actions from this report and sends
-  // dex-native-desktop-toggle back when pressed. The composer hosts neither.
-  useEffect(() => {
-    if (!embedded || !isChat) return;
-
-    const message = buildEmbeddedDesktopMessage(path, {
-      available: desktopEntryAvailable,
-      open: desktopOpen,
-      runnerName: desktopRunnerName,
-    });
-
-    const report = () =>
-      queueMicrotask(() => {
-        if (location.pathname === path) postNativeHost(message);
-      });
-
-    report();
-
-    window.addEventListener("dex-host-ready", report);
-
-    return () => window.removeEventListener("dex-host-ready", report);
-  }, [embedded, isChat, path, desktopEntryAvailable, desktopOpen, desktopRunnerName]);
-
-  useEffect(() => {
-    if (!embedded) return;
-
-    const toggle = () => {
-      if (desktopEntryAvailable) setDesktopOpen((value) => !value);
-    };
-
-    window.addEventListener("dex-native-desktop-toggle", toggle);
-
-    return () => window.removeEventListener("dex-native-desktop-toggle", toggle);
-  }, [embedded, desktopEntryAvailable]);
+  }, [isChat]);
 
   const sessionTitle = isMain
     ? "Main chat"
@@ -445,104 +276,100 @@ function BotPane({ settings }: { settings: Settings }) {
   return (
     <InPaneContext.Provider value>
       <section className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar">
-        {!embedded ? (
-          <header
-            className={cn(
-              "dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4",
-              isChat && "dex-chat-titlebar",
-            )}
-          >
-            <MobileBackLink />
-            <MenuButton />
-            <div className="flex min-w-0 flex-1 items-center">
-              {isChat ? (
-                phone ? (
-                  mobileTrigger
-                ) : (
-                  <SessionSwitcherPopover
-                    open={switcherOpen}
-                    onOpenChange={setSwitcherOpen}
-                    trigger={desktopTrigger}
-                    {...switcherProps}
-                  />
-                )
+        <header
+          className={cn(
+            "dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4",
+            isChat && "dex-chat-titlebar",
+          )}
+        >
+          <MobileBackLink />
+          <MenuButton />
+          <div className="flex min-w-0 flex-1 items-center">
+            {isChat ? (
+              phone ? (
+                mobileTrigger
               ) : (
-                <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
-                  <Link
-                    to="/b/$botId"
-                    params={{ botId }}
-                    className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
+                <SessionSwitcherPopover
+                  open={switcherOpen}
+                  onOpenChange={setSwitcherOpen}
+                  trigger={desktopTrigger}
+                  {...switcherProps}
+                />
+              )
+            ) : (
+              <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
+                <Link
+                  to="/b/$botId"
+                  params={{ botId }}
+                  className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
+                >
+                  <BotAvatar bot={settings.bot} className="size-6 shrink-0 rounded-md text-xs" />
+                  <span className="truncate">{settings.bot.name}</span>
+                </Link>
+                {botPageCrumbs(segment, sessionSegment).map((crumb, index, crumbs) => (
+                  <span
+                    key={crumb.label}
+                    className={cn(
+                      "flex min-w-0 items-center gap-1",
+                      index < crumbs.length - 1 && "max-sm:hidden",
+                    )}
                   >
-                    <BotAvatar bot={settings.bot} className="size-6 shrink-0 rounded-md text-xs" />
-                    <span className="truncate">{settings.bot.name}</span>
-                  </Link>
-                  {botPageCrumbs(segment, sessionSegment).map((crumb, index, crumbs) => (
-                    <span
-                      key={crumb.label}
-                      className={cn(
-                        "flex min-w-0 items-center gap-1",
-                        index < crumbs.length - 1 && "max-sm:hidden",
-                      )}
-                    >
-                      <span aria-hidden className="shrink-0 text-muted-foreground max-sm:hidden">
-                        /
-                      </span>
-                      {crumb.to === "/automations" ? (
-                        <Link
-                          to="/automations"
-                          search={{ bot: botId }}
-                          className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          {crumb.label}
-                        </Link>
-                      ) : crumb.to ? (
-                        <Link
-                          to={crumb.to}
-                          params={{ botId }}
-                          className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          {crumb.label}
-                        </Link>
-                      ) : (
-                        <span className="min-w-0 truncate font-medium text-foreground">{crumb.label}</span>
-                      )}
+                    <span aria-hidden className="shrink-0 text-muted-foreground max-sm:hidden">
+                      /
                     </span>
-                  ))}
-                </nav>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center justify-end gap-1">
-              {isChat ? (
-                <>
-                  {!isMain && shown?.taskKey ? (
-                    <Link
-                      to="/board/$taskKey"
-                      params={{ taskKey: shown.taskKey }}
-                      title={shown.taskTitle || shown.taskKey}
-                      aria-label={
-                        shown.taskTitle
-                          ? `Task ${shown.taskKey}: ${shown.taskTitle}`
-                          : `Task ${shown.taskKey}`
-                      }
-                      className="inline-flex h-7 shrink-0 items-center rounded-full bg-secondary px-2 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 max-sm:h-8 max-sm:px-2.5"
-                    >
-                      {shown.taskKey}
-                    </Link>
-                  ) : null}
-                  {!phone ? <ChatWidthButton /> : null}
-                  <SessionToolsMenu
-                    bot={settings.bot}
-                    desktopAvailable={desktopEntryAvailable}
-                    desktopRunnerName={desktopRunnerName}
-                    onToggleDesktop={() => setDesktopOpen((value) => !value)}
-                  />
-                </>
-              ) : null}
-              {activity}
-            </div>
-          </header>
-        ) : null}
-        {phone && !embedded && isChat ? (
+                    {crumb.to === "/automations" ? (
+                      <Link
+                        to="/automations"
+                        search={{ bot: botId }}
+                        className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        {crumb.label}
+                      </Link>
+                    ) : crumb.to ? (
+                      <Link
+                        to={crumb.to}
+                        params={{ botId }}
+                        className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        {crumb.label}
+                      </Link>
+                    ) : (
+                      <span className="min-w-0 truncate font-medium text-foreground">{crumb.label}</span>
+                    )}
+                  </span>
+                ))}
+              </nav>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center justify-end gap-1">
+            {isChat ? (
+              <>
+                {!isMain && shown?.taskKey ? (
+                  <Link
+                    to="/board/$taskKey"
+                    params={{ taskKey: shown.taskKey }}
+                    title={shown.taskTitle || shown.taskKey}
+                    aria-label={
+                      shown.taskTitle ? `Task ${shown.taskKey}: ${shown.taskTitle}` : `Task ${shown.taskKey}`
+                    }
+                    className="inline-flex h-7 shrink-0 items-center rounded-full bg-secondary px-2 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 max-sm:h-8 max-sm:px-2.5"
+                  >
+                    {shown.taskKey}
+                  </Link>
+                ) : null}
+                {!phone ? <ChatWidthButton /> : null}
+                <SessionToolsMenu
+                  bot={settings.bot}
+                  desktopAvailable={desktopEntryAvailable}
+                  desktopRunnerName={desktopRunnerName}
+                  onToggleDesktop={() => setDesktopOpen((value) => !value)}
+                />
+              </>
+            ) : null}
+            {activity}
+          </div>
+        </header>
+        {phone && isChat ? (
           <SessionSwitcherSheet open={switcherOpen} onOpenChange={setSwitcherOpen} {...switcherProps} />
         ) : null}
         <div
