@@ -1207,3 +1207,25 @@ p:has(+ .stream-caret) {
     animation: none;
   }
 }
+
+@theme {
+  --text-dex-context-footnote: 0.6875rem;
+}
+
+@keyframes dex-context-shimmer {
+  from,
+  to {
+    background-position: 100% 0;
+  }
+  60% {
+    background-position: -100% 0;
+  }
+}
+
+@utility dex-context-shimmer {
+  background-image: linear-gradient(90deg, transparent, var(--popover), transparent);
+  background-repeat: no-repeat;
+  background-size: 45% 100%;
+  animation: dex-context-shimmer var(--dex-duration-1200) ease-in-out infinite;
+  animation-delay: calc(var(--context-cell-column) * var(--dex-duration-900) / 30);
+}

@@ -2,6 +2,7 @@ import readline from "node:readline";
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 const send = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
+let messages = 112000;
 
 rl.on("line", (line) => {
   const trimmed = line.trim();
@@ -16,7 +17,12 @@ rl.on("line", (line) => {
       send({
         jsonrpc: "2.0",
         id: req.id,
-        result: { ok: true, nodeVersion: process.version, oarVersion: "fixture", runtimes: ["claude"] },
+        result: {
+          ok: true,
+          nodeVersion: process.version,
+          oarVersion: "fixture",
+          runtimes: ["claude", "codex"],
+        },
       });
 
       return;
@@ -25,7 +31,11 @@ rl.on("line", (line) => {
         jsonrpc: "2.0",
         id: req.id,
         result: [
-          { runtimeId: p.runtimeId || "claude", installation: { kind: "available" }, capabilities: {} },
+          {
+            runtimeId: p.runtimeId || "claude",
+            installation: { kind: "available" },
+            capabilities: p.runtimeId === "codex" ? { manualCompaction: { kind: "supported" } } : {},
+          },
         ],
       });
 
@@ -94,13 +104,57 @@ rl.on("line", (line) => {
           handleId: p.handleId,
           sessionId: "fixture",
           runtimeId: p.runtimeId || "claude",
-          capabilities: { session: {}, methods: {} },
+          capabilities: {
+            session: {},
+            methods: { compact: p.runtimeId === "codex", contextBreakdown: true, resources: true },
+          },
         },
       });
 
       return;
+    case "session.compact":
+      messages = 12000;
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "completed" } });
+
+      return;
+    case "session.contextBreakdown":
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: {
+          tokens: 44000 + messages,
+          contextWindow: 200000,
+          categories: [
+            { kind: "used", name: "System prompt", tokens: 12000 },
+            {
+              kind: "used",
+              name: "MCP tools",
+              tokens: 24000,
+              items: [{ name: "dex__search", tokens: 24000 }],
+            },
+            { kind: "used", name: "Memory files", tokens: 8000 },
+            { kind: "used", name: "Messages", tokens: messages },
+          ],
+        },
+      });
+
+      return;
+    case "session.resources":
+      send({ jsonrpc: "2.0", id: req.id, result: { rss: 104857600, processes: 3 } });
+
+      return;
     case "session.input":
       send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+
+      send({
+        jsonrpc: "2.0",
+        method: "session.event",
+        params: {
+          handleId: p.handleId,
+          sessionId: "fixture",
+          event: { kind: "usage", usage: { context: { tokens: 44000 + messages, contextWindow: 200000 } } },
+        },
+      });
       send({
         jsonrpc: "2.0",
         method: "session.event",
