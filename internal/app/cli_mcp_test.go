@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -281,7 +282,7 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			}
 			probe = append(probe, "task_wait", "genui_catalog")
 
-			// These files must not be included in the CLI setup prompt.
+			// CLI includes both memory indexes. The CLI client handles project instructions.
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture-marker")
 			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "agent-memory-fixture-marker")
 			writeFile(t, filepath.Join(project, "AGENTS.md"), "project-fixture-marker")
@@ -331,7 +332,11 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("CLI wire fixture (%s): system=%d bytes; MCP tool definitions (JSON)=%d bytes (%d tools)", kind, len(text), len(schema), len(got))
-			assertDexSkillIntroductions(t, text, taskRead, slices.Contains(want, "automation_list"), kind == "Main")
+			assertDexGuide(t, text)
+			assertPromptOrder(t, text, "<memory>", "<agent-memory>", "The Dex MCP prefix", "You work on Runner", "Bot ID:")
+			if strings.Contains(text, "For System Turns (child results and wakes), verify the outcome and any existing side effects") {
+				t.Error("connected CLI includes the offline System Turn guidance")
+			}
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
 				"You are the front desk": kind == "Main", "Continue until the work is complete or blocked": kind != "Main",
@@ -342,10 +347,9 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 				"Never create or reopen a Task":                                  false,
 				"Use session_new, session_send, session_fork for delegation.":    slices.Contains(want, "session_new"),
 				"Start background commands with monitor_create and no schedule.": slices.Contains(want, "monitor_create"),
-				"Use ask_user when you need the user to decide":                  slices.Contains(want, "ask_user"),
 				"Use call_tool with an exact tool name":                          true,
 				"Each entry is one bullet":                                       false, "Available Dex tools:": false,
-				"shared-memory-fixture-marker": false, "agent-memory-fixture-marker": false, "project-fixture-marker": false,
+				"shared-memory-fixture-marker": true, "agent-memory-fixture-marker": true, "project-fixture-marker": false,
 			} {
 				if strings.Contains(text, marker) != present {
 					t.Errorf("%s prompt contains %q = %t; want %t", kind, marker, !present, present)
@@ -704,4 +708,76 @@ func TestUserUsesScopedDexToolsThroughCLICallTool(t *testing.T) {
 		defer resp.Body.Close()
 		return resp.StatusCode == http.StatusUnauthorized, resp.StatusCode
 	})
+}
+
+func TestUserGetsBoundedMaskedMemoryIndexesInCLI(t *testing.T) {
+	t.Parallel()
+	const secret = "index-secret-fixture"
+	const notice = "\n\n[Truncated to 4 KiB for CLI; use memory_read for full file.]"
+	const limit = 4096
+	exact := strings.Repeat("x", limit)
+	prefix := "[vault:INDEX_FIXTURE] " + strings.Repeat("a", limit-len(notice)-2-len("[vault:INDEX_FIXTURE] "))
+	long := secret + strings.TrimPrefix(prefix, "[vault:INDEX_FIXTURE]") + "汉字" + strings.Repeat("b", 100)
+	for _, scenario := range []struct {
+		name, index, want string
+	}{
+		{"exact", exact, exact},
+		{"over limit", long, prefix + notice},
+		{"symlink", "", ""},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			// Given the same index fixture in shared and private memory.
+			dir, project := t.TempDir(), t.TempDir()
+			d := startDex(t, dir, "")
+			d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
+				"scope": "agent", "name": "INDEX_FIXTURE", "value": secret,
+			}, nil)
+			registerCLIProvider(t, d)
+			for _, rel := range []string{"MEMORY.md", "agents/default/MEMORY.md"} {
+				index := filepath.Join(dir, "memory", rel)
+				if scenario.name != "symlink" {
+					writeFile(t, index, scenario.index)
+					continue
+				}
+				outside := filepath.Join(t.TempDir(), "outside.md")
+				writeFile(t, outside, "outside-memory-fixture")
+				writeFile(t, index, "placeholder")
+				if err := os.Remove(index); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(outside, index); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// When Dex sets up a connected CLI session.
+			release := holdCLIMCP(t, project)
+			finish := cliToolListTurn(t, d, "Web")(cliProviderID, "default", project)
+			_ = connectCLIMCP(t, awaitCLIMCP(t, project))
+			prompt := cliSystemPrompt(t, project)
+			if _, err := release.WriteString("release\n"); err != nil {
+				t.Fatal(err)
+			}
+			finish()
+
+			// Then both indexes use the same path rules, masking, and byte budget.
+			if strings.Contains(prompt, secret) || strings.Contains(prompt, "outside-memory-fixture") {
+				t.Fatal("CLI prompt exposed protected memory text")
+			}
+			for _, key := range []string{"memory", "agent-memory"} {
+				_, rest, present := strings.Cut(prompt, "<"+key+">\n")
+				if scenario.want == "" {
+					if present {
+						t.Errorf("%s included a symlink", key)
+					}
+					continue
+				}
+				body, _, closed := strings.Cut(rest, "\n</"+key+">")
+				if !present || !closed || len(body) > limit || !utf8.ValidString(body) || body != scenario.want {
+					t.Errorf("%s: got %d bytes, want %d exact UTF-8 bytes", key, len(body), len(scenario.want))
+				}
+			}
+		})
+	}
 }

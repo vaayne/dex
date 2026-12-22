@@ -13,6 +13,8 @@ import (
 	"github.com/Pi-in-Go/PiG/durable"
 )
 
+const builtinDexRoot = builtinSkillScope + "/dex/"
+
 func TestUserFindsEveryEmbeddedDexReferenceInTheIndex(t *testing.T) {
 	t.Parallel()
 	// Given the same index and reference files served by skill_read.
@@ -38,32 +40,6 @@ func TestUserFindsEveryEmbeddedDexReferenceInTheIndex(t *testing.T) {
 	slices.Sort(links)
 	if !slices.Equal(links, refs) {
 		t.Fatalf("index paths %v do not match embedded references %v", links, refs)
-	}
-	// Then every listed reference has something to show before it is opened.
-	for _, ref := range refs {
-		doc, err := builtinSkills.readFile(ref)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if skillIntroduction(string(doc)) == "" {
-			t.Errorf("%s has no introduction", ref)
-		}
-	}
-}
-
-func TestUserSeesOnlyTheReferenceIntroduction(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, text, want string }{
-		{"wrapped paragraph", "# Title\r\n\r\n\r\nRead before sending\r\n a report.\r\n \t\r\nNext paragraph.", "Read before sending a report."},
-		{"next section", "# Title\n\nIntro.\n## Next section\nSection body.", "Intro."},
-		{"no introduction", "# Title\n\n## First section\n\nSection body.", ""},
-		{"no title", "Read before sending a report.\n", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := skillIntroduction(tc.text); got != tc.want {
-				t.Errorf("introduction = %q; want %q", got, tc.want)
-			}
-		})
 	}
 }
 

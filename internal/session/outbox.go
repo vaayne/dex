@@ -187,36 +187,6 @@ func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.Ta
 	return conv, source, err
 }
 
-func (s *Service) ToolRecentOutbox(ctx context.Context, ref engine.Ref) ([]OutboxSummary, error) {
-	conv, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{
-		BotID: ref.BotID,
-
-		ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true},
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.q.ListRecentDeliveredOutbox(ctx, conv.ID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]OutboxSummary, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, OutboxSummary{
-			ID:          row.ID,
-			Kind:        row.Kind,
-			Peer:        row.Peer,
-			TopicKey:    row.TopicKey,
-			Body:        cmp.Or(row.Body, row.Reason),
-			DeliveredAt: row.DeliveredAt.Int64,
-		})
-	}
-	return out, nil
-}
-
 // The last user in native placement order chooses the reply route. Keep
 // question buttons on the first input when it shares that destination.
 func ownsReply(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, event engine.Outcome) (bool, error) {

@@ -41,9 +41,9 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			finish := cliToolListTurn(t, d, kind)("cli-test-api", "test-api", project)
 			text, names, _ := dexSkillRequest(t, requests)
 			finish()
-			// Then only applicable introductions, paths, and essential context are sent up front.
-			// All non-dream sessions share the interactive toolset (tasks excluded on Child).
-			assertDexSkillIntroductions(t, text, !strings.HasPrefix(kind, "Child"), true, kind == "Main")
+			// Then the shared guide and Bot memory precede the session context.
+			assertDexGuide(t, text)
+			assertPromptOrder(t, text, "System Turn reports", "<codemode>", "<memory>", "<agent-memory>", "You work on Runner", "Bot ID:")
 			for marker, present := range map[string]bool{
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"This is a child session": strings.HasPrefix(kind, "Child"), "You are the front desk": kind == "Main",
@@ -72,51 +72,28 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 	}
 }
 
-// Check the rendered payload against the authored Markdown, not a second copy
-// of the introductions. The shipped files use blank lines between blocks.
-func assertDexSkillIntroductions(t *testing.T, prompt string, task, automation, logExamples bool) {
+func assertDexGuide(t *testing.T, prompt string) {
 	t.Helper()
-	for _, marker := range []string{"comparisons", "metrics", "multi-field lists", "forms", "external messaging apps", "ask_user", "artifact_publish", "artifactId", "local-only", "source changes", "temporary files", "sensitive content", "version", "url"} {
-		if !strings.Contains(prompt, marker) {
-			t.Errorf("missing delivery rule for %q", marker)
-		}
-	}
-	if strings.Contains(prompt, "builtin/dex/refs/") {
-		t.Error("prompt contains the old built-in reference path")
-	}
-	for _, topic := range []struct {
-		name    string
-		visible bool
-	}{
-		{"memory", true}, {"extensions", true}, {"session", true},
-		{"task", task}, {"automation", automation}, {"genui", true}, {"artifacts", true},
+	for _, marker := range []string{
+		"builtin/dex/references/<topic>.md", "genui.md", "```spec", "Markdown in external IM",
+		"withdrawn inputs", "notify the user when permitted", "in_review",
+		"Children report to their direct parent", "never save secrets",
 	} {
-		path := "builtin/dex/references/" + topic.name + ".md"
-		body, err := os.ReadFile(filepath.Join("..", "engine", path))
-		if err != nil {
-			t.Fatal(err)
+		if !strings.Contains(prompt, marker) {
+			t.Errorf("missing Dex guide text %q", marker)
 		}
-		blocks := strings.SplitN(strings.TrimSpace(string(body)), "\n\n", 3)
-		if len(blocks) != 3 || strings.HasPrefix(blocks[1], "#") {
-			t.Fatalf("%s must start with a title, an introduction, and more guidance", path)
+	}
+}
+
+func assertPromptOrder(t *testing.T, prompt string, markers ...string) {
+	t.Helper()
+	last := -1
+	for _, marker := range markers {
+		at := strings.Index(prompt, marker)
+		if at <= last {
+			t.Fatalf("prompt marker %q at %d must follow position %d", marker, at, last)
 		}
-		intro := strings.Join(strings.Fields(blocks[1]), " ")
-		hint := intro + " Use skill_read on `" + path + "`."
-		if !topic.visible {
-			if strings.Contains(prompt, intro) || strings.Contains(prompt, path) {
-				t.Errorf("unavailable reference %s appeared in the prompt", path)
-			}
-			continue
-		}
-		if i := strings.Index(prompt, hint); i == -1 {
-			t.Errorf("missing complete introduction and path: %q", hint)
-		} else if logExamples {
-			t.Logf("rendered skill trigger (%s): %s", topic.name, prompt[i:i+len(hint)])
-		}
-		nextLine, _, _ := strings.Cut(blocks[2], "\n")
-		if strings.Contains(prompt, nextLine) {
-			t.Errorf("prompt contains content after the introduction in %s: %q", path, nextLine)
-		}
+		last = at
 	}
 }
 

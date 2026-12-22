@@ -461,57 +461,6 @@ func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPending
 	return items, nil
 }
 
-const listRecentDeliveredOutbox = `-- name: ListRecentDeliveredOutbox :many
-SELECT id, kind, peer, topic_key, body, reason, delivered_at, created_at
-FROM outbox_messages
-WHERE session_id = ?1 AND status = 'sent' AND channel <> 'web' AND kind NOT IN ('reply', 'control', 'feedback', 'file')
-ORDER BY coalesce(delivered_at, created_at) DESC, rowid DESC
-LIMIT 5
-`
-
-type ListRecentDeliveredOutboxRow struct {
-	ID          string        `json:"id"`
-	Kind        string        `json:"kind"`
-	Peer        string        `json:"peer"`
-	TopicKey    string        `json:"topic_key"`
-	Body        string        `json:"body"`
-	Reason      string        `json:"reason"`
-	DeliveredAt sql.NullInt64 `json:"delivered_at"`
-	CreatedAt   int64         `json:"created_at"`
-}
-
-func (q *Queries) ListRecentDeliveredOutbox(ctx context.Context, sessionID int64) ([]ListRecentDeliveredOutboxRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentDeliveredOutbox, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListRecentDeliveredOutboxRow{}
-	for rows.Next() {
-		var i ListRecentDeliveredOutboxRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Peer,
-			&i.TopicKey,
-			&i.Body,
-			&i.Reason,
-			&i.DeliveredAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTimelineNotifications = `-- name: ListTimelineNotifications :many
 SELECT CAST(o.rowid AS INTEGER) AS position, o.id, o.body, o.created_at
 FROM outbox_messages o

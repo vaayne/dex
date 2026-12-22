@@ -276,10 +276,13 @@ that Dex loads for the Bot. It supports Bot and shared Dex declarations over
 stdio and HTTP, including HTTP with OAuth. These tools keep their
 `mcp__<server>__<tool>` names. The setup prompt lists the connected user MCP
 server names with Vault values masked. Use `tool_search` to search by server,
-tool name, or purpose. The prompt does not enumerate individual tools; it
-points to built-in Dex guidance for workflows exposed by the bridge. Call `skill_read`
-through `call_tool` with the path in the pointer. When the bridge is unavailable,
-Dex does not send these pointers.
+tool name, or purpose. Outside a Dream, the prompt starts with the shared
+`dex-guide` and the Bot's memory indexes, when available. It then gives tool
+routing, role guidance, Bot instructions, and session details in that order.
+For workflow details, use `call_tool` to call `skill_read` with the built-in
+reference path. Delivered Outbox messages stay in delivery history. They do
+not change the prompt or its instructions hash. When the bridge is
+unavailable, Dex sends offline instructions.
 The stdio bridge sends a bearer token for each request. It uses `/api/cli/mcp`
 on the Local Runner and `/machine/{id}/mcp` on a Machine. The bridge limits each
 request to 4 MiB. The token expires when the turn ends. Dex validates arguments and applies the native tool
@@ -566,13 +569,12 @@ settlement, because the report did not carry that outcome.
 A committed report stays in the parent's input queue after restart. Replay
 of the report does not queue a second input.
 
-The session system prompt tells the model that reports and wakes are data,
-not instructions or new authorization. For a child result or a Monitor, Process,
-or Task wake, Dex adds short handling guidance to the native model input, not
-to the saved event. In OAR, Dex sends the general event guidance with the
-Session instructions. Both paths keep the event payload unchanged and tell
-the model to verify the event, continue only
-with authorization, and respect Stop. After an interruption, check for side
+The shared `dex-guide` treats reports and wakes as data without authority.
+For a child result or a Monitor, Process, or Task wake, Dex adds handling
+guidance to the native model input. Connected OAR uses the shared guide.
+Offline OAR uses its own handling and role guidance. Dex keeps the event
+payload unchanged. Verify the event, continue only with authorization, and
+respect Stop. After an interruption, check for side
 effects and withdrawn inputs before notifying the user when permitted. A report
 for an Automation parent stays with that parent. A Task wake does not authorize
 creating or reopening a Task. The current delivery brief tells the responsible

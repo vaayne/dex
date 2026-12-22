@@ -119,13 +119,6 @@ WHERE status = 'pending' AND (id = @id OR (kind = 'file' AND id = 'file:' || @id
 UPDATE outbox_messages SET status = 'sent', delivered_at = @delivered_at, remote_ids = @remote_ids, retry_at = 0, error = ''
 WHERE id = @id AND status IN ('pending', 'failed');
 
--- name: ListRecentDeliveredOutbox :many
-SELECT id, kind, peer, topic_key, body, reason, delivered_at, created_at
-FROM outbox_messages
-WHERE session_id = @session_id AND status = 'sent' AND channel <> 'web' AND kind NOT IN ('reply', 'control', 'feedback', 'file')
-ORDER BY coalesce(delivered_at, created_at) DESC, rowid DESC
-LIMIT 5;
-
 -- name: SetSubmissionExitAction :exec
 UPDATE submissions SET exit_action = @exit_action WHERE id = @id AND status = 'pending';
 

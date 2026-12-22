@@ -341,14 +341,32 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 				return current
 			}
 			send := func(text string) string { d.send(t, id, text); d.waitSettled(t, id); return read() }
+			hash := func() string {
+				t.Helper()
+				binding, err := sqlc.New(sessionDB(t, d)).GetCliBinding(t.Context(), id)
+				if err != nil || binding.InstructionsHash == "" {
+					t.Fatalf("read saved instructions hash: %q, %v", binding.InstructionsHash, err)
+				}
+				return binding.InstructionsHash
+			}
 			// When an Automation runs between two Owner inputs.
 			first := send("first")
+			var initialHash string
+			if mode == "legacy" {
+				initialHash = hash()
+			}
 			var routine automationInfo
 			d.must(t, http.MethodPost, routinesPath, boundRoutine(id, "scheduled"), &routine, http.StatusCreated)
 			run := d.runNow(t, routine.ID)
 			result := settledRoutine(t, d, routine.ID, run.ID)
 			middle := read()
+			if mode == "legacy" && hash() != initialHash {
+				t.Fatal("Automation changed the saved instructions hash")
+			}
 			last := send("last")
+			if mode == "legacy" && hash() != initialHash {
+				t.Fatal("Owner input changed the saved instructions hash")
+			}
 			// Then the same Main role applies and only the scheduled input has report guidance.
 			if mode == "offline" {
 				first += cliSystemPrompt(t, project)
@@ -398,10 +416,14 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			if got := send("next"); !strings.Contains(got, "[Updated Bot Instructions]") || !strings.Contains(got, "new-main") {
 				t.Fatal(got)
 			}
+			updatedHash := hash()
+			if updatedHash == initialHash {
+				t.Fatal("editing Bot instructions did not change their hash")
+			}
 			if _, err := sessionDB(t, d).ExecContext(t.Context(), `INSERT INTO outbox_messages (id,event_id,bot_id,session_id,kind,peer,body,status,created_at,delivered_at) VALUES ('notice','notice','default',?,'proactive','telegram:fixture','Delivered marker','sent',1,1)`, id); err != nil {
 				t.Fatal(err)
 			}
-			if got := send("after notice"); !strings.Contains(got, "[Updated Bot Instructions]") || !strings.Contains(got, "Delivered marker") {
+			if got := send("after notice"); strings.TrimSpace(got) != "after notice" || hash() != updatedHash {
 				t.Fatal(got)
 			}
 		})

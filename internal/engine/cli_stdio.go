@@ -97,13 +97,18 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 }
 
 func (binding CLIBinding) cliInstructions(instructions string, connected bool) string {
-	note, shared := cliNoDexToolNote, ""
+	instructions = strings.TrimSpace(instructions)
+	var parts []string
 	if connected {
-		note, shared = binding.bridge.routing, binding.bridge.prompt
-	} else if binding.SystemEventGuidance != "" {
-		shared = SystemTurnTrustBoundary + " " + binding.OfflineRole
+		prompt := binding.bridge.prompt
+		parts = slices.Concat(prompt.bot, []string{binding.bridge.routing}, prompt.role, []string{instructions}, prompt.session)
+	} else {
+		shared := ""
+		if binding.SystemEventGuidance != "" {
+			shared = SystemTurnTrustBoundary + " " + binding.OfflineRole
+		}
+		parts = []string{shared, instructions, cliNoDexToolNote, binding.SystemEventGuidance}
 	}
-	parts := []string{shared, strings.TrimSpace(instructions), note, binding.SystemEventGuidance}
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n\n")
 }
 

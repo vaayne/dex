@@ -52,7 +52,7 @@ func TestUserSystemTurnDoesNotSendAnImplicitReply(t *testing.T) {
 	}
 }
 
-func TestUserNotifyUserSupersedesPendingTopicAndRecentOutbox(t *testing.T) {
+func TestUserNotifyUserSupersedesPendingTopic(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	conv, _ := taskParent(t, r)
@@ -113,12 +113,8 @@ func TestUserNotifyUserSupersedesPendingTopicAndRecentOutbox(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	recent, err := r.service.ToolRecentOutbox(t.Context(), engine.Ref{BotID: "bot", ID: row.ExecutionID.Int64})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(recent) == 0 || recent[0].ID != secondID || recent[0].Body != "step 2" {
-		t.Fatalf("unexpected recent outbox: %+v", recent)
+	if ext := OutboxExtension("bot", engine.CLITools{}, OutboxTools{}); len(ext.Sections) != 0 {
+		t.Fatal("delivery history must stay out of the system prompt")
 	}
 }
 

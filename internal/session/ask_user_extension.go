@@ -9,7 +9,6 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 // AskUserArgs is the input of the ask_user tool.
@@ -25,12 +24,10 @@ type QuestionInfo struct {
 	Options []string `json:"options"`
 }
 
-const askUserRules = "Use ask_user when you need the user to decide between 2 to 4 options and this input permits questions. Never for Automation or side-effect approval. Call alone and end the turn without text. Replies start with \"Answer to:\"."
-
 // AskUserExtension adds the question tool. Only Main and top-level Web sessions have it. The question is
 // saved in control; the engine only ends the turn.
 func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
-	const description = "Ask the user one question with 2 to 4 options and end this turn. The user can pick an option or write another answer."
+	const description = "Ask the user to decide between 2 to 4 options when this input permits questions. Never use for Automation runs or side-effect approvals. Call alone and end the turn without text. Replies start with \"Answer to:\". The user can pick an option or write another answer."
 	schema := map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{"question", "options"},
 		"properties": map[string]any{
@@ -78,7 +75,5 @@ func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Contex
 		}
 		return "The question is sent to the user. " + data + CLITurnEnds, nil
 	})
-	return &engine.Extension{Name: "ask-user", Sections: []*durable.PromptSection{
-		cli.ExposeSection(harness.Section("ask-user", func(context.Context, durable.PromptInput) (*string, error) { return new(askUserRules), nil }, harness.SectionOptions{Tag: new(false)})),
-	}, Tools: []*durable.ToolRegistration{cli.Expose(native, cliTool, false)}}
+	return &engine.Extension{Name: "ask-user", Tools: []*durable.ToolRegistration{cli.Expose(native, cliTool, false)}}
 }

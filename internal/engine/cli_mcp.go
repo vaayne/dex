@@ -30,7 +30,8 @@ const CLIMCPPath = "/api/cli/mcp"
 
 type cliBridge struct {
 	command, url, token string
-	prompt, routing     string
+	prompt              cliPromptSections
+	routing             string
 }
 
 // CLITools collects the tools and prompt sections that a Bot shares with CLI.
@@ -224,7 +225,11 @@ func (c cliCatalog) selectTools(extensions []*Extension) map[string]cliMCPTool {
 	return selected
 }
 
-func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, tools map[string]cliMCPTool, convID int64) (string, error) {
+type cliPromptSections struct {
+	bot, role, session []string
+}
+
+func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, tools map[string]cliMCPTool, convID int64) (cliPromptSections, error) {
 	// As in PiG, a later registration replaces the earlier one. Resolve keys
 	// before checking which registrations are shared.
 	resolved := harness.NewOrderedMap[*durable.PromptSection]()
@@ -249,9 +254,21 @@ func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, t
 		slog.WarnContext(ctx, "skip CLI prompt section", "section", section.Key)
 	})
 	if err != nil {
-		return "", err
+		return cliPromptSections{}, err
 	}
-	return strings.Join(rendered.Values(), "\n\n"), ctx.Err()
+	var prompt cliPromptSections
+	for _, key := range rendered.Keys() {
+		text, _ := rendered.Get(key)
+		switch key {
+		case "front-desk", "work-loop", "child-rules":
+			prompt.role = append(prompt.role, text)
+		case "runner-tools", "memory-rules":
+			prompt.session = append(prompt.session, text)
+		default:
+			prompt.bot = append(prompt.bot, text)
+		}
+	}
+	return prompt, ctx.Err()
 }
 
 type cliMCPGrant struct {

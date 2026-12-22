@@ -54,20 +54,21 @@ func TestChannelTurnKeepsToolPrefixStableAndAddsChannelGuidance(t *testing.T) {
 		t.Fatalf("tool list changed between Web and Telegram turns:\nweb: %s\ntg:  %s", webTools, tgTools)
 	}
 
-	// And the system prompt genui section stays identical across Web and Channel turns as well.
+	// And the system prompt Dex guide stays identical across Web and Channel turns as well.
 	d.setModel(t, "section")
-	d.send(t, main, "genui")
-	w.until(t, "web section reply", answeredWith("builtin/dex/references/genui.md"))
+	d.send(t, main, "dex-guide")
+	w.until(t, "web section reply", answeredWith("genui.md"))
 	webSection := w.tr.items[len(w.tr.items)-1].Text
+	assertDexGuide(t, webSection)
 	beforeTGSection := len(w.tr.items)
-	f.message(2, 42, 7, "genui")
+	f.message(2, 42, 7, "dex-guide")
 	_ = f.next(t)
 	w.until(t, "telegram section reply in transcript", func(tr *transcript) bool {
 		return !tr.running && len(tr.items) > beforeTGSection && tr.items[len(tr.items)-1].Kind == "assistant"
 	})
 	tgSection := w.tr.items[len(w.tr.items)-1].Text
 	if tgSection != webSection {
-		t.Fatalf("system prompt genui section changed between Web and Telegram turns:\nweb: %s\ntg:  %s", webSection, tgSection)
+		t.Fatalf("system prompt Dex guide changed between Web and Telegram turns:\nweb: %s\ntg:  %s", webSection, tgSection)
 	}
 
 	// When the user sends a Telegram message and then a Web message using context.

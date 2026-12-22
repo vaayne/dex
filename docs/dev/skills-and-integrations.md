@@ -42,9 +42,10 @@ directory name. At one level, the first path wins and Dex reports duplicates.
 
 Dex embeds one read-only [Dex skill](../../internal/engine/builtin/dex/SKILL.md)
 in the binary. `skill_list` lists it under the `builtin` scope. Read its index
-with `skill_read` at `builtin/dex/SKILL.md`. When the workflow and reader are
-available, the prompt shows the reference's introduction and its exact
-`builtin/dex/references/<topic>.md` path. These are tool paths, not disk paths. A project or managed skill named `dex`
+with `skill_read` at `builtin/dex/SKILL.md`. The shared `dex-guide` lists the
+workflow topics. Read details with `skill_read` at
+`builtin/dex/references/<topic>.md`. These paths belong to the skill tool.
+A project or managed skill named `dex`
 keeps its own path and cannot replace the embedded files. Dex does not install,
 sync, or commit built-in files. The same paths work through OAR `call_tool`
 when the Dex bridge exposes `skill_read`.
@@ -436,7 +437,12 @@ reload, and confirmed maintenance blocks Reload. Close waits for tracked
 resource work and cannot leave replacement resources open. Recovery isolation
 must be registered before a Harness resumes.
 
-Session extensions select the role and guidance for each Session kind.
-Main uses the front-desk section. Top-level Web and Automation sessions use
-work-loop guidance. A child also receives the child section, and a Dream does
-not load session guidance. See [delegation](sessions.md#internal-delegation).
+Session extensions select the role for each Session kind. Main uses the
+front-desk section. Web, Automation, and Task sessions use work-loop guidance.
+A child also receives the child section. All of these sessions share the
+`dex-guide`. A Dream uses its own instructions, which include the memory
+rules on authority and secrets. See [delegation](sessions.md#internal-delegation).
+
+New native prompt baselines put the shared guide and Bot memory before the
+role and session context. Existing native sessions keep their saved extension
+selection and section positions until PiG makes a new baseline.

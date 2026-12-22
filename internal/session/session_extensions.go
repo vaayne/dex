@@ -237,7 +237,7 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 	}
 	tools = append(tools, updateTool(botID, cli, sessions.Update))
 	return &engine.Extension{Name: "sessions", Tools: tools, Sections: []*durable.PromptSection{
-		cli.ExposeSection(engine.DexSkillSection("session-rules", "session", engine.SystemTurnTrustBoundary)),
+		cli.ExposeSection(engine.DexGuideSection()),
 	}}
 }
 
