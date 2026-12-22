@@ -19,6 +19,7 @@ test("the matrix fills the same share of the window on desktop and phone", () =>
     ["System prompt", "bg-chart-4"],
     ["Messages", "bg-chart-1"],
     ["Free capacity", "bg-muted"],
+    ["Reserved", "bg-muted"],
   ]);
 
   for (const [size, occupied] of [
@@ -27,6 +28,8 @@ test("the matrix fills the same share of the window on desktop and phone", () =>
   ]) {
     const cells = allocateContextCells(parts, usage, size);
     expect(cells).toHaveLength(size);
+    expect(cells.filter((part) => part.id === "free")).toHaveLength(size * 0.12);
+    expect(cells.filter((part) => part.id === "reserved")).toHaveLength(size * 0.12);
     expect(cells.findIndex((part) => part.id === "free")).toBe(occupied);
     expect(cells.filter((part) => part.name === "System prompt")).toHaveLength(size === 150 ? 15 : 10);
   }
@@ -67,7 +70,12 @@ test("missing and capacity-only breakdowns show used context in one color", () =
     expect(breakdown).toBe(false);
     expect(parts.map(({ name, color, tokens }) => [name, color, tokens])).toEqual([
       ["Used context", "bg-orange-solid", 7600],
-      ["Free capacity", "bg-muted", 2400],
+      ...(categories
+        ? [
+            ["Free capacity", "bg-muted", 0],
+            ["Reserved", "bg-muted", 2400],
+          ]
+        : [["Free capacity", "bg-muted", 2400]]),
     ]);
   }
 });

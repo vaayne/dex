@@ -86,12 +86,21 @@ export function contextParts(usage: ContextUsage, categories?: CliContextCategor
   const reported = (categories ?? []).filter(({ kind, tokens }) => kind === "used" && tokens > 0);
   const used = Math.max(0, usage.used);
 
-  const free = {
-    id: "free",
-    name: "Free capacity",
-    tokens: Math.max(0, usage.size - used),
-    color: "bg-muted",
-  };
+  const reserved = (categories ?? []).reduce(
+    (sum, part) => sum + (part.kind === "reserved" ? part.tokens : 0),
+    0,
+  );
+
+  const capacity: ContextPart[] = [
+    {
+      id: "free",
+      name: "Free capacity",
+      tokens: Math.max(0, usage.size - used - reserved),
+      color: "bg-muted",
+    },
+  ];
+
+  if (reserved > 0) capacity.push({ id: "reserved", name: "Reserved", tokens: reserved, color: "bg-muted" });
 
   if (!reported.length) {
     return {
@@ -104,7 +113,7 @@ export function contextParts(usage: ContextUsage, categories?: CliContextCategor
           color: contextTone(usage.pct).cell,
           compactable: true,
         },
-        free,
+        ...capacity,
       ],
     };
   }
@@ -131,29 +140,20 @@ export function contextParts(usage: ContextUsage, categories?: CliContextCategor
     });
   }
 
-  return { breakdown: true, parts: [...parts, free] };
+  return { breakdown: true, parts: [...parts, ...capacity] };
 }
 
 export function allocateContextCells(parts: ContextPart[], usage: ContextUsage, count: number) {
-  const occupied = Math.round(Math.min(1, Math.max(0, usage.used / usage.size)) * count);
-  const free = parts.at(-1);
-
-  if (!free) return [];
-  const used = parts.slice(0, -1);
-  const total = used.reduce((sum, part) => sum + part.tokens, 0);
+  // Cumulative rounding keeps category boundaries aligned with the total.
   let cumulative = 0;
   let previous = 0;
 
-  // Round cumulative shares so the cells always add up to the measured occupancy.
-  return [
-    ...used.flatMap((part) => {
-      cumulative += part.tokens;
-      const end = total > 0 ? Math.round((cumulative / total) * occupied) : 0;
-      const cells = Array.from({ length: end - previous }, () => part);
-      previous = end;
+  return parts.flatMap((part) => {
+    cumulative += part.tokens;
+    const end = Math.min(count, Math.round((cumulative / usage.size) * count));
+    const cells = Array.from({ length: end - previous }, () => part);
+    previous = end;
 
-      return cells;
-    }),
-    ...Array.from({ length: count - previous }, () => free),
-  ];
+    return cells;
+  });
 }

@@ -152,7 +152,8 @@ rl.on("line", (line) => {
         params: {
           handleId: p.handleId,
           sessionId: "fixture",
-          event: { kind: "usage", usage: { context: { tokens: 44000 + messages, contextWindow: 200000 } } },
+          // The last turn can report an older value than the live breakdown.
+          event: { kind: "usage", usage: { context: { tokens: 120000, contextWindow: 200000 } } },
         },
       });
       send({

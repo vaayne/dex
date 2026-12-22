@@ -72,7 +72,7 @@ export function ContextRingIcon({ pct }: { pct: number }) {
   );
 }
 
-type Attempt = { boundaryId?: string; before: ContextUsage | null };
+type Attempt = { fromRuntime: boolean; boundaryId?: string; before: ContextUsage | null };
 
 export function ContextRing({
   usage,
@@ -141,21 +141,25 @@ export function ContextRing({
   // A CLI can refresh its breakdown before it reports usage for the next turn.
   const reading = runtimeUsage ?? usage;
 
+  // Compare readings from the same source. The session can still hold an older snapshot.
+  const after = attempt?.fromRuntime ? runtimeUsage : usage;
+  const refreshing = compacted && attempt?.fromRuntime && runtime.isFetching;
+
   const saved =
-    compacted && attempt?.before && reading?.size === attempt.before.size
-      ? Math.max(0, attempt.before.used - reading.used)
+    compacted && attempt?.before && after?.size === attempt.before.size
+      ? Math.max(0, attempt.before.used - after.used)
       : 0;
 
   useEffect(() => {
-    if (!compacted) return;
+    if (!compacted || refreshing) return;
     const timer = setTimeout(() => setAttempt(null), 3500);
 
     return () => clearTimeout(timer);
-  }, [compacted]);
+  }, [compacted, refreshing]);
 
   async function compact() {
     if (!onCompact || busy || compacted) return;
-    setAttempt({ before: reading, boundaryId: outcomeId });
+    setAttempt({ fromRuntime: Boolean(runtimeUsage), before: reading, boundaryId: outcomeId });
 
     try {
       await onCompact();
@@ -373,7 +377,7 @@ function ContextMatrix({
             className={cn(
               "aspect-square rounded-xs transition duration-200 motion-reduce:transition-none",
               part.color,
-              part.id === "free" && "inset-ring-1 inset-ring-border",
+              part.color === "bg-muted" && "inset-ring-1 inset-ring-border",
               active && active.id !== part.id && "opacity-30",
               busy && part.compactable && "motion-safe:dex-context-shimmer",
             )}
