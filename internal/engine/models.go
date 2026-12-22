@@ -15,8 +15,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	_ "github.com/MichaelKinsy/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
+	"github.com/Pi-in-Go/PiG/ai"
+	_ "github.com/Pi-in-Go/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
 	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/recally-io/dex/internal/runner"
 )

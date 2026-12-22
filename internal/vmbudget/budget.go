@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/MichaelKinsy/PiG/codemode"
+	"github.com/Pi-in-Go/PiG/codemode"
 )
 
 var (

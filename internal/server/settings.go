@@ -6,7 +6,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/engine"

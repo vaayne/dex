@@ -15,10 +15,10 @@ import (
 	"sync"
 	"unicode/utf16"
 
-	"github.com/MichaelKinsy/PiG/durable"
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
-	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
-	"github.com/MichaelKinsy/PiG/durable/tools"
+	"github.com/Pi-in-Go/PiG/durable"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
+	"github.com/Pi-in-Go/PiG/durable/tools"
 	"github.com/recally-io/dex/internal/privatepath"
 	"github.com/recally-io/dex/internal/runner"
 )

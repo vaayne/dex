@@ -20,13 +20,13 @@ import (
 	"time"
 	"uuid"
 
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
-	pienv "github.com/MichaelKinsy/PiG/env"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	pienv "github.com/Pi-in-Go/PiG/env"
 )
 
 const (
 	defaultPiEnvWorkspaceBase = "~/.dex/agents"
-	pigModulePath             = "github.com/MichaelKinsy/PiG"
+	pigModulePath             = "github.com/Pi-in-Go/PiG"
 	piEnvDaemonSubpkg         = "./env/cmd/pi-env"
 	remoteLoginEnvMarker      = "__DEX_LOGIN_ENV__"
 )

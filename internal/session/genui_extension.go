@@ -1,7 +1,7 @@
 package session
 
 import (
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/recally-io/dex/internal/engine"
 )
 

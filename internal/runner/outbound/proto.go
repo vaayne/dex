@@ -51,6 +51,7 @@ const (
 	MethodRename    = "rename"
 	MethodTruncate  = "truncate"
 	MethodFlush     = "flush"
+	MethodFlushDir  = "flush-dir"
 	MethodTempDir   = "temp-dir"
 	MethodTempFile  = "temp-file"
 )

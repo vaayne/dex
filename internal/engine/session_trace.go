@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable"
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
-	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/durable"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	"github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 func sessionTraceExtension(bot string) *durable.Extension {

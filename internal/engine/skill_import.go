@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/MichaelKinsy/PiG/durable"
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/Pi-in-Go/PiG/durable"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 )
 
 func (a *botExtensions) skillImportTool() *durable.ToolRegistration {

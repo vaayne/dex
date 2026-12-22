@@ -6,7 +6,7 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
 
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 )
 
 // TaskTools record work on Tasks. They never start, steer, or stop a session.

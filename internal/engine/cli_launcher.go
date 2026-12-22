@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"

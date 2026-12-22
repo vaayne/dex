@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Upgrade PiG to v0.9.5, switch to `github.com/Pi-in-Go/PiG`, and support the new `FlushDir` interface.
+
 ## [v0.30.0] - 2026-12-21
 
 ### Upgrade notes

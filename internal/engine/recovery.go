@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/MichaelKinsy/PiG/durable"
-	storage "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
+	"github.com/Pi-in-Go/PiG/durable"
+	storage "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
 )
 
 // RecoveryState is how far native execution got with one input.

@@ -4,8 +4,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/chord"
-	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 type childActivityWatch struct {

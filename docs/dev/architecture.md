@@ -29,7 +29,7 @@ Five core primitives close this loop:
 
 Dex runs HTTP, channels, business services, and bot execution in one Go
 process (`cmd/dex`). Business services call `internal/engine` directly; the
-engine uses [PiG](https://github.com/MichaelKinsy/PiG) for execution, models,
+engine uses [PiG](https://github.com/Pi-in-Go/PiG) for execution, models,
 and MCP.
 
 ![Dex core architecture and three hard boundaries](../assets/architecture.png)

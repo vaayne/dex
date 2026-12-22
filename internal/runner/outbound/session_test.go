@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable/env"
-	"github.com/MichaelKinsy/PiG/durable/env/node"
+	"github.com/Pi-in-Go/PiG/durable/env"
+	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
@@ -40,6 +40,20 @@ func TestUserRunsToolsOnConnectedRunner(t *testing.T) {
 	})
 	if err != nil || result != 7 || stdout.String() != "out" || stderr.String() != "err" {
 		t.Fatalf("exec returned (%d, %q, %q, %v)", result, stdout.String(), stderr.String(), err)
+	}
+}
+
+func TestUserGetsNotSupportedForUnknownMachineMethod(t *testing.T) {
+	t.Parallel()
+	// Given a connected machine.
+	client, _ := connect(t)
+
+	// When the caller requests a method the machine does not implement.
+	err := client.Call(t.Context(), "unknown-method", &outbound.PathParams{}, nil)
+
+	// Then the machine's MethodNotFound response is a typed file error.
+	if failure, ok := errors.AsType[*env.FileError](err); !ok || failure.Code != env.FileErrorNotSupported {
+		t.Fatalf("unknown method returned %v, want FileErrorNotSupported", err)
 	}
 }
 

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 )
 
 const builtinDexRoot = builtinSkillScope + "/dex/"

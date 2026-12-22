@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/dexoar"
@@ -298,6 +298,12 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 			return nil, err
 		}
 		return nil, m.local.FlushFile(ctx, params.Path)
+	case MethodFlushDir:
+		var params PathParams
+		if err := decode(req.Params, &params); err != nil {
+			return nil, err
+		}
+		return nil, m.local.FlushDir(ctx, params.Path)
 	case MethodTempDir:
 		var params TempDirParams
 		if err := decode(req.Params, &params); err != nil {

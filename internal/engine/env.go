@@ -6,8 +6,8 @@ import (
 	"maps"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable"
-	"github.com/MichaelKinsy/PiG/durable/tools"
+	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable/tools"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/vault"
 )

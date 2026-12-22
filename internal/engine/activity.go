@@ -3,8 +3,8 @@ package engine
 import (
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable"
-	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 func (a *Bots) updateActivity(ref Ref, view harness.ConversationView, observedAt int64) (bool, error) {
