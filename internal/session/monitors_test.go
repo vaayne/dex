@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func TestUserMonitorsBoundsChainDepthAndAuthority(t *testing.T) {

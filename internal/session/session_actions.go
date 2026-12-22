@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // actionCompact is the only action of session_actions today.

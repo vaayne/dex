@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func TestUserCanStopOpenConversationDuringMaintenance(t *testing.T) {

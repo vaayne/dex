@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/session"
 )
 
 func (h *handler) ListAllAutomations(ctx context.Context, req api.ListAllAutomationsRequestObject) (api.ListAllAutomationsResponseObject, error) {

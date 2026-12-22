@@ -19,9 +19,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/widget"
-	tokens "github.com/recally-io/dex/apps/native/internal/theme"
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/engine"
+	tokens "github.com/vaayne/dex/apps/native/internal/theme"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 const (

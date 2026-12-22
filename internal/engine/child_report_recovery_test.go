@@ -14,11 +14,11 @@ import (
 	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/Pi-in-Go/PiG/durable/harness"
 	storage "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/vault/vaulttest"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
 func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {

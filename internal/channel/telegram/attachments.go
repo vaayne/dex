@@ -9,9 +9,9 @@ import (
 	"path"
 	"strings"
 
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 type media struct {

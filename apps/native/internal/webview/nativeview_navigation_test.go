@@ -19,8 +19,8 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/recally-io/dex/apps/native/internal/bridge"
-	"github.com/recally-io/dex/apps/native/internal/inapp"
+	"github.com/vaayne/dex/apps/native/internal/bridge"
+	"github.com/vaayne/dex/apps/native/internal/inapp"
 )
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }

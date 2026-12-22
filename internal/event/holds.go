@@ -6,9 +6,9 @@ import (
 	"encoding/json/v2"
 	"time"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/task"
 )
 
 // ListHeld returns the newest 100 events that wait for the owner.

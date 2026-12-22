@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 // Send confirms one frozen text or media message through the shared durable sender.

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/db"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db"
 )
 
 // webhookSource installs and enables the built-in webhook plugin when it is not installed, and

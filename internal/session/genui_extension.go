@@ -2,7 +2,7 @@ package session
 
 import (
 	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // ChannelReplySuffix tells the model that a user message arrived from an external IM channel.

@@ -7,9 +7,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
 )
 
 func (p *Policy) DecorateReply(ctx context.Context, r sqlc.OutboxMessage, part *channel.Part) error {

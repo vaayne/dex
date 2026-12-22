@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 func TestUserFeishuGetsDeterministicNativeCardElements(t *testing.T) {

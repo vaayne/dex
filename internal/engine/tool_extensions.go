@@ -8,8 +8,8 @@ import (
 
 	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/Pi-in-Go/PiG/durable/harness"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 // Extension is the native registration descriptor for tools, prompt sections, and hooks.

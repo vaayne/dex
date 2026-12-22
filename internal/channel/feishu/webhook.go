@@ -8,7 +8,7 @@ import (
 	"time"
 
 	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 // WebhookConfig contains the write-only credentials from Event Subscriptions.

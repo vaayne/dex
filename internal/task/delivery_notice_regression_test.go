@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 func TestUserDeliverySessionStaysLinkedAndTracksState(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 // Config holds credentials. APIURL is a test boundary; an empty URL selects Brand.

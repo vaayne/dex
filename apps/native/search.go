@@ -8,7 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/vaayne/dex/apps/native/locales"
 )
 
 func (s *workspaceShell) commandItems(cx *core.Scope) []base.CommandItem {

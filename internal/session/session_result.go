@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // sessionResult is the body of a result that a child session sends to its parent.

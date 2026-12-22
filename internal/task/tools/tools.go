@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // ErrInvalid means the tool call cannot change this Task. The message tells the model why.

@@ -9,8 +9,8 @@ import (
 	"errors"
 	"io"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/bot"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 )
 
 func (h *handler) ListBots(ctx context.Context, _ api.ListBotsRequestObject) (api.ListBotsResponseObject, error) {

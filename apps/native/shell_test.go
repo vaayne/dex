@@ -9,7 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 const workspaceView = "id:dex-workspace"

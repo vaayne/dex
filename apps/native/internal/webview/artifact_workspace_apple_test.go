@@ -18,7 +18,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/recally-io/dex/apps/native/internal/bridge"
+	"github.com/vaayne/dex/apps/native/internal/bridge"
 )
 
 const artifactProbeFixed = "/api/artifacts/49b8a932-8c61-403e-bed5-ed911758f919/versions/1"

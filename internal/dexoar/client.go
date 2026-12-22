@@ -18,7 +18,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 const (

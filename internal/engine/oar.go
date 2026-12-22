@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 func oarError(message, detail string, b CLIBinding) string {

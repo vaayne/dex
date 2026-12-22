@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	telegrampolicy "github.com/recally-io/dex/internal/channel/telegram/policy"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/vault/vaulttest"
+	telegrampolicy "github.com/vaayne/dex/internal/channel/telegram/policy"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
 func TestUserTelegramButtonClaimAndDurableIntentAreAtomic(t *testing.T) {

@@ -10,9 +10,9 @@ import (
 	"time"
 	"uuid"
 
-	tasktools "github.com/recally-io/dex/internal/task/tools"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 // taskToolJSON calls a task_* tool in a conversation and decodes its result.

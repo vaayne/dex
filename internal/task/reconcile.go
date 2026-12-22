@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/scheduler"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/scheduler"
 )
 
 // AttentionWakeRootPrefix identifies Main attention wakes created for Tasks.

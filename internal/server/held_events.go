@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/event"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/event"
 )
 
 func (h *handler) ListHeldEvents(ctx context.Context, _ api.ListHeldEventsRequestObject) (api.ListHeldEventsResponseObject, error) {

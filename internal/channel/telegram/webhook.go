@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 // WebhookConfig contains the public endpoint and its write-only secret.

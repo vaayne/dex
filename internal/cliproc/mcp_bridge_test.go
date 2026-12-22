@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 func TestUserSelectsBridgeCredentials(t *testing.T) {

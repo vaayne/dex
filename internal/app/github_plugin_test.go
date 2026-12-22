@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
 )
 
 // fakeGitHubAPI serves the review list of one PR. It stands in for api.github.com.

@@ -2,16 +2,16 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const INTERNAL_APP = "github.com/recally-io/dex/internal/app";
+const INTERNAL_APP = "github.com/vaayne/dex/internal/app";
 const DIRECT_ONLY_HEAVY = new Set([
-  "github.com/recally-io/dex/internal/engine",
-  "github.com/recally-io/dex/internal/session",
+  "github.com/vaayne/dex/internal/engine",
+  "github.com/vaayne/dex/internal/session",
 ]);
 const EXPLICIT_PREFIXES = [
-  { prefix: "packages/dexoar/", pkg: "github.com/recally-io/dex/internal/dexoar" },
+  { prefix: "packages/dexoar/", pkg: "github.com/vaayne/dex/internal/dexoar" },
 ];
 const EXPLICIT_FILES = new Map([
-  ["api/openapi.yaml", "github.com/recally-io/dex/internal/api"],
+  ["api/openapi.yaml", "github.com/vaayne/dex/internal/api"],
 ]);
 
 function normalizePath(p) {

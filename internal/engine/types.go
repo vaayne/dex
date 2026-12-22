@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 var (

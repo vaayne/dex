@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func heldBotMCP(t *testing.T, config *Config) (<-chan struct{}, func(), *atomic.Int32) {

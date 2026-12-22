@@ -12,10 +12,10 @@ import (
 	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 func newCLIRunner(t *testing.T, loginPath string) *runner.Manager {

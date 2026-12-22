@@ -34,8 +34,8 @@ import (
 	"unicode"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 const (

@@ -32,8 +32,8 @@ import (
 	"uuid"
 
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // Kinds of Monitor. A command Monitor starts a process; a timer only wakes its Session.

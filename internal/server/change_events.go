@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/change"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/change"
 )
 
 func (h *handler) StreamChanges(ctx context.Context, _ api.StreamChangesRequestObject) (api.StreamChangesResponseObject, error) {

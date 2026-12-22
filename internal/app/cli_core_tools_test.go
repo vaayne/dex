@@ -12,7 +12,7 @@ import (
 	"uuid"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 // cliTurnEnds is the hint that a turn-ending CLI tool adds to its result.

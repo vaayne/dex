@@ -14,7 +14,7 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // legacyFiles lists the age files of the file-based vault that an older build wrote. Other files are ignored.

@@ -5,10 +5,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 func (h *handler) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {

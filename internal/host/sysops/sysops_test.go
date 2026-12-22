@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/host/sysops"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/host/sysops"
 )
 
 func TestUserLogBufferKeepsRecentEntriesInOrder(t *testing.T) {

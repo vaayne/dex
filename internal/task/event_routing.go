@@ -6,7 +6,7 @@ import (
 	"errors"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // EventEntry is the information needed to add an Event to a Task Timeline.

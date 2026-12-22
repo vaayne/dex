@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 // Restart with a saved provider whose real HTTP discovery request is held at the boundary.

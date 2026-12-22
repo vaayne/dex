@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func waitTimelineNotice(t *testing.T, w *watcher, text string, initial bool) api.TimelineNotification {

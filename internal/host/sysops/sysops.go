@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/host/update"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/host/update"
 )
 
 var (

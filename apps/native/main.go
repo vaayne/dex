@@ -19,9 +19,9 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/widget"
-	"github.com/recally-io/dex/apps/native/internal/webview"
-	"github.com/recally-io/dex/apps/native/locales"
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/apps/native/locales"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 const savedOriginKey = "dex.origin"

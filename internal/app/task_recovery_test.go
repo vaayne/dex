@@ -10,7 +10,7 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 // waitQuiet waits until no input is pending in any Session, so nothing can still pick up the Task.

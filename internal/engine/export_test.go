@@ -1,6 +1,6 @@
 package engine
 
-import "github.com/recally-io/dex/internal/vault"
+import "github.com/vaayne/dex/internal/vault"
 
 func BuiltInSchemaExtensions() []*Extension {
 	coding := codingTools(nil, 0, vault.Snapshot{})

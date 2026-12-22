@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/publichttp"
+	"github.com/vaayne/dex/internal/publichttp"
 )
 
 func mcpOAuthURL(raw string) (*url.URL, error) {

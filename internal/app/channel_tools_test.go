@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/channel/feishu"
-	"github.com/recally-io/dex/internal/channel/pairing"
-	"github.com/recally-io/dex/internal/host/service"
-	"github.com/recally-io/dex/internal/host/sysops"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/channel/feishu"
+	"github.com/vaayne/dex/internal/channel/pairing"
+	"github.com/vaayne/dex/internal/host/service"
+	"github.com/vaayne/dex/internal/host/sysops"
 )
 
 func channelApprovalPath(t *testing.T, answer string) string {

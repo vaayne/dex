@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // ErrObjectConflict means the requested object link does not belong to the Task.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/apps/native/internal/webview"
 )
 
 func TestUserDownloadsOnlyBoundedArtifactBytesWithoutFollowingRedirects(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/durable"
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/Pi-in-Go/PiG/durable/harness"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 const runnerIDField = "runnerId"

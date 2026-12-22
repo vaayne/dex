@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func writeDexOARNode(t *testing.T, script string, env map[string]string) string {

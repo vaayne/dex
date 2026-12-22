@@ -13,8 +13,8 @@ import (
 
 	"github.com/Pi-in-Go/PiG/mcp"
 	"github.com/Pi-in-Go/PiG/mcp/oauth"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 type mcpOAuthConfig struct {

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 func TestUserManagesE2BSandboxResetsAndSwitchesRunners(t *testing.T) {

@@ -10,10 +10,10 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
-	tasksvc "github.com/recally-io/dex/internal/task"
-	tasktools "github.com/recally-io/dex/internal/task/tools"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
+	tasksvc "github.com/vaayne/dex/internal/task"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
 )
 
 // S1: Owner Timeline note steers a running Task Session without restarting it,

@@ -11,9 +11,9 @@ import (
 
 	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/dexoar"
 )
 
 var errProtocol = errors.New("unexpected machine call")

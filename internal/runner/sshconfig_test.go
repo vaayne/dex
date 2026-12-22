@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 func TestUserDiscoversSSHConfigHostsAndIdentityFiles(t *testing.T) {

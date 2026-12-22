@@ -11,7 +11,7 @@ import (
 
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // NewProvider returns a Provider of kind rooted at rootDir/agents/<id>/workspace with homeDir and isolated baseEnv.

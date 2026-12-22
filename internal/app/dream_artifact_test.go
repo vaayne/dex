@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func TestUserDreamDoesNotReceiveArtifactTools(t *testing.T) {

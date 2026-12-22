@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 func TestUserExecutesToolsInRemotePipeEnvironment(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"time"
 	_ "time/tzdata" // Provide IANA zones on hosts without zoneinfo files.
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // QuietHours is a daily window in an IANA time zone. Empty times disable it.

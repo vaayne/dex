@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 const defaultAPI = "https://ilinkai.weixin.qq.com"

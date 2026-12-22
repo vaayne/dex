@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/dexoar"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/outbound"
-	"github.com/recally-io/dex/internal/settings"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/settings"
 )
 
 type oarRuntimesResponse struct {

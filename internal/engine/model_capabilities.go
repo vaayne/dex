@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/recally-io/dex/internal/publichttp"
+	"github.com/vaayne/dex/internal/publichttp"
 )
 
 const (

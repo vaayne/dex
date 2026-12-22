@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // Spec holds the stored configuration and secret for one execution environment.

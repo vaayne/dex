@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/server"
+	"github.com/vaayne/dex/internal/server"
 )
 
 func TestUserDownloadsTheInstallerForTheirDexBuild(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 type automationInfo struct {

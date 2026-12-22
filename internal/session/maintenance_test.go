@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func TestUserMaintenanceReportsClosedEngine(t *testing.T) {

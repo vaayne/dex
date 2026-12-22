@@ -7,7 +7,7 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func TestUserSendsTaskContextOnceToDeliverySession(t *testing.T) {

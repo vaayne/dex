@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 // wxSends lists the text messages that the fake WeChat service accepted.

@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/vaayne/dex/apps/native/locales"
 )
 
 func (s *workspaceShell) saveArtifact(botID, artifactID string, version int, legacyName string) {

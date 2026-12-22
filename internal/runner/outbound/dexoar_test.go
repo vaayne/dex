@@ -14,8 +14,8 @@ import (
 
 	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/internal/dexoar"
 )
 
 func connectWithDexOAR(t *testing.T, oarCfg dexoar.Config) (*Client, <-chan struct{}) {

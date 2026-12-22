@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/automation"
+	"github.com/vaayne/dex/internal/automation"
 
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/session"
 )
 
 func TestUserRoutineScheduleAndRunnerFailuresAlertButBusyDoesNot(t *testing.T) {

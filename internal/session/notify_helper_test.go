@@ -3,7 +3,7 @@ package session
 import (
 	"context"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // ToolNotifyUser returns only the Outbox ID of a queued notice.

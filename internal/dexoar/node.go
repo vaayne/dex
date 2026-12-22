@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 // MinNodeMajor is the minimum supported Node.js major version required by @botiverse/oar.

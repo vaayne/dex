@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/recally-io/dex/internal/bot"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // A 1x1 transparent PNG.

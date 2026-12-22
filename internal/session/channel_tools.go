@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 var errChannelToolCaller = errors.New("channel management needs a live owner input in Main or a Session")

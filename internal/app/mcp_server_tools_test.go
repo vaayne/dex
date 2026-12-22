@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/host/sysops"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/host/sysops"
 )
 
 func TestUserManagesMCPServersFromRunner(t *testing.T) {

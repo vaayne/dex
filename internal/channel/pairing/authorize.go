@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // ErrNotPaired means the account and peer have no current binding.

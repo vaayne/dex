@@ -11,9 +11,9 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
 )
 
 type menuAction struct{ text, action, object string }

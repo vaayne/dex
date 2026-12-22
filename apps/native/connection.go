@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/recally-io/dex/apps/native/internal/inapp"
+	"github.com/vaayne/dex/apps/native/internal/inapp"
 )
 
 const macDefaultOrigin = "http://127.0.0.1:8787"

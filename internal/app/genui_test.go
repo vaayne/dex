@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/session"
 )
 
 const genUIRef = "builtin/dex/references/genui.md"

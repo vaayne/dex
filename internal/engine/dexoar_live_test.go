@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/dexoar"
 )
 
 func TestEngineDexOARWarmReuseConfigureSteerAndWithdraw(t *testing.T) {

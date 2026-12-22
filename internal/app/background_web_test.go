@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/background"
+	"github.com/vaayne/dex/internal/background"
 )
 
 func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {

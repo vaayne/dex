@@ -15,13 +15,13 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/recally-io/dex/apps/web"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/host/service"
-	"github.com/recally-io/dex/internal/host/sysops"
-	"github.com/recally-io/dex/internal/host/update"
-	"github.com/recally-io/dex/plugins/builtin"
+	"github.com/vaayne/dex/apps/web"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/host/service"
+	"github.com/vaayne/dex/internal/host/sysops"
+	"github.com/vaayne/dex/internal/host/update"
+	"github.com/vaayne/dex/plugins/builtin"
 	"golang.org/x/mod/module"
 )
 

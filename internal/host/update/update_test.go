@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/host/service"
+	"github.com/vaayne/dex/internal/host/service"
 )
 
 type archiveEntry struct {

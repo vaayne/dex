@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/host/sysops"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/host/sysops"
 )
 
 func systemStatusView(s sysops.Status) api.SystemStatus {

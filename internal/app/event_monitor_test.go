@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/event"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/event"
 )
 
 func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {

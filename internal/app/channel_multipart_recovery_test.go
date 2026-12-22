@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/notify"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/notify"
 )
 
 func TestUserFeishuMultipartRetryResumesAfterRestart(t *testing.T) {

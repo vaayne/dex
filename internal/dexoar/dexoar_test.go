@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 func waitUntil(t *testing.T, deadline time.Duration, cond func() bool, desc string) {

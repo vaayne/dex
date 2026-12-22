@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/speech"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/speech"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 // SpeechInput restores an unacknowledged upload. A credential move cannot transfer its ownership.

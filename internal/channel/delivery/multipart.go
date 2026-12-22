@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 const maxPartsPerFlush = 5

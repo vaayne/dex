@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/notify"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/notify"
 )
 
 // ErrChannelUnauthorized means the channel has no authority for this operation.

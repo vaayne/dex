@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/pressly/goose/v3"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/engine/enginetest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine/enginetest"
 )
 
 func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {

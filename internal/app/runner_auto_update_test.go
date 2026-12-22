@@ -18,9 +18,9 @@ import (
 
 	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 func buildRunnerArchive(t *testing.T, tag string) []byte {

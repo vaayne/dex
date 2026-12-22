@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 )
 
 func (m *message) inbound(content string, edited bool, attachments []engine.Attachment, identity session.ChannelContext) session.Message {

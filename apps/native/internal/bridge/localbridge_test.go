@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/apps/web"
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/apps/web"
+	"github.com/vaayne/dex/internal/app"
 )
 
 func TestUserLocalWorkspaceServesUIAndFiles(t *testing.T) {

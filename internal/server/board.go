@@ -5,13 +5,13 @@ import (
 	"errors"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/automation"
-	"github.com/recally-io/dex/internal/bot"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/settings"
-	"github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/settings"
+	"github.com/vaayne/dex/internal/task"
 )
 
 const idleSidebarAge = 7 * 24 * time.Hour

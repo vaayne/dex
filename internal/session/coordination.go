@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 // WakeSession signals committed inputs from any producer. Never call it before commit.

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/privatepath"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/privatepath"
 )
 
 func RemoveBotHome(dataDir, id string) error {

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 func TestUserWorkspaceCancellationUnblocksAnActiveCLITool(t *testing.T) {

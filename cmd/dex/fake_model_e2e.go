@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 func dispatchTestRunner() { runnertest.DispatchHelperMain() }

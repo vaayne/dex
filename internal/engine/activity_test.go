@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func TestUserBackgroundActivityTracksWithoutUserWatch(t *testing.T) {

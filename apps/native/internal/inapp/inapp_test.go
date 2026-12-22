@@ -23,10 +23,10 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/apps/native/internal/bridge"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/apps/native/internal/bridge"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func TestUserOpensLocalWorkspaceWithoutAServer(t *testing.T) {

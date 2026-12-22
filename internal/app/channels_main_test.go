@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	dexsession "github.com/recally-io/dex/internal/session"
+	dexsession "github.com/vaayne/dex/internal/session"
 )
 
 type channelSend struct {

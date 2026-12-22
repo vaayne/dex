@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // Result is a settled result that needs the owner's attention.

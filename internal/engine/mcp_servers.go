@@ -11,7 +11,7 @@ import (
 	"sync"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // MCPStore owns control-host MCP declarations and their reload revisions.
