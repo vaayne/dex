@@ -47,6 +47,45 @@ rl.on("line", (line) => {
       });
 
       return;
+    case "runtime.accountUsage": {
+      const hour = 3600000;
+
+      const window = (label, durationMs, usedRatio, until) => ({
+        label,
+        durationMs,
+        usedRatio,
+        resetsAt: new Date(Date.now() + until).toISOString(),
+      });
+
+      const windows =
+        p.runtimeId === "antigravity"
+          ? [
+              window("Gemini Models · Five Hour Limit", 5 * hour, 0.04, 4.5 * hour),
+              window("Gemini Models · Weekly Limit", 168 * hour, 0.22, 126 * hour),
+              window("Claude and GPT models · Five Hour Limit", 5 * hour, 1, 2 * hour),
+              window("Claude and GPT models · Weekly Limit", 168 * hour, 0.8, 48 * hour),
+            ]
+          : p.runtimeId === "codex"
+            ? [window("Weekly", 168 * hour, 0.21, -hour)]
+            : [];
+
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: {
+          runtimeId: p.runtimeId,
+          accountUsage: {
+            kind: windows.length ? "available" : "unsupported",
+            plan: p.runtimeId === "antigravity" ? "Google AI Ultra" : "Pro",
+            rateLimited: p.runtimeId === "codex",
+            windows,
+          },
+        },
+      });
+
+      return;
+    }
+
     case "session.open":
       send({
         jsonrpc: "2.0",

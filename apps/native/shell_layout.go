@@ -712,7 +712,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			Style:     statusStyle,
 			StyleFunc: func() core.Style { return core.Style{BorderColor: cx.Palette().Border} },
 			Children: []core.Node{
-				s.quotaButton(prefix, func() bool { return closeDrawer || width.Get() > 225 }, footerSize, dismiss),
+				s.quotaButton(prefix, false, footerSize, dismiss),
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: footerRow},
 			},
 		}}
@@ -913,7 +913,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			}),
 			railDivider(),
 			railButton("rail-workspace", locales.SwitchWorkspace(cx), nil, s.switchWorkspace, ui.Icon(wsIcon, railIcon, colors.Muted)),
-			s.quotaButton("rail", nil, railTarget, nil),
+			s.quotaButton("rail", true, railTarget, nil),
 			railSearch,
 		},
 	}

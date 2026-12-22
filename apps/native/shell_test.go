@@ -1212,19 +1212,20 @@ func TestUserOpensQuotaOnActiveCanvas(t *testing.T) {
 	embeddedRoute(app, "/b/default")
 	// When an old canvas sends a quota, the sidebar footer ignores it.
 	send := func(route string) {
-		app.Emit(workspaceView, "hostMessage", `{"op":"embeddedQuota","route":"`+route+`","quota":{"current":true,"label":"Codex 62%","name":"Codex","mode":"Used","windows":[{"label":"5h","value":62,"text":"62%"}]}}`)
+		app.Emit(workspaceView, "hostMessage", `{"op":"embeddedQuota","route":"`+route+`","quota":{"current":true,"label":"Codex 62%","name":"Codex","mode":"Used","severity":"critical","windows":[{"label":"5h","value":62,"text":"62%"},{"label":"7d","value":100,"text":"100%"}]}}`)
 	}
 	send("/b/default/s/9")
 	if app.Exists("id:sidebar-quota") {
 		t.Fatal("stale quota")
 	}
 	send("/b/default")
-	app.WaitFor("id:rail-quota", 10*time.Second)
+	app.WaitFor("id:rail-quota-alert", 10*time.Second)
 	app.Press("id:rail-quota")
 	// Then the same canvas opens the details, and the entry follows the layout.
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-open", "true") })
 	app.Resize(1280, 800)
-	app.WaitFor("id:sidebar-quota", 10*time.Second)
+	app.WaitFor("id:sidebar-quota-readings", 10*time.Second)
+	app.WaitFor("text:5h 62% · 7d 100%", 10*time.Second)
 	app.Resize(393, 852)
 	app.Back()
 	app.WaitUntil(10*time.Second, func() bool { return len(app.QueryMounted("id:tab-bar")) == 1 })

@@ -1,0 +1,180 @@
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+import { createClient } from "../src/api/generated/client";
+import { createBot, updateBot, deleteProvider, setProvider } from "../src/api/generated/sdk.gen";
+
+test("the owner reads model pools and stale quota on desktop and phone", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1280, height: 900 });
+  await browser.emulateMedia({ reducedMotion: "reduce" });
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const providerId = "quota-antigravity";
+  const oldProvider = "quota-codex";
+  const runnerUrl = new URL("/api/settings/runners", await browser.url());
+
+  const runner = await fetch(runnerUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "MacMini", kind: "runner" }),
+  });
+
+  expect(runner.ok).toBe(true);
+  const { id: runnerId } = await runner.json();
+  const remoteProvider = "quota-claude";
+
+  const { data: provider } = await setProvider({
+    client,
+    path: { providerId },
+    body: { api: "oar", args: "antigravity", name: "Antigravity" },
+    throwOnError: true,
+  });
+
+  expect(provider.error ?? "").toBe("");
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Quota workspace", provider: providerId, modelId: "model-a" },
+    throwOnError: true,
+  });
+
+  const path = "/b/" + bot.id;
+
+  try {
+    await app.open(path);
+    const quota = screen.getByRole("button", /^CLI quota, Antigravity/);
+    const panel = screen.getByRole("dialog", /^CLI quota$/i);
+    const section = panel.getByRole("region", "Antigravity quota");
+    const full = section.getByRole("meter", "Google AI Ultra Claude and GPT models · Five Hour Limit");
+    const amber = section.getByRole("meter", "Google AI Ultra Claude and GPT models · Weekly Limit");
+
+    const trigger = '#desktop-sidebar button[aria-haspopup="dialog"][aria-label^="CLI quota"]';
+
+    await expect(quota).toContainText("5h 4% · 7d 22%");
+    await expect(browser.locator(trigger + ' img[src*="antigravity"]')).toBeVisible();
+    await expect(browser.locator(trigger + " .bg-red-solid")).toHaveCount(1);
+
+    // Check geometry with the real minimum desktop sidebar width.
+    await browser.evaluate(() => localStorage.setItem("dex-sidebar-width", "180"));
+    await app.open(path);
+    await expect(quota).toContainText("5h 4% · 7d 22%");
+    expect(
+      await browser.evaluate(() => {
+        const button = document.querySelector<HTMLElement>(
+          '#desktop-sidebar button[aria-haspopup="dialog"][aria-label^="CLI quota"]',
+        )!;
+
+        const value = [...button.children].find((child) => child.textContent?.includes("5h 4%"))!;
+        const bounds = button.getBoundingClientRect();
+
+        return bounds.height === 40 && value.getBoundingClientRect().right <= bounds.right;
+      }),
+    ).toBe(true);
+    await browser.evaluate(() => localStorage.removeItem("dex-sidebar-width"));
+    await app.open(path);
+    await expect(quota).toContainText("5h 4% · 7d 22%");
+    await app.screenshot("quota-desktop-light");
+
+    await quota.click();
+    await expect(full).toHaveAttribute("aria-valuetext", "100% used");
+    await expect(amber).toHaveAttribute("aria-valuetext", "80% used");
+    await expect(browser.locator('[role="meter"][aria-valuetext="100% used"] .bg-red-solid')).toHaveCount(1);
+    await expect(browser.locator('[role="meter"][aria-valuetext="80% used"] .bg-orange-solid')).toHaveCount(
+      1,
+    );
+    await expect(section.getByRole("meter")).toHaveCount(4);
+    await expect(panel.getByText("≈ older value", { exact: false })).toHaveCount(0);
+    await app.screenshot("quota-panel-light");
+    await panel.getByRole("button", "Remaining").click();
+    await expect(full).toHaveAttribute("aria-valuetext", "0% remaining");
+    await panel.getByRole("button", "Used").click();
+    await panel.getByRole("button", "Close", { exact: true }).click();
+    await expect(quota).toBeFocused();
+
+    await browser.evaluate(() => localStorage.setItem("dex-theme", "dark"));
+    await app.open(path);
+    await expect(quota).toContainText("5h 4% · 7d 22%");
+    await app.screenshot("quota-desktop-dark");
+    await quota.click();
+    await expect(full).toBeVisible();
+    await app.screenshot("quota-panel-dark");
+
+    await browser.evaluate(() => localStorage.setItem("dex-sidebar", "rail"));
+    await app.open(path);
+    await expect(quota.getByRole("img", "Quota usage ring")).toBeVisible();
+    await expect(browser.locator(trigger + " .bg-red-solid")).toHaveCount(1);
+    await app.screenshot("quota-rail-dark");
+
+    // Add a limited snapshot with an old reset time and a named remote Runner.
+    await setProvider({
+      client,
+      path: { providerId: oldProvider },
+      body: { api: "oar", args: "codex", name: "Codex" },
+      throwOnError: true,
+    });
+    await setProvider({
+      client,
+      path: { providerId: remoteProvider },
+      body: { api: "oar", args: "claude", name: "Claude", runnerId },
+      throwOnError: true,
+    });
+
+    await app.open(path);
+    await quota.click();
+    await expect(panel.getByRole("region", "Codex quota").getByRole("meter")).toHaveAttribute(
+      "aria-valuetext",
+      "21% used, older value",
+    );
+    await expect(panel.getByText("≈ older value", { exact: false })).toBeVisible();
+    const remote = panel.getByRole("region", "Claude quota");
+    await expect(remote.getByText("MacMini", { exact: true })).toHaveAttribute("title", runnerId);
+    await app.screenshot("quota-older-dark");
+
+    await browser.setViewport({ width: 390, height: 852 });
+    await browser.evaluate(() => localStorage.setItem("dex-theme", "light"));
+    await app.open(path);
+    await screen.getByRole("button", /^Open navigation/).click();
+    await quota.click();
+    await expect(full).toBeVisible();
+    await expect(section.getByText("Claude and GPT models · Five Hour Limit", { exact: true })).toBeVisible();
+    expect(
+      await browser.evaluate(() => {
+        const drawer = document.querySelector('[data-slot="drawer-content"]:has([role="meter"])')!;
+        const width = drawer.getBoundingClientRect().width;
+
+        const isInside = (node: Element) => {
+          const rect = node.getBoundingClientRect();
+          const edge = drawer.getBoundingClientRect();
+
+          return rect.left >= edge.left && rect.right <= edge.right;
+        };
+
+        return (
+          width <= 390 &&
+          [...drawer.querySelectorAll("button, [role=meter]")].every(isInside) &&
+          drawer.querySelector('button[aria-label="Refresh all"]')!.getBoundingClientRect().height >= 44
+        );
+      }),
+    ).toBe(true);
+    await app.screenshot("quota-drawer-390-light");
+
+    await app.open("/settings/providers");
+    const inline = screen.getByRole("region", "Antigravity quota");
+    await expect(inline.getByRole("meter")).toHaveCount(4);
+    await expect(inline.getByText("Local", { exact: true })).toBeVisible();
+  } finally {
+    await updateBot({
+      client,
+      path: { botId: bot.id },
+      body: { ...bot, provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    });
+
+    await Promise.all(
+      [providerId, oldProvider, remoteProvider].map((id) =>
+        deleteProvider({ client, path: { providerId: id } }),
+      ),
+    );
+
+    await fetch(new URL(runnerUrl.pathname + "/" + runnerId, runnerUrl), { method: "DELETE" });
+  }
+});
