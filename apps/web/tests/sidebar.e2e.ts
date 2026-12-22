@@ -21,18 +21,15 @@ const separatorSelector = '[aria-label="Resize sidebar"]';
 test("phone Back dismisses navigation before leaving Chat", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/bots");
-  await screen.getByRole("list", "Bots").getByRole("link", "Dex").click();
+  await screen.getByRole("link", { name: /^Dex/ }).click();
   await expect(browser).toHaveURL("/b/default");
   await screen.getByRole("button", /^Open navigation/).click();
   const drawer = screen.getByRole("dialog", "Navigation");
-  const main = drawer.getByRole("link", "Main chat");
-  await expect(main).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Workspace" })).toBeVisible();
+  await expect(
+    drawer.getByRole("navigation", "Workspace").getByRole("link", { name: /^Board/ }),
+  ).toBeVisible();
   expect((await drawer.boundingBox())!.width).toBeLessThan(390);
-  await drawer.getByText("Collapse", { exact: true }).click();
-  await expect(main).toBeHidden();
-  await expect(drawer.getByRole("link", "All sessions")).toBeVisible();
-  await drawer.getByText("Expand", { exact: true }).click();
-  await expect(main).toBeVisible();
   await browser.evaluate(() => history.back());
   await expect(drawer).toBeHidden();
   await expect(browser).toHaveURL("/b/default");
@@ -43,19 +40,19 @@ test("phone Back dismisses navigation before leaving Chat", async ({ app, browse
 test("phone Chat keeps Bot settings in More for child Sessions", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/b/default");
-  const more = screen.getByRole("button", "More", { exact: true });
-  await more.click();
-  await screen.getByRole("menuitem", "New isolated session").click();
+  await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
+  const sheet = screen.getByRole("dialog", "Sessions");
+  await sheet.getByRole("button", { name: "New session", exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   const session = await browser.url();
-  await screen.getByRole("button", /^Session artifacts/).click();
-  const artifacts = screen.getByRole("link", "All artifacts");
-  await expect(artifacts).toBeVisible();
+  const more = screen.getByRole("button", "More", { exact: true });
+  await more.click();
+  await screen.getByRole("menuitem", { name: "Artifacts", exact: true }).click();
+  await expect(browser).toHaveURL(/\/artifacts\?bot=default$/);
   await browser.evaluate(() => history.back());
-  await expect(artifacts).toBeHidden();
   await expect(browser).toHaveURL(session);
   await more.click();
-  await screen.getByRole("menuitem", "Bot settings").click();
+  await screen.getByRole("menuitem", /^Bot settings/).click();
   await expect(browser).toHaveURL("/b/default/bot");
   await browser.evaluate(() => history.back());
   await expect(browser).toHaveURL(session);
@@ -80,21 +77,22 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
       .toBe(width);
 
   const beginDrag = async () => {
-    const { x, y } = await browser.evaluate((selector) => {
+    const { left, x, y } = await browser.evaluate((selector) => {
       const rect = document.querySelector(selector)!.getBoundingClientRect();
+      const sidebarLeft = document.getElementById("desktop-sidebar")!.getBoundingClientRect().left;
 
-      return { x: rect.x + rect.width / 2, y: rect.y + 70 };
+      return { left: sidebarLeft, x: rect.x + rect.width / 2, y: rect.y + 70 };
     }, separatorSelector);
 
     await browser.mouse.move(x, y);
     await browser.mouse.down();
 
-    return y;
+    return { left, y };
   };
 
   const dragTo = async (width: number) => {
-    const y = await beginDrag();
-    await browser.mouse.move(width, y);
+    const { left, y } = await beginDrag();
+    await browser.mouse.move(left + width, y);
     await browser.mouse.up();
   };
 
@@ -106,8 +104,8 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expectWidth(320);
   await dragTo(120);
   await expectWidth(52);
-  const expandY = await beginDrag();
-  await browser.mouse.move(210, expandY);
+  const expand = await beginDrag();
+  await browser.mouse.move(expand.left + 210, expand.y);
   await expectWidth(210);
   await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("320");
   // WebKit can fire lostpointercapture before pointerup; releasing must still commit the drag.
@@ -121,10 +119,10 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await browser.mouse.up();
   await expectWidth(210);
 
-  const cancelY = await beginDrag();
-  await browser.mouse.move(430, cancelY);
+  const cancel = await beginDrag();
+  await browser.mouse.move(cancel.left + 430, cancel.y);
   await expectWidth(380);
-  await browser.mouse.move(120, cancelY);
+  await browser.mouse.move(cancel.left + 120, cancel.y);
   await expectWidth(52);
   await browser.evaluate((selector) => {
     document
@@ -240,17 +238,16 @@ test("docks the 320px sidebar on a touch tablet instead of the drawer", async ({
     await board.waitFor({ state: "visible" });
     expect((await board.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
-    // The docked sidebar carries the Sessions groups and the pinned
-    // All sessions entry; tapping it leaves the tablet layout behind.
-    await sidebar.getByRole("link", { name: "All sessions" }).waitFor({ state: "visible" });
-    await sidebar.getByRole("link", { name: "All sessions" }).tap();
-    await expect.poll(() => tablet.url()).toContain("/sessions");
+    // The docked sidebar keeps the fixed footer; tapping Settings leaves the chat.
+    await sidebar.getByRole("link", { name: "Settings", exact: true }).waitFor({ state: "visible" });
+    await sidebar.getByRole("link", { name: "Settings", exact: true }).tap();
+    await expect.poll(() => tablet.url()).toContain("/settings/general");
   } finally {
     await tabletBrowser.close();
   }
 });
 
-test("groups sidebar sessions as Running, Unread, then Recent with status names", async ({
+test("Session Switcher shows statuses, marks unread without navigating, and searches", async ({
   app,
   browser,
   screen,
@@ -261,7 +258,7 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
 
   const { data: bot } = await createBot({
     client,
-    body: { name: `Groups ${randomUUID().slice(0, 8)}`, provider: "faux", modelId: "tool" },
+    body: { name: `Switcher ${randomUUID().slice(0, 8)}`, provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 
@@ -306,24 +303,10 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
   const unreadPath = `/b/${bot.id}/s/${unreadSession.id}`;
 
   await sendWork(unreadSession.id, 'bash {"command":"echo unread-work"}');
-
   await awaitDone(unreadSession.id);
 
-  // A second unread Session exercises the mobile drawer's touch targets below.
-  const { data: drawerUnread } = await createBotSession({
-    client,
-    path: { botId: bot.id },
-    throwOnError: true,
-  });
-
-  const drawerUnreadPath = `/b/${bot.id}/s/${drawerUnread.id}`;
-
-  await sendWork(drawerUnread.id, 'bash {"command":"echo drawer-work"}');
-
-  await awaitDone(drawerUnread.id);
-
   // Running: a gated command that stays busy until cleanup.
-  const gate = await mkdtemp(join(tmpdir(), "dex-sidebar-groups-"));
+  const gate = await mkdtemp(join(tmpdir(), "dex-switcher-groups-"));
   const { data: running } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
   const runningPath = `/b/${bot.id}/s/${running.id}`;
 
@@ -334,159 +317,63 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
     );
 
     await app.open("/b/default");
-    const sidebar = screen.getByRole("complementary", "Sidebar");
+    await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
+    const switcher = browser.locator('[data-testid="session-switcher"]');
+    await expect(switcher.getByRole("button", { name: "New session", exact: true })).toBeVisible();
+    await switcher.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
 
-    await expect(
-      browser.locator(`#desktop-sidebar a[href="${runningPath}"][aria-label*="Running"]`),
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(
-      browser.locator(`#desktop-sidebar a[href="${unreadPath}"][aria-label*="Unread"]`),
-    ).toBeVisible();
-    await expect(browser.locator(`#desktop-sidebar a[href="${recentPath}"]`)).toBeVisible();
-
-    const groupOrder = () =>
-      browser.evaluate(() =>
-        Array.from(document.querySelectorAll('#desktop-sidebar nav[aria-label="Sessions"] [aria-label]'))
-          .map((node) => node.getAttribute("aria-label"))
-          .filter(
-            (label): label is string =>
-              label !== null && ["Needs you", "Running", "Unread", "Recent"].includes(label),
-          ),
-      );
-
-    await expect
-      .poll(async () => {
-        const labels = await groupOrder();
-        const at = (label: string) => labels.indexOf(label);
-
-        return at("Running") >= 0 && at("Running") < at("Unread") && at("Unread") < at("Recent");
-      })
-      .toBe(true);
-    await expect(sidebar.getByRole("link", "All sessions", { exact: true })).toBeVisible();
-
-    // Hierarchy: Bots and Sessions are parallel first-level headings; Running/Unread/Recent are
-    // subgroups inside Sessions with no extra indent or left rule. Session rows carry only a
-    // status glyph (no repeated Bot avatar), in a column as wide as the Bot avatar, so
-    // session titles start exactly where Bot names start.
-    await expect(sidebar.getByRole("heading", { name: "Bots" })).toBeVisible();
-    await expect(sidebar.getByRole("heading", { name: "Sessions" })).toBeVisible();
-
-    const hierarchy = await browser.evaluate(() => {
-      const nav = document.querySelector('#desktop-sidebar nav[aria-label="Sessions"]');
-      const runningSection = nav?.querySelector('section[aria-label="Running"]');
-      const style = runningSection ? getComputedStyle(runningSection) : null;
-
-      const botNameLeft = document
-        .querySelector('#desktop-sidebar nav[aria-label="Bots"] a span.min-w-0')
-        ?.getBoundingClientRect().left;
-
-      const sessionTitleLeft = nav
-        ?.querySelector('section[aria-label="Running"] a span.min-w-0')
-        ?.getBoundingClientRect().left;
-
-      const sidebarLeft = document.getElementById("desktop-sidebar")?.getBoundingClientRect().left;
-
-      const sessionRowHeight = nav
-        ?.querySelector('section[aria-label="Running"] a')
-        ?.getBoundingClientRect().height;
-
-      const botRowHeight = document
-        .querySelector('#desktop-sidebar nav[aria-label="Bots"] a')
-        ?.getBoundingClientRect().height;
-
-      return {
-        parent: nav?.querySelector("h2")?.textContent,
-        subgroups: Array.from(nav?.querySelectorAll("section[aria-label]") ?? []).map((node) =>
-          node.getAttribute("aria-label"),
-        ),
-        runningMarginLeft: style?.marginLeft,
-        runningBorderLeftWidth: style?.borderLeftWidth,
-        botNameLeft,
-        sessionTitleLeft,
-        sidebarLeft,
-        sessionRowHeight,
-        botRowHeight,
-        sessionImages: nav?.querySelectorAll("img").length ?? -1,
-      };
-    });
-
-    expect(hierarchy.parent).toBe("Sessions");
-    expect(hierarchy.subgroups.indexOf("Running")).toBeGreaterThanOrEqual(0);
-    expect(hierarchy.subgroups.indexOf("Running")).toBeLessThan(hierarchy.subgroups.indexOf("Unread"));
-    expect(hierarchy.subgroups.indexOf("Unread")).toBeLessThan(hierarchy.subgroups.indexOf("Recent"));
-    expect(hierarchy.runningMarginLeft).toBe("0px");
-    expect(hierarchy.runningBorderLeftWidth).toBe("0px");
-    expect(hierarchy.sessionImages).toBe(0);
-    expect(Math.abs((hierarchy.sessionTitleLeft ?? -1) - (hierarchy.botNameLeft ?? -2))).toBeLessThan(1);
-    // Desktop contract (T-101 §2): container 8 + row padding 8 + first column 20 + gap 10 = 46.
-    expect(Math.abs((hierarchy.botNameLeft ?? -1) - (hierarchy.sidebarLeft ?? -2) - 46)).toBeLessThan(1);
-    expect(Math.abs((hierarchy.sessionTitleLeft ?? -1) - (hierarchy.sidebarLeft ?? -2) - 46)).toBeLessThan(1);
-    expect(hierarchy.sessionRowHeight).toBe(36);
-    expect(hierarchy.botRowHeight).toBe(36);
-
-    // Mobile drawer at 390px: session rows and both read actions keep 44px touch
-    // targets, and tapping Mark read marks without opening the Session.
-    await browser.setViewport({ width: 390, height: 844 });
-    await app.open("/b/default");
-    await screen.getByRole("button", /^Open navigation/).click();
-    const drawer = screen.getByRole("dialog", "Navigation");
-
-    await expect(drawer.getByText("Sessions", { exact: true })).toBeVisible({ timeout: 15_000 });
-
-    const drawerRow = browser.locator(`[role="dialog"] a[href="${drawerUnreadPath}"]`);
-
-    const singleButton = browser.locator(
-      `[role="dialog"] div.group:has(> a[href="${drawerUnreadPath}"]) > button`,
+    const runningRow = browser.locator(
+      `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${runningPath}"]`,
     );
 
-    const markAllButton = browser.locator('[role="dialog"] button[aria-label="Mark all as read"]');
+    const unreadRow = browser.locator(
+      `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${unreadPath}"]`,
+    );
 
-    const allSessionsLink = browser.locator('[role="dialog"] a[href="/sessions"]');
+    const recentRow = browser.locator(
+      `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${recentPath}"]`,
+    );
 
-    // Poll until the drawer's slide-in settles, then every measured target must
-    // meet the 44px touch minimum in both dimensions.
-    await expect
-      .poll(async () => {
-        const measured = await Promise.all(
-          [drawerRow, singleButton, markAllButton, allSessionsLink].map((target) => target.boundingBox()),
-        );
+    await expect(runningRow).toBeVisible({ timeout: 15_000 });
+    await expect(runningRow).toContainText("Running");
+    await expect(unreadRow).toContainText("Unread");
+    await expect(recentRow).toBeVisible();
+    await expect(switcher.getByRole("link", { name: "All sessions" })).toHaveAttribute(
+      "href",
+      `/sessions?bot=${bot.id}`,
+    );
 
-        return Math.min(...measured.map((box) => Math.min(box?.width ?? 0, box?.height ?? 0)));
-      })
-      .toBeGreaterThanOrEqual(44);
-
+    // One unread row can be marked read without leaving the current Session.
     const urlBefore = await browser.url();
 
+    const singleButton = browser.locator(
+      `[data-testid="session-switcher"] div.group:has(> a[href="${unreadPath}"]) > button`,
+    );
+
     await singleButton.click();
-    await expect(browser.locator(`[role="dialog"] a[href="${drawerUnreadPath}"]`)).toHaveCount(0, {
-      timeout: 15_000,
-    });
+    await expect(singleButton).toHaveCount(0, { timeout: 15_000 });
+    await expect(unreadRow).not.toContainText("Unread");
     expect(await browser.url()).toBe(urlBefore);
 
-    await browser.setViewport({ width: 1280, height: 800 });
-    await app.open("/b/default");
+    // Search filters the same tree and returns every match, with a clear empty state.
+    const search = switcher.getByRole("textbox", "Search sessions");
+    await search.fill("no-such-session");
+    await expect(switcher.getByText("No matching sessions.", { exact: true })).toBeVisible();
+    await search.fill("");
+    await expect(runningRow).toBeVisible();
+    await browser.keyboard.press("Escape");
 
-    // An unread row can be marked read without opening it; it leaves Unread immediately.
+    // New session is the unique primary action and opens the created Session.
+    await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
     await browser
-      .locator(
-        `#desktop-sidebar nav[aria-label="Sessions"] div.group:has(> a[href="${unreadPath}"]) > button`,
-      )
+      .locator('[data-testid="session-switcher"]')
+      .getByRole("button", { name: `Show ${bot.name} sessions` })
       .click();
-    await expect(browser.locator(`#desktop-sidebar a[href="${unreadPath}"]`)).toHaveCount(0, {
-      timeout: 15_000,
-    });
-
-    // The compact rail keeps one labelled avatar link per session.
-    const separator = sidebar.getByRole("separator", "Resize sidebar");
-    await separator.press("Home");
-    await expect
-      .poll(() =>
-        browser.evaluate(() => document.getElementById("desktop-sidebar")?.getBoundingClientRect().width),
-      )
-      .toBe(52);
-    await expect(
-      browser.locator(`#desktop-sidebar a[href="${runningPath}"][aria-label*="Running"]`),
-    ).toBeVisible();
+    await browser
+      .locator('[data-testid="session-switcher"]')
+      .getByRole("button", { name: "New session", exact: true })
+      .click();
+    await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
   } finally {
     await rm(gate, { recursive: true, force: true });
   }
@@ -869,22 +756,22 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
   await expect(link).toHaveCount(1);
   await link.click();
   await expect(browser).toHaveURL(path);
-  // Opening the child records a visit, so the sidebar Recent group now links to it once
-  // (the hidden mobile drawer mounts a second copy, so count visible links only).
-  // Recent excludes the currently open Session, so step away first, then come back.
-  await app.open("/board");
-  await expect
-    .poll(() =>
-      browser.evaluate(
-        (href) =>
-          [...document.querySelectorAll<HTMLAnchorElement>(`aside a[href="${href}"]`)].filter(
-            (anchor) => anchor.getBoundingClientRect().width > 0,
-          ).length,
-        path,
-      ),
-    )
-    .toBe(1);
-  await app.open(path);
+  // The parent Bot's Session Switcher lists the cross-Bot child once and opens it on its
+  // executing Bot.
+  await app.open(`/b/${parent.id}`);
+  await screen
+    .getByRole("button", { name: new RegExp(`^Switch session: ${parent.name}, Main chat$`) })
+    .click();
+  const switcher = browser.locator('[data-testid="session-switcher"]');
+  await switcher.getByRole("button", { name: `Show ${parent.name} sessions` }).click();
+
+  const childLink = browser.locator(
+    `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${path}"]`,
+  );
+
+  await expect(childLink).toHaveCount(1);
+  await childLink.click();
+  await expect(browser).toHaveURL(path);
   await browser.reload();
   await screen.getByRole("textbox", `Message ${owner.name}`).fill("Owner follow-up");
   await screen.getByRole("button", "Send message", { exact: true }).click();

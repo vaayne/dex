@@ -27,11 +27,14 @@ type navigationItem struct {
 	Badge int    `json:"badge,omitempty"`
 }
 type navigationBot struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Avatar  string   `json:"avatar,omitempty"`
-	Unread  int      `json:"unread,omitempty"`
-	Actions []string `json:"actions"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Avatar           string   `json:"avatar,omitempty"`
+	Unread           int      `json:"unread,omitempty"`
+	Status           string   `json:"status,omitempty"`
+	AutomationFailed bool     `json:"automationFailed,omitempty"`
+	DraftDirty       bool     `json:"draftDirty,omitempty"`
+	Actions          []string `json:"actions"`
 }
 type navigationArtifact struct {
 	ID        string `json:"id"`
@@ -55,6 +58,10 @@ type navigationSession struct {
 	Title        string   `json:"title"`
 	State        string   `json:"state"`
 	Unread       bool     `json:"unread"`
+	ParentID     int64    `json:"parentId,omitzero"`
+	ParentBotID  string   `json:"parentBotId,omitempty"`
+	TaskKey      string   `json:"taskKey,omitempty"`
+	UpdatedAt    int64    `json:"updatedAt,omitzero"`
 }
 type nativeAction struct {
 	Action    string `json:"action"`

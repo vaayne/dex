@@ -53,6 +53,15 @@ type AppState = {
 
 const AppContext = createContext<AppState | null>(null);
 
+/** The unsaved instruction drafts of every Bot, when an AppProvider is mounted. */
+export function useInstructionDrafts() {
+  const state = useContext(AppContext);
+
+  return state?.drafts ?? emptyDrafts;
+}
+
+const emptyDrafts: Record<string, InstructionDraft | null> = {};
+
 export function useApp() {
   const state = useContext(AppContext);
 

@@ -25,11 +25,14 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   docks the sidebar at 1024 pt or wider. On macOS and Android, collapse the sidebar
   to a rail. At Pad width, use the macOS title bar or the Android rail to open the drawer.
   NSGo owns the macOS title bar, material, and menus.
-- **iPad, macOS and Android tablets:** The sidebar lists Bots, Board, Integrations and
-  Settings under Workspace. Bots and collapsible Sessions follow. The
-  iPad split view has no tabs. Its sidebar opens in landscape and remembers
-  the portrait toggle. The default width is 340 pt. In Chat, use More for
-  Bot Settings or a new isolated Session.
+- **iPad, macOS and Android tablets:** The sidebar lists Board and Integrations
+  under Workspace, the Bots list, and Settings. It has no Sessions list; the
+  Chat header opens the shared Session Switcher Popover (`⌘J` on desktop) and
+  phones open the Switcher Sheet. The iPad split view has no tabs. Its sidebar
+  opens in landscape and remembers the portrait toggle. The default width is
+  340 pt. The unified More menu holds Artifacts, Remote desktop when
+  available, Automations, and Bot Settings; New session lives only in the
+  Switcher.
 - **Warm canvas:** Mount one `DexEmbedded/1` WebView at workspace startup.
   It stays mounted across layout tier
   changes and shows Chat, Board, Task Detail, Artifacts, Integrations, and
@@ -112,13 +115,15 @@ not UI state. Quick Ask and the native store use the same workspace client.
   or keyboard is open.
   Board shows the attention count, capped at `99+`. Tap Bots again to scroll
   to the top. Pull to refresh or hold a Bot row to open its menu. On phones,
-  the two-line Chat title opens the Sessions sheet, which has a grab handle,
-  New session, search, and All sessions / Needs you / Running filters. On
-  Android the sheet also contains the parent Session and Task links when
-  available. On iPhone More holds New session, Artifacts, Bot settings, and
-  Remote desktop when available. On Android Phone More holds New session and
-  Bot settings. At large text sizes, header titles wrap instead of clipping.
-  On iPhone the Bots header has only Create Bot.
+  the centered two-line Chat trigger opens the Session Switcher sheet: the
+  only New session action, search, Bot pills, Main chat, the complete
+  parent/child tree with live statuses and mark-read actions, and All sessions.
+  On Android the sheet also contains the parent Session and Task links when
+  available. The unified More menu is identical on iOS, Android, and Web:
+  Artifacts, Remote desktop: <Runner> when available, Automations with its
+  failure indicator, and Bot settings with its draft indicator. At large text
+  sizes, header titles wrap instead of clipping. On iPhone the Bots header has
+  only Create Bot.
 - **Back:** Close native dialogs and Activity first. Then send
   `dex-native-back` for a Web overlay. Otherwise open the parent page.
   In the tab layout, Main Chat returns to Bots and task detail returns to
@@ -181,9 +186,9 @@ not UI state. Quick Ask and the native store use the same workspace client.
   default Bot. The host sends `dex-native-share` with that Bot ID after Web
   reports readiness. Web adds the text and files to the matching Main draft.
 - **Artifacts:** The workspace entry opens `/artifacts` in the canvas. The Chat
-  header popover lists Artifacts from the current Session and links to the same
-  workspace directory. Back from a Chat link returns to that Chat; a top-level
-  Artifacts action clears that parent. `saveArtifact` downloads a fixed Version
+  More menu's Artifacts item opens the same global directory filtered to the
+  current Bot; there is no header popover. Back from a Chat entry returns to
+  that Chat; a top-level Artifacts action clears that parent. `saveArtifact` downloads a fixed Version
   through the workspace API and opens the system save dialog. Legacy links
   download Version 1 by its old name. Local macOS also offers Quick Look and
   Reveal in Finder. Other workspaces show a disabled Reveal action with the reason.
@@ -258,17 +263,18 @@ for the server contract.
   shell shows a loading message. If the pane or model stays unavailable,
   **Reload** starts a new pane. A host reset restarts the same two-second warning.
   Pull to refresh sends `refreshNavigation` to Web and keeps the pane mounted.
-- **Sessions:** Tap the Chat title on a phone or the Sessions entry in the
-  Android rail to open a sheet. The iPad sidebar has a collapsible group.
-  The desktop sidebar and drawer show groups from the same model.
+- **Sessions:** Tap the Chat title on a phone to open the Session Switcher
+  Sheet, or the desktop/iPad header trigger to open the Popover (also `⌘J`).
+  Its shared panel holds New session, search, Bot pills, Main chat, the
+  complete parent/child tree, live statuses, unread mark-read actions, and All
+  sessions. Native uses the same surface instead of a sidebar Sessions group.
   **All sessions** filters by title, kind and Bot. Delegated rows match both
   the source Bot and the executing Bot. The executing Bot owns the action.
   Web supplies the available actions. Native keeps the controls for Fork,
   Compact, Clear Main and marking one or all unread results as read.
-- **Bot menu:** Row and header menus use the same action order from Web.
-  The Chat header shows the Artifact count. The popover preserves query
-  order and compares the source Bot and Session with the resolved current
-  IDs. Main has a real Session ID even when its route omits it.
+- **Bot menu:** Row and header menus use the same action order from Web:
+  Artifacts, Remote desktop when available, Automations, Bot settings. Main
+  has a real Session ID even when its route omits it.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
   Detail. An approval uses the review sequence shown on that screen. If the

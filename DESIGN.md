@@ -92,34 +92,9 @@ text enlarges, never crop focus or body text.
 
 ### Sidebar, Chat, Board, and Settings geometry
 
-**Sidebar and drawer.** Bots and Sessions are peer groups. Sessions stack
-Needs you, Running, Unread, Recent (empty groups hidden, Recent capped at
-five, All sessions pinned at the bottom); search, workspace navigation, and
-the create-Bot action stay. Session grouping itself follows the B scheme in
-the sidebar session-groups work; the geometry below is shared. On desktop,
-expanded Bot, Session, and All sessions rows all use 8px side padding, a
-20px first column, a 10px column gap, and 36px height, so body text starts
-46px from the sidebar's inner edge at every sidebar width (180–380). Icons
-center in the first column; status glyphs are 14–16px. Touch keeps 40px
-avatars but the same equal-width first column at a 12px gap, and safe areas
-count once. Every row shares the selected ground and radius. Level-1 group
-titles (Bots, Sessions) sit at 14/600 aligned to the first column's left
-edge, 16px above and 8px below; level-2 group titles are 12/500 in metadata
-ink, 12px above and 4px below, with the count tight after the title. There
-is no subgroup rule line or extra indent; the two group titles align with
-each other, and so do the two body columns. Only Bot rows show avatars.
-Sessions lead with one primary status glyph — amber for pending, an error
-symbol for failed, an arc for running (static under reduced motion), a dot
-for unread, a low-emphasis clock for recent — with shape and accessible
-name, never color alone. The collapsed rail keeps a recognizable name hint
-and keyboard access per row. Unread's title row carries mark-all-read;
-per-row actions never shift the title, and touch never depends on hover.
-Session titles prefer the user-named or readable title, then a short task
-summary, then a localized name with number; tool JSON, command arguments,
-and internal reports are never default titles. Show the Bot name only to
-disambiguate duplicate titles (plus number if still duplicated); full title
-and ownership stay available in details and accessible names. User naming
-is preserved and history is never rewritten.
+**Sidebar and drawer.** The global sidebar and drawer keep only stable entities: Workspace navigation (Board and Integrations), the Search entry, the Bots list with per-Bot aggregate status, and the footer (CLI quota, workspace switcher on mobile, Settings, or Preferences on Settings routes). Sessions never appear in the sidebar. On desktop, expanded Board, Integrations, Bot, Settings, and Preferences rows share 8px side padding, a 20px first column, a 10px column gap, and 36px height, so body text starts 46px from the sidebar's inner edge at every sidebar width (180–380). Icons and Bot avatars center in the first column; the collapsed rail keeps recognizable icon buttons and keyboard access per row. The selected row uses the shared well and radius, and Bot status uses a dot plus accessible name, never color alone. Mobile drawer rows use at least 44px targets, and the drawer footer stays anchored below the scrolling Bots list.
+
+**Session Switcher.** Session switching lives in one shared surface: a desktop Header Popover (~384px, `⌘J` / `Ctrl+J`) and a mobile Bottom Sheet opened from the two-line Chat header. Its fixed top holds the only `+ New session` action, a search field (title or Task key), and Bot avatar pills to inspect another Bot's history. Main chat is pinned first, followed by the selected Bot's complete Session tree ordered by latest activity. Parent/child Sessions indent clearly and show a live status glyph (Needs you, Stalled, Offline, Running, Queued, Done, Failed, Idle; unread results use the unread dot and label). A run that finishes updates in place and never disappears from the list. Searching returns a flat list of matching rows. Unread rows can be marked read individually or all at once without navigating. The bottom always links to `/sessions?bot=<botId>` as the complete-history fallback.
 
 **Chat.** Prose is the Spectrum Body style (14px at a 150% line height,
 170% for a CJK-dominant message — Dex selects per message by character
@@ -526,30 +501,37 @@ sets the order of the shell and workspace changes.
     macOS, let NSGo own the title bar, menus, and window material. Keep the
     main pane and narrow drawer opaque.
 - **Mobile / iPhone:** Show `< Bots` back on both Main and child Chat. The
-  centered two-line Chat header trigger (`Bot name` plus `Main chat` or the
-  session title) opens the Sessions bottom sheet: grab handle, `<Bot> sessions`
-  title, primary `New session`, `Search sessions`, and `All sessions` /
-  `Needs you` / `Running` filter chips. Show one trailing `More (...)` menu with
-  shipped actions only (`New session`, `Artifacts`, `Bot settings`, and
-  `Remote desktop` when available). Show one `+` (`Create Bot`) on the Bots root
-  header. The mobile Web drawer keeps an anchored footer (CLI quota, workspace
-  switcher, Settings) below `All sessions`. Mobile headers use 56px (`h-14`).
+  three-part Chat header keeps the navigation/back control on the left, a
+  vertically centered two-line trigger in the middle (`Bot avatar + Bot name`,
+  with `· Child session` for children, above the bold Session title or
+  `Main chat` plus `⌄`), and at most two right controls: a compact Task key pill
+  when linked and the `More (...)` menu. There is no `+` in the header or More
+  menu. Tapping the middle trigger opens the Session Switcher bottom sheet with
+  its single `New session` action, search, Bot pills, Main row, complete tree,
+  and `All sessions` link. The unified More menu is identical on iOS, Android,
+  and Mobile Web: `Artifacts`, `Remote desktop: <Runner>` when available,
+  `Automations` (failure dot), and `Bot settings` (unsaved-draft dot). Show one
+  `+` (`Create Bot`) on the Bots root header. The mobile Web drawer keeps an
+  anchored footer (CLI quota, workspace switcher, Settings) below the scrolling
+  Bots list. Mobile headers use 56px (`h-14`).
 - **Pad / iPad:** Use a 340pt touch sidebar at the minimum and default width,
   inside the 320-360pt band. Collapse it in landscape and persist the portrait
-  state without rebuilding the embedded WebView. Show Workspace roots (`Bots`,
-  `Board`, `Integrations`, `Settings`). On Settings routes, show inline
-  `General` / `Providers` / `Runners` / `About` sub-navigation inside the
-  sidebar.
+  state without rebuilding the embedded WebView. Show Workspace roots (`Board`,
+  `Integrations`), the Bots list, and `Settings`; Sessions open from the Chat
+  header switcher. On Settings routes, show inline `General` / `Providers` /
+  `Runners` / `About` sub-navigation inside the sidebar.
 - **Desktop / macOS:** Collapse the sidebar into a 64pt Icon Rail with an
-  expand toggle, four workspace roots, Bot avatars, and a bottom quick switcher.
-  Use a 288pt narrow drawer and show `⌘1`-`⌘4` shortcut hints on the workspace
-  roots.
+  expand toggle, Workspace roots (Board, Integrations), Bot avatars, and a
+  bottom quick switcher. Use a 288pt narrow drawer and show `⌘1`-`⌘4` shortcut
+  hints on the workspace roots. The Chat header trigger opens the Session
+  Switcher Popover, also available with `⌘J`.
 - **Android Phone & Tablet:** Android Phone uses 48dp targets
   (`shellSizes(cx).Target`), no orphan header divider, and parent/task metadata
-  inside the Sessions sheet. Use real Chat actions: `Artifacts`, `Runner` when
-  available, and a `⋮` More menu with `New session` and `Bot settings`. Android
-  Tablet uses an 84pt labelled Material 3 rail with an active pill and an
-  unclipped badge, plus a `collapse-drawer` / `open-drawer` toggle at 1280px.
+  inside the Session Switcher sheet. The unified More menu matches Web and iOS:
+  `Artifacts`, `Remote desktop: <Runner>` when available, `Automations` with
+  failure indicator, and `Bot settings` with draft indicator. Android Tablet
+  uses an 84pt labelled Material 3 rail with an active pill and an unclipped
+  badge, plus a `collapse-drawer` / `open-drawer` toggle at 1280px.
 - **Workspace:** On iOS and Android, restore the last route per workspace.
   On first launch, open Bots in the Mobile tier. Otherwise, open Main Chat. Keep one warm
   `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
@@ -572,53 +554,29 @@ sets the order of the shell and workspace changes.
 - **Sidebar and drawer.** Use a warm paper search field with a shortcut hint.
   Give current rows a tomato tint, stronger text, and a 3px tomato bar at
   the left edge. Use `ScrollFade` at scroll edges. Hide its fade when a row
-  has visible keyboard focus. Put Search above the four
-  global views: Board, Automations (`/automations`, with `?bot=$botId` filter),
-  Artifacts, and Integrations. Put Create Bot in the Bots section title. Keep
-  Bot row positions fixed and minimal: show only `[BotAvatar] [name] [status dot]`
-  (no inline `+` or `⚙` buttons; native desktop keeps a right-click context
-  menu). The status dot reflects only that Bot's Main session: `needs` when Main
-  waits for the Owner, asks a question, or is stalled, and `working` while Main
-  runs or queues input; child sessions, Tasks, and Automations never light it.
-  Put Sessions below Bots in the expanded sidebar and drawer as parallel
-  first-level groups with identical headings. Inside Sessions, Needs you →
-  Running → Unread → Recent are secondary subgroups — lighter headings that
-  carry a count, at the same left edge as the rows (no extra indent or rule)
-  — derived from the session activity data. Hide empty subgroups, show at
-  most five Recent visits, and
-  put All sessions at `/sessions` as the Sessions group's own bottom entry
-  (pinned below the scrolling groups on Web, last inside the group on
-  Native). A Session appears in only its highest-priority subgroup: Needs
-  you holds open questions and failures; Running holds in-progress turns;
-  Unread holds finished results the Owner has not read. Tasks never appear
-  as Session rows — Task state stays on the Board, out of Needs you.
-  Rows are a single line — status glyph plus title. Bots rows keep the Bot
-  avatar; Session rows never repeat it. The glyph occupies a column exactly
-  as wide as the Bot avatar and titles start where Bot names start, on Web
-  and Native alike. Desktop geometry is shared by Bot, Session, and All
-  sessions rows: 8px container inset, 8px row padding, a 20px first column,
-  a 10px column gap, 36px row height, so titles start 46px from the sidebar
-  edge on every surface (the mobile drawer grows rows to at least 44px).
-  Native touch platforms use the theme touch sizes instead: a 40pt first
-  column, a 12pt gap, and 52pt rows. When a title repeats across the visible subgroups the
-  row also shows its Bot name (plus `#id` on the same Bot) as a low-emphasis
-  subtitle so duplicates stay distinguishable without hover (the Bot name
-  is always in the tooltip and accessible label). Unread rows can be marked
-  read in place, one at a time or all at once from the Unread heading,
-  without opening the Session. State is drawn as the glyph (the shared
-  `SessionStatusGlyph` variant): a rotating arc in the primary ink while
-  Running (static under reduced motion), a static orange ring for Needs
-  you with an additional red corner dot for Failed, a blue dot for Unread,
-  and a muted clock for Recent. Green never denotes Session state. The
-  compact rail and Pad rail show the same grouped glyphs as icon buttons in
-  the same order below a divider under the Bots, with All sessions below a
-  second divider.
-  Anchor Settings and workspace switching in the footer. On a docked touch sidebar, that
-  footer is an independent status area below a rule: CLI quota first, then the
-  connected server/workspace row (with its connection dot) and Settings.
-- **Session navigation.** Use the left sidebar and drawer for session
-  navigation on Web and non-phone shells. Native phones use the Sessions
-  bottom sheet (not a drawer) for session navigation.
+  has visible keyboard focus. Put Search at the top of the sidebar above the
+  Workspace roots: Board and Integrations (`/integrations`). Keep Create Bot in
+  the Bots section title. Keep Bot row positions fixed and minimal: show only
+  `[BotAvatar] [name] [status]` (no inline `+` or `⚙` buttons; native desktop
+  keeps a right-click context menu). The aggregate status reflects that Bot's
+  Main session plus Draft/attention indicators: `needs` when Main waits for the
+  Owner, asks a question, or is stalled, and `working` while Main runs or queues
+  input; child sessions, Tasks, and Automations never light the dot. Do not put
+  any Sessions list in the sidebar or drawer on Web or native: sessions are
+  reached only through the Session Switcher and the `All sessions` fallback.
+  Desktop geometry for Board, Integrations, Bot, Settings, and Preferences rows
+  is 8px container inset, 8px row padding, a 20px first column, a 10px column
+  gap, and 36px row height, so titles start 46px from the sidebar edge
+  (the mobile drawer grows rows to at least 44px). Native touch platforms use
+  the theme touch sizes instead: a 40pt first column, a 12pt gap, and 52pt
+  rows. Anchor Settings and workspace switching in the footer. On a docked
+  touch sidebar, that footer is an independent status area below a rule: CLI
+  quota first, then workspace/settings controls.
+- **Session navigation.** Use the shared Session Switcher: a Header Popover on
+  desktop and native macOS/iPad, and a Bottom Sheet on phones (Mobile Web,
+  iOS, Android). The Switcher holds the only `New session` action, search, Bot
+  pills, Main chat, the complete parent/child tree with live statuses and
+  unread actions, and the `All sessions` fallback link.
 - **Chat.** Show a teapot badge with a warm halo, a serif welcome heading,
   and a 2 × 2 grid of cards with live data or shortcuts in the empty state.
   Use warm oat user bubbles and warm paper code blocks with a header.
@@ -626,18 +584,19 @@ sets the order of the shell and workspace changes.
   `rounded-3xl` and `shadow-composer`. Put `QuestionCard` in a `Tray` with
   `InsetCard` surfaces and mono answer keycaps. After a successful save, show
   `Answer saved` before the card closes. Keep the receipt fully visible at
-  390 × 450px. Use one left-aligned shell header where the Bot title is a
-  `[BotAvatar + Bot name + ChevronDown]` dropdown menu across Main Chat, child
-  Sessions, Task Sessions, Automation runs, and Bot sub-pages (`Main chat`,
-  `Bot settings` with unsaved draft indicator, `Automations` with failure
-  indicator, and `All sessions`). Child Sessions render `/ Session` (plus
-  parent/origin metadata) after the Bot menu, and Bot sub-pages render `/
-  Settings` breadcrumbs after it. On Chat routes, show **New isolated session** (`SquarePen`, all viewports), **Session
-  artifacts** (`FolderOpen`, always visible on Chat routes, showing the count
-  only when `> 0`, querying `includeDescendants=true`, and listing child
-  Artifacts with their source Session title), and **Wide reading width**
-  (`Maximize2` / `Minimize2`, Desktop only, synced with `dex-chat-width` and
-  Settings → General under Appearance). Omit chat actions on other Bot sub-pages.
+  390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
+  shows the `[BotAvatar + Bot name] / [Session title + ⌄]` trigger on the left,
+  which opens the Session Switcher Popover (also `⌘J` / `Ctrl+J`); phones use
+  the centered two-line `Bot name` / `Session title + ⌄` trigger to open the
+  switcher sheet. The right side holds at most a compact `T-xxx` Task pill when
+  linked, a phone-free `More (•••)` menu, and on desktop the Wide reading width
+  toggle (`Maximize2` / `Minimize2`, synced with `dex-chat-width` and Settings →
+  General under Appearance). The More menu is one order on every platform:
+  Artifacts, Remote desktop: `<Runner>` when available, Automations (failure
+  dot), Bot settings (unsaved-draft dot). Never put New session, Main chat, or
+  All sessions in More, and never render Session artifacts, parent-branch, or
+  Remote desktop buttons in the phone header. On Bot sub-pages, show a
+  breadcrumb instead of the switcher trigger and omit chat-only actions.
   Use one composer card for all Sessions, including Main, Automations, and child Sessions.
   Keep the area above the card empty when idle. Use it for alerts,
   notices, the Dynamic Activity Island (aggregating this
@@ -676,8 +635,8 @@ sets the order of the shell and workspace changes.
   blocking errors, and their corrective actions visible. Make each primary
   touch target at least 44px wide and 44px high. Center Jump to latest on the
   transcript reading column above the composer. Use the same Web transcript and
-  composer in the browser and the canvas. The composer uses a `rounded-2xl`
-  two-tier card on desktop (`@lg/composer`) and a compact `rounded-2xl` bar with
+  composer in the browser and the canvas. The composer uses a `rounded-3xl`
+  two-tier floating card on desktop (`@lg/composer`) and a compact `rounded-2xl` bar with
   44×44 controls on narrow panes. Trace uses a muted pill collapsible trigger
   (`bg-muted/70`, `rounded-xl`) and a bordered live running step card
   (`rounded-xl border bg-card`).
@@ -685,12 +644,11 @@ sets the order of the shell and workspace changes.
   Integrations. Use a collapsible list beside the preview on desktop and
   list-to-detail navigation with a Back control on phones. Keep standard
   Dex controls for Artifact search, Bot and type filters, and Version selection.
-  Primary phone actions use 44px touch targets. The Session artifacts popover
-  lists Artifacts from the current Session and its descendant child Sessions
-  along `parent_id`, with source Session labels for child Artifacts. Keep the
-  preview stage clean: use the information popover to explain script execution
-  and the platform's isolation limits. Keep Source available without running
-  scripts. See
+  Primary phone actions use 44px touch targets. The Chat header has no Session
+  Artifacts popover; the unified More menu opens `/artifacts` filtered to the
+  current Bot. Keep the preview stage clean: use the information popover to
+  explain script execution and the platform's isolation limits. Keep Source
+  available without running scripts. See
   [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
 - **Settings.** Group settings with `Tray` and `InsetCard`. Use the 38 × 22px
   round-thumb Switch from the shared skin (E10). Keep four Global Settings areas (`General`,
@@ -772,8 +730,9 @@ enabled.
   keyboard focus rings, reduced-motion durations, production absence of the
   design preview, mobile touch targets, embedded chrome ownership, overlay
   focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
-  52px rail, first-column centers and text starts agree across Bot, Session, and
-  All sessions rows within 1px, and rows hold 36px (44px in the mobile drawer).
+  52px rail, first-column centers and text starts agree across Board, Bot, and
+  Settings rows within 1px, rows hold 36px (44px in the mobile drawer), and the
+  sidebar contains no Sessions list.
 - The development-only preview at `/design-preview` (dev server only, E6)
   composes the shipped primitives for token/density review; it is not a
   shipped route and no production test depends on it beyond its absence.

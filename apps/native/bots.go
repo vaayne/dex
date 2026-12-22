@@ -87,20 +87,34 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 			Children: []core.Node{
 				core.View{Style: core.Style{Width: core.Pt(sizes.Avatar), Height: core.Pt(sizes.Avatar), CornerRadius: sizes.RadiusRow, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: colors.Accent().Faded(0.12)} }, Children: []core.Node{s.botAvatarNode(id, sizes.Avatar-8)}},
 				core.Dynamic(func(*core.Scope) core.Node {
-					unread := bot().Unread
+					state := bot()
 					preview := locales.MainChat(row)
-					if unread > 0 {
-						preview = locales.MainChat(row) + " · " + strconv.Itoa(unread) + " unread"
+					switch {
+					case state.Status == "needs":
+						preview = "Needs attention"
+					case state.Status == "working":
+						preview = "Working"
+					case state.Unread > 0:
+						preview = locales.MainChat(row) + " · " + strconv.Itoa(state.Unread) + " unread"
 					}
 					line := core.Style{FontSize: sizes.Detail, TextOverflow: core.EllipsizeTail}
 					nodes := core.Group{core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), Gap: 2}), Children: []core.Node{
 						core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Text)},
 						core.Text{Content: cmp.Or(preview, locales.MainChat(row)), MaxLines: 1, Style: line, StyleFunc: ui.Colored(colors.Muted)},
 					}}}
-					if unread > 0 {
+					dotColor := ""
+					switch {
+					case state.Status == "needs":
+						dotColor = "warningSolid"
+					case state.Status == "working":
+						dotColor = "successSolid"
+					case state.Unread > 0:
+						dotColor = "blueSolid"
+					}
+					if dotColor != "" {
 						nodes = append(nodes, core.View{
 							Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
-							StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Colors["blueSolid"]} },
+							StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Colors[dotColor]} },
 						})
 					}
 					nodes = append(nodes, ui.Icon(lucide.ChevronRight, 16, colors.Muted))

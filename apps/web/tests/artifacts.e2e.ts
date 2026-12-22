@@ -46,14 +46,15 @@ test("phone Back returns from Artifact detail to the originating child Session",
   try {
     artifactId = (await publishArtifact(client, path, file)).id;
     await app.open(session);
-    const artifacts = screen.getByRole("button", "Session artifacts, 1", { exact: true });
-    await artifacts.click();
-    await browser.locator('[data-slot="popover-content"]').getByRole("link", `${file} v1`).click();
-    await expect(browser).toHaveURL(`/artifacts?artifact=${artifactId}&session=${path.sessionId}`);
+    await screen.getByRole("textbox", "Message Dex").waitFor();
+    await screen.getByRole("button", "More", { exact: true }).click();
+    await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
+    await expect(browser).toHaveURL("/artifacts?bot=default");
+    await screen.getByRole("button", { name: new RegExp(file) }).click();
+    await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}`));
     await expect(screen.getByRole("region", "Artifact detail")).toBeVisible();
 
     await browser.evaluate(() => history.back());
-    await expect(artifacts).toBeVisible();
     await expect(browser).toHaveURL(session);
     await expect(screen.getByRole("textbox", "Message Dex")).toBeVisible();
   } finally {
@@ -86,14 +87,11 @@ test("shows session artifacts in a popover and previews versions on the Artifact
   try {
     artifactId = (await publishArtifact(client, path, fileName)).id;
 
-    // Clicking Session artifacts opens the session popover listing this session's published artifact.
-    await screen.getByRole("button", /^Session artifacts, 1$/).click();
-    await expect(screen.getByText("Session artifacts")).toBeVisible();
-    await expect(screen.getByRole("link", "All artifacts", { exact: true })).toBeVisible();
-    await browser
-      .locator('[data-slot="popover-content"]')
-      .getByRole("link", new RegExp(`^${fileName}`))
-      .click();
+    // The unified More menu opens the global Artifacts page filtered to this Bot.
+    await screen.getByRole("button", "More", { exact: true }).click();
+    await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
+    await expect(browser).toHaveURL("/artifacts?bot=default");
+    await screen.getByRole("button", { name: new RegExp(fileName) }).click();
 
     await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}`));
     await expect(screen.getByText("Initial draft.")).toBeVisible();

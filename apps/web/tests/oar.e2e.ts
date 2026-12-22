@@ -12,7 +12,7 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   const name = `Browser OAR fixture ${run}`;
 
   await app.open("/settings");
-  await screen.getByRole("navigation", "Settings pages").getByRole("link", "Providers").tap();
+  await screen.getByRole("link", "Providers", { exact: true }).tap();
   await screen.getByRole("button", "Add provider", { exact: true }).tap();
   const dialog = screen.getByRole("dialog", "Add provider");
   await dialog.getByRole("button", "CLI", { exact: true }).tap();
@@ -58,9 +58,12 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
 
   try {
     await app.open(`/b/${bot.id}`);
-    await screen.getByRole("button", "New isolated session", { exact: true }).tap();
+    await screen.getByRole("button", { name: new RegExp(`^Switch session: ${bot.name}, Main chat$`) }).tap();
+    await screen.getByRole("button", "New session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
-    await screen.getByRole("button", "Session settings", { exact: true }).tap();
+    const settingsToggle = screen.getByRole("button", "Session settings", { exact: true });
+
+    if (await settingsToggle.isVisible()) await settingsToggle.tap();
     const location = screen.getByRole("button", "Session location", { exact: true });
     const locationDialog = screen.getByRole("dialog", "Session location", { exact: true });
     await location.tap();
@@ -89,7 +92,9 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
     await expect(options.nth(1)).toContainText("/compact");
     await composer.fill("/compact");
     await composer.press("Enter");
-    await expect(screen.getByText("/compact: Use /clear or switch to an API model.")).toBeVisible();
+    await expect(
+      screen.getByText("/compact: This runtime does not support manual compaction."),
+    ).toBeVisible();
     await composer.fill("OAR turn one");
     await send.tap();
     await expect(screen.getByText("OAR reply", { exact: true })).toBeVisible();
@@ -112,7 +117,10 @@ test("an open session can use a CLI model selected on another client", async ({ 
   });
 
   await app.open("/b/" + bot.id);
-  await screen.getByRole("button", "Session settings", { exact: true }).click();
+  await screen.getByRole("textbox", "Message Shared CLI").waitFor();
+  const settingsToggle = screen.getByRole("button", "Session settings", { exact: true });
+
+  if (await settingsToggle.isVisible()) await settingsToggle.click();
   const picker = screen.getByRole("button", "Set model");
   await expect(picker).toContainText("echo");
 

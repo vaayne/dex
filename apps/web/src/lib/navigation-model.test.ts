@@ -69,3 +69,60 @@ test("owner metadata and all source Bots survive grouping a delegated session", 
   });
   expect(rows[1]).toMatchObject({ botId: "worker", kind: "Main", actions: ["fork", "compact", "clear"] });
 });
+
+test("the Switcher model carries parent, Task, and Bot activity facts without losing deduplication", () => {
+  const parent = {
+    cwd: "",
+    createdAt: 1,
+    runnerEditable: true,
+    settings: {},
+    id: 2,
+    title: "Child work",
+    channel: "web" as const,
+    main: false,
+    busy: false,
+    updatedAt: 20,
+    parentId: 1,
+    parentBotId: "parent",
+    taskKey: "T-136",
+  };
+
+  const { model } = buildNavigationModel({
+    bots: [
+      {
+        id: "parent",
+        name: "Parent",
+        activity: {
+          automationFailed: true,
+          activeSessions: 0,
+          runningChannels: 0,
+          enabledAutomations: 1,
+        },
+      },
+      { id: "worker", name: "Worker" },
+    ],
+    drafts: { worker: { instructions: "Unsaved" } },
+    visits: [],
+    lists: [[{ ...parent, botId: "worker" }], [parent]],
+    now: 10,
+    attention: 0,
+    errors: 0,
+  });
+
+  const rows = model.sessionGroups.flatMap((group) => group.sessions);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    botId: "worker",
+    sourceBotIds: ["parent", "worker"],
+    parentId: 1,
+    parentBotId: "parent",
+    taskKey: "T-136",
+    updatedAt: 20,
+  });
+  expect(model.bots.find((bot) => bot.id === "parent")).toMatchObject({
+    automationFailed: true,
+  });
+  expect(model.bots.find((bot) => bot.id === "worker")).toMatchObject({
+    draftDirty: true,
+  });
+});

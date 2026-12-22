@@ -267,7 +267,50 @@ async function seed() {
     return rows;
   }, "task states settle");
 
-  return { featuredTaskKey };
+  // Seed a parent/child tree for the Session Switcher shots.
+  const treeParent = sessionId(await j("POST", "/api/bots/default/sessions"));
+
+  await say("default", treeParent, "发布前检查清单");
+  await poll(async () =>
+    (await j("GET", "/api/bots/default/sessions")).sessions.some(
+      (row) => row.id === treeParent && row.title === "发布前检查清单",
+    ),
+  );
+  await j("PUT", `/api/bots/default/sessions/${treeParent}/settings`, {
+    provider: "faux",
+    modelId: "tool",
+    thinkingLevel: "off",
+  });
+
+  const childTitle = "核对 Android 回归用例";
+
+  await say(
+    "default",
+    treeParent,
+    "session_new " + JSON.stringify({ bot: bots[0].id, title: childTitle, message: "Review" }),
+  );
+  await poll(async () => {
+    const list = await j("GET", "/api/bots/default/sessions");
+    const child = list.sessions.find((row) => row.parentId === treeParent && row.title === childTitle);
+
+    return child && !child.busy ? child : null;
+  }, "child session for switcher screenshots");
+
+  // Settle the parent with a normal reply so the switcher shows a clean finished row.
+  await j("PUT", `/api/bots/default/sessions/${treeParent}/settings`, {
+    provider: "faux",
+    modelId: "echo",
+    thinkingLevel: "off",
+  });
+  await say("default", treeParent, "确认发布前检查项");
+  await poll(async () => {
+    const list = await j("GET", "/api/bots/default/sessions");
+    const row = list.sessions.find((item) => item.id === treeParent);
+
+    return row && !row.busy ? row : null;
+  }, "parent session settles for switcher screenshots");
+
+  return { featuredTaskKey, childTitle, treePath: "/b/default" };
 }
 
 const desktop = { width: 1440, height: 900 };
@@ -292,7 +335,7 @@ if (design) await captureDesign({ origin, out, before, request: j, say });
 else await stock();
 
 async function stock() {
-  const { featuredTaskKey } = await seed();
+  const { featuredTaskKey, childTitle, treePath } = await seed();
 
   const shots = featuredTaskKey
     ? [...baseShots, ["task-detail", `/board/${featuredTaskKey}`, "light", desktop]]
@@ -326,6 +369,58 @@ async function stock() {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.screenshot({ path: `${out}/${name}.png` });
       await ctx.close();
+    }
+
+    for (const theme of ["light", "dark"]) {
+      // Desktop 1280: slim sidebar + Header Session Switcher Popover with parent/child tree.
+      const desktopCtx = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: 2,
+        colorScheme: theme,
+      });
+
+      await desktopCtx.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
+      const desktopPage = await desktopCtx.newPage();
+      await desktopPage.goto(origin + treePath);
+      await desktopPage.getByRole("main").waitFor();
+      await desktopPage.getByRole("button", { name: /^Switch session: Dex,/ }).waitFor();
+      await desktopPage.getByRole("button", { name: /^Switch session: Dex,/ }).click();
+      await desktopPage.getByTestId("session-switcher").waitFor();
+      await desktopPage.getByTestId("session-switcher").getByText(childTitle, { exact: true }).waitFor();
+      await desktopPage.waitForTimeout(300);
+      await desktopPage.evaluate(() => document.fonts.ready.then(() => undefined));
+      await desktopPage.screenshot({ path: `${out}/t137-desktop-switcher-${theme}.png` });
+      await desktopCtx.close();
+
+      // Mobile Web 390: normal unified header, More menu, Bottom Sheet Switcher.
+      const mobileCtx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2,
+        colorScheme: theme,
+        hasTouch: true,
+        isMobile: true,
+      });
+
+      await mobileCtx.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
+      const mobilePage = await mobileCtx.newPage();
+      await mobilePage.goto(origin + treePath);
+      await mobilePage.getByRole("main").waitFor();
+      await mobilePage.getByRole("button", { name: /^Switch session: Dex,/ }).waitFor();
+      await mobilePage.evaluate(() => document.fonts.ready.then(() => undefined));
+      await mobilePage.screenshot({ path: `${out}/t137-mobile-header-${theme}.png` });
+
+      await mobilePage.getByRole("button", { name: "More", exact: true }).click();
+      await mobilePage.getByRole("menuitem", { name: "Artifacts", exact: true }).waitFor();
+      await mobilePage.waitForTimeout(250);
+      await mobilePage.screenshot({ path: `${out}/t137-mobile-more-${theme}.png` });
+      await mobilePage.keyboard.press("Escape");
+
+      await mobilePage.getByRole("button", { name: /^Switch session: Dex,/ }).click();
+      await mobilePage.getByTestId("session-switcher").waitFor();
+      await mobilePage.getByTestId("session-switcher").getByText(childTitle, { exact: true }).waitFor();
+      await mobilePage.waitForTimeout(300);
+      await mobilePage.screenshot({ path: `${out}/t137-mobile-switcher-${theme}.png` });
+      await mobileCtx.close();
     }
 
     if (before) {

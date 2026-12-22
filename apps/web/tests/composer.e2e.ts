@@ -19,6 +19,19 @@ import {
   sendMessage,
 } from "../src/api/generated/sdk.gen";
 
+type SettingsScope = {
+  getByRole(
+    role: "button",
+    options: { name: string; exact: true },
+  ): { isVisible(): Promise<boolean>; click(): Promise<void> };
+};
+
+async function openSettings(scope: SettingsScope) {
+  const toggle = scope.getByRole("button", { name: "Session settings", exact: true });
+
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 test("the composer keeps every control reachable on a phone and on desktop", async ({ app, browser }) => {
   await app.open("/");
   const origin = new URL(await browser.url()).origin;
@@ -81,89 +94,103 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const toggle = button("Session settings");
       const settings = [model, location];
       const compact = width <= 520;
-      const desktopButton = page.getByTitle("Remote desktop: Local", { exact: true });
-      await desktopButton.waitFor();
+      const more = button("More");
+      await more.waitFor();
       // In a browser the entry opens the Viewer tab directly and closes the
       // panel again (covered by runner-desktop.e2e.ts). Block the popup so
       // the fallback panel stays mounted for the layout checks below.
       await page.evaluate(() => {
         window.open = () => null;
       });
-      // Icon-only entry: the Monitor glyph is the only visible content; the
-      // Runner name lives in the aria-label/tooltip, never as visible text.
-      expect(await desktopButton.getAttribute("aria-label")).toBe("Remote desktop: Local");
-      expect(await desktopButton.getAttribute("aria-pressed")).toBe("false");
-      expect((await desktopButton.textContent())?.trim()).toBe("");
-      expect(await desktopButton.locator("svg").count()).toBe(1);
-      // The Remote desktop entry lives in the top-right header actions, never
-      // in the composer card, and renders above the draft at every width.
-      expect(await card.getByTitle("Remote desktop: Local", { exact: true }).count()).toBe(0);
-      const headerBox = (await desktopButton.boundingBox())!;
+      // Remote desktop lives in the unified top-right More menu, never in the
+      // composer card, and the menu trigger renders above the draft at every width.
+      expect(await more.getAttribute("aria-label")).toBe("More");
+      await more.click();
+      const desktopItem = page.getByRole("menuitem", { name: "Remote desktop: Local", exact: true });
+      await desktopItem.waitFor();
+      expect((await desktopItem.textContent())?.trim()).toBe("Remote desktop: Local");
+      expect(await card.getByRole("menuitem", { name: /Remote desktop/ }).count()).toBe(0);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => desktopItem.isVisible()).toBe(false);
+      const headerBox = (await more.boundingBox())!;
       const draftBox = (await textbox.boundingBox())!;
       expect(headerBox.y + headerBox.height).toBeLessThanOrEqual(draftBox.y);
       expect(await activity.count()).toBe(0);
 
-      // At every width the settings start collapsed behind the same toggle, and
-      // the collapsed card is a single row with no blank where they would sit.
-      expect((await card.boundingBox())!.height).toBe(54);
-      expect(await toggle.isVisible()).toBe(true);
-      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-      expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([false, false]);
-
+      const toggleVisible = await toggle.isVisible();
       const idle = (await textbox.boundingBox())!;
+
+      if (toggleVisible) {
+        // Narrow composers start collapsed behind the same toggle, and the
+        // collapsed card is a single row with no blank where they would sit.
+        expect((await card.boundingBox())!.height).toBeLessThanOrEqual(60);
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([false, false]);
+      } else {
+        // Wide composers keep the settings inline in the control row.
+        expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([true, true]);
+      }
+
       await textbox.fill("One\nTwo\nThree\nFour");
       await expect.poll(async () => (await textbox.boundingBox())!.height).toBeGreaterThan(idle.height);
       const action = (await send.boundingBox())!;
       expect(action.y + action.height).toBeLessThanOrEqual(height);
-      await toggle.press("Enter");
-      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
 
       // Expanded, the input owns the row above and every button sits below it.
       async function expectControlsBelowDraft() {
         const draft = (await textbox.boundingBox())!;
 
         const boxes = await Promise.all(
-          [attach, toggle, send, ...settings].map((control) => control.boundingBox()),
+          [attach, send, ...(toggleVisible ? [toggle] : []), ...settings].map((control) =>
+            control.boundingBox(),
+          ),
         );
 
         for (const box of boxes) expect(box!.y).toBeGreaterThanOrEqual(draft.y + draft.height - 1);
       }
 
-      await expectControlsBelowDraft();
+      if (toggleVisible) {
+        await toggle.press("Enter");
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+        await expectControlsBelowDraft();
 
-      // Tab reaches the expanded settings in order without changing the draft.
-      async function tabTo(control: typeof model) {
-        await page.keyboard.press("Tab");
-        expect(await control.evaluate((el) => el === document.activeElement)).toBe(true);
+        // Tab reaches the expanded settings in order without changing the draft.
+        async function tabTo(control: typeof model) {
+          await page.keyboard.press("Tab");
+          expect(await control.evaluate((el) => el === document.activeElement)).toBe(true);
+        }
+
+        await tabTo(model);
+        await tabTo(location);
+        expect(await textbox.inputValue()).toBe("One\nTwo\nThree\nFour");
+
+        // Collapsing again hides them without leaving a blank row or losing the draft.
+        await toggle.click();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([false, false]);
+        const collapsedCard = (await card.boundingBox())!;
+        const collapsedDraft = (await textbox.boundingBox())!;
+        expect(
+          collapsedCard.y + collapsedCard.height - (collapsedDraft.y + collapsedDraft.height),
+        ).toBeLessThanOrEqual(10);
+        expect(await textbox.inputValue()).toBe("One\nTwo\nThree\nFour");
+
+        // And the same toggle re-expands them below the draft.
+        await toggle.press("Enter");
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+        await expectControlsBelowDraft();
+
+        // Resizing to a wide layout keeps every setting reachable inline; returning
+        // to the narrow width preserves the expanded state.
+        await page.setViewportSize({ width: 1000, height });
+        await expect.poll(() => settings[0].isVisible()).toBe(true);
+        await expect.poll(() => settings[1].isVisible()).toBe(true);
+        await page.setViewportSize({ width, height });
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+        await expectControlsBelowDraft();
+      } else {
+        await expectControlsBelowDraft();
       }
-
-      await tabTo(model);
-      await tabTo(location);
-      expect(await textbox.inputValue()).toBe("One\nTwo\nThree\nFour");
-
-      // Collapsing again hides them without leaving a blank row or losing the draft.
-      await toggle.click();
-      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-      expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([false, false]);
-      const collapsedCard = (await card.boundingBox())!;
-      const collapsedDraft = (await textbox.boundingBox())!;
-      expect(
-        collapsedCard.y + collapsedCard.height - (collapsedDraft.y + collapsedDraft.height),
-      ).toBeLessThanOrEqual(10);
-      expect(await textbox.inputValue()).toBe("One\nTwo\nThree\nFour");
-
-      // And the same toggle re-expands them below the draft.
-      await toggle.press("Enter");
-      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-      await expectControlsBelowDraft();
-
-      // Resizing across the old breakpoint neither forces them open nor shut.
-      await page.setViewportSize({ width: width <= 520 ? 1000 : 390, height });
-      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-      await expectControlsBelowDraft();
-      await page.setViewportSize({ width, height });
-      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-      await expectControlsBelowDraft();
 
       await textbox.fill("A draft");
       await Promise.all(settings.map((control) => card.locator(control).waitFor({ timeout: 5000 })));
@@ -189,10 +216,12 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         );
 
         const targets = await Promise.all(
-          [model, attach, send, remove, location, desktopButton, toggle].map(async (control) => ({
-            box: (await control.boundingBox())!,
-            name: await control.getAttribute("aria-label"),
-          })),
+          [model, attach, send, remove, location, more, ...(toggleVisible ? [toggle] : [])].map(
+            async (control) => ({
+              box: (await control.boundingBox())!,
+              name: await control.getAttribute("aria-label"),
+            }),
+          ),
         );
 
         for (const { box, name } of targets) {
@@ -216,7 +245,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       }
 
       // Then every primary control shares the row below the input.
-      const primary = [attach, toggle, send];
+      const primary = toggleVisible ? [attach, toggle, send] : [attach, send];
 
       const centers = await Promise.all(
         primary.map(async (control) => {
@@ -259,11 +288,11 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       await expect.poll(() => location.evaluate((el) => el === document.activeElement)).toBe(true);
       expect(await textbox.inputValue()).toBe("A draft");
 
-      // The header entry opens the desktop as the second column: beside the
+      // The More menu entry opens the desktop as the second column: beside the
       // chat on wide landscape screens, folded above it on narrow ones. The
       // same entry closes it again.
-      await desktopButton.click();
-      await expect.poll(() => desktopButton.getAttribute("aria-pressed")).toBe("true");
+      await more.click();
+      await desktopItem.click();
       const aside = page.locator('aside[aria-label="Remote desktop of Local"]');
       await aside.waitFor();
       const asideBox = (await aside.boundingBox())!;
@@ -276,8 +305,8 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         expect(asideBox.x).toBeGreaterThanOrEqual(chatBox.x + chatBox.width - 1);
       }
 
-      await desktopButton.click();
-      await expect.poll(() => desktopButton.getAttribute("aria-pressed")).toBe("false");
+      await more.click();
+      await desktopItem.click();
       await aside.waitFor({ state: "hidden" });
     }
 
@@ -409,7 +438,7 @@ test("Main and a new Session use the same inline settings without sending a draf
     await app.open(path);
     const textbox = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
     await textbox.fill("Keep this draft, do not send");
-    await screen.getByRole("button", "Session settings", { exact: true }).click();
+    await openSettings(screen);
     const location = screen.getByRole("button", "Session location", { exact: true });
     await location.click();
     const panel = screen.getByRole("dialog", "Session location", { exact: true });
@@ -493,7 +522,7 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
   await app.open(`/b/${bot.id}/s/${session.id}`);
   const draft = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
   await draft.fill("Draft after the race");
-  await screen.getByRole("button", "Session settings", { exact: true }).click();
+  await openSettings(screen);
   const location = screen.getByRole("button", "Session location", { exact: true });
   await location.click();
   const settings = screen.getByRole("dialog", "Session location");
@@ -567,7 +596,8 @@ test("selects the model and level together and clears both overrides", async ({ 
   const url = origin + "/api/bots/" + bot.id + "/sessions/" + session.id;
   const settings = async () => (await (await fetch(url)).json()).settings;
   await app.open("/b/" + bot.id + "/s/" + session.id);
-  await screen.getByRole("button", "Session settings", { exact: true }).click();
+  await screen.getByRole("textbox", "Message Level selection").waitFor();
+  await openSettings(screen);
   const trigger = screen.getByRole("button", "Set model", { exact: true });
   await trigger.click();
   const panel = screen.getByRole("dialog", "Session model");
@@ -629,7 +659,7 @@ test("rejects a project save if another client changes the previewed Runner", as
     await page.goto(origin + "/b/" + bot.id + "/s/" + session.id);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await page.getByRole("textbox", { name: "Message Location race" }).fill("Keep this draft");
-    await button("Session settings").click();
+    await openSettings(page);
     await button("Session location").click();
     await page.getByLabel("Directory path").fill("/tmp");
     await page.route(api + "/project", async (route) => {
@@ -678,7 +708,7 @@ test("keeps an unconfirmed location blocked after the dialog mutation expires", 
       .last()
       .setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Note") });
     await button("Remove note.txt").waitFor();
-    await button("Session settings").click();
+    await openSettings(page);
     await button("Session location").click();
     await page.getByLabel("Directory path").fill("/tmp");
     await page.route(api, (route) => route.abort());
@@ -744,7 +774,7 @@ test("requires confirmation when the inherited directory changes on the same Run
   await app.open(url);
   await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
   const button = (name: string) => screen.getByRole("button", name, { exact: true });
-  await button("Session settings").click();
+  await openSettings(screen);
   await button("Session location").click();
   await screen.getByText("Local · /tmp", { exact: true }).waitFor();
   await changeBot("", "/var/tmp");
@@ -768,7 +798,7 @@ test("rejects a workspace confirmation when a concurrent first message kept a pr
   const { url, request } = await locationFixture(new URL(await browser.url()).origin);
   await app.open(url);
   await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
-  await screen.getByRole("button", "Session settings", { exact: true }).click();
+  await openSettings(screen);
   await screen.getByRole("button", "Session location").click();
   await screen.getByRole("combobox", "Runner").selectOption({ value: "local" });
   await browser.route("**/sessions/" + request.path.sessionId + "/runner", async (route) => {
@@ -799,7 +829,7 @@ test("reopening Follow bot after a conflict shows the new machine", async ({ app
     await app.open(url);
     const button = (name: string) => screen.getByRole("button", name, { exact: true });
     await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
-    await button("Session settings").click();
+    await openSettings(screen);
     await button("Session location").click();
     const runner = screen.getByRole("combobox", "Runner");
     await runner.waitFor();

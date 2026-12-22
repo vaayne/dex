@@ -270,7 +270,7 @@ test("buildEmbeddedTitleMessage sends channel, automation, and parent metadata i
   });
 });
 
-test("the Web header Remote desktop entry is icon-only with an accessible name and a 44px touch target", async () => {
+test("the desktop Web header opens the uniform Session Switcher and keeps tools in the ••• menu", async () => {
   // Given a signed-in Web (non-embedded) chat whose Runner is the local host.
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
@@ -331,20 +331,14 @@ test("the Web header Remote desktop entry is icon-only with an accessible name a
     ),
   );
 
-  // Then the entry shows the Monitor icon alone: the Runner name and the
-  // "Remote desktop" wording live only in aria-label/title, the open state
-  // is reported, and the touch target is 44px (size-11) dropping to the
-  // 32px pointer size at sm, like the neighbouring session actions.
-  const labelAt = html.indexOf('aria-label="Remote desktop: Local"');
-  expect(labelAt).toBeGreaterThanOrEqual(0);
-  const buttonHtml = html.slice(html.lastIndexOf("<button", labelAt), html.indexOf("</button>", labelAt));
-  expect(buttonHtml).toContain('title="Remote desktop: Local"');
-  expect(buttonHtml).toContain('aria-pressed="false"');
-  expect(buttonHtml).toContain("<svg");
-  expect(buttonHtml).not.toMatch(/>\s*Local\s*<\//);
-  expect(buttonHtml).not.toMatch(/>\s*Remote desktop[^<]*<\//);
-  expect(buttonHtml).toMatch(/\bsize-11\b/);
-  expect(buttonHtml).toContain("sm:size-8");
+  // Then the title triggers the Session Switcher popover, the unique New session lives in the
+  // panel, and tools stay behind the unified ••• menu instead of external header icons.
+  expect(html).toContain('aria-label="Switch session: Dex QA, Main chat"');
+  expect(html).toContain("Main chat");
+  expect(html).toContain('aria-label="More"');
+  expect(html).not.toContain('aria-label="New isolated session"');
+  expect(html).not.toContain('aria-label="Session artifacts"');
+  expect(html).not.toContain('aria-label="Remote desktop: Local"');
 });
 
 test("buildEmbeddedDesktopMessage mirrors the header toggle and clears stale runners", () => {

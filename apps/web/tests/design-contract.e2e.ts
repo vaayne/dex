@@ -142,10 +142,10 @@ test.describe("design contracts", () => {
 
         const range = document.createRange();
 
-        if (textSpan) range.selectNodeContents(textSpan);
-        else if (textNode) range.selectNodeContents(textNode);
+        if (textNode) range.selectNodeContents(textNode);
+        else if (textSpan) range.selectNodeContents(textSpan);
 
-        const text = textSpan || textNode ? range.getBoundingClientRect() : undefined;
+        const text = textNode || textSpan ? range.getBoundingClientRect() : undefined;
 
         return {
           height: rect.height,
@@ -157,9 +157,9 @@ test.describe("design contracts", () => {
 
       return {
         sidebarWidth: sidebar.getBoundingClientRect().width,
+        board: row(sidebar.querySelector('nav[aria-label="Workspace"] a[href="/board"]')),
         bot: row(sidebar.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')),
-        session: row(sidebar.querySelector('nav[aria-label="Sessions"] a[href^="/b/"]')),
-        all: row(sidebar.querySelector('a[href="/sessions"]')),
+        settings: row(sidebar.querySelector('nav[aria-label="Settings"] a[href="/settings"]')),
         separatorTabIndex: sidebar.querySelector('[aria-label="Resize sidebar"]')?.getAttribute("tabindex"),
       };
     };
@@ -183,7 +183,11 @@ test.describe("design contracts", () => {
       ).toBeVisible();
       // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
       await expect(
-        browser.locator('#desktop-sidebar nav[aria-label="Sessions"] a[href^="/b/"]').first(),
+        browser.locator('#desktop-sidebar nav[aria-label="Workspace"] a[href="/board"]'),
+      ).toBeVisible();
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      await expect(
+        browser.locator('#desktop-sidebar nav[aria-label="Settings"] a[href="/settings"]'),
       ).toBeVisible();
       // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
       const measured = await browser.evaluate(measure);
@@ -191,8 +195,12 @@ test.describe("design contracts", () => {
       expect(measured, `sidebar measures at width ${width}`).not.toBeNull();
       expect(Math.abs(measured!.sidebarWidth - width)).toBeLessThanOrEqual(1);
 
-      const rows = [measured!.bot, measured!.session, measured!.all];
-      expect(rows.every(Boolean), `bot, session, and all-sessions rows render at width ${width}`).toBe(true);
+      const rows = [measured!.board, measured!.bot, measured!.settings];
+      expect(rows.every(Boolean), `board, bot, and settings rows render at width ${width}`).toBe(true);
+      let sessionsLists = 0;
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      sessionsLists = await browser.locator('#desktop-sidebar nav[aria-label="Sessions"]').count();
+      expect(sessionsLists, "the slim sidebar has no Sessions list").toBe(0);
 
       const centers = rows.map((r) => r!.leadCenter);
       const starts = rows.map((r) => r!.textStart - r!.edge);
@@ -250,40 +258,65 @@ test.describe("design contracts", () => {
     expect(Math.abs(drawerBot.height - Math.max(drawerBot.minHeight, 36))).toBeLessThanOrEqual(1);
   });
 
-  test("sidebar recent rows hide machine payload titles and keep bracketed readable titles", async ({
+  test("Session Switcher rows hide machine payload titles and keep bracketed readable titles", async ({
     app,
     browser,
     screen,
   }) => {
-    await browser.addInitScript(() => {
-      if (location.protocol === "about:") return;
-      localStorage.setItem("dex-sidebar", "open");
-      localStorage.setItem(
-        "dex-recent-sessions",
-        JSON.stringify([
-          { botId: "default", id: 421, title: 'bash {"command":"echo hello"}', at: 3 },
-          { botId: "default", id: 422, title: 'session_report {"text":"done"}', at: 2 },
-          { botId: "default", id: 423, title: "[iOS] 修复设置页", at: 1 },
-        ]),
-      );
-    });
-    await app.open("/");
-
-    const recent = screen.getByRole("region", { name: "Recent" });
-
-    await expect(recent.getByText("[iOS] 修复设置页")).toBeVisible();
-    await expect(recent.getByText(/bash \{"command"/)).toHaveCount(0);
-    await expect(recent.getByText(/session_report/)).toHaveCount(0);
-
-    const labels = await browser.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>('section[aria-label="Recent"] a')].map((a) =>
-        a.getAttribute("aria-label"),
-      ),
+    await browser.setViewport({ width: 1280, height: 800 });
+    await browser.route("**/api/bots/default/sessions", (route) =>
+      route.fulfill({
+        json: {
+          sessions: [
+            {
+              id: 421,
+              title: 'bash {"command":"echo hello"}',
+              channel: "web",
+              main: false,
+              runnerEditable: false,
+              cwd: "",
+              createdAt: 3,
+              updatedAt: 3,
+              busy: false,
+              settings: {},
+            },
+            {
+              id: 422,
+              title: 'session_report {"text":"done"}',
+              channel: "web",
+              main: false,
+              runnerEditable: false,
+              cwd: "",
+              createdAt: 2,
+              updatedAt: 2,
+              busy: false,
+              settings: {},
+            },
+            {
+              id: 423,
+              title: "[iOS] 修复设置页",
+              channel: "web",
+              main: false,
+              runnerEditable: false,
+              cwd: "",
+              createdAt: 1,
+              updatedAt: 1,
+              busy: false,
+              settings: {},
+            },
+          ],
+        },
+      }),
     );
+    await app.open("/b/default");
+    await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
+    const switcher = browser.locator('[data-testid="session-switcher"]');
 
-    expect(labels.some((label) => label?.startsWith("[iOS] 修复设置页"))).toBe(true);
-    expect(labels.some((label) => label?.includes("bash"))).toBe(false);
-    expect(labels.some((label) => label?.includes("session_report"))).toBe(false);
+    await expect(switcher.getByText("[iOS] 修复设置页", { exact: true })).toBeVisible();
+    await expect(switcher.getByText("Session #421", { exact: true })).toBeVisible();
+    await expect(switcher.getByText("Session #422", { exact: true })).toBeVisible();
+    await expect(switcher.getByText(/bash \{"command"/)).toHaveCount(0);
+    await expect(switcher.getByText(/session_report/)).toHaveCount(0);
   });
 
   test("core pages carry at most one accent-emphasis action", async ({ browser }) => {
@@ -699,7 +732,7 @@ test.describe("design contracts", () => {
     expect(panel.shadow).toContain(panel.warmShadow);
   });
 
-  test("mobile navigation drawer anchors its footer below All sessions and keeps 44px links", async ({
+  test("mobile navigation drawer anchors Settings in its fixed footer and keeps 44px links", async ({
     app,
     browser,
     screen,
@@ -717,19 +750,19 @@ test.describe("design contracts", () => {
     await screen.getByRole("button", /^Open navigation/).click();
     const drawer = screen.getByRole("dialog", "Navigation");
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole("link", "All sessions")).toBeVisible();
+    await expect(drawer.getByRole("link", "All sessions")).toHaveCount(0);
+    await expect(drawer.getByRole("link", "Settings", { exact: true })).toBeVisible();
 
     const layout = await browser.evaluate(() => {
       const dialog = document.querySelector('[role="dialog"][aria-label="Navigation"]');
 
       if (!dialog) return null;
-      const all = dialog.querySelector<HTMLElement>('a[aria-label="All sessions"]');
+      const botsNav = dialog.querySelector<HTMLElement>('nav[aria-label="Bots"]');
+      const botsScroll = botsNav?.parentElement;
       const settings = dialog.querySelector<HTMLElement>('a[href="/settings"]');
       const workspace = dialog.querySelector<HTMLElement>('a[href="dex-workspace://settings"]');
 
-      if (!all || !settings || !workspace) return null;
-
-      const allRect = all.getBoundingClientRect();
+      if (!botsNav || !botsScroll || !settings || !workspace) return null;
 
       const links = [...dialog.querySelectorAll<HTMLElement>("a")].map((link) => ({
         height: link.getBoundingClientRect().height,
@@ -737,19 +770,19 @@ test.describe("design contracts", () => {
       }));
 
       return {
-        allBottom: allRect.bottom,
+        botsBottom: botsScroll.getBoundingClientRect().bottom,
         settingsTop: settings.getBoundingClientRect().top,
         workspaceTop: workspace.getBoundingClientRect().top,
         links,
       };
     });
 
-    expect(layout, "drawer renders All sessions, Settings, and the workspace switcher").not.toBeNull();
-    expect(layout!.settingsTop, "Settings sits below All sessions").toBeGreaterThanOrEqual(
-      layout!.allBottom - 1,
+    expect(layout, "drawer renders Bots, Settings, and the workspace switcher").not.toBeNull();
+    expect(layout!.settingsTop, "Settings sits below the Bots list").toBeGreaterThanOrEqual(
+      layout!.botsBottom - 1,
     );
-    expect(layout!.workspaceTop, "workspace switcher sits below All sessions").toBeGreaterThanOrEqual(
-      layout!.allBottom - 1,
+    expect(layout!.workspaceTop, "workspace switcher sits below the Bots list").toBeGreaterThanOrEqual(
+      layout!.botsBottom - 1,
     );
     expect(layout!.links.length).toBeGreaterThan(0);
 

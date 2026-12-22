@@ -138,7 +138,7 @@ async function createBot(dex: string, name: string, modelId = "echo") {
   return id;
 }
 
-test("keeps Board, Artifacts, and Integrations above Bots and Settings in the fixed footer", async ({
+test("keeps Board and Integrations above Bots and Settings in the fixed footer", async ({
   app,
   browser,
   screen,
@@ -171,12 +171,7 @@ test("keeps Board, Artifacts, and Integrations above Bots and Settings in the fi
     };
   });
 
-  expect(layout.topLabels).toEqual([
-    expect.stringMatching(/^Board/),
-    "Automations",
-    "Artifacts",
-    "Integrations",
-  ]);
+  expect(layout.topLabels).toEqual([expect.stringMatching(/^Board/), "Integrations"]);
   expect(layout.footerLabels).toEqual(["Settings"]);
   expect(layout.workspaceAboveBots).toBe(true);
   expect(layout.bottom <= layout.height).toBe(true);
@@ -198,7 +193,7 @@ test("keeps Board, Artifacts, and Integrations above Bots and Settings in the fi
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
 
   // A global page has no Bot actions.
-  await expect(screen.getByRole("button", "New isolated session", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
 
   // The phone Drawer keeps both Board and Settings above Bots.
   await browser.setViewport({ width: 390, height: 640 });
@@ -343,9 +338,9 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("dialog", "Navigation").getByRole("link", `${name}, instructions draft`).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // The phone header keeps Session artifacts visible and names the draft in More.
+    // The phone header has no Session artifacts button; More names the unsaved draft on Bot settings.
     const artifacts = browser.locator("main").getByRole("button", "Session artifacts", { exact: true });
-    await expect(artifacts).toBeVisible();
+    await expect(artifacts).toHaveCount(0);
     await screen.getByRole("button", "More", { exact: true }).tap();
     await expect(screen.getByRole("menuitem", /Bot settings.*Unsaved draft/)).toBeVisible();
   } finally {

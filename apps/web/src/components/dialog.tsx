@@ -11,6 +11,32 @@ import {
 } from "./ui/dialog";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "./ui/drawer";
 
+/** A custom-content bottom sheet (and half-height drawer) that keeps the overlay ownership here. */
+export function BottomSheet({
+  open,
+  onOpenChange,
+  title,
+  className,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  useNativeBackOverlay(open, () => onOpenChange(false));
+
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange}>
+      <DrawerContent className={className}>
+        <DrawerTitle className="sr-only">{title}</DrawerTitle>
+        {open ? children : null}
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
 type ModalProps = {
   title: string;
   description?: ReactNode;

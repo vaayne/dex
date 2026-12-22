@@ -148,6 +148,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	s.sessionsOpen = core.NewSignal(cx, false)
 	s.sessionsQuery = core.NewSignal(cx, "")
 	s.sessionsFilter = core.NewSignal(cx, "all")
+	s.switcherPopoverOpen = core.NewSignal(cx, false)
+	s.switcherBot = core.NewSignal(cx, "")
 	s.reload = core.NewSignal(cx, 0)
 	// Touch tablets keep a docked sidebar in the HIG 320-360pt band at every
 	// width; pointer windows keep the resizable 180-360pt sidebar.
@@ -299,6 +301,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	}
 	s.open = func(next nativeRoute) {
 		s.sessionsOpen.Set(false)
+		if s.switcherPopoverOpen != nil {
+			s.switcherPopoverOpen.Set(false)
+		}
 		drawerOpen.Set(false)
 		switch next.kind {
 		case routeSettingsIndex:
@@ -353,7 +358,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		return tabParent(r, from)
 	}
 	s.showTabBar = func() bool {
-		return tabs() && (phoneNav(cx) || parent() == nil) && !activeOverlay() && !s.sessionsOpen.Get() && !s.search.Get() && !s.createBot.Get() && !s.switcherOpen.Get() && cx.Env().KeyboardHeight() == 0
+		return tabs() && (phoneNav(cx) || parent() == nil) && !activeOverlay() && !s.sessionsOpen.Get() && !s.switcherPopoverOpen.Get() && !s.search.Get() && !s.createBot.Get() && !s.switcherOpen.Get() && cx.Env().KeyboardHeight() == 0
 	}
 	s.showBack = func() bool { return (tabs() || rootsInSidebar) && (activeOverlay() || parent() != nil) }
 	// NSGo dismisses the native preview dialog before dispatching to the shell Back handler.
@@ -361,6 +366,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		switch {
 		case s.switcherOpen != nil && s.switcherOpen.Get():
 			s.switcherOpen.Set(false)
+		case s.switcherPopoverOpen != nil && s.switcherPopoverOpen.Get():
+			s.switcherPopoverOpen.Set(false)
 		case s.sessionsOpen.Get():
 			s.sessionsOpen.Set(false)
 		case s.createBot.Get():
@@ -387,16 +394,24 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		s.search.Set(true)
 	})
 
-	sessionsExpanded := core.NewSignal(cx, true)
-	mainInSessions := core.NewSignal(cx, false)
+	cx.OnKey("mod+j", func() {
+		r := active()
+		if r.kind != routeChat || r.botID == "" {
+			return
+		}
+		if phoneNav(cx) {
+			s.openSessionsSheet()
+			return
+		}
+		s.openHeaderSwitcher(r.botID)
+	})
+
 	selectRow := func(id string) {
 		if page, ok := strings.CutPrefix(id, "settings-"); ok {
 			s.open(workspaceWebRoute("/settings/" + page))
 			return
 		}
-		key, isBot := strings.CutPrefix(id, "bot:")
-		// Only Main has a session key with a zero ID.
-		mainInSessions.Set(!isBot && strings.HasSuffix(key, ":0"))
+		key, _ := strings.CutPrefix(id, "bot:")
 		s.selectAction(key)
 	}
 	selectedRoute := func() string {
@@ -415,7 +430,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				r.sessionID = 0
 			}
 			key := nativeAction{Action: "openSession", BotID: r.botID, SessionID: r.sessionID}.key()
-			if r.sessionID == 0 && (!mainInSessions.Get() || !sessionsExpanded.Get()) {
+			if r.sessionID == 0 {
 				return "bot:" + key
 			}
 			return key
@@ -540,7 +555,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				roots.Note = core.View{Style: core.Style{Padding: core.Edges{Top: 4}}, Children: []core.Node{searchButton}}
 			}
 		}
-		var sessions []ui.SidebarSection
 		for _, item := range m.Items {
 			switch item.ID {
 			case "bots", "board", "integrations", "settings":
@@ -563,31 +577,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					return nil
 				}))
 				roots.Items = append(roots.Items, ui.SidebarItem{TestID: "workspace-" + item.ID, ID: item.ID, Text: label, Content: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinHeight: core.Pt(rowMin)}, Children: nodes}})
-			case "sessions":
-				groups := s.filteredSessionSections(cx, false, nil)
-				if rootsInSidebar {
-					title := locales.Sessions(cx)
-					if notificationSegment(m.CurrentBotID) {
-						title = s.botName(cx, m.CurrentBotID) + " " + title
-					}
-					section := ui.SidebarSection{TestID: "sidebar-sessions", Title: title, Collapsible: true, Open: sessionsExpanded.Get, OnOpenChange: sessionsExpanded.Set}
-					main := nativeAction{Action: "openSession", BotID: m.CurrentBotID}.key()
-					listed := slices.ContainsFunc(groups, func(group ui.SidebarSection) bool {
-						return slices.ContainsFunc(group.Items, func(item ui.SidebarItem) bool { return strings.TrimPrefix(item.ID, "unread:") == main })
-					})
-					if notificationSegment(m.CurrentBotID) && !listed {
-						section.Items = []ui.SidebarItem{{TestID: "sidebar-main", ID: main, Text: locales.MainChat(cx), Icon: lucide.House}}
-					}
-					sessions = append(sessions, section)
-					if !sessionsExpanded.Get() {
-						continue
-					}
-				}
-				sessions = append(sessions, groups...)
-				sessions = append(sessions, ui.SidebarSection{Items: []ui.SidebarItem{{ID: item.ID, TestID: "sidebar-all-sessions", Text: locales.AllSessions(cx), Icon: lucide.Activity}}})
 			}
 		}
-		return append([]ui.SidebarSection{roots, bots}, sessions...)
+		return []ui.SidebarSection{roots, bots}
 	}
 
 	colors := ui.ColorsOf(cx)
@@ -828,16 +820,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			id := read().ID
 			selected := func() bool {
 				r := active()
-				if android && r.kind == routeSessions {
-					return id == "sessions"
-				}
 				return navigationItems[routeTab(r)] == id
-			}
-			if id == "sessions" {
-				if android {
-					return railButton("rail-sessions", locales.Sessions(cx), selected, func() { s.openSessionsSheet() }, ui.Icon(lucide.Activity, railIcon, colors.Muted))
-				}
-				return nil
 			}
 			icon := rootIcons[id]
 			if icon == nil {

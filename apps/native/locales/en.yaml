@@ -94,11 +94,15 @@ search: Search
 searchPlaceholder: Search Bots, pages, and actions
 sessions: Sessions
 allSessions: All sessions
+newSession: New session
+childSession: Child session
+searchSessions: Search sessions or Task key
+switchSession: Switch session
 noBackgroundSessions: No background sessions yet.
-mainChat: Main Chat
+mainChat: Main chat
 newIsolatedSession: New isolated session
 runningSessions: "{count} running"
-botSettings: Bot Settings
+botSettings: Bot settings
 channels: Channels
 automations: Automations
 vault: Vault

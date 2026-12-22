@@ -57,15 +57,23 @@ func TestSidebarUsesLatestNavigationModel(t *testing.T) {
 	t.Parallel()
 	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
 	embeddedRoute(app, "/b/default")
-	app.WaitFor("id:desktop-sidebar >> text:Review", time.Second)
+	app.WaitFor("id:desktop-sidebar >> text:Dex", time.Second)
+	model := sampleNavigation(t)
+	model.Bots = []navigationBot{{ID: "default", Name: "Renamed"}}
+	sendNavigation(t, app, model)
+	app.WaitFor("id:desktop-sidebar >> text:Renamed", time.Second)
+
+	// The switcher reads the same live model: the session row updates and disappears with it.
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:session-switcher >> text:Review", time.Second)
 	app.AccessibilityAction("id:session-default-2", core.ActionActivate)
 	if !webCommand(app, "dex-native-action", `{"action":"openSession","botId":"default","sessionId":2}`) {
 		t.Fatal("missing session action")
 	}
-	model := sampleNavigation(t)
+	app.Press("id:bot-header-menu")
 	model.SessionGroups = []navigationGroup{}
 	sendNavigation(t, app, model)
-	app.WaitForGone("id:session-default-2", time.Second)
+	app.WaitForGone("id:session-switcher >> text:Review", time.Second)
 }
 
 func TestUserOpensSessionsFromTheDesktopMenu(t *testing.T) {
