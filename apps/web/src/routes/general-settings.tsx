@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { useBotSettings } from "../lib/bot-scope";
 import { PhoneQuota, QuotaButton } from "../components/provider-quota";
-import { isEmbeddedNativeWeb } from "../lib/native-host";
+import { hasNativeBridge, playHaptic } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { Failure, Loading } from "../components/feedback";
 import { ModelSettings } from "../components/model-settings";
@@ -42,13 +42,16 @@ export function GeneralSettingsPage() {
                 id="wide-reading-width"
                 aria-describedby="wide-reading-width-hint"
                 checked={wide}
-                onCheckedChange={toggleChatWidth}
+                onCheckedChange={() => {
+                  playHaptic("light");
+                  toggleChatWidth();
+                }}
               />
             </SettingRow>
           </div>
         </Panel>
       </Section>
-      {isEmbeddedNativeWeb() ? <WorkspaceSettings /> : null}
+      {hasNativeBridge() ? <WorkspaceSettings /> : null}
       {settings.isPending ? (
         <Loading />
       ) : settings.isError ? (

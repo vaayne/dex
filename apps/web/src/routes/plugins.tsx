@@ -1,3 +1,4 @@
+import { playHaptic } from "../lib/native-host";
 import { useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -250,7 +251,10 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
             checked={plugin.enabled}
             disabled={toggle.isPending}
             aria-label={`Enable ${name}`}
-            onCheckedChange={(checked) => toggle.mutate(checked)}
+            onCheckedChange={(checked) => {
+              playHaptic("light");
+              toggle.mutate(checked);
+            }}
           />
           <Button variant="secondary" size="sm" onClick={() => setDialog("config")}>
             Config
@@ -458,10 +462,24 @@ function SourceDialog({
       </Field>
       <div className="flex flex-wrap gap-4 text-sm">
         <label className="flex items-center gap-2">
-          <Switch checked={enabled} onCheckedChange={setEnabled} /> Enable Source
+          <Switch
+            checked={enabled}
+            onCheckedChange={(checked) => {
+              playHaptic("light");
+              setEnabled(checked);
+            }}
+          />{" "}
+          Enable Source
         </label>
         <label className="flex items-center gap-2">
-          <Switch checked={holdUnmatched} onCheckedChange={setHoldUnmatched} /> Hold unmatched Events
+          <Switch
+            checked={holdUnmatched}
+            onCheckedChange={(checked) => {
+              playHaptic("light");
+              setHoldUnmatched(checked);
+            }}
+          />{" "}
+          Hold unmatched Events
         </label>
       </div>
       <ConfigField

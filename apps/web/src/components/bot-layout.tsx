@@ -21,12 +21,12 @@ import { readableSessionTitle } from "../lib/session-title";
 import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
-import { InPaneContext, MainPane, MenuButton, ShellContext } from "./page";
+import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { sessionKey, updateRecents } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
 import {
+  hasNativeBridge,
   isEmbeddedNativeWeb,
-  isNativeWorkspace,
   postNativeHost,
   useNativeBackOverlay,
 } from "../lib/native-host";
@@ -205,7 +205,7 @@ function BotView() {
 }
 
 function BotPane({ settings }: { settings: Settings }) {
-  const { activity, phone } = useContext(ShellContext);
+  const { activity, phone, registerSwitcher } = useContext(ShellContext);
   const botId = useBotId();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
@@ -262,7 +262,7 @@ function BotPane({ settings }: { settings: Settings }) {
   }
 
   const embedded = isEmbeddedNativeWeb();
-  const mountMain = onMain || visitedMain || isNativeWorkspace();
+  const mountMain = onMain || visitedMain || hasNativeBridge();
 
   const needsParent = Boolean(
     !session.data?.main &&
@@ -312,7 +312,12 @@ function BotPane({ settings }: { settings: Settings }) {
     return () => window.removeEventListener("dex-host-ready", report);
   }, [embedded, openSession, path, session.data, needsParent, parent.data]);
 
-  const isChat = onMain || openSession > 0;
+  const isChat = chatRoute;
+
+  useEffect(() => {
+    if (!embedded && isChat) return registerSwitcher?.(() => setSwitcherOpen((open) => !open));
+  }, [embedded, isChat, registerSwitcher]);
+  useNativeBackOverlay(!embedded && !phone && switcherOpen, () => setSwitcherOpen(false));
   const isMain = onMain || Boolean(shown?.main);
   const desktopRunnerName = desktopRunner?.name ?? "";
   const desktopEntryAvailable = desktopAvailable && Boolean(desktopRunner);
@@ -396,14 +401,12 @@ function BotPane({ settings }: { settings: Settings }) {
       onClick={phone ? () => setSwitcherOpen(true) : undefined}
       aria-label={`Switch session: ${settings.bot.name}, ${sessionTitle}`}
       aria-haspopup={phone ? "dialog" : undefined}
-      className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
+      className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
     >
       <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
         <BotAvatar bot={settings.bot} className="size-4 shrink-0 rounded text-xs" />
-        <span className="truncate">
-          {settings.bot.name}
-          {childSession ? " · Child session" : ""}
-        </span>
+        <span className="truncate">{settings.bot.name}</span>
+        {childSession ? <span className="shrink-0">· Child session</span> : null}
       </span>
       <span className="flex min-w-0 max-w-full items-center gap-1 text-sm font-semibold text-foreground">
         <span id="page-title" tabIndex={-1} className="min-w-0 truncate outline-none">
@@ -443,7 +446,13 @@ function BotPane({ settings }: { settings: Settings }) {
     <InPaneContext.Provider value>
       <section className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar">
         {!embedded ? (
-          <header className="dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4">
+          <header
+            className={cn(
+              "dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4",
+              isChat && "dex-chat-titlebar",
+            )}
+          >
+            <MobileBackLink />
             <MenuButton />
             <div className="flex min-w-0 flex-1 items-center">
               {isChat ? (
@@ -533,7 +542,7 @@ function BotPane({ settings }: { settings: Settings }) {
             </div>
           </header>
         ) : null}
-        {phone && !embedded ? (
+        {phone && !embedded && isChat ? (
           <SessionSwitcherSheet open={switcherOpen} onOpenChange={setSwitcherOpen} {...switcherProps} />
         ) : null}
         <div

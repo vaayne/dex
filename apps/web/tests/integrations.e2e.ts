@@ -181,7 +181,7 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   await workspace.getByRole("link", "Integrations", { exact: true }).tap();
   await expect(browser).toHaveURL("/integrations");
   await expect(screen.getByRole("heading", "Integrations", { exact: true })).toBeVisible();
-  const tabs = screen.getByRole("group", "Integration type");
+  const tabs = screen.getByRole("group", "Integration section");
   await expect(tabs.getByRole("button")).toHaveCount(4);
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
@@ -195,20 +195,15 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   // A global page has no Bot actions.
   await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);
 
-  // The phone Drawer keeps both Board and Settings above Bots.
+  // Chat returns to the Bots tab. The four root destinations are available there.
   await browser.setViewport({ width: 390, height: 640 });
   await app.open("/b/default");
-  await screen.getByRole("button", /^Open navigation/).tap();
-
-  const drawer = screen.getByRole("dialog", "Navigation");
-
-  await expect(drawer.getByRole("navigation", "Workspace").getByRole("link", /^Board/)).toBeVisible();
-  await expect(
-    drawer.getByRole("navigation", "Workspace").getByRole("link", "Integrations", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    drawer.getByRole("navigation", "Settings").getByRole("link", "Settings", { exact: true }),
-  ).toBeVisible();
+  const primaryTabs = screen.getByRole("navigation", "Primary navigation");
+  await expect(primaryTabs).toBeHidden();
+  await screen.getByRole("link", "Back to Bots").tap();
+  await expect(primaryTabs.getByRole("link", /^Board/)).toBeVisible();
+  await expect(primaryTabs.getByRole("link", "Integrations", { exact: true })).toBeVisible();
+  await expect(primaryTabs.getByRole("link", /^Settings/)).toBeVisible();
 
   // On the narrow window, Add MCP server fits without clipped choices, even with Advanced options open.
   await app.open("/integrations?bot=default");
@@ -333,9 +328,8 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await browser.setViewport({ width: 390, height: 720 });
     await app.open(`/b/${id}/bot`);
     await screen.getByRole("textbox", "Shared instructions").fill("Unsaved draft from the menu test");
-    // A page load discards the draft, so open Main from the drawer.
-    await screen.getByRole("button", /^Open navigation/).tap();
-    await screen.getByRole("dialog", "Navigation").getByRole("link", `${name}, instructions draft`).tap();
+    // Use the header Back link to keep the draft in the running app.
+    await screen.getByRole("link", "Back", { exact: true }).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
     // The phone header has no Session artifacts button; More names the unsaved draft on Bot settings.
@@ -368,7 +362,9 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
     // An old Bot parameter does not select a Bot. A target on the dialog does.
     await app.open(`/integrations?bot=${id}`);
     await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
-    // The only picker on the page filters the catalog. No Bot picker appears.
+    // Browsing presets reveals the category picker. The dialog owns the Bot picker.
+    await expect(screen.getByRole("combobox")).toHaveCount(0);
+    await screen.getByRole("button", /^Browse official presets/).tap();
     await expect(screen.getByRole("combobox")).toHaveCount(1);
     await expect(screen.getByRole("combobox", "MCP category", { exact: true })).toHaveCount(1);
     await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
@@ -542,8 +538,9 @@ test("switches directories without losing the target and searches all presets", 
   await screen.getByRole("button", "MCP", { exact: true }).tap();
   await expect(browser).toHaveURL("/integrations?section=mcp&target=default");
   await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
-  await screen.getByRole("heading", "MCP", { exact: true }).press("Tab");
+  await browser.keyboard.press("Tab");
   await expect.poll(focus).toBe("mcp-catalog-search");
+  await screen.getByRole("button", /^Browse official presets/).tap();
 
   // Given official presets, when the Owner views the directory, then a known product shows its own
   // inline icon in its brand color, and another preset keeps its initial. Both tiles are decorative.
@@ -559,7 +556,7 @@ test("switches directories without losing the target and searches all presets", 
       const paths = [...(svg?.querySelectorAll("path") ?? [])];
       const box = svg?.getBoundingClientRect();
       const fills = paths.map((path) => getComputedStyle(path).fill);
-      const color = svg ? getComputedStyle(svg).color : "";
+      const color = svg ? getComputedStyle(svg).fill : "";
 
       return {
         hidden: tile.getAttribute("aria-hidden"),
@@ -628,6 +625,7 @@ test("returns focus to the MCP dialog trigger or the directory heading", async (
 
   const dialog = screen.getByRole("dialog", "Add MCP server");
 
+  await screen.getByRole("button", /^Browse official presets/).click();
   await screen.getByRole("button", "Add Notion", { exact: true }).click();
   await dialog.getByRole("button", "Cancel", { exact: true }).click();
   await expect.poll(focusedLabel).toBe("Add Notion");
@@ -820,6 +818,7 @@ test("prefills an official MCP preset and adds a registry server with a vault he
 
   try {
     // When the owner chooses a preset, then its name, endpoint and OAuth option are ready.
+    await screen.getByRole("button", /^Browse official presets/).tap();
     await screen.getByRole("button", "Add Notion", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "Add MCP server");
     await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("notion");
@@ -929,6 +928,7 @@ test("adds Google MCP presets with a registered client and reuses its vault secr
 
   try {
     // Given a Google preset, the Owner needs a Web application client and a scope.
+    await screen.getByRole("button", /^Browse official presets/).tap();
     await screen.getByRole("button", "Add Gmail", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "Add MCP server");
     const add = dialog.getByRole("button", "Add server", { exact: true });

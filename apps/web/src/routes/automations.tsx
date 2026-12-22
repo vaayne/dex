@@ -1,3 +1,4 @@
+import { playHaptic } from "../lib/native-host";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -111,7 +112,10 @@ function EnabledSwitch({ automation }: { automation: Automation }) {
           checked={automation.enabled}
           disabled={update.isPending}
           aria-label={`Enable ${automation.name}`}
-          onCheckedChange={() => update.change({ enabled: !automation.enabled })}
+          onCheckedChange={() => {
+            playHaptic("light");
+            update.change({ enabled: !automation.enabled });
+          }}
         />
       </span>
       {update.isError ? <Failure title="Could not change automation" error={update.error} /> : null}

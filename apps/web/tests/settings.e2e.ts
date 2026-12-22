@@ -102,12 +102,24 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
 test("keeps all Settings pages available in a narrow browser", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/settings");
-  await expect(browser).toHaveURL("/settings/general");
-  await expect(screen.getByRole("button", /^Open navigation/)).toBeVisible();
-  const pages = screen.getByRole("navigation", "Settings pages");
-  await expect(pages.getByRole("link")).toHaveCount(4);
-  await pages.getByRole("link", "About", { exact: true }).click();
-  await expect(browser).toHaveURL("/settings/about");
+  await expect(browser).toHaveURL("/settings");
+  const tabs = screen.getByRole("navigation", "Primary navigation");
+  await expect(tabs.getByRole("link", /^Settings/)).toHaveAttribute("aria-current", "page");
+
+  /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
+  for (const [label, path] of [
+    ["General", "general"],
+    ["Providers", "providers"],
+    ["Runners", "runners"],
+    ["About", "about"],
+  ]) {
+    await screen.getByRole("link", label, { exact: true }).click();
+    await expect(browser).toHaveURL(`/settings/${path}`);
+    await expect(tabs).toBeHidden();
+    await screen.getByRole("link", "Back to Settings").click();
+    await expect(browser).toHaveURL("/settings");
+  }
+  /* eslint-enable no-await-in-loop */
 });
 
 test("uses the single-page Bot settings profile and unified Secrets", async ({ app, browser, screen }) => {
@@ -132,7 +144,7 @@ test("uses the single-page Bot settings profile and unified Secrets", async ({ a
   await expect(screen.getByRole("link", /Inherited shared secrets/)).toHaveCount(0);
   await screen.getByRole("link", /MCP, Skills, Plugins, and Secrets/).tap();
   await expect(browser).toHaveURL("/b/default/integrations");
-  const tabs = screen.getByRole("group", "Integration type");
+  const tabs = screen.getByRole("group", "Integration section");
   await expect(tabs.getByRole("button")).toHaveCount(4);
   await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Reload", { exact: true }).tap();

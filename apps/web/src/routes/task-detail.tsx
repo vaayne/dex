@@ -152,7 +152,13 @@ function TaskWorkspace({
 
       if (error) throw new Error(errorText(error));
     },
-    onSuccess: () => invalidateTasks(client),
+    onSuccess: (_, { status }) => {
+      if (status === "in_progress") playHaptic("medium");
+
+      if (status === "done") playHaptic("success");
+
+      return invalidateTasks(client);
+    },
   });
 
   const actionsMenu = (

@@ -7,15 +7,15 @@ import {
   type Ref,
 } from "react";
 import { Link } from "@tanstack/react-router";
-import { Menu, PanelLeft } from "lucide-react";
+import { ArrowLeft, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
-import { isEmbeddedNativeWeb } from "../lib/native-host";
+import { isEmbeddedNativeWeb, playHaptic } from "../lib/native-host";
 
 export const ShellContext = createContext<{
   phone?: boolean;
-  openDrawer: () => void;
+  mobileBack?: { href: string; label: string };
   openSearch: () => void;
-  attention: boolean;
+  registerSwitcher?: (fn: () => void) => () => void;
   activity?: ReactNode;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
   sidebar?: {
@@ -24,9 +24,7 @@ export const ShellContext = createContext<{
     attention: boolean;
   };
 }>({
-  openDrawer: () => {},
   openSearch: () => {},
-  attention: false,
 });
 
 export function HeaderBreadcrumb({
@@ -62,6 +60,7 @@ function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode 
 
   return (
     <header className="dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar pr-2 pl-3 sm:bg-card sm:pl-4">
+      <MobileBackLink />
       <MenuButton />
       <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none max-sm:justify-center max-sm:text-base max-sm:tracking-tight">
         {title}
@@ -78,54 +77,55 @@ function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode 
   );
 }
 
-/**
- * The first control of the header. Below lg it opens the drawer. From lg on, it shows the sidebar
- * again after the user hid it; the sidebar holds its own Hide button.
- */
-export function MenuButton() {
-  const { openDrawer, attention, sidebar } = useContext(ShellContext);
-  const sidebarLabel = sidebar?.attention ? "Show sidebar, Board needs attention" : "Show sidebar";
+export function MobileBackLink() {
+  const { phone, mobileBack } = useContext(ShellContext);
+
+  if (!phone) return null;
+
+  if (!mobileBack) return <span aria-hidden className="w-11 shrink-0 sm:hidden" />;
+
+  const [parent, query] = mobileBack.href.split("?");
 
   return (
-    <>
-      {sidebar && !sidebar.open ? (
-        <button
-          type="button"
-          aria-label={sidebarLabel}
-          title={sidebarLabel}
-          onClick={sidebar.toggle}
-          className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:flex"
-        >
-          <PanelLeft size={16} />
-          {sidebar.attention ? (
-            <span
-              aria-hidden
-              className="absolute top-1 right-1 size-2 rounded-full bg-orange-solid ring-2 ring-background"
-            />
-          ) : null}
-        </button>
-      ) : null}
-      <button
-        type="button"
-        aria-label={attention ? "Open navigation, Board needs attention" : "Open navigation"}
-        onClick={openDrawer}
-        className="relative -ml-1 flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:hidden"
-      >
-        <Menu size={18} />
-        {attention ? (
-          <span
-            aria-hidden
-            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-orange-solid ring-2 ring-background"
-          />
-        ) : null}
-      </button>
-    </>
+    <Link
+      to={parent}
+      search={Object.fromEntries(new URLSearchParams(query))}
+      aria-label={mobileBack.label}
+      onClick={() => playHaptic("selection")}
+      className="flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+    >
+      <ArrowLeft className="size-5" aria-hidden />
+    </Link>
   );
+}
+
+/** Restores the desktop sidebar after the user hides it. */
+export function MenuButton() {
+  const { sidebar } = useContext(ShellContext);
+  const sidebarLabel = sidebar?.attention ? "Show sidebar, Board needs attention" : "Show sidebar";
+
+  return sidebar && !sidebar.open ? (
+    <button
+      type="button"
+      aria-label={sidebarLabel}
+      title={sidebarLabel}
+      onClick={sidebar.toggle}
+      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:flex"
+    >
+      <PanelLeft size={16} />
+      {sidebar.attention ? (
+        <span
+          aria-hidden
+          className="absolute top-1 right-1 size-2 rounded-full bg-orange-solid ring-2 ring-background"
+        />
+      ) : null}
+    </button>
+  ) : null;
 }
 
 export const InPaneContext = createContext(false);
 
-/** The rounded main pane. Below lg it has a small bar with the drawer button. */
+/** The main pane with its own header and scroll area. */
 export function MainPane({
   children,
   headerTitle = "dex",

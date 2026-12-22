@@ -1,0 +1,43 @@
+import { expect, test } from "vite-plus/test";
+import { formatTabBadge, isMobileTabRoot, mobileBackLabel, mobileParentRoute } from "./mobile-nav";
+
+test.each(["/bots", "/board", "/integrations", "/settings"])(
+  "keeps tabs on %s and its trailing slash",
+  (path) => {
+    expect(isMobileTabRoot(path)).toBe(true);
+    expect(isMobileTabRoot(path + "/")).toBe(true);
+    expect(isMobileTabRoot(path + "/other")).toBe(false);
+  },
+);
+
+test.each([
+  ["/b/default", "", "/bots", "Back to Bots"],
+  ["/b/default/s/42", "", "/bots", "Back to Bots"],
+  ["/board/T-143", "", "/board", "Back to Board"],
+  ["/settings/general", "", "/settings", "Back to Settings"],
+  ["/b/default/bot", "", "/b/default", "Back"],
+  ["/b/default/integrations", "", "/b/default/bot", "Back"],
+  ["/b/default/skills", "", "/b/default/bot", "Back"],
+  ["/b/default/channels", "", "/b/default/bot", "Back"],
+  ["/b/default/channels/telegram", "", "/b/default/bot", "Back"],
+  ["/b/default/automations/daily", "", "/automations?bot=default", "Back to Automations"],
+  ["/artifacts", "?bot=work", "/b/work", "Back"],
+  ["/automations", "?bot=work", "/b/work", "Back"],
+  ["/sessions", "?bot=work", "/b/work", "Back"],
+  ["/artifacts", "", "/bots", "Back to Bots"],
+  ["/automations", "", "/bots", "Back to Bots"],
+  ["/sessions", "", "/bots", "Back to Bots"],
+  ["/unknown", "", "/bots", "Back to Bots"],
+])("returns from %s with query %s", (path, query, parent, label) => {
+  expect(isMobileTabRoot(path)).toBe(false);
+  expect(mobileParentRoute(path, query)).toBe(parent);
+  expect(mobileBackLabel(path, query)).toBe(label);
+});
+
+test.each([
+  [-1, ""],
+  [0, ""],
+  [1, "1"],
+  [99, "99"],
+  [100, "99+"],
+] as const)("displays a badge for %i items", (count, label) => expect(formatTabBadge(count)).toBe(label));

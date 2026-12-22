@@ -18,23 +18,18 @@ import {
 
 const separatorSelector = '[aria-label="Resize sidebar"]';
 
-test("phone Back dismisses navigation before leaving Chat", async ({ app, browser, screen }) => {
+test("phone Back returns from Chat to the Bots tab", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/bots");
+  const tabs = screen.getByRole("navigation", "Primary navigation");
+  await expect(tabs.getByRole("link", "Bots", { exact: true })).toHaveAttribute("aria-current", "page");
   await screen.getByRole("link", { name: /^Dex/ }).click();
   await expect(browser).toHaveURL("/b/default");
-  await screen.getByRole("button", /^Open navigation/).click();
-  const drawer = screen.getByRole("dialog", "Navigation");
-  await expect(drawer.getByRole("heading", { name: "Workspace" })).toBeVisible();
-  await expect(
-    drawer.getByRole("navigation", "Workspace").getByRole("link", { name: /^Board/ }),
-  ).toBeVisible();
-  expect((await drawer.boundingBox())!.width).toBeLessThan(390);
-  await browser.evaluate(() => history.back());
-  await expect(drawer).toBeHidden();
-  await expect(browser).toHaveURL("/b/default");
-  await browser.evaluate(() => history.back());
+  await expect(tabs).toBeHidden();
+  await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
+  await screen.getByRole("link", "Back to Bots").click();
   await expect(browser).toHaveURL("/bots");
+  await expect(tabs).toBeVisible();
 });
 
 test("phone Chat keeps Bot settings in More for child Sessions", async ({ app, browser, screen }) => {
@@ -58,11 +53,7 @@ test("phone Chat keeps Bot settings in More for child Sessions", async ({ app, b
   await expect(browser).toHaveURL(session);
 });
 
-test("resizes the desktop sidebar and keeps its icon rail out of the mobile drawer", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/b/default");
   const sidebar = screen.getByRole("complementary", "Sidebar");
@@ -192,7 +183,6 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expect(
     screen.getByRole("navigation", "Workspace", { exact: true }).getByRole("link", /^Board/),
   ).toBeVisible();
-  await browser.setViewport({ width: 390, height: 800 });
   await screen.getByRole("button", /^Open navigation/).click();
   const drawer = screen.getByRole("dialog", "Navigation");
   await expect(drawer.getByText("Search", { exact: true })).toBeVisible();
@@ -201,6 +191,9 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expect(drawer.getByRole("link", /^Dex\b/)).toBeVisible();
   await expect(drawer.getByText("Integrations", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("separator", "Resize sidebar")).toHaveCount(0);
+  await browser.setViewport({ width: 390, height: 800 });
+  await expect(drawer).toBeHidden();
+  await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
   await browser.setViewport({ width: 1024, height: 800 });
   await expect(drawer).toBeHidden();
   await expectWidth(52);
@@ -426,9 +419,7 @@ test.skip("shows running work in Activity instead of the sidebar and drawer", as
     await browser.setViewport({ width: 390, height: 844 });
     const header = screen.getByRole("button", /^Sessions:.*running/);
     await expect(header).toBeVisible({ timeout: 15_000 });
-    await screen.getByRole("button", /^Open navigation/).click();
-    const drawer = screen.getByRole("dialog", "Navigation");
-    await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
 
     // A coarse-pointer phone still fits all actions when a draft shows the split run button.
     const phoneBrowser = await chromium.launch();

@@ -1,3 +1,4 @@
+import { playHaptic } from "../lib/native-host";
 import { useMemo, useState, type ReactElement } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -205,7 +206,10 @@ export function SessionSwitcherPanel({
                   aria-label={`Show ${bot.name} sessions`}
                   aria-pressed={selected}
                   title={bot.name}
-                  onClick={() => setSelectedBotId(bot.id!)}
+                  onClick={() => {
+                    playHaptic("selection");
+                    setSelectedBotId(bot.id!);
+                  }}
                   className={cn(
                     "relative flex shrink-0 items-center justify-center rounded-full p-1 transition-colors hover:bg-accent",
                     mobile ? "size-11" : "size-9",
@@ -228,7 +232,10 @@ export function SessionSwitcherPanel({
             to="/b/$botId"
             params={{ botId: selectedBotId }}
             aria-current={selectedIsRouteBot && onMain ? "page" : undefined}
-            onClick={onClose}
+            onClick={() => {
+              playHaptic("selection");
+              onClose();
+            }}
             className={cn(
               "flex min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
               mobile ? "min-h-11" : "min-h-9",
@@ -294,7 +301,10 @@ export function SessionSwitcherPanel({
                     aria-current={active ? "page" : undefined}
                     aria-label={label}
                     title={status ? `${title} · ${status}` : title}
-                    onClick={onClose}
+                    onClick={() => {
+                      playHaptic("selection");
+                      onClose();
+                    }}
                     className={cn(
                       "flex min-w-0 items-center gap-2 rounded-lg pr-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
                       mobile ? "min-h-11" : "min-h-9",

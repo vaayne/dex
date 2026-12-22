@@ -8,6 +8,9 @@ import {
   handoffNativeRoute,
   isEmbeddedNativeMobile,
   isEmbeddedNativeWeb,
+  isNativeThinShell,
+  listenToThinShell,
+  useNativeKeyboardHeight,
   isLocalNativeWorkspace,
   isNativeOwnedRoute,
   isSameDeviceDesktop,
@@ -453,4 +456,105 @@ test("artifactLinkTarget recognizes version and legacy Dex artifact URLs only", 
   expect(artifactLinkTarget("/api/bots/default/artifacts/%2E%2E")).toBeUndefined();
   expect(artifactLinkTarget("https://outside.test/api/bots/default/artifacts/notes.txt")).toBeUndefined();
   expect(artifactLinkTarget("/api/other")).toBeUndefined();
+});
+
+const thinAgent = "DexWorkspace/1 DexPlatform/Android DexShell/2";
+
+test("the thin shell requires both tokens and excludes the embedded pane", () => {
+  expect(isNativeThinShell(thinAgent)).toBe(true);
+  expect(isNativeThinShell(thinAgent + " DexEmbedded/1")).toBe(false);
+  expect(isNativeThinShell("DexShell/2")).toBe(false);
+  expect(isNativeThinShell("DexWorkspace/1 DexShell/20")).toBe(false);
+});
+
+test("only the thin native host receives its badge and haptics", () => {
+  const { page, messages } = androidHost(thinAgent);
+  Object.assign(page, { __dexHostToken: "thin-page" });
+  postNativeHost({ op: "badge", count: 3 });
+  playHaptic("selection");
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0" });
+  postNativeHost({ op: "badge", count: 8 });
+  playHaptic("light");
+  expect(messages).toEqual([
+    ["thin-page", { op: "badge", count: 3 }],
+    ["thin-page", { op: "haptic", name: "selection" }],
+  ]);
+});
+
+test("the thin shell announces readiness and handles valid commands and Back", () => {
+  const { page, messages } = androidHost(thinAgent);
+  Object.assign(page, { __dexHostToken: "thin-page" });
+  const actions: string[] = [];
+
+  const stop = listenToThinShell((href) => actions.push(href), {
+    onReady: () => actions.push("ready"),
+    onCommand: (command) => actions.push(command),
+    onBack: () => actions.push("back"),
+  });
+
+  try {
+    page.dispatchEvent(new Event("dex-host-ready"));
+    page.dispatchEvent(new CustomEvent("dex-native-command", { detail: "search" }));
+    page.dispatchEvent(new CustomEvent("dex-native-command", { detail: "unknown" }));
+    page.dispatchEvent(new CustomEvent("dex-native-back"));
+    expect(actions).toEqual(["ready", "ready", "search", "back"]);
+  } finally {
+    stop();
+  }
+
+  expect(messages).toEqual([
+    ["thin-page", { op: "ready", embedded: false }],
+    ["thin-page", { op: "ready", embedded: false }],
+    ["thin-page", { op: "unready" }],
+  ]);
+});
+
+test("the thin shell reads keyboard and optional title bar measurements until the next handshake", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { page } = androidHost(thinAgent);
+  const styles = new Map<string, string>();
+  vi.stubGlobal("document", {
+    documentElement: {
+      dataset: {},
+      style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
+    },
+  });
+
+  const emit = (keyboard: number, extra: Record<string, number> = {}) =>
+    page.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: { top: 0, right: 0, bottom: 34, left: 0, keyboard, ...extra },
+      }),
+    );
+
+  const keyboard = () =>
+    renderToStaticMarkup(
+      createElement(function Keyboard() {
+        return createElement("span", null, useNativeKeyboardHeight());
+      }),
+    );
+
+  const stop = listenToThinShell(() => {});
+
+  try {
+    emit(291);
+    expect(keyboard()).toBe("<span>291</span>");
+    expect(hostCapabilities().keyboardHeight).toBe(291);
+    emit(0, { trafficLightWidth: 76, titlebarHeight: 32 });
+    expect(keyboard()).toBe("<span>0</span>");
+    expect(styles.get("--dex-traffic-light-width")).toBe("76px");
+    expect(styles.get("--dex-titlebar-height")).toBe("32px");
+    emit(291, { trafficLightWidth: -1 });
+    expect(keyboard()).toBe("<span>291</span>");
+    page.dispatchEvent(new Event("dex-host-ready"));
+    expect(keyboard()).toBe("<span>0</span>");
+    expect(styles.size).toBe(0);
+    emit(100, { trafficLightWidth: 80, titlebarHeight: 32 });
+  } finally {
+    stop();
+  }
+
+  expect(keyboard()).toBe("<span>0</span>");
+  expect(styles.size).toBe(0);
 });

@@ -27,10 +27,12 @@ test("capture sidebar platform states", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 800, height: 800 });
   await screen.getByRole("button", /^Open navigation/).click();
 
-  await capture("mobile-web-drawer-collapsed");
+  await capture("tablet-web-navigation-drawer");
 
   // Session data is absent in the fixture. The iPad expanded capture covers the expanded Session section.
   await browser.setViewport({ width: 393, height: 852 });
+  await app.open("/bots");
+  await capture("mobile-web-tabs");
   await app.open("/b/default");
   await capture("iphone-navigation-stack");
 });

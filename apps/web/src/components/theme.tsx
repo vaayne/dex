@@ -30,9 +30,15 @@ function applyColors(dark: boolean) {
   const root = document.documentElement;
 
   root.classList.toggle("dark", dark);
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", getComputedStyle(root).getPropertyValue("--background").trim());
+  const syncThemeColor = () => {
+    const color = getComputedStyle(root).getPropertyValue("--background").trim();
+
+    if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+
+    return Boolean(color);
+  };
+
+  if (!syncThemeColor()) requestAnimationFrame(syncThemeColor);
 }
 
 // main.tsx calls this before React renders, avoiding a light flash for dark/system users.
@@ -57,9 +63,9 @@ function syncNativeAppearance(value: ThemeChoice) {
   postNativeHost({ op: "appearance", value });
 }
 
-export function useSystemTheme(embedded: boolean) {
+export function useSystemTheme(nativeAppearance: boolean) {
   useEffect(() => {
-    if (!embedded) return;
+    if (!nativeAppearance) return;
     const receiveAppearance = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const value: unknown = event.detail;
@@ -72,7 +78,7 @@ export function useSystemTheme(embedded: boolean) {
     window.addEventListener("dex-native-appearance", receiveAppearance);
 
     return () => window.removeEventListener("dex-native-appearance", receiveAppearance);
-  }, [embedded]);
+  }, [nativeAppearance]);
   useEffect(() => {
     const media = system();
     if (!media) return;

@@ -1,3 +1,4 @@
+import { playHaptic } from "../lib/native-host";
 import { WorkdirDialog } from "./workdir";
 import { useBotId } from "../lib/bot-scope";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -449,7 +450,14 @@ export function AutomationDialog({
           ) : null}
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-foreground">Enabled</span>
-            <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Enabled" />
+            <Switch
+              checked={enabled}
+              onCheckedChange={(checked) => {
+                playHaptic("light");
+                setEnabled(checked);
+              }}
+              aria-label="Enabled"
+            />
           </div>
           <section
             aria-live="polite"

@@ -30,6 +30,7 @@ import { Vault } from "../components/vault";
 import {
   isLocalNativeWorkspace,
   isNativeWorkspace,
+  playHaptic,
   runNativeMcpOAuth,
   supportsNativeOAuth,
 } from "../lib/native-host";
@@ -250,7 +251,10 @@ function PluginTools({ botId }: { botId: string }) {
                 checked={plugin.selected}
                 disabled={save.isPending || (!plugin.enabled && !plugin.selected)}
                 aria-label={`Use ${plugin.name} tools`}
-                onCheckedChange={() => toggle(plugin)}
+                onCheckedChange={() => {
+                  playHaptic("light");
+                  toggle(plugin);
+                }}
               />
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
