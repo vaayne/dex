@@ -1,43 +1,37 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { Bot, Runner, RunnerTestResult, SshHostEntry } from "../api/generated/types.gen";
+import { Box, ChevronRight, Laptop, Monitor, Plus, SquareTerminal } from "lucide-react";
+import type { Bot, Runner, RunnerKind, RunnerTestResult } from "../api/generated/types.gen";
 import {
   deleteRunnerMutation,
   discoverSshConfigOptions,
-  forgetRunnerHostKeyMutation,
   getHealthOptions,
   getSettingsOptions,
-  revokeRunnerMutation,
   listBotsOptions,
   listRunnersOptions,
   testRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { reassignedBot, saveBot } from "../lib/bot";
-import {
-  detectSandboxPreset,
-  runnerKindBadge,
-  runnerOptionLabel,
-  formatResolvedSshHost,
-  formatSandboxDiskSummary,
-  formatSandboxRuntimeSummary,
-  formatSshDiskSummary,
-  formatSshTarget,
-} from "../lib/runners";
-import { errorText, refreshRunners } from "../lib/queries";
+import { runnerAttention, runnerKindBadge, runnerOptionLabel, formatSshTarget } from "../lib/runners";
+import { refreshRunners } from "../lib/queries";
+import { BotAvatarStack } from "./bot-avatar";
 import { Confirm } from "./confirm";
-import { RunnerDialog } from "./runner-dialog";
-import { RunnerInstall } from "./runner-install";
-import { RunnerDesktop } from "./runner-desktop";
-import { Failure, Loading, Spinner } from "./feedback";
+import { SettingsDrawer } from "./dialog";
+import { Failure, Loading } from "./feedback";
 import { Field, Select } from "./form";
-import { Facts, Mono, Panel, Section } from "./page";
-import { ProbeResultPanel } from "./probe-result-panel";
-import { ImportSshConfigDialog } from "./ssh-import-dialog";
-import { Badge } from "./ui/badge";
+import { Panel } from "./page";
+import { RunnerDesktop } from "./runner-desktop";
+import { RunnerDialog, runnerChoices } from "./runner-dialog";
+import { SettingsPage } from "./settings-switcher";
 import { Button } from "./ui/button";
+import { StatusBadge } from "./ui/status-badge";
+
+type Selection = { kind: RunnerKind | null } | { id: string; action?: "desktop" | "install" };
 
 export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
+  const quickId = useId();
+
   const query = useQuery({
     ...listRunnersOptions(),
     refetchInterval: ({ state }) => (state.data?.runners.some((env) => env.kind === "runner") ? 5000 : false),
@@ -47,424 +41,277 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   const botsQuery = useQuery(listBotsOptions());
   const sshConfigQuery = useQuery(discoverSshConfigOptions());
 
-  const [dialog, setDialog] = useState<Runner | "new" | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
-  const [removeTarget, setRemoveTarget] = useState<Runner | null>(null);
+  const [selection, select] = useState<Selection | null>(
+    desktopRunnerId ? { id: desktopRunnerId, action: "desktop" } : null,
+  );
 
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [probes, setProbes] = useState<Record<string, RunnerTestResult>>({});
   const serverVersion = healthQuery.data?.version;
   const envs = query.data?.runners ?? [];
   const sshHosts = sshConfigQuery.data?.hosts ?? [];
-  const identityFiles = sshConfigQuery.data?.identityFiles ?? [];
+
+  const importHosts = sshHosts.filter(
+    (host) => !envs.some((env) => env.kind === "ssh" && env.config.host === host.alias),
+  );
 
   const usersByEnv = new Map<string, Bot[]>();
 
   for (const bot of botsQuery.data?.bots ?? []) {
-    const envId = bot.workdir.runnerId;
+    const id = bot.workdir.runnerId || "local";
+    const users = usersByEnv.get(id) ?? [];
+    users.push(bot);
+    usersByEnv.set(id, users);
+  }
 
-    if (!envId || envId === "local") continue;
+  const test = useMutation({
+    ...testRunnerMutation(),
+    onSuccess: (result, { path }) => {
+      setProbes((current) => ({ ...current, [path.runnerId]: result }));
+    },
+  });
 
-    const current = usersByEnv.get(envId) ?? [];
-    current.push(bot);
-    usersByEnv.set(envId, current);
+  const selectedId = selection && "id" in selection ? selection.id : undefined;
+  const selected = envs.find((env) => env.id === selectedId);
+  const action = selection && "id" in selection ? selection.action : undefined;
+  const pendingTest = test.isPending ? test.variables.path.runnerId : undefined;
+  const error = test.isError && test.variables?.path.runnerId === selectedId ? test.error : null;
+  const attentionCount = envs.filter((env) => runnerAttention(env, serverVersion, probes[env.id])).length;
+
+  function close() {
+    select(null);
+  }
+
+  function runTest(id: string) {
+    test.mutate({ path: { runnerId: id } });
   }
 
   return (
-    <Section
-      title="Available Runners"
-      caption={
-        envs.length
-          ? `${envs.length + 1} total, including the built-in Local Runner`
-          : "Where bots run commands and store workspaces."
+    <SettingsPage
+      page="/settings/runners"
+      title="Runners"
+      description={
+        query.isSuccess ? `${envs.length + 1} available · ${attentionCount} need attention` : undefined
       }
-      action={
-        <div className="flex flex-wrap items-center gap-2">
-          {sshHosts.length > 0 ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              onClick={() => setImportOpen(true)}
-            >
-              Import SSH config
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            onClick={() => setDialog("new")}
-          >
-            Add Runner
-          </Button>
-        </div>
+      actions={
+        <Button
+          size="sm"
+          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          onClick={() => select({ kind: null })}
+        >
+          <Plus data-icon="inline-start" /> Add Runner
+        </Button>
       }
     >
       {query.isPending ? (
         <Loading />
-      ) : query.isError ? (
+      ) : query.isError && !query.data ? (
         <Failure title="Could not load Runners" error={query.error} retry={() => void query.refetch()} />
       ) : (
-        <div className="flex flex-col gap-3">
-          <Panel>
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-              <h3 className="text-sm font-medium text-foreground">Local</h3>
-              <Badge variant="secondary" className="h-5 px-2 text-xs">
-                Built-in
-              </Badge>
+        <>
+          <Panel className="divide-y divide-border">
+            <div className="flex min-h-13 flex-wrap items-center gap-x-3 px-3 py-1.5">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border">
+                <Monitor className="size-4" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-medium">Local</h3>
+                <p className="text-xs text-muted-foreground">Built-in · This device</p>
+              </div>
+              <BotAvatarStack bots={usersByEnv.get("local") ?? []} />
+              <Button
+                size="sm"
+                variant="outline"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                onClick={() => select({ id: "local", action: "desktop" })}
+              >
+                Desktop
+              </Button>
             </div>
-            <Facts
-              rows={[
-                ["Runtime", "Local host"],
-                ["Shell", "Interactive login shell ($SHELL -l -i)"],
-                ["Disk", <Mono key="w">{"Persistent · <dataDir>/agents/<bot-id>/workspace"}</Mono>],
-              ]}
-            />
-            <div className="flex flex-col gap-2 border-t border-border p-3">
-              <RunnerDesktop
-                runnerId="local"
-                runnerName="Local"
-                online
-                autoOpen={desktopRunnerId === "local"}
-              />
-            </div>
+
+            {envs.map((env) => {
+              const probe = probes[env.id];
+              const attention = runnerAttention(env, serverVersion, probe);
+              const Icon = runnerChoices[env.kind].icon;
+
+              const platform =
+                env.kind === "runner"
+                  ? [env.runner?.os, env.runner?.arch].filter(Boolean).join("/")
+                  : [probe?.platform, probe?.arch].filter(Boolean).join("/");
+
+              const metadata = [
+                runnerKindBadge(env),
+                env.kind === "ssh" ? formatSshTarget(env.config) : null,
+                platform,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+
+              return (
+                <div key={env.id} className="flex flex-col gap-1 px-3 py-1.5">
+                  <div className="flex min-h-11 items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      aria-label={`Edit ${env.name}`}
+                      className="h-auto min-h-11 min-w-0 flex-1 justify-start gap-3 rounded-lg px-0 text-left"
+                      onClick={() => select({ id: env.id })}
+                    >
+                      <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg border border-border">
+                        <Icon className="size-4" aria-hidden />
+                        {env.runner?.online ? (
+                          <span
+                            role="img"
+                            aria-label="Online"
+                            title="Online"
+                            className="absolute right-0 bottom-0 size-2 rounded-full bg-green-solid motion-safe:animate-pulse"
+                          />
+                        ) : null}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{env.name}</span>
+                        <span
+                          className="block truncate text-xs font-normal text-muted-foreground"
+                          title={metadata}
+                        >
+                          {metadata}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+                    </Button>
+                    <BotAvatarStack bots={usersByEnv.get(env.id) ?? []} />
+                    {env.kind === "runner" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                        onClick={() => select({ id: env.id, action: attention ? "install" : "desktop" })}
+                      >
+                        {attention ? "Install cmd" : "Desktop"}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                        aria-label={`Test ${env.name}`}
+                        disabled={pendingTest === env.id}
+                        onClick={() => {
+                          select({ id: env.id });
+                          runTest(env.id);
+                        }}
+                      >
+                        Test
+                      </Button>
+                    )}
+                  </div>
+                  {attention ? (
+                    <div
+                      className={
+                        attention.tone === "negative"
+                          ? "rounded-md bg-red-tint px-2 py-0.5"
+                          : "rounded-md bg-orange-tint px-2 py-0.5"
+                      }
+                    >
+                      <StatusBadge
+                        size="sm"
+                        status="needs_attention"
+                        label={attention.label}
+                        tone={attention.tone}
+                        className="h-auto whitespace-normal"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </Panel>
 
-          {desktopRunnerId &&
-          desktopRunnerId !== "local" &&
-          envs.length > 0 &&
-          !envs.some((env) => env.id === desktopRunnerId) ? (
-            <p className="text-sm text-muted-foreground">
-              No Runner with that ID. Open a Runner below to use its desktop.
-            </p>
+          {selectedId && selectedId !== "local" && !selected ? (
+            <p className="mt-3 text-sm text-muted-foreground">No Runner with that ID.</p>
           ) : null}
 
-          {envs.map((env) => (
-            <RunnerCard
-              key={env.id}
-              env={env}
-              autoOpenDesktop={desktopRunnerId === env.id}
-              serverVersion={serverVersion}
-              users={usersByEnv.get(env.id) ?? []}
-              sshHosts={sshHosts}
-              onEdit={() => setDialog(env)}
-              onRemove={() => setRemoveTarget(env)}
-            />
-          ))}
-        </div>
-      )}
-
-      {dialog ? (
-        <RunnerDialog
-          existing={dialog === "new" ? undefined : dialog}
-          sshHosts={sshHosts}
-          identityFiles={identityFiles}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
-
-      {importOpen ? (
-        <ImportSshConfigDialog hosts={sshHosts} existing={envs} onClose={() => setImportOpen(false)} />
-      ) : null}
-
-      {removeTarget ? (
-        <DeleteRunnerDialog
-          env={removeTarget}
-          users={usersByEnv.get(removeTarget.id) ?? []}
-          others={envs.filter((item) => item.id !== removeTarget.id)}
-          onClose={() => setRemoveTarget(null)}
-        />
-      ) : null}
-    </Section>
-  );
-}
-
-function runnerSyncHint(
-  runner: Runner["runner"],
-  serverVersion: string | undefined,
-): { label: string; warn: boolean } | null {
-  if (!runner?.online) return null;
-
-  if (!runner.version) {
-    return {
-      label: "Version unavailable",
-      warn: true,
-    };
-  }
-
-  if (serverVersion && serverVersion !== "dev" && runner.version !== serverVersion) {
-    if (runner.canSelfUpdate) {
-      return {
-        label: `Update to ${serverVersion} did not complete. Retries on reconnect.`,
-        warn: true,
-      };
-    }
-
-    const reason = runner.selfUpdateReason || "not-writable";
-
-    return {
-      label: `Manual update needed (${reason})`,
-      warn: true,
-    };
-  }
-
-  if (serverVersion && runner.version === serverVersion) {
-    return { label: "Matches server", warn: false };
-  }
-
-  return null;
-}
-
-function RunnerCard({
-  env,
-  serverVersion,
-  users,
-  sshHosts,
-  autoOpenDesktop = false,
-  onEdit,
-  onRemove,
-}: {
-  env: Runner;
-  autoOpenDesktop?: boolean;
-  serverVersion?: string;
-  users: Bot[];
-  sshHosts: SshHostEntry[];
-  onEdit: () => void;
-  onRemove: () => void;
-}) {
-  const { notify } = useApp();
-  const [probe, setProbe] = useState<RunnerTestResult | null>(null);
-  const isE2B = env.kind === "e2b";
-  const isRunner = env.kind === "runner";
-
-  const revoke = useMutation({
-    ...revokeRunnerMutation(),
-    onSuccess: async () => {
-      setProbe(null);
-      await refreshRunners();
-      notify(`Revoked ${env.name}.`);
-    },
-  });
-
-  const request = { path: { runnerId: env.id } };
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const isCustomEndpoint = isE2B && detectSandboxPreset(env.config) !== "cloud";
-
-  const test = useMutation({
-    ...testRunnerMutation(),
-    onSuccess: async (result) => {
-      setProbe(result);
-
-      if (isRunner) await refreshRunners();
-
-      notify(result.ok ? `Connected to ${env.name}.` : `Test failed: ${result.error || "unreachable"}`);
-    },
-    onError: (err) => notify(errorText(err)),
-  });
-
-  const forgetHostKey = useMutation({
-    ...forgetRunnerHostKeyMutation(),
-    onSuccess: async () => {
-      notify(`Cleared old SSH host key for ${env.name}. Retrying connection…`);
-      await test.mutateAsync({ path: { runnerId: env.id } });
-    },
-    onError: (err) => notify(errorText(err)),
-  });
-
-  const rows: [string, ReactNode][] = [];
-
-  if (isE2B) {
-    rows.push([
-      "Runtime",
-      <Mono key="rt">
-        {formatSandboxRuntimeSummary(env.config)} · {env.config.template || "base"}
-      </Mono>,
-    ]);
-
-    if (env.config.envdUrl) {
-      rows.push(["Gateway", <Mono key="gw">{env.config.envdUrl}</Mono>]);
-    }
-
-    rows.push(["Disk", <Mono key="disk">{formatSandboxDiskSummary(env.config)}</Mono>]);
-  } else if (isRunner) {
-    const runner = env.runner;
-    const online = runner?.online ?? false;
-    const sync = runnerSyncHint(runner, serverVersion);
-
-    rows.push([
-      "Connection",
-      online ? (runner?.os && runner.arch ? `Online (${runner.os}/${runner.arch})` : "Online") : "Offline",
-    ]);
-
-    if (runner?.online) {
-      rows.push([
-        "Version",
-        <span key="ver" className="inline-flex flex-wrap items-center gap-2">
-          <Mono>{runner.version || "unknown"}</Mono>
-          {sync ? (
-            <Badge
-              variant="secondary"
-              className={
-                sync.warn
-                  ? "h-5 bg-orange-tint px-2 text-xs text-orange"
-                  : "h-5 bg-green-tint px-2 text-xs text-green"
-              }
-            >
-              {sync.label}
-            </Badge>
-          ) : null}
-        </span>,
-      ]);
-    }
-  } else {
-    rows.push(["Target", <Mono key="target">{formatSshTarget(env.config)}</Mono>]);
-
-    const matched = sshHosts.find((item) => item.alias === env.config.host);
-
-    if (matched) {
-      rows.push(["SSH config", <Mono key="sc">{formatResolvedSshHost(matched)}</Mono>]);
-    }
-
-    rows.push(["Shell", env.config.loginShell === false ? "Non-login SSH shell" : "Login shell ($SHELL -l)"]);
-
-    if (env.config.identityFile) {
-      rows.push(["Identity file", <Mono key="id">{env.config.identityFile}</Mono>]);
-    }
-
-    rows.push(["Disk", <Mono key="disk">{formatSshDiskSummary(env.config)}</Mono>]);
-  }
-
-  return (
-    <Panel>
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium text-foreground">{env.name}</h3>
-          <Badge variant="secondary" className="h-5 px-2 text-xs">
-            {runnerKindBadge(env)}
-          </Badge>
-          {users.length ? (
-            <Badge
-              variant="secondary"
-              className="h-5 max-w-full bg-sidebar-accent px-2 text-xs text-sidebar-accent-foreground"
-            >
-              <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
-            </Badge>
-          ) : null}
-          {isE2B ? (
-            <Badge
-              variant="secondary"
-              className={
-                env.secretSet
-                  ? "h-5 bg-green-tint px-2 text-xs text-green"
-                  : isCustomEndpoint
-                    ? "h-5 px-2 text-xs text-muted-foreground"
-                    : "h-5 bg-orange-tint px-2 text-xs text-orange"
-              }
-            >
-              {env.secretSet ? "API key saved" : isCustomEndpoint ? "No API key" : "API key missing"}
-            </Badge>
-          ) : null}
-        </div>
-        <Button
-          size="xs"
-          variant="outline"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
-          disabled={test.isPending || forgetHostKey.isPending}
-          onClick={() => test.mutate({ path: { runnerId: env.id } })}
-        >
-          {test.isPending ? <Spinner /> : null}
-          {test.isPending ? "Testing…" : "Test"}
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
-          onClick={onEdit}
-          aria-label={`Edit ${env.name}`}
-        >
-          Edit
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11 text-red"
-          onClick={onRemove}
-          aria-label={`Remove ${env.name}`}
-        >
-          Remove
-        </Button>
-      </div>
-
-      {env.desc ? (
-        <p className="px-4 pt-3 text-sm break-words whitespace-pre-wrap text-muted-foreground">{env.desc}</p>
-      ) : null}
-      <Facts rows={rows} />
-
-      {isRunner ? (
-        <div className="flex flex-col gap-2 border-t border-border p-3">
-          <RunnerInstall runnerId={env.id} />
-          <RunnerDesktop
-            runnerId={env.id}
-            runnerName={env.name}
-            online={env.runner?.online ?? false}
-            autoOpen={autoOpenDesktop}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="xs"
-              variant="ghost"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              disabled={revoke.isPending}
-              onClick={() => setConfirmRevoke(true)}
-            >
-              Revoke machine
-            </Button>
-          </div>
-          {confirmRevoke ? (
+          <section aria-labelledby={quickId} className="mt-6 space-y-2 border-t border-border pt-3">
+            <h2 id={quickId} className="text-xs font-medium text-muted-foreground">
+              Quick Connect
+            </h2>
             <div className="flex flex-wrap gap-2">
               <Button
-                size="xs"
-                variant="destructive"
+                size="sm"
+                variant="outline"
                 className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                onClick={() => {
-                  revoke.mutate(request);
-                  setConfirmRevoke(false);
-                }}
+                onClick={() => select({ kind: "runner" })}
               >
-                Disconnect and revoke
+                <Laptop data-icon="inline-start" /> Machine
               </Button>
+              {sshHosts.length > 0 ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  onClick={() => select({ kind: "ssh" })}
+                >
+                  <SquareTerminal data-icon="inline-start" /> ~/.ssh/config
+                </Button>
+              ) : null}
               <Button
-                size="xs"
-                variant="ghost"
+                size="sm"
+                variant="outline"
                 className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                onClick={() => setConfirmRevoke(false)}
+                onClick={() => select({ kind: "e2b" })}
               >
-                Cancel
+                <Box data-icon="inline-start" /> Sandbox
               </Button>
             </div>
-          ) : null}
-          {revoke.isError ? <Failure title="Could not revoke the machine" error={revoke.error} /> : null}
-        </div>
+          </section>
+        </>
+      )}
+
+      {selectedId === "local" ? (
+        <SettingsDrawer title="Local desktop" onClose={close} footer={null}>
+          <RunnerDesktop runnerId="local" runnerName="Local" online autoOpen />
+        </SettingsDrawer>
+      ) : selected || (selection && "kind" in selection) ? (
+        <RunnerDialog
+          key={selected?.id ?? "new"}
+          existing={selected}
+          initialKind={selection && "kind" in selection ? selection.kind : null}
+          initialAction={action}
+          runners={envs}
+          serverVersion={serverVersion}
+          users={selected ? (usersByEnv.get(selected.id) ?? []) : []}
+          sshHosts={sshHosts}
+          importHosts={importHosts}
+          identityFiles={sshConfigQuery.data?.identityFiles ?? []}
+          savedTest={selected ? probes[selected.id] : undefined}
+          testing={selected && pendingTest === selected.id}
+          testError={error}
+          onTest={runTest}
+          onClearTest={(id) =>
+            setProbes((current) => {
+              const next = { ...current };
+              delete next[id];
+
+              return next;
+            })
+          }
+          onRemove={() => setRemoveOpen(true)}
+          onClose={close}
+        />
       ) : null}
 
-      {test.isError ? (
-        <div className="border-t border-border p-3">
-          <Failure title="Connection test failed" error={test.error} />
-        </div>
+      {selected && removeOpen ? (
+        <DeleteRunnerDialog
+          env={selected}
+          users={usersByEnv.get(selected.id) ?? []}
+          others={envs.filter((env) => env.id !== selected.id)}
+          onCancel={() => setRemoveOpen(false)}
+          onRemoved={() => {
+            setRemoveOpen(false);
+            close();
+          }}
+        />
       ) : null}
-
-      {probe ? (
-        <div className="border-t border-border p-3">
-          <ProbeResultPanel
-            probe={probe}
-            forgetting={forgetHostKey.isPending}
-            onForgetHostKey={
-              !isE2B && probe.hostKeyChanged
-                ? () => forgetHostKey.mutate({ path: { runnerId: env.id } })
-                : undefined
-            }
-          />
-        </div>
-      ) : null}
-    </Panel>
+    </SettingsPage>
   );
 }
 
@@ -472,12 +319,14 @@ function DeleteRunnerDialog({
   env,
   users,
   others,
-  onClose,
+  onCancel,
+  onRemoved,
 }: {
   env: Runner;
   users: Bot[];
   others: Runner[];
-  onClose: () => void;
+  onCancel: () => void;
+  onRemoved: () => void;
 }) {
   const { notify } = useApp();
   const [targetEnvId, setTargetEnvId] = useState("");
@@ -510,7 +359,7 @@ function DeleteRunnerDialog({
 
     if (current && !reassign.isSuccess) await reassign.mutateAsync();
     await remove.mutateAsync({ path: { runnerId: env.id } });
-    onClose();
+    onRemoved();
     notify(`Removed ${env.name}.`);
   }
 
@@ -528,7 +377,7 @@ function DeleteRunnerDialog({
       pending={pending}
       disabled={!canRemove}
       error={reassign.error ?? remove.error ?? (machine ? settings.error : null)}
-      onCancel={onClose}
+      onCancel={onCancel}
       onConfirm={() => void confirm().catch(() => {})}
     >
       {current && canRemove ? (

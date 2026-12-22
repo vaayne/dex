@@ -7,12 +7,14 @@ import { QuotaRow } from "./provider-quota";
 function renderQuota(
   quota: Quota,
   provider = { id: "demo", name: "Demo", api: "oar", baseUrl: "", models: [], keySet: false },
+  compact = false,
 ) {
   const now = Date.now();
   const p = provider;
 
   return renderToStaticMarkup(
     <QuotaRow
+      compact={compact}
       now={now}
       mode="used"
       item={{
@@ -137,4 +139,28 @@ test("the owner sees the names and severity of separate model pools", () => {
     ["7d", false],
     ["7d", false],
   ]);
+});
+
+test("the compact view shows the most constrained window for each period", () => {
+  const html = renderQuota(
+    {
+      rateLimited: false,
+      supported: true,
+      windows: [
+        { label: "Pool A", durationMs: 18000000, usedPercent: 23 },
+        { label: "Pool B", durationMs: 18000000, usedPercent: 81 },
+        { durationMs: 604800000, usedPercent: 34 },
+        { label: "Daily", usedPercent: 42 },
+      ],
+    },
+    undefined,
+    true,
+  );
+
+  expect(html).toContain("5h");
+  expect(html).toContain("7d");
+  expect(html).toContain("81% used");
+  expect(html).toContain("34% used");
+  expect(html).not.toContain("23% used");
+  expect(html).not.toContain("Daily");
 });

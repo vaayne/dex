@@ -29,6 +29,12 @@ At 40 rem and above, the sidebar or its rail provides workspace navigation.
 The rail opens a drawer when the sidebar is unavailable. The Settings entry
 opens General at these widths.
 
+The Providers and Runners pages use `SettingsDrawer` for setup and edits.
+Quick Connect opens the form for the selected connection. Keep the form open
+if Dex saves a Provider but cannot list its models. Retry with the saved key.
+After Dex creates an Outbound Machine, use its ID to read the connection
+state from the Runner list. The user can close the drawer while Dex waits.
+
 ## Session controls
 
 The unified Session Header and Session Switcher own session navigation. On Chat

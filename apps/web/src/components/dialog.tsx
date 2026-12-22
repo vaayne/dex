@@ -1,6 +1,8 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
 import {
   Dialog,
   DialogContent,
@@ -77,6 +79,10 @@ export function AdaptiveOverlay(props: ModalProps) {
   return <ModalFrame {...props} presentation={sheet ? "sheet" : "dialog"} />;
 }
 
+export function SettingsDrawer(props: Omit<ModalProps, "wide">) {
+  return <ModalFrame {...props} presentation="settings" />;
+}
+
 function ModalFrame({
   title,
   description,
@@ -87,7 +93,7 @@ function ModalFrame({
   footer,
   children,
   presentation,
-}: ModalProps & { presentation: "legacy" | "dialog" | "sheet" }) {
+}: ModalProps & { presentation: "legacy" | "dialog" | "sheet" | "settings" }) {
   function close() {
     if (!pending) onClose();
   }
@@ -101,13 +107,29 @@ function ModalFrame({
 
   useNativeBackOverlay(true, close);
 
+  const settings = presentation === "settings";
   const sheet = presentation === "sheet";
   const Title = sheet ? DrawerTitle : DialogTitle;
   const Description = sheet ? DrawerDescription : DialogDescription;
 
   const content = (
     <>
-      <DialogHeader className="border-b border-border px-5 pt-5 pb-4">
+      <DialogHeader
+        className={cn("border-b border-border px-5 pt-5 pb-4", settings && "relative shrink-0 pr-16")}
+      >
+        {settings ? (
+          <Button
+            type="button"
+            aria-label="Close"
+            variant="ghost"
+            size="icon-sm"
+            className="absolute top-3 right-3 pointer-coarse:size-11"
+            disabled={pending}
+            onClick={close}
+          >
+            <X />
+          </Button>
+        ) : null}
         <Title className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">{title}</Title>
         {description ? (
           <Description className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -120,14 +142,17 @@ function ModalFrame({
           {children}
         </div>
       ) : null}
-      <DialogFooter
-        className={cn(
-          "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3",
-          sheet && "[&_button]:min-h-11",
-        )}
-      >
-        {footer}
-      </DialogFooter>
+      {footer != null ? (
+        <DialogFooter
+          className={cn(
+            "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3",
+            sheet && "[&_button]:min-h-11",
+            settings && "flex-row pointer-coarse:[&_button]:min-h-11",
+          )}
+        >
+          {footer}
+        </DialogFooter>
+      ) : null}
     </>
   );
 
@@ -142,10 +167,15 @@ function ModalFrame({
     <Dialog open onOpenChange={onOpenChange} disablePointerDismissal={pending}>
       <DialogContent
         showCloseButton={false}
+        overlayClassName={settings ? "supports-backdrop-filter:backdrop-blur-none" : undefined}
         finalFocus={finalFocus}
         className={cn(
           "flex max-h-[92dvh] w-full max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-xl bg-popover p-0 shadow-raised",
-          wide ? "lg:max-w-5xl" : "sm:max-w-[520px]",
+          settings
+            ? "top-0 right-0 left-auto h-dvh max-h-none max-w-none translate-x-0 translate-y-0 gap-0 rounded-none pt-(--dex-safe-top) pr-(--dex-safe-right) pb-(--dex-safe-bottom) pl-(--dex-safe-left) sm:max-w-120 duration-200 ease-out data-open:slide-in-from-right-full data-open:zoom-in-100 data-closed:zoom-out-100 motion-reduce:animate-none"
+            : wide
+              ? "lg:max-w-5xl"
+              : "sm:max-w-[520px]",
           presentation === "legacy" &&
             "max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-2xl max-sm:rounded-b-none max-sm:duration-200 max-sm:data-open:slide-in-from-bottom-6 max-sm:data-open:zoom-in-100 max-sm:data-closed:slide-out-to-bottom-6 max-sm:data-closed:zoom-out-100",
         )}

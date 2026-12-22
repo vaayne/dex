@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowUpRight,
   Box,
-  Braces,
   ChevronRight,
   CircleCheck,
-  Command,
   Copy,
   Download,
   Laptop,
@@ -16,22 +14,19 @@ import {
   Search,
   Server,
   ShieldAlert,
-  Sparkles,
-  Terminal,
 } from "lucide-react";
 import { listOarRuntimes, setupOar, type OarEvent, type OarRuntime } from "../api/oar";
-import { listRunnersOptions, setProviderMutation } from "../api/generated/@tanstack/react-query.gen";
+import { listRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
 import { listProviderModels } from "../api/generated/sdk.gen";
 import type { Settings } from "../api/generated/types.gen";
 import { useApp } from "../lib/app-state";
-import { errorText, refreshSettings } from "../lib/queries";
+import { errorText } from "../lib/queries";
 import { cn } from "../lib/utils";
-import { AdaptiveOverlay } from "./dialog";
 import { Failure, Loading, Spinner } from "./feedback";
 import { Input, RadioSegments, Select } from "./form";
 import { IconButton } from "./icon-button";
 import { Facts } from "./page";
-import { cliPresetProviderId } from "./provider-models";
+import { ProviderLogo, providerKind } from "./provider-logo";
 import { Button } from "./ui/button";
 
 const popular = ["codex", "claude", "antigravity", "opencode", "cursor", "pi"];
@@ -62,14 +57,6 @@ const names = new Map([
   ["oi", "oi"],
 ]);
 
-const icons = new Map([
-  ["codex", <Terminal key="codex" aria-hidden />],
-  ["claude", <Sparkles key="claude" aria-hidden />],
-  ["antigravity", <Command key="antigravity" aria-hidden />],
-  ["opencode", <Braces key="opencode" aria-hidden />],
-  ["cursor", <Box key="cursor" aria-hidden />],
-]);
-
 const manualInstall = new Set(["cursor", "morph"]);
 
 const popularSet = new Set(popular);
@@ -77,8 +64,19 @@ const popularSet = new Set(popular);
 const access =
   "Native tools can run commands and change files on this Runner without asking. Dex MCP approvals still apply.";
 
-function runtimeName(id: string) {
+export function runtimeName(id: string) {
   return names.get(id) ?? id;
+}
+
+export function oarRuntimeOptions(runnerId: string) {
+  return {
+    queryKey: ["oar-runtimes", runnerId],
+    queryFn: ({ signal }: { signal: AbortSignal }) => listOarRuntimes(runnerId, signal),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+    staleTime: 30_000,
+  };
 }
 
 function statusOf(runtime: OarRuntime) {
@@ -120,7 +118,10 @@ function RuntimeIcon({ id, large = false }: { id: string; large?: boolean }) {
         large ? "size-12 [&>svg]:size-6" : "size-8 [&>svg]:size-4",
       )}
     >
-      {icons.get(id) ?? <Terminal aria-hidden />}
+      <ProviderLogo
+        kind={providerKind({ id, name: runtimeName(id) })}
+        className={large ? "size-6" : "size-4"}
+      />
     </span>
   );
 }
@@ -151,14 +152,11 @@ function CommandText({ text }: { text: string }) {
 
 export function CliProviderPicker({
   settings,
-  onClose,
   onManual,
 }: {
   settings: Settings;
-  onClose: () => void;
-  onManual: (runnerId: string, runtimeId: string, name: string) => void;
+  onManual: (runnerId: string, runtimeId: string, name: string, runnerName: string) => void;
 }) {
-  const { notify } = useApp();
   const [runnerId, setRunnerId] = useState("local");
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
@@ -170,14 +168,8 @@ export function CliProviderPicker({
   const offline = runner?.runner?.online === false;
 
   const catalog = useQuery({
-    queryKey: ["oar-runtimes", runnerId],
-    queryFn: ({ signal }) => listOarRuntimes(runnerId, signal),
+    ...oarRuntimeOptions(runnerId),
     enabled: !offline,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: false,
-    staleTime: 0,
-    gcTime: 0,
   });
 
   const saved = new Set(
@@ -207,27 +199,6 @@ export function CliProviderPicker({
   const searchRef = useRef<HTMLInputElement>(null);
   const returnRef = useRef<HTMLButtonElement>(null);
 
-  const save = useMutation({
-    ...setProviderMutation(),
-    onSuccess: async (result) => {
-      await refreshSettings();
-      onClose();
-      notify(result.error ? `Saved ${result.name}. Model listing failed.` : `Added ${result.name}.`);
-    },
-    onError: () => refreshSettings(),
-  });
-
-  function add(id: string) {
-    if (save.isPending || saved.has(id)) return;
-    const name = runtimeName(id);
-    const reserved = [...settings.providers, ...settings.builtins].map((provider) => provider.id);
-
-    save.mutate({
-      path: { providerId: cliPresetProviderId(id, runnerName, reserved) },
-      body: { api: "oar", command: "dex-oar", args: id, name, runnerId, models: [] },
-    });
-  }
-
   function checkRunner() {
     void runners.refetch();
 
@@ -237,31 +208,18 @@ export function CliProviderPicker({
   function changeSearch(value: string) {
     setSelectedId("");
     setSearch(value);
-    save.reset();
   }
 
   return (
-    <AdaptiveOverlay
-      wide
-      title="Add CLI provider"
-      description="Select a Runner to see which CLIs are available."
-      onClose={onClose}
-      pending={save.isPending}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={save.isPending}
-            onClick={() => onManual(runnerId, runtime?.id ?? "", runtime ? runtimeName(runtime.id) : "")}
-          >
-            Manual setup
-          </Button>
-        </>
-      }
-    >
+    <div className="space-y-3">
+      <Button
+        variant="outline"
+        size="sm"
+        className="max-sm:min-h-11"
+        onClick={() => onManual(runnerId, "", "", runnerName)}
+      >
+        Manual setup
+      </Button>
       <div className="min-w-0 shrink-0 overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3 sm:px-4">
           <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
@@ -274,7 +232,6 @@ export function CliProviderPicker({
             <Select
               className="max-w-64 border border-border shadow-none max-sm:h-11"
               value={runnerId}
-              disabled={save.isPending}
               onChange={(event) => {
                 setRunnerId(event.target.value);
                 changeSearch("");
@@ -314,7 +271,7 @@ export function CliProviderPicker({
             <IconButton
               label="Check Runner"
               className="max-sm:size-11"
-              disabled={catalog.isFetching || runners.isFetching || save.isPending}
+              disabled={catalog.isFetching || runners.isFetching}
               onClick={() => void checkRunner()}
             >
               <RefreshCw className="size-4" aria-hidden />
@@ -349,13 +306,8 @@ export function CliProviderPicker({
         ) : catalog.isPending ? (
           <Loading label="Checking Runner" bare rows={2} />
         ) : (
-          <div className="grid md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            <div
-              className={cn(
-                "min-w-0 bg-sidebar md:max-h-[60dvh] md:overflow-y-auto md:border-e md:border-border",
-                showDetail && runtime && "hidden md:block",
-              )}
-            >
+          <div className="min-w-0">
+            <div className={cn("min-w-0 bg-sidebar", showDetail && runtime && "hidden")}>
               <div className="sticky top-0 z-10 bg-sidebar px-3 pt-3 pb-2">
                 <label className="flex items-center gap-1 rounded-md border border-border bg-card px-2">
                   <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -365,7 +317,6 @@ export function CliProviderPicker({
                     type="search"
                     placeholder={`Search ${catalog.data.length} runtimes`}
                     value={search}
-                    disabled={save.isPending}
                     className="min-w-0 shadow-none max-sm:h-11"
                     onChange={(event) => changeSearch(event.target.value)}
                   />
@@ -382,23 +333,20 @@ export function CliProviderPicker({
                             <button
                               type="button"
                               aria-pressed={runtime?.id === item.id}
-                              disabled={save.isPending}
                               className={cn(
                                 "flex min-h-11 w-full items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
                                 runtime?.id === item.id &&
-                                  "md:border-border md:bg-accent md:text-accent-foreground",
+                                  showDetail &&
+                                  "border-border bg-accent text-accent-foreground",
                               )}
                               onClick={() => {
                                 setSelectedId(item.id);
-                                save.reset();
 
-                                if (matchMedia("(width < 48rem)").matches) {
-                                  setShowDetail(true);
-                                  requestAnimationFrame(() => {
-                                    returnRef.current?.focus({ preventScroll: true });
-                                    returnRef.current?.scrollIntoView({ block: "start" });
-                                  });
-                                }
+                                setShowDetail(true);
+                                requestAnimationFrame(() => {
+                                  returnRef.current?.focus({ preventScroll: true });
+                                  returnRef.current?.scrollIntoView({ block: "nearest" });
+                                });
                               }}
                             >
                               <RuntimeIcon id={item.id} />
@@ -426,13 +374,12 @@ export function CliProviderPicker({
                 ) : null}
               </div>
             </div>
-            {runtime ? (
-              <div className={cn("min-w-0 md:flex md:flex-col", !showDetail && "hidden")}>
+            {showDetail && runtime ? (
+              <div className={cn("min-w-0", !showDetail && "hidden")}>
                 <Button
                   ref={returnRef}
-                  className="m-2 min-h-11 self-start md:hidden"
+                  className="m-2 min-h-11 self-start"
                   variant="ghost"
-                  disabled={save.isPending}
                   onClick={() => {
                     setShowDetail(false);
                     requestAnimationFrame(() => searchRef.current?.focus());
@@ -448,21 +395,15 @@ export function CliProviderPicker({
                   checkedAt={catalog.dataUpdatedAt}
                   checking={catalog.isFetching}
                   added={saved.has(runtime.id)}
-                  saving={save.isPending}
                   onCheck={() => void checkRunner()}
-                  onAdd={() => add(runtime.id)}
+                  onAdd={() => onManual(runnerId, runtime.id, runtimeName(runtime.id), runnerName)}
                 />
-                {save.isError ? (
-                  <div className="px-4 pb-4">
-                    <Failure title="Could not add provider" error={save.error} />
-                  </div>
-                ) : null}
               </div>
             ) : null}
           </div>
         )}
       </div>
-    </AdaptiveOverlay>
+    </div>
   );
 }
 
@@ -473,7 +414,6 @@ function CliRuntimeDetail({
   checkedAt,
   checking,
   added,
-  saving,
   onCheck,
   onAdd,
 }: {
@@ -483,7 +423,6 @@ function CliRuntimeDetail({
   checkedAt: number;
   checking: boolean;
   added: boolean;
-  saving: boolean;
   onCheck: () => void;
   onAdd: () => void;
 }) {
@@ -525,7 +464,7 @@ function CliRuntimeDetail({
   const loginCommand = `npx -y @botiverse/oar-cli account login ${runtime.id}`;
   const release = runtime.id === "opencode" ? line : undefined;
   const installCommand = `npx -y @botiverse/oar-cli install ${runtime.id}${release ? ` --line ${release}` : ""}`;
-  const busy = checking || action !== null || saving;
+  const busy = checking || action !== null;
 
   function stopSetup() {
     operation.current?.abort();
@@ -797,7 +736,7 @@ function CliRuntimeDetail({
                 </span>
               </p>
               <Button className="min-h-11 w-full rounded-md" disabled={busy} onClick={onAdd}>
-                {saving ? <Spinner /> : <Plus aria-hidden />} {saving ? "Adding provider…" : `Add ${name}`}
+                <Plus aria-hidden /> Configure {name}
               </Button>
             </div>
           ) : null}

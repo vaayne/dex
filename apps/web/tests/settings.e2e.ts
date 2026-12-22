@@ -63,28 +63,26 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   );
   await pages.getByRole("link", "Providers", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/providers");
-  await screen.getByRole("heading", "Connections", { exact: true }).waitFor();
+  await expect(screen.getByText("Quick Connect", { exact: true })).toBeVisible();
 
   await pages.getByRole("link", "Runners", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/runners");
   await expect(screen.getByRole("heading", "Local", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Add Runner", { exact: true }).tap();
-  const dialog = screen.getByRole("dialog", "Add Runner");
-  await dialog.getByRole("radio", "Machine", { exact: true }).tap();
-  await dialog.getByRole("radio", "SSH", { exact: true }).tap();
+  const dialog = screen.getByRole("dialog");
+  await dialog.getByRole("button", /SSH Host/).tap();
   const name = "Settings SSH Runner";
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Host", { exact: true }).fill("runner.example.test");
   await dialog.getByRole("button", "Add Runner", { exact: true }).tap();
-  await expect(screen.getByRole("heading", name, { exact: true })).toBeVisible();
-  await expect(screen.getByText("runner.example.test", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", `Edit ${name}`, { exact: true })).toBeVisible();
+  await expect(screen.getByText(/runner\.example\.test/)).toBeVisible();
   await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
   const edit = screen.getByRole("dialog", `Edit ${name}`);
   await expect(edit.getByLabel("Host", { exact: true })).toHaveValue("runner.example.test");
-  await edit.getByRole("button", "Cancel", { exact: true }).tap();
   await screen.getByRole("button", `Remove ${name}`, { exact: true }).tap();
   await screen.getByRole("button", "Remove Runner", { exact: true }).tap();
-  await expect(screen.getByRole("heading", name, { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("button", `Edit ${name}`, { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("heading", "Secret vault", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("heading", "1Password", { exact: true })).toHaveCount(0);
   await expect(pages.getByRole("link", "Integrations", { exact: true })).toHaveCount(0);
@@ -102,6 +100,36 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await app.open("/settings/plugins");
   await expect(browser).toHaveURL("/integrations?section=plugins");
 });
+
+for (const [area, action, width] of [
+  ["providers", "Add provider", 1280],
+  ["runners", "Add Runner", 390],
+] as const) {
+  test(`keeps the ${area} list in place when the drawer closes at ${width}px`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width, height: 844 });
+    await app.open(`/settings/${area}`);
+    const trigger = screen.getByRole("button", action, { exact: true });
+    await trigger.click();
+    await expect(screen.getByRole("dialog", action)).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const dialog = document.querySelector('[role="dialog"]')!;
+          const box = dialog.getBoundingClientRect();
+
+          return [box.right, box.width, box.height, dialog.scrollWidth - dialog.clientWidth];
+        }),
+      )
+      .toEqual([width, Math.min(480, width), 844, 0]);
+    await browser.keyboard.press("Escape");
+    await expect(screen.getByRole("dialog")).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+}
 
 test("keeps all Settings pages available in a narrow browser", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });

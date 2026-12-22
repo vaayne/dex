@@ -1,125 +1,123 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import type { Runner, RunnerKind, RunnerTestResult, SshHostEntry } from "../api/generated/types.gen";
+import { ArrowLeft, Box, ChevronRight, Laptop, SquareTerminal } from "lucide-react";
+import type {
+  Bot,
+  Runner,
+  RunnerInput,
+  RunnerKind,
+  RunnerTestResult,
+  SshHostEntry,
+} from "../api/generated/types.gen";
 import {
   createRunnerMutation,
   forgetRunnerHostKeyMutation,
   probeRunnerMutation,
+  revokeRunnerMutation,
   updateRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { refreshRunners } from "../lib/queries";
-import { slugifyRunnerId, validateRunnerId, validateRunnerName } from "../lib/runners";
-import { cn } from "../lib/utils";
-import { AdaptiveOverlay } from "./dialog";
+import { runnerAttention, slugifyRunnerId, validateRunnerId, validateRunnerName } from "../lib/runners";
+import { BotAvatarStack } from "./bot-avatar";
+import { Confirm } from "./confirm";
+import { SettingsDrawer } from "./dialog";
+import { Failure, Spinner } from "./feedback";
+import { Field } from "./form";
+import { ProbeResultPanel } from "./probe-result-panel";
+import { RunnerDesktop } from "./runner-desktop";
+import { RunnerInstall } from "./runner-install";
 import { SandboxRunnerFields, useSandboxRunnerForm } from "./runner-sandbox-fields";
 import { SshRunnerFields, useSshRunnerForm } from "./runner-ssh-fields";
-import { Failure, Spinner } from "./feedback";
-import { ProbeResultPanel } from "./probe-result-panel";
-import { RunnerInstall } from "./runner-install";
+import { SshConfigHosts } from "./runner-ssh-import";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { StatusBadge } from "./ui/status-badge";
 import { Textarea } from "./ui/textarea";
-import { Field } from "./form";
 
-// A place is what the user picks first: where the bot runs. The access method is a
-// property of a machine, so it comes second and only when the place is a machine.
-type Place = "machine" | "sandbox";
-
-const runnerPlaces: readonly {
-  place: Place;
-  title: string;
-  subtitle: string;
-  traits: string;
-}[] = [
-  {
-    place: "machine",
-    title: "Machine",
-    subtitle: "A Linux or macOS machine that you own",
-    traits: "Persistent disk · Your files",
+export const runnerChoices = {
+  runner: {
+    title: "Connect a Machine",
+    hint: "Recommended · Outbound pairing for Linux or macOS",
+    icon: Laptop,
   },
-  {
-    place: "sandbox",
-    title: "Sandbox",
-    subtitle: "An isolated workspace in E2B, Local Docker / VM, or a custom sandbox",
-    traits: "Isolated disk · Disposable",
-  },
-];
-
-const machineAccess: readonly {
-  kind: RunnerKind;
-  title: string;
-  subtitle: string;
-}[] = [
-  {
-    kind: "ssh",
-    title: "SSH",
-    subtitle: "The machine runs sshd and Dex can reach it",
-  },
-  {
-    kind: "runner",
-    title: "Outbound",
-    subtitle: "The machine connects out to Dex. No sshd, no inbound port.",
-  },
-];
+  ssh: { title: "SSH Host", hint: "Import from ~/.ssh/config or enter a host", icon: SquareTerminal },
+  e2b: { title: "Sandbox", hint: "E2B Cloud, Local Docker / VM, or a custom gateway", icon: Box },
+} satisfies Record<RunnerKind, { title: string; hint: string; icon: typeof Laptop }>;
 
 export function RunnerDialog({
   existing,
+  initialKind,
+  initialAction,
+  runners,
+  serverVersion,
+  users,
   sshHosts,
+  importHosts,
   identityFiles,
+  savedTest,
+  testing,
+  testError,
+  onTest,
+  onClearTest,
+  onRemove,
   onClose,
 }: {
   existing?: Runner;
+  initialKind: RunnerKind | null;
+  initialAction?: "desktop" | "install";
+  runners: readonly Runner[];
+  serverVersion?: string;
+  users: readonly Bot[];
   sshHosts: SshHostEntry[];
+  importHosts: readonly SshHostEntry[];
   identityFiles: string[];
+  savedTest?: RunnerTestResult;
+  testing?: boolean;
+  testError: unknown;
+  onTest: (id: string) => void;
+  onClearTest: (id: string) => void;
+  onRemove: () => void;
   onClose: () => void;
 }) {
   const { notify } = useApp();
-  const [kind, setKind] = useState<RunnerKind>(existing?.kind ?? "ssh");
-
-  const [machineKind, setMachineKind] = useState<RunnerKind>(existing?.kind === "runner" ? "runner" : "ssh");
-
+  const [kind, setKind] = useState<RunnerKind | null>(existing?.kind ?? initialKind);
+  const [action, setAction] = useState(initialAction);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [tried, setTried] = useState(false);
   const [runnerId, setRunnerId] = useState("");
   const [serviceName, setServiceName] = useState(existing?.kind === "runner" ? existing.name : "");
   const [desc, setDesc] = useState(existing?.desc ?? "");
+  const [draftTest, setDraftTest] = useState<RunnerTestResult | null>(null);
+  const [paired, setPaired] = useState<Pick<Runner, "id" | "name"> | null>(null);
   const descTooLong = Array.from(desc).length > 500;
   const serviceNameError = validateRunnerName(serviceName);
-  const idError = !existing ? validateRunnerId(runnerId) : undefined;
-  const [probeResult, setProbeResult] = useState<RunnerTestResult | null>(null);
+  const idError = existing ? undefined : validateRunnerId(runnerId);
 
-  // An Outbound Machine must exist before Dex can issue its install command, so the
-  // dialog stays open after the save and shows that command.
-  const [created, setCreated] = useState<Runner | null>(null);
-
-  const resetProbe = () => {
-    setProbeResult(null);
-  };
+  function resetProbe() {
+    setDraftTest(null);
+  }
 
   const ssh = useSshRunnerForm(existing?.kind === "ssh" ? existing : undefined, sshHosts, resetProbe);
-
   const sandbox = useSandboxRunnerForm(existing?.kind === "e2b" ? existing : undefined, resetProbe);
 
   const create = useMutation({
     ...createRunnerMutation(),
     onSuccess: async (saved) => {
+      if (saved.kind === "runner") setPaired(saved);
       await refreshRunners();
 
-      notify(`Added ${saved.name}.`);
-
-      if (saved.kind === "runner") {
-        setCreated(saved);
-
-        return;
-      }
+      if (saved.kind === "runner") return;
 
       onClose();
+      notify(`Added ${saved.name}.`);
     },
   });
 
   const update = useMutation({
     ...updateRunnerMutation(),
     onSuccess: async (saved) => {
+      onClearTest(saved.id);
       await refreshRunners();
       onClose();
       notify(`Updated ${saved.name}.`);
@@ -128,279 +126,363 @@ export function RunnerDialog({
 
   const probe = useMutation({
     ...probeRunnerMutation(),
-    onSuccess: (result) => {
-      setProbeResult(result);
-    },
+    onSuccess: setDraftTest,
   });
 
   const forgetHostKey = useMutation({
     ...forgetRunnerHostKeyMutation(),
-    onSuccess: async () => {
+    onSuccess: () => {
       if (!existing) return;
 
-      notify(`Cleared old SSH host key for ${existing.name}. Retrying…`);
-      await probe.mutateAsync({ body: ssh.probeBody(existing.id) });
+      onClearTest(existing.id);
+      resetProbe();
+
+      if (draftTest) probe.mutate({ body: ssh.probeBody(existing.id) });
+      else onTest(existing.id);
+    },
+  });
+
+  const revoke = useMutation({
+    ...revokeRunnerMutation(),
+    onSuccess: async () => {
+      await refreshRunners();
+      setConfirmRevoke(false);
+      notify(`Revoked ${existing?.name}.`);
     },
   });
 
   const pending = create.isPending || update.isPending;
-  const mutationError = create.error ?? update.error;
   const active = kind === "ssh" ? ssh : sandbox;
-  const place: Place = kind === "e2b" ? "sandbox" : "machine";
-
-  const currentName =
-    kind === "ssh" ? ssh.viewProps.name : kind === "e2b" ? sandbox.viewProps.name : serviceName;
-
-  const suggestedId = !existing ? slugifyRunnerId(currentName) : "";
-
-  const showSsh = (key: keyof typeof ssh.errors) => (tried ? ssh.errors[key] : undefined);
-
-  const showSandbox = (key: keyof typeof sandbox.errors) => (tried ? sandbox.errors[key] : undefined);
+  const currentName = kind === "runner" ? serviceName : active.viewProps.name;
+  const result = draftTest ?? savedTest;
+  const testPending = testing || probe.isPending || forgetHostKey.isPending;
+  const liveMachine = paired ? runners.find((env) => env.id === paired.id)?.runner : existing?.runner;
+  const attention = existing ? runnerAttention(existing, serverVersion, result) : undefined;
 
   function runProbe() {
     setTried(true);
 
-    if (active.hasConfigErrors || pending || probe.isPending) return;
+    if (pending || testPending) return;
 
-    probe.mutate({ body: active.probeBody(existing?.id) });
+    if (kind === "runner" && existing) {
+      onTest(existing.id);
+    } else if (kind !== "runner" && !active.hasConfigErrors) {
+      probe.mutate({ body: active.probeBody(existing?.id) });
+    }
   }
 
   function submit() {
     setTried(true);
 
-    if (pending || descTooLong || idError || (kind === "runner" ? !!serviceNameError : active.hasErrors)) {
-      return;
-    }
+    if (!kind || paired || pending || testPending || descTooLong || idError) return;
+
+    if (kind === "runner" ? serviceNameError : active.hasErrors) return;
 
     const fields = kind === "runner" ? { name: serviceName.trim(), kind, config: {} } : active.submitBody();
+    const body: RunnerInput = { ...fields, desc };
 
-    const body = { ...fields, desc };
-
-    if (existing) {
-      update.mutate({ path: { runnerId: existing.id }, body });
-    } else {
-      const trimmedId = runnerId.trim();
-      create.mutate({ body: trimmedId ? { ...body, id: trimmedId } : body });
-    }
+    if (existing) update.mutate({ path: { runnerId: existing.id }, body });
+    else create.mutate({ body: runnerId.trim() ? { ...body, id: runnerId.trim() } : body });
   }
 
+  function choose(next: RunnerKind | null) {
+    setKind(next);
+    setTried(false);
+    resetProbe();
+    probe.reset();
+    create.reset();
+  }
+
+  const title = existing ? `Edit ${existing.name}` : kind ? runnerChoices[kind].title : "Add Runner";
+
   return (
-    <AdaptiveOverlay
-      title={existing ? `Edit ${existing.name}` : "Add Runner"}
-      description={
-        existing
-          ? "Manage this Runner's connection and workspace."
-          : "Add a Machine or Sandbox. Local is built in and needs no setup."
-      }
+    <SettingsDrawer
+      title={title}
       pending={pending}
       onClose={onClose}
       footer={
-        created ? (
-          <Button onClick={onClose}>Done</Button>
-        ) : (
+        paired || action ? (
+          <Button onClick={action ? () => setAction(undefined) : onClose} disabled={pending}>
+            Done
+          </Button>
+        ) : kind ? (
           <>
-            {kind !== "runner" ? (
+            {existing ? (
               <Button
-                type="button"
-                variant="outline"
-                className="mr-auto"
-                onClick={runProbe}
-                disabled={pending || probe.isPending}
+                variant="ghost"
+                className="mr-auto text-red"
+                aria-label={`Remove ${existing.name}`}
+                disabled={pending}
+                onClick={onRemove}
               >
-                {probe.isPending ? <Spinner /> : null}
-                {probe.isPending ? "Testing…" : "Test connection"}
+                Remove
               </Button>
             ) : null}
-            <Button variant="secondary" onClick={onClose} disabled={pending}>
-              Cancel
-            </Button>
-            {kind === "runner" && !existing ? null : (
-              <Button onClick={submit} disabled={pending}>
-                {pending ? (
-                  <Spinner className="border-primary-foreground/40 border-t-primary-foreground" />
-                ) : null}
-                {pending ? "Saving…" : existing ? "Save changes" : "Add Runner"}
+            {kind !== "runner" && !existing ? (
+              <Button
+                variant="outline"
+                className="mr-auto"
+                disabled={pending || testPending}
+                onClick={runProbe}
+              >
+                {testPending ? <Spinner /> : null}
+                {testPending ? "Testing…" : "Test connection"}
               </Button>
-            )}
+            ) : null}
+            <Button onClick={submit} disabled={pending || testPending}>
+              {pending
+                ? "Saving…"
+                : existing
+                  ? "Save changes"
+                  : kind === "runner"
+                    ? "Get install command"
+                    : "Add Runner"}
+            </Button>
           </>
-        )
+        ) : null
       }
     >
-      <form
-        className="flex flex-col gap-4"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        {!existing ? (
-          <div role="radiogroup" aria-label="Where the bot runs" className="grid gap-2.5 sm:grid-cols-2">
-            {runnerPlaces.map((choice) => {
-              const selected = place === choice.place;
-
-              return (
-                <button
-                  key={choice.place}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={choice.title}
-                  disabled={!!created}
-                  onClick={() => {
-                    setKind(choice.place === "sandbox" ? "e2b" : machineKind);
-                    setTried(false);
-                    setProbeResult(null);
-                    probe.reset();
-                  }}
-                  className={cn(
-                    "flex flex-col items-start rounded-md border p-3 text-left transition-colors",
-                    selected ? "border-foreground bg-accent/60" : "border-border bg-card hover:bg-accent/40",
-                  )}
-                >
-                  <span className="text-sm font-semibold text-foreground">{choice.title}</span>
-                  <span className="mt-1 text-xs leading-snug text-muted-foreground">{choice.subtitle}</span>
-                  <span className="mt-2 text-xs font-medium text-foreground/80">{choice.traits}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {!existing && place === "machine" ? (
-          <div role="radiogroup" aria-label="Connection method" className="grid gap-2 sm:grid-cols-2">
-            {machineAccess.map((choice) => {
-              const selected = kind === choice.kind;
-
-              return (
-                <button
-                  key={choice.kind}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={choice.title}
-                  disabled={!!created}
-                  onClick={() => {
-                    setKind(choice.kind);
-                    setMachineKind(choice.kind);
-                    setTried(false);
-                    setProbeResult(null);
-                    probe.reset();
-                  }}
-                  className={cn(
-                    "rounded-md border px-3 py-2 text-left transition-colors",
-                    selected ? "border-foreground bg-accent/40" : "border-border hover:bg-accent/30",
-                  )}
-                >
-                  <span className="text-sm font-medium text-foreground">{choice.title}</span>
-                  <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
-                    {choice.subtitle}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {kind === "ssh" ? (
-          <SshRunnerFields
-            controller={ssh}
-            sshHosts={sshHosts}
-            identityFiles={identityFiles}
-            show={showSsh}
-          />
-        ) : kind === "e2b" ? (
-          <SandboxRunnerFields controller={sandbox} show={showSandbox} />
-        ) : (
-          <Field
-            label="Name"
-            error={tried || serviceName.trim().toLowerCase() === "local" ? serviceNameError : undefined}
-          >
-            {(ids) => (
-              <Input
-                {...ids}
-                maxLength={60}
-                value={created?.name ?? serviceName}
-                disabled={!!created}
-                onChange={(event) => setServiceName(event.target.value)}
-              />
-            )}
-          </Field>
-        )}
-
-        {existing ? (
-          <Field label="ID" hint="Fixed after creation.">
-            {(ids) => <Input {...ids} className="font-mono" value={existing.id} readOnly disabled />}
-          </Field>
-        ) : (
-          <Field
-            label="ID"
-            hint="Optional. Lowercase letters, digits, and hyphens (max 32). Auto-generated from name when blank. Fixed after creation."
-            error={runnerId.trim() || tried ? idError : undefined}
-          >
-            {(ids) => (
-              <Input
-                {...ids}
-                className="font-mono"
-                maxLength={32}
-                spellCheck={false}
-                placeholder={suggestedId || "Auto-generated from name"}
-                value={created?.id ?? runnerId}
-                disabled={pending || !!created}
-                onChange={(event) => setRunnerId(event.target.value)}
-              />
-            )}
-          </Field>
-        )}
-
-        <Field
-          label="Description"
-          hint="Optional"
-          error={descTooLong ? "Use 500 characters or fewer." : undefined}
-        >
-          {(ids) => (
-            <Textarea
-              {...ids}
-              value={created ? (created.desc ?? "") : desc}
-              disabled={pending || !!created}
-              onChange={(event) => setDesc(event.target.value)}
+      {paired ? (
+        <div className="flex flex-col gap-3" aria-live="polite">
+          <p className="text-sm font-medium">{paired.name}</p>
+          {liveMachine?.online ? (
+            <StatusBadge
+              status="done"
+              label={["Machine connected", liveMachine.os, liveMachine.arch, liveMachine.version]
+                .filter(Boolean)
+                .join(" · ")}
+              className="h-auto self-start whitespace-normal"
             />
-          )}
-        </Field>
-
-        {kind === "runner" ? (
-          created ? (
-            <RunnerInstall runnerId={created.id} autoIssue />
           ) : (
+            <>
+              <RunnerInstall runnerId={paired.id} autoIssue />
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner /> Waiting for the machine to connect
+              </p>
+            </>
+          )}
+        </div>
+      ) : action === "desktop" && existing ? (
+        <RunnerDesktop
+          runnerId={existing.id}
+          runnerName={existing.name}
+          online={Boolean(liveMachine?.online)}
+          autoOpen
+        />
+      ) : action === "install" && existing ? (
+        <RunnerInstall runnerId={existing.id} />
+      ) : !kind ? (
+        <div className="grid gap-2">
+          {(["runner", "ssh", "e2b"] as const).map((key) => {
+            const { title: label, hint, icon: Icon } = runnerChoices[key];
+
+            return (
+              <Button
+                key={key}
+                variant="outline"
+                className="h-auto min-h-13 w-full justify-start gap-3 rounded-lg px-3 py-2 text-left whitespace-normal"
+                onClick={() => choose(key)}
+              >
+                <Icon aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block">{label}</span>
+                  <span className="block text-xs font-normal text-muted-foreground">{hint}</span>
+                </span>
+                <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+              </Button>
+            );
+          })}
+        </div>
+      ) : (
+        <>
+          {!existing ? (
             <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={pending || descTooLong || !!idError || !!serviceNameError}
-              onClick={submit}
+              variant="ghost"
+              size="sm"
+              className="self-start max-sm:min-h-11 pointer-coarse:min-h-11"
+              disabled={pending || testPending}
+              onClick={() => choose(null)}
             >
-              {pending ? <Spinner /> : null}
-              Get install command
+              <ArrowLeft data-icon="inline-start" /> All Runner types
             </Button>
-          )
-        ) : null}
+          ) : (
+            <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
+              {kind === "runner" || attention ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge
+                    size="sm"
+                    status={attention ? "needs_attention" : "done"}
+                    label={attention?.label ?? "Online"}
+                    tone={attention?.tone}
+                  />
+                  {liveMachine ? (
+                    <span className="text-xs text-muted-foreground">
+                      {[liveMachine.os, liveMachine.arch, liveMachine.version].filter(Boolean).join(" · ")}
+                    </span>
+                  ) : null}
+                  <BotAvatarStack bots={users} />
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {kind === "runner" ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                    disabled={!liveMachine?.online}
+                    onClick={() => setAction("desktop")}
+                  >
+                    Desktop
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  disabled={testPending || pending}
+                  onClick={runProbe}
+                >
+                  {testPending ? <Spinner /> : null}
+                  {testPending ? "Testing…" : "Test connection"}
+                </Button>
+                {kind === "runner" ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                      onClick={() => setAction("install")}
+                    >
+                      Install cmd
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                      onClick={() => setConfirmRevoke(true)}
+                    >
+                      Revoke machine
+                    </Button>
+                  </>
+                ) : null}
+                {kind !== "runner" && !attention ? <BotAvatarStack bots={users} /> : null}
+              </div>
+            </div>
+          )}
 
-        <button type="submit" hidden />
-      </form>
+          {!existing && kind === "ssh" ? (
+            <SshConfigHosts
+              hosts={importHosts}
+              pending={pending || testPending}
+              pendingAlias={create.isPending ? create.variables.body.config?.host : undefined}
+              onImport={(alias) =>
+                create.mutate({ body: { name: alias, kind: "ssh", config: { host: alias } } })
+              }
+            />
+          ) : null}
 
-      {probe.isError ? <Failure title="Connection test failed" error={probe.error} /> : null}
-      {probeResult ? (
-        <ProbeResultPanel
-          probe={probeResult}
-          forgetting={forgetHostKey.isPending}
-          onForgetHostKey={
-            existing && kind === "ssh" && probeResult.hostKeyChanged
-              ? () => forgetHostKey.mutate({ path: { runnerId: existing.id } })
-              : undefined
-          }
+          {probe.error || testError || forgetHostKey.error ? (
+            <Failure title="Connection test failed" error={probe.error ?? testError ?? forgetHostKey.error} />
+          ) : null}
+          {result ? (
+            <ProbeResultPanel
+              probe={result}
+              forgetting={testPending}
+              onForgetHostKey={
+                existing && kind === "ssh" && result.hostKeyChanged
+                  ? () => forgetHostKey.mutate({ path: { runnerId: existing.id } })
+                  : undefined
+              }
+            />
+          ) : null}
+          {create.error || update.error ? (
+            <Failure title="Could not save Runner" error={create.error ?? update.error} />
+          ) : null}
+
+          <form
+            className="flex flex-col gap-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit();
+            }}
+          >
+            {kind === "ssh" ? (
+              <SshRunnerFields
+                controller={ssh}
+                sshHosts={sshHosts}
+                identityFiles={identityFiles}
+                show={(key) => (tried ? ssh.errors[key] : undefined)}
+              />
+            ) : kind === "e2b" ? (
+              <SandboxRunnerFields
+                controller={sandbox}
+                show={(key) => (tried ? sandbox.errors[key] : undefined)}
+              />
+            ) : (
+              <Field label="Name" error={tried ? serviceNameError : undefined}>
+                {(ids) => (
+                  <Input
+                    {...ids}
+                    maxLength={60}
+                    value={serviceName}
+                    onChange={(event) => setServiceName(event.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+
+            <Field
+              label="ID"
+              hint={existing ? "Fixed after creation." : "Optional. Auto-generated from the name when blank."}
+              error={runnerId.trim() || tried ? idError : undefined}
+            >
+              {(ids) => (
+                <Input
+                  {...ids}
+                  className="font-mono"
+                  maxLength={32}
+                  spellCheck={false}
+                  placeholder={slugifyRunnerId(currentName) || "Auto-generated from name"}
+                  value={existing?.id ?? runnerId}
+                  disabled={Boolean(existing) || pending}
+                  onChange={(event) => setRunnerId(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field
+              label="Description"
+              hint="Optional"
+              error={descTooLong ? "Use 500 characters or fewer." : undefined}
+            >
+              {(ids) => (
+                <Textarea
+                  {...ids}
+                  value={desc}
+                  disabled={pending}
+                  onChange={(event) => setDesc(event.target.value)}
+                />
+              )}
+            </Field>
+            <button type="submit" hidden />
+          </form>
+        </>
+      )}
+
+      {existing && confirmRevoke ? (
+        <Confirm
+          title={`Revoke ${existing.name}?`}
+          description="Disconnect this Machine and revoke its access to Dex."
+          confirmLabel="Disconnect and revoke"
+          pending={revoke.isPending}
+          error={revoke.error}
+          onCancel={() => {
+            revoke.reset();
+            setConfirmRevoke(false);
+          }}
+          onConfirm={() => revoke.mutate({ path: { runnerId: existing.id } })}
         />
       ) : null}
-      {mutationError ? <Failure title="Could not save Runner" error={mutationError} /> : null}
-    </AdaptiveOverlay>
+    </SettingsDrawer>
   );
 }

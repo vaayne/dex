@@ -1,6 +1,7 @@
 import { CircleCheck, Clock, LoaderCircle } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { cn } from "../lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 // Mascots from https://visualskills.dev/ip-as-logo (free for commercial use); see
 // apps/assets/bots/README.md. The hash uses the list length, so any change to this list moves
@@ -126,5 +127,26 @@ export function BotMeta({ bot, suffix }: { bot: BotAvatarChoice; suffix?: string
         </>
       ) : null}
     </span>
+  );
+}
+
+export function BotAvatarStack({ bots }: { bots: readonly BotAvatarChoice[] }) {
+  if (!bots.length) return null;
+  const names = bots.map((bot) => bot.name).join(", ");
+
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span />} aria-label={names} role="img" className="flex shrink-0 -space-x-1.5">
+        {bots.slice(0, 3).map((bot) => (
+          <BotAvatar key={bot.id} bot={bot} className="rounded-full bg-card ring-2 ring-card" />
+        ))}
+        {bots.length > 3 ? (
+          <span className="grid min-w-6 place-items-center rounded-full bg-muted px-1 text-xs font-medium text-muted-foreground ring-2 ring-card">
+            +{bots.length - 3}
+          </span>
+        ) : null}
+      </TooltipTrigger>
+      <TooltipContent className="wrap-anywhere">{names}</TooltipContent>
+    </Tooltip>
   );
 }

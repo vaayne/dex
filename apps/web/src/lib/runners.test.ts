@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import {
   detectSandboxPreset,
+  runnerAttention,
   runnerBotHint,
   runnerKindBadge,
   runnerOptionLabel,
@@ -10,6 +11,31 @@ import {
   validateRunnerId,
   validateRunnerName,
 } from "./runners";
+
+test("Runner attention distinguishes offline Machines, version mismatches, and SSH host key changes", () => {
+  const latest = "v0.31.0";
+  const machine = { kind: "runner", runner: { online: true, version: "v0.30.0" } } as const;
+  const ssh = { kind: "ssh" } as const;
+
+  expect(runnerAttention({ kind: "runner" }, latest)).toEqual({ label: "Offline", tone: "negative" });
+  expect(runnerAttention(machine, latest)).toEqual({ label: "Manual update needed", tone: "notice" });
+  expect(
+    runnerAttention(
+      {
+        ...machine,
+        runner: { ...machine.runner, canSelfUpdate: true },
+      },
+      latest,
+    ),
+  ).toEqual({ label: `Update to ${latest} needed`, tone: "notice" });
+  expect(runnerAttention(machine, machine.runner.version)).toBeUndefined();
+  expect(runnerAttention(machine, "dev")).toBeUndefined();
+  expect(runnerAttention(ssh, latest, { ok: false })).toBeUndefined();
+  expect(runnerAttention(ssh, latest, { ok: false, hostKeyChanged: true })).toEqual({
+    label: "SSH host key changed",
+    tone: "negative",
+  });
+});
 
 test("Runner labels name the type and connection without exposing the stored kind", () => {
   const ssh = { name: "MacMini", kind: "ssh" as const, config: { host: "macmini", user: "ops" } };

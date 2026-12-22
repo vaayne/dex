@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { Bot, Provider, Settings } from "../api/generated/types.gen";
+import { ChevronRight, Plus } from "lucide-react";
+import type { Bot, Provider } from "../api/generated/types.gen";
 import {
   deleteProviderMutation,
   getSettingsOptions,
@@ -12,24 +13,21 @@ import {
 import { refreshSettings } from "../lib/queries";
 import { saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
+import { BotAvatarStack } from "../components/bot-avatar";
 import { ProviderDialog } from "../components/provider-dialog";
-import { cliSetupHint } from "../components/provider-models";
+import {
+  QuickProviderConnect,
+  useDiscoveredProviders,
+  type ProviderChoice,
+} from "../components/provider-discovery";
+import { ProviderLogo, providerKind } from "../components/provider-logo";
 import { ProviderQuota } from "../components/provider-quota";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Select } from "../components/form";
-import { Empty, Facts, Mono, Note, Panel, Section } from "../components/page";
+import { Empty, InsetCard, Note } from "../components/page";
 import { Button } from "../components/ui/button";
-import { Badge } from "../components/ui/badge";
 import { SettingsPage } from "../components/settings-switcher";
-
-const cliNames = new Map([
-  ["claude", "Claude"],
-  ["codex", "Codex"],
-  ["antigravity", "Antigravity"],
-  ["cursor", "Cursor"],
-  ["pi", "Pi"],
-]);
 
 // The bots that have a model from each provider. A bot without a model ID uses none.
 type Users = Map<string, Bot[]>;
@@ -53,59 +51,82 @@ function usersOf(bots: Bot[]): Users {
 }
 
 export function ProvidersPage() {
-  const [dialog, setDialog] = useState<Provider | "new" | null>(null);
+  const [dialog, setDialog] = useState<{ existing?: Provider; choice?: ProviderChoice } | null>(null);
   const [remove, setRemove] = useState<Provider | null>(null);
   const settings = useQuery(getSettingsOptions());
   const bots = useQuery(listBotsOptions());
+  const runners = useQuery(listRunnersOptions());
+  const models = useQuery(listModelsOptions());
+  const machines = runners.data?.runners ?? [];
+  const discovered = useDiscoveredProviders(settings.data, machines);
   const failed = settings.error ?? bots.error;
-
-  const data: Data | undefined =
-    settings.data && bots.data ? { settings: settings.data, users: usersOf(bots.data.bots) } : undefined;
+  const users = usersOf(bots.data?.bots ?? []);
+  const providers = settings.data?.providers ?? [];
+  const issues = providers.filter((p) => p.error);
+  const connected = providers.filter((p) => !p.error);
 
   return (
     <SettingsPage
       page="/settings/providers"
       title="Providers"
-      description="A provider connects Dex to a model service or a local CLI. Each bot chooses its model from one of them."
-      actions={<Button onClick={() => setDialog("new")}>Add provider</Button>}
+      description={`${connected.length} connected · ${issues.length} ${issues.length === 1 ? "needs" : "need"} attention`}
+      actions={
+        <Button onClick={() => setDialog({})} disabled={!settings.data || !bots.data}>
+          <Plus aria-hidden /> Add provider
+        </Button>
+      }
     >
-      {data ? (
-        <>
-          <Connections {...data} onEdit={setDialog} onRemove={setRemove} />
-          <Section title="Keys" caption="Write-only.">
-            <Panel>
-              <Facts
-                rows={[
-                  ["Where keys are stored", <Mono key="s">control.sqlite in the data directory</Mono>],
-                  ["Shown in the web", "Never. Only whether a key is saved"],
-                  ["To change a key", "Edit the provider and replace the key"],
-                ]}
-              />
-            </Panel>
-          </Section>
+      {settings.data && bots.data ? (
+        <div className="space-y-6">
+          {providers.length ? (
+            <InsetCard className="divide-y divide-border" aria-label="Provider connections">
+              {[...issues, ...connected].map((provider) => (
+                <ProviderRow
+                  key={provider.id}
+                  provider={provider}
+                  modelCount={models.data?.models.filter((model) => model.provider === provider.id).length}
+                  runnerName={machines.find((runner) => runner.id === provider.runnerId)?.name}
+                  users={users.get(provider.id) ?? []}
+                  onEdit={() => setDialog({ existing: provider })}
+                />
+              ))}
+            </InsetCard>
+          ) : (
+            <Empty title="No providers yet">Connect a service, custom HTTP endpoint, or CLI.</Empty>
+          )}
+          <QuickProviderConnect
+            settings={settings.data}
+            discovered={discovered}
+            onChoose={(choice) => setDialog({ choice })}
+          />
           {dialog ? (
             <ProviderDialog
-              settings={data.settings}
-              existing={dialog === "new" ? undefined : dialog}
+              settings={settings.data}
+              existing={dialog.existing}
+              choice={dialog.choice}
+              discovered={discovered}
+              onRemove={setRemove}
               onClose={() => setDialog(null)}
             />
           ) : null}
           {remove ? (
             <RemoveProvider
               provider={remove}
-              users={data.users.get(remove.id) ?? []}
+              users={users.get(remove.id) ?? []}
               onClose={() => setRemove(null)}
+              onRemoved={() => {
+                setRemove(null);
+                setDialog(null);
+              }}
             />
           ) : null}
-        </>
-      ) : failed ? (
-        <div className="px-5 py-8 sm:px-8">
-          <Failure
-            title="Could not load settings"
-            error={failed}
-            retry={() => void Promise.all([settings.refetch(), bots.refetch()])}
-          />
         </div>
+      ) : failed ? (
+        <Failure
+          title="Could not load settings"
+          error={failed}
+          retry={() => void Promise.all([settings.refetch(), bots.refetch()])}
+        />
       ) : (
         <Loading />
       )}
@@ -113,93 +134,27 @@ export function ProvidersPage() {
   );
 }
 
-type Data = { settings: Settings; users: Users };
-
-function Connections({
-  settings,
-  users,
-  onEdit,
-  onRemove,
-}: Data & {
-  onEdit: (provider: Provider) => void;
-  onRemove: (provider: Provider) => void;
-}) {
-  const models = useQuery(listModelsOptions());
-  const failed = settings.providers.filter((p) => p.error).length;
-  const count = models.data?.models.length;
-
-  return (
-    <Section
-      title="Connections"
-      caption={
-        settings.providers.length
-          ? `${settings.providers.length} saved${count === undefined ? "" : ` · ${count} models`}`
-          : undefined
-      }
-      action={
-        failed ? (
-          <Badge variant="destructive" className="h-5 px-2 text-xs">
-            {failed} {failed === 1 ? "needs" : "need"} attention
-          </Badge>
-        ) : null
-      }
-    >
-      {settings.providers.length ? (
-        <div className="flex flex-col gap-3">
-          {settings.providers.map((p) => (
-            <ProviderCard
-              key={p.id}
-              provider={p}
-              settings={settings}
-              users={users.get(p.id) ?? []}
-              onEdit={() => onEdit(p)}
-              onRemove={() => onRemove(p)}
-            />
-          ))}
-          <Note>
-            <strong className="font-medium text-foreground">Saved is not the same as working.</strong> dex
-            saves a provider first, then lists its models. A failed listing keeps the provider saved and shows
-            the error on its card. A listed model can still fail when a bot calls it.
-          </Note>
-        </div>
-      ) : (
-        <Empty title="No providers yet">
-          Add a built-in service, a custom HTTP endpoint, or a CLI such as Claude or Codex.
-        </Empty>
-      )}
-    </Section>
-  );
-}
-
-function ProviderCard({
+function ProviderRow({
   provider: p,
-  settings,
+  modelCount,
+  runnerName,
   users,
   onEdit,
-  onRemove,
 }: {
   provider: Provider;
-  settings: Settings;
+  modelCount?: number;
+  runnerName?: string;
   users: Bot[];
   onEdit: () => void;
-  onRemove: () => void;
 }) {
   const { notify } = useApp();
-  const models = useQuery(listModelsOptions());
-  const own = models.data?.models.filter((m) => m.provider === p.id);
-  const runners = useQuery({ ...listRunnersOptions(), enabled: !!p.runnerId });
-  const machine = runners.data?.runners.find((runner) => runner.id === p.runnerId);
+  const isCli = p.api === "oar";
+  const count = modelCount ?? p.modelCount ?? 0;
 
-  const used = new Set(
-    users.flatMap((bot) =>
-      [
-        bot.provider === p.id ? bot.modelId : "",
-        bot.fallbackProvider === p.id ? bot.fallbackModelId : "",
-      ].filter(Boolean),
-    ),
-  );
+  const subtitle = isCli
+    ? `CLI · ${p.runnerId && p.runnerId !== "local" ? (runnerName ?? p.runnerId) : "Local"}`
+    : `API · ${count} ${count === 1 ? "model" : "models"}`;
 
-  // A save with an empty key keeps the saved key, and makes the worker list the models again.
   const retry = useMutation({
     ...setProviderMutation(),
     onSuccess: async (result) => {
@@ -212,151 +167,75 @@ function ProviderCard({
     },
   });
 
-  const isCli = p.api === "oar";
-  const rows: [string, ReactNode][] = [];
-
-  if (isCli) {
-    rows.push(["Runner", p.runnerId && p.runnerId !== "local" ? (machine?.name ?? p.runnerId) : "Local"]);
-  } else {
-    rows.push(["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"]);
-
-    if (p.baseUrl) rows.push(["Base URL", <Mono key="u">{p.baseUrl}</Mono>]);
-    rows.push([
-      "API key",
-      p.keySet ? (
-        <span key="k" className="text-muted-foreground">
-          Saved · write-only
-        </span>
-      ) : (
-        <span key="k" className={p.api ? "text-muted-foreground" : "text-orange"}>
-          {p.api ? "None · dex sends “none”" : "Missing"}
-        </span>
-      ),
-    ]);
-  }
-
-  rows.push([
-    "Models",
-    p.error ? (
-      <span key="m" className="text-red">
-        Listing failed
-      </span>
-    ) : (
-      <span key="m" className="font-mono text-xs tabular-nums">
-        {own?.length ?? p.modelCount ?? 0} {p.models.length ? "enabled" : isCli ? "discovered" : "listed"}
-      </span>
-    ),
-  ]);
-
   return (
-    <Panel>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium text-foreground">{p.name}</h3>
-          <Mono className="text-xs text-muted-foreground">{p.id}</Mono>
-          {isCli ? (
-            <Badge variant="secondary">{p.args ? (cliNames.get(p.args) ?? p.args) : "CLI"}</Badge>
-          ) : null}
-          {users.length ? (
-            <Badge
-              variant="secondary"
-              className="h-5 max-w-full bg-sidebar-accent px-2 text-xs text-sidebar-accent-foreground"
-            >
-              <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
-            </Badge>
-          ) : null}
-        </div>
-        <Button
-          size="xs"
-          variant="ghost"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
-          onClick={onEdit}
-          aria-label={`Edit ${p.name}`}
-        >
-          Edit
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11 text-red"
-          onClick={onRemove}
-          aria-label={`Remove ${p.name}`}
-        >
-          Remove
-        </Button>
-      </div>
-      <Facts rows={rows} />
+    <div>
+      <Button
+        variant="ghost"
+        className="grid h-auto min-h-14 w-full grid-cols-[minmax(0,1fr)_auto_auto] gap-3 rounded-none px-3 py-2 text-left sm:px-4"
+        aria-label={`Edit ${p.name}`}
+        aria-haspopup="dialog"
+        onClick={onEdit}
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-card">
+            <ProviderLogo kind={p.api && !isCli ? "http" : providerKind(p)} className="size-4 shrink-0" />
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate font-medium">{p.name}</span>
+            <span className="truncate text-xs font-normal text-muted-foreground">{subtitle}</span>
+          </span>
+        </span>
+        <span>{isCli && !p.error ? <ProviderQuota providerId={p.id} compact /> : null}</span>
+        <span className="flex items-center gap-2">
+          <BotAvatarStack bots={users} />
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </span>
+      </Button>
       {p.error ? (
-        <div className="border-t border-border p-3">
-          <Failure title="Model listing failed. The provider is still saved.">
-            <p className="font-mono text-xs">{p.error}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button
-                size="xs"
-                variant="secondary"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                disabled={retry.isPending}
-                onClick={() =>
-                  retry.mutate({
-                    path: { providerId: p.id },
-                    body: {
-                      api: p.api,
-                      name: p.name,
-                      models: p.models,
-                      ...(isCli
-                        ? {
-                            command: p.command,
-                            args: p.args,
-                            runnerId: p.runnerId ?? "",
-                          }
-                        : {
-                            baseUrl: p.baseUrl,
-                            apiKey: "",
-                            modelConfigs: p.modelConfigs,
-                          }),
-                    },
-                  })
-                }
-              >
-                {retry.isPending ? <Spinner /> : null}
-                {retry.isPending ? "Listing…" : "Retry listing"}
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                {isCli ? cliSetupHint : "Check the base URL and the key, or enter model IDs in Edit."}
-              </span>
-            </div>
-          </Failure>
+        <div className="mx-3 mb-2 flex flex-wrap items-center gap-1 rounded-md bg-red-tint px-2 sm:mx-4">
+          <p className="mr-auto text-xs font-medium text-red" title={p.error}>
+            Listing failed
+          </p>
+          <Button
+            size="xs"
+            variant="ghost"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            disabled={retry.isPending}
+            onClick={() =>
+              retry.mutate({
+                path: { providerId: p.id },
+                body: {
+                  api: p.api,
+                  name: p.name,
+                  models: p.models,
+                  command: p.command,
+                  args: p.args,
+                  runnerId: p.runnerId,
+                  baseUrl: p.baseUrl,
+                  modelConfigs: p.modelConfigs,
+                },
+              })
+            }
+          >
+            {retry.isPending ? <Spinner /> : null}
+            {retry.isPending ? "Listing…" : "Retry"}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            onClick={onEdit}
+          >
+            Edit
+          </Button>
         </div>
       ) : null}
       {retry.isError ? (
-        <div className="border-t border-border p-3">
+        <div className="px-3 pb-2">
           <Failure title="Could not retry the listing" error={retry.error} />
         </div>
       ) : null}
-      {models.isError ? (
-        <p className="border-t border-border px-4 py-3 text-xs text-red">Could not load the models.</p>
-      ) : !p.error && own?.length ? (
-        <ul
-          aria-label={`${p.name} models`}
-          className="flex flex-wrap gap-1.5 border-t border-border px-4 py-3"
-        >
-          {own.map((m) => (
-            <li
-              key={m.id}
-              title={m.id}
-              className={
-                used.has(m.id)
-                  ? "inline-flex h-6 max-w-full items-center rounded-full bg-sidebar-accent px-2.5 text-xs font-medium text-sidebar-accent-foreground"
-                  : "inline-flex h-6 max-w-full items-center rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground"
-              }
-            >
-              <span className="truncate">{m.name}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {isCli && !p.error ? <ProviderQuota providerId={p.id} /> : null}
-    </Panel>
+    </div>
   );
 }
 
@@ -364,10 +243,12 @@ function RemoveProvider({
   provider,
   users,
   onClose,
+  onRemoved,
 }: {
   provider: Provider;
   users: Bot[];
   onClose: () => void;
+  onRemoved: () => void;
 }) {
   const { notify } = useApp();
   const models = useQuery(listModelsOptions());
@@ -422,7 +303,7 @@ function RemoveProvider({
     if (!remove.isSuccess) await remove.mutateAsync({ path: { providerId: provider.id } });
 
     if (current) await replace.mutateAsync();
-    onClose();
+    onRemoved();
     notify(
       current && !next
         ? `Removed ${provider.name}. ${names} ${users.length === 1 ? "has" : "have"} no model now.`
