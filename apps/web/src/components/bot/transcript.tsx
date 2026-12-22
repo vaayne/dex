@@ -26,7 +26,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useBotId } from "../../lib/bot-scope";
-import { useNativeBackOverlay } from "../../lib/native-host";
+import { playHaptic, useNativeBackOverlay } from "../../lib/native-host";
 import {
   createContext,
   useCallback,
@@ -681,6 +681,7 @@ export function Steps({
   const [localChoices, setLocalChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 
   const localChoose = useCallback((key: string, open: boolean) => {
+    playHaptic("light");
     setLocalChoices((previous) => new Map(previous).set(key, open));
   }, []);
 
@@ -1487,6 +1488,7 @@ export function Transcript({
   const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 
   const choose = useCallback((key: string, open: boolean) => {
+    playHaptic("light");
     setChoices((previous) => new Map(previous).set(key, open));
   }, []);
 

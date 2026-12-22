@@ -1,7 +1,7 @@
 import { useContext, type ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 import { Info, Plug, Server, SlidersHorizontal } from "lucide-react";
-import { FramedPage, HeaderBreadcrumb, ShellContext } from "./page";
+import { FramedPage, ShellContext } from "./page";
 
 /** The pages that belong to the whole Dex installation rather than to one Bot. */
 export const globalPages = [
@@ -43,11 +43,7 @@ export function SettingsPage({
     <FramedPage
       hideNativeTouchTitle
       headerTitle="Settings"
-      breadcrumb={
-        phone ? (
-          <HeaderBreadcrumb items={[{ label: "Settings", to: "/settings" }]} current={props.title} />
-        ) : undefined
-      }
+      breadcrumb={phone ? <span className="truncate">{props.title}</span> : undefined}
       {...props}
       sideNavigation={
         <nav

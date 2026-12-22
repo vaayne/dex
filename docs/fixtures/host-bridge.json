@@ -1,6 +1,7 @@
 {
   "webToHost": [
     { "op": "ready", "embedded": true },
+    { "op": "ready", "embedded": false },
     { "op": "unready" },
     { "op": "authRequired" },
     { "op": "openNativeRoute", "route": "/bots" },
@@ -149,6 +150,7 @@
     { "op": "tailRemoteExternal", "url": "https://desktop.example" }
   ],
   "hostToWeb": {
+    "dex-native-command": "search",
     "dex-native-navigate": "/board",
     "dex-native-share": { "text": "Note", "files": [], "botId": "default" },
     "dex-native-oauth": true,

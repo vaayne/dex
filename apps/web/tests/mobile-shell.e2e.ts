@@ -1,0 +1,472 @@
+import { randomUUID } from "node:crypto";
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+import { createClient } from "../src/api/generated/client";
+import {
+  createBot,
+  createBotSession,
+  createTask,
+  listSessions,
+  sendMessage,
+} from "../src/api/generated/sdk.gen";
+
+const phone = { width: 390, height: 844 };
+
+test("phone workspace keeps the four tabs above the end of the Board list", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given a phone workspace with a long Board and an item to review.
+  await browser.setViewport(phone);
+  await app.open("/bots");
+  const tabs = screen.getByRole("navigation", "Primary navigation");
+  await expect(tabs).toBeVisible();
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Mobile Board fixture", provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const tasks = await Promise.all(
+    Array.from({ length: 18 }, (_, index) =>
+      createTask({
+        client,
+        body: { title: `Mobile Board row ${index}`, status: "ready", assigneeBotId: bot.id },
+        throwOnError: true,
+      }),
+    ),
+  );
+
+  const { data: review } = await createTask({
+    client,
+    body: { title: "Mobile Board review", status: "in_progress", assigneeBotId: bot.id },
+    throwOnError: true,
+  });
+
+  await sendMessage({
+    client,
+    path: { botId: bot.id, sessionId: review.responsibleSessionId! },
+    body: {
+      id: randomUUID(),
+      text: `task_update ${JSON.stringify({ id: review.key, status: "in_review", result: "Ready for review" })}`,
+    },
+    throwOnError: true,
+  });
+
+  // When the owner opens each root, then the tabs stay visible and fit the phone.
+  /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
+  for (const [label, path] of [
+    ["Bots", "/bots"],
+    ["Board", "/board"],
+    ["Integrations", "/integrations"],
+    ["Settings", "/settings"],
+  ]) {
+    const link = tabs.getByRole("link", new RegExp(`^${label}(?:,|$)`));
+    await link.click();
+    await expect(browser).toHaveURL(path!);
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(tabs.getByRole("link")).toHaveCount(4);
+    await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBe(phone.width);
+  }
+
+  /* eslint-enable no-await-in-loop */
+  expect(
+    await browser.evaluate(
+      () => getComputedStyle(document.querySelector(".dex-mobile-tabbar")!).backdropFilter,
+    ),
+  ).toContain("blur(18px)");
+  const board = tabs.getByRole("link", /^Board,/);
+  await expect(board).toBeVisible();
+  await board.click();
+  await expect(browser).toHaveURL("/board");
+  await app.open(`/board?bot=${bot.id}`);
+
+  const links = browser.locator(
+    `main :is(${tasks.map(({ data }) => `a[href="/board/${data.key}"]`).join(",")})`,
+  );
+
+  await expect(links).toHaveCount(tasks.length);
+  const last = links.last();
+  const target = await last.getAttribute("href");
+
+  const placement = await browser.evaluate((href) => {
+    const row = document.querySelector<HTMLElement>(`main a[href="${href}"]`)!;
+    const column = row.closest<HTMLElement>(".overflow-y-auto")!;
+    column.scrollTop = column.scrollHeight;
+
+    const bounds = row.getBoundingClientRect();
+    const bar = document.querySelector(".dex-mobile-tabbar")!.getBoundingClientRect();
+    const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.bottom - 4);
+
+    return { clear: bounds.bottom <= bar.top, hit: row.contains(hit), barHeight: bar.height };
+  }, target);
+
+  expect(placement.clear).toBe(true);
+  expect(placement.hit).toBe(true);
+  expect(placement.barHeight).toBeGreaterThanOrEqual(56);
+  await last.click();
+  await expect(browser).toHaveURL(target!);
+  await expect(tabs).toBeHidden();
+  await screen.getByRole("link", "Back to Board").click();
+  await expect(browser).toHaveURL("/board");
+});
+
+test("phone search opens a different Bot's session and Back returns to its parent page", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given a title from a Session in another Bot.
+  await browser.setViewport(phone);
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Mobile Search Bot", provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const title = `Mobile lighthouse ${randomUUID().slice(0, 8)}`;
+  const path = { botId: bot.id };
+  const { data: parent } = await createBotSession({ client, path, throwOnError: true });
+  await sendMessage({
+    client,
+    path: { ...path, sessionId: parent.id },
+    body: {
+      id: randomUUID(),
+      text: `session_new ${JSON.stringify({ title, message: "Ready", provider: "faux", modelId: "echo" })}`,
+    },
+    throwOnError: true,
+  });
+  let childId: number | undefined;
+  await expect
+    .poll(
+      async () => {
+        const { data } = await listSessions({ client, path, throwOnError: true });
+        childId = data.sessions.find(
+          (session) => session.parentId === parent.id && session.title === title,
+        )?.id;
+
+        return childId !== undefined;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+
+  // When the owner searches from Bots, then the match opens the Session without tabs.
+  await screen.getByRole("button", "Search bots and sessions", { exact: true }).click();
+  const search = screen.getByRole("dialog", "Search bots and sessions");
+  await search.getByRole("combobox").fill(title);
+  await search.getByRole("option", new RegExp(title, "i")).click();
+  await expect(browser).toHaveURL(`/b/${bot.id}/s/${childId}`);
+  const tabs = screen.getByRole("navigation", "Primary navigation");
+  await expect(tabs).toBeHidden();
+  const switcher = screen.getByRole("button", new RegExp(`^Switch session: Mobile Search Bot, ${title}`));
+  await expect(switcher).toContainText("Child session");
+  const rect = (await switcher.boundingBox())!;
+  expect(Math.abs(rect.x + rect.width / 2 - phone.width / 2)).toBeLessThanOrEqual(4);
+  await switcher.click();
+  const sheet = screen.getByRole("dialog", "Sessions");
+  await expect(sheet.getByRole("link", "All sessions", { exact: true })).toBeVisible();
+  await browser.keyboard.press("Escape");
+  const more = screen.getByRole("button", "More", { exact: true });
+  await more.click();
+  await expect(screen.getByRole("menuitem", "Artifacts", { exact: true })).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await screen.getByRole("link", "Back to Bots").click();
+  await expect(browser).toHaveURL("/bots");
+
+  // Then each deeper page has a route-aware Back control.
+  /* eslint-disable no-await-in-loop -- Each navigation shares one page. */
+  for (const [url, name, parentUrl] of [
+    ["/b/default", "Back to Bots", "/bots"],
+    ["/settings/general", "Back to Settings", "/settings"],
+    ["/b/default/bot", "Back", "/b/default"],
+    ["/artifacts?bot=default", "Back", "/b/default"],
+    ["/automations?bot=default", "Back", "/b/default"],
+    ["/sessions?bot=default", "Back", "/b/default"],
+  ] as const) {
+    await app.open(url);
+    await expect(tabs).toBeHidden();
+    const back = screen.getByRole("link", name, { exact: true });
+    await expect(back).toBeVisible();
+    expect((await back.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await back.click();
+    await expect(browser).toHaveURL(parentUrl);
+  }
+  /* eslint-enable no-await-in-loop */
+});
+
+test("phone tabs clear overlays and the thin shell keyboard", async ({ app, browser, screen }) => {
+  // Given a thin shell on a phone.
+  await browser.setViewport(phone);
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
+  });
+  await app.open("/bots");
+  const tabs = screen.getByRole("navigation", "Primary navigation");
+  await expect(tabs).toBeVisible();
+  // When a sheet opens, then it owns the bottom of the view until Back.
+  await screen.getByRole("button", "New bot", { exact: true }).click();
+  await expect(screen.getByRole("dialog", "Create bot")).toBeVisible();
+  await expect(browser.locator(".dex-mobile-tabbar")).toHaveCount(0);
+  await browser.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back")));
+  await expect(tabs).toBeVisible();
+
+  // When host geometry reports a keyboard, then the tabs leave and return.
+  const geometry = (keyboard: number) =>
+    browser.evaluate(
+      (height) =>
+        window.dispatchEvent(
+          new CustomEvent("dex-native-geometry", {
+            detail: { top: 0, right: 0, bottom: 34, left: 0, keyboard: height },
+          }),
+        ),
+      keyboard,
+    );
+
+  await geometry(291);
+  await expect(browser.locator(".dex-mobile-tabbar")).toHaveCount(0);
+  await geometry(0);
+  await expect(tabs).toBeVisible();
+});
+
+test("thin shell phone Chat keeps Send above the bottom safe area", async ({ app, browser, screen }) => {
+  // Given an active Chat on a phone before the host reports its safe area.
+  await browser.setViewport(phone);
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
+  });
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Safe area fixture", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open(`/b/${bot.id}`);
+  const send = screen.getByRole("button", "Send message", { exact: true });
+  await screen.getByRole("textbox", `Message ${bot.name}`, { exact: true }).fill("Check the Chat safe area");
+  await send.click();
+  await expect(browser.locator("[data-user-message]").last()).toContainText("Check the Chat safe area");
+  await expect(send).toBeVisible();
+
+  const bottomGap = async () => {
+    const box = (await send.boundingBox())!;
+
+    return phone.height - (box.y + box.height);
+  };
+
+  const before = await bottomGap();
+
+  // When the host reports a 34px inset, then Send moves above it.
+  await browser.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: { top: 0, right: 0, bottom: 34, left: 0, keyboard: 0 },
+      }),
+    ),
+  );
+  await expect.poll(bottomGap).toBeGreaterThanOrEqual(Math.max(34, before + 30));
+});
+
+test("phone has native viewport and control selection while Chat text stays selectable", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given Mobile Web in light appearance.
+  await browser.setViewport(phone);
+  await browser.emulateMedia({ colorScheme: "light" });
+  await app.open("/bots");
+  const tabs = screen.getByRole("navigation", "Primary navigation");
+  await expect(tabs).toBeVisible();
+
+  const appearance = () =>
+    browser.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const select = (selector: string) => getComputedStyle(document.querySelector(selector)!).userSelect;
+
+      return {
+        viewport: document.querySelector('meta[name="viewport"]')?.getAttribute("content"),
+        color: document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
+        background: root.getPropertyValue("--background").trim(),
+        overscroll: root.overscrollBehavior,
+        selection: [
+          select(".dex-pane-titlebar"),
+          select(".dex-mobile-tabbar"),
+          select(".dex-pane-titlebar button"),
+        ],
+      };
+    });
+
+  const light = await appearance();
+  expect(light.viewport).toContain("viewport-fit=cover");
+  expect(light.overscroll).toBe("none");
+  expect(light.selection).toEqual(["none", "none", "none"]);
+  expect(light.color).toBe(light.background);
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(async () => (await appearance()).color).not.toBe(light.color);
+  const dark = await appearance();
+  expect(dark.color).toBe(dark.background);
+
+  // When the owner opens Chat, then its input and message text remain selectable.
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: `Selection ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open(`/b/${bot.id}`);
+  const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+  await composer.fill("Selectable mobile message with `inline-code`");
+  await screen.getByRole("button", "Send message", { exact: true }).click();
+  await expect(browser.locator("[data-user-message] code").last()).toHaveText("inline-code");
+  expect(
+    await browser.evaluate(() =>
+      ["[data-user-message] p", "[data-user-message] code", 'main [role="textbox"], main textarea'].map(
+        (selector) => getComputedStyle(document.querySelector(selector)!).userSelect,
+      ),
+    ),
+  ).toEqual(["text", "text", "text"]);
+});
+
+test("thin macOS shell reserves title bar space and handles host shortcuts", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given macOS with Web-owned navigation.
+  await browser.setViewport({ width: 1280, height: 800 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS DexShell/2" });
+  });
+  await app.open("/b/default");
+  await expect(screen.getByRole("textbox", "Message Dex", { exact: true })).toBeVisible();
+
+  const emit = (name: string, detail: string | Record<string, number> | null = null) =>
+    browser.evaluate((event) => window.dispatchEvent(new CustomEvent(event.name, { detail: event.detail })), {
+      name,
+      detail,
+    });
+
+  const command = (name: string) => emit("dex-native-command", name);
+  const back = () => emit("dex-native-back");
+
+  const css = (selector: string, property: string) =>
+    browser.evaluate(
+      (query) => getComputedStyle(document.querySelector(query.selector)!).getPropertyValue(query.property),
+      { selector, property },
+    );
+
+  // When macOS updates the window geometry, then web controls clear the traffic lights.
+  await emit("dex-native-geometry", {
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    keyboard: 0,
+    trafficLightWidth: 76,
+    titlebarHeight: 32,
+  });
+  await expect.poll(() => css("#desktop-sidebar", "padding-top")).toBe("32px");
+  await command("toggle-sidebar");
+  await expect.poll(() => css(".dex-pane-titlebar", "padding-left")).toBe("88px");
+
+  // When the host sends shortcuts, then Web opens the requested views and handles Back in order.
+  await command("board");
+  await expect(browser).toHaveURL("/board");
+  await command("settings");
+  await expect(browser).toHaveURL("/settings/general");
+  await back();
+  await expect(browser).toHaveURL("/b/default");
+  await command("new-session");
+  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+  await expect(screen.getByRole("button", /^Switch session: Dex/)).toBeVisible();
+  await command("switcher");
+  await expect(screen.getByRole("button", "New session", { exact: true })).toBeVisible();
+  await back();
+  await expect(screen.getByRole("button", "New session", { exact: true })).toBeHidden();
+  await command("search");
+  const search = screen.getByRole("dialog", "Search bots and sessions");
+  await expect(search).toBeVisible();
+  await back();
+  await expect(search).toBeHidden();
+  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+  await back();
+  await expect(browser).toHaveURL("/bots");
+});
+
+test("thin macOS shell clears the traffic lights and opens navigation in a narrow window", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given a narrow macOS window with an icon rail.
+  await browser.setViewport({ width: 800, height: 800 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS DexShell/2" });
+  });
+  await app.open("/b/default");
+  const rail = screen.getByRole("button", "Open navigation", { exact: true });
+  await expect(rail).toBeVisible();
+
+  // When the host reports its title bar, then the rail and drawer controls clear it.
+  await browser.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: {
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          keyboard: 0,
+          trafficLightWidth: 76,
+          titlebarHeight: 32,
+        },
+      }),
+    ),
+  );
+  await expect.poll(async () => (await rail.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+
+  const toggleSidebar = () =>
+    browser.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("dex-native-command", { detail: "toggle-sidebar" })),
+    );
+
+  const drawer = screen.getByRole("dialog", "Navigation", { exact: true });
+  await toggleSidebar();
+  await expect(drawer).toBeVisible();
+  const close = drawer.getByRole("button", "Close navigation", { exact: true });
+  await expect(close).toBeVisible();
+  await expect.poll(async () => (await close.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+  await toggleSidebar();
+  await expect(drawer).toBeHidden();
+});
+
+test("desktop and tablet keep their sidebar navigation", async ({ app, browser, screen }) => {
+  // Given a desktop workspace, then it has the expanded sidebar and no bottom tabs.
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/bots");
+  await expect(screen.getByRole("separator", "Resize sidebar")).toBeVisible();
+  await expect(screen.getByRole("navigation", "Primary navigation")).toBeHidden();
+  // When the viewport is tablet width, then the existing sidebar or its rail can still open Board.
+  await browser.setViewport({ width: 768, height: 1024 });
+  const rail = screen.getByRole("button", "Open navigation", { exact: true });
+
+  if (await rail.isVisible()) await rail.click();
+  const board = screen.getByRole("navigation", "Workspace").getByRole("link", /^Board/);
+  await board.click();
+  await expect(browser).toHaveURL("/board");
+  await expect(screen.getByRole("navigation", "Primary navigation")).toBeHidden();
+});

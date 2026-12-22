@@ -27,7 +27,7 @@ test("creates, renames, and permanently deletes a Bot after approval", async ({ 
   await bots.getByRole("link", /^Dex(?:,|$)/).tap();
   await expect(browser).toHaveURL("/b/default");
   await bots.getByRole("link", "Main path Bot", { exact: true }).tap();
-  await screen.getByRole("button", "Main path Bot", { exact: true }).tap();
+  await screen.getByRole("button", "More", { exact: true }).tap();
   await screen.getByRole("menuitem", "Bot settings").tap();
   await expect(browser).toHaveURL(`${created}/bot`);
   const name = screen.getByRole("textbox", "Name", { exact: true });

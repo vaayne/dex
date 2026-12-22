@@ -118,11 +118,7 @@ test.describe("design contracts", () => {
     await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
   });
 
-  test("sidebar rows share first-column and text-start geometry at every width", async ({
-    app,
-    browser,
-    screen,
-  }) => {
+  test("sidebar rows share first-column and text-start geometry at every width", async ({ app, browser }) => {
     const measure = () => {
       const sidebar = document.querySelector<HTMLElement>("#desktop-sidebar");
 
@@ -216,14 +212,15 @@ test.describe("design contracts", () => {
     }
 
     // Collapsed rail: 52px wide, 36px targets, keyboard-resizable.
-    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
     await browser.addInitScript(() => {
       if (location.protocol !== "about:") localStorage.setItem("dex-sidebar", "rail");
     });
-    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
     await app.open("/");
 
-    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
+    await expect(
+      browser.locator('#desktop-sidebar nav[aria-label="Bots"] a[href^="/b/"]').first(),
+    ).toBeVisible();
+
     const rail = await browser.evaluate(() => {
       const sidebar = document.querySelector<HTMLElement>("#desktop-sidebar");
       const bot = sidebar?.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')?.getBoundingClientRect();
@@ -241,22 +238,12 @@ test.describe("design contracts", () => {
     expect(Math.abs(rail.botHeight - 36)).toBeLessThanOrEqual(1);
     expect(rail.separatorTabIndex).toBe("0");
 
-    // Mobile drawer rows keep a 44px minimum height.
+    // The phone Bots directory keeps a full-size row.
     await browser.setViewport({ width: 390, height: 800 });
-    await screen.getByRole("button", /^Open navigation/).click();
-
-    const drawerBot = await browser.evaluate(() => {
-      const dialog = document.querySelector('[role="dialog"][aria-label="Navigation"]');
-      const link = dialog?.querySelector('a[href^="/b/"]');
-
-      return {
-        height: link?.getBoundingClientRect().height ?? 0,
-        minHeight: link ? parseFloat(getComputedStyle(link).minHeight) : 0,
-      };
-    });
-
-    expect(drawerBot.minHeight).toBeGreaterThanOrEqual(44);
-    expect(Math.abs(drawerBot.height - Math.max(drawerBot.minHeight, 36))).toBeLessThanOrEqual(1);
+    await app.open("/bots");
+    const bot = browser.locator('main a[href="/b/default"]');
+    await expect(bot).toBeVisible();
+    expect((await bot.boundingBox())!.height).toBeGreaterThanOrEqual(52);
   });
 
   test("Session Switcher rows hide machine payload titles and keep bracketed readable titles", async ({
@@ -733,65 +720,33 @@ test.describe("design contracts", () => {
     expect(panel.shadow).toContain(panel.warmShadow);
   });
 
-  test("mobile navigation drawer anchors Settings in its fixed footer and keeps 44px links", async ({
-    app,
-    browser,
-    screen,
-  }) => {
+  test("mobile navigation anchors four full-size tabs below the page", async ({ app, browser, screen }) => {
     await browser.setViewport({ width: 390, height: 844 });
-    await app.open("/");
-    // The workspace switcher renders only in a native workspace. Switch the UA after
-    // the Web shell mounts so the drawer footer includes both shipped links.
-    await browser.evaluate(() => {
-      Object.defineProperty(navigator, "userAgent", {
-        configurable: true,
-        value: "DexWorkspace/1 DexPlatform/Android",
-      });
-    });
-    await screen.getByRole("button", /^Open navigation/).click();
-    const drawer = screen.getByRole("dialog", "Navigation");
-    await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole("link", "All sessions")).toHaveCount(0);
-    await expect(drawer.getByRole("link", "Settings", { exact: true })).toBeVisible();
+    await app.open("/bots");
+    const tabs = screen.getByRole("navigation", "Primary navigation");
+    await expect(tabs.getByRole("link")).toHaveCount(4);
+    await expect(tabs.getByRole("link", "All sessions")).toHaveCount(0);
 
     const layout = await browser.evaluate(() => {
-      const dialog = document.querySelector('[role="dialog"][aria-label="Navigation"]');
-
-      if (!dialog) return null;
-      const botsNav = dialog.querySelector<HTMLElement>('nav[aria-label="Bots"]');
-      const botsScroll = botsNav?.parentElement;
-      const settings = dialog.querySelector<HTMLElement>('a[href="/settings"]');
-      const workspace = dialog.querySelector<HTMLElement>('a[href="dex-workspace://settings"]');
-
-      if (!botsNav || !botsScroll || !settings || !workspace) return null;
-
-      const links = [...dialog.querySelectorAll<HTMLElement>("a")].map((link) => ({
-        height: link.getBoundingClientRect().height,
-        href: link.getAttribute("href"),
-      }));
+      const nav = document.querySelector<HTMLElement>(".dex-mobile-tabbar")!;
+      const main = document.querySelector("main")!.getBoundingClientRect();
+      const bounds = nav.getBoundingClientRect();
 
       return {
-        botsBottom: botsScroll.getBoundingClientRect().bottom,
-        settingsTop: settings.getBoundingClientRect().top,
-        workspaceTop: workspace.getBoundingClientRect().top,
-        links,
+        gap: bounds.top - main.bottom,
+        bottom: bounds.bottom,
+        links: [...nav.querySelectorAll("a")].map((link) => link.getBoundingClientRect().height),
       };
     });
 
-    expect(layout, "drawer renders Bots, Settings, and the workspace switcher").not.toBeNull();
-    expect(layout!.settingsTop, "Settings sits below the Bots list").toBeGreaterThanOrEqual(
-      layout!.botsBottom - 1,
-    );
-    expect(layout!.workspaceTop, "workspace switcher sits below the Bots list").toBeGreaterThanOrEqual(
-      layout!.botsBottom - 1,
-    );
-    expect(layout!.links.length).toBeGreaterThan(0);
+    expect(layout.gap).toBe(0);
+    expect(layout.bottom).toBe(844);
 
-    for (const link of layout!.links) {
-      expect(link.height, `${link.href ?? "drawer link"} meets the 44px touch target`).toBeGreaterThanOrEqual(
-        44,
-      );
-    }
+    for (const height of layout.links) expect(height).toBeGreaterThanOrEqual(44);
+
+    await tabs.getByRole("link", /^Settings/).click();
+    await expect(browser).toHaveURL("/settings");
+    await expect(screen.getByRole("link", "General", { exact: true })).toBeVisible();
   });
 
   test("Bots route keeps 44px controls and filters bots client-side", async ({ app, browser, screen }) => {

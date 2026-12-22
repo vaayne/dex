@@ -29,7 +29,7 @@ import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
 import { SignIn } from "./components/sign-in";
 import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
-import { applyNativeShellClass, isEmbeddedNativeMobile, isEmbeddedNativeWeb } from "./lib/native-host";
+import { applyNativeShellClass, isEmbeddedNativeMobile, hasNativeBridge } from "./lib/native-host";
 import "./styles.css";
 
 const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
@@ -345,7 +345,7 @@ const defaultSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
   beforeLoad: () => {
-    const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(width < 48rem)").matches;
+    const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(width < 40rem)").matches;
 
     if (!isEmbeddedNativeMobile() && !isMobileViewport) {
       throw redirect({ to: "/settings/general", replace: true });
@@ -562,7 +562,7 @@ function EmbeddedSignInHandoff() {
 function App() {
   if (!useSignedOut()) return <RouterProvider router={router} />;
 
-  return isEmbeddedNativeWeb() ? <EmbeddedSignInHandoff /> : <SignIn />;
+  return hasNativeBridge() ? <EmbeddedSignInHandoff /> : <SignIn />;
 }
 
 createRoot(document.getElementById("root")!).render(

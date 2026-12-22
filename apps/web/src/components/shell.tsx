@@ -1,7 +1,6 @@
 import { buttonVariants } from "./ui/button";
 import { QuotaScope } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
-import { botStatus } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -14,16 +13,20 @@ import { useNewSession } from "./bot-navigation";
 import {
   ArtifactPreviewVisibility,
   type NativeAction,
+  type NativeCommand,
   type NativeShare,
   closeTopNativeOverlay,
   handoffNativeRoute,
   isEmbeddedNativeWeb,
+  isNativeThinShell,
   isNativeWorkspace,
   nativeUpgradeURL,
   listenToEmbeddedShell,
+  listenToThinShell,
   postNativeHost,
   sessionRoute,
   useNativeOverlayCount,
+  useNativeKeyboardHeight,
   useNativeBackOverlay,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
@@ -32,6 +35,8 @@ import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { useSystemTheme } from "./theme";
 import { listenNativeChatWidth } from "../lib/chat-width";
+import { isMobileTabRoot, mobileBackLabel, mobileParentRoute } from "../lib/mobile-nav";
+import { MobileTabBar } from "./mobile-tab-bar";
 
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
@@ -106,8 +111,9 @@ function useSidebarLayout() {
 
 export function Shell() {
   const embedded = isEmbeddedNativeWeb();
+  const thinShell = isNativeThinShell();
 
-  if (isNativeWorkspace() && !embedded) {
+  if (isNativeWorkspace() && !embedded && !thinShell) {
     const href = nativeUpgradeURL();
 
     return (
@@ -127,10 +133,10 @@ export function Shell() {
     );
   }
 
-  return <WorkspaceShell embedded={embedded} />;
+  return <WorkspaceShell embedded={embedded} thinShell={thinShell} />;
 }
 
-function WorkspaceShell({ embedded }: { embedded: boolean }) {
+function WorkspaceShell({ embedded, thinShell }: { embedded: boolean; thinShell: boolean }) {
   const navigation = useNavigationModel(embedded);
 
   return (
@@ -139,7 +145,7 @@ function WorkspaceShell({ embedded }: { embedded: boolean }) {
         <EmbeddedShell />
       ) : (
         <QuotaScope>
-          <FullShell />
+          <FullShell thinShell={thinShell} />
         </QuotaScope>
       )}
     </NavigationContext.Provider>
@@ -275,13 +281,53 @@ function EmbeddedShell() {
   );
 }
 
-function FullShell() {
+function useSoftKeyboardOpen(phone: boolean) {
+  const nativeHeight = useNativeKeyboardHeight();
+  const [browserKeyboard, setBrowserKeyboard] = useState(false);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+
+    if (!phone || !viewport) return;
+    let frame = 0;
+
+    const update = () => {
+      const field = document.activeElement?.matches(
+        'textarea, input:not([readonly]):is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], :not([type])), [contenteditable]:not([contenteditable="false"])',
+      );
+
+      setBrowserKeyboard(Boolean(field) && window.innerHeight - viewport.height > 150);
+    };
+
+    const afterFocus = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    };
+
+    update();
+    viewport.addEventListener("resize", update);
+    window.addEventListener("resize", update);
+    document.addEventListener("focusin", afterFocus);
+    document.addEventListener("focusout", afterFocus);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", update);
+      window.removeEventListener("resize", update);
+      document.removeEventListener("focusin", afterFocus);
+      document.removeEventListener("focusout", afterFocus);
+    };
+  }, [phone]);
+
+  return nativeHeight > 0 || (phone && browserKeyboard);
+}
+
+function FullShell({ thinShell }: { thinShell: boolean }) {
   useChangeStream();
-  const { bots, board: summary, attention: attentionCount } = useNavigation();
-
+  useSystemTheme(thinShell);
+  const { model, attention: attentionCount, errors } = useNavigation();
   const attention = attentionCount > 0;
-
-  const statuses = new Map((bots.data?.bots ?? []).map((bot) => [bot.id!, botStatus(bot.id!, summary.data)]));
+  const statuses = new Map(model.bots.map((bot) => [bot.id, bot.status]));
 
   const [menu, setMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -300,6 +346,7 @@ function FullShell() {
   const padTouch = useMedia(padTouchSidebarQuery);
   const padPortrait = useMedia(padPortraitQuery);
   const phone = useMedia("(width < 40rem)");
+  const keyboardOpen = useSoftKeyboardOpen(phone);
 
   useNativeBackOverlay(menu, () => setMenu(false));
   useNativeBackOverlay(searchOpen, () => changeSearch(false));
@@ -326,29 +373,113 @@ function FullShell() {
 
   const { mode: sidebarMode, width, commit, toggle: toggleSidebar } = useSidebarLayout();
   const sidebarOpen = sidebarMode !== "collapsed";
+  const router = useRouter();
   const location = useRouterState({ select: (s) => s.location });
-  const path = location.pathname;
+  const { pathname: path, searchStr } = location;
+  const tabRoot = isMobileTabRoot(path);
   const shown = useRef(path);
   // The drawer closes when the page changes.
   const [menuPath, setMenuPath] = useState(path);
   const [lastBot, setLastBot] = useState<string>();
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
+  const switcher = useRef<() => void>(undefined);
+
+  const registerSwitcher = useCallback((open: () => void) => {
+    switcher.current = open;
+
+    return () => {
+      if (switcher.current === open) switcher.current = undefined;
+    };
+  }, []);
+
+  const create = useNewSession(
+    (botId, id) => void router.navigate({ href: sessionRoute(botId, String(id)) }),
+  );
+
+  const receiveCommand = useEffectEvent((command: NativeCommand) => {
+    switch (command) {
+      case "search":
+        changeSearch(true);
+        break;
+      case "switcher":
+        switcher.current?.();
+        break;
+      case "toggle-sidebar":
+        if (desktop) toggleSidebar();
+        else if (padTouch && padPortrait) togglePad();
+        else if (!phone && !padTouch) setMenu((open) => !open);
+        break;
+      case "settings":
+        void router.navigate({ to: "/settings" });
+        break;
+      case "board":
+        void router.navigate({ to: "/board" });
+        break;
+      case "new-session":
+        if (!create.isPending) create.mutate(routeBot ?? lastBot ?? "default");
+        break;
+    }
+  });
+
+  const receiveBack = useEffectEvent(() => {
+    if (closeTopNativeOverlay() || tabRoot) return;
+
+    if (!phone && path.startsWith("/settings/")) {
+      void router.navigate({ to: "/b/$botId", params: { botId: lastBot ?? "default" } });
+
+      return;
+    }
+
+    void router.navigate({ href: mobileParentRoute(path, searchStr) });
+  });
+
+  const receiveShare = useEffectEvent((share: NativeShare) => {
+    putMainSessionDraft(share.botId ?? routeBot ?? lastBot ?? "default", share.text, share.files);
+  });
+
+  const resendBadge = useEffectEvent(() => postNativeHost({ op: "badge", count: attentionCount }));
+
+  useEffect(() => {
+    if (thinShell)
+      return listenToThinShell((href) => void router.navigate({ href, replace: true }), {
+        onBack: receiveBack,
+        onShare: receiveShare,
+        onCommand: receiveCommand,
+        onReady: resendBadge,
+      });
+  }, [router, thinShell]);
+
+  useEffect(() => {
+    if (thinShell) postNativeHost({ op: "badge", count: attentionCount });
+  }, [thinShell, attentionCount]);
 
   const shell = useMemo(() => {
     return {
       phone,
-      openDrawer: () => setMenu(true),
+      mobileBack:
+        phone && !tabRoot
+          ? { href: mobileParentRoute(path, searchStr), label: mobileBackLabel(path, searchStr) }
+          : undefined,
       openSearch: () => changeSearch(true),
-      attention,
+      registerSwitcher: thinShell ? registerSwitcher : undefined,
       sidebar: {
         open: sidebarOpen,
         toggle: toggleSidebar,
         attention,
       },
     };
-  }, [attention, changeSearch, phone, sidebarOpen, toggleSidebar]);
-
-  useSystemTheme(false);
+  }, [
+    attention,
+    changeSearch,
+    path,
+    phone,
+    registerSwitcher,
+    searchStr,
+    sidebarOpen,
+    tabRoot,
+    thinShell,
+    toggleSidebar,
+  ]);
 
   if (routeBot && routeBot !== lastBot) setLastBot(routeBot);
 
@@ -357,7 +488,7 @@ function FullShell() {
     setMenu(false);
   }
 
-  if ((desktop || padTouch) && menu) setMenu(false);
+  if ((phone || desktop || padTouch) && menu) setMenu(false);
 
   // After navigation, focus moves to the page title, so keyboard and screen reader users land on
   // the new page.
@@ -403,7 +534,10 @@ function FullShell() {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className="dex-shell relative flex h-dvh bg-sidebar text-foreground">
+      <div
+        className="dex-shell relative flex h-dvh bg-sidebar text-foreground"
+        data-sidebar-open={desktop && sidebarOpen}
+      >
         <a
           href="#main"
           onClick={(e) => {
@@ -503,20 +637,23 @@ function FullShell() {
               <Outlet />
             </BotContext.Provider>
           </main>
+          {phone && tabRoot && overlays === 0 && !keyboardOpen ? (
+            <MobileTabBar attention={attentionCount} providerErrors={errors} />
+          ) : null}
         </div>
       </div>
-      <Dialog open={menu && !padTouch} onOpenChange={setMenu}>
+      <Dialog open={menu && !phone && !padTouch} onOpenChange={setMenu}>
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"
-          className="dex-nav-drawer fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden max-sm:w-4/5 max-sm:max-w-80"
+          className="dex-nav-drawer fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden"
         >
           <Sidebar
             path={path}
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className="max-w-[85vw] max-sm:w-full max-sm:border-r-0"
+            className="max-w-[85vw]"
             compact={false}
             mobileDrawer
             onNavigate={() => setMenu(false)}

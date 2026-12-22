@@ -131,9 +131,11 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
 
     await browser.setViewport({ width: 390, height: 852 });
     await browser.evaluate(() => localStorage.setItem("dex-theme", "light"));
-    await app.open(path);
-    await screen.getByRole("button", /^Open navigation/).click();
-    await quota.click();
+    await app.open("/bots");
+    const tabs = screen.getByRole("navigation", "Primary navigation");
+    await expect(tabs).toBeVisible();
+    await screen.getByRole("button", /^CLI quota,/).click();
+    await expect(browser.locator(".dex-mobile-tabbar")).toHaveCount(0);
     await expect(full).toBeVisible();
     await expect(section.getByText("Claude and GPT models · Five Hour Limit", { exact: true })).toBeVisible();
     expect(
@@ -156,6 +158,8 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
       }),
     ).toBe(true);
     await app.screenshot("quota-drawer-390-light");
+    await panel.getByRole("button", "Close", { exact: true }).click();
+    await expect(tabs).toBeVisible();
 
     await app.open("/settings/providers");
     const inline = screen.getByRole("region", "Antigravity quota");

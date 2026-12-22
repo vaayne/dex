@@ -1,16 +1,15 @@
 import { useContext, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, Plus, Search } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
-import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotAvatar } from "../components/bot-avatar";
 import { BotCreateDialog } from "../components/bot-create-dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Empty, FramedPage, Panel, ShellContext } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { boardAttentionOptions, botStatus, type BotStatus } from "../lib/board-attention";
+import { useNavigation } from "../lib/navigation-model";
+import { QuotaButton } from "../components/provider-quota";
 import { playHaptic } from "../lib/native-host";
 
 function botActivitySummary(bot: Bot) {
@@ -25,27 +24,12 @@ function botActivitySummary(bot: Bot) {
   return bot.modelId || undefined;
 }
 
-function BotStatusLine({ status, bot }: { status: BotStatus; bot: Bot }) {
-  if (status === "needs") {
-    return (
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
-        Needs attention
-      </span>
-    );
-  }
-
-  const detail = botActivitySummary(bot) ?? (status === "working" ? undefined : "Idle");
-
-  return detail ? <span className="block truncate text-xs text-muted-foreground">{detail}</span> : null;
-}
-
 export function BotsPage() {
   const { openSearch } = useContext(ShellContext);
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
-  const bots = useQuery(listBotsOptions());
-  const attention = useQuery(boardAttentionOptions());
+  const { bots, model } = useNavigation();
+  const byId = new Map(model.bots.map((bot) => [bot.id, bot]));
 
   const needle = query.trim().toLowerCase();
 
@@ -59,6 +43,16 @@ export function BotsPage() {
       title="Bots"
       actions={
         <>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Search bots and sessions"
+            aria-haspopup="dialog"
+            onClick={openSearch}
+            className="size-11 rounded-lg sm:hidden"
+          >
+            <Search aria-hidden />
+          </Button>
           <Button
             variant="outline"
             size="icon"
@@ -108,11 +102,17 @@ export function BotsPage() {
               className="h-10 rounded-xl border-border bg-card pr-3 pl-[calc(2rem_+_4px)] sm:bg-sidebar dark:sm:bg-background max-sm:min-h-11 pointer-coarse:min-h-11"
             />
           </div>
+          <div className="empty:hidden sm:hidden">
+            <QuotaButton />
+          </div>
           {visible.length ? (
             <Panel>
               <ul aria-label="Bots" className="divide-y divide-border">
                 {visible.map((bot) => {
-                  const status = botStatus(bot.id!, attention.data);
+                  const navBot = byId.get(bot.id!);
+                  const status = navBot?.status;
+                  const unread = navBot?.unread ?? 0;
+                  const detail = botActivitySummary(bot);
 
                   return (
                     <li key={bot.id}>
@@ -120,7 +120,7 @@ export function BotsPage() {
                         to="/b/$botId"
                         params={{ botId: bot.id! }}
                         onClick={() => playHaptic("selection")}
-                        className="flex min-h-14 items-center gap-3 px-3.5 py-2.5 hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
+                        className="flex min-h-14 items-center gap-3 px-3 py-1.5 max-sm:min-h-[52px] hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
                       >
                         <BotAvatar
                           bot={bot}
@@ -128,7 +128,9 @@ export function BotsPage() {
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">{bot.name}</span>
-                          <BotStatusLine status={status} bot={bot} />
+                          {detail ? (
+                            <span className="block truncate text-xs text-muted-foreground">{detail}</span>
+                          ) : null}
                         </span>
                         {status === "working" ? (
                           <span
@@ -154,7 +156,17 @@ export function BotsPage() {
                             Idle
                           </span>
                         )}
-                        <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+                        {unread > 0 ? (
+                          <span
+                            role="img"
+                            aria-label={`${unread} unread`}
+                            className="flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-foreground tabular-nums"
+                          >
+                            <span aria-hidden className="size-1.5 rounded-full bg-blue-solid" />
+                            {unread}
+                          </span>
+                        ) : null}
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                       </Link>
                     </li>
                   );

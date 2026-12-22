@@ -85,14 +85,14 @@ logic units. Type tiers: desktop body 14, chat body 14, auxiliary 12–13,
 content page titles 30/560 at −0.03em, section titles 18/560. Light and dark
 share layout and weights. Group with weight, size, and whitespace — do not
 repeat the same grouping with extra borders. Narrow Web keeps the body tier
-and gives drawer rows at least 44px. The native touch tier keeps its
+and gives navigation controls at least 44px. The native touch tier keeps its
 generated metrics (34/700 tab-root title, 17 body, 15 detail, 13 section,
 12 caption, 52px minimum rows, 44×44 targets); rows may grow or wrap when
 text enlarges, never crop focus or body text.
 
 ### Sidebar, Chat, Board, and Settings geometry
 
-**Sidebar and drawer.** The global sidebar and drawer keep only stable entities: Workspace navigation (Board and Integrations), the Search entry, the Bots list with per-Bot aggregate status, and the footer (CLI quota, workspace switcher on mobile, Settings, or Preferences on Settings routes). Sessions never appear in the sidebar. On desktop, expanded Board, Integrations, Bot, Settings, and Preferences rows share 8px side padding, a 20px first column, a 10px column gap, and 36px height, so body text starts 46px from the sidebar's inner edge at every sidebar width (180–380). Icons and Bot avatars center in the first column; the collapsed rail keeps recognizable icon buttons and keyboard access per row. The selected row uses the shared well and radius, and Bot status uses a dot plus accessible name, never color alone. Mobile drawer rows use at least 44px targets, and the drawer footer stays anchored below the scrolling Bots list.
+**Sidebar and drawer.** The global sidebar and drawer keep only stable entities: Workspace navigation (Board and Integrations), the Search entry, the Bots list with per-Bot aggregate status, and the footer (CLI quota, the workspace switcher for native workspaces, Settings, or Preferences on Settings routes). Sessions never appear in the sidebar. On desktop, expanded Board, Integrations, Bot, Settings, and Preferences rows share 8px side padding, a 20px first column, a 10px column gap, and 36px height, so body text starts 46px from the sidebar's inner edge at every sidebar width (180–380). Icons and Bot avatars center in the first column; the collapsed rail keeps recognizable icon buttons and keyboard access per row. The selected row uses the shared well and radius, and Bot status uses a dot plus accessible name, never color alone. Tablet drawer rows use at least 44px targets, and the drawer footer stays anchored below the scrolling Bots list.
 
 **Session Switcher.** Session switching lives in one shared surface: a desktop Header Popover (~384px, `⌘J` / `Ctrl+J`) and a mobile Bottom Sheet opened from the two-line Chat header. Its fixed top holds the only `+ New session` action, a search field (title or Task key), and Bot avatar pills to inspect another Bot's history. Main chat is pinned first, followed by the selected Bot's complete Session tree ordered by latest activity. Parent/child Sessions indent clearly and show a live status glyph (Needs you, Stalled, Offline, Running, Queued, Done, Failed, Idle; unread results use the unread dot and label). A run that finishes updates in place and never disappears from the list. Searching returns a flat list of matching rows. Unread rows can be marked read individually or all at once without navigating. The bottom always links to `/sessions?bot=<botId>` as the complete-history fallback.
 
@@ -493,9 +493,11 @@ sets the order of the shell and workspace changes.
 
 - **Unified responsive shell:** Web and native (`apps/native`) use the same
   three size tiers across macOS, iOS, iPadOS, and Android:
-  - **Mobile** (`width < 640` or `height < 500`): iOS and Android show bottom
-    tabs for Bots, Board, Integrations, and Settings on root pages. Web keeps
-    the top-left toggle; below `sm` it opens a full-screen navigation sheet.
+  - **Mobile** (`width < 640` for Web, `width < 640` or `height < 500` for
+    native): Show bottom tabs for Bots, Board, Integrations, and Settings
+    on root pages. Web places the warm, translucent tab bar below the page
+    scroll area and above the device edge. Hide it when a sheet, dialog,
+    or soft keyboard is open.
   - **Pad** (`640 <= width < 1024` and `height >= 500`): iPad and
     coarse-pointer Web dock a fixed 340pt/px sidebar on the left beside the
     page. Other platforms keep a docked or covering navigation path.
@@ -513,9 +515,9 @@ sets the order of the shell and workspace changes.
   and `All sessions` link. The unified More menu is identical on iOS, Android,
   and Mobile Web: `Artifacts`, `Remote desktop: <Runner>` when available,
   `Automations` (failure dot), and `Bot settings` (unsaved-draft dot). Show one
-  `+` (`Create Bot`) on the Bots root header. The mobile Web drawer keeps an
-  anchored footer (CLI quota, workspace switcher, Settings) below the scrolling
-  Bots list. Mobile headers use 56px (`h-14`).
+  `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
+  the Bots header and CLI quota in the Bots page. Mobile headers use 56px
+  (`h-14`). Web subpages use a 44px Back control in the header.
 - **Pad / iPad:** Use a 340pt touch sidebar at the minimum and default width,
   inside the 320-360pt band. Collapse it in landscape and persist the portrait
   state without rebuilding the embedded WebView. Show Workspace roots (`Board`,
@@ -540,7 +542,8 @@ sets the order of the shell and workspace changes.
   Integrations, and configuration, and keep it mounted across window resizes
   and orientation changes. Hide it on the native Bots and Sessions pages. Do not
   show a second sidebar, tab bar, or title bar. Keep Quick Ask on the native
-  palette.
+  palette. With `DexShell/2`, Web owns navigation and uses host geometry to
+  clear the macOS window controls.
 
 ### Screen layout parity
 
@@ -569,7 +572,7 @@ sets the order of the shell and workspace changes.
   Desktop geometry for Board, Integrations, Bot, Settings, and Preferences rows
   is 8px container inset, 8px row padding, a 20px first column, a 10px column
   gap, and 36px row height, so titles start 46px from the sidebar edge
-  (the mobile drawer grows rows to at least 44px). Native touch platforms use
+  (the tablet drawer grows rows to at least 44px). Native touch platforms use
   the theme touch sizes instead: a 40pt first column, a 12pt gap, and 52pt
   rows. Anchor Settings and workspace switching in the footer. On a docked
   touch sidebar, that footer is an independent status area below a rule: CLI
@@ -733,8 +736,9 @@ enabled.
   design preview, mobile touch targets, embedded chrome ownership, overlay
   focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
   52px rail, first-column centers and text starts agree across Board, Bot, and
-  Settings rows within 1px, rows hold 36px (44px in the mobile drawer), and the
-  sidebar contains no Sessions list.
+  Settings rows within 1px, rows hold 36px (44px in the tablet drawer), and the
+  sidebar contains no Sessions list. Phone tabs and Back links use targets of
+  at least 44px.
 - The development-only preview at `/design-preview` (dev server only, E6)
   composes the shipped primitives for token/density review; it is not a
   shipped route and no production test depends on it beyond its absence.

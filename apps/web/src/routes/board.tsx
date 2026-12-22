@@ -1,3 +1,4 @@
+import { playHaptic } from "../lib/native-host";
 import { useContext, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -626,7 +627,10 @@ function QuickAddTask({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (canSubmit) create.mutate();
+          if (canSubmit) {
+            playHaptic("medium");
+            create.mutate();
+          }
         }}
       >
         <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />

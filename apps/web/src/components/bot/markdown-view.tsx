@@ -400,7 +400,7 @@ export const Markdown = memo(function Markdown({
   return (
     <div
       className={cn(
-        "max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-normal [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        "dex-markdown max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-normal [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         cjk && "dex-prose-cjk",
         user
           ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/60 [&_code]:text-current [&_pre]:bg-background/60 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"

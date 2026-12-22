@@ -16,6 +16,19 @@ and history.
 - Main can stay mounted while hidden. Browser tests must skip inert subtrees.
   Hidden Main and Board cards must not load [Artifact previews](files.md#artifacts-and-file-delivery).
 
+## Workspace navigation
+
+Below 40 rem, the workspace shows four tabs on Bots, Board, Integrations,
+and Settings. The tab bar has its own row below the page scroll area. Board
+shows the attention count, with a limit of 99+ in the badge. Settings shows
+a dot for provider errors. Open overlays and the soft keyboard hide the tabs.
+Use the header Back link from a subpage. Search on Bots finds Bot names and
+Session titles across the workspace. Open CLI quota from the Bots page.
+
+At 40 rem and above, the sidebar or its rail provides workspace navigation.
+The rail opens a drawer when the sidebar is unavailable. The Settings entry
+opens General at these widths.
+
 ## Session controls
 
 The unified Session Header and Session Switcher own session navigation. On Chat
@@ -47,10 +60,10 @@ confirm the selection or the Owner confirms the saved location.
 
 ## Embedded pane contract
 
-A native workspace needs Dex v0.21.0 or later. If the user agent has
-`DexWorkspace/1` without `DexEmbedded/1`, show the update notice before the
-workspace loads. Link to GitHub Releases on macOS and Android. Show only the
-notice on iOS until Dex publishes an App Store link.
+A user agent with `DexWorkspace/1` must include `DexEmbedded/1` or
+`DexShell/2`. For older clients, show the update notice before the workspace
+loads. Link to GitHub Releases on macOS and Android. Show only the notice
+on iOS until Dex publishes an App Store link.
 
 With `DexEmbedded/1`, the native shell owns navigation around the Web pane.
 Keep the Web pane mounted across native pages so drafts survive. Preserve
@@ -73,6 +86,24 @@ query parameters when the host and Web exchange routes.
   `dex-native-geometry` event replaces the user agent defaults until the
   next handshake. Only the bridge, Shell and workspace settings can read
   the platform, shell and navigation mode. Design lint checks these imports.
+
+## Thin native shell contract
+
+With `DexShell/2`, Web owns the workspace navigation. If both shell tokens
+are present, `DexEmbedded/1` takes precedence. The thin shell uses the shared
+native bridge for appearance, authentication, shares, Back, haptics, and
+other host services.
+
+- Send `ready` with `embedded: false` after installing the listeners and on
+  `dex-host-ready`. Publish the Board badge after each handshake and when
+  the count changes.
+- Use `dex-native-command` for Search, the Session Switcher, the sidebar
+  toggle, Settings, Board, and New Session. Back closes the top Web overlay
+  first. If no overlay is open, Back on a subpage opens its parent route.
+- Use the keyboard height from `dex-native-geometry` to hide the phone tabs.
+  On macOS, use the optional title bar height above the sidebar and the
+  traffic light width beside the title bar when the sidebar is hidden.
+  Clear the measurements on the next handshake.
 
 ## CLI quota
 

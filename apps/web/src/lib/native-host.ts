@@ -71,13 +71,24 @@ const actionSchema = z.object({
 
 export type NativeAction = z.infer<typeof actionSchema>;
 
+const nativeCommandSchema = z.enum([
+  "search",
+  "switcher",
+  "toggle-sidebar",
+  "settings",
+  "board",
+  "new-session",
+]);
+
+export type NativeCommand = z.infer<typeof nativeCommandSchema>;
+
 type HostMessage =
   | { op: "navigationModel"; model: NavigationModel }
   | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
   | { op: "tailRemoteExternal"; url: string }
   | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
   | { op: "quotaClosed" }
-  | { op: "ready"; embedded: true }
+  | { op: "ready"; embedded: boolean }
   | { op: "openNativeRoute" | "embeddedRoute"; route: string }
   | {
       op: "embeddedTitle";
@@ -231,6 +242,18 @@ export function isEmbeddedNativeWeb(userAgent?: string): boolean {
   return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexEmbedded/1");
 }
 
+export function isNativeThinShell(userAgent?: string): boolean {
+  const tokens = agentTokens(userAgent);
+
+  return (
+    tokens.includes("DexWorkspace/1") && tokens.includes("DexShell/2") && !tokens.includes("DexEmbedded/1")
+  );
+}
+
+export function hasNativeBridge(userAgent?: string): boolean {
+  return isEmbeddedNativeWeb(userAgent) || isNativeThinShell(userAgent);
+}
+
 export const ArtifactPreviewVisibility = createContext(true);
 
 export function isNativeOwnedRoute(path: string, userAgent?: string): boolean {
@@ -302,7 +325,7 @@ export function artifactLinkTarget(href: string): ArtifactLinkTarget | undefined
  * version 1 bytes through the legacy route.
  */
 export function handoffNativeArtifactLink(href: string): boolean {
-  if (!isEmbeddedNativeWeb()) return false;
+  if (!hasNativeBridge()) return false;
 
   const target = artifactLinkTarget(href);
 
@@ -386,6 +409,7 @@ export function applyNativeShellClass(root = globalThis.document?.documentElemen
   const host = hostPlatform(userAgent);
   root.dataset.host = host;
   root.classList.toggle("dex-native", native);
+  root.classList.toggle("dex-thin-shell", isNativeThinShell(userAgent));
   root.classList.toggle("dex-mobile", host === "ios" || host === "android");
 
   const location = globalThis.window?.location;
@@ -427,7 +451,7 @@ export function nativeUpgradeURL() {
 }
 
 export function postNativeHost(message: HostMessage) {
-  if (!isEmbeddedNativeWeb() || !globalThis.window) return;
+  if (!hasNativeBridge() || !globalThis.window) return;
   const { __dexHostToken: token, dexHost, webkit } = window;
 
   if (token && dexHost) dexHost.postMessage(token, JSON.stringify(message));
@@ -457,6 +481,8 @@ const geometryProperties = [
   "--dex-native-safe-area-bottom",
   "--dex-native-safe-area-left",
   "--dex-native-keyboard-height",
+  "--dex-traffic-light-width",
+  "--dex-titlebar-height",
 ];
 
 function isText(value: unknown): value is string {
@@ -472,6 +498,8 @@ const measurements = z.object({
   bottom: lengthSchema,
   left: lengthSchema,
   keyboard: lengthSchema,
+  trafficLightWidth: lengthSchema.optional().catch(undefined),
+  titlebarHeight: lengthSchema.optional().catch(undefined),
 });
 
 const features = z.object({
@@ -501,6 +529,12 @@ export type HostCapabilities = Omit<NativeCapabilities, "shell"> & {
 
 let injected: HostCapabilities | undefined;
 const readCapabilities = () => injected;
+let nativeKeyboardHeight = 0;
+const readKeyboardHeight = () => nativeKeyboardHeight;
+
+export function useNativeKeyboardHeight() {
+  return useSyncExternalStore(subscribeToHost, readKeyboardHeight, readKeyboardHeight);
+}
 
 export function useHostFeatures(): HostFeatures {
   return useSyncExternalStore(subscribeToHost, readCapabilities, readCapabilities) ?? hostCapabilities();
@@ -510,7 +544,7 @@ export function hostCapabilities(): HostCapabilities {
   if (injected) return injected;
 
   const platform = hostPlatform();
-  const embedded = isEmbeddedNativeWeb();
+  const bridge = hasNativeBridge();
   const tokens = agentTokens();
   const localMac = platform === "macos" && isLocalNativeWorkspace();
 
@@ -539,14 +573,14 @@ export function hostCapabilities(): HostCapabilities {
     sameDeviceDesktop: localMac,
     directDesktopExternal: platform === "android",
     htmlPreview:
-      embedded && (platform === "macos" || platform === "ios") && tokens.includes("DexHtmlPreview/1"),
-    artifactViewer: embedded && tokens.includes("DexArtifactViewer/1"),
+      bridge && (platform === "macos" || platform === "ios") && tokens.includes("DexHtmlPreview/1"),
+    artifactViewer: bridge && tokens.includes("DexArtifactViewer/1"),
     shell: !width && isNativeMobile() ? "web" : shell[platform],
     navigation: tablet ? wide : narrow,
     touch,
     safeArea: { top: inset("top"), right: inset("right"), bottom: inset("bottom"), left: inset("left") },
     dynamicType: 1,
-    keyboardHeight: 0,
+    keyboardHeight: nativeKeyboardHeight,
   };
 }
 
@@ -556,27 +590,34 @@ function geometry(event: Event) {
 
   if (!sizes.success) return;
 
-  // Older hosts send only these five measurements.
-  const { top, right, bottom, left, keyboard } = sizes.data;
-  const values = [top, right, bottom, left, keyboard];
-  geometryProperties.forEach((property, index) =>
-    document.documentElement.style.setProperty(property, `${values[index]}px`),
-  );
+  const { top, right, bottom, left, keyboard, trafficLightWidth, titlebarHeight } = sizes.data;
+  const values = [top, right, bottom, left, keyboard, trafficLightWidth, titlebarHeight];
+  const { style } = document.documentElement;
+  geometryProperties.forEach((property, index) => {
+    const value = values[index];
 
+    if (value !== undefined) style.setProperty(property, `${value}px`);
+    else style.removeProperty(property);
+  });
+
+  const keyboardChanged = nativeKeyboardHeight !== keyboard;
+  nativeKeyboardHeight = keyboard;
   const next = hostCapabilitiesSchema.safeParse(event.detail);
 
-  if (next.success) {
+  if (next.success)
     injected = { ...next.data, safeArea: { top, right, bottom, left }, keyboardHeight: keyboard };
-    notifyHostListeners();
-  }
+
+  if (next.success || keyboardChanged) notifyHostListeners();
 }
 
 function clearGeometry() {
   injected = undefined;
-  notifyHostListeners();
+  nativeKeyboardHeight = 0;
 
-  if (!globalThis.document) return;
-  geometryProperties.forEach((property) => document.documentElement.style.removeProperty(property));
+  if (globalThis.document)
+    geometryProperties.forEach((property) => document.documentElement.style.removeProperty(property));
+
+  notifyHostListeners();
 }
 
 function nativeOAuthResult(event: Event) {
@@ -618,15 +659,45 @@ function nativeDetail<T>(schema: z.ZodType<T>, accept: (value: T) => void) {
   };
 }
 
+type ShellHandlers = {
+  onShare?: (share: NativeShare) => void;
+  onBack?: () => void;
+  onReady?: () => void;
+};
+
+type EmbeddedShellHandlers = ShellHandlers & {
+  onAction?: (action: NativeAction) => void;
+  onCanvasVisible?: (visible: boolean) => void;
+};
+
+type ThinShellHandlers = ShellHandlers & {
+  onCommand?: (command: NativeCommand) => void;
+};
+
 export function listenToEmbeddedShell(
   navigate: (href: string) => void,
-  handlers: {
-    onShare?: (share: NativeShare) => void;
-    onBack?: () => void;
-    onReady?: () => void;
-    onAction?: (action: NativeAction) => void;
-    onCanvasVisible?: (visible: boolean) => void;
-  } = {},
+  handlers: EmbeddedShellHandlers = {},
+) {
+  return listenToNativeShell(navigate, true, handlers, (signal) => {
+    const action = nativeDetail(actionSchema, (value) => handlers.onAction?.(value));
+    const canvasVisibility = nativeDetail(z.boolean(), (visible) => handlers.onCanvasVisible?.(visible));
+    window.addEventListener("dex-native-action", action, { signal });
+    window.addEventListener("dex-native-canvas-visible", canvasVisibility, { signal });
+  });
+}
+
+export function listenToThinShell(navigate: (href: string) => void, handlers: ThinShellHandlers = {}) {
+  return listenToNativeShell(navigate, false, handlers, (signal) => {
+    const command = nativeDetail(nativeCommandSchema, (value) => handlers.onCommand?.(value));
+    window.addEventListener("dex-native-command", command, { signal });
+  });
+}
+
+function listenToNativeShell(
+  navigate: (href: string) => void,
+  embedded: boolean,
+  handlers: ShellHandlers,
+  listen: (signal: AbortSignal) => void,
 ) {
   const events = new AbortController();
   const { signal } = events;
@@ -659,11 +730,9 @@ export function listenToEmbeddedShell(
     window.addEventListener("dex-native-window-focus", focus, { signal });
   }
 
-  const canvasVisibility = nativeDetail(z.boolean(), (visible) => handlers.onCanvasVisible?.(visible));
-
   function ready() {
     clearGeometry();
-    postNativeHost({ op: "ready", embedded: true });
+    postNativeHost({ op: "ready", embedded });
     handlers.onReady?.();
   }
 
@@ -679,10 +748,8 @@ export function listenToEmbeddedShell(
 
   window.addEventListener("dex-native-back", () => handlers.onBack?.(), { signal });
   window.addEventListener("dex-host-ready", ready, { signal });
-  const action = nativeDetail(actionSchema, (value) => handlers.onAction?.(value));
-  window.addEventListener("dex-native-action", action, { signal });
-  window.addEventListener("dex-native-canvas-visible", canvasVisibility, { signal });
   window.addEventListener("dex-native-app-info", appInfo, { signal });
+  listen(signal);
   ready();
 
   return () => {
