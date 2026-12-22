@@ -299,7 +299,7 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     await browser.addInitScript(() => {
       if (window.top === window && sessionStorage.getItem("previewTestUA")) {
         Object.defineProperty(navigator, "userAgent", {
-          value: "DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1",
+          value: "DexWorkspace/1 DexShell/2 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1",
         });
 
         const postMessage = (message: string) => {
@@ -312,10 +312,10 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     });
     await browser.evaluate(() => sessionStorage.setItem("previewTestUA", "1"));
 
-    const canvas = (visible: boolean) =>
+    const navigate = (href: string) =>
       browser.evaluate((value) => {
-        window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: value }));
-      }, visible);
+        window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: value }));
+      }, href);
 
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(mainRoute);
@@ -333,22 +333,21 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     await expect(
       browser.frameLocator("[role='dialog'] iframe").getByRole("heading", "Boundary chart"),
     ).toBeVisible();
-    await canvas(false);
+    await navigate(`/b/${bot.id}/bot`);
     await expect(dialog).toHaveCount(0);
     await expect(frame).toHaveCount(0);
-    await expect(card).toBeVisible();
 
     await writeFile(join(workspace, warmFile), "<h1>Warm canvas update</h1>");
 
     const warm = await publishArtifact(client, { botId: bot.id, sessionId: main.id }, warmFile);
     warmId = warm.id;
 
-    await expect(screen.getByRole("region", `Artifact: ${warmFile}`)).toBeVisible();
+    await expect(browser.locator(`section[aria-label="Artifact: ${warmFile}"]`)).toHaveCount(1);
     const warmFrame = `iframe[title="${warmFile} preview"]`;
 
     await expect(browser.locator(warmFrame)).toHaveCount(0);
     expect(readCount(warm.url)).toBe(0);
-    await canvas(true);
+    await navigate(mainRoute);
     await expect(browser.frameLocator(warmFrame).getByRole("heading", "Warm canvas update")).toBeVisible();
   } finally {
     await browser.unroute(artifactBytes);

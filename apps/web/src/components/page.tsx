@@ -9,7 +9,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
-import { isEmbeddedNativeWeb, playHaptic } from "../lib/native-host";
+import { playHaptic } from "../lib/native-host";
 
 export const ShellContext = createContext<{
   phone?: boolean;
@@ -162,9 +162,6 @@ export function MainPane({
 }
 
 type PageProps = {
-  tabRoot?: boolean;
-  /** Suppresses the duplicate touch-phone heading when the native shell shows the subpage title inline. */
-  hideNativeTouchTitle?: boolean;
   headerTitle?: string;
   /** Suppresses the title-bar echo of the page heading (Board keeps one visible title). */
   hideHeaderTitle?: boolean;
@@ -306,8 +303,6 @@ export function FramedPage(props: PageProps) {
  * page still opens with its own heading and one line of description.
  */
 function PanePage({
-  tabRoot,
-  hideNativeTouchTitle,
   title,
   description,
   badge,
@@ -318,8 +313,6 @@ function PanePage({
   contentClassName,
   children,
 }: PageProps) {
-  const hideTouchTitle = Boolean((tabRoot || hideNativeTouchTitle) && isEmbeddedNativeWeb());
-
   return (
     <MainPane sideNavigation={sideNavigation}>
       <div
@@ -329,21 +322,13 @@ function PanePage({
           contentClassName,
         )}
       >
-        <header
-          className={cn(
-            "dex-page-heading mb-6 flex items-start justify-between gap-4",
-            hideTouchTitle && !description && !badge && !actions && "dex-touch:mb-0",
-          )}
-        >
+        <header className="dex-page-heading mb-6 flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="page-title"
                 tabIndex={-1}
-                className={cn(
-                  "font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
-                  hideTouchTitle && "dex-touch:hidden",
-                )}
+                className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title"
               >
                 {title}
               </h1>

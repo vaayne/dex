@@ -1,48 +1,10 @@
 {
   "webToHost": [
     { "op": "canGoBack", "canGoBack": true },
-    { "op": "ready", "embedded": true },
     { "op": "ready", "embedded": false },
     { "op": "unready" },
     { "op": "authRequired" },
-    { "op": "openNativeRoute", "route": "/bots" },
-    { "op": "embeddedRoute", "route": "/board" },
-    { "op": "embeddedOverlay", "open": true },
-    {
-      "op": "embeddedTitle",
-      "route": "/b/default/s/2",
-      "title": "Notes",
-      "main": false,
-      "channel": "web",
-      "automationId": "a",
-      "parentId": 1,
-      "parentBotId": "default",
-      "parentBotName": "Dex",
-      "parentTitle": "Main",
-      "parentMain": true,
-      "taskKey": "T-1",
-      "taskTitle": "Review"
-    },
-    { "op": "embeddedDesktop", "route": "/b/default", "available": true, "open": false, "runnerName": "Local" },
-    {
-      "op": "embeddedQuota",
-      "route": "/board",
-      "quota": {
-        "current": true,
-        "name": "CLI",
-        "mode": "usage",
-        "label": "Quota",
-        "warning": false,
-        "extra": "",
-        "others": 0,
-        "status": "OK",
-        "windows": [{ "label": "Day", "text": "50%", "value": 0.5, "low": false }],
-        "kind": "codex"
-      }
-    },
-    { "op": "quotaClosed" },
     { "op": "appearance", "value": "dark" },
-    { "op": "chatWidth", "value": "wide" },
     { "op": "checkAppUpdates" },
     {
       "op": "notify",
@@ -60,91 +22,7 @@
     { "op": "quickLookArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
     { "op": "previewArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
     { "op": "saveArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
-    { "op": "saveArtifact", "botId": "default", "name": "report.pdf" },
-    {
-      "op": "navigationModel",
-      "model": {
-        "items": [
-          {
-            "id": "bots"
-          },
-          {
-            "id": "board",
-            "badge": 2
-          },
-          {
-            "id": "integrations"
-          },
-          {
-            "id": "settings"
-          },
-          {
-            "id": "sessions"
-          }
-        ],
-        "bots": [
-          {
-            "id": "default",
-            "name": "Dex",
-            "avatar": "blue",
-            "unread": 1,
-            "status": "working",
-            "automationFailed": true,
-            "draftDirty": true,
-            "actions": [
-              "openSession",
-              "openAllSessions",
-              "newSession",
-              "openArtifacts",
-              "openBotSettings",
-              "openRunner",
-              "openAutomations"
-            ]
-          }
-        ],
-        "currentBotId": "default",
-        "currentSessionId": 1,
-        "artifacts": [
-          {
-            "id": "doc",
-            "name": "Notes",
-            "version": 2,
-            "botId": "default",
-            "sessionId": 1
-          },
-          {
-            "id": "html",
-            "name": "Report",
-            "version": 3,
-            "botId": "default",
-            "sessionId": 2
-          }
-        ],
-        "sessionGroups": [
-          {
-            "id": "needs",
-            "label": "Needs attention",
-            "collapsedByDefault": false,
-            "sessions": [
-              {
-                "botId": "default",
-                "id": 2,
-                "title": "Review",
-                "sourceBotIds": ["default", "parent"],
-                "actions": ["fork", "compact"],
-                "kind": "Session",
-                "state": "attention",
-                "unread": true,
-                "parentId": 1,
-                "parentBotId": "default",
-                "taskKey": "T-9",
-                "updatedAt": 1700000000000
-              }
-            ]
-          }
-        ]
-      }
-    }
+    { "op": "saveArtifact", "botId": "default", "name": "report.pdf" }
   ],
   "platform": [
     { "op": "tailRemote", "url": "https://desktop.example", "x": 1, "y": 2, "width": 640, "height": 480 },
@@ -175,36 +53,14 @@
     },
     "dex-native-app-info": { "version": "1.0", "managed": "development", "phase": "idle" },
     "dex-native-back": true,
-    "dex-native-canvas-visible": true,
-    "dex-native-quota-visible": "phone",
-    "dex-native-quota-open": true,
-    "dex-native-appearance": "dark",
-    "dex-native-chat-width": "wide",
-    "dex-native-desktop-toggle": true,
-    "dex-native-action": { "action": "openSession", "botId": "default", "sessionId": 2 }
+    "dex-native-appearance": "dark"
   },
   "enums": {
-    "navigationItem": ["bots", "board", "integrations", "settings", "sessions"],
-    "sessionAction": [
-      "openSession",
-      "openAllSessions",
-      "newSession",
-      "openArtifacts",
-      "openBotSettings",
-      "openRunner",
-      "openAutomations"
-    ],
-    "sessionKind": ["Main", "Session", "Automation", "Channel"],
-    "sessionCommand": ["fork", "compact", "clear", "markRead"],
-    "dataAction": ["refreshNavigation"],
-    "sessionState": ["attention", "running", "stalled", "queued", "offline", "done", "failed", "idle"],
     "appearance": ["system", "light", "dark"],
-    "chatWidth": ["centered", "wide"],
     "haptic": ["selection", "light", "medium", "success", "warning", "error"],
     "notify": ["ask", "notice"],
     "managed": ["self", "page", "store", "development", "channel", "unavailable"],
     "phase": ["idle", "downloading", "installing"],
-    "oauth": ["ok", "cancelled", "error"],
-    "quotaKind": ["codex", "claude", "antigravity", "gemini", "deepseek", "cursor", "opencode", "unknown"]
+    "oauth": ["ok", "cancelled", "error"]
   }
 }

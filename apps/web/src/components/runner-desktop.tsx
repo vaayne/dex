@@ -24,8 +24,7 @@ import "./runner-desktop.css";
 
 /**
  * Chat integration: BotLayout owns the desktop panel state and the
- * top-right toggle (Web header, or the native shell header in embedded
- * panes via the dex-native-desktop-toggle command). The composer never
+ * toggle in the Chat header. The composer never
  * hosts this entry.
  */
 type Props = { runnerId: string; runnerName: string; online: boolean; autoOpen?: boolean };

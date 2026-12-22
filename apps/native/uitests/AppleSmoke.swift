@@ -75,7 +75,7 @@ final class AppleSmoke: XCTestCase {
     private var sendButton: XCUIElement { app.webViews.buttons["Send message"].firstMatch }
 
     private func openChat() {
-        let bot = control("Dex QA")
+        let bot = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Dex QA")).firstMatch
         wait(bot)
         bot.tap()
         wait(composer)

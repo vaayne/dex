@@ -149,7 +149,7 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
 
     await context.addInitScript(() => {
       Object.defineProperty(navigator, "userAgent", {
-        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+        value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
       });
     });
     const page = await context.newPage();

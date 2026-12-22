@@ -26,7 +26,7 @@ Run `mise run check native` for runtime or dependency changes. It checks the
 removed backend paths, and builds for supported targets with cgo disabled.
 
 For [cross-platform UI changes](implementation.md#cross-platform-ui), check
-Web and native clients, including the native shell and `DexEmbedded/1` bridge.
+Web and native clients, including the `DexShell/2` workspace and host bridge.
 For Web interaction, navigation, or browser flow changes, run `mise run e2e`
 for the tests in `apps/web/tests/`. Browser tests run separately from `check`
 and `check web`. Report a failed browser task even if the aggregate check passes.

@@ -44,7 +44,6 @@ export function SettingsPage({
 
   return (
     <FramedPage
-      hideNativeTouchTitle
       headerTitle="Settings"
       breadcrumb={phone ? <span className="truncate">{props.title}</span> : undefined}
       {...props}

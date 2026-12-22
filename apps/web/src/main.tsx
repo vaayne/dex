@@ -28,13 +28,8 @@ import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
 import { SignIn } from "./components/sign-in";
-import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
-import {
-  applyNativeShellClass,
-  isEmbeddedNativeMobile,
-  hasNativeBridge,
-  isNativeMobileThinShell,
-} from "./lib/native-host";
+import { reportNativeAuthRequired, useSignedOut } from "./lib/session";
+import { applyNativeShellClass, hasNativeBridge, isNativeMobileThinShell } from "./lib/native-host";
 import "./styles.css";
 
 const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
@@ -352,7 +347,7 @@ const defaultSettings = createRoute({
   beforeLoad: () => {
     const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(width < 40rem)").matches;
 
-    if (!isEmbeddedNativeMobile() && !isMobileViewport) {
+    if (!isMobileViewport) {
       throw redirect({ to: "/settings/general", replace: true });
     }
   },
@@ -581,12 +576,12 @@ applySavedChatWidth();
 
 applyNativeShellClass();
 
-function EmbeddedSignInHandoff() {
+function NativeSignInHandoff() {
   useEffect(() => {
-    window.addEventListener("dex-host-ready", reportEmbeddedAuthRequired);
-    reportEmbeddedAuthRequired();
+    window.addEventListener("dex-host-ready", reportNativeAuthRequired);
+    reportNativeAuthRequired();
 
-    return () => window.removeEventListener("dex-host-ready", reportEmbeddedAuthRequired);
+    return () => window.removeEventListener("dex-host-ready", reportNativeAuthRequired);
   }, []);
 
   return null;
@@ -595,7 +590,7 @@ function EmbeddedSignInHandoff() {
 function App() {
   if (!useSignedOut()) return <RouterProvider router={router} />;
 
-  return hasNativeBridge() ? <EmbeddedSignInHandoff /> : <SignIn />;
+  return hasNativeBridge() ? <NativeSignInHandoff /> : <SignIn />;
 }
 
 createRoot(document.getElementById("root")!).render(

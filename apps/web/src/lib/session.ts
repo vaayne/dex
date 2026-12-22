@@ -11,7 +11,7 @@ client.interceptors.response.use((response) => {
   if (response.status === 401 && !signedOut) {
     signedOut = true;
 
-    if (hasNativeBridge()) reportEmbeddedAuthRequired();
+    if (hasNativeBridge()) reportNativeAuthRequired();
 
     for (const listener of listeners) listener();
   }
@@ -19,7 +19,7 @@ client.interceptors.response.use((response) => {
   return response;
 });
 
-export function reportEmbeddedAuthRequired() {
+export function reportNativeAuthRequired() {
   postNativeHost({ op: "authRequired" });
 }
 

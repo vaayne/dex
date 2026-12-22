@@ -64,41 +64,13 @@ For an Automation it updates the form until the Owner saves the Automation.
 If a Session write fails, read the location back. Block input until Dex can
 confirm the selection or the Owner confirms the saved location.
 
-## Embedded pane contract
-
-A user agent with `DexWorkspace/1` must include `DexEmbedded/1` or
-`DexShell/2`. For older clients, show the update notice before the workspace
-loads. Link to GitHub Releases on macOS and Android. Show only the notice
-on iOS until Dex publishes an App Store link.
-
-With `DexEmbedded/1`, the native shell owns navigation around the Web pane.
-Keep the Web pane mounted across native pages so drafts survive. Preserve
-query parameters when the host and Web exchange routes.
-
-- Send readiness after installing the event listeners. Repeat the handshake
-  when Android supplies a page token. Once the Bot list is available, send
-  the full [navigation model](../../apps/web/src/lib/navigation-model.ts)
-  and Board badge. Send them again on changes and after a new handshake.
-- Resolve `dex-native-action` in the embedded shell. Use the router in an
-  active Web pane. For Chat from a native list, send `openNativeRoute`
-  and wait for the host to show the pane. For `refreshNavigation`, refetch
-  the Bot list and Board attention without navigating.
-- Report the current route, child Session title, and open overlays to the
-  host. Back closes the top Web overlay before it changes the route.
-- Use the [native bridge](../../apps/web/src/lib/native-host.ts) for host
-  services. Follow the [native client contract](native-client.md#navigation-and-os-services)
-  for route ownership, shortcuts, and platform capabilities.
-- Read host actions with `useHostFeatures()`. The first complete
-  `dex-native-geometry` event replaces the user agent defaults until the
-  next handshake. Only the bridge, Shell and workspace settings can read
-  the platform, shell and navigation mode. Design lint checks these imports.
-
 ## Thin native shell contract
 
-With `DexShell/2`, Web owns the workspace navigation. If both shell tokens
-are present, `DexEmbedded/1` takes precedence. The thin shell uses the shared
-native bridge for appearance, authentication, shares, Back, haptics, and
-other host services.
+`DexShell/2` is the only supported native workspace protocol. Web owns
+workspace navigation. For a `DexWorkspace/1` user agent without `DexShell/2`,
+Web shows an update notice. The notice links to GitHub Releases on macOS and
+Android. The [native bridge](../../apps/web/src/lib/native-host.ts) handles
+appearance, authentication, shares, Back, haptics, and other host services.
 
 - Send `ready` with `embedded: false` after installing the listeners and on
   `dex-host-ready`. Publish the Board badge after each handshake and when
@@ -110,6 +82,11 @@ other host services.
   On macOS, use the optional title bar height above the sidebar and the
   traffic light width beside the title bar when the sidebar is hidden.
   Clear the measurements on the next handshake.
+
+- Read host actions with `useHostFeatures()`. The first complete
+  `dex-native-geometry` event replaces the user agent defaults until the
+  next handshake. Design lint limits reads of the platform, shell, and
+  navigation mode to the bridge, Shell, and workspace settings.
 
 ## CLI quota
 
@@ -126,9 +103,5 @@ When a window resets or a check fails, cached values carry an approximation
 mark. The desktop panel opens beside the quota button. Below 40 rem, the same
 content opens in a bottom sheet. Only the provider list scrolls.
 
-The native host sends `dex-native-quota-visible` with a boolean or `phone`
-for the four-tab Settings entry. The pane reports `embeddedQuota` for its route
-and opens details on `dex-native-quota-open`. The host ignores reports from
-inactive routes. A hidden canvas or an inactive host window suspends automatic
-reads. Manual refreshes finish even if the user closes the panel. The native shell
-uses the Settings count until a visible pane supplies a summary.
+An inactive host window suspends automatic reads. Manual refreshes finish
+after the user closes the panel.

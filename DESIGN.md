@@ -149,8 +149,7 @@ with no left bar, so its card edge aligns with every other group's, and
 narrow screens wrap secondary fields first.
 Settings labels share one start edge, controls share a right edge, desktop
 rows are at least 52px, and the hint sits 4px under its label; cramped
-widths move the control below without shrinking its target. Embedded pages
-never repeat a title the native shell already shows.
+widths move the control below and keep the same target size.
 
 ### Core rules (Do / Don't)
 
@@ -209,8 +208,7 @@ behavior, never a second palette.
 | Native WebView boundary                                           | Dex contracts (§6, native-client.md)                                 | One WebView per workspace. Web owns workspace navigation at every size. Native sends appearance, safe-area, keyboard, and Back signals.                                                                                           |
 | Conflict between sources                                          | Priority order                                                       | Platform interaction and accessibility requirements (HIG/Material/WCAG) beat upstream visual patterns, which beat Dex preferences. A Dex preference that overrides a platform requirement must be recorded below with its reason. |
 
-Web continues to accept `DexEmbedded/1` during the transition. Current
-native clients use `DexShell/2`.
+`DexShell/2` is the only supported native workspace protocol.
 
 **Dex exceptions (recorded, with reasons).**
 
@@ -669,13 +667,12 @@ sets the order of the shell and workspace changes.
   round-thumb Switch from the shared skin (E10). Keep four Global Settings areas (`General`,
   `Providers`, `Runners`, and `About`). On desktop Web, open Settings directly
   at General. Show horizontal Settings tabs at the top of the main pane.
-  Keep global navigation and Bots visible. On Mobile Web (`< 640px`), iOS, and
-  Android, open `/settings` as a grouped navigation list (`Preferences`,
+  Keep global navigation and Bots visible. Below 40 rem, open `/settings` as a grouped navigation list (`Preferences`,
   `Infrastructure`, `About`), then push General, Providers, Runners, or About
   with a Settings back control. Render `AppearanceSegments` as a 3-column
   card selector (`System` / `Light` / `Dark`). Use 44px touch targets on
   Settings pages and 52px touch rows on the Bot Profile `CapabilitiesSection`.
-  Keep a compact native Workspace row when embedded, and Bot defaults.
+  Keep Bot defaults and a compact Workspace row in native clients.
 - **Integrations.** Put `MCP`, `Skills`, `Plugins`, and `Secrets` in the
   top-level `Integrations` directory and in each Bot's `Integrations` page as
   four tabs (`MCP | Skills | Plugins | Secrets`) so all capability extensions
@@ -685,7 +682,7 @@ sets the order of the shell and workspace changes.
   banner when any server fails or needs OAuth, and connected server cards;
   collapse official presets behind an explicit toggle unless searching or
   filtering by category. Use 44px touch targets and an icon-only `+` button on
-  narrow viewports; hide that button on embedded native mobile.
+  narrow viewports.
 - **Bot Profile.** Render Bot settings (`/b/$botId/bot`) as a single-column
   profile page with no top sub-navigation bar: Profile & Model, Instructions,
   inline Channels (drilling into per-channel setup), one Capabilities row
@@ -743,7 +740,7 @@ enabled.
   and in CI for every UI change (check-fast `design-contract` job). The suite
   checks focal accents (title tier, background layers, ≤1 accent action),
   keyboard focus rings, reduced-motion durations, production absence of the
-  design preview, mobile touch targets, embedded chrome ownership, overlay
+  design preview, mobile touch targets, overlay
   focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
   52px rail, first-column centers and text starts agree across Board, Bot, and
   Settings rows within 1px, rows hold 36px (44px in the tablet drawer), and the

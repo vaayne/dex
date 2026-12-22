@@ -79,26 +79,45 @@ func TestUserOpensTailRemoteFromChat(t *testing.T) {
 	t.Cleanup(func() { instance.Close() })
 	ws := startArtifactWorkspace(t, instance.Handler())
 	runApplePreviewMain(t, func() { ws.page.view.Send(dexSel("setFrame:"), dexRect{Width: 1000, Height: 650}) })
+	ready := false
 	for {
 		select {
 		case raw := <-ws.events:
 			if raw == "same" {
 				return
 			}
-			var msg struct {
-				Op        string `json:"op"`
-				Available bool   `json:"available"`
-				Open      bool   `json:"open"`
-			}
-			if json.Unmarshal([]byte(raw), &msg) != nil || msg.Op != "embeddedDesktop" || !msg.Available {
+			if ready {
 				continue
 			}
-			if msg.Open {
-				ws.eval(`if (document.body.textContent.includes("own desktop")) webkit.messageHandlers.dexHost.postMessage("same")`)
-			} else {
-				ws.eval(`window.dispatchEvent(new CustomEvent("dex-native-desktop-toggle",{detail:true}))`)
+			var msg struct {
+				Op       string `json:"op"`
+				Embedded bool   `json:"embedded"`
+			}
+			if json.Unmarshal([]byte(raw), &msg) == nil && msg.Op == "ready" && !msg.Embedded {
+				ready = true
+				ws.eval(`{
+					const deadline = performance.now() + 10000;
+					function waitFor(read, act) {
+						const value = read();
+						if (value) act(value);
+						else if (performance.now() < deadline) setTimeout(() => waitFor(read, act), 20);
+					}
+					waitFor(() => document.querySelector('button[aria-label="More"]'), (more) => {
+						more.click();
+						waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find(
+							(item) => item.textContent.trim() === 'Remote desktop: Local'
+						), (desktop) => {
+							desktop.click();
+							waitFor(() => document.body.textContent.includes('own desktop'),
+								() => webkit.messageHandlers.dexHost.postMessage('same'));
+						});
+					});
+				}`)
 			}
 		case <-ws.ctx.Done():
+			if !ready {
+				t.Fatal("missing thin shell readiness")
+			}
 			t.Fatal("missing same device warning")
 		}
 	}

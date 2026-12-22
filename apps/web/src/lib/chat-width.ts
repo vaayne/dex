@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { postNativeHost } from "./native-host";
 
 export type ChatWidth = "centered" | "wide";
 
@@ -53,34 +52,12 @@ export function useChatWidth(): ChatWidth {
   return useSyncExternalStore(subscribe, readChatWidth, readChatWidth);
 }
 
-function syncNativeChatWidth(value: ChatWidth) {
-  postNativeHost({ op: "chatWidth", value });
-}
-
 export function setChatWidth(next: ChatWidth) {
   writeChatWidth(next);
   applyChatWidthAttribute(next);
   notifyListeners();
-  syncNativeChatWidth(next);
 }
 
 export function toggleChatWidth() {
   setChatWidth(readChatWidth() === "wide" ? "centered" : "wide");
-}
-
-export function listenNativeChatWidth() {
-  const receiveChatWidth = (event: Event) => {
-    if (!(event instanceof CustomEvent)) return;
-    const value: unknown = event.detail;
-
-    if (value === "centered" || value === "wide") {
-      writeChatWidth(value);
-      applyChatWidthAttribute(value);
-      notifyListeners();
-    }
-  };
-
-  window.addEventListener("dex-native-chat-width", receiveChatWidth);
-
-  return () => window.removeEventListener("dex-native-chat-width", receiveChatWidth);
 }

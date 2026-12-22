@@ -2,11 +2,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { listenNativeChatWidth } from "./chat-width";
 import {
   decodeNativeAppInfo,
   hostCapabilities,
-  listenToEmbeddedShell,
+  listenToThinShell,
   runNativeMcpOAuth,
   supportsNativeOAuth,
 } from "./native-host";
@@ -37,20 +36,12 @@ test("the Web bridge accepts every sample and lists every operation and enum val
     type Covers<A,B> = [A,B] extends [B,A] ? true : false;
     type Ops = Check<Covers<typeof samples[number]["op"],HostMessage["op"]>>;
     type Values = Check<Covers<{[K in keyof typeof enums]: typeof enums[K][number]},{
-      readonly navigationItem: NavigationItem;
-      readonly sessionAction: SessionAction;
-      readonly sessionState: SessionState;
-      readonly sessionKind: SessionKind;
-      readonly sessionCommand: SessionCommand;
-      readonly dataAction: Exclude<NativeAction["action"], NavigationItem | SessionAction>;
       readonly appearance: Extract<HostMessage,{op:"appearance"}>["value"];
-      readonly chatWidth: Extract<HostMessage,{op:"chatWidth"}>["value"];
       readonly haptic: Haptic;
       readonly notify: Extract<HostMessage,{op:"notify"}>["kind"];
       readonly managed: NativeAppUpdateManaged;
       readonly phase: NativeAppUpdatePhase;
       readonly oauth: NativeMcpOAuthResult["status"];
-      readonly quotaKind: QuotaSummary["kind"];
     }>>;
   `;
   const program = ts.createProgram([path], options, host);
@@ -63,24 +54,14 @@ const events = fixture.hostToWeb;
 test("the fixture covers the Web listeners, including component-only signals", () => {
   const names = new Set<string>();
 
-  for (const file of [
-    "native-host.ts",
-    "chat-width.ts",
-    "../components/theme.tsx",
-    "../components/bot-layout.tsx",
-    "../components/provider-quota.tsx",
-  ]) {
+  for (const file of ["native-host.ts", "../components/theme.tsx", "../components/provider-quota.tsx"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
 
     for (const match of source.matchAll(/addEventListener\("(dex-native-[a-z-]+)"/g)) names.add(match[1]);
   }
 
   expect(names).toEqual(new Set(Object.keys(events)));
-  // These four listeners live inside React effects, outside the shell entry points.
   expect(fixture.enums.appearance).toContain(events["dex-native-appearance"]);
-  expect([true, false, "phone"]).toContain(events["dex-native-quota-visible"]);
-  expect(events["dex-native-quota-open"]).toBe(true);
-  expect(events["dex-native-desktop-toggle"]).toBe(true);
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -89,9 +70,9 @@ function emit(name: keyof typeof events) {
   window.dispatchEvent(new CustomEvent(name, { detail: events[name] }));
 }
 
-test("the embedded shell accepts the host samples and resolves the matching OAuth request", async () => {
+test("the thin shell accepts the host samples and resolves the matching OAuth request", async () => {
   vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1" });
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS DexShell/2" });
   const dataset: Record<string, string> = {};
   const styles = new Map<string, string>();
   vi.stubGlobal("document", {
@@ -102,20 +83,15 @@ test("the embedded shell accepts the host samples and resolves the matching OAut
   });
   const received: unknown[] = [];
 
-  const stop = listenToEmbeddedShell((path) => received.push(path), {
+  const stop = listenToThinShell((path) => received.push(path), {
     onBack: () => received.push(true),
-    onAction: (action) => received.push(action),
+    onCommand: (command) => received.push(command),
     onShare: (draft) => received.push(draft),
-    onCanvasVisible: (visible) => received.push(visible),
   });
-
-  const stopWidth = listenNativeChatWidth();
 
   try {
     emit("dex-native-window-focus");
     expect(dataset).toEqual({ windowFocused: String(events["dex-native-window-focus"]) });
-    emit("dex-native-chat-width");
-    expect(dataset.chatWidth).toBe(events["dex-native-chat-width"]);
     emit("dex-native-geometry");
     const { top, right, bottom, left, keyboard, ...features } = events["dex-native-geometry"];
     const insets = { top, right, bottom, left };
@@ -127,19 +103,16 @@ test("the embedded shell accepts the host samples and resolves the matching OAut
 
     expect(styles.get("--dex-native-keyboard-height")).toBe(keyboard + "px");
     emit("dex-native-back");
-    emit("dex-native-action");
-    window.dispatchEvent(
-      new CustomEvent("dex-native-action", { detail: { action: "openSession", sessionId: "2" } }),
-    );
+    emit("dex-native-command");
+    window.dispatchEvent(new CustomEvent("dex-native-command", { detail: "openSession" }));
     emit("dex-native-navigate");
+    window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "//outside.test" }));
     emit("dex-native-share");
-    emit("dex-native-canvas-visible");
     expect(received).toEqual([
       events["dex-native-back"],
-      events["dex-native-action"],
+      events["dex-native-command"],
       events["dex-native-navigate"],
       events["dex-native-share"],
-      events["dex-native-canvas-visible"],
     ]);
     const info = decodeNativeAppInfo(events["dex-native-app-info"]);
     expect(info).not.toBeNull();
@@ -156,7 +129,6 @@ test("the embedded shell accepts the host samples and resolves the matching OAut
     emit("dex-native-oauth-result");
     await expect(result).resolves.toEqual({ status: response.status });
   } finally {
-    stopWidth();
     stop();
   }
 });
