@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.32.0] - 2026-12-22
+
+### Upgrade notes
+
+- **Use native apps v0.32.0 or later.** The server supports only DexShell/2. We removed support for DexEmbedded/1. Native apps through v0.31.0 show an update notice when they connect. Update the app to continue. Browser access stays the same (#806, #807, #810).
+
+### Added
+
+- Open the context usage popover to see how much of the context window you use and compact the conversation in place (#813).
+- Show Bot avatars in iOS Live Activities (#814).
+
+### Changed
+
+- Use the DexShell/2 thin shell for native apps. The apps and mobile browsers now share a responsive Web interface with four tabs. Remove the duplicate native workspace interface and the DexEmbedded/1 compatibility layer (#806, #807, #810).
+- Redesign the Session Switcher, Settings navigation, and Model Picker. Keep the desktop Bot sidebar and the workspace Artifacts link. Show a short failure summary in ProcessCard (#809).
+- Show ProcessCard in Main sessions (#811).
+- Simplify the Providers and Runners lists in Settings. Open setup in a 480 px side drawer or a full-screen sheet on mobile. Show CLI quota windows in the list (#815).
+- Use the same XML sections for the Dex system prompt in the API and CLI. Put System Turn instructions at the end of each event. Keep the prompt prefix in the same order across sessions. Reduce the number of tools that the API loads at startup from 20 to 12 (#812).
+
 ## [v0.31.0] - 2026-12-22
 
 ### Upgrade notes
@@ -431,7 +450,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.32.0...HEAD
+[v0.32.0]: https://github.com/vaayne/dex/compare/v0.31.0...v0.32.0
 [v0.31.0]: https://github.com/vaayne/dex/compare/v0.30.0...v0.31.0
 [v0.30.0]: https://github.com/vaayne/dex/compare/v0.29.0...v0.30.0
 [v0.29.0]: https://github.com/vaayne/dex/compare/v0.28.0...v0.29.0
