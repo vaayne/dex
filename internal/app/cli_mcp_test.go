@@ -719,11 +719,13 @@ func TestUserGetsBoundedMaskedMemoryIndexesInCLI(t *testing.T) {
 	prefix := "[vault:INDEX_FIXTURE] " + strings.Repeat("a", limit-len(notice)-2-len("[vault:INDEX_FIXTURE] "))
 	long := secret + strings.TrimPrefix(prefix, "[vault:INDEX_FIXTURE]") + "汉字" + strings.Repeat("b", 100)
 	for _, scenario := range []struct {
-		name, index, want string
+		name, secret, index, want string
 	}{
-		{"exact", exact, exact},
-		{"over limit", long, prefix + notice},
-		{"symlink", "", ""},
+		{"exact", secret, exact, exact},
+		{"over limit", secret, long, prefix + notice},
+		{"trailing newline in secret", secret + "\n", secret + "\n", "[vault:INDEX_FIXTURE]"},
+		{"invalid UTF-8", secret, "it\x92s a note", "it\uFFFDs a note"},
+		{"symlink", secret, "", ""},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
@@ -731,7 +733,7 @@ func TestUserGetsBoundedMaskedMemoryIndexesInCLI(t *testing.T) {
 			dir, project := t.TempDir(), t.TempDir()
 			d := startDex(t, dir, "")
 			d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
-				"scope": "agent", "name": "INDEX_FIXTURE", "value": secret,
+				"scope": "agent", "name": "INDEX_FIXTURE", "value": scenario.secret,
 			}, nil)
 			registerCLIProvider(t, d)
 			for _, rel := range []string{"MEMORY.md", "agents/default/MEMORY.md"} {
@@ -761,7 +763,10 @@ func TestUserGetsBoundedMaskedMemoryIndexesInCLI(t *testing.T) {
 			}
 			finish()
 
-			// Then both indexes use the same path rules, masking, and byte budget.
+			// Then the CLI completed with valid UTF-8 and neither index exposed protected text.
+			if !utf8.ValidString(prompt) {
+				t.Fatal("CLI prompt must be valid UTF-8")
+			}
 			if strings.Contains(prompt, secret) || strings.Contains(prompt, "outside-memory-fixture") {
 				t.Fatal("CLI prompt exposed protected memory text")
 			}

@@ -188,13 +188,15 @@ func (m *memoryRepo) loadCLIMemory(botID, rel string, secrets vault.Snapshot) (*
 	if err != nil {
 		return nil, err
 	}
-	text := strings.TrimSpace(string(data))
-	if text == "" {
-		return nil, nil
-	}
+	text := string(data)
 	if secrets.HasMask() {
 		text = maskJSONOrText(text, secrets.Mask)
 	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, nil
+	}
+	text = strings.ToValidUTF8(text, "\uFFFD")
 	const limit = 4 << 10
 	const notice = "\n\n[Truncated to 4 KiB for CLI; use memory_read for full file.]"
 	if len(text) > limit {
