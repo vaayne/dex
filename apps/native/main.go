@@ -757,12 +757,7 @@ func root(cx *core.Scope) core.Node {
 							if view.Env().OS() == core.OSIOS {
 								edge = edgeBack(view, canTakeBack, backHandler)
 							}
-							return core.View{TestID: "mobile-content", Responder: edge, Style: ui.FillRest, StyleFunc: func() core.Style {
-								if view.Env().KeyboardHeight() > 0 {
-									return core.Style{PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}
-								}
-								return core.Style{}
-							}, Children: []core.Node{body}}
+							return mobileWorkspaceContent(view, edge, body, canTakeBack)
 						}),
 						workspaceSwitcherDialog(cx, workspaceSwitcherProps{
 							open:            switcherOpen,
@@ -915,6 +910,20 @@ func root(cx *core.Scope) core.Node {
 			},
 		}},
 	}
+}
+
+func mobileWorkspaceContent(cx *core.Scope, edge *core.Responder, body core.Node, canTakeBack func() bool) core.Node {
+	return core.View{TestID: "mobile-content", Responder: edge, Style: ui.FillRest, StyleFunc: func() core.Style {
+		style := core.Style{}
+		// Commit when Back ownership changes so Android gets the new state.
+		if cx.Env().OS() == core.OSAndroid && canTakeBack() {
+			style.ZIndex = 1
+		}
+		if cx.Env().KeyboardHeight() > 0 {
+			style.PaddingEnv.Bottom = core.EnvKeyboard
+		}
+		return style
+	}, Children: []core.Node{body}}
 }
 
 func offlineStatus(cx *core.Scope, target, detail string) string {

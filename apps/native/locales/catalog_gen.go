@@ -170,6 +170,7 @@ const (
 	textAttachChooseFiles
 	textMenuNewSession
 	textMenuSessions
+	textIncompatibleServer
 	numTexts
 )
 
@@ -267,17 +268,18 @@ var keyOfText = [numTexts]string{
 	"attachChooseFiles",
 	"menuNewSession",
 	"menuSessions",
+	"incompatibleServer",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarUse a workspace on this device or connect to a remote Dex server.Local WorkspaceRuns privately on this device. No server or token required.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Enter the HTTPS address of an existing Dex server that this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceOpen the main window to connect before you use Quick Ask.Sign in with DexSign in in the main window to use Quick Ask.Start with a questionSend a message to Main. You can continue the conversation in Dex.Message this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectReconnect to load the latest messages.Could not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…",
+var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarUse a workspace on this device or connect to a remote Dex server.Local WorkspaceRuns privately on this device. No server or token required.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Enter the HTTPS address of an existing Dex server that this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceOpen the main window to connect before you use Quick Ask.Sign in with DexSign in in the main window to use Quick Ask.Start with a questionSend a message to Main. You can continue the conversation in Dex.Message this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectReconnect to load the latest messages.Could not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.",
 	[]uint16{
 		14, 16, 8, 16, 20, 8, 4, 4, 4, 9, 8, 12, 11, 19, 10, 9,
 		14, 65, 15, 59, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12,
 		26, 54, 56, 64, 54, 63, 51, 21, 17, 5, 13, 13, 45, 39, 52, 117,
 		77, 53, 73, 47, 50, 19, 21, 12, 6, 18, 68, 12, 9, 11, 16, 22,
 		57, 16, 44, 21, 65, 19, 4, 4, 10, 21, 15, 9, 38, 26, 34, 29,
-		9, 4, 14, 10, 9, 23, 14, 13, 12, 11, 11,
+		9, 4, 14, 10, 9, 23, 14, 13, 12, 11, 11, 45,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1121,3 +1123,10 @@ func MenuSessions(cx *core.Scope) string { return textFor(cx, textMenuSessions) 
 
 // MenuSessions is the package's MenuSessions in the language of msgs.
 func (msgs Messages) MenuSessions() string { return msgs.text(textMenuSessions) }
+
+// IncompatibleServer says "Update the server to use this version of Dex."
+// in the language the app shows under cx.
+func IncompatibleServer(cx *core.Scope) string { return textFor(cx, textIncompatibleServer) }
+
+// IncompatibleServer is the package's IncompatibleServer in the language of msgs.
+func (msgs Messages) IncompatibleServer() string { return msgs.text(textIncompatibleServer) }

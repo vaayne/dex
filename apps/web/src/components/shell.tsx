@@ -652,7 +652,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
               aria-label="Show sidebar"
               title="Show sidebar"
               onClick={togglePad}
-              className="absolute top-2 left-2 z-20 flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="dex-pad-sidebar-toggle absolute z-20 flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <PanelLeft size={16} />
             </button>

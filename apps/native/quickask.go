@@ -354,7 +354,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 
 func (s *quickAskTranscript) apply(e engine.Event) {
 	state := transcriptState{live: s.items, running: s.running, runTarget: s.runTarget}
-	state.apply(transcriptEvent{Event: e})
+	state.apply(e)
 	s.items, s.running, s.runTarget = state.live, state.running, state.runTarget
 }
 

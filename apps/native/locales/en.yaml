@@ -91,3 +91,4 @@ attachPhotoLibrary: Photo Library
 attachChooseFiles: Choose Files
 menuNewSession: New Session
 menuSessions: Sessions…
+incompatibleServer: Update the server to use this version of Dex.

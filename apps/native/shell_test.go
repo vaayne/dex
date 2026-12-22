@@ -195,3 +195,78 @@ func TestUserGetsMacDragAreasOnlyWithATitleBar(t *testing.T) {
 		}
 	}
 }
+
+func TestUserReportsAndroidBackOwnershipWithoutPressingBack(t *testing.T) {
+	t.Parallel()
+	cx := core.NewRoot(core.RootOptions{})
+	t.Cleanup(cx.Dispose)
+	tree := core.NewTree(cx, nil)
+	tree.SetEnvironment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone})
+	tree.Resize(core.Size{Width: 390, Height: 844}, core.Geometry{})
+	host := workspaceHost{}
+	tree.Mount(func(cx *core.Scope) core.Node {
+		back := core.NewSignal(cx, false)
+		cx.OnBackPressWith(back.Get, core.BackOptions{Takes: back.Get})
+		shell := workspaceShell{host: &host, client: &workspaceClient{origin: localWorkspaceTarget},
+			appearance: core.NewSignal(cx, core.AppearanceSystem), webCanGoBack: back, artifactViewer: newArtifactViewer(cx)}
+		return mobileWorkspaceContent(cx, nil, shell.thinWebView(cx), back.Get)
+	})
+	var history []bool
+	commit := func() {
+		if batch := tree.Commit(); batch != nil {
+			for _, item := range batch.Items {
+				if item.Kind.String() == "ItemHistory" {
+					history = append(history, item.BackTaken)
+				}
+			}
+		}
+	}
+	commit()
+	host.pane.OnMessage(`{"op":"ready","embedded":false}`)
+	commit()
+	if len(history) > 0 && history[len(history)-1] {
+		t.Fatalf("new workspace took Back: %v", history)
+	}
+	for _, take := range []bool{true, false} {
+		history = nil
+		host.pane.OnMessage(`{"op":"canGoBack","canGoBack":` + strconv.FormatBool(take) + `}`)
+		commit()
+		if len(history) != 1 || history[0] != take {
+			t.Fatalf("canGoBack=%t produced history %v", take, history)
+		}
+	}
+}
+
+func TestUserCanSwitchFromAnIncompatibleRemoteWorkspace(t *testing.T) {
+	t.Parallel()
+	for _, event := range []string{"legacy handshake", "timeout"} {
+		t.Run(event, func(t *testing.T) {
+			app := startMacRemoteWorkspace(t, nil)
+			const card = "id:incompatible-server"
+			if event == "legacy handshake" {
+				app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":true}`)
+			} else {
+				app.Emit(workspaceView, "finished", nil)
+				app.Advance(time.Second)
+				if app.Exists(card) {
+					t.Fatal("the warning appeared before the timeout")
+				}
+				app.Advance(time.Second)
+			}
+			app.Find(card)
+			app.Press(card + " >> role:button Switch Workspace")
+			app.Find("id:workspace-switcher-dialog")
+			app.Key("escape")
+			app.WaitForGone("id:workspace-switcher-dialog", time.Second)
+			thinReady(app)
+			app.WaitForGone(card, time.Second)
+			app.Emit(workspaceView, "hostReset", nil)
+			app.Emit(workspaceView, "finished", nil)
+			thinReady(app)
+			app.Advance(2 * time.Second)
+			if app.Exists(card) {
+				t.Fatal("a completed handshake left the warning timer active")
+			}
+		})
+	}
+}

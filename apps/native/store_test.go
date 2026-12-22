@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -163,6 +167,103 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	if !native.Find("id:server-token").Input.Masked {
 		t.Fatal("the native token field must mask the credential")
 	}
+}
+
+func TestUserGetsOnlyNewMainNoticesWithoutWebChat(t *testing.T) {
+	dex := startNativeDex(t, "")
+	initial := make(chan api.NotificationsEvent, 1)
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/events") {
+			w = noticeStreamObserver{ResponseWriter: w, initial: initial}
+		}
+		dex.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
+	client := &workspaceClient{origin: remote.URL}
+	setNativeTestModel(t, client, "tool")
+	session, err := client.GetMainSession(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(prompt string) {
+		t.Helper()
+		if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
+			Id: uuid.NewV7().String(), Text: prompt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(`notify_user {"content":"Historical notice"}`)
+	dir := t.TempDir()
+	started, release := filepath.Join(dir, "started"), filepath.Join(dir, "release")
+	gate := fmt.Sprintf("touch '%s' && until test -f '%s'; do sleep 0.02; done", started, release)
+	send(fmt.Sprintf(`bash {"command":%q}`, gate))
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0600) })
+	deadline := time.After(15 * time.Second)
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("the Main session did not start the gated tool")
+		case <-tick.C:
+		}
+	}
+
+	native := desktopTestWorkspace(t, client)
+	var snapshot api.NotificationsEvent
+	native.WaitUntil(15*time.Second, func() bool {
+		select {
+		case snapshot = <-initial:
+			return true
+		default:
+			return false
+		}
+	})
+	if len(snapshot.Notifications) != 1 || snapshot.Notifications[0].Text != "Historical notice" {
+		t.Fatalf("initial notices = %+v", snapshot.Notifications)
+	}
+	thinReady(native)
+	send(`notify_user {"content":"Live notice"}`)
+	if err := os.WriteFile(release, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	native.WaitUntil(15*time.Second, func() bool {
+		return len(native.Notifications) > 0 && native.Notifications[len(native.Notifications)-1].Body == "Live notice"
+	})
+	if len(native.Notifications) != 1 {
+		t.Fatalf("expected only the live notice, got %+v", native.Notifications)
+	}
+	original := native.Notifications[0]
+	itemID := strings.SplitN(original.ID, ":", 6)[5]
+	native.Emit(workspaceView, "hostMessage", fmt.Sprintf(
+		`{"op":"notify","kind":"notice","botId":"default","sessionSeg":"main","itemId":%q,"title":"Dex","body":"Duplicate delivery"}`, itemID))
+	if len(native.Notifications) != 1 || native.Notifications[0].Body != original.Body {
+		t.Fatalf("Web delivery repeated the notice: %+v", native.Notifications)
+	}
+}
+
+type noticeStreamObserver struct {
+	http.ResponseWriter
+	initial chan<- api.NotificationsEvent
+}
+
+func (w noticeStreamObserver) Flush() { w.ResponseWriter.(http.Flusher).Flush() }
+
+func (w noticeStreamObserver) Write(data []byte) (int, error) {
+	if raw, ok := bytes.CutPrefix(data, []byte("event: notifications\ndata: ")); ok {
+		var event api.NotificationsEvent
+		if json.Unmarshal(raw, &event) == nil && event.Initial {
+			select {
+			case w.initial <- event:
+			default:
+			}
+		}
+	}
+	return w.ResponseWriter.Write(data)
 }
 
 func sessionPathForNotice(id int64) string { return "/b/default/s/" + strconv.FormatInt(id, 10) }

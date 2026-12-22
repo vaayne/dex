@@ -541,3 +541,29 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   await expect(browser).toHaveURL("/bots");
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: false });
 });
+
+test("the collapsed iPad sidebar toggle clears the top safe area", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 834, height: 1194 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
+    const matchMedia = window.matchMedia.bind(window);
+
+    window.matchMedia = (query) => matchMedia(query.replace("(pointer: coarse)", "(min-width: 0px)"));
+  });
+  await app.open("/b/default");
+  const collapse = screen.getByRole("button", "Collapse sidebar");
+
+  await expect(collapse).toBeVisible();
+  await browser.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: { top: 24, right: 0, bottom: 0, left: 0, keyboard: 0 },
+      }),
+    );
+  });
+  await collapse.click();
+  const toggle = screen.getByRole("button", "Show sidebar", { exact: true });
+
+  await expect(toggle).toBeVisible();
+  await expect.poll(async () => (await toggle.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+});

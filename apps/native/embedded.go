@@ -5,11 +5,14 @@ import (
 	"encoding/json/v2"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/vaayne/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/apps/native/locales"
 )
 
 // Keep the flat inset and keyboard keys for clients that predate capabilities.
@@ -134,6 +137,16 @@ func nativeAppInfoEqual(a, b nativeAppInfo) bool {
 
 func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 	ready := core.NewSignal(cx, false)
+	remote := s.client.local == nil
+	incompatible := core.NewSignal(cx, false)
+	var stopWarning func() bool
+	clearWarning := func() {
+		if stopWarning != nil {
+			stopWarning()
+			stopWarning = nil
+		}
+		incompatible.Set(false)
+	}
 	controller := new(webview.HostController)
 	h := s.host
 	h.reset()
@@ -141,6 +154,7 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 	var sentAppInfo bool
 	var lastAppInfo nativeAppInfo
 	reset := func() {
+		clearWarning()
 		ready.Set(false)
 		s.webCanGoBack.Set(false)
 		sentAppInfo = false
@@ -155,9 +169,24 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 			reset()
 			h.pane = nil
 			h.send = nil
+		} else {
+			clearWarning()
 		}
 	})
 	controller.OnReset = reset
+	if remote {
+		controller.OnFinished = func() {
+			if ready.GetUntracked() || stopWarning != nil {
+				return
+			}
+			stopWarning = cx.AfterFunc(2*time.Second, func() {
+				stopWarning = nil
+				if !ready.GetUntracked() {
+					incompatible.Set(true)
+				}
+			})
+		}
+	}
 	controller.OnAuthRequired = s.authExpired
 	publishGeometry := func() {
 		controller.Send("dex-native-geometry", workspaceGeometry(cx, s.client.local != nil, controller.HTMLPreview))
@@ -166,6 +195,7 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 		switch msg.Op {
 		case "ready":
 			if !msg.Embedded {
+				clearWarning()
 				wasReady := ready.GetUntracked()
 				ready.Set(true)
 				h.setReady(true)
@@ -173,6 +203,8 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 				if wasReady {
 					publishGeometry()
 				}
+			} else if remote && !ready.GetUntracked() {
+				incompatible.Set(true)
 			}
 		case "canGoBack":
 			if ready.GetUntracked() {
@@ -283,5 +315,24 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 		lastAppInfo = info
 		controller.Send("dex-native-app-info", info)
 	})
-	return web
+	if !remote {
+		return web
+	}
+	return core.Group{web, core.Show{When: incompatible.Get, Then: func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID: "incompatible-server",
+			Style: core.Style{
+				Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0),
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24),
+			},
+			StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Background} },
+			Children: []core.Node{core.View{
+				Style: core.Style{MaxWidth: core.Pt(400), Gap: 16},
+				Children: []core.Node{
+					core.Text{Role: core.RoleHeader, Content: locales.IncompatibleServer(cx), Style: ui.TypeHeading},
+					ui.Button{Text: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace, Variant: ui.ButtonSecondary},
+				},
+			}},
+		}
+	}}}
 }
