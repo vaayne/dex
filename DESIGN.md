@@ -32,68 +32,44 @@ parity across Desktop and Mobile.
 
 ## 2. Visual direction
 
-Dex is a calm, cold-white and near-black product. The canvas is cool Radix
-gray, panels sit on it as large-radius cards with hairline borders and soft
-shadows, and ink does the talking: near-black text, near-black pill primary
-actions, and a black user bubble. Color is rare by design — it appears only on
-Bot avatars and on state (running, needs-you, success, error). Everything else
-is the gray scale doing hierarchy work through three or more distinguishable
-steps, in both Light and Dark.
+Dex uses **Warm Editorial Atelier (暖窑茶室)**. In Light mode, Radix
+`gold` gives the workspace warm paper and linen tones. In Dark mode,
+`goldDark` gives it roasted walnut and warm charcoal tones. Radix `goldA` and
+`goldDarkA` supply translucent layers. Tomato gives primary actions and
+selection a fired-clay color. Amber marks attention, crimson marks errors
+and danger, jade marks success, and blue marks unread activity.
 
-All colors come from Radix Colors references (`gray`, `grayA`, `green`,
-`amber`, `red` and their alpha scales) in `tokens.json`; there are no
-white or black literals and no hex values in theme source. Overlays, shadows,
-and translucent fills use the alpha scales (`grayA`, `blackA`, `whiteA`).
-Settings text and controls must still meet WCAG AA.
+**Type.** Use Newsreader Variable for display headings, Geist for the UI and
+body text, and Geist Mono with a JetBrains Mono fallback for code and IDs.
+See §5 for the display roles and CJK fallbacks.
 
-**Type.** Web content uses Geist, with system CJK fallbacks (PingFang SC,
-Hiragino Sans GB, Noto Sans SC); code and IDs use Geist Mono. Desktop type
-tiers: page titles in the content area at 30px, weight 560, tracking −0.03em
-(`font-dex-display`; the pane title bar keeps a compact muted echo,
-except on Board, which shows one visible title — see Board below);
-section headings at 18px weight 560; body 14px; auxiliary text 12–13px in
-metadata ink. The native shell keeps platform faces for its own chrome
-(see §5 dual-track).
+**Surfaces and layering.** Use `sidebar` for the workspace ground, `card`
+for the main canvas, `background` for trays, and `popover` for floating
+overlays. On desktop in a standalone browser, inset the main canvas and
+apply `rounded-3xl` and `shadow-pane`. Mobile, embedded hosts, and macOS
+vibrancy use a full-bleed canvas. Use a shared `Tray` to group content and
+an `InsetCard` for each raised paper card inside the tray. Use a surface
+step, hairline, and role-specific shadow to show the layers. Give each
+core screen a display-tier title (at least 24px at weight 560 or higher)
+and two distinct background layers. Below 640px, use one centered page
+title in the 56px header and hide the content heading visually.
 
-**Surfaces and layering.** Separate hierarchy with three conceptual surface
-roles mapped to shipped tokens: **sidebar** (`bg-sidebar` behind `body`,
-desktop left navigation, and Mobile Web page canvas), **card** (`bg-card` as
-the desktop main pane and Mobile Web elevated cards; in-flow desktop panels
-step to `bg-sidebar` in Light and `bg-background` in Dark), and **elevated**
-(`bg-popover`). Panels use large radii (16px groups, 16px–20px composer) with
-a hairline border so layers read clearly in both Light and Dark. Shadows are
-reserved for floating surfaces (overlays, the composer-adjacent activity
-island, listboxes); in-flow containers separate by background step, border,
-or spacing, so only one group on a page reads as emphasized. Every screen
-names itself with a desktop content title of at least 24px at display weight
-(560 or heavier) and shows at least two distinguishable background layers;
-flat single-step screens fail the design contract check. On Mobile Web
-(`< 640px`), the 56px header holds the single centered page title and the
-content `<h1>` stays visually hidden (`sr-only`) to avoid duplicate headings.
+**Actions and selection.** Use a vertical tomato gradient on primary buttons.
+Use a tomato tint and dark tomato ink for current sidebar rows. Use a warm
+neutral well for hover. Reserve the accent variant for one action per screen
+or modal context. Apply skins in `apps/web/src/styles.css` through
+`[data-slot]` and `[data-emphasis]`. Keep the stock primitives in
+`apps/web/src/components/ui/*.tsx` intact.
 
-**Actions and selection.** The primary action is a near-black pill
-(`primary` = `gray.12`, foreground `gray.1`; Dark inverts through the dark
-scale). One primary action per screen or modal context. Selected rows and
-hover wells use the neutral accent tint (`accent`/`sidebar-accent` = gray.3
-Light, gray.4 Dark, ink `gray.12`), so selection is a step change, not a brand
-color. The desktop composer is a two-tier rounded card (`rounded-2xl`): a
-full-width multiline textarea sits above a toolbar with attach, inline
-session controls, and the solid `primary` Send action. On narrow mobile
-panes, it collapses to a compact single-row bar with 44×44 touch targets and
-a settings toggle. User messages use muted neutral bubbles (`bg-muted` /
-`text-foreground`) in both Light and Dark, avoiding heavy inverted blocks.
-
-**State and avatars.** Status color is spent only on state: solid step-9 dots
-and step-3 tint surfaces (`green`, `amber`, `red` families), plus the shared
-needs-you amber set. Bot avatars carry the product's saturated color (Radix
-step 9 imagery). Avatar sizes: 20px inline in desktop rows, 24px in lists,
-40px on touch hosts.
+**State and avatars.** Use step-9 dots and step-3 tints for status. Keep the
+text or shape that identifies each state. Give Bot avatars 20px inline on
+desktop, 24px in lists, and 40px on touch hosts.
 
 **Motion.** Entrances use the rise-in (`dex-rise-in`): opacity and blur settle
 while rising 8px over 1100ms on the strong ease curve, staggered where lists
 arrive together. Working state uses the ring spinner (`dex-spinner`): 15px
 (optical glyph size, not a font size),
-2px track in border gray, loaded quadrant in metadata ink, 0.9s linear.
+2px track in the border color, loaded quadrant in metadata ink, 0.9s linear.
 Both stop under `prefers-reduced-motion`.
 
 ### Layout baseline
@@ -137,9 +113,8 @@ recomputes available width.
 
 **Board and Settings.** Standard and wide content containers cap at 816 and
 1120, measured on the available content area excluding side navigation,
-with 24px horizontal padding (16px narrow). Title to first block is 24px,
-each section pads 24px vertically around its hairline, section title to
-its cards 12px. Cards are 16px
+with 24px horizontal padding (16px narrow). Leave 24px from the title to
+the first block and 12px from a group title to its cards. Cards are 16px
 radius on desktop and 20px on touch, with 16px inner list padding and one
 shared hairline between adjacent rows; titles, card edges, and page
 toolbars share the content boundary. Board task titles are the row's
@@ -160,9 +135,9 @@ never repeat a title the native shell already shows.
 - **Do** separate hierarchy with the canvas / surface / elevated roles above,
   mapped to shipped semantic tokens. Do not create literal `canvas` or
   `surface` token aliases in `apps/web`.
-- **Do** keep one primary action per screen. Reserve the solid `primary`
-  fill for primary actions and human-in-the-loop approvals; keep everything
-  else in the gray steps or a status tint.
+- **Do** keep one primary action per screen. Reserve the accent variant for
+  the primary action or human approval. Use warm neutral steps or status
+  tints for other elements.
 - **Do** use the shared `Button` primitive for actions. Use `StatusBadge` for
   durable state labels. Status badges include a text label and a shape marker,
   so status remains readable without color.
@@ -182,8 +157,8 @@ never repeat a title the native shell already shows.
   on demand. Collapse finished turns before a non-empty final answer into a
   single-layer `TurnFold` summary. Keep human-approval steps, child cards, task
   cards, and deliverable cards outside disclosures.
-- **Don't** nest cards inside cards, add decorative gradients, or introduce
-  arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
+- **Do** use the shared Tray and InsetCard for nested surfaces. Use the
+  approved semantic gradients and the named scale. Avoid arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or
   Desktop tiers from the available window size and keep touch-first ergonomics
   on touch devices.
@@ -198,7 +173,7 @@ behavior, never a second palette.
 
 | Scenario                                                                        | Governing source                                                     | Dex rule                                                                                                                                                                                                                          |
 | :------------------------------------------------------------------------------ | :------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared Web content (browser chrome-less pages and the `DexEmbedded/1` canvas)   | Adobe Spectrum semantics (component states, focus behavior, density) | shadcn/Base UI primitives on generated tokens; Geist for Web text; exactly two densities, `Pointer` and `Touch`. Web CSS and business components never branch on iOS vs Android.                                                  |
+| Shared Web content (browser chrome-less pages and the `DexEmbedded/1` canvas)   | Adobe Spectrum semantics (component states, focus behavior, density) | shadcn/Base UI primitives on generated tokens; Newsreader display, Geist UI, and Geist Mono; exactly two densities, `Pointer` and `Touch`. Web CSS and business components never branch on iOS vs Android.                        |
 | macOS native shell (title bar, menus, vibrancy, window)                         | Apple HIG                                                            | NSGo/AppKit owns chrome; the canvas keeps actions, filters, and section headings and never repeats a title the shell shows.                                                                                                       |
 | macOS/iOS/iPadOS native shell views (tab bar, sheets, safe areas, Dynamic Type) | Apple HIG                                                            | HIG interaction and accessibility requirements win over Web patterns; touch tier sizes come from tokens (44pt targets, 52pt rows).                                                                                                |
 | Android native shell (Back, navigation, widgets, TalkBack)                      | Material Design 3                                                    | Material navigation/Back behavior owns the shell; the canvas keeps the shared Web rules above and receives only host signals through the bridge.                                                                                  |
@@ -210,12 +185,10 @@ behavior, never a second palette.
 - **E1 — One Radix palette for all hosts.** Spectrum/Material provide no
   colors here. Reason: a single `tokens.json` source feeds Web CSS and both
   native shells through one generator, so state and selection cannot drift
-  per platform. Color beyond the gray scale is spent only on Bot avatars and
-  state.
-- **E2 — Geist on Web, platform faces in the native shell.** The canvas uses
-  Geist (system CJK fallbacks); SF Pro/Roboto stay in native chrome. Reason:
-  embedded content must look identical in browser and canvas, while shell
-  chrome should read as the OS.
+  per platform.
+- **E2 — Web font roles and native shell faces.** The Web canvas uses the
+  display, UI, and code stacks in §5 on all hosts. The native shell uses
+  system faces to match the OS.
 - **E3 — Exactly Pointer/Touch density on Web.** No compact/comfortable
   Spectrum densities and no per-OS branches. Reason: density is selected by
   host/input, while window size tiers (Mobile/Pad/Desktop) are a separate
@@ -246,6 +219,12 @@ behavior, never a second palette.
   component and is explicitly not the layout token list, while literal
   values in CSS are layout decisions and must name a token.
 
+- **E10 — Shared slot skins and optical Switch size.** Put all stock
+  primitive skins in `apps/web/src/styles.css`. The round thumb and its
+  track use an optical fit. Lint permits only `width: 38px` and
+  `height: 22px` on `[data-slot="switch"][data-size="default"]` in that
+  file. Keep the touch target at least 44 × 44px.
+
 ### Five-domain audit
 
 Each domain lists the upstream source, the current state on `main`, the rule
@@ -260,7 +239,7 @@ CI for UI changes (check-fast `design-contract` job).
 [Apple HIG typography](https://developer.apple.com/design/human-interface-guidelines/typography),
 [Material 3 typography](https://m3.material.io/styles/typography/overview), [Radix Colors](https://www.radix-ui.com/colors).
 Current: generated Pointer/Touch type tiers in `tokens.json meta.sizes`;
-Geist stack in `styles.css`; native shell consumes `shellSizes(cx)`.
+display, UI, and mono stacks in `styles.css`; native shell consumes `shellSizes(cx)`.
 Adopted: Web uses the Tailwind text scale or `text-dex-*` generated sizes;
 weights are the named scale or `font-dex-display` (560); `tabular-nums` for
 counts/timestamps; inputs ≥16px on touch (§5). Native `FontSize` values come
@@ -285,9 +264,8 @@ fixed linear grids, so no rule here claims every spacing is a multiple of
 and Settings. Exceptions: viewport-relative sizes (`%`, `vw`, `dvh`) and
 line-relative caps (`lh`) for content sizing, `env()` safe-area insets, and
 hairlines (1px on Web, 0.5pt or 1pt on native) are deliberate non-grid
-values. Only the streaming caret and
-working spinner need fixed optical adjustments in `styles.css`. Lint checks
-their exact declarations. The same layout checks cover CSS, JSX style
+values. The streaming caret, spinner, and default Switch use fixed optical
+sizes in `styles.css`. Lint checks their exact declarations. The same layout checks cover CSS, JSX style
 strings and Tailwind classes throughout `src`, including `components/ui`.
 Browser contracts check sidebar geometry and drawer rows.
 
@@ -297,7 +275,8 @@ Browser contracts check sidebar geometry and drawer rows.
 Current: one `Button` prop contract and one `StatusBadge` vocabulary on
 generated tokens (below). Adopted: business components compose the stock
 `ui/` primitives; status is text plus a shape marker, never color alone;
-selected/hover wells use the neutral accent step (§2). Exceptions: E4;
+current rows use a tomato tint and hover wells use a neutral step (§2).
+Exceptions: E4 and E10.
 native system widgets keep their platform text ramp (documented in the
 native lint). Verification: TypeScript variant/tone types plus lint bans on
 hand-set `data-emphasis`/`data-slot="button"`; contracts count visible
@@ -339,26 +318,27 @@ Chat / Sidebar / Board / Settings pass is labelled by where it comes from.
 from a Spectrum principle applied to a Dex page. `E` = a recorded Dex
 exception above. Nothing derived or exceptional may be cited as Spectrum.
 
-| ID | Decision                                                                                                                                                                                           | Class and source                                                                                                                                                | Landing point                                                                                                                                                               | Verification                                                                     |
-| :- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
-| T1 | Font sizes only from the Major Second scale (10/11/12/14/16/18/20/22/25...); 15px is not a Spectrum size                                                                                           | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#font-size): "Custom text ... should use a font size from this list" | Chat body stays 14px; headings take scale sizes                                                                                                                             | Lint bans arbitrary font sizes; `leading-normal` prose contract test             |
-| T2 | Body/Code line height 150% (170% CJK); Heading/Title/Detail use the tighter default line height                                                                                                    | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#line-height)                                                        | Markdown prose `leading-normal`; a CJK-dominant message (≥30% CJK characters, min 8) adds `.dex-prose-cjk` (1.7) to prose and code blocks; user bubble keeps its own rhythm | Browser contract measures an English reply near 1.5 and a Chinese reply near 1.7 |
-| T3 | Title style (bold) for need-to-know text: file/task names, cards, panels; Detail is smaller, medium weight, muted                                                                                  | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#type-styles-1)                                                      | Markdown h1/h2 bold; Board section titles 16px display; metadata/hints Detail-medium                                                                                        | Design-contract title/colour checks; review                                      |
-| L1 | Layout spacing tokens are the geometric set 1...96; smaller = tighter, larger = more independent; fixed 8px-multiple grids are rejected                                                            | O — [Layout spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/layout-spacing) ("Why not a fixed grid?")                              | Paragraph/block rhythm 12px, list items 4px, sections 24px; lint token set                                                                                                  | `check-design-lint` spacing-literal + spacing utilities; self-test fixtures      |
-| C1 | Component-internal spacing uses per-component semantic values; density steps collections/containers by one token                                                                                   | O — [Component spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/component-spacing)                                                  | Pointer/Touch densities (E3); 10/14px inside components only (E9)                                                                                                           | Lint distinguishes literals from utilities; self-test fixtures                   |
-| C2 | Containers separate by background step, border without fill, or spacing (least emphasis); emphasized/shadowed containers sparingly, generally one group per page; padding by size 8/12/16/24/32/40 | O — [Containers](https://spectrum.adobe.com/foundations/layout-and-structure/containers)                                                                        | `Panel` and Board groups: border + background step, no shadow; fields: border ground                                                                                        | Lint `emphasis-shadow`; contract asserts panel shadow is none                    |
-| A1 | High-attention elements sparingly; only one element or group high per page; shadow and high-contrast colour both spend attention                                                                   | O — [Attention hierarchy](https://spectrum.adobe.com/foundations/composition/attention-hierarchy)                                                               | Board "Needs you" demoted to dot + reason tag (no orange title/count/bar stack); sidebar current = well + weight, not colour                                                | Contract: Board card edges align, section titles share ink; review screenshots   |
-| B1 | Button states default/hover/down/keyboard-focus/disabled; focus = hover visual + ring; side padding = half the height; pending only for quick actions                                              | O — [Button](https://spectrum.adobe.com/web/rsp/components/button)                                                                                              | `ui/button` padding per size, `active:` shades; composer shell focus ring                                                                                                   | Lint focus rule; keyboard contract; screenshots                                  |
-| B2 | Text field states default/hover/focus/disabled/error; every field labelled; help text is not placeholder text                                                                                      | O — [Text field](https://spectrum.adobe.com/web/rsp/components/text-field)                                                                                      | `form` fields and model pickers: border ground, hover boundary, focus ring, error ring                                                                                      | Contract tabs to a visible ring; review                                          |
-| B3 | Switch states incl. hover/down/focus/disabled/on; emphasized in settings forms; no indeterminate state                                                                                             | O — [Switch](https://spectrum.adobe.com/web/rsp/components/switch)                                                                                              | Settings switches on a visibility border ground                                                                                                                             | Screenshots light/dark hold contrast                                             |
-| B4 | Badges are non-interactive, text-labelled, and single per item; colour reinforces, never replaces, text                                                                                            | O — [Badge](https://spectrum.adobe.com/web/rsp/components/badge)                                                                                                | Board rows keep one reason/status tag; `StatusBadge` unchanged                                                                                                              | Existing badge contracts; review                                                 |
-| D1 | Chat: body vs tool vs metadata voices, turn grouping, composer hierarchy                                                                                                                           | D — from T2/T3/L1/A1 applied to a transcript; Spectrum sets no chat page                                                                                        | Markdown rhythm, Detail metadata footers, composer focus                                                                                                                    | Before/after captures; prose contract                                            |
-| D2 | Sidebar: current Bot/session is wayfinding (medium attention), hover one step below selected                                                                                                       | D — from A1/C2; no Spectrum sidebar page                                                                                                                        | `current` well + semibold; keyword focus rings on session rows                                                                                                              | Sidebar geometry contract                                                        |
-| D3 | Board: task title primary, key/owner/time secondary, columns share one title start                                                                                                                 | D — from T3/L1/A1; Dex Board layout is shipped (§6)                                                                                                             | Row lead alignment, blank lead on Needs-you rows                                                                                                                            | Contract aligns card edges across groups                                         |
-| D4 | Settings: headings and whitespace group rows; explanations sit under their heading, not beside it                                                                                                  | D — from L1/T3; help-text placement follows B2's principle                                                                                                      | `Section` caption on its own line; `SettingRow` hint as Detail                                                                                                              | Screenshots; settings e2e                                                        |
-| E7 | Component sizes (44px targets, 52px rows, 816/1120, 760/1280) stay Dex 4px measures                                                                                                                | E — recorded above                                                                                                                                              | Lint size grid, messages say Dex                                                                                                                                            | Lint self-tests                                                                  |
-| E8 | No 2.25x button minimum width                                                                                                                                                                      | E — recorded above                                                                                                                                              | Dense toolbars keep label-sized buttons                                                                                                                                     | Review                                                                           |
-| E9 | 10/14px component steps in Tailwind utilities only                                                                                                                                                 | E — recorded above                                                                                                                                              | Lint `TW_SPACING_PX`                                                                                                                                                        | Lint fixtures (`p-2.5` pass, `mt-[10px]` fail)                                   |
+| ID  | Decision                                                                                                                                                                                           | Class and source                                                                                                                                                | Landing point                                                                                                                                                               | Verification                                                                                           |
+| :-- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| T1  | Font sizes only from the Major Second scale (10/11/12/14/16/18/20/22/25...); 15px is not a Spectrum size                                                                                           | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#font-size): "Custom text ... should use a font size from this list" | Chat body stays 14px; headings take scale sizes                                                                                                                             | Lint bans arbitrary font sizes; `leading-normal` prose contract test                                   |
+| T2  | Body/Code line height 150% (170% CJK); Heading/Title/Detail use the tighter default line height                                                                                                    | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#line-height)                                                        | Markdown prose `leading-normal`; a CJK-dominant message (≥30% CJK characters, min 8) adds `.dex-prose-cjk` (1.7) to prose and code blocks; user bubble keeps its own rhythm | Browser contract measures an English reply near 1.5 and a Chinese reply near 1.7                       |
+| T3  | Title style (bold) for need-to-know text: file/task names, cards, panels; Detail is smaller, medium weight, muted                                                                                  | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#type-styles-1)                                                      | Markdown h1/h2 bold; Board section titles 16px display; metadata/hints Detail-medium                                                                                        | Design-contract title/colour checks; review                                                            |
+| L1  | Layout spacing tokens are the geometric set 1...96; smaller = tighter, larger = more independent; fixed 8px-multiple grids are rejected                                                            | O — [Layout spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/layout-spacing) ("Why not a fixed grid?")                              | Paragraph/block rhythm 12px, list items 4px, sections 24px; lint token set                                                                                                  | `check-design-lint` spacing-literal + spacing utilities; self-test fixtures                            |
+| C1  | Component-internal spacing uses per-component semantic values; density steps collections/containers by one token                                                                                   | O — [Component spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/component-spacing)                                                  | Pointer/Touch densities (E3); 10/14px inside components only (E9)                                                                                                           | Lint distinguishes literals from utilities; self-test fixtures                                         |
+| C2  | Containers separate by background step, border without fill, or spacing (least emphasis); emphasized/shadowed containers sparingly, generally one group per page; padding by size 8/12/16/24/32/40 | O — [Containers](https://spectrum.adobe.com/foundations/layout-and-structure/containers)                                                                        | Use `shadow-pane` on the desktop canvas. Use `shadow-inset-card` on InsetCard inside Tray.                                                                                  | Lint reserves `shadow-card` for approved floating surfaces. Check tray and pane layers in the browser. |
+| A1  | High-attention elements sparingly; only one element or group high per page; shadow and high-contrast colour both spend attention                                                                   | O — [Attention hierarchy](https://spectrum.adobe.com/foundations/composition/attention-hierarchy)                                                               | Give Needs you a dot and reason tag. Use a tomato tint and a 3px marker for the current sidebar row. Use `shadow-composer` for the floating composer.                       | Check Board alignment, sidebar selection, and Chat focus in captures.                                  |
+| B1  | Button states default/hover/down/keyboard-focus/disabled; focus = hover visual + ring; side padding = half the height; pending only for quick actions                                              | O — [Button](https://spectrum.adobe.com/web/rsp/components/button)                                                                                              | Use a tomato gradient, a `primary-highlight` top edge, and `shadow-primary` for primary and accent buttons. Add press feedback and a focus ring.                            | Check the focus ring and at least 4.5:1 text contrast across the gradient in every state.              |
+| B2  | Text field states default/hover/focus/disabled/error; every field labelled; help text is not placeholder text                                                                                      | O — [Text field](https://spectrum.adobe.com/web/rsp/components/text-field)                                                                                      | `form` fields and model pickers: border ground, hover boundary, focus ring, error ring                                                                                      | Contract tabs to a visible ring; review                                                                |
+| B3  | Switch states incl. hover/down/focus/disabled/on; emphasized in settings forms; no indeterminate state                                                                                             | O — [Switch](https://spectrum.adobe.com/web/rsp/components/switch)                                                                                              | Style the 38 × 22px track and round thumb in the shared slot skin (E10). Use tomato on the checked track. Keep a 44 × 44px touch target.                                    | Check lint fixtures, track size, touch target, and Light and Dark states.                              |
+| B4  | Badges are non-interactive, text-labelled, and single per item; colour reinforces, never replaces, text                                                                                            | O — [Badge](https://spectrum.adobe.com/web/rsp/components/badge)                                                                                                | Board rows keep one reason/status tag; `StatusBadge` unchanged                                                                                                              | Existing badge contracts; review                                                                       |
+| D1  | Chat: body vs tool vs metadata voices, turn grouping, composer hierarchy                                                                                                                           | D — from T2/T3/L1/A1 applied to a transcript; Spectrum sets no chat page                                                                                        | Markdown rhythm, Detail metadata footers, composer focus                                                                                                                    | Before/after captures; prose contract                                                                  |
+| D2  | Sidebar: current Bot/session is wayfinding (medium attention), hover one step below selected                                                                                                       | D — from A1/C2; no Spectrum sidebar page                                                                                                                        | `current` well + semibold; keyword focus rings on session rows                                                                                                              | Sidebar geometry contract                                                                              |
+| D3  | Board: task title primary, key/owner/time secondary, columns share one title start                                                                                                                 | D — from T3/L1/A1; Dex Board layout is shipped (§6)                                                                                                             | Row lead alignment, blank lead on Needs-you rows                                                                                                                            | Contract aligns card edges across groups                                                               |
+| D4  | Settings: headings and whitespace group rows; explanations sit under their heading, not beside it                                                                                                  | D — from L1/T3; help-text placement follows B2's principle                                                                                                      | `Section` caption on its own line; `SettingRow` hint as Detail                                                                                                              | Screenshots; settings e2e                                                                              |
+| E7  | Component sizes (44px targets, 52px rows, 816/1120, 760/1280) stay Dex 4px measures                                                                                                                | E — recorded above                                                                                                                                              | Lint size grid, messages say Dex                                                                                                                                            | Lint self-tests                                                                                        |
+| E8  | No 2.25x button minimum width                                                                                                                                                                      | E — recorded above                                                                                                                                              | Dense toolbars keep label-sized buttons                                                                                                                                     | Review                                                                                                 |
+| E9  | 10/14px component steps in Tailwind utilities only                                                                                                                                                 | E — recorded above                                                                                                                                              | Lint `TW_SPACING_PX`                                                                                                                                                        | Lint fixtures (`p-2.5` pass, `mt-[10px]` fail)                                                         |
+| E10 | Shared slot skins and default Switch optics                                                                                                                                                        | E — recorded above                                                                                                                                              | Exact selector in `styles.css` and 38 × 22px track                                                                                                                          | Lint fixtures and browser contract                                                                     |
 
 `Button` is the only action prop contract. Its legal `variant` to `data-emphasis` mapping is fixed:
 
@@ -372,19 +352,19 @@ exception above. Nothing derived or exceptional may be cited as Spectrum.
 | `destructive` | `negative`      | Destructive action                            |
 | `link`        | `link`          | Inline navigation                             |
 
-Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. The `accent` variant is the solid primary fill reserved for the one primary action of a screen or modal context; `default` is the regular high-contrast action. Dialog and drawer confirms are the primary action of their modal context; the page behind them is inert.
+Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. The `accent` variant is reserved for the one primary action of a screen or modal context; `default` is the regular high-contrast action. Dialog and drawer confirms are the primary action of their modal context; the page behind them is inert.
 
-**Hierarchy floors (bidirectional).** The gray scale must visibly layer every screen: at most one solid primary action, and a display-tier page title (≥24px, weight ≥560) plus two distinguishable background layers on every core screen. Flat, single-step screens fail the design contract check (`apps/web/tests/design-contract.e2e.ts`), just as screens with competing solid primaries do. Color beyond the gray scale is spent only on Bot avatars and state.
+**Hierarchy floors (bidirectional).** Use the gold scale to show layers on every screen. Keep at most one accent action and a display-tier page title (≥24px, weight ≥560) plus two distinguishable background layers on every core screen. Flat, single-step screens fail the design contract check (`apps/web/tests/design-contract.e2e.ts`), just as screens with competing accent actions do.
 
-The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber.11 text (`orange`). Board's Needs you section and the session needs-you ring use these tokens; do not introduce a separate orange ramp.
+The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber text (`orange`). Board's Needs you section and the session needs-you ring use these tokens; do not introduce a separate orange ramp.
 
 `StatusBadge` must use the shared `Badge` primitive and one of the fixed tones `neutral`, `positive`, `notice`, `negative`, or `accent`. Badge text classes and status-dot classes are separate semantic slots. Positive, notice, and negative dots use `bg-green-solid`, `bg-orange-solid`, and `bg-red-solid` respectively. A status text token must never style a solid status dot.
 
 ## 4. Color and surface tokens
 
 [`tokens.json`](apps/web/theme/tokens.json) is the single semantic
-color source. Every value is an official Radix step reference (`gray.4`,
-`red.11`, `blackA.5`, …; steps 1–12). `blackA`/`whiteA` ship one alpha scale
+color source. Every value is an official Radix step reference (`gold.4`,
+`crimson.11`, `blackA.5`, …; steps 1–12). `blackA`/`whiteA` ship one alpha scale
 for both modes — the generator never invents Dark variants for them. Alpha
 roles (`overlay`, `overlay-soft`) keep real transparency in Web CSS and emit
 raw RGB + alpha to `apps/native`, so both clients consume the same source
@@ -399,61 +379,59 @@ token references inherit the token color and stay allowed. Third-party brand
 icon colors in `apps/web/src/lib/mcp-presets.json` are external identity data,
 not Dex palette values.
 
-| Design role     | Shipped Web token                        | Light step             | Dark step              |
-| :-------------- | :--------------------------------------- | :--------------------- | :--------------------- |
-| Canvas          | `sidebar`                                | `gray.2`               | `gray.1`               |
-| Surface         | `background`                             | `gray.4`               | `gray.3`               |
-| Elevated        | `card` / `popover`                       | `gray.1`               | `gray.4` / `gray.5`    |
-| Subtle          | `secondary` / `muted`                    | `gray.3`               | `gray.5`               |
-| Primary ink     | `foreground`                             | `gray.12`              | `gray.12`              |
-| Metadata ink    | `muted-foreground`                       | `gray.11`              | `gray.11`              |
-| Primary accent  | `primary`                                | `gray.12`              | `gray.12`              |
-| On-primary ink  | `primary-foreground`                     | `gray.1`               | `gray.1`               |
-| Running / Warn  | `orange` / `orange-tint`                 | `amber.11` / `amber.3` | `amber.11` / `amber.3` |
-| Healthy / Done  | `green` / `green-tint`                   | `green.11` / `green.3` | `green.11` / `green.3` |
-| Destructive     | `red` / `red-tint`                       | `red.11` / `red.3`     | `red.11` / `red.3`     |
-| Scrim           | `overlay`                                | `blackA.5`             | `blackA.5`             |
-| Soft scrim      | `overlay-soft`                           | `blackA.1`             | `whiteA.1`             |
-| Strong scrim    | `overlay-strong`                         | `blackA.6`             | `blackA.6`             |
-| Vibrancy chrome | `vibrant-*` (5 roles)                    | `blackA.1`–`blackA.8`  | `whiteA.2`–`whiteA.9`  |
-| On-destructive  | `destructive-foreground`                 | `gray.1`               | `whiteA.12`            |
-| Always-paper    | `paper`                                  | `gray.1`               | `whiteA.12`            |
-| Unread dot      | `blue-solid` (session status glyph only) | `blue.9`               | `blue.9`               |
+| Design role                      | Web token                                 | Light step                               | Dark step                                            |
+| -------------------------------- | ----------------------------------------- | ---------------------------------------- | ---------------------------------------------------- |
+| Workspace ground                 | `sidebar`                                 | `gold.3`                                 | `goldDark.1`                                         |
+| Tray                             | `background`                              | `gold.4`                                 | `goldDark.2`                                         |
+| Main canvas and inset card       | `card`                                    | `gold.2`                                 | `goldDark.3`                                         |
+| Floating overlay                 | `popover`                                 | `gold.1`                                 | `goldDark.4`                                         |
+| Hairline                         | `border`                                  | `gold.6`                                 | `goldDark.6`                                         |
+| Field boundary                   | `input`                                   | `gold.7`                                 | `goldDark.7`                                         |
+| Main text                        | `foreground`                              | `gold.12`                                | `goldDark.12`                                        |
+| Metadata text                    | `muted-foreground`                        | `gold.11`                                | `goldDark.11`                                        |
+| Primary action                   | `primary`                                 | `tomato.11`                              | `tomatoDark.10`                                      |
+| Primary action text              | `primary-foreground`                      | `gold.1`                                 | `goldDark.1`                                         |
+| Primary top edge                 | `primary-highlight`                       | `whiteA.4`                               | `whiteA.4`                                           |
+| Sidebar selection                | `sidebar-accent`                          | `tomato.3`                               | `tomatoDark.3`                                       |
+| Sidebar selection text           | `sidebar-accent-foreground`               | `tomato.12`                              | `tomatoDark.12`                                      |
+| Attention (text / tint / marker) | `orange` / `orange-tint` / `orange-solid` | `amber.12` / `amber.3` / `amber.9`       | `amberDark.11` / `amberDark.3` / `amberDark.9`       |
+| Success (text / tint / marker)   | `green` / `green-tint` / `green-solid`    | `jade.12` / `jade.3` / `jade.9`          | `jadeDark.11` / `jadeDark.3` / `jadeDark.9`          |
+| Error (text / tint / marker)     | `red` / `red-tint` / `red-solid`          | `crimson.11` / `crimson.3` / `crimson.9` | `crimsonDark.11` / `crimsonDark.3` / `crimsonDark.9` |
+| Destructive action               | `destructive`                             | `crimson.11`                             | `crimsonDark.10`                                     |
+| Destructive action text          | `destructive-foreground`                  | `gold.1`                                 | `goldDark.1`                                         |
+| Unread marker                    | `blue-solid`                              | `blue.9`                                 | `blueDark.9`                                         |
+| Scrim                            | `overlay`                                 | `blackA.5`                               | `blackA.5`                                           |
+| Soft scrim                       | `overlay-soft`                            | `blackA.1`                               | `whiteA.1`                                           |
+| Strong scrim                     | `overlay-strong`                          | `blackA.6`                               | `blackA.6`                                           |
+| Vibrancy chrome                  | `vibrant-*`                               | `blackA.1`–`blackA.8`                    | `whiteA.2`–`whiteA.9`                                |
+| QR code ground                   | `paper`                                   | `gold.1`                                 | `whiteA.12`                                          |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
-foreground ink at 12% opacity (the generated `--dex-separator-alpha` touch
-size). Keep the existing desktop surfaces.
+foreground ink at 12% opacity through `--dex-separator-alpha`.
 
-All text and interactive controls must meet WCAG AA contrast (`>= 4.5:1` for
-body and metadata text, `>= 3:1` for large text and UI boundaries).
+Use `color-mix()` with semantic tokens for the vertical primary gradient.
+Use `primary-highlight` for its 1px top edge. Keep primary action text at
+4.5:1 or higher across the gradient in Light and Dark. Check each state,
+including rest, hover, press, keyboard focus, and disabled. Use at least
+4.5:1 for body and metadata text and at least 3:1 for large text and UI
+boundaries.
 
-### Shadows, scrims, and frosted glass keep their effects — from tokens
+### Semantic shadows and scrims
 
-Shadows, scrims, backdrop blur, and the macOS vibrancy sidebar stay exactly
-as designed; only their **color source** moves into `tokens.json`. The
-generator composes every shadow stack from the alpha steps configured in
-`tokens.json` (`meta.shadows`; `--dex-shadow-card/raised/sm/lg/xl` in
-`tokens.gen.css`, aliased onto Tailwind's `--shadow-*` scale in
-`styles.css`): geometry lives in the generator, colors in the JSON, and
-each former `rgb(0 0 0 / a)` layer becomes its configured `blackA` step. Scrims use
-the `overlay` roles. The macOS vibrancy overrides (sidebar tint plus the
-light/dark chrome alphas) resolve to the generated `vibrant-*` tokens; the
-60% sidebar tint stays a token `color-mix()` of `var(--sidebar)`. On native,
-shadow/backdrop styles take palette colors (scrims read the generated
-`overlay`/`overlayStrong` RGBA entries).
+The theme generator takes shadow colors from Radix alpha steps in
+`tokens.json`. It defines the shadow geometry and emits the CSS variables.
+`styles.css` maps the generated variables to Tailwind utilities.
 
-| Surface                 | Before                                                                             | After                                                    | Δ                                                         |
-| :---------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------- | :-------------------------------------------------------- |
-| Shadow-card layers      | `rgb(0 0 0 / .04)` + `rgb(0 0 0 / .14)`                                            | `blackA.1` (5%) + `blackA.3` (15%)                       | +1pt each                                                 |
-| Shadow-raised layer     | `rgb(0 0 0 / .12)`                                                                 | `blackA.2` (10%)                                         | −2pt                                                      |
-| Shadow sm/lg/xl layers  | Tailwind default `rgb(0 0 0 / .1)`                                                 | `blackA.2` (10%)                                         | 0                                                         |
-| Dialog/drawer scrim     | `bg-black/30` + `backdrop-blur-sm`                                                 | `overlay` = `blackA.5` (30%), blur kept                  | 0                                                         |
-| Quota popover scrim     | `bg-foreground/3` + `backdrop-blur-none`                                           | `overlay-soft` = `blackA.1`/`whiteA.1` (5%)              | +2pt                                                      |
-| Native drawer scrim     | `ui.Black(0.4)`                                                                    | `overlay-strong` = `blackA.6` (40%)                      | 0                                                         |
-| Native sheet scrim      | text color at 30% (near-black in light, near-white in dark)                        | `overlay` = `blackA.5` (30%)                             | light ≈0; dark flips light-gray → black, unified with Web |
-| macOS vibrancy chrome   | `rgb(0 0 0 / .06–.62)` light, `rgb(255 255 255 / .09–.68)` dark + 60% sidebar tint | `vibrant-*` = nearest `blackA`/`whiteA` steps, tint kept | ≤2.5pt per step (card tint rounds down)                   |
-| Destructive button text | `text-white`                                                                       | `destructive-foreground` (`gray.1` / `whiteA.12`)        | ≈0                                                        |
-| QR code ground          | `bg-white`                                                                         | `paper` (`gray.1` / `whiteA.12`)                         | ≈0 (stays scannable)                                      |
+| Utility             | Generated variable        | Use                                                                |
+| ------------------- | ------------------------- | ------------------------------------------------------------------ |
+| `shadow-pane`       | `--dex-shadow-pane`       | Inset main canvas in a standalone desktop browser                  |
+| `shadow-inset-card` | `--dex-shadow-inset-card` | InsetCard in a Tray                                                |
+| `shadow-composer`   | `--dex-shadow-composer`   | Floating Chat composer                                             |
+| `shadow-primary`    | `--dex-shadow-primary`    | Primary and accent button skin                                     |
+| `shadow-card`       | `--dex-shadow-card`       | Provider model listbox, jump-to-latest button, and activity island |
+
+Use the `overlay` roles for scrims and the generated `vibrant-*` roles for
+macOS vibrancy chrome.
 
 ### Enforcement
 
@@ -478,16 +456,17 @@ Web/native parity. See the scripts for the exact patterns.
 
 ## 5. Typography and density
 
-- **Dual-track typography**:
-  - Web content uses Geist (`Geist Variable` first in the `--font-sans` stack,
-    then system faces carrying CJK) for prose, navigation, and headings.
-    Display titles use weight 560 with tight tracking (`font-dex-display`).
-  - The native shell keeps the platform sans stack (`SF Pro` on macOS/iOS,
-    `Roboto` on Android) for its own chrome; the embedded Web canvas uses
-    the Geist stack above.
-  - Use local `Geist Mono Variable` (JetBrains Mono fallback) for commands,
-    tool names, logs, code, shortcuts, host status, and timestamps.
-  - Apply `tabular-nums` to counts, durations, and timestamps.
+- Use `font-display` for large page titles, the Chat welcome heading,
+  Board group titles and KPI numbers, and Markdown h1–h3. The
+  `--font-display` stack starts with `Newsreader Variable`, then uses
+  New York, Iowan Old Style, Georgia, Songti SC, STSong, Noto Serif CJK SC,
+  and the system serif fallback.
+- Use `--font-sans` for forms, buttons, sidebar rows, body text, and Trace.
+  The stack starts with Geist Variable and uses system CJK sans faces.
+  Use 170% line height for CJK-dominant Chat prose.
+- Use Geist Mono Variable with JetBrains Mono fallback for commands, code,
+  logs, IDs, and shortcuts. Use `tabular-nums` for counts, durations, and
+  timestamps. The native shell uses its system font for its own chrome.
 - **Scale and density**: Density and window size are separate axes. Density
   (`Pointer` or `Touch`) is selected by host and input — browsers and the
   macOS embedded canvas are Pointer at every width; iOS, iPadOS, and Android
@@ -572,7 +551,10 @@ sets the order of the shell and workspace changes.
   `bot.activity` summary with a `Running` pulse badge, 44px header buttons, and
   row-shaped loading skeletons. Keep one `+` (`Create Bot`) on the Bots root
   header.
-- **Sidebar and drawer.** Put Search at the top of the sidebar above the
+- **Sidebar and drawer.** Use a warm paper search field with a shortcut hint.
+  Give current rows a tomato tint, stronger text, and a 3px tomato bar at
+  the left edge. Use `ScrollFade` at scroll edges. Hide its fade when a row
+  has visible keyboard focus. Put Search at the top of the sidebar above the
   Workspace roots: Board and Integrations (`/integrations`). Keep Create Bot in
   the Bots section title. Keep Bot row positions fixed and minimal: show only
   `[BotAvatar] [name] [status]` (no inline `+` or `⚙` buttons; native desktop
@@ -595,7 +577,14 @@ sets the order of the shell and workspace changes.
   iOS, Android). The Switcher holds the only `New session` action, search, Bot
   pills, Main chat, the complete parent/child tree with live statuses and
   unread actions, and the `All sessions` fallback link.
-- **Chat.** Use one unified Session Header. On Chat routes, the desktop header
+- **Chat.** Show a teapot badge with a warm halo, a serif welcome heading,
+  and a 2 × 2 grid of cards with live data or shortcuts in the empty state.
+  Use warm oat user bubbles and warm paper code blocks with a header.
+  Use `ScrollFade` at the transcript edge. Use a floating composer with
+  `rounded-3xl` and `shadow-composer`. Put `QuestionCard` in a `Tray` with
+  `InsetCard` surfaces and mono answer keycaps. After a successful save, show
+  `Answer saved` before the card closes. Keep the receipt fully visible at
+  390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
   shows the `[BotAvatar + Bot name] / [Session title + ⌄]` trigger on the left,
   which opens the Session Switcher Popover (also `⌘J` / `Ctrl+J`); phones use
   the centered two-line `Bot name` / `Session title + ⌄` trigger to open the
@@ -620,7 +609,7 @@ sets the order of the shell and workspace changes.
   (`@max-lg/composer`) and visible inline on wide desktop composer cards
   (`@lg/composer`). On wide desktop cards, place the full-width multiline
   textarea above a toolbar row with attachments (`+`), inline model/location/
-  context controls, and the solid `primary` Send action. On narrow panes, keep
+  context controls, and the tomato Send action. On narrow panes, keep
   attachments (`+`), input, sliders toggle, and primary action on one compact
   row with 44×44 touch targets; when expanded, move the input onto its own
   full-width row above the controls.
@@ -646,8 +635,8 @@ sets the order of the shell and workspace changes.
   blocking errors, and their corrective actions visible. Make each primary
   touch target at least 44px wide and 44px high. Center Jump to latest on the
   transcript reading column above the composer. Use the same Web transcript and
-  composer in the browser and the canvas. The composer uses a `rounded-2xl`
-  two-tier card on desktop (`@lg/composer`) and a compact `rounded-2xl` bar with
+  composer in the browser and the canvas. The composer uses a `rounded-3xl`
+  two-tier floating card on desktop (`@lg/composer`) and a compact `rounded-2xl` bar with
   44×44 controls on narrow panes. Trace uses a muted pill collapsible trigger
   (`bg-muted/70`, `rounded-xl`) and a bordered live running step card
   (`rounded-xl border bg-card`).
@@ -661,7 +650,8 @@ sets the order of the shell and workspace changes.
   explain script execution and the platform's isolation limits. Keep Source
   available without running scripts. See
   [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
-- **Settings.** Keep Global Settings focused on four system areas (`General`,
+- **Settings.** Group settings with `Tray` and `InsetCard`. Use the 38 × 22px
+  round-thumb Switch from the shared skin (E10). Keep four Global Settings areas (`General`,
   `Providers`, `Runners`, and `About`). On desktop Web, open Settings directly
   at General and show the `Preferences` sub-navigation inside the main left
   sidebar (no nested second sidebar). On Mobile Web (`< 48rem`), iOS, and
@@ -687,7 +677,11 @@ sets the order of the shell and workspace changes.
   (drilling into Bot Integrations, which stays inside the Bot and shows
   inherited shared entries alongside Bot overrides), and Delete. Show clickable
   `Bot / Settings / Page` breadcrumbs on both Web and native shells.
-- **Board.** On desktop (`lg:`), render a Stitch master-detail split: a
+- **Board.** Use one large serif title and three KPI cards at the top.
+  Compute Needs you, In progress, and Completed or In review counts from
+  live Board data. Use `Tray` and `InsetCard` for every group. Align the
+  group edges. Put batch actions such as Mark all done in tray footers.
+  On desktop (`lg:`), render a Stitch master-detail split: a
   `380px` left task list column (with `QuickAddTask`, `Needs you`,
   `In Progress`, `Up Next`, `Updates`, and collapsed `Completed` groups) beside
   a right-hand `TaskDetailPane` driven by `?task=<key>`. On narrow viewports,

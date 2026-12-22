@@ -12,18 +12,21 @@ import { instructionsDirty } from "../lib/instructions";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
+import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { Button, buttonVariants } from "./ui/button";
 import { globalPages } from "./settings-switcher";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
-// The open page and the open Bot share one mark: the neutral accent tint (gray.3 / gray.12 ink).
 const current =
-  "aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground";
+  "relative aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-primary/15 aria-[current=page]:focus-visible:ring-2 aria-[current=page]:focus-visible:ring-ring";
 
-const row = cn(
-  "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-sm font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+const currentExpanded = cn(
   current,
+  'aria-[current=page]:before:content-[""] aria-[current=page]:before:absolute aria-[current=page]:before:left-0 aria-[current=page]:before:top-2 aria-[current=page]:before:bottom-2 aria-[current=page]:before:w-1 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary',
 );
+
+const row =
+  "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-sm font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground";
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
 const statusBadgeText = { needs: "Needs you", working: "Running" } as const;
@@ -69,6 +72,8 @@ export function Sidebar({
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
   const sidebar = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrolled = useScrollFade(scrollRef);
   const [preview, setPreview] = useState<{ compact: boolean; width: number } | null>(null);
   const compact = preview?.compact ?? savedCompact;
 
@@ -207,7 +212,7 @@ export function Sidebar({
       style={resize ? { width: sidebarSize(compact, preview?.width ?? resize.width) } : undefined}
       className={cn(
         "dex-sidebar relative flex h-full shrink-0 flex-col border-r border-border bg-sidebar",
-        compact ? "w-14" : "w-[260px]",
+        compact ? "w-13" : "w-[260px]",
         className,
       )}
     >
@@ -235,114 +240,122 @@ export function Sidebar({
             onClick={onSearch}
             className={cn(
               "min-w-0 text-muted-foreground",
-              mobileDrawer && "min-h-11 border border-border",
+              mobileDrawer && "min-h-11",
               compact
                 ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
-                : "flex-1 justify-start gap-2 bg-muted/60",
+                : "flex-1 justify-start gap-2 rounded-xl border border-border bg-card px-2 shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover",
             )}
           >
             <Search />
             {compact ? null : (
               <>
                 <span>Search</span>
-                {mobileDrawer ? null : <kbd className="ml-auto text-xs">⌘K</kbd>}
+                {mobileDrawer ? null : (
+                  <kbd className="ml-auto rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                    ⌘K
+                  </kbd>
+                )}
               </>
             )}
           </Button>
         </div>
       </div>
       {mobileDrawer ? null : workspace}
-      <div
-        className={cn(
-          "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-3",
-          compact ? "items-center px-0" : "px-2",
-        )}
-      >
-        {mobileDrawer ? (
-          <>
-            <h2 className={cn(section, "px-2 pt-1 pb-2")}>Workspace</h2>
-            {workspace}
-          </>
-        ) : null}
-        {!compact && !mobileDrawer && area === "settings" ? (
-          <nav aria-label="Preferences" className="mt-2 flex flex-col gap-0.5">
-            <h2 className="px-2 pt-1 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Preferences
-            </h2>
-            {globalPages.map(({ to, label, icon: Icon }) => (
-              <Link
-                key={to}
-                to={to}
-                activeOptions={{ exact: true, includeSearch: false }}
-                aria-current={path === to ? "page" : undefined}
-                onClick={onNavigate}
-                className={cn(
-                  "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                  current,
+      <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          className={cn(
+            "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-3",
+            compact ? "items-center px-0" : "px-2",
+          )}
+        >
+          {mobileDrawer ? (
+            <>
+              <h2 className={cn(section, "px-2 pt-1 pb-2")}>Workspace</h2>
+              {workspace}
+            </>
+          ) : null}
+          {!compact && !mobileDrawer && area === "settings" ? (
+            <nav aria-label="Preferences" className="mt-2 flex flex-col gap-0.5">
+              <h2 className="px-2 pt-1 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Preferences
+              </h2>
+              {globalPages.map(({ to, label, icon: Icon }) => (
+                <Link
+                  key={to}
+                  to={to}
+                  activeOptions={{ exact: true, includeSearch: false }}
+                  aria-current={path === to ? "page" : undefined}
+                  onClick={onNavigate}
+                  className={cn(
+                    "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                    currentExpanded,
+                  )}
+                >
+                  <span className={rowLead}>
+                    <Icon size={15} aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                </Link>
+              ))}
+            </nav>
+          ) : (
+            <>
+              <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
+                {compact ? null : (
+                  <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
+                    <h2 className={section}>Bots</h2>
+                    <button
+                      type="button"
+                      aria-label="New bot"
+                      title="New bot"
+                      onClick={() => setCreating(true)}
+                      className={cn(
+                        "flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+                        mobileDrawer ? "size-11" : "size-6",
+                      )}
+                    >
+                      <Plus className="size-3.5" aria-hidden />
+                    </button>
+                  </div>
                 )}
-              >
-                <span className={rowLead}>
-                  <Icon size={15} aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1 truncate">{label}</span>
-              </Link>
-            ))}
-          </nav>
-        ) : (
-          <>
-            <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
-              {compact ? null : (
-                <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
-                  <h2 className={section}>Bots</h2>
+                {(bots.data?.bots ?? []).map((bot) => (
+                  <BotContext.Provider key={bot.id} value={bot.id!}>
+                    <BotGroup
+                      bot={bot}
+                      status={statuses.get(bot.id!)}
+                      open={bot.id === openBot}
+                      compact={compact}
+                      mobileDrawer={mobileDrawer}
+                      onNavigate={onNavigate}
+                    />
+                  </BotContext.Provider>
+                ))}
+                {compact ? (
                   <button
                     type="button"
                     aria-label="New bot"
                     title="New bot"
                     onClick={() => setCreating(true)}
                     className={cn(
-                      "flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-                      mobileDrawer ? "size-11" : "size-6",
+                      buttonVariants({ variant: "ghost", size: "sm" }),
+                      row,
+                      "mt-1 size-9 justify-center rounded-lg p-0",
                     )}
                   >
-                    <Plus className="size-3.5" aria-hidden />
+                    <Plus className="size-4 shrink-0" aria-hidden />
                   </button>
-                </div>
-              )}
-              {(bots.data?.bots ?? []).map((bot) => (
-                <BotContext.Provider key={bot.id} value={bot.id!}>
-                  <BotGroup
-                    bot={bot}
-                    status={statuses.get(bot.id!)}
-                    open={bot.id === openBot}
-                    compact={compact}
-                    mobileDrawer={mobileDrawer}
-                    onNavigate={onNavigate}
-                  />
-                </BotContext.Provider>
-              ))}
-              {compact ? (
-                <button
-                  type="button"
-                  aria-label="New bot"
-                  title="New bot"
-                  onClick={() => setCreating(true)}
-                  className={cn(
-                    buttonVariants({ variant: "ghost", size: "sm" }),
-                    row,
-                    "mt-1 size-9 justify-center rounded-lg p-0",
-                  )}
-                >
-                  <Plus className="size-4 shrink-0" aria-hidden />
-                </button>
-              ) : null}
-              {bots.isError ? (
-                <p role="alert" className={compact ? "sr-only" : "px-2 text-xs text-red"}>
-                  Could not load the bots.
-                </p>
-              ) : null}
-            </nav>
-          </>
-        )}
+                ) : null}
+                {bots.isError ? (
+                  <p role="alert" className={compact ? "sr-only" : "px-2 text-xs text-red"}>
+                    Could not load the bots.
+                  </p>
+                ) : null}
+              </nav>
+            </>
+          )}
+        </div>
+        <ScrollFadeOverlay visible={scrolled} surface="sidebar" />
       </div>
       {mobileDrawer ? (
         <div className="shrink-0 border-t border-border bg-card p-2">{settings}</div>
@@ -405,7 +418,8 @@ function WorkspaceNav({
   const link = cn(
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
-    compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
+    compact ? current : currentExpanded,
+    compact ? "size-9 justify-center rounded-lg p-0" : "w-full",
     !compact && "pointer-coarse:min-h-11",
     mobileDrawer && !compact && "min-h-11",
   );
@@ -481,7 +495,8 @@ function Footer({
   const link = cn(
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
-    compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
+    compact ? current : currentExpanded,
+    compact ? "size-9 justify-center rounded-lg p-0" : "w-full",
     mobileDrawer && !compact && "min-h-11",
   );
 
@@ -556,7 +571,7 @@ function BotGroup({
         aria-label={label}
         title={label}
         className={cn(
-          "relative flex size-9 items-center justify-center rounded-lg p-0 text-sm hover:bg-accent",
+          "flex size-9 items-center justify-center rounded-lg p-0 text-sm hover:bg-accent",
           current,
           open ? "font-semibold" : "font-medium text-muted-foreground",
         )}
@@ -588,7 +603,7 @@ function BotGroup({
       className={cn(
         "flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
         mobileDrawer ? "min-h-11" : "h-9",
-        current,
+        currentExpanded,
         open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
       )}
     >

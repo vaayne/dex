@@ -441,9 +441,9 @@ function BotPane({ settings }: { settings: Settings }) {
 
   return (
     <InPaneContext.Provider value>
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar">
+      <section className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar">
         {!embedded ? (
-          <header className="dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4">
+          <header className="dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4">
             <MenuButton />
             <div className="flex min-w-0 flex-1 items-center">
               {isChat ? (

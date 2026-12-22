@@ -26,7 +26,7 @@ export function SettingsIndexPage() {
           <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Preferences
           </h2>
-          <Panel className="divide-y divide-border rounded-xl dex-touch:rounded-dex-group">
+          <Panel className="divide-y divide-border">
             {general ? (
               <Link to={general.to} aria-label={general.label} className={rowClass}>
                 <general.icon className="size-4 shrink-0 text-foreground" aria-hidden />
@@ -46,7 +46,7 @@ export function SettingsIndexPage() {
           <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Infrastructure
           </h2>
-          <Panel className="divide-y divide-border rounded-xl dex-touch:rounded-dex-group">
+          <Panel className="divide-y divide-border">
             {infrastructure.map(({ to, label, summary, icon: Icon }) => (
               <Link key={to} to={to} aria-label={label} className={rowClass}>
                 <Icon className="size-4 shrink-0 text-foreground" aria-hidden />
@@ -61,7 +61,7 @@ export function SettingsIndexPage() {
         </section>
 
         {about ? (
-          <Panel className="rounded-xl dex-touch:rounded-dex-group">
+          <Panel>
             <Link to={about.to} aria-label={about.label} className={rowClass}>
               <about.icon className="size-4 shrink-0 text-foreground" aria-hidden />
               <span className="flex min-w-0 flex-1 flex-col">

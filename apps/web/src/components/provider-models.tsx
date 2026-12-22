@@ -300,7 +300,10 @@ export function ProviderModels({
                   {!isCli && onConfigsChange ? (
                     <div className="flex shrink-0 items-center gap-1.5">
                       {custom ? (
-                        <Badge variant="secondary" className="h-5 bg-primary/10 px-1.5 text-xs text-primary">
+                        <Badge
+                          variant="secondary"
+                          className="h-5 bg-sidebar-accent px-1.5 text-xs text-sidebar-accent-foreground"
+                        >
                           Custom
                         </Badge>
                       ) : m.matched ? (

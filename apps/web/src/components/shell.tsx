@@ -116,7 +116,10 @@ export function Shell() {
           This Dex app version is no longer supported. Update to v0.21.0 or later.
         </p>
         {href ? (
-          <a className={buttonVariants({ variant: "accent", size: "lg" })} href={href}>
+          <a
+            className={buttonVariants({ variant: "accent", size: "lg", className: "dex-primary-surface" })}
+            href={href}
+          >
             Update Dex
           </a>
         ) : null}
@@ -400,7 +403,7 @@ function FullShell() {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className="dex-shell relative flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0">
+      <div className="dex-shell relative flex h-dvh bg-sidebar text-foreground">
         <a
           href="#main"
           onClick={(e) => {
@@ -506,7 +509,7 @@ function FullShell() {
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"
-          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden max-sm:w-4/5 max-sm:max-w-80"
+          className="dex-nav-drawer fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden max-sm:w-4/5 max-sm:max-w-80"
         >
           <Sidebar
             path={path}

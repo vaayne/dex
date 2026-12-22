@@ -108,7 +108,7 @@ export function WechatChannel({ settings }: { settings: Settings }) {
           </div>
         ) : null}
         {login ? (
-          <Panel className="mt-3 space-y-3 px-4 py-3.5">
+          <Panel trayClassName="mt-3" className="space-y-3 px-4 py-3.5">
             <p role="status" className="text-sm text-muted-foreground">
               {loginText[login.status]}
             </p>

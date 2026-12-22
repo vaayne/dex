@@ -518,7 +518,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                               key={`${art.id}:${art.version}`}
                               to="/artifacts"
                               search={{ artifact: art.id, version: art.version }}
-                              className="inline-flex items-center gap-1 rounded-sm bg-primary/10 px-1.5 py-0.5 font-mono text-xs text-primary hover:underline max-sm:min-h-11 pointer-coarse:min-h-11"
+                              className="inline-flex items-center gap-1 rounded-sm bg-sidebar-accent px-1.5 py-0.5 font-mono text-xs text-sidebar-accent-foreground hover:underline max-sm:min-h-11 pointer-coarse:min-h-11"
                             >
                               <FileText aria-hidden className="size-3" />
                               <span>v{art.version}</span>

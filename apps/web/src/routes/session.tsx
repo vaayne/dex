@@ -5,7 +5,7 @@ import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, Clock, GitBranch, Send } from "lucide-react";
+import { ArrowDown, Check, Clock, GitBranch, Send } from "lucide-react";
 import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from "../api/generated/types.gen";
 import {
   getSessionOptions,
@@ -68,10 +68,14 @@ import {
 import type { SlashCommand } from "../components/slash-commands";
 import { ModelPicker } from "../components/model-picker";
 import { Failure, Loading } from "../components/feedback";
-import { MainPane, Note } from "../components/page";
+import { InsetCard, MainPane, Note, Tray } from "../components/page";
+import { ScrollFadeOverlay, useScrollFade } from "../components/scroll-fade";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { cn, newId } from "../lib/utils";
+
+const welcomeLinkClass =
+  "flex h-full flex-col gap-1 px-4 py-3 text-sm text-foreground focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring";
 
 export function SessionPage({ sessionId }: { sessionId?: number }) {
   const botId = useBotId();
@@ -342,6 +346,7 @@ function Session({
   const wasRunning = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const scroll = usePinnedScroll();
+  const transcriptScrolled = useScrollFade(scroller);
   const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
@@ -486,6 +491,13 @@ function Session({
   const locationTriggerRef = useRef<HTMLButtonElement>(null);
   const [locationOpen, setLocationOpen] = useState(false);
   const [revealedPendingKey, setRevealedPendingKey] = useState<string | null>(null);
+
+  const [savedReceipt, setSavedReceipt] = useState<{
+    id: string;
+    answer: string;
+    collapsing: boolean;
+  } | null>(null);
+
   // Leave the classic scrollbar space outside both the composer and the Jump control.
   const [gutter, setGutter] = useState(0);
 
@@ -510,7 +522,30 @@ function Session({
     return () => observer.disconnect();
   }, [scroll]);
 
+  const openQuestion = session.data?.question?.status === "open" ? session.data.question : undefined;
+  const openQuestionId = openQuestion?.id;
+  const [previousOpenQuestionId, setPreviousOpenQuestionId] = useState(openQuestionId);
+
+  if (openQuestionId !== previousOpenQuestionId) {
+    setPreviousOpenQuestionId(openQuestionId);
+
+    if (openQuestionId && savedReceipt) setSavedReceipt(null);
+  }
+
+  useEffect(() => {
+    if (!savedReceipt) return;
+
+    const timer = setTimeout(
+      () => setSavedReceipt(savedReceipt.collapsing ? null : { ...savedReceipt, collapsing: true }),
+      savedReceipt.collapsing ? 240 : 900,
+    );
+
+    return () => clearTimeout(timer);
+  }, [savedReceipt]);
+
   const blank =
+    !openQuestion &&
+    !savedReceipt &&
     !items.length &&
     !state.notifications?.entries.length &&
     state.historyBefore === undefined &&
@@ -524,6 +559,8 @@ function Session({
     .filter((item) => !item.main && item.id !== sessionId && item.botId === undefined)
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 3);
+
+  const latest = recent[0];
 
   const unconfirmed = useUnconfirmedLocation(sessionId);
   const savingModel = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
@@ -716,6 +753,7 @@ function Session({
             ? { ...current, question: { ...current.question, status: "answered", answer: text } }
             : current,
         );
+        setSavedReceipt({ id: answersQuestionId, answer: text, collapsing: false });
       }
 
       failedMessage.current = null;
@@ -757,7 +795,6 @@ function Session({
   }
 
   const running = state.running;
-  const openQuestion = session.data?.question?.status === "open" ? session.data.question : undefined;
   const pendingKey = openQuestion ? `q:${openQuestion.id}` : null;
   const nextRevealedKey = revealedPendingKey === pendingKey ? revealedPendingKey : null;
 
@@ -888,6 +925,22 @@ function Session({
             onStop={handleStop}
             onToggleComposer={toggleComposer}
           />
+        ) : savedReceipt ? (
+          <div
+            key={savedReceipt.id}
+            role="status"
+            data-question-receipt
+            className="dex-receipt-collapse shrink-0"
+            data-collapsed={savedReceipt.collapsing ? "true" : "false"}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <Tray className="flex items-center gap-2 px-3 py-2 dex-touch:px-3 dex-touch:py-2">
+                <Check aria-hidden className="size-4 shrink-0 text-green" />
+                <span className="shrink-0 text-sm font-medium text-green">Answer saved</span>
+                <span className="min-w-0 truncate text-sm text-muted-foreground">{savedReceipt.answer}</span>
+              </Tray>
+            </div>
+          </div>
         ) : null}
       </div>
       {hideComposer ? null : (
@@ -926,7 +979,7 @@ function Session({
               runnerBlock && !settingsPending ? (
                 <button
                   type="button"
-                  className="font-medium text-primary underline pointer-coarse:min-h-11"
+                  className="font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
                   onClick={() => setLocationOpen(true)}
                 >
                   Open Runner settings
@@ -937,7 +990,7 @@ function Session({
                 trigger={
                   <button
                     type="button"
-                    className="font-medium text-primary underline pointer-coarse:min-h-11"
+                    className="font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
                   >
                     Choose a model
                   </button>
@@ -945,7 +998,7 @@ function Session({
               />
             ) : (
               <Link
-                className="inline-flex items-center font-medium text-primary underline pointer-coarse:min-h-11"
+                className="inline-flex items-center font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
                 to="/settings/providers"
               >
                 Add a provider
@@ -1008,7 +1061,11 @@ function Session({
           error={session.error}
           retry={() => void session.refetch()}
         />
-        <Link className="text-sm font-medium text-primary underline" to="/b/$botId" params={{ botId }}>
+        <Link
+          className="text-sm font-medium text-sidebar-accent-foreground underline"
+          to="/b/$botId"
+          params={{ botId }}
+        >
           Open timeline
         </Link>
       </div>
@@ -1083,7 +1140,7 @@ function Session({
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
           <div ref={chatPane} className="flex min-w-0 flex-1 flex-col">
-            <div className={cn("relative flex min-h-0 flex-1", blank && "hidden")}>
+            <div className={cn("dex-scroll-fade-host relative flex min-h-0 flex-1", blank && "hidden")}>
               <div
                 ref={scroller}
                 data-transcript-scroll
@@ -1104,6 +1161,7 @@ function Session({
                   {transcript}
                 </div>
               </div>
+              <ScrollFadeOverlay visible={transcriptScrolled} surface="card" />
               {jump ? (
                 <div
                   className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
@@ -1129,87 +1187,113 @@ function Session({
               <div
                 className={cn(
                   "shrink-0 px-4 pb-3 pt-2 sm:px-6 sm:pb-5 sm:pt-3",
-                  !blank && "border-t border-border/60 bg-sidebar sm:bg-card",
+                  !blank && "bg-sidebar sm:bg-card",
                   openQuestion && "flex max-h-full flex-col overflow-y-auto",
-                  blank && "flex min-h-0 flex-1 items-center",
+                  blank && "flex min-h-0 flex-1 flex-col overflow-y-auto",
                 )}
                 style={gutter ? { marginRight: gutter } : undefined}
               >
                 <div
                   className={cn(
                     "relative mx-auto w-full",
+                    blank && "my-auto",
                     openQuestion && !composerRevealed && "flex min-h-0 flex-col",
                     chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
                   )}
                 >
                   {blank ? (
-                    <div className="dex-rise-in mb-4 px-2">
-                      <BotAvatar bot={settings.bot} className="mb-4 size-16 rounded-3xl text-2xl" />
-                      <p className="text-xl leading-tight font-dex-display tracking-[-0.02em] text-foreground">
+                    <div className="dex-rise-in mb-6 px-2 text-center">
+                      <div className="dex-empty-halo relative mx-auto mb-4 flex w-fit items-center justify-center">
+                        <BotAvatar
+                          bot={settings.bot}
+                          className="relative size-18 rounded-3xl border-2 border-popover shadow-inset-card text-2xl"
+                        />
+                      </div>
+                      <p className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] text-foreground">
                         {`What should ${settings.bot.name} do?`}
                       </p>
-                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                        Ask anything — Dex can search, write, and track work on your Board.
+                      <p className="mt-2 max-w-md mx-auto text-sm leading-relaxed text-muted-foreground">
+                        Dex can search, write, and track work on your Board.
                       </p>
-                      {!session.data?.main && (
-                        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                          This session has its own context. It does not see the main timeline.
+                      {!isMain && (
+                        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                          This session has its own context.
                         </p>
                       )}
                     </div>
                   ) : null}
                   {composer}
                   {blank ? (
-                    <div className="mt-6">
-                      <p className="dex-section-label mb-1 px-2 text-xs font-medium text-muted-foreground">
-                        This bot so far
-                      </p>
-                      <ul className="dex-group text-sm dex-touch:px-2 dex-touch:text-dex-detail">
-                        <li className="flex items-baseline gap-3 border-t border-border px-2 py-2 first:border-t-0">
-                          <span className="min-w-0 flex-1 text-muted-foreground">Model</span>
-                          <span className={model.ok ? "text-foreground" : "text-muted-foreground"}>
-                            {model.ok ? model.label : "None chosen"}
-                          </span>
-                        </li>
-                        <li className="flex items-baseline gap-3 border-t border-border px-2 py-2">
-                          <span className="min-w-0 flex-1 text-muted-foreground">Channels</span>
-                          <span className="text-foreground">
-                            {channelsRunning ? `${channelsRunning} connected` : "None connected"}
-                          </span>
-                        </li>
-                        <li className="flex items-baseline gap-3 border-t border-border px-2 py-2">
-                          <span className="min-w-0 flex-1 text-muted-foreground">Sessions</span>
-                          <span className="text-foreground tabular-nums">
-                            {sessions.data?.sessions.length ?? 0}
-                          </span>
-                        </li>
-                      </ul>
-                    </div>
-                  ) : null}
-                  {blank && recent.length ? (
-                    <div className="mt-6">
-                      <p className="dex-section-label mb-1 px-2 text-xs font-medium text-muted-foreground">
-                        Recent in this bot
-                      </p>
-                      <ul className="dex-group dex-touch:divide-y dex-touch:divide-border dex-touch:px-2">
-                        {recent.map((item) => (
-                          <li key={item.id}>
+                    <>
+                      <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <InsetCard className="hover:border-input transition-colors">
+                          <Link to="/b/$botId/bot" params={{ botId }} className={welcomeLinkClass}>
+                            <span className="font-medium">Model</span>
+                            <span className="truncate text-muted-foreground">
+                              {model.ok ? model.label : "None chosen"}
+                            </span>
+                          </Link>
+                        </InsetCard>
+                        <InsetCard className="hover:border-input transition-colors">
+                          <Link
+                            to="/b/$botId/bot"
+                            params={{ botId }}
+                            hash="channels"
+                            className={welcomeLinkClass}
+                          >
+                            <span className="font-medium">Channels</span>
+                            <span className="text-muted-foreground">
+                              {channelsRunning ? `${channelsRunning} connected` : "None connected"}
+                            </span>
+                          </Link>
+                        </InsetCard>
+                        <InsetCard className="hover:border-input transition-colors">
+                          <Link to="/sessions" search={{ bot: botId }} className={welcomeLinkClass}>
+                            <span className="font-medium">Sessions</span>
+                            <span className="text-muted-foreground tabular-nums">
+                              {`${sessions.data?.sessions.length ?? 0} total`}
+                            </span>
+                          </Link>
+                        </InsetCard>
+                        <InsetCard className="hover:border-input transition-colors">
+                          {latest ? (
                             <Link
                               to="/b/$botId/s/$sessionId"
-                              params={{ botId, sessionId: String(item.id) }}
-                              className="flex items-baseline gap-3 rounded-md px-2 py-2 hover:bg-accent dex-touch:min-h-dex-row dex-touch:items-center"
+                              params={{ botId, sessionId: String(latest.id) }}
+                              className={welcomeLinkClass}
                             >
-                              <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-                                {item.title || "New session"}
-                              </span>
-                              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                {sessionTime(item.updatedAt)}
-                              </span>
+                              <span className="truncate font-medium">{latest.title || "New session"}</span>
+                              <span className="text-muted-foreground">{sessionTime(latest.updatedAt)}</span>
                             </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                          ) : (
+                            <Link to="/board" className={welcomeLinkClass}>
+                              <span className="font-medium">Board</span>
+                              <span className="text-muted-foreground">Automations</span>
+                            </Link>
+                          )}
+                        </InsetCard>
+                      </div>
+                      {recent.length > 1 ? (
+                        <Tray className="mt-3 flex flex-col gap-2">
+                          {recent.slice(1).map((item) => (
+                            <InsetCard key={item.id} className="hover:border-input transition-colors">
+                              <Link
+                                to="/b/$botId/s/$sessionId"
+                                params={{ botId, sessionId: String(item.id) }}
+                                className="flex items-baseline gap-3 px-3 py-2 text-sm focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+                              >
+                                <span className="min-w-0 flex-1 truncate text-foreground">
+                                  {item.title || "New session"}
+                                </span>
+                                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                  {sessionTime(item.updatedAt)}
+                                </span>
+                              </Link>
+                            </InsetCard>
+                          ))}
+                        </Tray>
+                      ) : null}
+                    </>
                   ) : null}
                 </div>
               </div>

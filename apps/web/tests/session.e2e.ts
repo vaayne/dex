@@ -8,6 +8,29 @@ import { createClient } from "../src/api/generated/client";
 import { createBot, getMainSession, getSession, sendMessage, updateBot } from "../src/api/generated/sdk.gen";
 import type { MessageInput } from "../src/api/generated/types.gen";
 
+async function openQuestionFixture(client: ReturnType<typeof createClient>, label: string) {
+  const { data: bot } = await createBot({
+    client,
+    body: { name: `${label} ${Date.now()}`, provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const path = { botId: bot.id, sessionId: main.id };
+
+  await sendMessage({
+    client,
+    path,
+    body: {
+      id: randomUUID(),
+      text: 'ask_user {"question":"Which color should the bot use?","options":["Blue","Green"]}',
+    },
+    throwOnError: true,
+  });
+
+  return { bot, path };
+}
+
 describe("Sessions", () => {
   beforeEach(async ({ app, browser }) => {
     await app.open("/");
@@ -279,26 +302,7 @@ describe("Sessions", () => {
 
     try {
       // Given a Main Session that asked a question and then started a run that waits for a gate.
-      const name = `Answer fixture ${Date.now()}`;
-
-      const { data: bot } = await createBot({
-        client,
-        body: { name, provider: "faux", modelId: "tool" },
-        throwOnError: true,
-      });
-
-      const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
-      const path = { botId: bot.id, sessionId: main.id };
-
-      await sendMessage({
-        client,
-        path,
-        body: {
-          id: randomUUID(),
-          text: 'ask_user {"question":"Which color should the bot use?","options":["Blue","Green"]}',
-        },
-        throwOnError: true,
-      });
+      const { bot, path } = await openQuestionFixture(client, "Queued answer");
       await app.open(`/b/${bot.id}`);
 
       const card = screen.getByRole("region", "Question from the bot", { exact: true });
@@ -317,7 +321,7 @@ describe("Sessions", () => {
 
       // When the user picks an answer, then the card goes away while the answer still waits to run.
       // The page cannot reload the Session meanwhile, so the saved answer alone removes the card.
-      const sessionUrl = `**/api/bots/${bot.id}/sessions/${main.id}`;
+      const sessionUrl = `**/api/bots/${bot.id}/sessions/${path.sessionId}`;
 
       await browser.route(sessionUrl, async (route) => {
         if (route.request.method === "GET") await reload.promise;
@@ -326,6 +330,10 @@ describe("Sessions", () => {
       });
       await screen.getByRole("button", "A Blue", { exact: true }).tap();
       await expect(card).toHaveCount(0);
+      const receipt = browser.locator("[data-question-receipt]");
+
+      await expect(receipt.getByText("Answer saved", { exact: true })).toBeVisible();
+      await expect(receipt).toHaveCount(0);
       reload.resolve();
       await browser.unroute(sessionUrl);
       await screen.getByRole("button", "Remove", { exact: true }).waitFor();
@@ -363,6 +371,31 @@ describe("Sessions", () => {
     }
   });
 
+  test("keeps the saved answer receipt inside a short phone viewport", async ({ app, screen, browser }) => {
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const { bot } = await openQuestionFixture(client, "Short phone answer");
+    await browser.setViewport({ width: 390, height: 450 });
+    await app.open(`/b/${bot.id}`);
+
+    await screen.getByRole("button", "A Blue", { exact: true }).tap();
+    const receipt = browser.locator("[data-question-receipt]");
+    await expect(receipt.getByText("Answer saved", { exact: true })).toBeVisible();
+
+    const bounds = await browser.evaluate(() => {
+      const { left, top, right, bottom } = document
+        .querySelector("[data-question-receipt]")!
+        .getBoundingClientRect();
+
+      return { left, top, right, bottom };
+    });
+
+    expect(bounds.left).toBeGreaterThanOrEqual(0);
+    expect(bounds.top).toBeGreaterThanOrEqual(0);
+    expect(bounds.right).toBeLessThanOrEqual(390);
+    expect(bounds.bottom).toBeLessThanOrEqual(450);
+    await expect(receipt).toHaveCount(0);
+  });
+
   test("retries a failed answer as the same answer, not as a failed message", async ({
     app,
     screen,
@@ -371,26 +404,7 @@ describe("Sessions", () => {
     const origin = new URL(await browser.url()).origin;
     const client = createClient({ baseUrl: origin });
 
-    // Given a Bot whose Main Session asks the user which color to use.
-    const name = `Retry fixture ${Date.now()}`;
-
-    const { data: bot } = await createBot({
-      client,
-      body: { name, provider: "faux", modelId: "tool" },
-      throwOnError: true,
-    });
-
-    const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
-
-    await sendMessage({
-      client,
-      path: { botId: bot.id, sessionId: main.id },
-      body: {
-        id: randomUUID(),
-        text: 'ask_user {"question":"Which color should the bot use?","options":["Blue","Green"]}',
-      },
-      throwOnError: true,
-    });
+    const { bot, path } = await openQuestionFixture(client, "Retry answer");
     await app.open(`/b/${bot.id}`);
 
     const blue = screen.getByRole("button", "A Blue", { exact: true });
@@ -405,7 +419,7 @@ describe("Sessions", () => {
 
     const { data: asked } = await getSession({
       client,
-      path: { botId: bot.id, sessionId: main.id },
+      path,
       throwOnError: true,
     });
 
@@ -426,8 +440,8 @@ describe("Sessions", () => {
     });
 
     // When a plain message with the answer text fails, then picking the answer is a new input.
-    await screen.getByRole("button", `Message ${name} instead`, { exact: true }).tap();
-    await screen.getByRole("textbox", `Message ${name}`).fill("Blue");
+    await screen.getByRole("button", `Message ${bot.name} instead`, { exact: true }).tap();
+    await screen.getByRole("textbox", `Message ${bot.name}`).fill("Blue");
     await screen.getByRole("button", "Send message").tap();
     await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
     await blue.tap();
