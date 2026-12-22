@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-const feedbackURL = "https://github.com/vaayne/dex/issues/new"
+// Feedback still goes to the public issue tracker after the module move.
+const feedbackRepository = "recally-io/dex"
+const feedbackURL = "https://github.com/" + feedbackRepository + "/issues/new"
 
 func TestUserPreviewsFeedbackInPairedPrivateChannelsWithoutModel(t *testing.T) {
 	t.Parallel()
@@ -30,7 +32,7 @@ func TestUserPreviewsFeedbackInPairedPrivateChannelsWithoutModel(t *testing.T) {
 						continue
 					}
 					prompted = prompted || strings.Contains(send.Text, "first line")
-					previewed = previewed || strings.Contains(send.Text, "A *literal* title") && strings.Contains(send.Text, "Description <literal>\nSecond line") && strings.Contains(send.Text, "public") && strings.Contains(send.Text, feedbackURL) && !strings.Contains(send.Text, feedbackURL+"?")
+					previewed = previewed || strings.Contains(send.Text, "A *literal* title") && strings.Contains(send.Text, "Description <literal>\nSecond line") && strings.Contains(send.Text, feedbackRepository+" is public") && strings.Contains(send.Text, feedbackURL) && !strings.Contains(send.Text, feedbackURL+"?")
 				}
 				return prompted && previewed, e.sends()
 			})
