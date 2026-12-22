@@ -18,14 +18,30 @@ test("creates an Automation from a link to a missing Bot", async ({ app, browser
     throwOnError: true,
   });
 
-  await app.open("/automations?bot=deleted-bot");
-  await expect(screen.getByRole("button", bot.name, { exact: true })).toBeVisible();
-  await screen.getByRole("button", "New automation", { exact: true }).tap();
-  const dialog = screen.getByRole("dialog", "New automation");
-  await dialog.getByLabel("Name", { exact: true }).fill("Check the queue");
-  await dialog.getByLabel("Prompt", { exact: true }).fill("Check the queue for new work.");
-  await dialog.getByRole("button", "Save automation", { exact: true }).tap();
-  await expect(dialog).toHaveCount(0);
+  const bots = "**/api/bots";
+  const release = Promise.withResolvers<void>();
+  await browser.route(bots, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+
+  try {
+    await app.open("/automations?bot=deleted-bot");
+    const create = screen.getByRole("button", "New automation", { exact: true });
+    await expect(create).toBeDisabled();
+    release.resolve();
+
+    await expect(screen.getByRole("button", bot.name, { exact: true })).toBeVisible();
+    await create.tap();
+    const dialog = screen.getByRole("dialog", "New automation");
+    await dialog.getByLabel("Name", { exact: true }).fill("Check the queue");
+    await dialog.getByLabel("Prompt", { exact: true }).fill("Check the queue for new work.");
+    await dialog.getByRole("button", "Save automation", { exact: true }).tap();
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    release.resolve();
+    await browser.unroute(bots);
+  }
 });
 
 describe("Automation run history", () => {
