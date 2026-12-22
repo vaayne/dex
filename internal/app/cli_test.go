@@ -371,7 +371,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			if mode == "offline" {
 				first += cliSystemPrompt(t, project)
 			}
-			if !strings.Contains(first, "shared-marker\n\nmain-marker") || strings.Contains(first, "work-marker") || !strings.Contains(first, "front desk") || !strings.Contains(first, engine.SystemTurnTrustBoundary) || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
+			if !strings.Contains(first, "shared-marker\n\nmain-marker") || strings.Contains(first, "work-marker") || !strings.Contains(first, "front desk") || !strings.Contains(first, "Respect Stop until new Owner input.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
 				t.Fatalf("first %q middle %q last %q result %+v", first, middle, last, result)
 			}
 			if mode != "legacy" {

@@ -79,10 +79,13 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 
 func assertDexGuide(t *testing.T, prompt string) {
 	t.Helper()
+	if strings.Contains(prompt, "System Turn") {
+		t.Error("static prompt contains System Turn guidance")
+	}
 	for _, marker := range []string{
 		"builtin/dex/references/<topic>.md", "genui.md", "```spec", "Markdown in external IM",
 		"<dex-guide>", "</dex-guide>", "Never save secrets", "Reply in plain text",
-		"notify_user", "final=false", "ask_user", "bot_delete", "channel_change_request",
+		"notify_user for background or child updates", "final=false", "ask_user", "bot_delete", "channel_change_request",
 	} {
 		if !strings.Contains(prompt, marker) {
 			t.Errorf("missing Dex guide text %q", marker)
