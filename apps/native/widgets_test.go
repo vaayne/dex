@@ -441,7 +441,7 @@ func TestMainSessionLiveActivityRespectsUserDismissal(t *testing.T) {
 func TestSummarizeMainTranscriptIgnoresStreamingNoise(t *testing.T) {
 	t.Parallel()
 	state := transcriptState{runTarget: "r1"}
-	state.apply(engine.Event{
+	state.apply(transcriptEvent{engine.Event{
 		Type:      "snapshot",
 		Running:   true,
 		RunTarget: "r1",
@@ -450,9 +450,9 @@ func TestSummarizeMainTranscriptIgnoresStreamingNoise(t *testing.T) {
 			{Kind: "tool", ID: "t1", Name: "bash", Status: "done"},
 			{Kind: "assistant", ID: "a1", Text: "Hello"},
 		},
-	})
+	}})
 	first := summarizeMainTranscript(state, nil)
-	state.apply(engine.Event{Type: "append", ID: "a1", Text: " world!"})
+	state.apply(transcriptEvent{engine.Event{Type: "append", ID: "a1", Text: " world!"}})
 	second := summarizeMainTranscript(state, nil)
 	if first != second {
 		t.Fatalf("streaming append changed summary: %+v vs %+v", first, second)

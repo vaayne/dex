@@ -78,7 +78,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	syncMainStreams := func(attention *api.BoardAttention) {
 		wantRunning := map[string]int64{}
 		presentMain := map[string]bool{}
-		if client != nil && attention != nil {
+		if widget.ActivitiesEnabled() && client != nil && attention != nil {
 			for _, session := range attention.Sessions {
 				if !session.Main || session.BotId == "" || session.Id <= 0 {
 					continue
@@ -134,15 +134,6 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 					maps.Copy(next, cur)
 					next[botID] = summary
 					mainTranscripts.Set(next)
-				})
-			}, func(entries []api.TimelineNotification) {
-				post(func() {
-					for _, entry := range entries {
-						notices.show(cx, host.target, hostMessage{
-							Kind: "notice", BotID: botID, SessionSeg: "main",
-							ItemID: entry.Id, Title: "Dex", Body: entry.Text,
-						})
-					}
 				})
 			}, expire)
 		}
@@ -204,7 +195,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	return s
 }
 
-func streamMainTranscript(ctx context.Context, client *workspaceClient, botID string, sessionID int64, onSummary func(mainTranscriptSummary), onNotices func([]api.TimelineNotification), expire func()) {
+func streamMainTranscript(ctx context.Context, client *workspaceClient, botID string, sessionID int64, onSummary func(mainTranscriptSummary), expire func()) {
 	const retryDelay = 2 * time.Second
 	path := sessionPath(botID, sessionID)
 	var (
@@ -215,13 +206,7 @@ func streamMainTranscript(ctx context.Context, client *workspaceClient, botID st
 		var state transcriptState
 		var lastRetry *engine.Retry
 		err := client.readTranscript(ctx, path, func(e transcriptEvent) {
-			if e.Type == "notifications" {
-				if !e.notices.Initial && len(e.notices.Notifications) > 0 {
-					onNotices(e.notices.Notifications)
-				}
-				return
-			}
-			state.apply(e.Event)
+			state.apply(e)
 			switch e.Type {
 			case "snapshot", "run":
 				lastRetry = e.Retry

@@ -5,6 +5,9 @@ import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { getMainSessionOptions } from "../api/generated/@tanstack/react-query.gen";
+import type { NotificationsEvent } from "../api/generated/types.gen";
 import { NavigationContext, useNavigationModel, useNavigation } from "../lib/navigation-model";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { PanelLeft, X } from "lucide-react";
@@ -16,6 +19,7 @@ import {
   type NativeCommand,
   type NativeShare,
   closeTopNativeOverlay,
+  documentInBackground,
   handoffNativeRoute,
   isEmbeddedNativeWeb,
   isNativeThinShell,
@@ -384,6 +388,47 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const [lastBot, setLastBot] = useState<string>();
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
   const switcher = useRef<() => void>(undefined);
+  const watchedBot = routeBot ?? lastBot ?? "default";
+
+  const { data: mainSession } = useQuery({
+    ...getMainSessionOptions({ path: { botId: watchedBot } }),
+    enabled: thinShell,
+  });
+
+  const mainId = mainSession?.id;
+
+  const onCurrentMainForeground = useEffectEvent(
+    () => (path === `/b/${watchedBot}` || path === `/b/${watchedBot}/`) && !documentInBackground(),
+  );
+
+  useEffect(() => {
+    if (!thinShell || !mainId) return;
+    const source = new EventSource(`/api/bots/${encodeURIComponent(watchedBot)}/sessions/${mainId}/events`);
+
+    source.addEventListener("notifications", (message: MessageEvent<string>) => {
+      try {
+        const event: NotificationsEvent = JSON.parse(message.data);
+
+        if (event.initial || onCurrentMainForeground()) return;
+
+        for (const notice of event.notifications) {
+          postNativeHost({
+            op: "notify",
+            kind: "notice",
+            botId: watchedBot,
+            sessionSeg: "main",
+            itemId: notice.id,
+            title: "Dex",
+            body: notice.text,
+          });
+        }
+      } catch {
+        // Skip an invalid notice event.
+      }
+    });
+
+    return () => source.close();
+  }, [thinShell, watchedBot, mainId]);
 
   const registerSwitcher = useCallback((open: () => void) => {
     switcher.current = open;

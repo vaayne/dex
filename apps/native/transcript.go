@@ -7,14 +7,10 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/engine"
 )
 
-type transcriptEvent struct {
-	engine.Event
-	notices api.NotificationsEvent
-}
+type transcriptEvent struct{ engine.Event }
 
 type transcriptState struct {
 	live      []engine.Item
@@ -22,7 +18,7 @@ type transcriptState struct {
 	runTarget string
 }
 
-func (s *transcriptState) apply(e engine.Event) {
+func (s *transcriptState) apply(e transcriptEvent) {
 	switch e.Type {
 	case "snapshot":
 		s.live = e.Items
@@ -74,14 +70,10 @@ func (a *workspaceClient) readTranscript(ctx context.Context, path string, recei
 	var malformed error
 	err := a.streamSession(ctx, path+"/events", func(kind string, raw []byte) {
 		var e transcriptEvent
-		if kind == "child" {
+		if kind == "child" || kind == "notifications" {
 			return
 		}
-		if kind == "notifications" {
-			malformed = json.Unmarshal(raw, &e.notices)
-		} else {
-			malformed = json.Unmarshal(raw, &e.Event)
-		}
+		malformed = json.Unmarshal(raw, &e.Event)
 		if malformed != nil {
 			cancel()
 			return
