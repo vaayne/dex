@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/chord"
-	"github.com/MichaelKinsy/PiG/durable"
-	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 // Watch owns one native subscription. A slow reader reconnects for a fresh snapshot.

@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 )
 
 const (
@@ -355,6 +355,9 @@ func (e *e2bExecEnv) TruncateFile(_ context.Context, p string, _ int64) error {
 	return notSupportedE2B(e.resolve(p))
 }
 func (e *e2bExecEnv) FlushFile(_ context.Context, p string) error {
+	return notSupportedE2B(e.resolve(p))
+}
+func (e *e2bExecEnv) FlushDir(_ context.Context, p string) error {
 	return notSupportedE2B(e.resolve(p))
 }
 func (e *e2bExecEnv) RenameFile(_ context.Context, p, _ string) error {

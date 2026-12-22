@@ -36,7 +36,7 @@ if rg '^github\.com/recally-io/dex/internal/(settings|session|engine)(/|$)' <<<"
   echo "cmd/dex-agent must not depend on internal/settings, internal/session, or internal/engine." >&2
   exit 1
 fi
-if rg 'github.com/(recally-io/dex/internal/worker|MichaelKinsy/PiG/(tui|coding/extension/host)|nsgo-dev/nsgo)' <<<"$server_deps"; then
+if rg 'github.com/(recally-io/dex/internal/worker|Pi-in-Go/PiG/(tui|coding/extension/host)|nsgo-dev/nsgo)' <<<"$server_deps"; then
   echo "The server must not link the worker, terminal extension host, or NSGo." >&2
   exit 1
 fi

@@ -12,7 +12,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"

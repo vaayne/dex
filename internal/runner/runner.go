@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 )
 
 // Kind identifies a bot execution environment backend.

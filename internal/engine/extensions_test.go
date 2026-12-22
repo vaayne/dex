@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/durable"
-	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/durable"
+	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/recally-io/dex/internal/mcptest"
 )
 

@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
-	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
 )
 
 const localStamp = string(KindLocal)

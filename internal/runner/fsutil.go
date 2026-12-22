@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 )
 
 const (

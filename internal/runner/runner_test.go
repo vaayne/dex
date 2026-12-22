@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
-	"github.com/MichaelKinsy/PiG/durable/env/node"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -126,6 +126,43 @@ func run(ctx context.Context, h runner.Handle, command string) (string, error) {
 		out.WriteString(text)
 	}})
 	return out.String(), err
+}
+
+func TestUserFlushesDirectoryOnConnectedRunner(t *testing.T) {
+	t.Parallel()
+	// Given a connected machine with a directory and a regular file.
+	f := newMachineFixture(t)
+	f.connect()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	h, err := f.mgr.Open(ctx, "coder", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := h.Env(ctx, f.work, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.work, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the caller flushes the directory, the machine succeeds.
+	if err := remote.FlushDir(ctx, "."); err != nil {
+		t.Fatalf("FlushDir(.) = %v, want nil", err)
+	}
+
+	// Then invalid paths return the corresponding machine error.
+	for name, code := range map[string]durableenv.FileErrorCode{
+		"file":    durableenv.FileErrorNotDirectory,
+		"missing": durableenv.FileErrorNotFound,
+	} {
+		err := remote.FlushDir(ctx, name)
+		wantPath := filepath.Join(f.work, name)
+		if failure, ok := errors.AsType[*durableenv.FileError](err); !ok || failure.Code != code || failure.Path != wantPath {
+			t.Errorf("FlushDir(%q) = %v, want FileError with code %q and path %q", name, err, code, wantPath)
+		}
+	}
 }
 
 func TestUserMachineReconnectKeepsTheBotLease(t *testing.T) {

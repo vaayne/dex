@@ -1,7 +1,7 @@
 # dex
 
 dex is a small, self-hosted bot host. One Go process runs the HTTP API,
-web UI, channels, and bots through [PiG](https://github.com/MichaelKinsy/PiG).
+web UI, channels, and bots through [PiG](https://github.com/Pi-in-Go/PiG).
 Bot state stays in local directories. API providers need no Node or Bun;
 OAR CLI providers require Node.js 24 or newer on the selected Runner.
 

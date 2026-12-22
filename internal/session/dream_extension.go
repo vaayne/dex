@@ -5,7 +5,7 @@ import (
 
 	"github.com/recally-io/dex/internal/engine"
 
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 )
 
 // DreamMessageRequest selects one field and a rune offset in a dream record.

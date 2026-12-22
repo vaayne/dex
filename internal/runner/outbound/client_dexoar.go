@@ -9,7 +9,7 @@ import (
 	"sync"
 	"uuid"
 
-	"github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/sourcegraph/jsonrpc2"
 )

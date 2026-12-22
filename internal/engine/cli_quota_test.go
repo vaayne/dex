@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable/env/node"
+	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 
 	"github.com/recally-io/dex/internal/db"

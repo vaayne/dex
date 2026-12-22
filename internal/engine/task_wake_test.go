@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 )
 
 func TestUserBoardWakeSharesFollowUpWithoutChangingOriginGuards(t *testing.T) {

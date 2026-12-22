@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/codemode"
+	"github.com/Pi-in-Go/PiG/codemode"
 	"github.com/recally-io/dex/internal/vmbudget"
 )
 

@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/mcp/oauth"
+	"github.com/Pi-in-Go/PiG/mcp/oauth"
 )
 
 func TestUserRequestsOfflineGoogleMCPAccess(t *testing.T) {

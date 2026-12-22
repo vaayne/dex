@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
-	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/recally-io/dex/internal/runner"
 )
 

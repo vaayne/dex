@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	env "github.com/MichaelKinsy/PiG/durable/env"
+	env "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
@@ -278,6 +278,9 @@ func (e *runnerEnv) TruncateFile(ctx context.Context, p string, size int64) erro
 }
 func (e *runnerEnv) FlushFile(ctx context.Context, p string) error {
 	return e.call(ctx, outbound.MethodFlush, &outbound.PathParams{Path: e.resolve(p)}, nil)
+}
+func (e *runnerEnv) FlushDir(ctx context.Context, p string) error {
+	return e.call(ctx, outbound.MethodFlushDir, &outbound.PathParams{Path: e.resolve(p)}, nil)
 }
 func (e *runnerEnv) CreateTempDir(ctx context.Context, prefix *string) (string, error) {
 	result, err := runnerValue[outbound.PathResult](ctx, e, outbound.MethodTempDir, &outbound.TempDirParams{Prefix: prefix})

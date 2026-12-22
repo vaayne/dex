@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable"
-	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 // ErrStaleRunTarget means Stop did not cancel the selected foreground task.

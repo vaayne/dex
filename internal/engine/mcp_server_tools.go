@@ -6,8 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/durable"
 )
 
 // mcpServerView is the mcp_server_get result. Error explains why dex refuses

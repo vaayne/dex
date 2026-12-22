@@ -12,7 +12,7 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
 
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 )
 
 // ArtifactRef names one exact Version. The tool result of notify_user carries it, so the transcript

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
 )
@@ -276,13 +276,16 @@ func (c *Client) trackCall(tag uint64, call *clientCall, onOutput func(string, e
 
 // machineFailure turns a machine error into the execution environment error that asked for it.
 func machineFailure(err error) error {
-	var rpcErr *jsonrpc2.Error
-	if !errors.As(err, &rpcErr) {
+	rpcErr, ok := errors.AsType[*jsonrpc2.Error](err)
+	if !ok {
 		return err
 	}
 	var detail Failure
 	if rpcErr.Data != nil {
 		_ = decode(rpcErr.Data, &detail)
+	}
+	if rpcErr.Code == jsonrpc2.CodeMethodNotFound && detail.Code == "" {
+		detail.Code = string(env.FileErrorNotSupported)
 	}
 	return env.NewFileError(env.FileErrorCode(detail.Code), rpcErr.Message, detail.Path, nil)
 }

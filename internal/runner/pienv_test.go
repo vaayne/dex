@@ -3,12 +3,13 @@ package runner_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/runner"
@@ -376,6 +377,9 @@ func TestUserPiEnvOpenFailsWhenDexStopsDuringTheFirstConnect(t *testing.T) {
 }
 
 func TestUserPiEnvBuildsDaemonOutsideModuleCheckout(t *testing.T) {
+	// Ensure PiG's own pi-env module pins are cached before disabling GOPROXY;
+	// Dex's go.mod may pin newer transitive versions than PiG's go.mod.
+	prewarmPiEnvDeps(t)
 	// Given a standalone dex process running in a directory without go.mod (like launchd/systemd WorkingDirectory=$HOME),
 	// a relative DataDir (like DEX_DATA_DIR=.local/dev-data), and no network access to sum.golang.org.
 	t.Chdir(t.TempDir())
@@ -414,5 +418,25 @@ func TestUserPiEnvBuildsDaemonOutsideModuleCheckout(t *testing.T) {
 	// Then dex builds and deploys the real pi-env daemon binary and reports OK.
 	if err != nil || !probe.OK || probe.Home != sshFix.RemoteHome {
 		t.Fatalf("standalone probe=%+v err=%v", probe, err)
+	}
+}
+
+func prewarmPiEnvDeps(t *testing.T) {
+	t.Helper()
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatalf("look up go: %v", err)
+	}
+	dirCmd := exec.CommandContext(t.Context(), goBin, "list", "-m", "-f", "{{.Dir}}", "github.com/Pi-in-Go/PiG")
+	dirOut, err := dirCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("locate PiG module: %v: %s", err, strings.TrimSpace(string(dirOut)))
+	}
+	pigDir := strings.TrimSpace(string(dirOut))
+	listCmd := exec.CommandContext(t.Context(), goBin, "list", "-mod=readonly", "-deps", "./env/cmd/pi-env")
+	listCmd.Dir = pigDir
+	listCmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
+	if out, err := listCmd.CombinedOutput(); err != nil {
+		t.Fatalf("prewarm pi-env deps in %s: %v: %s", pigDir, err, strings.TrimSpace(string(out)))
 	}
 }

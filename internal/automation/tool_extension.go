@@ -6,7 +6,7 @@ import (
 
 	"github.com/recally-io/dex/internal/engine"
 
-	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable"
 )
 
 // ToolSchedule uses the same variants as the automation service.
