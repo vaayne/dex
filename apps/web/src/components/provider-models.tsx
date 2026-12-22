@@ -83,6 +83,7 @@ export function capabilitySummary(cfg: ModelConfig): string {
 export function ProviderModels({
   input,
   isCli,
+  autoList,
   all,
   onAllChange,
   selected,
@@ -93,6 +94,7 @@ export function ProviderModels({
 }: {
   input: ProviderModelsInput | null;
   isCli: boolean;
+  autoList: boolean;
   all: boolean;
   onAllChange: (all: boolean) => void;
   selected: string[];
@@ -101,7 +103,7 @@ export function ProviderModels({
   onConfigsChange?: (configs: Record<string, ModelConfig>) => void;
   error?: string;
 }) {
-  const [settled, setSettled] = useState(isCli ? null : input);
+  const [settled, setSettled] = useState(!isCli || autoList ? input : null);
   useEffect(() => {
     if (isCli) return;
 
@@ -110,7 +112,7 @@ export function ProviderModels({
     return () => clearTimeout(timer);
   }, [isCli, input]);
 
-  const requested = !!input && settled === input;
+  const requested = !!input && ((isCli && autoList) || settled === input);
 
   const listing = useQuery({
     queryKey: ["provider-models", input],
@@ -150,7 +152,7 @@ export function ProviderModels({
 
   const pending = !!input && (requested ? listing.isFetching : !isCli);
   // Keep manual entry available if the CLI does not report a model ID.
-  const showField = isCli || rows.length > 8 || (!!input && !pending && !listed.length);
+  const showField = isCli || rows.length > 0 || (!!input && !pending);
   const needle = text.trim();
 
   const shown = needle

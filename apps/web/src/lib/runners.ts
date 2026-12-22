@@ -1,4 +1,4 @@
-import type { Runner, RunnerConfig, SshHostEntry } from "../api/generated/types.gen";
+import type { Runner, RunnerConfig, RunnerTestResult, SshHostEntry } from "../api/generated/types.gen";
 
 export type SandboxPreset = "cloud" | "local" | "custom";
 
@@ -197,4 +197,29 @@ export function formatSshDiskSummary(cfg: RunnerConfig): string {
   const base = cfg.workspaceDir || "~/.dex/agents";
 
   return `Persistent · ${base}/<bot-id>/workspace`;
+}
+
+export function runnerAttention(
+  env: Pick<Runner, "kind" | "runner">,
+  serverVersion?: string,
+  probe?: RunnerTestResult,
+): { label: string; tone: "notice" | "negative" } | undefined {
+  if (env.kind === "ssh" && probe?.hostKeyChanged) {
+    return { label: "SSH host key changed", tone: "negative" };
+  }
+
+  if (env.kind !== "runner") return undefined;
+
+  const runner = env.runner;
+
+  if (!runner?.online) return { label: "Offline", tone: "negative" };
+
+  if (serverVersion && serverVersion !== "dev" && runner.version && runner.version !== serverVersion) {
+    return {
+      label: runner.canSelfUpdate ? `Update to ${serverVersion} needed` : "Manual update needed",
+      tone: "notice",
+    };
+  }
+
+  return undefined;
 }

@@ -47,7 +47,7 @@ workdir is on the same Runner.
 
 ## Install a machine
 
-1. In Dex, open **Settings → Runners**. Select **Add Runner**, then **Machine → Outbound**.
+1. In Dex, open **Settings → Runners**. Select **Add Runner**, then **Connect a Machine**. Enter a name.
 2. Select **Get install command**. Dex issues a one-time code and shows the command that uses
    the address of the page. The code expires after ten minutes and works once.
 3. Copy the command and run it in a terminal on the target machine, as the account that will

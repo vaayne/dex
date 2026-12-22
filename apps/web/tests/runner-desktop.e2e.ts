@@ -87,6 +87,20 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
     ]);
     await expect.poll(() => sawRequest(directURL), { timeout: 15000 }).toBe(true);
     await directPopup.close();
+
+    await page.goto(`${origin}/settings/runners`);
+    await page.evaluate(() => {
+      window.open = () => null;
+    });
+    await page.getByRole("button", { name: "Desktop", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Local desktop", exact: true });
+    await drawer.getByRole("button", { name: "Open TailRemote Viewer", exact: true }).waitFor();
+    await expect
+      .poll(() => drawer.getByRole("button", { name: /Direct/ }).getAttribute("aria-pressed"))
+      .toBe("true");
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await drawer.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Desktop", exact: true }).waitFor();
   } finally {
     await tailnetPopup?.close().catch(() => undefined);
     await directPopup?.close().catch(() => undefined);

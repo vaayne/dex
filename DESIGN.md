@@ -670,6 +670,9 @@ sets the order of the shell and workspace changes.
   with a Settings back control. Render `AppearanceSegments` as a 3-column
   card selector (`System` / `Light` / `Dark`). Use 44px touch targets on
   Settings pages and 52px touch rows on the Bot Profile `CapabilitiesSection`.
+  Show Providers and Runners as compact lists. Keep errors and recovery actions
+  together. Place Quick Connect below each list. Open add and edit forms in
+  a 480px right drawer. Below 40 rem, use a full-screen sheet.
   Keep Bot defaults and a compact Workspace row in native clients.
 - **Integrations.** Put `MCP`, `Skills`, `Plugins`, and `Secrets` in the
   top-level `Integrations` directory and in each Bot's `Integrations` page as

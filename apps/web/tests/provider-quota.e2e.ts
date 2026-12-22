@@ -162,7 +162,11 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await expect(tabs).toBeVisible();
 
     await app.open("/settings/providers");
-    const inline = screen.getByRole("region", "Antigravity quota");
+    const row = screen.getByRole("button", "Edit Antigravity", { exact: true });
+    await expect(row).toContainText("5h");
+    await expect(row).toContainText("7d");
+    await row.click();
+    const inline = screen.getByRole("dialog", "Edit Antigravity").getByRole("region", "Antigravity quota");
     await expect(inline.getByRole("meter")).toHaveCount(4);
     await expect(inline.getByText("Local", { exact: true })).toBeVisible();
   } finally {

@@ -700,13 +700,15 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function ProviderQuota({ providerId }: { providerId: string }) {
+export function ProviderQuota({ providerId, compact }: { providerId: string; compact?: boolean }) {
   const ctx = useContext(Quotas);
   const item = ctx?.items.find((i) => i.p.id === providerId);
 
   if (!ctx || !item) return null;
 
-  return <QuotaRow inline item={item} mode={ctx.summary.mode.toLowerCase()} now={ctx.now} />;
+  return (
+    <QuotaRow inline compact={compact} item={item} mode={ctx.summary.mode.toLowerCase()} now={ctx.now} />
+  );
 }
 
 export function QuotaRow({
@@ -714,17 +716,44 @@ export function QuotaRow({
   mode,
   now,
   inline = false,
+  compact = false,
 }: {
   item: Item;
   mode: string;
   now: number;
   inline?: boolean;
+  compact?: boolean;
 }) {
   const { p, data, windows, status, busy, current, refresh, runnerName } = item;
   const name = p.name || p.id;
   const stale = hasOlderValues(item);
   const age = data?.checkedAt ? Math.max(0, now - data.checkedAt) : 0;
   const limited = data?.rateLimited;
+
+  if (compact) {
+    const ordered = windows.toSorted((a, b) =>
+      mode === "remaining" ? a.value - b.value : b.value - a.value,
+    );
+
+    const primary = ["5h", "7d"].flatMap((period) => ordered.find((w) => w.period === period) ?? []);
+
+    return primary.length ? (
+      <span className="flex gap-2 sm:gap-3">
+        {primary.map((w) => (
+          <span key={w.key} className="block w-9 sm:w-12" title={w.label}>
+            <span className="flex items-center justify-between gap-1 text-xs font-normal text-muted-foreground tabular-nums">
+              {w.period}
+              <span className="hidden sm:inline">
+                {stale || w.expired ? "≈" : ""}
+                {w.text}
+              </span>
+            </span>
+            <QuotaMeter window={w} name={name} mode={mode} older={stale || w.expired} compact />
+          </span>
+        ))}
+      </span>
+    ) : null;
+  }
 
   const message =
     status === "Unsupported"
@@ -805,30 +834,7 @@ export function QuotaRow({
                       {w.text}
                     </b>
                   </div>
-                  <div
-                    role="meter"
-                    aria-label={(data?.plan || name) + " " + w.label}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={w.value}
-                    aria-valuetext={w.text + " " + mode + (older ? ", older value" : "")}
-                    className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-foreground/10"
-                  >
-                    <div
-                      className={cn(
-                        "h-full rounded-full",
-                        w.value > 0 && "min-w-1.5",
-                        w.exhausted
-                          ? "bg-red-solid"
-                          : w.low
-                            ? "bg-orange-solid"
-                            : older
-                              ? "bg-muted-foreground"
-                              : "bg-primary",
-                      )}
-                      style={{ width: w.value + "%" }}
-                    />
-                  </div>
+                  <QuotaMeter window={w} name={data?.plan || name} mode={mode} older={older} />
                 </div>
               );
             })}
@@ -836,5 +842,49 @@ export function QuotaRow({
         )}
       </Tray>
     </section>
+  );
+}
+
+function QuotaMeter({
+  window: w,
+  name,
+  mode,
+  older,
+  compact = false,
+}: {
+  window: Item["windows"][number];
+  name: string;
+  mode: string;
+  older: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <span
+      role="meter"
+      aria-label={name + " " + w.label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={w.value}
+      aria-valuetext={w.text + " " + mode + (older ? ", older value" : "")}
+      className={cn(
+        "block overflow-hidden rounded-full bg-foreground/10",
+        compact ? "mt-1 h-1" : "mt-1.5 h-1.5",
+      )}
+    >
+      <span
+        className={cn(
+          "block h-full rounded-full",
+          w.value > 0 && "min-w-1.5",
+          w.exhausted
+            ? "bg-red-solid"
+            : w.low
+              ? "bg-orange-solid"
+              : older
+                ? "bg-muted-foreground"
+                : "bg-primary",
+        )}
+        style={{ width: w.value + "%" }}
+      />
+    </span>
   );
 }
