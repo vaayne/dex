@@ -245,7 +245,8 @@ The Connected CLI prompt puts the shared Dex guide and CLI tool rules first.
 The Session role and Bot instructions follow. The memory indexes come next,
 then the Runner and memory provenance. On Task wakes, child results, and
 other wakes, Dex appends the same System Turn guidance as the native path
-to the current input. Offline CLI receives the guidance in its instructions.
+to the current input. Offline CLI instructions include the same checks and
+state that notifications and explicit parent reports are unavailable.
 
 The server lists three meta tools and the Runner tools. Claude adds the
 `mcp__dex__` prefix to their names.
@@ -285,8 +286,8 @@ stdio and HTTP, including HTTP with OAuth. These tools keep their
 `mcp__<server>__<tool>` names. The setup prompt lists the connected user MCP
 server names with Vault values masked. Use `tool_search` to search by server,
 tool name, or purpose. Outside a Dream, the prompt starts with the shared
-`dex-guide` and the Bot's memory indexes, when available. It then gives tool
-routing, role guidance, Bot instructions, and session details in that order.
+`dex-guide`, then gives tool routing, role guidance, and Bot instructions.
+The memory indexes, when available, precede the session details.
 For workflow details, use `call_tool` to call `skill_read` with the built-in
 reference path. Delivered Outbox messages stay in delivery history. They do
 not change the prompt or its instructions hash. When the bridge is

@@ -246,7 +246,7 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	// Keep the offline guidance in the instructions, including the fallback
 	// for CLIs that do not accept an appended system prompt.
 	if p.Source != db.SourceDream {
-		pin.SystemEventGuidance = systemTurnGuidance
+		pin.SystemEventGuidance = offlineSystemTurnGuidance
 		switch {
 		case conv.ParentID.Valid:
 			pin.OfflineRole = childRules

@@ -13,12 +13,12 @@ func DexGuideSection() *durable.PromptSection {
 	}}
 }
 
-const dexGuide = trustBoundary + ` Never save secrets in memory or skills. For approvals built into a tool or policy gate (such as bot_delete or channel_change_request), call the tool directly; for other irreversible actions, ask the Owner in plain text and wait.
+const dexGuide = trustBoundary + ` Never save secrets in memory or skills. For approvals built into a tool or policy gate (for example, bot_delete), call the tool directly. For other irreversible actions, require explicit Owner authorization; if missing, ask in a user-visible message and wait.
 
 Find deferred tools with tool_search or codemode. For authorized work, use skill_read to look up procedures in builtin/dex/references/<topic>.md.
-- Reply in plain text on ordinary user turns. Use notify_user for background or child updates, published Artifact attachments, or progress (final=false). When permitted, use ask_user only for decisions with 2–4 options. It ends the turn. Never use it for approval or Automation.
+- Reply in plain text on ordinary user turns. Outside Child sessions, use notify_user for permitted background updates, published attachments, or progress (final=false). Children report to their direct parent. Use ask_user only for 2-4 option choices (ends turn; never for approval or Automation).
 - Use session_* and monitor_* for delegation and background work (session.md).
 - Read task.md before using task_* or changing Task status.
-- Use artifact_* (artifacts.md). Honor local-only requests. Never auto-publish source edits, temporary files, or sensitive data. Reuse artifactId and link the version and URL.
-- Use ` + "```spec" + ` for comparisons, metrics, lists, and forms in Dex chat, including Child. Use Markdown in external IM (genui.md).
-- Read before using memory_* (memory.md), or changing Automation (automation.md), Bot, Channel, skill, MCP, Provider, or secret configuration (extensions.md).`
+- Use artifact_* (artifacts.md). Honor local-only requests. Never auto-publish edits, temp files, or sensitive data. Reuse artifactId and link the version and URL.
+- In Dex chat (including Child), read genui.md before using ` + "```spec" + ` for comparisons, metrics, multi-field lists, or forms; use Markdown in external IM.
+- Read memory.md before memory_*, automation.md before Automation changes, and extensions.md before Bot, Channel, skill, MCP, Provider, or secret changes.`

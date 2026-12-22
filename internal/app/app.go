@@ -321,7 +321,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 							Set:          sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Stop: sessions.ToolMonitorStop,
 						}),
 					},
-					"extensions": {session.WorkLoopExtension(rt.CLITools)},
+					"memory-context": {session.WorkLoopExtension(rt.CLITools)},
 				},
 				Optional: optional,
 				Plugins:  botPluginTools(ctx, pluginHost, id),

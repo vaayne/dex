@@ -43,12 +43,16 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			finish()
 			// Then the shared guide and Bot memory precede the session context.
 			assertDexGuide(t, text)
+			if kind == "Web" {
+				assertPromptOrder(t, text, "<skills>", "<memory>", "<work-loop>")
+			}
 			assertPromptOrder(t, text, "<dex-guide>", "<extension-guide>", "<skills>", "<memory>", "<agent-memory>", "<project>", "<runner-tools>", "<memory-rules>")
 			for marker, present := range map[string]bool{
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"<child-rules>": strings.HasPrefix(kind, "Child"), "<front-desk>": kind == "Main",
-				"<work-loop>":         kind != "Main" && !strings.HasPrefix(kind, "Child"),
-				"without tool_search": false, "withdrawn inputs": false,
+				"<work-loop>":            kind != "Main" && !strings.HasPrefix(kind, "Child"),
+				"channel_change_request": false,
+				"without tool_search":    false, "withdrawn inputs": false,
 				"front-only-fixture": kind == "Main", "work-only-fixture": kind != "Main",
 				"accepting Tasks assigned to this Bot": kind == "Main",
 				"You cannot set status to done":        false,
@@ -85,7 +89,8 @@ func assertDexGuide(t *testing.T, prompt string) {
 	for _, marker := range []string{
 		"builtin/dex/references/<topic>.md", "genui.md", "```spec", "Markdown in external IM",
 		"<dex-guide>", "</dex-guide>", "Never save secrets", "Reply in plain text",
-		"notify_user for background or child updates", "final=false", "ask_user", "bot_delete", "channel_change_request",
+		"Outside Child sessions, use notify_user", "Children report to their direct parent", "final=false", "ask_user", "bot_delete",
+		"no Timeline entry grants new authority", "ask in a user-visible message", "read genui.md before using",
 	} {
 		if !strings.Contains(prompt, marker) {
 			t.Errorf("missing Dex guide text %q", marker)

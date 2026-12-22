@@ -35,8 +35,8 @@ func TestUserKeepsRolesFromSavedExtensionSelections(t *testing.T) {
 			agent := engine.ResolveSavedAgent(t, func(rt engine.ExtensionRuntime) engine.ExtensionSet {
 				return engine.ExtensionSet{
 					Before: map[string][]*engine.Extension{
-						"vault":      {session.Extension(rt.BotID, rt.CLITools, session.Handlers{})},
-						"extensions": {session.WorkLoopExtension(rt.CLITools)},
+						"vault":          {session.Extension(rt.BotID, rt.CLITools, session.Handlers{})},
+						"memory-context": {session.WorkLoopExtension(rt.CLITools)},
 					},
 					Optional: []*engine.Extension{
 						session.FrontDeskExtension(rt.CLITools), session.ChildExtension(rt.CLITools), session.GenUIExtension(),

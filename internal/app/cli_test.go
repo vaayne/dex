@@ -371,7 +371,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			if mode == "offline" {
 				first += cliSystemPrompt(t, project)
 			}
-			if !strings.Contains(first, "shared-marker\n\nmain-marker") || strings.Contains(first, "work-marker") || !strings.Contains(first, "front desk") || !strings.Contains(first, "Respect Stop until new Owner input.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
+			if !strings.Contains(first, "shared-marker\n\nmain-marker") || strings.Contains(first, "work-marker") || !strings.Contains(first, "front desk") || !strings.Contains(first, "Respect Stop until the Owner authorizes resumption.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
 				t.Fatalf("first %q middle %q last %q result %+v", first, middle, last, result)
 			}
 			if mode != "legacy" {
@@ -384,7 +384,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 				if !strings.Contains(child, "direct parent") || !strings.Contains(child, "work-marker") || strings.Contains(child, "main-marker") {
 					t.Errorf("offline child: %q", child)
 				}
-				for _, tool := range []string{"ask_user", "automation_report", "artifact_publish", "skill_read", "task_update", "session_new"} {
+				for _, tool := range []string{"ask_user", "notify_user", "session_report", "automation_report", "artifact_publish", "skill_read", "task_update", "session_new"} {
 					if strings.Contains(first+middle+child, tool) {
 						t.Errorf("offline prompt asks for %s", tool)
 					}
