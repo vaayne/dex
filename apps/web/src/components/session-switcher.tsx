@@ -232,7 +232,9 @@ export function SessionSwitcherPanel({
             className={cn(
               "flex min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
               mobile ? "min-h-11" : "min-h-9",
-              selectedIsRouteBot && onMain && "bg-sidebar-accent font-semibold",
+              selectedIsRouteBot &&
+                onMain &&
+                "bg-sidebar-accent font-semibold text-sidebar-accent-foreground",
             )}
           >
             <BotAvatar bot={selectedBot} className="size-5 shrink-0 rounded-md text-xs" />
@@ -297,7 +299,7 @@ export function SessionSwitcherPanel({
                       "flex min-w-0 items-center gap-2 rounded-lg pr-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
                       mobile ? "min-h-11" : "min-h-9",
                       indentClass[Math.min(depth, indentClass.length - 1)],
-                      active && "bg-sidebar-accent font-semibold",
+                      active && "bg-sidebar-accent font-semibold text-sidebar-accent-foreground",
                       unread && (mobile ? "pr-12" : "pr-16"),
                     )}
                   >
@@ -346,7 +348,7 @@ export function SessionSwitcherPanel({
           search={{ bot: selectedBotId }}
           onClick={onClose}
           className={cn(
-            "flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 text-sm font-medium text-primary hover:bg-accent/60",
+            "flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 text-sm font-medium text-sidebar-accent-foreground hover:bg-accent/60",
             mobile ? "min-h-11" : "min-h-9",
           )}
         >

@@ -77,21 +77,22 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
       .toBe(width);
 
   const beginDrag = async () => {
-    const { x, y } = await browser.evaluate((selector) => {
+    const { left, x, y } = await browser.evaluate((selector) => {
       const rect = document.querySelector(selector)!.getBoundingClientRect();
+      const sidebarLeft = document.getElementById("desktop-sidebar")!.getBoundingClientRect().left;
 
-      return { x: rect.x + rect.width / 2, y: rect.y + 70 };
+      return { left: sidebarLeft, x: rect.x + rect.width / 2, y: rect.y + 70 };
     }, separatorSelector);
 
     await browser.mouse.move(x, y);
     await browser.mouse.down();
 
-    return y;
+    return { left, y };
   };
 
   const dragTo = async (width: number) => {
-    const y = await beginDrag();
-    await browser.mouse.move(width, y);
+    const { left, y } = await beginDrag();
+    await browser.mouse.move(left + width, y);
     await browser.mouse.up();
   };
 
@@ -103,8 +104,8 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expectWidth(320);
   await dragTo(120);
   await expectWidth(52);
-  const expandY = await beginDrag();
-  await browser.mouse.move(210, expandY);
+  const expand = await beginDrag();
+  await browser.mouse.move(expand.left + 210, expand.y);
   await expectWidth(210);
   await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("320");
   // WebKit can fire lostpointercapture before pointerup; releasing must still commit the drag.
@@ -118,10 +119,10 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await browser.mouse.up();
   await expectWidth(210);
 
-  const cancelY = await beginDrag();
-  await browser.mouse.move(430, cancelY);
+  const cancel = await beginDrag();
+  await browser.mouse.move(cancel.left + 430, cancel.y);
   await expectWidth(380);
-  await browser.mouse.move(120, cancelY);
+  await browser.mouse.move(cancel.left + 120, cancel.y);
   await expectWidth(52);
   await browser.evaluate((selector) => {
     document
