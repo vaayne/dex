@@ -57,32 +57,40 @@ export function dueAt(q: Snapshot, current: boolean) {
   return due;
 }
 
-function rank(w: ProviderQuotaWindow) {
-  if (w.durationMs === 5 * 3600000 || /^5\s*h(ours?)?$/i.test(w.label ?? "")) return 0;
+function labelPeriod(label: string) {
+  if (/^(?:5\s*h(?:r|our)?s?|five hours?)(?: limit)?$/i.test(label)) return "5h";
 
-  if (w.durationMs === 7 * 86400000 || /^(weekly|7\s*d(ays?)?)$/i.test(w.label ?? "")) return 1;
+  if (/^(?:weekly|7\s*d(?:ay)?s?)(?: limit)?$/i.test(label)) return "7d";
 
-  return 2;
+  return "";
+}
+
+function windowPeriod(w: ProviderQuotaWindow, label: string) {
+  if (w.durationMs) return untilText(w.durationMs);
+
+  return labelPeriod(label);
 }
 
 export function readings(q: Snapshot | undefined, remaining: boolean, now: number) {
-  const result = (q?.windows ?? []).map((w) => {
+  const result = (q?.windows ?? []).map((w, index) => {
     const reset = Date.parse(w.resetsAt ?? "");
-    const expired = reset <= now;
     const used = Math.min(100, Math.max(0, w.usedPercent));
     const value = remaining ? 100 - used : used;
-
-    const label =
-      ["5h", "Weekly"][rank(w)] ?? (w.label || (w.durationMs ? untilText(w.durationMs) : "Usage"));
+    const source = w.label?.trim() ?? "";
+    const period = windowPeriod(w, source);
+    const label = source && !labelPeriod(source) && source !== period ? source : period || "Usage";
 
     return {
+      key: JSON.stringify([label, period, index]),
       label,
+      period,
       reset,
-      expired,
+      expired: reset <= now,
       value,
-      text: expired ? "Expired" : Math.round(value) + "%",
-      low: !expired && used >= 80,
-      rank: rank(w),
+      text: Math.round(value) + "%",
+      low: used >= 80,
+      exhausted: used >= 100,
+      rank: period === "5h" ? 0 : period === "7d" ? 1 : 2,
     };
   });
 

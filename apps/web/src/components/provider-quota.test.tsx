@@ -21,7 +21,6 @@ function renderQuota(
         current: true,
         data: quota,
         windows: readings(quota, false, now),
-        warning: false,
         status: quotaStatus(p, { checkedAt: now, ...quota }, true, now),
       }}
     />,
@@ -39,7 +38,7 @@ test("account limits and window usage are independent", () => {
   expect(limited).toContain("Rate limited");
   expect(limited).toContain('aria-label="Pro Daily"');
   expect(limited).toContain("25% used");
-  expect(limited).toContain("Resets in");
+  expect(limited).toMatch(/>[0-9]+d(?: [0-9]+h)?<\/span>/);
 
   const full = renderQuota({
     supported: true,
@@ -89,7 +88,7 @@ test("quota rows round fractional percentages for display", () => {
   expect(html).toContain("93%");
 });
 
-test("remaining preserves the raw warning boundary and only hides reset windows", () => {
+test("remaining preserves the raw warning boundary and keeps reset values available", () => {
   const now = Date.now();
 
   const quota = {
@@ -106,11 +105,36 @@ test("remaining preserves the raw warning boundary and only hides reset windows"
 
   expect(readings(quota, true, now).map((w) => [w.label, w.text, w.low])).toEqual([
     ["5h", "20%", false],
-    ["Weekly", "20%", true],
+    ["7d", "20%", true],
     ["Daily", "0%", true],
     ["Extra", "100%", false],
   ]);
   expect(dueAt(quota, false)).toBe(now + 40000);
-  expect(readings(quota, false, now + 40000).map((w) => w.text)).toEqual(["Expired", "80%", "100%", "0%"]);
+  expect(readings(quota, false, now + 40000).map((w) => w.text)).toEqual(["80%", "80%", "100%", "0%"]);
   expect(dueAt({ ...quota, checkedAt: now + 40000 }, true)).toBe(now + 640000);
+});
+
+test("the owner sees the names and severity of separate model pools", () => {
+  const quota = {
+    supported: true,
+    rateLimited: false,
+    windows: [
+      { label: "Gemini Models · Weekly Limit", durationMs: 604800000, usedPercent: 80 },
+      { label: "Claude and GPT models · Five Hour Limit", durationMs: 18000000, usedPercent: 100 },
+      { label: "Gemini Models · Weekly Limit", durationMs: 604800000, usedPercent: 4 },
+    ],
+  };
+
+  const html = renderQuota(quota);
+  expect(html).toContain("Claude and GPT models · Five Hour Limit");
+  expect(html).toContain("Gemini Models · Weekly Limit");
+  expect(html).toContain("bg-red-solid");
+  expect(html).toContain("bg-orange-solid");
+  const windows = readings(quota, false, Date.now());
+  expect(new Set(windows.map((w) => w.key)).size).toBe(3);
+  expect(windows.map((w) => [w.period, w.exhausted])).toEqual([
+    ["5h", true],
+    ["7d", false],
+    ["7d", false],
+  ]);
 });
