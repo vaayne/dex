@@ -1079,7 +1079,7 @@ test("a system turn with a reply folds its intermediate steps into a single summ
   expect(liveHtml).not.toContain("data-tool");
 });
 
-function mainTranscript(items: Item[], running: boolean, notifications: TimelineNotification[] = []) {
+function renderTranscript(items: Item[], running: boolean, notifications: TimelineNotification[] = []) {
   return render(
     createElement(Transcript, {
       sessionId: 1,
@@ -1087,40 +1087,32 @@ function mainTranscript(items: Item[], running: boolean, notifications: Timeline
       running,
       retry: () => {},
       canRetry: false,
-      hideProcess: true,
       notifications,
     }),
   );
 }
 
-test("Main replaces progress text with the final reply and hides every trace", async () => {
+test("the transcript folds intermediate work and keeps the final reply outside the process card", async () => {
   const request: Item = { kind: "user", id: "request", text: "Check the build" };
   const progress: Item = { kind: "assistant", id: "progress", text: "Checking build now" };
   const final: Item = { kind: "assistant", id: "final", text: "Build passed" };
-  const thought: Item = { kind: "thinking", id: "thought", text: "Private reasoning" };
-  const work = [request, thought, progress, tool("tool-1", "done", "private detail")];
+  const thought: Item = { kind: "thinking", id: "thought", text: "Check the next step" };
+  const work = [request, thought, progress, tool("tool-1", "done", "command detail")];
 
-  const frames = await Promise.all([
-    mainTranscript([request, progress], true),
-    mainTranscript(work, true),
-    mainTranscript([...work, final], true),
-    mainTranscript([...work, final], false),
-    mainTranscript([request, work[3], final], false),
-  ]);
+  const running = await renderTranscript(work, true);
+  expect(running.match(/data-slot="process-card"/g)).toHaveLength(1);
+  expect(running).toContain("Thinking next step…");
+  expect(running).not.toContain("Build passed");
 
-  expect(frames[0]).toContain("Checking build now");
-  expect(frames[1]).not.toContain("Build passed");
-
-  for (const html of frames.slice(1)) {
-    expect(html).not.toMatch(
-      /process-card|data-tool=|Worked ·|Checking build now|Private reasoning|private detail/,
-    );
-  }
-
-  for (const html of frames.slice(2)) expect(html).toContain("Build passed");
+  const finished = await renderTranscript([...work, final], false);
+  expect(finished.match(/data-slot="process-card"/g)).toHaveLength(1);
+  expect(finished).toContain("Worked · 2 steps");
+  expect(finished).toContain('aria-expanded="false"');
+  expect(finished).not.toMatch(/data-tool=|Checking build now|Check the next step|command detail/);
+  expect(finished).toContain("Build passed");
 });
 
-test("Main keeps deliverables and terminal events without empty system turns", async () => {
+test("deliverables stay outside the process card and terminal events stay visible", async () => {
   const publish: ToolItem = {
     ...tool("publish", "done", ""),
     name: "artifact_publish",
@@ -1144,15 +1136,39 @@ test("Main keeps deliverables and terminal events without empty system turns", a
     output: '{"id":"7","title":"Review child"}',
   };
 
-  const html = await mainTranscript(
+  const delivery = await renderTranscript(
     [
       { kind: "user", id: "request", text: "Review the build" },
       child,
       task,
       publish,
+      { kind: "assistant", id: "final", text: "Review complete" },
+    ],
+    false,
+  );
+
+  expect(delivery.match(/data-slot="process-card"/g)).toHaveLength(1);
+  expect(delivery).toContain("Worked · 2 steps");
+
+  // The closed panel has no mounted timeline. Match the end of its card before the delivery rows.
+  const card = delivery.match(
+    /<div[^>]*data-slot="process-card"[\s\S]*?<div[^>]*class="dex-process-collapse"[^>]*><div[^>]*><\/div><\/div><\/div>/,
+  );
+
+  expect(card).not.toBeNull();
+
+  for (const label of [
+    'aria-label="Child session: Review child"',
+    'aria-label="Task T-138: Review Task"',
+    'aria-label="Artifact: Review notes"',
+  ]) {
+    expect(delivery.split(label)).toHaveLength(2);
+    expect(card?.[0]).not.toContain(label);
+  }
+
+  const html = await renderTranscript(
+    [
       { kind: "error", id: "error", reason: "Build stopped" },
-      { kind: "wake", id: "maintenance", title: "Private maintenance" },
-      tool("maintenance-check", "done", "secret trace"),
       { kind: "wake", id: "deliverable-wake", title: "System delivery" },
       { ...publish, id: "system-publish", output: publish.output.replace("Review notes", "System notes") },
       { kind: "boundary", id: "compact", boundary: "compaction" },
@@ -1162,22 +1178,13 @@ test("Main keeps deliverables and terminal events without empty system turns", a
     [{ id: "notice", text: "Delivery notice", at: 1 }],
   );
 
-  for (const label of [
-    'aria-label="Child session: Review child"',
-    'aria-label="Task T-138: Review Task"',
-    'aria-label="Artifact: Review notes"',
-    'aria-label="Artifact: System notes"',
-    'aria-label="Notification"',
-  ])
+  for (const label of ['aria-label="Artifact: System notes"', 'aria-label="Notification"'])
     expect(html.split(label)).toHaveLength(2);
 
   expect(html).toContain("Show error details");
   expect(html).toContain("Context compacted");
   expect(html).toContain("Visible wake");
   expect(html).toContain("Delivery notice");
-  expect(html).not.toMatch(
-    /process-card|data-tool=|Worked ·|internal trace|Private maintenance|secret trace/i,
-  );
 });
 
 test("a stopped turn uses a compact command failure even for one failed step", async () => {

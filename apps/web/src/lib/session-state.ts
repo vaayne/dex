@@ -58,7 +58,6 @@ export function runningStatusLabel(
   items: Item[],
   botName: string,
   cli?: CliRuntimeState,
-  options?: { hideProcess?: boolean },
 ): string | undefined {
   const hasPendingCompaction = items.some(
     (item) => item.kind === "boundary" && item.boundary === "compaction" && item.status === "pending",
@@ -73,8 +72,6 @@ export function runningStatusLabel(
   const lastLive = live.at(-1);
 
   if (lastLive?.kind === "assistant" && lastLive.text.trim()) return undefined;
-
-  if (options?.hideProcess) return `Waiting for ${botName}…`;
 
   if (
     live.some(

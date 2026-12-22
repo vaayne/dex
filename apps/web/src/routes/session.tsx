@@ -1046,12 +1046,8 @@ function Session({
     [canReplyGenUI],
   );
 
-  const hideProcess = main || session.data?.main !== false;
-
   const runningLabel =
-    running && !state.retry
-      ? runningStatusLabel(items, settings.bot.name, state.cli, { hideProcess })
-      : undefined;
+    running && !state.retry ? runningStatusLabel(items, settings.bot.name, state.cli) : undefined;
 
   const transcript =
     sessionId && session.isPending ? (
@@ -1111,7 +1107,6 @@ function Session({
               items={items}
               notifications={state.notifications?.entries}
               running={running}
-              hideProcess={hideProcess}
               retry={retryText}
               canRetry={!isCli && hasSession && !reason && !pending}
               memory={memory}

@@ -590,29 +590,6 @@ describe("runningStatusLabel", () => {
     expect(runningStatusLabel([user, pendingCompact], "Dex")).toBeUndefined();
   });
 
-  test("Main waits quietly until the final reply starts", () => {
-    const thought: Item = { kind: "thinking", id: "thought", text: "Private reasoning" };
-    const progress: Item = { kind: "assistant", id: "progress", text: "Checking..." };
-    const options = { hideProcess: true };
-    const cli = { running: true, phase: "tool", tool: "run_command" };
-
-    for (const work of [
-      [thought],
-      [runningTool],
-      [doneTool],
-      [progress, runningTool],
-      [{ ...progress, text: "" }],
-    ]) {
-      expect(runningStatusLabel([user, ...work, queued], "Dex", cli, options)).toBe("Waiting for Dex…");
-    }
-
-    expect(runningStatusLabel([user, doneTool, progress, queued], "Dex", cli, options)).toBeUndefined();
-    expect(runningStatusLabel([user], "Dex", { ...cli, phase: "compacting" }, options)).toBe(
-      "Compacting context…",
-    );
-    expect(runningStatusLabel([user, pendingCompact], "Dex", cli, options)).toBeUndefined();
-  });
-
   test("maps OAR cli phases and suppresses duplicate compacting copy", () => {
     expect(runningStatusLabel([user], "Dex", { running: true, phase: "compacting" })).toBe(
       "Compacting context…",
