@@ -63,6 +63,8 @@ func TestAutomationChangedRunAttachesLatestArtifactVersionToTelegram(t *testing.
 			// Manual turn in the reused session publishes v1 of report.html.
 			switch step.Add(1) {
 			case 1:
+				sseToolCall(w, "find_v1", "tool_search", `{"query":"artifact_publish"}`)
+			case 2:
 				sseToolCall(w, "pub_v1", "artifact_publish", `{"path":"report.html"}`)
 			default:
 				sseAssistantText(w, "manual v1 published")
@@ -71,9 +73,11 @@ func TestAutomationChangedRunAttachesLatestArtifactVersionToTelegram(t *testing.
 			// Second automation run in the reused session publishes v2 of report.html and reports changed.
 			switch step.Add(1) {
 			case 1:
+				sseToolCall(w, "find_v2", "tool_search", `{"query":"artifact_publish"}`)
+			case 2:
 				artID, _ := publishedArtifactID.Load().(string)
 				sseToolCall(w, "pub_v2", "artifact_publish", fmt.Sprintf(`{"path":"report.html","artifactId":%q}`, artID))
-			case 2:
+			case 3:
 				sseToolCall(w, "rep_v2", "automation_report", `{"outcome":"changed","summary":"HTML brief ready"}`)
 			default:
 				sseAssistantText(w, "Daily brief ready.")
@@ -180,8 +184,10 @@ func TestAutomationAttachmentRulesForUnchangedMissingReportAndNoneMode(t *testin
 		case 1:
 			switch step.Add(1) {
 			case 1:
-				sseToolCall(w, "pub_u", "artifact_publish", `{"path":"brief.html"}`)
+				sseToolCall(w, "find_u", "tool_search", `{"query":"artifact_publish"}`)
 			case 2:
+				sseToolCall(w, "pub_u", "artifact_publish", `{"path":"brief.html"}`)
+			case 3:
 				sseToolCall(w, "rep_u", "automation_report", `{"outcome":"unchanged","summary":"no change"}`)
 			default:
 				sseAssistantText(w, "unchanged done")
@@ -189,6 +195,8 @@ func TestAutomationAttachmentRulesForUnchangedMissingReportAndNoneMode(t *testin
 		case 2:
 			switch step.Add(1) {
 			case 1:
+				sseToolCall(w, "find_m", "tool_search", `{"query":"artifact_publish"}`)
+			case 2:
 				sseToolCall(w, "pub_m", "artifact_publish", `{"path":"brief.html"}`)
 			default:
 				sseAssistantText(w, "forgot automation_report")
@@ -196,8 +204,10 @@ func TestAutomationAttachmentRulesForUnchangedMissingReportAndNoneMode(t *testin
 		case 3:
 			switch step.Add(1) {
 			case 1:
-				sseToolCall(w, "pub_n", "artifact_publish", `{"path":"brief.html"}`)
+				sseToolCall(w, "find_n", "tool_search", `{"query":"artifact_publish"}`)
 			case 2:
+				sseToolCall(w, "pub_n", "artifact_publish", `{"path":"brief.html"}`)
+			case 3:
 				sseToolCall(w, "rep_n", "automation_report", `{"outcome":"changed","summary":"silent changed"}`)
 			default:
 				sseAssistantText(w, "silent done")
@@ -295,8 +305,10 @@ func TestAutomationDegradesToPlainTextWhenArtifactDeletedBeforeSettle(t *testing
 	modelSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch step.Add(1) {
 		case 1:
-			sseToolCall(w, "pub_del", "artifact_publish", `{"path":"vanish.html"}`)
+			sseToolCall(w, "find_del", "tool_search", `{"query":"artifact_publish"}`)
 		case 2:
+			sseToolCall(w, "pub_del", "artifact_publish", `{"path":"vanish.html"}`)
+		case 3:
 			body, _ := io.ReadAll(r.Body)
 			if m := idPattern.FindSubmatch(body); m != nil {
 				artifactFound <- string(m[1])

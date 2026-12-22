@@ -10,7 +10,6 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 // Info is what bot_list and bot_get return. It holds no vault values.
@@ -67,14 +66,10 @@ type Handlers struct {
 
 var errBotsUnavailable = errors.New("bot service is unavailable")
 
-const botReadRules = `bot_list and bot_get show the owner's bots. They never show vault values.`
-
-const botManageRules = `Create, change, or delete Bots only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. Call bot_delete alone and end without text. Only Owner approval permanently deletes private data. Shared Artifacts stay. Check the next input for the result.`
-
 // ReadExtension adds the read tools. Main, Session, and automation sessions have them.
 func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extension {
 	return &engine.Extension{Name: "bots", Tools: []*durable.ToolRegistration{
-		botTool(botID, cli, true, "bot_list", "List the owner's bots: ID, name, model, first line of the instructions, and running session count.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+		botTool(botID, cli, true, "bot_list", "List the owner's bots: ID, name, model, first line of the instructions, and running session count. Never shows vault values.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, _ ToolPatch) (any, error) {
 				if h.List == nil {
 					return nil, errBotsUnavailable
@@ -84,14 +79,14 @@ func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extens
 					Bots []Info `json:"bots"`
 				}{bots}, err
 			}),
-		botTool(botID, cli, true, "bot_get", "Read one bot by ID or name: model, thinking level, workdir, instructions, skill names, and MCP server names.", botIDSchema("bot"),
+		botTool(botID, cli, true, "bot_get", "Read one bot by ID or name: model, thinking level, workdir, instructions, skill names, and MCP server names. Never shows vault values.", botIDSchema("bot"),
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Get == nil {
 					return nil, errBotsUnavailable
 				}
 				return h.Get(ctx, c, a.Bot)
 			}),
-	}, Sections: []*durable.PromptSection{cli.ExposeSection(harness.Section("bot-read-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(botReadRules), nil }, harness.SectionOptions{Tag: new(false)}))}}
+	}}
 }
 
 // ManageExtension adds the tools that change bots. Only a user-input turn in Main or a Session has
@@ -122,7 +117,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 		"additionalProperties": false,
 	}
 	tools := []*durable.ToolRegistration{
-		botTool(botID, cli, false, "bot_create", "Create a bot with the same checks as the web create dialog. The workdir and omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
+		botTool(botID, cli, false, "bot_create", "Create a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. The checks are the same as in the web create dialog. The workdir and omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
 			map[string]any{"type": "object", "properties": fields(), "required": []string{"name"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Create == nil {
@@ -130,7 +125,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 				}
 				return h.Create(ctx, c, a)
 			}),
-		botTool(botID, cli, false, "bot_update", "Change a bot with the same checks as its settings page. Use provider_get to look up exact model IDs. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
+		botTool(botID, cli, false, "bot_update", "Change a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. The checks are the same as on its settings page. Use provider_get to look up exact model IDs. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
 			map[string]any{"type": "object", "properties": update, "required": []string{"bot"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Update == nil {
@@ -140,13 +135,13 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 			}),
 		botDeleteTool(botID, cli, h),
 	}
-	return &engine.Extension{Name: "bot-manage", Tools: tools, Sections: []*durable.PromptSection{cli.ExposeSection(harness.Section("bot-manage-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(botManageRules), nil }, harness.SectionOptions{Tag: new(false)}))}}
+	return &engine.Extension{Name: "bot-manage", Tools: tools}
 }
 
 // botDeleteTool asks the Owner to approve a deletion. Native Terminate ends the turn; a CLI
 // call only tells the CLI to stop, and the open question blocks a second request.
 func botDeleteTool(botID string, cli engine.CLITools, h Handlers) *durable.ToolRegistration {
-	const description = "Ask the Owner to permanently delete a Bot and its private data, then end this turn. Shared Artifacts stay. The default Bot, this Bot, and a Bot with active work cannot be deleted."
+	const description = "Request approval to delete a Bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Call alone and end the turn without text. Check the next input for the result. Only Owner approval permanently deletes private data. Shared Artifacts stay. The default Bot, this Bot, and a Bot with active work cannot be deleted."
 	schema := map[string]any{"type": "object", "properties": map[string]any{
 		"bot": map[string]any{"type": "string", "description": "Bot ID or name."}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
 	}, "required": []string{"bot", "reason"}, "additionalProperties": false}

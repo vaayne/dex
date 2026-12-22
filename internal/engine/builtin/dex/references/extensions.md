@@ -25,6 +25,16 @@ cannot be shadowed. It is not a disk path.
   Native `bash` sets `DEX_SKILL_CACHE`; create `$DEX_SKILL_CACHE/<name>` for
   runtime files.
 
+## Bots
+
+- Use `bot_list` or `bot_get` to identify a Bot. These tools never show Vault
+  values.
+- Create, change, or delete a Bot only on an explicit Owner request in this
+  session. Use `bot_update` to change an existing Bot.
+- Call `bot_delete` alone and end the turn without text. Check the next input
+  for the result. Only Owner approval permanently deletes private data.
+  Shared Artifacts stay.
+
 ## Secrets and MCP
 
 - Store secrets in the vault, not skill files or transcripts. `secret_list`

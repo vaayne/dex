@@ -177,11 +177,8 @@ func (s *Service) notifyArtifact(id string, version int, operationKey string) (*
 func ArtifactExtension(botID string, cli engine.CLITools, tools ArtifactTools) *engine.Extension {
 	return &engine.Extension{
 		Name: "artifact-tools",
-		Sections: []*durable.PromptSection{
-			cli.ExposeSection(engine.DexSkillSection("artifacts", "artifacts", "")),
-		},
 		Tools: []*durable.ToolRegistration{
-			engine.NewContextJSONTool("artifact_publish", "Copy a file of your working directory into the Artifacts of all Bots as a new Version. artifactId adds it to an Artifact. Share the url. HTML runs sandboxed (connect-src 'none'): inline CSS/JS, no fetches.",
+			engine.NewContextJSONTool("artifact_publish", "Copy a file of your working directory into the Artifacts of all Bots as a new Version. artifactId adds it to an Artifact. Respect local-only requests. Never auto-publish source changes, temporary files, or sensitive content. Reuse artifactId and link the version and url. HTML runs sandboxed (connect-src 'none'): inline CSS/JS, no fetches.",
 				engine.ObjectSchema([]string{"path"}, map[string]any{
 					"path":       map[string]any{"type": "string", "minLength": 1},
 					"artifactId": map[string]any{"type": "string"},

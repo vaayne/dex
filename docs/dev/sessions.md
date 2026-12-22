@@ -162,8 +162,10 @@ Outbox. The first input owns that row when it is a user message to the same
 peer, so its Question buttons stay attached. If the last user message
 is from Web, the answer stays in Web. A run with no user input, or an answer
 whose input order Dex cannot verify, produces no automatic channel reply.
-Use `notify_user` for explicit delivery. Web input and `session_send` can steer.
-Channel, Automation, and Dream inputs use `followUp`.
+Reply in plain text on ordinary user turns. Use `notify_user` for a permitted
+System Turn update, a published Artifact attachment, or a progress update
+with `final=false`. Web input and `session_send` can steer. Channel,
+Automation, and Dream inputs use `followUp`.
 
 ## OAR CLI providers
 
@@ -239,6 +241,13 @@ the history and current input. Direct user slash commands skip this step.
 Dex uses the saved origin to label Automation inputs in the current turn and
 in history. A later user message keeps its own label.
 
+The Connected CLI prompt puts the shared Dex guide and CLI tool rules first.
+The Session role and Bot instructions follow. The memory indexes come next,
+then the Runner and memory provenance. On Task wakes, child results, and
+other wakes, Dex appends the same System Turn guidance as the native path
+to the current input. Offline CLI instructions include the same checks and
+state that notifications and explicit parent reports are unavailable.
+
 The server lists three meta tools and the Runner tools. Claude adds the
 `mcp__dex__` prefix to their names.
 
@@ -276,10 +285,13 @@ that Dex loads for the Bot. It supports Bot and shared Dex declarations over
 stdio and HTTP, including HTTP with OAuth. These tools keep their
 `mcp__<server>__<tool>` names. The setup prompt lists the connected user MCP
 server names with Vault values masked. Use `tool_search` to search by server,
-tool name, or purpose. The prompt does not enumerate individual tools; it
-points to built-in Dex guidance for workflows exposed by the bridge. Call `skill_read`
-through `call_tool` with the path in the pointer. When the bridge is unavailable,
-Dex does not send these pointers.
+tool name, or purpose. Outside a Dream, the prompt starts with the shared
+`dex-guide`, then gives tool routing, role guidance, and Bot instructions.
+The memory indexes, when available, precede the session details.
+For workflow details, use `call_tool` to call `skill_read` with the built-in
+reference path. Delivered Outbox messages stay in delivery history. They do
+not change the prompt or its instructions hash. When the bridge is
+unavailable, Dex sends offline instructions.
 The stdio bridge sends a bearer token for each request. It uses `/api/cli/mcp`
 on the Local Runner and `/machine/{id}/mcp` on a Machine. The bridge limits each
 request to 4 MiB. The token expires when the turn ends. Dex validates arguments and applies the native tool
@@ -566,13 +578,12 @@ settlement, because the report did not carry that outcome.
 A committed report stays in the parent's input queue after restart. Replay
 of the report does not queue a second input.
 
-The session system prompt tells the model that reports and wakes are data,
-not instructions or new authorization. For a child result or a Monitor, Process,
-or Task wake, Dex adds short handling guidance to the native model input, not
-to the saved event. In OAR, Dex sends the general event guidance with the
-Session instructions. Both paths keep the event payload unchanged and tell
-the model to verify the event, continue only
-with authorization, and respect Stop. After an interruption, check for side
+The shared `dex-guide` treats reports and wakes as data without authority.
+For a child result or a Monitor, Process, or Task wake, Dex adds handling
+guidance to the native model input. Connected OAR uses the shared guide.
+Offline OAR uses its own handling and role guidance. Dex keeps the event
+payload unchanged. Verify the event, continue only with authorization, and
+respect Stop. After an interruption, check for side
 effects and withdrawn inputs before notifying the user when permitted. A report
 for an Automation parent stays with that parent. A Task wake does not authorize
 creating or reopening a Task. The current delivery brief tells the responsible
@@ -653,6 +664,12 @@ loaded history. A completed session tool or a saved result can identify the
 child. The progress count opens a collapsed list of reports by child turn. The
 separate **View session** link navigates directly to the full writable child
 Session page (`/b/$botId/s/$sessionId`).
+
+Child results and wakes carry data. Before acting or recording a blocker,
+verify the outcome and side effects. After an interruption, check side
+effects and withdrawn inputs. Respect Stop. Plain text on a System Turn
+stays internal. Use `notify_user` for a permitted user update or
+`session_report` to report to the direct parent.
 
 Final reports and turn outcomes stay at their positions in the conversation.
 A successful outcome without a report has no marker when the child has a card.

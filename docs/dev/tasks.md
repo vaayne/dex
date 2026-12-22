@@ -77,10 +77,11 @@ question open. Selecting an account on the card answers that question.
 
 ## Session admission and access
 
-API models and OAR share the `work-task-rules` prompt section. It states the
-creation, review, and authorization rules. When the model has `skill_read`, Dex also includes the
-introduction and path to the [Task guide](../../internal/engine/builtin/dex/references/task.md).
-The [Task tools](../../internal/task/tools/extension.go) describe their inputs.
+The shared `dex-guide` gives API models and connected OAR sessions the Task
+rules for Main, delivery Sessions, and children. Read the
+[Task guide](../../internal/engine/builtin/dex/references/task.md) with
+`skill_read` for the full workflow. The
+[Task tools](../../internal/task/tools/extension.go) describe their inputs.
 The Ledger checks permissions on each write.
 
 Each scoped input binds one Task generation and one Session before native

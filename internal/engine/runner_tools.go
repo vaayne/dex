@@ -19,7 +19,8 @@ import (
 
 const runnerIDField = "runnerId"
 
-const runnerToolGuide = "Use your file and shell tools here. To work on another Runner, use runner_read, runner_write, runner_edit, or runner_bash with its runnerId (runner_list shows the IDs and names). A relative path there starts in that Runner's Bot workspace. Without runnerId, these tools work in the current workdir, like your file and shell tools."
+const runnerToolGuide = "Use your file and shell tools here. For another Runner, use runner_read, runner_write, runner_edit, or runner_bash with runnerId from runner_list. Relative paths then start in that Runner's Bot workspace."
+const cliDirectRunnerTools = " In Connected CLI, call these four Runner tools directly without tool_search."
 
 func formatRunnerPrompt(name, id string) string {
 	if id == "" {
@@ -42,20 +43,18 @@ func runnerCodingTools(cli CLITools, envs *environments, base *durable.Extension
 		Sections: []*durable.PromptSection{
 			cli.ExposeSection(&durable.PromptSection{
 				Key: "runner-tools",
-				Tag: new(false),
 				Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 					name, id := envs.currentRunner(ctx, int64(input.ConversationId))
-					if project, _ := CLIProjectForTool(ctx); project.Remote {
-						location := id
-						if name != "" && name != id {
-							location = name + " (" + id + ")"
-						}
-						return new(fmt.Sprintf("Your workdir is on Runner %s at %q. "+
-							"The CLI runs on another machine in an initially empty directory. Do not use its built-in file or shell tools. "+
-							"Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. "+
-							"Omit runnerId: these tools then work in the workdir, and relative paths and runner_bash start there.", location, project.Cwd)), nil
+					project, connected := CLIProjectForTool(ctx)
+					if project.Remote {
+						return new(fmt.Sprintf("Your workdir is on Runner %s at %q. Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. Omit runnerId to start in the workdir."+
+							cliDirectRunnerTools, id, project.Cwd)), nil
 					}
-					return new(formatRunnerPrompt(name, id)), nil
+					prompt := formatRunnerPrompt(name, id)
+					if connected {
+						prompt += cliDirectRunnerTools
+					}
+					return new(prompt), nil
 				},
 			}),
 		},

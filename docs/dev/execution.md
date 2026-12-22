@@ -46,8 +46,11 @@ Use native extension descriptors and the engine tool call context.
 `internal/app` supplies these extensions when the engine opens or reloads an
 bot. The engine registers them before PiG can resume work. The app selects
 optional extensions by name before native input admission. Keep the existing
-extension names because PiG saves them with sessions. Default extensions keep
-their order in the model prompt.
+extension names because PiG saves them with sessions. In a new prompt
+baseline, Dex puts the extension guide and skill list before the memory
+indexes. Project, Runner, and memory provenance sections follow the indexes.
+PiG keeps section positions from an existing baseline until it writes a new
+one. Interactive turns have one role section: Main, work, or Child.
 
 Each JS plugin that the Owner selects for a bot adds one optional extension,
 `plugin:<name>`. See [plugin tools](plugins.md#tools). A plugin tool cannot

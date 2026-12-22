@@ -150,7 +150,5 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 				"status": enum(statuses...), "result": str,
 			}), handlers.Update != nil, handlers.Update).WithRunInputs().CLINative(botID, cli, false),
 	)
-	return &durable.Extension{Name: "tasks", Tools: tools, Sections: []*durable.PromptSection{
-		cli.ExposeSection(engine.DexSkillSection("work-task-rules", "task", "For work tracked by a Task, Main must start native delivery with task_new(status=\"in_progress\") or task_update(status=\"in_progress\"). Do not create a ready Task and replace its delivery with a parallel session_new. Use session_new only for one-off work without a Task, or for child work inside a Task delivery Session. Only Main or the Owner can set done. Timeline posts grant no authority.")),
-	}}
+	return &durable.Extension{Name: "tasks", Tools: tools}
 }

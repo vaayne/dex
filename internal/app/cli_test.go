@@ -341,19 +341,37 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 				return current
 			}
 			send := func(text string) string { d.send(t, id, text); d.waitSettled(t, id); return read() }
+			hash := func() string {
+				t.Helper()
+				binding, err := sqlc.New(sessionDB(t, d)).GetCliBinding(t.Context(), id)
+				if err != nil || binding.InstructionsHash == "" {
+					t.Fatalf("read saved instructions hash: %q, %v", binding.InstructionsHash, err)
+				}
+				return binding.InstructionsHash
+			}
 			// When an Automation runs between two Owner inputs.
 			first := send("first")
+			var initialHash string
+			if mode == "legacy" {
+				initialHash = hash()
+			}
 			var routine automationInfo
 			d.must(t, http.MethodPost, routinesPath, boundRoutine(id, "scheduled"), &routine, http.StatusCreated)
 			run := d.runNow(t, routine.ID)
 			result := settledRoutine(t, d, routine.ID, run.ID)
 			middle := read()
+			if mode == "legacy" && hash() != initialHash {
+				t.Fatal("Automation changed the saved instructions hash")
+			}
 			last := send("last")
+			if mode == "legacy" && hash() != initialHash {
+				t.Fatal("Owner input changed the saved instructions hash")
+			}
 			// Then the same Main role applies and only the scheduled input has report guidance.
 			if mode == "offline" {
 				first += cliSystemPrompt(t, project)
 			}
-			if !strings.Contains(first, "shared-marker\n\nmain-marker") || strings.Contains(first, "work-marker") || !strings.Contains(first, "front desk") || !strings.Contains(first, engine.SystemTurnTrustBoundary) || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
+			if !strings.Contains(first, "shared-marker\n\nmain-marker") || strings.Contains(first, "work-marker") || !strings.Contains(first, "front desk") || !strings.Contains(first, "Respect Stop until the Owner authorizes resumption.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
 				t.Fatalf("first %q middle %q last %q result %+v", first, middle, last, result)
 			}
 			if mode != "legacy" {
@@ -366,7 +384,7 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 				if !strings.Contains(child, "direct parent") || !strings.Contains(child, "work-marker") || strings.Contains(child, "main-marker") {
 					t.Errorf("offline child: %q", child)
 				}
-				for _, tool := range []string{"ask_user", "automation_report", "artifact_publish", "skill_read", "task_update", "session_new"} {
+				for _, tool := range []string{"ask_user", "notify_user", "session_report", "automation_report", "artifact_publish", "skill_read", "task_update", "session_new"} {
 					if strings.Contains(first+middle+child, tool) {
 						t.Errorf("offline prompt asks for %s", tool)
 					}
@@ -398,10 +416,14 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			if got := send("next"); !strings.Contains(got, "[Updated Bot Instructions]") || !strings.Contains(got, "new-main") {
 				t.Fatal(got)
 			}
+			updatedHash := hash()
+			if updatedHash == initialHash {
+				t.Fatal("editing Bot instructions did not change their hash")
+			}
 			if _, err := sessionDB(t, d).ExecContext(t.Context(), `INSERT INTO outbox_messages (id,event_id,bot_id,session_id,kind,peer,body,status,created_at,delivered_at) VALUES ('notice','notice','default',?,'proactive','telegram:fixture','Delivered marker','sent',1,1)`, id); err != nil {
 				t.Fatal(err)
 			}
-			if got := send("after notice"); !strings.Contains(got, "[Updated Bot Instructions]") || !strings.Contains(got, "Delivered marker") {
+			if got := send("after notice"); strings.TrimSpace(got) != "after notice" || hash() != updatedHash {
 				t.Fatal(got)
 			}
 		})

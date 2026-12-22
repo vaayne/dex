@@ -2,59 +2,23 @@ package engine
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	"github.com/Pi-in-Go/PiG/durable"
 )
 
-const builtinDexRoot = builtinSkillScope + "/dex/"
-
-// DexSkillHint shows the reference introduction and path for an applicable workflow.
-// A pointer is not useful when this model cannot call the skill reader.
-func DexSkillHint(input durable.PromptInput, topic string) string {
-	if !slices.ContainsFunc(input.Agent.Tools, func(t *durable.ToolRegistration) bool { return t.Name == "skill_read" }) {
-		return ""
-	}
-	ref := builtinDexRoot + "references/" + topic + ".md"
-	doc, err := builtinSkills.readFile(ref)
-	if err != nil {
-		return ""
-	}
-	intro := skillIntroduction(string(doc))
-	if intro == "" {
-		return ""
-	}
-	return intro + " Use skill_read on `" + ref + "`."
-}
-
-// skillIntroduction reads the first prose paragraph after the H1. A heading
-// ends the search, including when a reference has no introduction yet.
-func skillIntroduction(doc string) string {
-	title, body, _ := strings.Cut(doc, "\n")
-	if !strings.HasPrefix(title, "# ") {
-		return ""
-	}
-	var lines []string
-	for line := range strings.SplitSeq(body, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") || line == "" && len(lines) > 0 {
-			break
-		}
-		if line != "" {
-			lines = append(lines, line)
-		}
-	}
-	return strings.Join(lines, " ")
-}
-
-// DexSkillSection adds an untagged topic pointer and any guidance that must be
-// present even before the model reads that topic.
-func DexSkillSection(key, topic, immediate string) *durable.PromptSection {
-	return &durable.PromptSection{Key: key, Tag: new(false), Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
-		if text := strings.TrimSpace(immediate + " " + DexSkillHint(input, topic)); text != "" {
-			return new(text), nil
-		}
-		return nil, nil
+// DexGuideSection shares the Dex workflow entry points across interactive sessions.
+func DexGuideSection() *durable.PromptSection {
+	return &durable.PromptSection{Key: "dex-guide", Render: func(context.Context, durable.PromptInput) (*string, error) {
+		return new(dexGuide), nil
 	}}
 }
+
+const dexGuide = trustBoundary + ` Never save secrets in memory or skills. For approvals built into a tool or policy gate (for example, bot_delete), call the tool directly. For other irreversible actions, require explicit Owner authorization; if missing, ask in a user-visible message and wait.
+
+Find deferred tools with tool_search or codemode. For authorized work, use skill_read to look up procedures in builtin/dex/references/<topic>.md.
+- Reply in plain text on ordinary user turns. Outside Child sessions, use notify_user for permitted background updates, published attachments, or progress (final=false). Children report to their direct parent. Use ask_user only for 2-4 option choices (ends turn; never for approval or Automation).
+- Use session_* and monitor_* for delegation and background work (session.md).
+- Read task.md before using task_* or changing Task status.
+- Use artifact_* (artifacts.md). Honor local-only requests. Never auto-publish edits, temp files, or sensitive data. Reuse artifactId and link the version and URL.
+- In Dex chat (including Child), read genui.md before using ` + "```spec" + ` for comparisons, metrics, multi-field lists, or forms; use Markdown in external IM.
+- Read memory.md before memory_*, automation.md before Automation changes, and extensions.md before Bot, Channel, skill, MCP, Provider, or secret changes.`

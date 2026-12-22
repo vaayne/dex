@@ -166,14 +166,14 @@ The memory is a git repo in the
 at `<data dir>/memory/`. It belongs to the user, so all bots and channels
 share it.
 
-- **Read.** The [`memory` extension](../../internal/engine/memory.go) adds three
-  system prompt sections: the memory rules (the repo path, the entry format,
-  and the session's `source`), shared `MEMORY.md`, and that bot's
-  `agents/<botId>/MEMORY.md`. Other bots do not load this last section.
-  They render before each model
-  request, so a change applies from the next request, also inside a run.
-  PiG sends a section again only when its text changed. The Bot uses
-  `memory_search` and follows `[[path]]` links with `memory_read`.
+- **Read.** The [`memory` extension](../../internal/engine/memory.go) adds
+  shared `MEMORY.md` and the Bot's `agents/<botId>/MEMORY.md` to the prompt.
+  API requests show up to 16,000 UTF-16 units from each index. Connected OAR
+  uses the same path rules as `memory_read` and masks Vault values. Each OAR
+  index has a 4,096-byte limit that includes the truncation notice.
+  The later `memory-context` extension adds the Bot ID and, outside Dream
+  sessions, the session's `source`. Use `memory_search` to find entries and
+  `memory_read` to follow links or read a full index.
 - **Write.** The Bot uses `memory_write` and `memory_edit` on the control host.
   When input settles, the engine commits edits as `Update memory from <source>`.
   Concurrent edits can share the first settling Session's commit. On open,

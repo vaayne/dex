@@ -122,25 +122,23 @@ func ToolExtension(botID string, cli engine.CLITools, handlers ToolHandlers) *en
 		}
 		return handlers.Get(ctx, c, a.ID)
 	})
-	add(false, "automation_create", "Create an automation only when the user requests one. Defaults: enabled, new session, current conversation directory. Return the saved schedule and next execution times.", create, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
+	add(false, "automation_create", "Create an automation only when the user requests one. Defaults: enabled, new session, current conversation directory. Return the saved schedule and next execution times. Only on authorized user input in Main or a writable session.", create, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 		if handlers.Create == nil {
 			return nil, unavailable
 		}
 		return handlers.Create(ctx, c, a)
 	})
-	add(false, "automation_update", "Partially update an existing automation. Use enabled=false to pause, enabled=true to resume. Omitted fields stay unchanged. Resolve its ID with automation_list/automation_get; never recreate it.", update, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
+	add(false, "automation_update", "Partially update an existing automation. Use enabled=false to pause, enabled=true to resume. Omitted fields stay unchanged. Resolve its ID with automation_list/automation_get; never recreate it. Only on authorized user input in Main or a writable session.", update, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 		if handlers.Update == nil {
 			return nil, unavailable
 		}
 		return handlers.Update(ctx, c, a)
 	})
-	add(false, "automation_run", "Run an existing automation now when the user requests it, including a paused automation. Does not change its schedule. Inspect returned status and reason.", idSchema, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
+	add(false, "automation_run", "Run an existing automation now when the user requests it, including a paused automation. Does not change its schedule. Inspect returned status and reason. Only on authorized user input in Main or a writable session.", idSchema, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 		if handlers.Run == nil {
 			return nil, unavailable
 		}
 		return handlers.Run(ctx, c, a.ID)
 	})
-	return &engine.Extension{Name: "automations", Tools: tools, Sections: []*durable.PromptSection{
-		cli.ExposeSection(engine.DexSkillSection("automation-rules", "automation", "Only manage automations on authorized user input in Main or a writable session.")),
-	}}
+	return &engine.Extension{Name: "automations", Tools: tools}
 }

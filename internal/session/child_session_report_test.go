@@ -113,11 +113,17 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 	}
 
 	provider.SetResponses([]ai.FauxResponseStep{
+		step(func(ai.TranscriptContext) ai.AssistantMessage {
+			return calls(call("tool_search", map[string]any{"query": "session_send"}))
+		}),
 		step(func(req ai.TranscriptContext) ai.AssistantMessage {
 			// The parent keeps the dispatch schema of session_send.
 			if got := schemaProperties(offeredTools(req)["session_send"]); !slices.Equal(got, []string{"id", "message", "mode"}) {
 				t.Errorf("parent session_send schema = %v", got)
 			}
+			return calls(call("tool_search", map[string]any{"query": "session_new"}))
+		}),
+		step(func(ai.TranscriptContext) ai.AssistantMessage {
 			return calls(call("session_new", map[string]any{"title": "Verifier", "message": "Wait for a wake."}))
 		}),
 		step(func(ai.TranscriptContext) ai.AssistantMessage {
@@ -231,7 +237,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 		// When a final session_report shares its round with another tool call.
 		got := wake("wake-batch",
 			step(func(ai.TranscriptContext) ai.AssistantMessage {
-				return calls(call("session_report", map[string]any{"content": "Batched report"}), call("session_list", map[string]any{}))
+				return calls(call("session_report", map[string]any{"content": "Batched report"}), call("tool_search", map[string]any{"query": "session_list"}))
 			}),
 			step(func(req ai.TranscriptContext) ai.AssistantMessage {
 				expectError(req, "session_report", "session_report must be the only tool call")

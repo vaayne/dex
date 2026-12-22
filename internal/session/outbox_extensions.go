@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"strings"
-	"time"
 
 	"github.com/vaayne/dex/internal/engine"
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
 )
 
 // NotifyUserArgs is the input of the notify_user tool.
@@ -41,21 +38,10 @@ const (
 // question) keep later CLI text from sending the same outcome again.
 const CLITurnEnds = " Your turn ends now. Write no more text and call no more tools."
 
-// OutboxSummary is one recent delivered Outbox entry rendered into the prompt.
-type OutboxSummary struct {
-	ID          string
-	Kind        string
-	Peer        string
-	TopicKey    string
-	Body        string
-	DeliveredAt int64
-}
-
 // OutboxTools connects Outbox and System Turn exit-control tools to the session service.
 type OutboxTools struct {
 	NotifyUser   func(context.Context, engine.TaskContext, NotifyUserArgs) (NotifyResult, error)
 	ReportParent func(context.Context, engine.TaskContext, ReportParentArgs) (string, error)
-	RecentOutbox func(context.Context, engine.Ref) ([]OutboxSummary, error)
 }
 
 func boolDefaultTrue(v *bool) bool {
@@ -69,44 +55,11 @@ func OutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) *engi
 	return &engine.Extension{
 		Name:  "outbox",
 		Tools: []*durable.ToolRegistration{notifyUserTool(botID, cli, tools)},
-		Sections: []*durable.PromptSection{
-			cli.ExposeSection(harness.Section("recent-outbox", func(ctx context.Context, input durable.PromptInput) (*string, error) {
-				if tools.RecentOutbox == nil {
-					return nil, nil
-				}
-				rows, err := tools.RecentOutbox(ctx, engine.Ref{BotID: botID, ID: int64(input.ConversationId)})
-				if err != nil || len(rows) == 0 {
-					return nil, err
-				}
-				var b strings.Builder
-				b.WriteString("Recent messages already delivered to the user in this conversation (newest first):")
-				for _, r := range rows {
-					b.WriteString("\n- [")
-					b.WriteString(r.Kind)
-					if r.Peer != "" {
-						b.WriteByte(' ')
-						b.WriteString(r.Peer)
-					}
-					if r.TopicKey != "" {
-						b.WriteString(" topic=")
-						b.WriteString(r.TopicKey)
-					}
-					if r.DeliveredAt > 0 {
-						b.WriteByte(' ')
-						b.WriteString(time.UnixMilli(r.DeliveredAt).UTC().Format(time.RFC3339))
-					}
-					b.WriteString("] ")
-					b.WriteString(truncateRunes(r.Body, 400))
-				}
-				text := b.String()
-				return &text, nil
-			}, harness.SectionOptions{})),
-		},
 	}
 }
 
 func notifyUserTool(botID string, cli engine.CLITools, tools OutboxTools) *durable.ToolRegistration {
-	description := "Send a durable notification to the user. Provide content. To attach a file, publish it with artifact_publish first, then give its artifactId and version. For a final send (the default), call this tool alone in its round."
+	description := "Use on a System Turn, to attach an Artifact published with artifact_publish (give artifactId and version), or to send progress (final=false). Reply in plain text on ordinary user turns. Use ask_user only for decisions with 2–4 options, never for approval or Automation. For a final send (the default), call this tool alone in its round."
 	fields := map[string]any{
 		"content":    map[string]any{"type": "string", "minLength": 1, "description": "Message text."},
 		"artifactId": map[string]any{"type": "string", "minLength": 1, "description": "Artifact to attach. Requires version."},
@@ -237,13 +190,4 @@ func ChildOutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) 
 		Name:  "child-outbox",
 		Tools: []*durable.ToolRegistration{cli.Expose(report, cliReport, false)},
 	}
-}
-
-func truncateRunes(s string, maxRunes int) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	r := []rune(s)
-	if len(r) <= maxRunes {
-		return s
-	}
-	return string(r[:maxRunes]) + "..."
 }

@@ -289,7 +289,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			}
 			outbox := session.OutboxTools{
 				NotifyUser:   sessions.ToolNotify,
-				ReportParent: sessions.ToolReportParent, RecentOutbox: sessions.ToolRecentOutbox,
+				ReportParent: sessions.ToolReportParent,
 			}
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
@@ -307,7 +307,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			})...)
 			optional = append(optional, tasktools.TaskExtension(id, rt.CLITools, taskTools), session.ChildExtension(rt.CLITools),
 				session.DreamMessageExtension(id, rt.CLITools, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
-				session.ArtifactExtension(id, rt.CLITools, artifactTools), session.GenUIExtension(rt.CLITools))
+				session.ArtifactExtension(id, rt.CLITools, artifactTools), session.GenUIExtension())
 			return engine.ExtensionSet{
 				Before: map[string][]*engine.Extension{
 					"tool-search": {session.CheckExtension(id, rt.CLITools, sessions.ToolReportCheck)},
@@ -321,7 +321,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 							Set:          sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Stop: sessions.ToolMonitorStop,
 						}),
 					},
-					"memory": {session.WorkLoopExtension(rt.CLITools)},
+					"memory-context": {session.WorkLoopExtension(rt.CLITools)},
 				},
 				Optional: optional,
 				Plugins:  botPluginTools(ctx, pluginHost, id),

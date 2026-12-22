@@ -490,14 +490,16 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
 	runnerCoding := runnerCodingTools(cliTools, envs, coding)
 	skills := files.skillExtension(cliTools, envs, builtinSkills)
-	skills.Sections = append(skills.Sections, cliTools.ExposeSection(DexSkillSection("dex-skill", "extensions", "")))
 	builtins := []*Extension{
 		sessionTraceExtension(botID), compactionExtension(), toolSearchExtension(),
-		coding, runnerCoding, vaultExtension(botID, loaded.Vault, cliTools),
-		a.memory.Extension(botID, cliTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
+		coding, vaultExtension(botID, loaded.Vault, cliTools), skills, code,
+		loaded.Extension, a.memory.Extension(botID, cliTools, loaded.Vault),
+		{Name: "project-context", Sections: []*durable.PromptSection{files.projectSection()}},
+		runnerCoding,
+		memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
-		}), skills, code,
-		loaded.Extension, {Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
+		}),
+		{Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
 		// Last, so the saved order of the other extensions stays. It has no tools.
 		toolGateExtension(botID, a.config.ToolGate, loaded.Vault),
 		truncatedToolCallsExtension(),
@@ -528,6 +530,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			resultErr = errors.Join(resultErr, store.Close(context.WithoutCancel(ctx)))
 		}
 	}()
+	builtins = append(builtins, automationReportPrompt(store))
 	app.Optional = append(slices.Clone(app.Optional), a.cliExtension(botID, store))
 	extensions, plugins, err := app.install(registry, builtins)
 	if err != nil {

@@ -54,8 +54,9 @@ func TestUserCallsRunnerToolsFromCLI(t *testing.T) {
 			t.Fatalf("tools/list %s: listed=%v readOnly=%v, want readOnly=%v", name, ok, got, readOnly)
 		}
 	}
-	if !strings.Contains(setup, "starts in that Runner's Bot workspace") {
-		t.Fatalf("CLI prompt missing path rule: %q", setup)
+	if !strings.Contains(setup, "Relative paths then start in that Runner's Bot workspace.") ||
+		!strings.Contains(setup, "In Connected CLI, call these four Runner tools directly without tool_search.") {
+		t.Fatalf("CLI prompt missing path or direct call guidance: %q", setup)
 	}
 
 	// A direct call and a call_tool call both work, and they are searchable.

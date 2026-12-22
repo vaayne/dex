@@ -30,7 +30,8 @@ const CLIMCPPath = "/api/cli/mcp"
 
 type cliBridge struct {
 	command, url, token string
-	prompt, routing     string
+	prompt              cliPromptSections
+	routing             string
 }
 
 // CLITools collects the tools and prompt sections that a Bot shares with CLI.
@@ -224,7 +225,11 @@ func (c cliCatalog) selectTools(extensions []*Extension) map[string]cliMCPTool {
 	return selected
 }
 
-func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, tools map[string]cliMCPTool, convID int64) (string, error) {
+type cliPromptSections struct {
+	dex, role, memory, session []string
+}
+
+func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, tools map[string]cliMCPTool, convID int64) (cliPromptSections, error) {
 	// As in PiG, a later registration replaces the earlier one. Resolve keys
 	// before checking which registrations are shared.
 	resolved := harness.NewOrderedMap[*durable.PromptSection]()
@@ -249,9 +254,23 @@ func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, t
 		slog.WarnContext(ctx, "skip CLI prompt section", "section", section.Key)
 	})
 	if err != nil {
-		return "", err
+		return cliPromptSections{}, err
 	}
-	return strings.Join(rendered.Values(), "\n\n"), ctx.Err()
+	var prompt cliPromptSections
+	for _, key := range rendered.Keys() {
+		text, _ := rendered.Get(key)
+		switch key {
+		case "dex-guide":
+			prompt.dex = append(prompt.dex, text)
+		case "front-desk", "work-loop", "child-rules":
+			prompt.role = append(prompt.role, text)
+		case "runner-tools", "memory-rules":
+			prompt.session = append(prompt.session, text)
+		case "memory", "agent-memory":
+			prompt.memory = append(prompt.memory, text)
+		}
+	}
+	return prompt, ctx.Err()
 }
 
 type cliMCPGrant struct {
@@ -338,7 +357,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	bridge, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir, existingToken)
 	if bridge != nil {
 		pin.bridge = bridge
-		bridge.prompt, bridge.routing = prompt, cliToolRouting(tools)
+		bridge.prompt = prompt
 		var index []string
 		for _, server := range resource.loaded.serverInfo() {
 			if server.State == "connected" {
@@ -346,7 +365,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 			}
 		}
 		if len(index) > 0 {
-			bridge.routing += " Connected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
+			bridge.routing = "\nConnected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
 		}
 	}
 	return revoke, nil
