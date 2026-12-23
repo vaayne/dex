@@ -239,9 +239,12 @@ export function McpWorkbench({
   }, [configured, terms]);
 
   const attentionServers = configured.filter(isMcpAttention);
-  const disabledServers = configured.filter((server) => server.state === "disabled");
 
-  const readyServers = configured.filter((server) => server.state !== "disabled" && !isMcpAttention(server));
+  const failedServers = configured.filter(
+    (server) => server.state === "failed" || server.oauth === "reauthorize",
+  );
+
+  const disabledServers = configured.filter((server) => server.state === "disabled");
 
   const visibleServers = matchingConfigured.filter((server) => {
     if (statusFilter === "attention") return isMcpAttention(server);
@@ -252,6 +255,24 @@ export function McpWorkbench({
 
     return true;
   });
+
+  const filterOptions: {
+    id: "all" | "ready" | "attention" | "off";
+    label: string;
+    tone?: "neutral" | "attention";
+  }[] = [
+    { id: "all", label: "All" },
+    ...(attentionServers.length > 0
+      ? [
+          {
+            id: "attention" as const,
+            label: `Attention (${attentionServers.length})`,
+            tone: "attention" as const,
+          },
+        ]
+      : []),
+    ...(disabledServers.length > 0 ? [{ id: "off" as const, label: `Off (${disabledServers.length})` }] : []),
+  ];
 
   const entries = registryQuery.data?.pages.flatMap((page) => page.servers) ?? [];
   const preview = filter === "All" && !terms;
@@ -275,81 +296,60 @@ export function McpWorkbench({
         MCP
       </h2>
 
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="sm:w-80 sm:shrink-0">
-              <WorkbenchSearch
-                id="mcp-catalog-search"
-                label={scope.kind === "shared" ? "Search MCP Registry" : "Search MCP servers"}
-                placeholder={
-                  scope.kind === "shared"
-                    ? "Search MCP servers & registry…"
-                    : "Filter Bot MCP servers or tools…"
-                }
-                value={search.text}
-                onChange={search.setText}
-              />
-            </div>
-            {scope.kind === "shared" && presetsExpanded ? (
-              <Select
-                aria-label="MCP category"
-                className="h-10 max-sm:min-h-11 pointer-coarse:min-h-11 rounded-xl border-border bg-card sm:bg-sidebar dark:sm:bg-background sm:w-52"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              >
-                {mcpFilters.map((category) => (
-                  <option key={category} value={category}>
-                    {category === "All" ? "All categories" : category}
-                    {category === "Configured" && configured.length ? ` (${configured.length})` : ""}
-                  </option>
-                ))}
-              </Select>
-            ) : null}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="sm:w-72 sm:shrink-0">
+            <WorkbenchSearch
+              id="mcp-catalog-search"
+              label={scope.kind === "shared" ? "Search MCP Registry" : "Search MCP servers"}
+              placeholder={scope.kind === "shared" ? "Search servers & registry…" : "Filter Bot MCP servers…"}
+              value={search.text}
+              onChange={search.setText}
+            />
           </div>
-          {extraActions ? <div className="flex flex-wrap items-center gap-2">{extraActions}</div> : null}
+          {scope.kind === "shared" && presetsExpanded ? (
+            <Select
+              aria-label="MCP category"
+              className="h-8 rounded-lg border-border bg-card text-xs sm:bg-sidebar dark:sm:bg-background sm:w-48"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            >
+              {mcpFilters.map((category) => (
+                <option key={category} value={category}>
+                  {category === "All" ? "All categories" : category}
+                  {category === "Configured" && configured.length ? ` (${configured.length})` : ""}
+                </option>
+              ))}
+            </Select>
+          ) : null}
         </div>
-
-        <WorkbenchFilterPills
-          label="Filter integrations by status"
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={[
-            { id: "all", label: `All (${configured.length})` },
-            { id: "ready", label: `${botId ? "Active" : "Ready"} (${readyServers.length})` },
-            {
-              id: "attention",
-              label: `Needs attention (${attentionServers.length})`,
-              tone: attentionServers.length > 0 ? "attention" : "neutral",
-            },
-            { id: "off", label: `Off (${disabledServers.length})` },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {filterOptions.length > 1 ? (
+            <WorkbenchFilterPills
+              label="Filter integrations by status"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={filterOptions}
+            />
+          ) : null}
+          {extraActions}
+        </div>
       </div>
 
-      {attentionServers.length > 0 && statusFilter !== "ready" && statusFilter !== "off" ? (
+      {failedServers.length > 0 && statusFilter !== "ready" && statusFilter !== "off" ? (
         <AttentionBanner
-          tone={
-            attentionServers.some((server) => server.state === "failed" || server.oauth === "reauthorize")
-              ? "negative"
-              : "notice"
-          }
+          tone="negative"
           label="Integrations needing attention"
           title={
-            attentionServers.length === 1
-              ? `${attentionServers[0]!.name} needs attention`
-              : `${attentionServers.length} MCP servers need attention`
+            failedServers.length === 1
+              ? `${failedServers[0]!.name} needs attention`
+              : `${failedServers.length} MCP servers need attention`
           }
-          description="Authorize, edit, or reload affected servers below so Bots can call their tools."
+          description="Reauthorize, edit, or reload affected servers below so Bots can call their tools."
           action={
             statusFilter !== "attention" ? (
-              <Button
-                size="xs"
-                variant="secondary"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                onClick={() => setStatusFilter("attention")}
-              >
-                Show only issues
+              <Button size="xs" variant="secondary" onClick={() => setStatusFilter("attention")}>
+                Show issues
               </Button>
             ) : undefined
           }
@@ -415,20 +415,19 @@ export function McpWorkbench({
 
       {scope.kind === "shared" && onAdd ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <div>
-              <h3 className="text-sm font-medium text-foreground">Official presets &amp; registry</h3>
+              <h3 className="text-sm font-medium text-foreground">Official presets</h3>
               <p className="text-xs text-muted-foreground">
-                {presetCount} preconfigured servers, or search the official MCP Registry above.
+                {presetCount} preconfigured servers, or search the MCP Registry above.
               </p>
             </div>
             {!terms && filter === "All" ? (
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="xs"
                 aria-expanded={presetsExpanded}
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
                 onClick={() => setShowPresets((open) => !open)}
               >
                 {presetsExpanded ? "Hide presets" : `Browse official presets (${presetCount})`}
@@ -590,8 +589,8 @@ function McpServerRow({
     badge.label !== "Authorized";
 
   return (
-    <li className="group relative flex flex-col gap-2.5 px-4 py-3 transition-colors hover:bg-muted/30 [overflow-wrap:anywhere]">
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+    <li className="group relative flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-muted/30 [overflow-wrap:anywhere]">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
         <button
           type="button"
           aria-label={`Inspect ${server.name}`}
@@ -605,7 +604,9 @@ function McpServerRow({
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm font-medium text-foreground">{server.name}</span>
-              <ScopeBadge scope={server.scope} overrides={server.overrides} />
+              {botId || server.overrides ? (
+                <ScopeBadge scope={server.scope} overrides={server.overrides} />
+              ) : null}
               {server.transport ? <Mono>{server.transport}</Mono> : null}
             </span>
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-normal text-muted-foreground">
@@ -620,7 +621,7 @@ function McpServerRow({
               ) : server.oauth === "authorize" ? (
                 <span>Browser sign-in required</span>
               ) : (
-                <span>Inspect settings and status</span>
+                <span>Streamable HTTP</span>
               )}
             </span>
           </span>
@@ -630,7 +631,7 @@ function McpServerRow({
           />
         </button>
 
-        <div className="flex flex-wrap items-center gap-2 pl-12 sm:shrink-0 sm:pl-0">
+        <div className="flex flex-wrap items-center gap-2 pl-10 sm:shrink-0 sm:pl-0">
           {botId && shared ? (
             <Link
               to="/integrations"
@@ -644,7 +645,7 @@ function McpServerRow({
             <Button
               size="xs"
               variant={server.oauth === "reauthorize" ? "default" : "outline"}
-              className="relative z-10 max-sm:min-h-10 pointer-coarse:min-h-10"
+              className="relative z-10"
               disabled={authorize.isPending}
               onClick={() => authorize.mutate({ name: server.name, scope: server.scope })}
             >
@@ -663,12 +664,12 @@ function McpServerRow({
       </div>
 
       {authorize.isError ? (
-        <div className="relative z-10 pl-12">
+        <div className="relative z-10 pl-10">
           <Failure error={authorize.error} title="Could not complete authorization" />
         </div>
       ) : null}
       {server.error ? (
-        <div className="ml-12 rounded-md bg-red-tint px-3 py-2 text-xs text-red">{server.error}</div>
+        <div className="ml-10 rounded-md bg-red-tint px-3 py-2 text-xs text-red">{server.error}</div>
       ) : null}
     </li>
   );

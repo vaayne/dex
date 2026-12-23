@@ -174,75 +174,63 @@ export function SkillsWorkbench({
         Skills
       </h2>
 
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="sm:w-80 sm:shrink-0">
-            <WorkbenchSearch
-              id="skill-catalog-search"
-              label="Search skill catalog"
-              placeholder={
-                scope.kind === "shared"
-                  ? "Search installed skills or catalog…"
-                  : "Filter Bot skills by name or description…"
-              }
-              value={search.text}
-              onChange={search.setText}
-              inputRef={inputRef}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="sm:w-72 sm:shrink-0">
+          <WorkbenchSearch
+            id="skill-catalog-search"
+            label="Search skill catalog"
+            placeholder={scope.kind === "shared" ? "Search skills or catalog…" : "Filter Bot skills…"}
+            value={search.text}
+            onChange={search.setText}
+            inputRef={inputRef}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {scope.kind === "bot" ? (
+            <WorkbenchFilterPills
+              label="Filter skills by scope"
+              value={scopeFilter}
+              onChange={setScopeFilter}
+              options={[
+                { id: "all", label: `All (${installed.length})` },
+                { id: "agent", label: `Bot (${botScoped.length})` },
+                { id: "dex", label: `Shared (${sharedScoped.length})` },
+                ...(projectScoped.length
+                  ? [{ id: "project" as const, label: `Project (${projectScoped.length})` }]
+                  : []),
+                ...(erroredSkills.length
+                  ? [
+                      {
+                        id: "attention" as const,
+                        label: `Errors (${erroredSkills.length})`,
+                        tone: "attention" as const,
+                      },
+                    ]
+                  : []),
+              ]}
             />
-          </div>
-          {extraActions || !onCreateOpenChange ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {extraActions}
-              {!onCreateOpenChange ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                  onClick={() => setCreateOpen(true)}
-                >
-                  <Plus aria-hidden /> New skill
-                </Button>
-              ) : null}
-            </div>
+          ) : erroredSkills.length > 0 ? (
+            <WorkbenchFilterPills
+              label="Filter shared skills"
+              value={scopeFilter}
+              onChange={setScopeFilter}
+              options={[
+                { id: "all", label: "All" },
+                {
+                  id: "attention",
+                  label: `Errors (${erroredSkills.length})`,
+                  tone: "attention",
+                },
+              ]}
+            />
+          ) : null}
+          {extraActions}
+          {!onCreateOpenChange ? (
+            <Button size="xs" variant="outline" onClick={() => setCreateOpen(true)}>
+              <Plus aria-hidden /> New skill
+            </Button>
           ) : null}
         </div>
-
-        {scope.kind === "bot" ? (
-          <WorkbenchFilterPills
-            label="Filter skills by scope"
-            value={scopeFilter}
-            onChange={setScopeFilter}
-            options={[
-              { id: "all", label: `All (${installed.length})` },
-              { id: "agent", label: `Bot (${botScoped.length})` },
-              { id: "dex", label: `Shared (${sharedScoped.length})` },
-              { id: "project", label: `Project (${projectScoped.length})` },
-              ...(erroredSkills.length
-                ? [
-                    {
-                      id: "attention" as const,
-                      label: `Needs attention (${erroredSkills.length})`,
-                      tone: "attention" as const,
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        ) : erroredSkills.length > 0 ? (
-          <WorkbenchFilterPills
-            label="Filter shared skills"
-            value={scopeFilter}
-            onChange={setScopeFilter}
-            options={[
-              { id: "all", label: `All (${installed.length})` },
-              {
-                id: "attention",
-                label: `Needs attention (${erroredSkills.length})`,
-                tone: "attention",
-              },
-            ]}
-          />
-        ) : null}
       </div>
 
       {erroredSkills.length > 0 && scopeFilter !== "attention" ? (
@@ -290,7 +278,9 @@ export function SkillsWorkbench({
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm font-medium text-foreground">{skill.name}</span>
-                        <ScopeBadge scope={skill.scope} overrides={skill.overrides} />
+                        {botId || skill.overrides ? (
+                          <ScopeBadge scope={skill.scope} overrides={skill.overrides} />
+                        ) : null}
                         {skill.error ? (
                           <StatusBadge status="failed" label="Invalid" tone="negative" size="sm" />
                         ) : null}
@@ -755,7 +745,7 @@ function SkillDetailDrawer({
             <div className="space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Path</span>
               <div>
-                <CopyChip value={detail.path} ariaLabel="Skill path" />
+                <CopyChip value={detail.path} ariaLabel="Skill path" boxed />
               </div>
             </div>
 

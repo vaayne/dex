@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import {
   Clock,
   KeyRound,
+  MoreHorizontal,
   Pencil,
   Plus,
   Puzzle,
@@ -52,6 +53,13 @@ import { Field, Select } from "../form";
 import { Facts, Mono, Note, Panel, Section } from "../page";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import { Input } from "../ui/input";
 import { StatusBadge } from "../ui/status-badge";
 import { Switch } from "../ui/switch";
@@ -130,6 +138,27 @@ export function PluginsWorkbench({
   const disabledCount = installed.filter((item) => !item.enabled).length;
   const attentionPlugins = installed.filter(hasHookIssue);
 
+  const filterOptions: {
+    id: "all" | "enabled" | "disabled" | "attention";
+    label: string;
+    tone?: "neutral" | "attention";
+  }[] = [
+    { id: "all", label: "All" },
+    ...(enabledCount > 0 && disabledCount > 0
+      ? [{ id: "enabled" as const, label: `Enabled (${enabledCount})` }]
+      : []),
+    ...(disabledCount > 0 ? [{ id: "disabled" as const, label: `Off (${disabledCount})` }] : []),
+    ...(attentionPlugins.length > 0
+      ? [
+          {
+            id: "attention" as const,
+            label: `Issues (${attentionPlugins.length})`,
+            tone: "attention" as const,
+          },
+        ]
+      : []),
+  ];
+
   const filteredInstalled = useMemo(() => {
     const bySearch = terms
       ? installed.filter(
@@ -187,36 +216,43 @@ export function PluginsWorkbench({
 
       {plugins?.available ? (
         <>
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="sm:w-80 sm:shrink-0">
-                <WorkbenchSearch
-                  id="plugins-search"
-                  label="Search plugins"
-                  placeholder="Filter installed or built-in plugins…"
-                  value={search}
-                  onChange={setSearch}
-                />
-              </div>
-              <input
-                ref={fileInputRef}
-                id="plugin-zip-upload"
-                aria-label="Upload a plugin ZIP"
-                type="file"
-                accept=".zip,application/zip"
-                disabled={preview.isPending}
-                className="sr-only"
-                onChange={(event) => {
-                  install.reset();
-                  upload(event);
-                }}
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="sm:w-72 sm:shrink-0">
+              <WorkbenchSearch
+                id="plugins-search"
+                label="Search plugins"
+                placeholder="Filter plugins…"
+                value={search}
+                onChange={setSearch}
               />
+            </div>
+            <input
+              ref={fileInputRef}
+              id="plugin-zip-upload"
+              aria-label="Upload a plugin ZIP"
+              type="file"
+              accept=".zip,application/zip"
+              disabled={preview.isPending}
+              className="sr-only"
+              onChange={(event) => {
+                install.reset();
+                upload(event);
+              }}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              {filterOptions.length > 1 ? (
+                <WorkbenchFilterPills
+                  label="Filter plugins by status"
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={filterOptions}
+                />
+              ) : null}
               {!externalFileInputRef ? (
                 <Button
                   type="button"
-                  size="sm"
+                  size="xs"
                   variant="outline"
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
                   disabled={preview.isPending}
                   onClick={() => fileInputRef.current?.click()}
                 >
@@ -225,26 +261,6 @@ export function PluginsWorkbench({
                 </Button>
               ) : null}
             </div>
-
-            <WorkbenchFilterPills
-              label="Filter plugins by status"
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={[
-                { id: "all", label: `All (${installed.length})` },
-                { id: "enabled", label: `Enabled (${enabledCount})` },
-                { id: "disabled", label: `Disabled (${disabledCount})` },
-                ...(attentionPlugins.length > 0
-                  ? [
-                      {
-                        id: "attention" as const,
-                        label: `Needs attention (${attentionPlugins.length})`,
-                        tone: "attention" as const,
-                      },
-                    ]
-                  : []),
-              ]}
-            />
           </div>
 
           {preview.isPending ? <Loading bare rows={2} /> : null}
@@ -261,22 +277,14 @@ export function PluginsWorkbench({
               }
               description="Inspect hook errors or Source failures below to restore delivery."
               action={
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                  onClick={() => setStatusFilter("attention")}
-                >
+                <Button size="xs" variant="secondary" onClick={() => setStatusFilter("attention")}>
                   Show issues
                 </Button>
               }
             />
           ) : null}
 
-          <Section
-            title="Installed plugins"
-            caption="Enable a plugin, edit its config, inspect granted permissions, and manage its webhook or poll Sources."
-          >
+          <Section title="Installed plugins">
             {filteredInstalled.length ? (
               <div className="space-y-4">
                 {filteredInstalled.map((plugin) => (
@@ -290,7 +298,7 @@ export function PluginsWorkbench({
                 description="Try clearing your search or switching the status filter."
                 action={
                   <Button
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     onClick={() => {
                       setSearch("");
@@ -305,15 +313,12 @@ export function PluginsWorkbench({
               <WorkbenchEmpty
                 icon={<Puzzle className="size-4" />}
                 title="No plugins installed"
-                description="Install a built-in plugin below or upload a signed plugin ZIP package from a trusted author."
+                description="Install a built-in plugin below or upload a plugin ZIP package."
               />
             )}
           </Section>
 
-          <Section
-            title="Available plugins"
-            caption="Review requested permissions before installing or updating. Only install ZIP packages from authors you trust."
-          >
+          <Section title="Available plugins">
             <Panel>
               <ul role="list" className="divide-y divide-border">
                 {filteredBuiltins.map((builtIn) => {
@@ -343,9 +348,6 @@ export function PluginsWorkbench({
                             <p className="break-words font-mono text-sm font-medium text-foreground">
                               {name}
                             </p>
-                            <Badge variant="secondary" className="h-5 border border-border/80 px-2 text-xs">
-                              Built-in
-                            </Badge>
                             <span className="text-xs text-muted-foreground">v{builtIn.manifest.version}</span>
                           </div>
                           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -357,12 +359,11 @@ export function PluginsWorkbench({
                         </div>
                       </div>
                       {upToDate ? (
-                        <StatusBadge status="done" label="Installed" tone="positive" size="sm" />
+                        <span className="text-xs text-muted-foreground">Installed</span>
                       ) : (
                         <Button
                           variant="outline"
-                          size="sm"
-                          className="max-sm:min-h-10 pointer-coarse:min-h-10"
+                          size="xs"
                           disabled={preview.isPending}
                           onClick={() => {
                             install.reset();
@@ -636,9 +637,9 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
 
   return (
     <Panel className="divide-y divide-border">
-      <div className="space-y-3 p-4">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5 sm:flex sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-3 sm:flex-1">
+      <div className="space-y-3 px-4 py-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <span className={workbenchIconTile} aria-hidden>
               {plugin.manifest.trigger.webhook ? (
                 <Webhook className="size-4" />
@@ -646,23 +647,18 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
                 <Puzzle className="size-4" />
               )}
             </span>
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-mono text-sm font-semibold text-foreground break-words">{name}</h3>
                 <span className="text-xs text-muted-foreground">v{plugin.manifest.version}</span>
-                <StatusBadge
-                  status={issue ? "failed" : plugin.enabled ? "done" : "idle"}
-                  label={issue ? "Needs attention" : plugin.enabled ? "Enabled" : "Disabled"}
-                  tone={issue ? "negative" : plugin.enabled ? "positive" : "neutral"}
-                  size="sm"
-                />
+                {issue ? <StatusBadge status="failed" label="Error" tone="negative" size="sm" /> : null}
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                {plugin.manifest.trigger.webhook ? <span>Webhook trigger</span> : null}
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                {plugin.manifest.trigger.webhook ? <span>Webhook</span> : null}
                 {plugin.manifest.trigger.poll ? (
                   <span className="inline-flex items-center gap-1">
                     <Clock className="size-3" aria-hidden />
-                    Polls every {Math.round(plugin.manifest.trigger.poll.intervalSeconds / 60)} min
+                    Poll {Math.round(plugin.manifest.trigger.poll.intervalSeconds / 60)}m
                   </span>
                 ) : null}
                 {plugin.permissions.tools.length > 0 ? (
@@ -672,13 +668,13 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
                   </span>
                 ) : null}
                 <span className="tabular-nums">
-                  {sourceList.length} {sourceList.length === 1 ? "Source" : "Sources"}
+                  · {sourceList.length} {sourceList.length === 1 ? "Source" : "Sources"}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center justify-self-end sm:order-3 sm:border-l sm:border-border sm:pl-3">
+          <div className="flex shrink-0 items-center gap-2">
             <Switch
               checked={plugin.enabled}
               disabled={toggle.isPending}
@@ -688,26 +684,33 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
                 toggle.mutate(checked);
               }}
             />
-          </div>
-
-          <div className="col-span-2 flex flex-wrap items-center gap-1.5 sm:order-2 sm:shrink-0">
-            <Button variant="outline" size="xs" onClick={() => setDialog("config")}>
-              <Settings2 className="size-3.5" aria-hidden /> Config
-            </Button>
-            <Button variant="outline" size="xs" onClick={() => setDialog("permissions")}>
-              <ShieldCheck className="size-3.5" aria-hidden /> Permissions
-            </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="text-red hover:bg-red-tint hover:text-red"
-              onClick={() => {
-                remove.reset();
-                setDialog("delete");
-              }}
-            >
-              <Trash2 className="size-3.5" aria-hidden /> Delete plugin
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon-xs" aria-label={`More actions for ${name}`}>
+                    <MoreHorizontal className="size-4" aria-hidden />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setDialog("config")}>
+                  <Settings2 className="size-4" aria-hidden /> Config
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setDialog("permissions")}>
+                  <ShieldCheck className="size-4" aria-hidden /> Permissions
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    remove.reset();
+                    setDialog("delete");
+                  }}
+                >
+                  <Trash2 className="size-4" aria-hidden /> Delete plugin
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
@@ -715,14 +718,11 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
         {toggle.isError ? <Failure title="Could not change the plugin" error={toggle.error} /> : null}
       </div>
 
-      <div className="bg-muted/20 px-4 py-3.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-baseline gap-2">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sources</h4>
-            <span className="text-xs tabular-nums text-muted-foreground">{sourceList.length}</span>
-          </div>
-          <Button variant="outline" size="xs" onClick={() => setDialog("source")}>
-            <Plus className="size-3.5" aria-hidden /> Create Source
+      <div className="bg-muted/20 px-4 py-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-xs font-medium text-muted-foreground">Sources</h4>
+          <Button variant="ghost" size="xs" onClick={() => setDialog("source")}>
+            <Plus className="size-3" aria-hidden /> Create Source
           </Button>
         </div>
 
@@ -734,11 +734,7 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
             retry={() => void sources.refetch()}
           />
         ) : null}
-        {sources.data?.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            No Sources yet. Create a Source to get a webhook URL or configure polling and secrets.
-          </p>
-        ) : null}
+        {sources.data?.length === 0 ? <p className="text-xs text-muted-foreground">No Sources yet.</p> : null}
         {sourceList.length > 0 ? (
           <ul role="list" className="divide-y divide-border/70 border-t border-border/70">
             {sourceList.map((source) => (
@@ -811,47 +807,56 @@ function SourceRow({
   });
 
   return (
-    <li className="space-y-2 py-3 first:pt-2.5 last:pb-0">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <li className="space-y-1.5 py-2.5 last:pb-0">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <p className="text-sm font-medium text-foreground break-words">{source.name}</p>
-          <StatusBadge
-            status={source.lastError ? "failed" : source.enabled ? "done" : "idle"}
-            label={source.lastError ? "Error" : source.enabled ? "Active" : "Disabled"}
-            tone={source.lastError ? "negative" : source.enabled ? "positive" : "neutral"}
-            size="sm"
-          />
+          {source.lastError ? (
+            <StatusBadge status="failed" label="Error" tone="negative" size="sm" />
+          ) : !source.enabled ? (
+            <StatusBadge status="idle" label="Off" tone="neutral" size="sm" />
+          ) : null}
           {source.holdUnmatched ? (
             <Badge variant="outline" className="h-5 px-2 text-xs">
               Holds unmatched
             </Badge>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+        <div className="flex shrink-0 items-center gap-1">
           {plugin.manifest.config.secrets.map((secretName) => (
             <Button key={secretName} size="xs" variant="outline" onClick={() => setSecret(secretName)}>
               <KeyRound className="size-3" aria-hidden /> Set {secretName}
             </Button>
           ))}
-          <Button size="xs" variant="outline" onClick={() => setDialog("edit")}>
-            <Pencil className="size-3" aria-hidden /> Edit Source
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            className="text-red hover:bg-red-tint hover:text-red"
-            onClick={() => {
-              remove.reset();
-              setDialog("delete");
-            }}
-          >
-            <Trash2 className="size-3" aria-hidden /> Delete Source
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="ghost" size="icon-xs" aria-label={`More actions for ${source.name}`}>
+                  <MoreHorizontal className="size-4" aria-hidden />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setDialog("edit")}>
+                <Pencil className="size-4" aria-hidden /> Edit Source
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => {
+                  remove.reset();
+                  setDialog("delete");
+                }}
+              >
+                <Trash2 className="size-4" aria-hidden /> Delete Source
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
       {plugin.manifest.trigger.webhook ? (
         <div>
-          <CopyChip value={hookURL} ariaLabel="Webhook URL" />
+          <CopyChip value={hookURL} ariaLabel="Webhook URL" className="text-muted-foreground" />
         </div>
       ) : null}
       {plugin.manifest.trigger.poll ? (

@@ -1,6 +1,7 @@
 import { useMemo, useState, type Ref } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { KeyRound, Plus, RefreshCw, Shield, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { KeyRound, Plus, Shield, Trash2 } from "lucide-react";
 import {
   deleteVaultMutation,
   getOnePasswordOptions,
@@ -12,6 +13,7 @@ import {
 import type { IntegrationScope, OnePassword, OnePasswordMode } from "../../api/generated/types.gen";
 import { useApp } from "../../lib/app-state";
 import { errorText, queryClient } from "../../lib/queries";
+import { cn } from "../../lib/utils";
 import { Confirm } from "../confirm";
 import { AdaptiveOverlay } from "../dialog";
 import { Failure, Loading, Spinner } from "../feedback";
@@ -24,7 +26,6 @@ import {
   CopyChip,
   ScopeBadge,
   WorkbenchEmpty,
-  WorkbenchFilterPills,
   WorkbenchSearch,
   workbenchIconTile,
 } from "./workbench";
@@ -32,6 +33,17 @@ import {
 export type SecretsWorkbenchScope = { kind: "shared" } | { kind: "bot"; botId: string };
 
 const vaultNamePattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function filterAndSortSecrets<T extends { name: string }>(list: readonly T[], terms: string) {
+  const filtered = terms
+    ? list.filter(
+        (entry) =>
+          entry.name.toLowerCase().includes(terms) || `vault:${entry.name}`.toLowerCase().includes(terms),
+      )
+    : list;
+
+  return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+}
 
 const onePasswordModes = [
   { value: "off", label: "Off" },
@@ -88,7 +100,6 @@ export function SecretsWorkbench({
   const onePasswordQuery = useQuery({ ...getOnePasswordOptions(), enabled: scope.kind === "shared" });
 
   const [search, setSearch] = useState("");
-  const [scopeFilter, setScopeFilter] = useState<"all" | "agent" | "dex">("all");
   const [internalCreateOpen, setInternalCreateOpen] = useState(false);
 
   const createOpen = controlledCreateOpen ?? internalCreateOpen;
@@ -124,31 +135,15 @@ export function SecretsWorkbench({
   const sharedNames = useMemo(() => new Set(sharedEntries.map((entry) => entry.name)), [sharedEntries]);
   const terms = search.trim().toLowerCase();
 
-  const visibleEntries = useMemo(() => {
-    const base =
-      scope.kind === "shared"
-        ? sharedEntries
-        : scopeFilter === "agent"
-          ? botEntries
-          : scopeFilter === "dex"
-            ? sharedEntries
-            : [...botEntries, ...sharedEntries];
+  const primaryEntries = useMemo(
+    () => filterAndSortSecrets(scope.kind === "bot" ? botEntries : sharedEntries, terms),
+    [scope.kind, botEntries, sharedEntries, terms],
+  );
 
-    const filtered = terms
-      ? base.filter(
-          (entry) =>
-            entry.name.toLowerCase().includes(terms) ||
-            `vault:${entry.name}`.toLowerCase().includes(terms) ||
-            entry.scope.toLowerCase().includes(terms),
-        )
-      : base;
-
-    return [...filtered].sort((a, b) => {
-      if (a.scope !== b.scope) return a.scope === "agent" ? -1 : 1;
-
-      return a.name.localeCompare(b.name);
-    });
-  }, [scope.kind, scopeFilter, sharedEntries, botEntries, terms]);
+  const inheritedSharedEntries = useMemo(
+    () => (scope.kind === "bot" ? filterAndSortSecrets(sharedEntries, terms) : []),
+    [scope.kind, sharedEntries, terms],
+  );
 
   const busy = remove.isPending;
   const existingNames = targetScope === "agent" ? botNames : sharedNames;
@@ -174,51 +169,23 @@ export function SecretsWorkbench({
 
       <Section
         title="Secret vault"
-        caption={
-          scope.kind === "bot"
-            ? "Write-only encrypted secrets for this Bot. Overrides shared secrets with the same name. Reference as vault:NAME."
-            : "Encrypted with age and strictly write-only. Reference in MCP headers, env, or tools as vault:NAME."
-        }
         action={
           !onCreateOpenChange ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="max-sm:min-h-10 pointer-coarse:min-h-10"
-              onClick={() => setCreateOpen(true)}
-            >
+            <Button size="xs" variant="outline" onClick={() => setCreateOpen(true)}>
               <Plus className="size-3.5" aria-hidden /> Add secret
             </Button>
           ) : undefined
         }
       >
-        <div className="space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="sm:w-80 sm:shrink-0">
-              <WorkbenchSearch
-                id="vault-secrets-search"
-                label="Search secrets"
-                placeholder="Filter by vault:NAME…"
-                value={search}
-                onChange={setSearch}
-              />
-            </div>
-            {scope.kind === "bot" ? (
-              <WorkbenchFilterPills
-                label="Filter secrets by scope"
-                value={scopeFilter}
-                onChange={setScopeFilter}
-                options={[
-                  { id: "all", label: `All (${botEntries.length + sharedEntries.length})` },
-                  { id: "agent", label: `Bot (${botEntries.length})` },
-                  { id: "dex", label: `Shared (${sharedEntries.length})` },
-                ]}
-              />
-            ) : (
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {sharedEntries.length} shared {sharedEntries.length === 1 ? "secret" : "secrets"}
-              </span>
-            )}
+        <div className="space-y-3">
+          <div className="sm:w-72">
+            <WorkbenchSearch
+              id="vault-secrets-search"
+              label="Search secrets"
+              placeholder="Filter by vault:NAME…"
+              value={search}
+              onChange={setSearch}
+            />
           </div>
 
           {vaultQuery.isError ? (
@@ -229,83 +196,57 @@ export function SecretsWorkbench({
             />
           ) : vaultQuery.isPending ? (
             <Loading rows={2} />
-          ) : visibleEntries.length > 0 ? (
+          ) : primaryEntries.length > 0 ? (
             <Panel>
               <ul role="list" className="divide-y divide-border">
-                {visibleEntries.map((entry) => {
-                  const isOwn = entry.scope === targetScope;
+                {primaryEntries.map((entry) => {
                   const overridesShared = entry.scope === "agent" && sharedNames.has(entry.name);
-
-                  const overriddenByBot =
-                    scope.kind === "bot" && entry.scope === "dex" && botNames.has(entry.name);
 
                   return (
                     <li
                       key={`${entry.scope}:${entry.name}`}
-                      className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-3 [overflow-wrap:anywhere]"
+                      className="flex items-center justify-between gap-2 px-4 py-3 sm:gap-3 [overflow-wrap:anywhere]"
                     >
-                      <div className="flex min-w-0 flex-1 items-start gap-3">
-                        <span className={workbenchIconTile} aria-hidden>
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className={cn(workbenchIconTile, "hidden sm:flex")} aria-hidden>
                           <KeyRound className="size-4" />
                         </span>
-                        <div className="min-w-0 flex-1 space-y-1">
+                        <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <CopyChip value={`vault:${entry.name}`} ariaLabel={`vault:${entry.name}`} />
-                            <ScopeBadge
-                              scope={entry.scope}
-                              overrides={overridesShared}
-                              overriddenByBot={overriddenByBot}
-                            />
+                            {overridesShared ? <ScopeBadge scope={entry.scope} overrides /> : null}
                           </div>
                           <p className="text-xs text-muted-foreground tabular-nums">
                             Updated{" "}
                             <time dateTime={entry.updatedAt}>
-                              {new Date(entry.updatedAt).toLocaleString()}
+                              {new Date(entry.updatedAt).toLocaleDateString()}
                             </time>
                           </p>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 pl-12 sm:shrink-0 sm:pl-0">
-                        {isOwn ? (
-                          <>
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              aria-label={`Replace ${entry.name}`}
-                              className="max-sm:min-h-10 pointer-coarse:min-h-10"
-                              disabled={busy}
-                              onClick={() => setReplacing({ name: entry.name, scope: entry.scope })}
-                            >
-                              <RefreshCw className="size-3.5" aria-hidden /> Replace
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="xs"
-                              aria-label={`Delete ${entry.name}`}
-                              className="text-red hover:bg-red-tint hover:text-red max-sm:min-h-10 pointer-coarse:min-h-10"
-                              disabled={busy}
-                              onClick={() => {
-                                remove.reset();
-                                setDeleting({ name: entry.name, scope: entry.scope });
-                              }}
-                            >
-                              <Trash2 className="size-3.5" aria-hidden /> Delete
-                            </Button>
-                          </>
-                        ) : !overriddenByBot ? (
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            aria-label={`Override ${entry.name} for this Bot`}
-                            className="max-sm:min-h-10 pointer-coarse:min-h-10"
-                            disabled={busy}
-                            onClick={() =>
-                              setReplacing({ name: entry.name, scope: "agent", isOverride: true })
-                            }
-                          >
-                            Override for Bot
-                          </Button>
-                        ) : null}
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          aria-label={`Replace ${entry.name}`}
+                          disabled={busy}
+                          onClick={() => setReplacing({ name: entry.name, scope: entry.scope })}
+                        >
+                          Replace
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Delete ${entry.name}`}
+                          className="text-muted-foreground hover:bg-red-tint hover:text-red"
+                          disabled={busy}
+                          onClick={() => {
+                            remove.reset();
+                            setDeleting({ name: entry.name, scope: entry.scope });
+                          }}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden />
+                        </Button>
                       </div>
                     </li>
                   );
@@ -315,29 +256,16 @@ export function SecretsWorkbench({
           ) : (
             <WorkbenchEmpty
               icon={<KeyRound className="size-4" />}
-              title={
-                terms
-                  ? "No matching secrets"
-                  : scopeFilter !== "all"
-                    ? "No secrets at this scope"
-                    : "No secrets at this level."
-              }
+              title={terms ? "No matching secrets" : "No secrets at this level."}
               description={
                 terms
                   ? "Try another vault name or clear the search filter."
                   : "Add a secret to reference it safely via vault:NAME without pasting raw tokens."
               }
               action={
-                terms || scopeFilter !== "all" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setSearch("");
-                      setScopeFilter("all");
-                    }}
-                  >
-                    Clear filters
+                terms ? (
+                  <Button size="xs" variant="outline" onClick={() => setSearch("")}>
+                    Clear filter
                   </Button>
                 ) : undefined
               }
@@ -345,6 +273,71 @@ export function SecretsWorkbench({
           )}
         </div>
       </Section>
+
+      {scope.kind === "bot" ? (
+        <Section
+          title="Shared secrets"
+          action={
+            <Link
+              to="/integrations"
+              search={{ section: "secrets" }}
+              className="text-xs text-muted-foreground underline hover:text-foreground"
+            >
+              Manage in Integrations
+            </Link>
+          }
+        >
+          {vaultQuery.isPending ? (
+            <Loading rows={1} />
+          ) : inheritedSharedEntries.length > 0 ? (
+            <Panel>
+              <ul role="list" className="divide-y divide-border">
+                {inheritedSharedEntries.map((entry) => {
+                  const overriddenByBot = botNames.has(entry.name);
+
+                  return (
+                    <li
+                      key={`dex:${entry.name}`}
+                      className="flex items-center justify-between gap-2 px-4 py-3 sm:gap-3 [overflow-wrap:anywhere]"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className={cn(workbenchIconTile, "hidden sm:flex")} aria-hidden>
+                          <KeyRound className="size-4" />
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CopyChip value={`vault:${entry.name}`} ariaLabel={`vault:${entry.name}`} />
+                            <ScopeBadge scope="dex" overriddenByBot={overriddenByBot} />
+                          </div>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            Updated{" "}
+                            <time dateTime={entry.updatedAt}>
+                              {new Date(entry.updatedAt).toLocaleDateString()}
+                            </time>
+                          </p>
+                        </div>
+                      </div>
+                      {!overriddenByBot ? (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          aria-label={`Override ${entry.name} for this Bot`}
+                          disabled={busy}
+                          onClick={() => setReplacing({ name: entry.name, scope: "agent", isOverride: true })}
+                        >
+                          Override
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          ) : (
+            <Note>{terms ? "No matching shared secrets." : "No shared secrets configured yet."}</Note>
+          )}
+        </Section>
+      ) : null}
 
       {scope.kind === "shared" ? (
         <OnePasswordWorkbench

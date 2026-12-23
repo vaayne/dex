@@ -26,7 +26,7 @@ export function WorkbenchSearch({
   return (
     <div className={cn("relative w-full", className)}>
       <Search
-        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
         aria-hidden
       />
       <Input
@@ -38,8 +38,8 @@ export function WorkbenchSearch({
         maxLength={200}
         placeholder={placeholder}
         className={cn(
-          "h-10 rounded-xl border-border bg-card pl-[calc(2rem_+_4px)] sm:bg-sidebar dark:sm:bg-background max-sm:min-h-11 pointer-coarse:min-h-11 focus-visible:ring-1 focus-visible:ring-ring",
-          value ? "pr-10" : "",
+          "h-8 rounded-lg border-border bg-card pl-8 text-sm sm:bg-sidebar dark:sm:bg-background focus-visible:ring-1 focus-visible:ring-ring",
+          value ? "pr-8" : "",
         )}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -48,7 +48,7 @@ export function WorkbenchSearch({
           type="button"
           aria-label={`Clear ${label.toLowerCase()}`}
           onClick={() => onChange("")}
-          className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="size-3.5" aria-hidden />
         </button>
@@ -69,14 +69,18 @@ export function WorkbenchFilterPills<T extends string>({
   onChange: (next: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted/70 p-0.5"
+    >
       {options.map((pill) => (
         <button
           key={pill.id}
           type="button"
           aria-pressed={value === pill.id}
           onClick={() => onChange(pill.id)}
-          className="inline-flex min-h-8 max-sm:min-h-10 pointer-coarse:min-h-10 items-center gap-1.5 rounded-full border border-border bg-transparent px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/15 aria-pressed:bg-foreground aria-pressed:font-medium aria-pressed:text-background"
+          className="inline-flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground"
         >
           {pill.tone === "attention" ? (
             <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
@@ -145,7 +149,7 @@ export function AttentionBanner({
     <section
       aria-label={label}
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3",
+        "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-2.5",
         negative ? "bg-red-tint" : "bg-orange-tint",
       )}
     >
@@ -229,11 +233,13 @@ export function CopyChip({
   value,
   label,
   ariaLabel,
+  boxed = false,
   className,
 }: {
   value: string;
   label?: string;
   ariaLabel?: string;
+  boxed?: boolean;
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
@@ -251,7 +257,8 @@ export function CopyChip({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center gap-1 rounded-lg border border-border/80 bg-muted/40 py-0.5 pr-1 pl-2 sm:gap-1.5 sm:pl-2.5",
+        "inline-flex max-w-full items-center gap-1",
+        boxed ? "rounded-lg border border-border/80 bg-muted/40 py-1 pr-1 pl-2.5" : "",
         className,
       )}
     >
@@ -263,16 +270,16 @@ export function CopyChip({
       </code>
       <Button
         type="button"
-        size="xs"
+        size="icon-xs"
         variant="ghost"
         aria-label={copied ? "Copied" : `Copy ${ariaLabel ?? value}`}
-        className="size-6 shrink-0 rounded-md p-0 max-sm:size-8 pointer-coarse:size-8"
+        className="shrink-0 rounded-md text-muted-foreground hover:text-foreground"
         onClick={() => void copy()}
       >
         {copied ? (
-          <Check className="size-3.5 text-green" aria-hidden />
+          <Check className="size-3 text-green" aria-hidden />
         ) : (
-          <Copy className="size-3.5 text-muted-foreground" aria-hidden />
+          <Copy className="size-3" aria-hidden />
         )}
       </Button>
     </span>
@@ -280,4 +287,4 @@ export function CopyChip({
 }
 
 export const workbenchIconTile =
-  "flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground";
+  "flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/40 text-foreground";
