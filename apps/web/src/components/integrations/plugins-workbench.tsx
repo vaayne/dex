@@ -129,7 +129,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                   <Button
                     variant="outline"
                     size="sm"
-                    className="min-h-11 rounded-lg"
+                    className="rounded-lg max-sm:min-h-11"
                     disabled={inspect.isPending || install.isPending}
                     onClick={() => ref.current?.click()}
                   >
@@ -157,8 +157,9 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                 </div>
               ))}
               <Button
+                aria-label="New plugin"
                 size="sm"
-                className="min-h-11 rounded-lg"
+                className="rounded-lg max-sm:min-h-11"
                 disabled={inspect.isPending || install.isPending}
                 onClick={() => {
                   inspect.reset();

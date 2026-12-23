@@ -1745,7 +1745,7 @@ test("Integrations pages use flat single-layer cards and aligned controls across
   const tabs = [
     { section: "mcp", buttonLabel: "Add MCP server" },
     { section: "skills", buttonLabel: "New skill" },
-    { section: "plugins", buttonLabel: "Upload plugin ZIP" },
+    { section: "plugins", buttonLabel: "New plugin" },
     { section: "secrets", buttonLabel: "Add secret" },
   ] as const;
 
