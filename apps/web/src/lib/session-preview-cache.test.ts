@@ -4,6 +4,7 @@ import {
   clearAllSessionPreviews,
   deleteSessionPreview,
   getSessionPreview,
+  previewCacheEpoch,
   setSessionPreview,
 } from "./session-preview-cache";
 
@@ -47,15 +48,20 @@ describe("session preview cache", () => {
     expect(getSessionPreview("default", 21)).toHaveLength(1);
   });
 
-  test("deletes individual sessions and clears all previews on auth reset", () => {
+  test("deletes individual sessions, clears all previews on auth reset, and advances epoch", () => {
     setSessionPreview("default", 1, [user("u1", "A")]);
     setSessionPreview("default", 2, [user("u2", "B")]);
+    const beforeDelete = previewCacheEpoch();
 
     deleteSessionPreview("default", 1);
+    expect(previewCacheEpoch()).toBeGreaterThan(beforeDelete);
     expect(getSessionPreview("default", 1)).toBeUndefined();
     expect(getSessionPreview("default", 2)).toHaveLength(1);
 
+    const beforeClear = previewCacheEpoch();
+
     clearAllSessionPreviews();
+    expect(previewCacheEpoch()).toBeGreaterThan(beforeClear);
     expect(getSessionPreview("default", 2)).toBeUndefined();
   });
 });

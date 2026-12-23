@@ -14,7 +14,12 @@ import { checkSession } from "./session";
 import { dexTool } from "./tools";
 import { documentInBackground, isNativeThinShell, isNativeWorkspace, postNativeHost } from "./native-host";
 import { sessionDetailOptions } from "./prefetch";
-import { deleteSessionPreview, getSessionPreview, setSessionPreview } from "./session-preview-cache";
+import {
+  deleteSessionPreview,
+  getSessionPreview,
+  previewCacheEpoch,
+  setSessionPreview,
+} from "./session-preview-cache";
 
 const eventTypes = ["snapshot", "item", "append", "run", "child", "notifications", "cli", "queue"];
 
@@ -43,6 +48,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
   const reconnect = useRef<(() => void) | null>(null);
   const latestState = useRef(state);
   const hasSnapshot = useRef(false);
+  const snapshotEpoch = useRef(-1);
 
   useEffect(() => {
     latestState.current = state;
@@ -59,6 +65,9 @@ export function useSessionStream(sessionId: number, knownMain = false) {
   const canConnect = knownMain || (session.isSuccess && !session.isPlaceholderData);
 
   useEffect(() => {
+    hasSnapshot.current = false;
+    snapshotEpoch.current = -1;
+
     if (!canConnect) return;
     let source: EventSource;
     let snapshotSeen = false;
@@ -124,6 +133,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
           if (event.type === "snapshot") {
             snapshotSeen = true;
             hasSnapshot.current = true;
+            snapshotEpoch.current = previewCacheEpoch();
             setPreviewItems(undefined);
             setSessionPreview(botId, sessionId, event.items);
           }
@@ -131,7 +141,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
           setState((previous) => {
             const next = applySessionEvent(previous, event);
 
-            if (event.type === "run" && !event.running) {
+            if (event.type === "run" && !event.running && snapshotEpoch.current === previewCacheEpoch()) {
               setSessionPreview(botId, sessionId, liveWindowItems(next));
             }
 
@@ -211,7 +221,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
         rafId = null;
       }
 
-      if (hasSnapshot.current) {
+      if (hasSnapshot.current && snapshotEpoch.current === previewCacheEpoch()) {
         const finalState =
           pendingAppends.size > 0
             ? applyPendingAppends(latestState.current, pendingAppends)

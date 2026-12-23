@@ -104,11 +104,11 @@ function BotView() {
       </div>
     </MainPane>
   ) : (
-    <BotPane settings={settings.data} />
+    <BotPane settings={settings.data} botConfirmed={!settings.isPlaceholderData} />
   );
 }
 
-function BotPane({ settings }: { settings: Settings }) {
+function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed: boolean }) {
   const { activity, phone, registerSwitcher } = useContext(ShellContext);
   const botId = useBotId();
   const queryClient = useQueryClient();
@@ -147,7 +147,8 @@ function BotPane({ settings }: { settings: Settings }) {
   // is always an explicit click.
   const chatRoute = onMain || openSession > 0;
 
-  const effectiveRunnerId = confirmedShown ? effectiveSessionRunner(confirmedShown, settings.bot) : "";
+  const effectiveRunnerId =
+    botConfirmed && confirmedShown ? effectiveSessionRunner(confirmedShown, settings.bot) : "";
 
   const runners = useQuery({
     ...listRunnersOptions(),
@@ -162,7 +163,28 @@ function BotPane({ settings }: { settings: Settings }) {
       ? { id: "local", name: "Local", kind: "local", runner: { online: true } }
       : runners.data?.runners.find((env) => env.id === effectiveRunnerId);
 
+  // If the session binds to a newly registered remote Runner while listRunners
+  // still holds only local entries, refresh once so the Remote desktop entry appears.
+  const refetchRunners = runners.refetch;
+  const lastMissingRunner = useRef("");
+
+  const runnerMissing =
+    Boolean(effectiveRunnerId) && effectiveRunnerId !== "local" && runners.isSuccess && !desktopRunner;
+
+  useEffect(() => {
+    if (!runnerMissing) {
+      lastMissingRunner.current = "";
+
+      return;
+    }
+
+    if (lastMissingRunner.current === effectiveRunnerId) return;
+    lastMissingRunner.current = effectiveRunnerId;
+    void refetchRunners();
+  }, [runnerMissing, effectiveRunnerId, refetchRunners]);
+
   const desktopAvailable =
+    botConfirmed &&
     Boolean(confirmedShown) &&
     chatRoute &&
     (effectiveRunnerId === "local" || desktopRunner?.kind === "runner");

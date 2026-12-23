@@ -739,6 +739,7 @@ function Session({
     attachments: Attachment[],
     answersQuestionId?: string,
     mode: MessageInput["mode"] = "followUp",
+    clearDraftOnSuccess = true,
   ) {
     if (runnerBlock || settingsPending) throw new Error(reason ?? "Saving session settings");
     abort.reset();
@@ -785,7 +786,8 @@ function Session({
       }
 
       failedMessage.current = null;
-      setDraft((current) => (current.trim() === text ? "" : current));
+
+      if (clearDraftOnSuccess) setDraft((current) => (current.trim() === text ? "" : current));
       files.sent(ids);
 
       // A plain message leaves the question as it was; refresh session lists in the background.
@@ -811,7 +813,7 @@ function Session({
     setJump(false);
 
     try {
-      await sendText(text, files.ready, undefined, mode);
+      await sendText(text, files.ready, undefined, mode, false);
     } catch (cause) {
       setDraft((current) => (current ? current : previousDraft));
       throw cause;

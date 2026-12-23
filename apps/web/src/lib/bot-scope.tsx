@@ -26,12 +26,20 @@ export function useBotSettings(botId: string) {
   const refetch = () => Promise.all([settings.refetch(), bot.refetch()]);
 
   if (settings.isPending || bot.isPending)
-    return { isPending: true, isError: false, data: undefined, error: null, refetch } as const;
+    return {
+      isPending: true,
+      isError: false,
+      isPlaceholderData: false,
+      data: undefined,
+      error: null,
+      refetch,
+    } as const;
 
   if (settings.isError || bot.isError)
     return {
       isPending: false,
       isError: true,
+      isPlaceholderData: false,
       data: undefined,
       error: settings.error ?? bot.error,
       refetch,
@@ -40,6 +48,7 @@ export function useBotSettings(botId: string) {
   return {
     isPending: false,
     isError: false,
+    isPlaceholderData: bot.isPlaceholderData,
     data: { ...settings.data, bot: bot.data },
     error: null,
     refetch,
