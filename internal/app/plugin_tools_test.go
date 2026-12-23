@@ -116,6 +116,57 @@ func TestUserCallsAnIndividuallyGrantedToolWithoutASource(t *testing.T) {
 	}
 }
 
+func TestUserKeepsGrantedToolsWhenTogglingSources(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	id := d.mainSession(t)
+	manifest := strings.Replace(notesToolsManifest, `"tools":{`, `"sources":{
+		"config":{"schema":{"type":"object"},"secrets":[]},"webhook":{"maxBody":1024}
+	},"tools":{`, 1)
+	script := strings.Replace(notesToolsScript, `{ tools:`, `{
+		webhook() { return {response:{status:204}, events:[]}; },
+		tools:`, 1)
+
+	// Given a dual-module package with an active Source and a granted tool.
+	pkg := installPluginFixture(t, d, manifest, script)
+	setSources := func(enabled bool) {
+		t.Helper()
+		d.must(t, http.MethodPut, pluginSettings+"/notes/modules/sources/enabled", api.PluginModuleEnableInput{
+			Enabled: enabled, Digest: pkg.Digest,
+		}, nil, http.StatusOK)
+	}
+	setSources(true)
+	var source api.Source
+	d.must(t, http.MethodPost, "/api/settings/sources", api.CreateSourceInput{
+		Name: "Notes", Plugin: "notes", BotId: "default", Config: api.PluginConfig{}, Enabled: true,
+	}, &source, http.StatusCreated)
+	if source.HookPath == nil {
+		t.Fatal("missing webhook path")
+	}
+	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "list"}})
+	waitToolReload(t, d)
+	if got := taskTurn(t, d, id, `notes_list {}`); got != "tool: notes list" {
+		t.Fatalf("tool before toggling Sources: %q", got)
+	}
+	pluginRequest(t, d, http.MethodPost, *source.HookPath, "", nil, nil, http.StatusNoContent)
+
+	// When the Owner disables and enables Sources, the delivery route follows that setting.
+	// Then the same Bot can still call the tool after each reload with its existing grant.
+	for _, enabled := range []bool{false, true} {
+		setSources(enabled)
+		want := http.StatusNotFound
+		if enabled {
+			want = http.StatusNoContent
+		}
+		pluginRequest(t, d, http.MethodPost, *source.HookPath, "", nil, nil, want)
+		waitToolReload(t, d)
+		if got := taskTurn(t, d, id, `notes_list {}`); got != "tool: notes list" {
+			t.Fatalf("tool with Sources enabled=%t: %q", enabled, got)
+		}
+	}
+}
+
 func TestUserToolSharesItsOwnCredentialAndCannotUseADeclaredWriteMethod(t *testing.T) {
 	t.Parallel()
 	const toolSecret = "synthetic-tools-credential"

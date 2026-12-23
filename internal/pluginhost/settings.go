@@ -209,14 +209,15 @@ func (s *Service) SetPluginModuleEnabled(ctx context.Context, req api.SetPluginM
 			return nil, invalid("plugin has no Tools module")
 		}
 		err = affected(s.q.SetPluginToolsEnabled(ctx, sqlc.SetPluginToolsEnabledParams{Name: req.Name, Enabled: flag(req.Body.Enabled)}))
-		if err == nil {
-			s.notifyTools(ctx, req.Name)
-		}
 	default:
 		return nil, invalid("module must be sources or tools")
 	}
 	if err != nil {
 		return nil, err
+	}
+	// Changes to either module advance the generation in Tool grants.
+	if m.Tools != nil {
+		s.notifyTools(ctx, req.Name)
 	}
 	view, err := s.installedByName(ctx, req.Name)
 	return api.SetPluginModuleEnabled200JSONResponse(view), err
