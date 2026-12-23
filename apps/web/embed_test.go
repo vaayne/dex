@@ -28,7 +28,7 @@ func TestUserReceivesCachePolicyForEmbeddedUI(t *testing.T) {
 	} {
 		assertCacheResponse(t, h, http.MethodGet, tc.path, "", http.StatusOK, tc.cache)
 	}
-	for _, ext := range []string{"js", "css"} {
+	for _, ext := range []string{"js", "css", "webp"} {
 		paths, err := fs.Glob(files, "dist/assets/*."+ext)
 		if err != nil || len(paths) == 0 {
 			t.Fatalf("embedded .%s assets: %v, %v", ext, paths, err)
@@ -42,9 +42,10 @@ func TestUserReceivesCachePolicyForEmbeddedUI(t *testing.T) {
 func TestUserReceivesLongCacheOnlyForSuccessfulHashedAssets(t *testing.T) {
 	t.Setenv("GODEBUG", "httpservecontentkeepheaders=1")
 	const asset = "/assets/app-aZ09_-bC.js"
+	const plush = "/assets/nexo-body-aZ09_-bC.webp"
 	h := assetHandler(fstest.MapFS{
 		asset[1:]:                         {Data: []byte("test asset")},
-		"assets/bots/cat.webp":            {Data: []byte("test image")},
+		plush[1:]:                         {Data: []byte("test plush texture")},
 		"assets/dex-avatar.png":           {Data: []byte("test image")},
 		"assets/public.js":                {Data: []byte("test asset")},
 		"assets/app-abcdefghi.js":         {Data: []byte("test asset")},
@@ -62,10 +63,10 @@ func TestUserReceivesLongCacheOnlyForSuccessfulHashedAssets(t *testing.T) {
 		{http.MethodGet, asset, "bytes=0-2", http.StatusPartialContent, immutableCache},
 		{http.MethodGet, asset, "bytes=100-", http.StatusRequestedRangeNotSatisfiable, ""},
 		{http.MethodPost, asset, "", http.StatusOK, ""},
-		{http.MethodGet, "/assets/bots/cat.webp", "", http.StatusOK, publicImageCache},
-		{http.MethodHead, "/assets/bots/cat.webp", "", http.StatusOK, publicImageCache},
+		{http.MethodGet, plush, "", http.StatusOK, immutableCache},
+		{http.MethodHead, plush, "", http.StatusOK, immutableCache},
 		{http.MethodGet, "/assets/dex-avatar.png", "", http.StatusOK, publicImageCache},
-		{http.MethodGet, "/assets/bots/missing.webp", "", http.StatusNotFound, ""},
+		{http.MethodGet, "/assets/bots/cat.webp", "", http.StatusNotFound, ""},
 		{http.MethodGet, "/assets/missing-aZ09_-bC.js", "", http.StatusNotFound, ""},
 		{http.MethodGet, "/assets/dir-aZ09_-bC.js", "", http.StatusMovedPermanently, ""},
 		{http.MethodGet, "/assets/public.js", "", http.StatusOK, ""},

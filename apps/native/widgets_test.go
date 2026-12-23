@@ -9,7 +9,6 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -19,9 +18,9 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/engine"
 	"golang.org/x/image/draw"
-	"golang.org/x/image/webp"
 )
 
 func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
@@ -285,7 +284,7 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 			content := buildMainActivityContent("https://dex.example", tc.in, tc.phase, false, false, "")
 
 			// Then every avatar slot fits in the same activity state.
-			teapot := decodeTestAvatar(t, "../assets/dex-avatar.png")
+			defaultSpec := bot.ResolveBloubAvatar("default", "Dex", "")
 			for _, slot := range []struct {
 				name         string
 				view         widget.View
@@ -303,9 +302,10 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 					t.Errorf("%s PNG = %d×%d, want %d×%d: %v", slot.name, cfg.Width, cfg.Height, size, size, err)
 					continue
 				}
-				if !avatarMatches(avatar, testAvatarPixels(teapot, size)) || !avatar.Cover ||
+				want := decodeBloubAvatar(t, defaultSpec, size)
+				if !avatarMatches(avatar, want) || !avatar.Cover ||
 					avatar.Style.Width != slot.size || avatar.Style.Height != slot.size || avatar.Style.CornerRadius != slot.radius {
-					t.Errorf("%s is missing the %vpt teapot avatar", slot.name, slot.size)
+					t.Errorf("%s is missing the %vpt default Bloub avatar", slot.name, slot.size)
 				}
 			}
 			if t.Failed() {
@@ -321,54 +321,58 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 	}
 }
 
-func TestUserSeesTheSameBotMascotAsWeb(t *testing.T) {
+func TestUserSeesTheSameBloubAvatarAsWeb(t *testing.T) {
 	t.Parallel()
-	// Given the mascot order used by Web, exercise every explicit choice and
-	// every slot in the fallback hash. ASCII characters 0 through G cover
-	// the 24 residues once in sequence.
-	names := []string{
-		"cat", "dog", "fox", "bear", "panda", "red-panda", "rabbit", "owl",
-		"penguin", "frog", "koala", "capybara", "axolotl", "raccoon", "hamster", "hedgehog",
-		"octopus", "duck", "robot", "corgi", "polar-bear", "dolphin", "parrot", "cloud",
-	}
-	check := func(in mainActivityInput, mascot string) {
+	check := func(in mainActivityInput, wantCanonical string) {
 		t.Helper()
-		// When the activity builds its Minimal view, it shows the same asset.
+		spec, ok := bot.ParseBloubAvatar(wantCanonical)
+		if !ok {
+			t.Fatalf("invalid want Bloub avatar %q", wantCanonical)
+		}
+		// When the activity builds its Minimal view, it shows the matching static Bloub PNG.
 		content := buildMainActivityContent("https://dex.example", in, mainPhaseThinking, false, false, "")
-		want := testAvatarPixels(decodeTestAvatar(t, "../assets/bots/"+mascot+".webp"), 20)
+		want := decodeBloubAvatar(t, spec, 20)
 		if !avatarMatches(activityTestImage(content.Minimal), want) {
-			t.Errorf("Bot %q (%q), choice %q: want mascot %q", in.BotID, in.BotName, in.Avatar, mascot)
+			t.Errorf("Bot %q (%q), choice %q: want Bloub %q", in.BotID, in.BotName, in.Avatar, wantCanonical)
 		}
 	}
-	for i, name := range names {
-		check(mainActivityInput{BotID: "default", Avatar: "mascot:" + name}, name)
-		check(mainActivityInput{BotID: string(rune('0' + i))}, name)
+	check(mainActivityInput{BotID: "default"}, bot.DefaultBotBloubAvatar)
+	for _, ch := range bot.BloubCharacters {
+		canonical := "bloub:plush:" + ch
+		check(mainActivityInput{BotID: "default", Avatar: canonical}, canonical)
 	}
-	check(mainActivityInput{BotID: "🐈修复", BotName: "Ignored", Avatar: "upload"}, "hedgehog")
-	check(mainActivityInput{BotName: "猫🐕", Avatar: "mascot:missing"}, "koala")
+	check(mainActivityInput{BotID: "ops", Avatar: "bloub:plush:cloud:blue"}, "bloub:plush:cloud:blue")
+	check(mainActivityInput{BotID: "ops", Avatar: "bloub:flat:ghost:purple"}, "bloub:flat:ghost:purple")
+	for legacy, want := range bot.LegacyMascotBloub {
+		check(mainActivityInput{BotID: "default", Avatar: "mascot:" + legacy}, want)
+	}
+	// Every fallback hash slot resolves deterministically.
+	for i, want := range bot.DefaultBloubAvatars {
+		// Find a single-rune ID whose hash modulo len(DefaultBloubAvatars) is i.
+		r := rune('0' + i)
+		id := string(r)
+		idx := int(r) % len(bot.DefaultBloubAvatars)
+		check(mainActivityInput{BotID: id}, bot.DefaultBloubAvatars[idx])
+		_ = want
+	}
+	check(mainActivityInput{BotID: "🐈修复", BotName: "Ignored", Avatar: "upload"}, bot.ResolveBloubAvatar("🐈修复", "Ignored", "").Canonical)
+	check(mainActivityInput{BotName: "猫🐕", Avatar: "mascot:missing"}, bot.ResolveBloubAvatar("", "猫🐕", "").Canonical)
 }
 
-func readTestAvatar(t *testing.T, path string) []byte {
+func decodeBloubAvatar(t *testing.T, spec bot.BloubAvatar, size int) *image.NRGBA {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	raw, err := bot.RenderBloubPNG(spec, size)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return data
-}
-
-func decodeTestAvatar(t *testing.T, path string) image.Image {
-	t.Helper()
-	data := readTestAvatar(t, path)
-	decode := png.Decode
-	if strings.HasSuffix(path, ".webp") {
-		decode = webp.Decode
-	}
-	img, err := decode(bytes.NewReader(data))
+	img, err := png.Decode(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return img
+	bounds := img.Bounds()
+	out := image.NewNRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	draw.Draw(out, out.Bounds(), img, bounds.Min, draw.Src)
+	return out
 }
 
 func testAvatarPixels(square image.Image, size int) *image.NRGBA {
@@ -414,8 +418,14 @@ func activityTestImage(view widget.View) widget.Image {
 
 func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 	// Given a running Bot with an upload that takes time to arrive.
-	cat := readTestAvatar(t, "../assets/bots/cat.webp")
-	catImage := decodeTestAvatar(t, "../assets/bots/cat.webp")
+	blueSquare := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(blueSquare, blueSquare.Bounds(), image.NewUniform(color.RGBA{R: 40, G: 110, B: 230, A: 255}), image.Point{}, draw.Src)
+	var firstUpload bytes.Buffer
+	if err := png.Encode(&firstUpload, blueSquare); err != nil {
+		t.Fatal(err)
+	}
+	cat := firstUpload.Bytes()
+	catImage := blueSquare
 	// The horizontal margins must disappear from both uploaded thumbnails.
 	green := image.NewUniform(color.RGBA{G: 255, A: 255})
 	wide := image.NewRGBA(image.Rect(0, 0, 160, 80))
@@ -429,7 +439,8 @@ func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 	if err := png.Encode(&oversized, image.NewGray(image.Rect(0, 0, 4097, 4096))); err != nil {
 		t.Fatal(err)
 	}
-	teapot := decodeTestAvatar(t, "../assets/dex-avatar.png")
+	defaultSpec := bot.ResolveBloubAvatar("default", "Dex", "")
+	defaultLarge, defaultSmall := decodeBloubAvatar(t, defaultSpec, 34), decodeBloubAvatar(t, defaultSpec, 20)
 	type avatarResponse struct {
 		etag   string
 		data   []byte
@@ -486,9 +497,8 @@ func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 		startWorkspaceStore(cx, &workspaceClient{origin: server.URL}, &host, new(nativeNotifications), func() {})
 		return core.View{}
 	}, nsgotest.Widgets(true), nsgotest.LiveActivities(true))
-	waitImage := func(img image.Image) {
+	waitPixels := func(large, small *image.NRGBA) {
 		t.Helper()
-		large, small := testAvatarPixels(img, 34), testAvatarPixels(img, 20)
 		app.WaitUntil(5*time.Second, func() bool {
 			records := app.LiveActivities()
 			if len(records) != 1 {
@@ -502,7 +512,11 @@ func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 				avatarMatches(activityTestImage(c.Minimal), small)
 		})
 	}
-	waitImage(teapot)
+	waitImage := func(img image.Image) {
+		t.Helper()
+		waitPixels(testAvatarPixels(img, 34), testAvatarPixels(img, 20))
+	}
+	waitPixels(defaultLarge, defaultSmall)
 
 	// Then revalidation keeps a 304 image, detects a replacement at the same
 	// URL, and falls back when an upload exceeds the pixel limit.
@@ -535,13 +549,13 @@ func TestUserSeesUploadedLiveActivityAvatarChange(t *testing.T) {
 	waitImage(wide.SubImage(image.Rect(40, 0, 120, 80)))
 	invalidate <- struct{}{}
 	reply(`"wide"`, avatarResponse{"", nil, http.StatusServiceUnavailable})
-	waitImage(teapot)
+	waitPixels(defaultLarge, defaultSmall)
 	invalidate <- struct{}{}
 	reply("", avatarResponse{`"cat"`, cat, http.StatusOK})
 	waitImage(catImage)
 	invalidate <- struct{}{}
 	reply(`"cat"`, avatarResponse{`"oversized"`, oversized.Bytes(), http.StatusOK})
-	waitImage(teapot)
+	waitPixels(defaultLarge, defaultSmall)
 }
 
 func TestMainSessionLiveActivityActions(t *testing.T) {

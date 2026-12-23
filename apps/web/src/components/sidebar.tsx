@@ -568,7 +568,12 @@ function BotGroup({
           open ? "font-semibold" : "font-medium text-muted-foreground",
         )}
       >
-        <BotAvatar bot={bot} className="size-6 rounded-md text-xs" />
+        <BotAvatar
+          bot={bot}
+          size={24}
+          thinking={status === "working"}
+          className="size-6 rounded-md text-xs"
+        />
         {status ? (
           <span
             role="img"
@@ -602,7 +607,7 @@ function BotGroup({
         open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
       )}
     >
-      <BotAvatar bot={bot} className="size-5 shrink-0 text-xs" />
+      <BotAvatar bot={bot} size={20} thinking={status === "working"} className="size-5 shrink-0 text-xs" />
       <span className="min-w-0 flex-1 truncate">{bot.name}</span>
       {status ? (
         <span

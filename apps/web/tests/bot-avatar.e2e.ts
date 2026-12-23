@@ -1,0 +1,174 @@
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+import { createClient } from "../src/api/generated/client";
+import { createBot } from "../src/api/generated/sdk.gen";
+
+test("switches between Plush and Flat Bloub avatars with offline textures and reduced-motion guard", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/b/default/bot");
+
+  const preview = browser.locator('[data-testid="avatar-live-preview"] [data-avatar-spec]');
+
+  const sidebarDefault = browser.locator(
+    '#desktop-sidebar nav[aria-label="Bots"] a[href="/b/default"] [data-avatar-spec]',
+  );
+
+  await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:plush:nexo");
+  await expect(preview).toHaveAttribute("data-avatar-style", "plush");
+  await expect(sidebarDefault).toHaveAttribute("data-avatar-spec", "bloub:plush:nexo");
+  await expect(sidebarDefault).toHaveAttribute("data-avatar-animated", "false");
+
+  // Small sidebar avatar passes the 20px size prop for crisp eye rendering.
+  const sidebarSvg = browser.locator(
+    '#desktop-sidebar nav[aria-label="Bots"] a[href="/b/default"] [data-avatar-spec] > svg',
+  );
+
+  await expect(sidebarSvg).toHaveAttribute("width", "20");
+  await expect(sidebarSvg).toHaveAttribute("height", "20");
+
+  // Preview Thinking toggle activates thinking state in the live preview.
+  await screen.getByRole("button", "Thinking", { exact: true }).click();
+  await expect(preview).toHaveAttribute("data-avatar-state", "thinking");
+  await expect(preview).toHaveAttribute("data-avatar-animated", "true");
+
+  // Reduced motion freezes animation even while previewing Thinking.
+  await browser.emulateMedia({ reducedMotion: "reduce" });
+  await expect(preview).toHaveAttribute("data-avatar-animated", "false");
+  await browser.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(preview).toHaveAttribute("data-avatar-animated", "true");
+  await screen.getByRole("button", "Idle", { exact: true }).click();
+
+  // Select a Plush character preset and verify sidebar + persistence.
+  await screen.getByRole("button", "Plush Vita", { exact: true }).click();
+  await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:plush:vita");
+  await expect(sidebarDefault).toHaveAttribute("data-avatar-spec", "bloub:plush:vita");
+
+  // Select a custom tinted Plush silhouette and verify persistence.
+  await screen.getByRole("button", "Plush Cloud", { exact: true }).click();
+  await screen.getByRole("button", "Plush color Blue", { exact: true }).click();
+  await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:plush:cloud:blue");
+  await expect(sidebarDefault).toHaveAttribute("data-avatar-spec", "bloub:plush:cloud:blue");
+
+  // Verify every loaded Plush texture came from the local server (zero external CDN or legacy mascot paths).
+  const resourceAudit = await browser.evaluate(() => {
+    const entries = performance.getEntriesByType("resource");
+    const origin = location.origin;
+    const external: string[] = [];
+    const legacyMascots: string[] = [];
+    const localWebps: string[] = [];
+
+    for (const entry of entries) {
+      if (!entry.name.startsWith("http")) continue;
+      const url = new URL(entry.name);
+
+      if (url.origin !== origin) external.push(entry.name);
+
+      if (url.pathname.startsWith("/assets/bots/")) legacyMascots.push(url.pathname);
+
+      if (url.pathname.startsWith("/assets/") && url.pathname.endsWith(".webp")) {
+        localWebps.push(url.pathname);
+      }
+    }
+
+    return { external, legacyMascots, localWebps };
+  });
+
+  expect(resourceAudit.external, "zero external network requests for Bloub assets").toEqual([]);
+  expect(resourceAudit.legacyMascots, "zero legacy /assets/bots/ requests").toEqual([]);
+  expect(
+    resourceAudit.localWebps.length,
+    "Plush textures loaded locally from /assets/*.webp",
+  ).toBeGreaterThan(0);
+
+  // Switch to Flat style, pick Ghost + Purple, and verify persistence across reload.
+  await screen.getByRole("button", "Flat", { exact: true }).click();
+  await screen.getByRole("button", "Flat Ghost", { exact: true }).click();
+  await screen.getByRole("button", "Flat color Purple", { exact: true }).click();
+  await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:flat:ghost:purple");
+  await expect(preview).toHaveAttribute("data-avatar-style", "flat");
+  await expect(sidebarDefault).toHaveAttribute("data-avatar-spec", "bloub:flat:ghost:purple");
+
+  await app.open("/b/default/bot");
+  await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:flat:ghost:purple");
+  await expect(sidebarDefault).toHaveAttribute("data-avatar-spec", "bloub:flat:ghost:purple");
+
+  // Reset back to default.
+  await screen.getByRole("button", "Use default", { exact: true }).click();
+  await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:plush:nexo");
+});
+
+test("maps legacy mascot avatars cleanly and animates running bot avatars in sidebar and chat header", async ({
+  app,
+  browser,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const baseUrl = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl });
+
+  const { data: legacyBot } = await createBot({
+    client,
+    body: { name: "Legacy Fox", provider: "faux", modelId: "echo", avatar: "bloub:plush:yoshi" },
+    throwOnError: true,
+  });
+
+  // Simulate an existing Bot with a legacy mascot:fox value returned by the API
+  // and verify Web maps it cleanly to bloub:plush:yoshi and links running -> thinking.
+  await browser.route("**/api/bots", async (route) => {
+    if (route.request.method !== "GET") return route.continue();
+    const res = await fetch(`${baseUrl}/api/bots`);
+    const payload = await res.json();
+
+    for (const bot of payload.bots) {
+      if (bot.id === legacyBot.id) bot.avatar = "mascot:fox";
+    }
+
+    await route.fulfill({ status: res.status, json: payload });
+  });
+
+  await browser.route(`**/api/bots/${legacyBot.id}`, async (route) => {
+    if (route.request.method !== "GET") return route.continue();
+    const res = await fetch(`${baseUrl}/api/bots/${legacyBot.id}`);
+    const payload = await res.json();
+    payload.avatar = "mascot:fox";
+    await route.fulfill({ status: res.status, json: payload });
+  });
+
+  await browser.route("**/api/board/attention", async (route) => {
+    const res = await fetch(`${baseUrl}/api/board/attention`);
+    const payload = await res.json();
+    payload.sessions = [
+      ...(payload.sessions ?? []),
+      {
+        botId: legacyBot.id,
+        id: 999,
+        main: true,
+        state: "running",
+        busy: true,
+        title: "Running probe",
+        unread: false,
+      },
+    ];
+    await route.fulfill({ status: res.status, json: payload });
+  });
+
+  await app.open(`/b/${legacyBot.id}`);
+
+  const sidebarAvatar = browser.locator(
+    `#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${legacyBot.id}"] [data-avatar-spec]`,
+  );
+
+  const headerAvatar = browser.locator(".dex-pane-titlebar [data-avatar-spec]").first();
+
+  await expect(sidebarAvatar).toHaveAttribute("data-avatar-spec", "bloub:plush:yoshi");
+  await expect(sidebarAvatar).toHaveAttribute("data-avatar-state", "thinking");
+  await expect(sidebarAvatar).toHaveAttribute("data-avatar-animated", "true");
+
+  await expect(headerAvatar).toHaveAttribute("data-avatar-spec", "bloub:plush:yoshi");
+  await expect(headerAvatar).toHaveAttribute("data-avatar-state", "thinking");
+  await expect(headerAvatar).toHaveAttribute("data-avatar-animated", "true");
+});

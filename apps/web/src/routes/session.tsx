@@ -1235,7 +1235,7 @@ function Session({
         {state.retry && !isCli ? <RetryNotice retry={state.retry} /> : null}
         {runningLabel ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
-            <BotAvatar bot={settings.bot} className="dex-anim-bob" />
+            <BotAvatar bot={settings.bot} size={24} thinking />
             {runningLabel}
           </div>
         ) : null}
@@ -1322,6 +1322,7 @@ function Session({
                       <div className="dex-empty-halo relative mx-auto mb-4 flex w-fit items-center justify-center">
                         <BotAvatar
                           bot={settings.bot}
+                          size={72}
                           className="relative size-18 rounded-3xl border-2 border-popover shadow-inset-card text-2xl"
                         />
                       </div>

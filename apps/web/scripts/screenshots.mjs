@@ -45,15 +45,15 @@ async function seed() {
   await j("PUT", "/api/bots/default", { ...def, provider: "faux", modelId: "echo" });
   const bots = [];
 
-  // Pin mascots so before/after runs render identical bot avatars even
+  // Pin Bloub presets so before/after runs render identical bot avatars even
   // though the server assigns random bot IDs per run.
-  for (const [name, modelId, mascot] of [
-    ["研究助理", "echo", "owl"],
-    ["Ops 值班", "bash", "robot"],
-    ["Writer", "echo", "fox"],
-    ["Home", "echo", "panda"],
+  for (const [name, modelId, avatar] of [
+    ["研究助理", "echo", "bloub:plush:malu"],
+    ["Ops 值班", "bash", "bloub:flat:square:turquoise"],
+    ["Writer", "echo", "bloub:plush:yoshi"],
+    ["Home", "echo", "bloub:flat:ghost:purple"],
   ]) {
-    bots.push(await j("POST", "/api/bots", { name, provider: "faux", modelId, avatar: `mascot:${mascot}` }));
+    bots.push(await j("POST", "/api/bots", { name, provider: "faux", modelId, avatar }));
   }
 
   const main = sessionId(await j("GET", "/api/bots/default/sessions/main"));

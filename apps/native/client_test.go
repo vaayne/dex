@@ -13,8 +13,11 @@ import (
 func TestUserDownloadsBotAvatarWithWorkspaceCredentialsAndETag(t *testing.T) {
 	t.Parallel()
 	// Given a workspace with a protected avatar and a known ETag.
-	image := readTestAvatar(t, "../assets/bots/cat.webp")
-	const etag = `"cat"`
+	image, err := bot.RenderBloubPNG(bot.ResolveBloubAvatar("default", "Dex", ""), 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const etag = `"nexo"`
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/bots/{botID}/avatar-image", func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("botID") != "a/b" || r.Header.Get("Authorization") != "Bearer test-token" {

@@ -497,36 +497,38 @@ test.describe("design contracts", () => {
     await app.open("/board");
     await expect(screen.getByRole("link", new RegExp(readyTitle)).first()).toBeVisible();
 
-    const currentPath = await browser.evaluate((botId) => {
+    const currentSpec = await browser.evaluate((botId) => {
       const link = document.querySelector(`nav[aria-label="Bots"] a[href="/b/${botId}"]`);
 
-      return link?.querySelector("img")?.src ?? "";
+      return link?.querySelector("[data-avatar-spec]")?.getAttribute("data-avatar-spec") ?? "";
     }, owner);
 
-    const mascot =
-      ["cat", "dog", "fox", "bear", "owl", "robot"].find((name) => !currentPath.endsWith(`/${name}.webp`)) ??
-      "cat";
+    const chosenAvatar =
+      ["bloub:plush:vita", "bloub:plush:cloe", "bloub:flat:ghost:purple", "bloub:flat:cloud:blue"].find(
+        (candidate) => candidate !== currentSpec,
+      ) ?? "bloub:flat:ghost:purple";
 
     await fetch(`${boardBaseUrl}/api/bots/${owner}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...ownerBot, avatar: `mascot:${mascot}` }),
+      body: JSON.stringify({ ...ownerBot, avatar: chosenAvatar }),
     });
 
     const pinnedBot = await (await fetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
 
-    expect(pinnedBot.avatar, "bot accepts the pinned mascot avatar").toBe(`mascot:${mascot}`);
+    expect(pinnedBot.avatar, "bot accepts the pinned Bloub avatar").toBe(chosenAvatar);
     await app.open("/board");
 
     const readyRow = screen.getByRole("link", new RegExp(readyTitle)).first();
-    const sidebarBot = browser.locator(`#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${owner}"] img`);
-    const avatar = `/assets/bots/${mascot}.webp`;
 
-    await expect(browser.locator(`[data-board-row][href="/board/${ready.key}"] img`)).toHaveAttribute(
-      "src",
-      avatar,
+    const sidebarBot = browser.locator(
+      `#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${owner}"] [data-avatar-spec]`,
     );
-    await expect(sidebarBot).toHaveAttribute("src", avatar);
+
+    await expect(
+      browser.locator(`[data-board-row][href="/board/${ready.key}"] [data-avatar-spec]`),
+    ).toHaveAttribute("data-avatar-spec", chosenAvatar);
+    await expect(sidebarBot).toHaveAttribute("data-avatar-spec", chosenAvatar);
 
     // Keep every lane populated so alignment and counts cannot pass on an empty Board.
     const { data: main } = await getMainSession({ client, path: { botId: owner }, throwOnError: true });

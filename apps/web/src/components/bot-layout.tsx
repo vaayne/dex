@@ -18,6 +18,7 @@ import { sessionDetailOptions } from "../lib/prefetch";
 import { readableSessionTitle } from "../lib/session-title";
 import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
+import { useNavigation } from "../lib/navigation-model";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { sessionKey, updateRecents } from "../lib/recent-sessions";
@@ -110,6 +111,7 @@ function BotView() {
 
 function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed: boolean }) {
   const { activity, phone, registerSwitcher } = useContext(ShellContext);
+  const { model: navModel } = useNavigation();
   const botId = useBotId();
   const queryClient = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -258,6 +260,9 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
   const childSession = !isMain && shown?.parentId !== undefined;
 
+  const botThinking =
+    navModel.bots.find((entry) => entry.id === botId)?.status === "working" || Boolean(shown?.busy);
+
   const switcherProps = {
     routeBotId: botId,
     currentSessionId: !isMain && shown ? shown.id : undefined,
@@ -273,7 +278,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
     >
       <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
-        <BotAvatar bot={settings.bot} className="size-4 shrink-0 rounded text-xs" />
+        <BotAvatar
+          bot={settings.bot}
+          size={16}
+          thinking={botThinking}
+          className="size-4 shrink-0 rounded text-xs"
+        />
         <span className="truncate">{settings.bot.name}</span>
         {childSession ? <span className="shrink-0">· Child session</span> : null}
       </span>
@@ -292,7 +302,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       aria-label={`Switch session: ${settings.bot.name}, ${sessionTitle}`}
       className="flex min-h-8 min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <BotAvatar bot={settings.bot} className="size-6 shrink-0 rounded-md text-xs" />
+      <BotAvatar
+        bot={settings.bot}
+        size={24}
+        thinking={botThinking}
+        className="size-6 shrink-0 rounded-md text-xs"
+      />
       <span className="max-w-28 truncate text-muted-foreground">{settings.bot.name}</span>
       <span className="shrink-0 text-muted-foreground" aria-hidden>
         /
@@ -341,7 +356,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   params={{ botId }}
                   className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
                 >
-                  <BotAvatar bot={settings.bot} className="size-6 shrink-0 rounded-md text-xs" />
+                  <BotAvatar
+                    bot={settings.bot}
+                    size={24}
+                    thinking={botThinking}
+                    className="size-6 shrink-0 rounded-md text-xs"
+                  />
                   <span className="truncate">{settings.bot.name}</span>
                 </Link>
                 {botPageCrumbs(segment, sessionSegment).map((crumb, index, crumbs) => (

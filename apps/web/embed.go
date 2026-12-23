@@ -2,50 +2,32 @@
 package web
 
 import (
-	"cmp"
 	"embed"
 	"io/fs"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
+
+	"github.com/vaayne/dex/internal/bot"
 )
 
 //go:embed dist/index.html dist/assets/*
 var files embed.FS
 
-// BotMascots are the built-in Bot avatar images. Keep the order in sync with
-// src/components/bot-avatar.tsx and internal/bot/avatar.go.
-var BotMascots = []string{
-	"cat", "dog", "fox", "bear", "panda", "red-panda", "rabbit", "owl",
-	"penguin", "frog", "koala", "capybara", "axolotl", "raccoon", "hamster", "hedgehog",
-	"octopus", "duck", "robot", "corgi", "polar-bear", "dolphin", "parrot", "cloud",
-}
-
-// BotAvatar returns the image that the web UI uses for this Bot.
+// BotAvatar returns the static PNG fallback image for this Bot.
 func BotAvatar(id, name string) []byte {
 	return BotAvatarFor(id, name, "", nil)
 }
 
-// BotAvatarFor returns the avatar image for a stored avatar value: an uploaded
-// image when uploaded bytes are given for "upload", a built-in mascot for
-// "mascot:<name>", and otherwise the default — the teapot for the default Bot
-// and the mascot picked by hashing the Bot ID for every other Bot.
+// BotAvatarFor returns the avatar image for a stored avatar value: uploaded bytes
+// when given for "upload", otherwise a static PNG fallback rendered from the
+// Bot's resolved Bloub avatar specification.
 func BotAvatarFor(id, name, avatar string, uploaded []byte) []byte {
-	if avatar == "upload" && len(uploaded) > 0 {
+	if avatar == bot.AvatarUpload && len(uploaded) > 0 {
 		return uploaded
 	}
-	path := "dist/assets/dex-avatar.png"
-	if mascot, ok := strings.CutPrefix(avatar, "mascot:"); ok && slices.Contains(BotMascots, mascot) {
-		path = "dist/assets/bots/" + mascot + ".webp"
-	} else if id != "default" {
-		hash := 0
-		for _, r := range cmp.Or(id, name) {
-			hash = (hash*31 + int(r)) % len(BotMascots)
-		}
-		path = "dist/assets/bots/" + BotMascots[hash] + ".webp"
-	}
-	data, err := files.ReadFile(path)
+	spec := bot.ResolveBloubAvatar(id, name, avatar)
+	data, err := bot.RenderBloubPNG(spec, 64)
 	if err != nil {
 		return nil
 	}
@@ -76,8 +58,8 @@ func Handler() http.Handler {
 
 // Vite puts its hashed output directly in assets/. Public assets must use other names.
 var (
-	hashedAsset      = regexp.MustCompile(`^/assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|woff2)$`)
-	publicImageAsset = regexp.MustCompile(`^/assets/(?:bots/[a-z0-9-]+\.webp|dex-[a-z0-9-]+\.png)$`)
+	hashedAsset      = regexp.MustCompile(`^/assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|woff2|webp)$`)
+	publicImageAsset = regexp.MustCompile(`^/assets/dex-[a-z0-9-]+\.png$`)
 )
 
 func assetHandler(assets fs.FS) http.Handler {

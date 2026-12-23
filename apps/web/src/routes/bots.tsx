@@ -130,6 +130,8 @@ export function BotsPage() {
                       >
                         <BotAvatar
                           bot={bot}
+                          size={32}
+                          thinking={status === "working"}
                           className="size-8 shrink-0 text-xs max-sm:size-10 dex-touch:size-10"
                         />
                         <span className="min-w-0 flex-1">

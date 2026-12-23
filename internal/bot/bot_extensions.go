@@ -101,7 +101,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 			"thinkingLevel":    map[string]any{"type": "string", "description": "Choose with the model. Empty uses the model default.", "enum": []string{"", "off", "minimal", "low", "medium", "high", "xhigh", "max"}},
 			"fallbackProvider": map[string]any{"type": "string", "description": "Provider of the fallback model. Empty with an empty fallbackModelId means no fallback."},
 			"fallbackModelId":  str,
-			"avatar":           map[string]any{"type": "string", "description": "Avatar: empty for the default mascot, mascot:<name> for a built-in mascot (cat, dog, fox, bear, panda, red-panda, rabbit, owl, penguin, frog, koala, capybara, axolotl, raccoon, hamster, hedgehog, octopus, duck, robot, corgi, polar-bear, dolphin, parrot, cloud), or upload for an uploaded image."},
+			"avatar":           map[string]any{"type": "string", "description": "Avatar: empty for the default Bloub avatar, bloub:plush:<character> (nexo, vita, cloe, malu, yoshi, fred), bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> (shapes: circle, pebble, squircle, capsule, triangle, hexagon, cloud, droplet, square, diamond, pentagon, ghost, jellyfish, octopus; colors: ink, brown, red, orange, amber, green, turquoise, blue, purple, pink, gray, cream), or upload for an uploaded image."},
 		}
 	}
 	update := fields()

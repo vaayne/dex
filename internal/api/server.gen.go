@@ -1721,7 +1721,7 @@ type BotActivity = bot.Activity
 
 // BotInput defines model for BotInput.
 type BotInput struct {
-	// Avatar Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+	// Avatar Bot avatar. Empty uses the default Bloub avatar (nexo plush for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. Existing legacy mascot:<name> values remain readable and map deterministically to Bloub presets. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
 	Avatar *string `json:"avatar,omitempty"`
 
 	// ContextWindow Cap in tokens. Null restores inheritance and omission keeps the saved override.
@@ -1943,7 +1943,7 @@ type ContextWindowInput struct {
 
 // CreateBotInput defines model for CreateBotInput.
 type CreateBotInput struct {
-	// Avatar Bot avatar. Empty uses the default mascot. mascot:<name> selects a built-in mascot. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
+	// Avatar Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
 	Avatar *string `json:"avatar,omitempty"`
 
 	// FallbackModelId Omitted copies the default bot's fallback model. Empty chooses none.

@@ -280,6 +280,6 @@ test("the island distinguishes unconfirmed monitors from active work and limits 
   expect(html).toContain(
     "Monitors: 3 active, 3 sub-sessions, 1 unconfirmed monitor, Detached, State unknown",
   );
-  expect(html.match(/<img /g)).toHaveLength(2);
+  expect(html.match(/data-avatar-spec=/g)).toHaveLength(2);
   expect(html).not.toContain("Show command");
 });
