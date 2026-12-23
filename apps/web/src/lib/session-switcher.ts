@@ -205,7 +205,7 @@ export function switcherRowStatus(
 
   const taskAttention = row.taskKey ? attentionTasks?.get(row.taskKey) : undefined;
 
-  if (taskAttention === "needs_attention" && (state === "idle" || state === "done")) {
+  if (taskAttention === "needs_attention" && (state === "idle" || state === "done" || state === "failed")) {
     return {
       label: "Needs you",
       badgeStatus: "needs_attention",

@@ -564,7 +564,8 @@ test("Session Switcher supports hover open/close, click lock, Bot Main link, ⌘
   await browser.keyboard.press("Control+]");
   await expect(browser).toHaveURL(pathB);
 
-  // Step via shortcut onto Main so the snapshot expects "main", then leave manually and return.
+  // Step via shortcut onto Main so the snapshot expects "main", then navigate in-app (no reload)
+  // to a newly created session and return to Main to verify the old cycle snapshot is cleared.
   await browser.keyboard.press("Control+[");
   await expect(browser).toHaveURL(pathA);
   await browser.keyboard.press("Control+[");
@@ -572,7 +573,12 @@ test("Session Switcher supports hover open/close, click lock, Bot Main link, ⌘
 
   const sessionD = await createSeededSession(botA.id, "Session Delta");
   const pathD = `/b/${botA.id}/s/${sessionD.id}`;
-  await app.open(pathD);
+
+  await screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, Main chat$`) }).click();
+  await browser
+    .locator(`[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${pathD}"]`)
+    .click();
+  await expect(browser).toHaveURL(pathD);
   await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
 
   // Clicking the left Bot avatar/name link returns to Main chat in 1 step and clears the old cycle.

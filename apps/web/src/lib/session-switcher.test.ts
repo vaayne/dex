@@ -151,6 +151,12 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
   expect(switcherRowStatus(needsRow, "idle", false, attentionTasks)).toMatchObject({
     label: "Needs you",
     badgeStatus: "needs_attention",
+    priority: 0,
+  });
+  expect(switcherRowStatus(needsRow, "failed", false, attentionTasks)).toMatchObject({
+    label: "Needs you",
+    badgeStatus: "needs_attention",
+    priority: 0,
   });
 
   // Fallback entries from boardAttention without Task details never mislabel as In review.
