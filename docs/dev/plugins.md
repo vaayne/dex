@@ -61,9 +61,11 @@ can run the same batch process on a schedule or after the intake commit.
 A trusted match also goes directly to the waiting
 [Monitor](tasks.md#waits-progress-clock-and-main-wakes).
 GitHub review matches require a verified repository and an Owner, member, or
-collaborator as the review author. CI checks match the repository, expected
-check provider, commit SHA, and requested outcome. CI completion and CI
-success are separate conditions. Custom Sources
+collaborator as the review author. A CI Monitor matches the Bot, Source, pull
+request, commit SHA, and event type. It does not filter by GitHub App.
+A successful suite emits `check_suite.passed`. Other completed suites emit
+`check_suite.completed`. A single match does not mean that all required
+checks passed. Custom Sources
 and generic webhooks have no wait-resolution authority by default.
 
 After 30 days, Dex can clear display fields from a new Event if no reference
