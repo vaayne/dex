@@ -20,6 +20,7 @@ import {
   sessionTime,
 } from "../lib/sessions";
 import { sessionKey, useRecentSessions } from "../lib/recent-sessions";
+import { cancelHoverPrefetch, prefetchSession, scheduleHoverPrefetch } from "../lib/prefetch";
 import { Empty, FramedPage, Panel } from "../components/page";
 import { Failure, Loading } from "../components/feedback";
 import { BotAvatar } from "../components/bot-avatar";
@@ -248,7 +249,14 @@ function SessionRow({
       <Link
         to="/b/$botId/s/$sessionId"
         params={{ botId: botId, sessionId: String(session.id) }}
-        className="flex min-w-0 flex-1 flex-col justify-center py-3.5 hover:underline dex-touch:min-h-dex-row"
+        onPointerEnter={() =>
+          scheduleHoverPrefetch(`sessions-row:${botId}:${session.id}`, () =>
+            prefetchSession(botId, session.id),
+          )
+        }
+        onPointerLeave={() => cancelHoverPrefetch(`sessions-row:${botId}:${session.id}`)}
+        onPointerDown={() => prefetchSession(botId, session.id)}
+        className="dex-nav-row flex min-w-0 flex-1 flex-col justify-center py-3.5 hover:underline dex-touch:min-h-dex-row"
       >
         <span className="block text-sm font-medium text-foreground [overflow-wrap:anywhere]">
           {session.title || "New session"}

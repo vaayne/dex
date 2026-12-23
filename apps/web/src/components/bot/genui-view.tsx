@@ -1,6 +1,5 @@
 import {
   Component,
-  createContext,
   useContext,
   useEffect,
   useMemo,
@@ -23,16 +22,10 @@ import { formatReplyPayload, parseGenUISpec, safeGenUIUrl } from "../../lib/genu
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
+import { GenUIActionContext, type GenUIActionContextValue } from "./genui-context";
 import { GenUIRuntimeContext, GenUIUnknownElement, genUIRegistry } from "./genui-registry";
 
-export interface GenUIActionContextValue {
-  interactive: boolean;
-  onReply?: (text: string) => Promise<void> | void;
-}
-
-export const GenUIActionContext = createContext<GenUIActionContextValue>({
-  interactive: false,
-});
+export { GenUIActionContext, type GenUIActionContextValue };
 
 const replyParamsSchema = z.object({
   message: z.coerce.string().default(""),

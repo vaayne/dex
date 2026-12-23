@@ -353,13 +353,13 @@ test("phone has native viewport and control selection while Chat text stays sele
   ).toEqual(["text", "text", "text"]);
 });
 
-test("thin macOS shell reserves title bar space and handles host shortcuts", async ({
+test("thin macOS shell reserves title bar space, expands narrow rail safely, and handles host shortcuts", async ({
   app,
   browser,
   screen,
 }) => {
-  // Given macOS with Web-owned navigation.
-  await browser.setViewport({ width: 1280, height: 800 });
+  // Given macOS with Web-owned navigation on a raised desktop canvas.
+  await browser.setViewport({ width: 1440, height: 900 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS DexShell/2" });
   });
@@ -375,25 +375,84 @@ test("thin macOS shell reserves title bar space and handles host shortcuts", asy
   const command = (name: string) => emit("dex-native-command", name);
   const back = () => emit("dex-native-back");
 
-  const css = (selector: string, property: string) =>
-    browser.evaluate(
-      (query) => getComputedStyle(document.querySelector(query.selector)!).getPropertyValue(query.property),
-      { selector, property },
-    );
+  const rect = (selector: string) =>
+    browser.evaluate((sel) => {
+      const box = document.querySelector<HTMLElement>(sel)?.getBoundingClientRect();
 
-  // When macOS updates the window geometry, then web controls clear the traffic lights.
+      return box ? { x: box.x, y: box.y, width: box.width, height: box.height, right: box.right } : null;
+    }, selector);
+
+  const searchButton = screen.getByRole("button", "Search bots and sessions", { exact: true });
+  const switcherButton = screen.getByRole("button", /^Switch session: Dex/);
+
+  // When macOS reports host titlebar geometry (both compact 76x32 and standard 80x48),
+  // expanded sidebar, compact rail, and hidden-sidebar titlebar all clear the traffic lights.
+  async function assertHostGeometry(hostGeometry: { trafficLightWidth: number; titlebarHeight: number }) {
+    await emit("dex-native-geometry", {
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      keyboard: 0,
+      ...hostGeometry,
+    });
+
+    // Expanded sidebar clears the native titlebar vertically.
+    await expect
+      .poll(async () => (await searchButton.boundingBox())!.y)
+      .toBeGreaterThanOrEqual(hostGeometry.titlebarHeight);
+
+    // Collapse to compact icon rail via keyboard shortcut on the resize separator.
+    const resizer = screen.getByRole("separator", "Resize sidebar", { exact: true });
+    await resizer.focus();
+    await resizer.press("Home");
+    await expect(browser.locator("#desktop-sidebar")).toHaveAttribute("data-compact", "");
+
+    await expect
+      .poll(async () => (await rect("#desktop-sidebar"))!.width)
+      .toBeGreaterThanOrEqual(hostGeometry.trafficLightWidth);
+    await expect
+      .poll(async () => (await rect(".dex-main-pane"))!.x)
+      .toBeGreaterThan(hostGeometry.trafficLightWidth);
+    await expect
+      .poll(async () => (await switcherButton.boundingBox())!.x)
+      .toBeGreaterThan(hostGeometry.trafficLightWidth);
+    await expect
+      .poll(async () => (await searchButton.boundingBox())!.y)
+      .toBeGreaterThanOrEqual(hostGeometry.titlebarHeight);
+
+    // Hide sidebar completely: main titlebar leading button clears the traffic lights (accounting for -ml-1 optical margin).
+    await command("toggle-sidebar");
+    const showSidebar = screen.getByRole("button", /^Show sidebar/);
+    await expect(showSidebar).toBeVisible();
+    await expect
+      .poll(async () => (await showSidebar.boundingBox())!.x)
+      .toBeGreaterThanOrEqual(hostGeometry.trafficLightWidth + 8);
+
+    // Restore sidebar and expand back before the next geometry check.
+    await command("toggle-sidebar");
+    await resizer.focus();
+    await resizer.press("ArrowRight");
+    await expect(browser.locator("#desktop-sidebar")).not.toHaveAttribute("data-compact", "");
+  }
+
+  await assertHostGeometry({ trafficLightWidth: 76, titlebarHeight: 32 });
+  await assertHostGeometry({ trafficLightWidth: 80, titlebarHeight: 48 });
+
+  // Fullscreen clears trafficLightWidth/titlebarHeight, returning compact rail cleanly to 52px.
+  const resizer = screen.getByRole("separator", "Resize sidebar", { exact: true });
+  await resizer.focus();
+  await resizer.press("Home");
   await emit("dex-native-geometry", {
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
     keyboard: 0,
-    trafficLightWidth: 76,
-    titlebarHeight: 32,
   });
-  await expect.poll(() => css("#desktop-sidebar", "padding-top")).toBe("32px");
-  await command("toggle-sidebar");
-  await expect.poll(() => css(".dex-pane-titlebar", "padding-left")).toBe("88px");
+  await expect.poll(async () => (await rect("#desktop-sidebar"))!.width).toBe(52);
+  await resizer.focus();
+  await resizer.press("ArrowRight");
 
   // When the host sends shortcuts, then Web opens the requested views and handles Back in order.
   await command("board");
@@ -433,7 +492,7 @@ test("thin macOS shell clears the traffic lights and opens navigation in a narro
   const rail = screen.getByRole("button", "Open navigation", { exact: true });
   await expect(rail).toBeVisible();
 
-  // When the host reports its title bar, then the rail and drawer controls clear it.
+  // When the host reports its title bar, then the rail expands to clear traffic lights and drawer controls clear it.
   await browser.evaluate(() =>
     window.dispatchEvent(
       new CustomEvent("dex-native-geometry", {
@@ -443,13 +502,28 @@ test("thin macOS shell clears the traffic lights and opens navigation in a narro
           bottom: 0,
           left: 0,
           keyboard: 0,
-          trafficLightWidth: 76,
-          titlebarHeight: 32,
+          trafficLightWidth: 80,
+          titlebarHeight: 48,
         },
       }),
     ),
   );
-  await expect.poll(async () => (await rail.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+  await expect.poll(async () => (await rail.boundingBox())!.y).toBeGreaterThanOrEqual(48);
+  await expect
+    .poll(() =>
+      browser.evaluate(
+        () =>
+          document.querySelector<HTMLElement>(".dex-sidebar[data-compact]")!.getBoundingClientRect().width,
+      ),
+    )
+    .toBeGreaterThanOrEqual(80);
+  await expect
+    .poll(() =>
+      browser.evaluate(
+        () => document.querySelector<HTMLElement>(".dex-main-pane")!.getBoundingClientRect().x,
+      ),
+    )
+    .toBeGreaterThanOrEqual(80);
 
   const toggleSidebar = () =>
     browser.evaluate(() =>
@@ -461,7 +535,7 @@ test("thin macOS shell clears the traffic lights and opens navigation in a narro
   await expect(drawer).toBeVisible();
   const close = drawer.getByRole("button", "Close navigation", { exact: true });
   await expect(close).toBeVisible();
-  await expect.poll(async () => (await close.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+  await expect.poll(async () => (await close.boundingBox())!.y).toBeGreaterThanOrEqual(48);
   await toggleSidebar();
   await expect(drawer).toBeHidden();
 });

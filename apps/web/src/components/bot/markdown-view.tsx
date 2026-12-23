@@ -1,5 +1,15 @@
 import { Check, Copy, ImageIcon } from "lucide-react";
-import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  lazy,
+  memo,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useRouter } from "@tanstack/react-router";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { ParsedLine } from "sugar-high/core";
@@ -11,8 +21,11 @@ import { strongText } from "../../lib/strong";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../ui/dialog";
-import { GenUIMarkdownBlock } from "./genui-view";
 import { MermaidBlock } from "./mermaid-view";
+
+const LazyGenUIMarkdownBlock = lazy(() =>
+  import("./genui-view").then((module) => ({ default: module.GenUIMarkdownBlock })),
+);
 
 const MarkdownState = createContext({
   streaming: false,
@@ -191,7 +204,19 @@ const markdown: Components = {
     const body = text.replace(/\n$/, "");
 
     if (language === "spec" && allowGenUI) {
-      return <GenUIMarkdownBlock text={body} streaming={streaming} />;
+      return (
+        <Suspense
+          fallback={
+            <figure className="dex-content-frame my-2.5 max-w-full">
+              <pre className="dex-code-pre overflow-x-auto bg-transparent p-3 font-mono text-xs leading-relaxed whitespace-pre text-foreground">
+                <code>{body}</code>
+              </pre>
+            </figure>
+          }
+        >
+          <LazyGenUIMarkdownBlock text={body} streaming={streaming} />
+        </Suspense>
+      );
     }
 
     if (language?.toLowerCase() === "mermaid") {

@@ -1,5 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Maximize2, Minimize2 } from "lucide-react";
+import { getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { createBotSession } from "../api/generated/sdk.gen";
 import { useApp } from "../lib/app-state";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
@@ -8,13 +9,17 @@ import { Button } from "./ui/button";
 
 export function useNewSession(open: (botId: string, id: number) => void) {
   const { notify } = useApp();
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (botId: string) =>
       (await createBotSession({ path: { botId }, throwOnError: true })).data,
-    onSuccess: async (session, botId) => {
-      await refreshSessions(botId);
+    onSuccess: (session, botId) => {
+      // Seed the session detail so navigation opens immediately, then refresh in the background
+      // to fill CLI details and update the session list without blocking the transition.
+      queryClient.setQueryData(getSessionQueryKey({ path: { botId, sessionId: session.id } }), session);
       open(botId, session.id);
+      void refreshSessions(botId);
     },
     onError: (cause) => notify(`Could not open a new session. ${errorText(cause)}`),
   });

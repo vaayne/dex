@@ -17,6 +17,7 @@ import { markSessionSeen } from "../api/generated/sdk.gen";
 import { boardAttentionOptions, botStatus } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
+import { cancelHoverPrefetch, prefetchSession, scheduleHoverPrefetch } from "../lib/prefetch";
 import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { refreshRunningSessions, type SessionState } from "../lib/sessions";
 import { sessionDisplayTitle } from "../lib/session-title";
@@ -87,6 +88,7 @@ export function SessionSwitcherPanel({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SwitcherFilter>("all");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [pendingReadKeys, setPendingReadKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [botMenuOpen, setBotMenuOpen] = useState(false);
   const botTriggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -149,11 +151,34 @@ export function SessionSwitcherPanel({
 
       if (failed) throw failed.reason;
     },
+    onMutate: (rows) => {
+      setPendingReadKeys((previous) => {
+        const next = new Set(previous);
+
+        for (const row of rows) next.add(switcherKey(row));
+
+        return next;
+      });
+    },
+    onSettled: (_data, _error, rows) => {
+      setPendingReadKeys((previous) => {
+        const next = new Set(previous);
+
+        for (const row of rows) next.delete(switcherKey(row));
+
+        return next;
+      });
+    },
   });
 
   const current = currentSessionId === undefined ? undefined : `${routeBotId}:${currentSessionId}`;
   const view = switcherView(selectedBotId, sessions, { query, filter, now, recent, current });
-  const unreadRows = sessions.filter((row) => switcherUnread(row, switcherSessionState(row, now), recent));
+
+  const unreadRows = sessions.filter(
+    (row) =>
+      !pendingReadKeys.has(switcherKey(row)) && switcherUnread(row, switcherSessionState(row, now), recent),
+  );
+
   const searching = Boolean(query.trim());
   const rowHeight = mobile ? "min-h-11" : "min-h-9";
 
@@ -170,9 +195,10 @@ export function SessionSwitcherPanel({
     const { session } = node;
     const key = switcherKey(session);
     const state = switcherSessionState(session, now);
-    const unread = switcherUnread(session, state, recent);
+    const unread = !pendingReadKeys.has(key) && switcherUnread(session, state, recent);
     const signal = unread || !!(branch && !branch.open && branch.unread);
     const title = sessionDisplayTitle(session);
+    const hoverKey = `switcher-session:${key}`;
 
     const status = signal
       ? "Unread"
@@ -191,9 +217,14 @@ export function SessionSwitcherPanel({
           aria-label={[title, status, selectedBot.name].filter(Boolean).join(", ")}
           title={status ? `${title} · ${status}` : title}
           onClick={followLink}
+          onPointerEnter={() =>
+            scheduleHoverPrefetch(hoverKey, () => prefetchSession(session.botId, session.id))
+          }
+          onPointerLeave={() => cancelHoverPrefetch(hoverKey)}
+          onPointerDown={() => prefetchSession(session.botId, session.id)}
           className={cn(
             linkClass,
-            "flex-1",
+            "dex-nav-row flex-1",
             rowHeight,
             key === current && "bg-sidebar-accent font-semibold text-sidebar-accent-foreground",
           )}

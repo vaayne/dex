@@ -908,7 +908,10 @@ test.describe("design contracts", () => {
   });
 });
 
-test("the main pane floats only in a desktop browser with a fine pointer", async ({ app, browser }) => {
+test("the main pane floats on desktop browsers and macOS desktop hosts, staying full-bleed on mobile and touch", async ({
+  app,
+  browser,
+}) => {
   await browser.setViewport({ width: 1440, height: 900 });
   await app.open("/b/default");
   const pane = browser.locator(".dex-main-pane");
@@ -931,8 +934,13 @@ test("the main pane floats only in a desktop browser with a fine pointer", async
   await expect.poll(async () => (await surface()).radius).toBe(0);
   await browser.setViewport({ width: 1440, height: 900 });
   await expect.poll(async () => (await surface()).radius).toBeGreaterThanOrEqual(20);
+
+  // macOS local vibrancy keeps a transparent outer shell behind the same raised canvas.
   await browser.evaluate(() => document.documentElement.classList.add("dex-macos-vibrancy"));
-  expect((await surface()).radius, "macOS vibrancy radius").toBe(0);
+  const vibrant = await surface();
+
+  expect(vibrant.radius, "macOS vibrancy radius").toBeGreaterThanOrEqual(20);
+  expect(vibrant.shadow, "macOS vibrancy shadow").not.toBe("none");
 
   const touchBrowser = await chromium.launch();
 
@@ -956,7 +964,14 @@ test("the main pane floats only in a desktop browser with a fine pointer", async
   await app.open("/b/default");
   await expect(pane).toBeVisible();
   expect(await browser.evaluate(() => document.documentElement.classList.contains("dex-native"))).toBe(true);
-  expect((await surface()).radius, "native desktop radius").toBe(0);
+  const macDesktop = await surface();
+
+  expect(macDesktop.radius, "macOS native desktop radius").toBeGreaterThanOrEqual(20);
+  expect(macDesktop.shadow, "macOS native desktop shadow").not.toBe("none");
+
+  // Mobile thin shells stay full-bleed even at wide viewport widths.
+  await browser.evaluate(() => document.documentElement.classList.add("dex-mobile"));
+  expect((await surface()).radius, "mobile thin-shell radius").toBe(0);
 });
 
 test("page titles, the Chat welcome, and Markdown headings use Newsreader", async ({

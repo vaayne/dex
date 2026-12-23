@@ -9,6 +9,7 @@ import { type BotStatus } from "../lib/board-attention";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
+import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
@@ -545,6 +546,11 @@ function BotGroup({
     .filter(Boolean)
     .join(", ");
 
+  const hoverKey = `sidebar-bot:${botId}`;
+  const onPointerEnter = () => scheduleHoverPrefetch(hoverKey, () => prefetchBot(botId));
+  const onPointerLeave = () => cancelHoverPrefetch(hoverKey);
+  const onPointerDown = () => prefetchBot(botId);
+
   if (compact) {
     return (
       <Link
@@ -553,8 +559,11 @@ function BotGroup({
         aria-current={open ? "page" : undefined}
         aria-label={label}
         title={label}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        onPointerDown={onPointerDown}
         className={cn(
-          "flex size-9 items-center justify-center rounded-lg p-0 text-sm hover:bg-accent",
+          "dex-nav-row flex size-9 items-center justify-center rounded-lg p-0 text-sm hover:bg-accent",
           current,
           open ? "font-semibold" : "font-medium text-muted-foreground",
         )}
@@ -583,8 +592,11 @@ function BotGroup({
       aria-label={label}
       title={label}
       onClick={onNavigate}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onPointerDown={onPointerDown}
       className={cn(
-        "flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+        "dex-nav-row flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
         mobileDrawer ? "min-h-11" : "h-9",
         currentExpanded,
         open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",

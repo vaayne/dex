@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  applyPendingAppends,
   applySessionEvent,
   emptySessionState,
   mergeHistory,
@@ -608,5 +609,42 @@ describe("runningStatusLabel", () => {
     expect(runningStatusLabel([user], "Dex", { running: true, phase: "waiting_model" })).toBe(
       "Waiting for Dex…",
     );
+  });
+});
+
+describe("applyPendingAppends", () => {
+  test("merges batched deltas in one pass while preserving unchanged item references", () => {
+    const initial = applySessionEvent(emptySessionState, {
+      type: "snapshot",
+      running: true,
+      items: [
+        { kind: "user", id: "u1", text: "Hi" },
+        { kind: "thinking", id: "th1", text: "Plan" },
+        { kind: "assistant", id: "a1", text: "Hel" },
+      ],
+    });
+
+    const next = applyPendingAppends(
+      initial,
+      new Map([
+        ["th1", "ning"],
+        ["a1", "lo world"],
+      ]),
+    );
+
+    expect(next.items[0]).toBe(initial.items[0]);
+    expect(next.items[1]).toEqual({ kind: "thinking", id: "th1", text: "Planning" });
+    expect(next.items[2]).toEqual({ kind: "assistant", id: "a1", text: "Hello world" });
+  });
+
+  test("returns the same state reference when pending map is empty or has no matching text item", () => {
+    const initial = applySessionEvent(emptySessionState, {
+      type: "snapshot",
+      running: false,
+      items: [{ kind: "user", id: "u1", text: "Hi" }],
+    });
+
+    expect(applyPendingAppends(initial, new Map())).toBe(initial);
+    expect(applyPendingAppends(initial, new Map([["missing", "abc"]]))).toBe(initial);
   });
 });

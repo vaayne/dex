@@ -45,9 +45,11 @@ See §5 for the display roles and CJK fallbacks.
 
 **Surfaces and layering.** Use `sidebar` for the workspace ground, `card`
 for the main canvas, `background` for trays, and `popover` for floating
-overlays. On desktop in a standalone browser, inset the main canvas and
-apply `rounded-3xl` and `shadow-pane`. Mobile, embedded hosts, and macOS
-vibrancy use a full-bleed canvas. Use a shared `Tray` to group content and
+overlays. On desktop (1024px and above with a fine pointer) in both browsers
+and macOS desktop hosts, inset the main canvas and apply `rounded-3xl` and
+`shadow-pane`, with macOS local vibrancy keeping the outer shell and sidebar
+transparent behind the raised canvas. Mobile and touch hosts use a full-bleed
+canvas. Use a shared `Tray` to group content and
 an `InsetCard` for each raised paper card inside the tray. Use a surface
 step, hairline, and role-specific shadow to show the layers. Give each
 core screen a display-tier title (at least 24px at weight 560 or higher)
@@ -468,7 +470,7 @@ The theme generator takes shadow colors from Radix alpha steps in
 
 | Utility             | Generated variable        | Use                                                                |
 | ------------------- | ------------------------- | ------------------------------------------------------------------ |
-| `shadow-pane`       | `--dex-shadow-pane`       | Inset main canvas in a standalone desktop browser                  |
+| `shadow-pane`       | `--dex-shadow-pane`       | Inset main canvas on desktop browsers and macOS desktop hosts      |
 | `shadow-inset-card` | `--dex-shadow-inset-card` | InsetCard in a Tray                                                |
 | `shadow-composer`   | `--dex-shadow-composer`   | Floating Chat composer                                             |
 | `shadow-primary`    | `--dex-shadow-primary`    | Primary and accent button skin                                     |
@@ -558,7 +560,10 @@ sets the order of the shell and workspace changes.
 - **Pad / iPad:** Use a 320 px touch sidebar. Collapse it in landscape and
   save the portrait choice. Show Board, Artifacts, Integrations, Bots, and Settings.
   Open Sessions from the Chat header.
-- **Desktop / macOS:** The sidebar can collapse to a 52 px icon rail.
+- **Desktop / macOS:** The sidebar can collapse to a 52 px icon rail (on
+  non-fullscreen macOS windows, the rail expands to at least the host traffic
+  light width so window controls never overlap the raised canvas edge or Chat
+  header avatar, and returns to 52 px in full screen).
   The Chat header opens the Session Switcher popover. On macOS, `⌘J`
   opens the same popover through the View menu.
 - **Android phones and tablets:** Use the shared touch layout. Android owns

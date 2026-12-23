@@ -4,6 +4,7 @@ export type MermaidRenderer = (source: string, dark: boolean) => Promise<Mermaid
 
 let renderSequence = 0;
 let renderQueue: Promise<void> = Promise.resolve();
+let initializedConfigKey = "";
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
   const run = renderQueue.then(task, task);
@@ -35,25 +36,30 @@ export async function renderMermaid(source: string, dark: boolean): Promise<Merm
 
     try {
       const { default: mermaid } = await import("mermaid");
+      const fontFamily = diagramFontFamily();
+      const configKey = `${dark ? "dark" : "default"}:${fontFamily}`;
 
-      mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: "strict",
-        suppressErrorRendering: true,
-        theme: dark ? "dark" : "default",
-        fontFamily: diagramFontFamily(),
-        flowchart: { useMaxWidth: false },
-        sequence: { useMaxWidth: false },
-        gantt: { useMaxWidth: false },
-        journey: { useMaxWidth: false },
-        class: { useMaxWidth: false },
-        state: { useMaxWidth: false },
-        er: { useMaxWidth: false },
-        gitGraph: { useMaxWidth: false },
-        pie: { useMaxWidth: false },
-        timeline: { useMaxWidth: false },
-        mindmap: { useMaxWidth: false },
-      });
+      if (initializedConfigKey !== configKey) {
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          suppressErrorRendering: true,
+          theme: dark ? "dark" : "default",
+          fontFamily,
+          flowchart: { useMaxWidth: false },
+          sequence: { useMaxWidth: false },
+          gantt: { useMaxWidth: false },
+          journey: { useMaxWidth: false },
+          class: { useMaxWidth: false },
+          state: { useMaxWidth: false },
+          er: { useMaxWidth: false },
+          gitGraph: { useMaxWidth: false },
+          pie: { useMaxWidth: false },
+          timeline: { useMaxWidth: false },
+          mindmap: { useMaxWidth: false },
+        });
+        initializedConfigKey = configKey;
+      }
 
       const { svg } = await mermaid.render(id, trimmed);
 

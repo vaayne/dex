@@ -29,6 +29,7 @@ import { useBotId } from "../../lib/bot-scope";
 import { playHaptic, useNativeBackOverlay } from "../../lib/native-host";
 import {
   createContext,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -301,7 +302,7 @@ function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking"
 }
 
 /** A timeline or exploration row. Open it to see the output or thought. */
-function StepLine({
+const StepLine = memo(function StepLine({
   step,
   memory,
   shown,
@@ -461,7 +462,7 @@ function StepLine({
       </TraceCollapsibleContent>
     </TraceCollapsible>
   );
-}
+});
 
 function ExploreRunLine({
   entry,
@@ -1002,7 +1003,7 @@ export type QueuedActions = {
   steerNow?: (id: string) => void;
 };
 
-function UserText({ text, queued }: { text: string; queued?: boolean }) {
+const UserText = memo(function UserText({ text, queued }: { text: string; queued?: boolean }) {
   const answer = splitAnswer(text);
   const [expanded, setExpanded] = useState(false);
   const { ref, overflow } = useLineOverflow(15);
@@ -1038,7 +1039,7 @@ function UserText({ text, queued }: { text: string; queued?: boolean }) {
       ) : null}
     </div>
   );
-}
+});
 
 function Divider({ label }: { label: string }) {
   return (
@@ -1131,10 +1132,11 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
   }
 }
 
-function TranscriptItem({
+const TranscriptItem = memo(function TranscriptItem({
   item,
+  itemIndex,
   live,
-  retry,
+  onRetry,
   canRetry,
   queuedActions,
   actions,
@@ -1142,8 +1144,9 @@ function TranscriptItem({
   ending = false,
 }: {
   item: Exclude<Item, { kind: "tool" | "thinking" }>;
+  itemIndex?: number;
   live: boolean;
-  retry: () => void;
+  onRetry?: (index: number) => void;
   canRetry: boolean;
   queuedActions?: QueuedActions;
   actions?: MessageActions;
@@ -1334,8 +1337,8 @@ function TranscriptItem({
             <span className={cn("font-medium", item.aborted ? "text-foreground" : "text-red")}>
               {item.aborted ? "Run stopped" : "The bot could not finish"}
             </span>
-            {canRetry ? (
-              <Button size="xs" variant="secondary" className="ml-auto" onClick={retry}>
+            {canRetry && onRetry && itemIndex !== undefined ? (
+              <Button size="xs" variant="secondary" className="ml-auto" onClick={() => onRetry(itemIndex)}>
                 Retry
               </Button>
             ) : null}
@@ -1352,7 +1355,7 @@ function TranscriptItem({
         </div>
       );
   }
-}
+});
 
 function canRetryItem(items: Item[], index: number) {
   const item = items[index];
@@ -1403,7 +1406,7 @@ export function Transcript({
 }: {
   sessionId: number;
   notifications?: TimelineNotification[];
-  items: Item[];
+  items: readonly Item[];
   running: boolean;
   retry: (index: number) => void;
   canRetry: boolean;
@@ -1416,15 +1419,25 @@ export function Transcript({
   const effectiveRunners = runners ?? parentRunners;
 
   // CLI tool records use Dex's cli: ID prefix. Only native tool calls require a later result.
-  const withNativeCalls = new Set(
-    items.flatMap((item) =>
-      item.kind === "tool" && item.entryId && !item.id.startsWith("cli:") && !item.id.startsWith("acp:")
-        ? [item.entryId]
-        : [],
-    ),
-  );
+  const withNativeCalls = useMemo(() => {
+    const entries = new Set<number>();
 
-  const threads = childThreads(items);
+    for (const item of items) {
+      if (
+        item.kind === "tool" &&
+        item.entryId &&
+        !item.id.startsWith("cli:") &&
+        !item.id.startsWith("acp:")
+      ) {
+        entries.add(item.entryId);
+      }
+    }
+
+    return entries;
+  }, [items]);
+
+  const itemArray = useMemo(() => (Array.isArray(items) ? items : [...items]), [items]);
+  const threads = useMemo(() => childThreads(itemArray), [itemArray]);
   let lastActive = items.length - 1;
 
   while (lastActive >= 0 && isQueued(items[lastActive])) lastActive--;
@@ -1446,34 +1459,42 @@ export function Transcript({
     [choices, choose, thoughtDurations],
   );
 
-  const grouped = groupActiveTurn(foldTurns(blocks(items), running), running);
+  const grouped = useMemo(
+    () => groupActiveTurn(foldTurns(blocks(itemArray), running), running),
+    [itemArray, running],
+  );
+
   const lastLiveBlock = grouped.findLast((block) => block.kind !== "item" || !isQueued(block.item));
 
   // Deduplicate TaskCards per turn (including multi-Steps unfolded turns and TurnFold blocks).
-  const turnTaskCards = new Map<string, TaskCardRef[]>();
-  let currentTurn: ContentBlock[] = [];
+  const turnTaskCards = useMemo(() => {
+    const cards = new Map<string, TaskCardRef[]>();
+    let currentTurn: ContentBlock[] = [];
 
-  const flushTurn = () => {
-    if (currentTurn.length) {
-      assignTurnTaskCards(currentTurn, turnTaskCards);
-      currentTurn = [];
+    const flushTurn = () => {
+      if (currentTurn.length) {
+        assignTurnTaskCards(currentTurn, cards);
+        currentTurn = [];
+      }
+    };
+
+    for (const block of grouped) {
+      if (block.kind === "fold" || block.kind === "process") {
+        flushTurn();
+        assignTurnTaskCards(block.blocks, cards);
+      } else if (block.kind === "system") {
+        flushTurn();
+        assignTurnTaskCards(block.blocks, cards);
+      } else {
+        if (block.kind === "item" && isTurnStart(block.item)) flushTurn();
+        currentTurn.push(block);
+      }
     }
-  };
 
-  for (const block of grouped) {
-    if (block.kind === "fold" || block.kind === "process") {
-      flushTurn();
-      assignTurnTaskCards(block.blocks, turnTaskCards);
-    } else if (block.kind === "system") {
-      flushTurn();
-      assignTurnTaskCards(block.blocks, turnTaskCards);
-    } else {
-      if (block.kind === "item" && isTurnStart(block.item)) flushTurn();
-      currentTurn.push(block);
-    }
-  }
+    flushTurn();
 
-  flushTurn();
+    return cards;
+  }, [grouped]);
 
   function renderCards(block: ContentBlock) {
     return block.kind === "steps" ? (
@@ -1505,14 +1526,17 @@ export function Transcript({
       );
     }
 
+    const isQueuedUser = block.item.kind === "user" && Boolean(block.item.queued);
+
     const row = (
       <TranscriptItem
         key={block.item.id}
         item={block.item}
+        itemIndex={block.index}
         live={running && block.index === lastActive}
-        retry={() => retry(block.index)}
-        canRetry={canRetry && block.item.kind === "error" && canRetryItem(items, block.index)}
-        queuedActions={queuedActions}
+        onRetry={retry}
+        canRetry={canRetry && block.item.kind === "error" && canRetryItem(itemArray, block.index)}
+        queuedActions={isQueuedUser ? queuedActions : undefined}
         actions={messageActions}
         forkable={!!block.item.entryId && !withNativeCalls.has(block.item.entryId)}
         ending={!nextItem || isTurnStart(nextItem)}
@@ -1802,7 +1826,7 @@ function SystemSection({
   return (
     <section aria-label={label} className="mt-5 flex min-w-0 flex-col gap-3 first:mt-0">
       {card}
-      {marker ? <TranscriptItem item={item} live={false} retry={() => {}} canRetry={false} /> : null}
+      {marker ? <TranscriptItem item={item} live={false} canRetry={false} /> : null}
       {body.length ? <div className="flex min-w-0 flex-col gap-3">{renderedBody}</div> : null}
     </section>
   );

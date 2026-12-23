@@ -119,8 +119,8 @@ Run `mise run e2e` for Web interaction changes. Netcup has no Apple runner
 or SSH access to one. It also has no Android SDK or device.
 
 For the Atelier review, compare Light and Dark at the same viewport and
-with the same data. Check the floating canvas in a standalone desktop
-browser and the full-bleed canvas on Mobile and embedded hosts. Capture
+with the same data. Check the floating canvas on desktop browsers and macOS
+desktop hosts, and the full-bleed canvas on Mobile and touch hosts. Capture
 the Chat welcome state, transcript, composer, question receipt at
 390 × 450px, Board KPI cards and trays, and the Settings Switch.
 Measure contrast across primary gradients in every state. Check that the
