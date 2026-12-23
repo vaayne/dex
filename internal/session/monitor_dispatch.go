@@ -138,7 +138,7 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 		return row, sqlc.Session{}, err
 	case row.Running != 0:
 		params.State, params.Outcome = "cancelled", "check interrupted before a result was saved"
-	case row.ExpiresAt != 0 && now.UnixMilli() >= row.ExpiresAt:
+	case monitorExpired(row, now):
 		params.State, params.Outcome = "expired", "time limit reached"
 	case row.DueAt > now.UnixMilli() || s.leaseUntil.Load() != 0:
 		return row, sqlc.Session{}, nil
@@ -164,6 +164,11 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 	s.activityChanged()
 	s.signal(row.SessionID)
 	return row, sqlc.Session{}, nil
+}
+
+// A recorded Event match met the deadline. Dispatch can happen later.
+func monitorExpired(row sqlc.Monitor, now time.Time) bool {
+	return row.ExpiresAt != 0 && now.UnixMilli() >= row.ExpiresAt && !row.MatchedEventID.Valid
 }
 
 func monitorResultParams(row sqlc.Monitor, now time.Time) sqlc.FinishMonitorParams {
@@ -209,7 +214,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 		params.State, params.Outcome = "cancelled", errMonitorTarget.Error()
 	case err != nil:
 		return err
-	case row.ExpiresAt > 0 && now.UnixMilli() >= row.ExpiresAt:
+	case monitorExpired(current, now):
 		params.State, params.Outcome = "expired", "time limit reached"
 	case s.leaseUntil.Load() != 0:
 		recheck = false
