@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/event"
 	tasksvc "github.com/vaayne/dex/internal/task"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
@@ -76,7 +78,7 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 	}
 	native, err := r.bots.Submit(ctx, ref, engine.Input{
 		RequestID: wake.ID, Content: wake.Content, Kind: "task_wake", Origin: db.SourceTask, Options: options,
-		RefreshContent: func(ctx context.Context) (string, error) { return r.service.freezeTaskWake(ctx, wake.ID) },
+		RefreshContent: func(ctx context.Context) (string, error) { return r.service.freezeTaskWake(ctx, wake.ID, nil) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +110,64 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 	var delivered int
 	if err := reopened.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE source = 'task' AND instr(content, ?) > 0`, lateCause).Scan(&delivered); err != nil || delivered != 1 {
 		t.Fatalf("late fact was lost or repeated: %d, %v", delivered, err)
+	}
+}
+
+func TestUserTaskWakeRetriesWhenFeedbackAddsFilesDuringAdmission(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "echo")
+	ctx := t.Context()
+	tasks := tasksvc.New(r.conn, nil)
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+		AssigneeBotID: "bot", Title: "Late file", Status: tasksvc.StatusInProgress,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := task.ResponsibleSessionID.Int64
+	wake, err := r.q.GetUnadmittedTaskWake(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"}
+	ref, err := r.service.createExecution(ctx, sessionID, "bot", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := upload.New(filepath.Join(r.dir, "agents", "bot")).Save("late.txt", strings.NewReader("late feedback"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The initial wake has no files. The Owner posts feedback while the Runner
+	// is preparing that wake, before the admission writer takes its snapshot.
+	_, err = r.bots.Submit(ctx, ref, engine.Input{
+		RequestID: wake.ID, Content: wake.Content, Kind: "task_wake", Options: options,
+		ValidateAdmission: func(ctx context.Context, _ engine.Ref) error {
+			_, err := tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, task.ID, tasksvc.PostEntryParams{
+				Content:         "Read this feedback",
+				AttachmentBotID: "bot", Attachments: []engine.Attachment{file},
+			}, nil)
+			return err
+		},
+		RefreshContent: func(ctx context.Context) (string, error) {
+			return r.service.freezeTaskWake(ctx, wake.ID, nil)
+		},
+	})
+	if !errors.Is(err, errTaskWakeFilesChanged) {
+		t.Fatalf("admission with the old file list returned %v", err)
+	}
+	if pending := receipt(t, r, wake.ID); pending.AdmittedAt.Valid || pending.Status != "pending" {
+		t.Fatalf("the original request must stay pending: %+v", pending)
+	}
+
+	if err := r.service.reconcileSession(ctx, sessionID, ""); err != nil {
+		t.Fatal(err)
+	}
+	done := awaitReceipt(t, r, wake.ID)
+	if done.Status != "done" || !strings.Contains(done.Answer.String, "Read this feedback") ||
+		!strings.Contains(done.Answer.String, filepath.Join(r.dir, "agents", "bot", "workspace", file.Path)) {
+		t.Fatalf("the same wake must deliver the new content and file: %+v", done)
 	}
 }
 

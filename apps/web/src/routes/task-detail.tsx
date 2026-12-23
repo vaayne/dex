@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, FileText, Link2, MessageSquare, MoreHorizontal } from "lucide-react";
+import { Check, ChevronDown, FileText, Link2, MessageSquare, MoreHorizontal, Plus } from "lucide-react";
 import {
   getTaskOptions,
   listArtifactVersionsOptions,
@@ -26,6 +26,7 @@ import { BotAvatar } from "../components/bot-avatar";
 import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field } from "../components/form";
+import { DraftAttachment, MessageAttachments } from "../components/message-attachments";
 import { MarkdownBody } from "../components/markdown-body";
 import { FramedPage, HeaderBreadcrumb, InsetCard, Panel, Tray } from "../components/page";
 import { VersionCard } from "../components/bot/version-card";
@@ -43,6 +44,8 @@ import {
 import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Textarea } from "../components/ui/textarea";
+import { useAttachments } from "../lib/attachments";
+import { BotContext } from "../lib/bot-scope";
 import { invalidateTasks } from "../lib/change-stream";
 import {
   boardState,
@@ -825,7 +828,7 @@ function TaskTimeline({
         <span className="ml-auto text-xs text-muted-foreground">Newest first</span>
       </div>
 
-      <ThreadComposer task={task} assigneeName={assigneeName} />
+      <ThreadComposer key={task.key} task={task} assigneeName={assigneeName} />
 
       {ordered.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No activity yet.</p>
@@ -835,6 +838,8 @@ function TaskTimeline({
             const at = formatDistanceToNow(entry.createdAt, { addSuffix: true });
             const exactTime = new Date(entry.createdAt).toLocaleString();
             const compact = isCompactSystemEntry(entry);
+            const attachments = entry.attachments;
+            const attachmentBotId = entry.attachmentBotId;
 
             if (compact) {
               return (
@@ -919,9 +924,12 @@ function TaskTimeline({
                       {at}
                     </time>
                   </div>
-                  {entry.content ? (
-                    <div className="px-3.5 py-3">
-                      <MarkdownBody content={entry.content} />
+                  {entry.content || attachments?.length ? (
+                    <div className="min-w-0 space-y-3 px-3.5 py-3">
+                      {entry.content ? <MarkdownBody content={entry.content} /> : null}
+                      {attachments?.length && attachmentBotId ? (
+                        <MessageAttachments files={attachments} botId={attachmentBotId} />
+                      ) : null}
                     </div>
                   ) : null}
                 </Panel>
@@ -935,6 +943,8 @@ function TaskTimeline({
 }
 
 function isCompactSystemEntry(entry: TaskEntry) {
+  if (entry.attachments?.length) return false;
+
   if (entry.kind === "artifact") return !entry.content.trim();
 
   // A review decision with feedback is a status entry that keeps its text.
@@ -968,38 +978,103 @@ function compactEntrySummary(entry: TaskEntry, botOf: (id: string) => Pick<Bot, 
   return `${actor} updated task`;
 }
 
-export function submitTaskEntry(taskKey: string, content: string) {
-  return createTaskEntry({ path: { taskKey }, body: { content: content.trim() }, throwOnError: true });
+export function submitTaskEntry(taskKey: string, text: string, attachments: string[] = []) {
+  const content = text.trim() || undefined;
+
+  return createTaskEntry({
+    path: { taskKey },
+    body: { content, attachments: attachments.length ? attachments : undefined },
+    throwOnError: true,
+  });
 }
 
 export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeName: string }) {
   const [text, setText] = useState("");
+
+  return (
+    <BotContext.Provider value={task.assigneeBotId}>
+      <TaskNoteForm
+        key={task.assigneeBotId}
+        task={task}
+        assigneeName={assigneeName}
+        text={text}
+        setText={setText}
+      />
+    </BotContext.Provider>
+  );
+}
+
+function TaskNoteForm({
+  task,
+  assigneeName,
+  text,
+  setText,
+}: {
+  task: TaskSummary;
+  assigneeName: string;
+  text: string;
+  setText: (text: string) => void;
+}) {
   const client = useQueryClient();
+  const files = useAttachments(false, 16);
+  const picker = useRef<HTMLInputElement>(null);
+  const [dropping, setDropping] = useState(false);
 
   const active =
     (task.status === "in_progress" || task.status === "in_review") && Boolean(task.responsibleSessionId);
 
   const sendEntry = useMutation({
-    mutationFn: () => submitTaskEntry(task.key, text),
-    onSuccess: async () => {
-      setText("");
+    mutationFn: (ids: string[]) => submitTaskEntry(task.key, text, ids),
+    onSuccess: async (_, ids) => {
+      files.sent(ids);
       await invalidateTasks(client);
     },
   });
 
   const busy = sendEntry.isPending;
 
+  const canSend = !busy && !files.uploading && !files.failed && Boolean(text.trim() || files.ready.length);
+
   const submit = () => {
-    if (busy || !text.trim()) return;
-    sendEntry.mutate();
+    if (!canSend) return;
+
+    sendEntry.mutate(
+      files.ready.map((upload) => upload.id),
+      {
+        onSuccess: () => setText(""),
+      },
+    );
   };
 
   return (
     <div className="space-y-2">
       <Tray className="dex-group">
-        <InsetCard className="transition-shadow focus-within:ring-1 focus-within:ring-ring">
+        <InsetCard
+          className={cn(
+            "transition-shadow focus-within:ring-1 focus-within:ring-ring",
+            dropping && "ring-1 ring-primary",
+          )}
+        >
           <form
             className="space-y-2.5 p-3.5"
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes("Files")) return;
+              event.preventDefault();
+
+              if (!busy) setDropping(true);
+            }}
+            onDragLeave={(event) => {
+              if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+                setDropping(false);
+            }}
+            onDrop={(event) => {
+              setDropping(false);
+
+              if (!event.dataTransfer.files.length) return;
+              event.preventDefault();
+
+              if (!busy) files.add([...event.dataTransfer.files]);
+            }}
             onSubmit={(event) => {
               event.preventDefault();
               submit();
@@ -1012,17 +1087,78 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
               maxLength={32000}
               disabled={busy}
               onChange={(event) => setText(event.target.value)}
+              onPaste={(event) => {
+                const pasted = [...event.clipboardData.files];
+
+                if (busy || !pasted.length) return;
+                event.preventDefault();
+                files.add(pasted);
+              }}
               onKeyDown={(event) => {
-                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                if (
+                  !event.nativeEvent.isComposing &&
+                  (event.metaKey || event.ctrlKey) &&
+                  event.key === "Enter"
+                ) {
                   event.preventDefault();
                   submit();
                 }
               }}
               className="dex-composer-textarea min-h-20 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
             />
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-              <span className="text-xs text-muted-foreground">⌘↵ to send</span>
-              <Button type="submit" size="sm" disabled={!text.trim() || busy}>
+            {files.files.length ? (
+              <ul
+                aria-label="Files to send"
+                className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto overscroll-contain"
+              >
+                {files.files.map((file) => (
+                  <DraftAttachment
+                    key={file.key}
+                    file={file}
+                    disabled={busy}
+                    onRemove={() => files.remove(file.key)}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            {files.notice ? (
+              <p role="alert" className="text-xs text-red">
+                {files.notice}
+              </p>
+            ) : null}
+            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Attach files"
+                  title="Attach files"
+                  disabled={busy}
+                  onClick={() => picker.current?.click()}
+                  className="text-muted-foreground max-sm:size-11 pointer-coarse:size-11"
+                >
+                  <Plus className="size-4" />
+                </Button>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  disabled={busy}
+                  onChange={(event) => {
+                    files.add([...(event.target.files ?? [])]);
+                    event.target.value = "";
+                  }}
+                />
+                <span className="text-xs text-muted-foreground pointer-coarse:hidden">⌘↵ to send</span>
+              </div>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!canSend}
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              >
                 Send
               </Button>
             </div>

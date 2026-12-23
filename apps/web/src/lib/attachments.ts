@@ -8,7 +8,7 @@ import { newId } from "./utils";
 
 // The limits of control: internal/upload.MaxSize and the attachments of MessageInput.
 const maxFiles = 10;
-const maxSize = 20 << 20;
+const chatMaxFileMiB = 20;
 
 // The image types that GET /api/bots/{botId}/uploads/{id} serves inline.
 const inline = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -35,7 +35,7 @@ export type DraftFile = {
 
 export type Uploads = Map<string, { abort: AbortController; preview?: string }>;
 
-export function useAttachments(persist = false) {
+export function useAttachments(persist = false, maxFileMiB?: number) {
   const botId = useBotId();
   const app = useApp();
   const [localFiles, setLocalFiles] = useState<DraftFile[]>([]);
@@ -72,6 +72,7 @@ export function useAttachments(persist = false) {
   }
 
   function add(list: File[]) {
+    const maxSize = (maxFileMiB ?? chatMaxFileMiB) * 2 ** 20;
     const room = maxFiles - files.length;
     const taken = list.slice(0, Math.max(0, room));
     const refused = list.length - taken.length;
@@ -88,8 +89,11 @@ export function useAttachments(persist = false) {
       const abort = new AbortController();
       uploads.current.set(key, { abort, preview });
 
-      if (file.size > maxSize)
-        return { key, name: file.name, size: file.size, preview, error: "Larger than 20 MB" };
+      if (file.size > maxSize) {
+        const limit = maxFileMiB === undefined ? `${chatMaxFileMiB} MB` : `${maxFileMiB} MiB`;
+
+        return { key, name: file.name, size: file.size, preview, error: `Larger than ${limit}` };
+      }
 
       createUpload({ path: { botId }, body: { file }, signal: abort.signal, throwOnError: true }).then(
         ({ data }) => update(key, { upload: data }),

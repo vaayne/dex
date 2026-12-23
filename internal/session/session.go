@@ -964,7 +964,16 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if taskWake {
 		// The wake stays mutable in control storage while its Session is busy.
-		input.RefreshContent = func(ctx context.Context) (string, error) { return s.freezeTaskWake(ctx, p.ID) }
+		if !current.AdmittedAt.Valid {
+			_, _, files, err := s.taskWakeSnapshot(ctx, s.q, current)
+			if err != nil {
+				return err
+			}
+			input.Attachments = files
+		}
+		input.RefreshContent = func(ctx context.Context) (string, error) {
+			return s.freezeTaskWake(ctx, p.ID, input.Attachments)
+		}
 	}
 	switch {
 	case !input.CLI && (taskWake || source == db.SourceChild || source == db.SourceWake):

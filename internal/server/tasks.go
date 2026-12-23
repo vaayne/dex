@@ -6,9 +6,11 @@ import (
 	"errors"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	tasksvc "github.com/vaayne/dex/internal/task"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 func (h *handler) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
@@ -113,9 +115,19 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
-	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.PostEntryParams{
-		Kind: stringValue(b.Kind), Content: b.Content, AnswersQuestionID: b.AnswersQuestionId,
-	}, rev)
+	p := tasksvc.PostEntryParams{Kind: stringValue(b.Kind), Content: deref(b.Content), AnswersQuestionID: b.AnswersQuestionId}
+	if ids := derefSlice(b.Attachments); len(ids) > 0 {
+		assignee, err := h.Tasks.Assignee(ctx, req.TaskKey)
+		if err != nil {
+			return nil, taskError(err)
+		}
+		files, err := resolveAttachments(upload.New(bot.Home(h.DataDir, assignee)), ids)
+		if err != nil {
+			return nil, err
+		}
+		p.EntryAttachments = tasksvc.EntryAttachments{AttachmentBotID: assignee, Attachments: files}
+	}
+	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, p, rev)
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -170,6 +182,15 @@ func taskEntry(e sqlc.TaskEntry) (api.TaskEntry, error) {
 			return out, err
 		}
 		out.Status, out.Decision = meta.Status, meta.Decision
+	}
+	if e.Trust == tasksvc.TrustOwner {
+		files, err := tasksvc.ReadEntryAttachments(e.MetaJson)
+		if err != nil {
+			return out, err
+		}
+		if len(files.Attachments) > 0 {
+			out.AttachmentBotId, out.Attachments = new(files.AttachmentBotID), new(files.Attachments)
+		}
 	}
 	return out, nil
 }

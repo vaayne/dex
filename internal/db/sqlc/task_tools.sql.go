@@ -137,7 +137,7 @@ func (q *Queries) ListTaskSessions(ctx context.Context, taskID string) ([]ListTa
 const listTaskTimeline = `-- name: ListTaskTimeline :many
 SELECT en.id, en.seq, en.kind, en.actor_kind, en.actor_bot_id, en.actor_execution_id,
   CAST(CASE WHEN en.trust = 'external' THEN '' ELSE en.content END AS TEXT) AS content,
-  en.created_at, en.trust,
+  en.created_at, en.trust, en.meta_json,
   CAST(coalesce(ev.event_type, '') AS TEXT) AS event_type, CAST(coalesce(ev.source_url, '') AS TEXT) AS source_url,
   CAST(coalesce(ev.author_association, '') AS TEXT) AS author_association,
   CAST(CASE WHEN CAST(?1 AS INTEGER) = 1 AND en.kind IN ('brief', 'decision') THEN 0 ELSE 1 END AS INTEGER) AS priority,
@@ -169,6 +169,7 @@ type ListTaskTimelineRow struct {
 	Content           string `json:"content"`
 	CreatedAt         int64  `json:"created_at"`
 	Trust             string `json:"trust"`
+	MetaJson          string `json:"meta_json"`
 	EventType         string `json:"event_type"`
 	SourceUrl         string `json:"source_url"`
 	AuthorAssociation string `json:"author_association"`
@@ -201,6 +202,7 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 			&i.Content,
 			&i.CreatedAt,
 			&i.Trust,
+			&i.MetaJson,
 			&i.EventType,
 			&i.SourceUrl,
 			&i.AuthorAssociation,

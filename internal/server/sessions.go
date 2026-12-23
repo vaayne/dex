@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
-	"slices"
 	"strings"
 	"unicode/utf8"
 	"uuid"
@@ -13,14 +11,10 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/session"
-	"github.com/vaayne/dex/internal/upload"
 )
 
-// The longest message, in characters, and the most attachments of one message, as in the contract.
-const (
-	maxMessage     = 32000
-	maxAttachments = 10
-)
+// The longest message in characters, as in the contract.
+const maxMessage = 32000
 
 func sessionView(c session.Session) api.Session {
 	out := api.Session{
@@ -112,13 +106,7 @@ func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Mes
 	if err != nil {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message ID must be a UUID"))
 	}
-	var ids []string
-	if in.Attachments != nil {
-		ids = *in.Attachments
-	}
-	if len(ids) > maxAttachments {
-		return session.Message{}, errors.Join(errInvalid, errors.New("a message can have at most 10 attachments"))
-	}
+	ids := derefSlice(in.Attachments)
 	m := session.Message{ID: id.String(), Content: session.NormalizeText(in.Text)}
 	if in.AnswersQuestionId != nil {
 		m.AnswersQuestion = *in.AnswersQuestionId
@@ -132,20 +120,8 @@ func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Mes
 	if (m.Content == "" && len(ids) == 0) || utf8.RuneCountInString(m.Content) > maxMessage {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message must have 1 to 32000 characters"))
 	}
-	for i, uploadID := range ids {
-		if slices.Contains(ids[:i], uploadID) {
-			return session.Message{}, errors.Join(errInvalid, fmt.Errorf("the attachment %q is in the message twice", uploadID))
-		}
-		a, err := h.uploads(ctx).Get(uploadID)
-		if errors.Is(err, upload.ErrNotFound) {
-			return session.Message{}, errors.Join(errInvalid, fmt.Errorf("no upload %q; upload the file again", uploadID))
-		}
-		if err != nil {
-			return session.Message{}, err
-		}
-		m.Attachments = append(m.Attachments, a)
-	}
-	return m, nil
+	m.Attachments, err = resolveAttachments(h.uploads(ctx), ids)
+	return m, err
 }
 
 func (h *handler) CreateBotSession(ctx context.Context, _ api.CreateBotSessionRequestObject) (api.CreateBotSessionResponseObject, error) {

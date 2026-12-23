@@ -1983,7 +1983,7 @@ export const getSessionMonitorCommandOptions = (options: Options<GetSessionMonit
 });
 
 /**
- * Stores one file for a later message, in the bot workspace at `uploads/<id>/<name>`. The bot reads it with its tools. The largest file is 20 MB.
+ * Stores one file for a later message, in the bot workspace at `uploads/<id>/<name>`. The bot reads it with its tools. The largest file is 20 MiB.
  *
  */
 export const createUploadMutation = (options?: Partial<Options<CreateUploadData>>): UseMutationOptions<CreateUploadResponse, CreateUploadError, Options<CreateUploadData>> => {

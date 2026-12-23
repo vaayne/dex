@@ -26,6 +26,11 @@ import (
 // a path is sent as it is, as a client that is not a browser can do.
 func (d *dex) upload(t *testing.T, field, filename string, content []byte) (int, string) {
 	t.Helper()
+	return d.uploadForBot(t, "default", field, filename, content)
+}
+
+func (d *dex) uploadForBot(t *testing.T, botID, field, filename string, content []byte) (int, string) {
+	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	part, err := mw.CreateFormFile(field, filename)
@@ -38,7 +43,7 @@ func (d *dex) upload(t *testing.T, field, filename string, content []byte) (int,
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+"/api/bots/default/uploads", &body)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+"/api/bots/"+botID+"/uploads", &body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +234,12 @@ func TestUserSendsFilesToTheBot(t *testing.T) {
 // getUpload returns the status and the headers of GET /api/bots/default/uploads/<rawID>, and the body.
 func (d *dex) getUpload(t *testing.T, rawID string) (int, http.Header, []byte) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, d.srv.URL+"/api/bots/default/uploads/"+rawID, nil)
+	return d.getUploadForBot(t, "default", rawID)
+}
+
+func (d *dex) getUploadForBot(t *testing.T, botID, rawID string) (int, http.Header, []byte) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, d.srv.URL+"/api/bots/"+botID+"/uploads/"+rawID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

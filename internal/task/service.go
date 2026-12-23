@@ -144,6 +144,12 @@ func ModelTitle(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (string, e
 	return "Source Task " + FormatKey(task.Number), err
 }
 
+// Assignee returns the Bot whose upload store the Owner can use for a Timeline entry.
+func (s *Service) Assignee(ctx context.Context, key string) (string, error) {
+	task, err := Lookup(ctx, s.q, key)
+	return task.AssigneeBotID, err
+}
+
 func (s *Service) PostEntry(ctx context.Context, actor Actor, source string, key string, p PostEntryParams, revision *int64) (entry sqlc.TaskEntry, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err := Lookup(ctx, l.q, key)

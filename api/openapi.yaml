@@ -2316,7 +2316,7 @@ paths:
       description: >
         Stores one file for a later message, in the bot workspace at
         `uploads/<id>/<name>`. The bot reads it with its tools. The largest
-        file is 20 MB.
+        file is 20 MiB.
       requestBody:
         required: true
         content:
@@ -3735,13 +3735,19 @@ components:
         assigneeBotId: { type: string }
     TaskEntryCreate:
       type: object
-      required: [content]
       properties:
         kind: {
           type: string,
           enum: [note, decision, artifact],
         }
         content: { type: string, maxLength: 32000 }
+        attachments:
+          type: array
+          maxItems: 10
+          items: { type: string }
+          description: >
+            Upload IDs from the assigned Bot. Each file must be at most 16 MiB
+            so it can be delivered to a remote Runner. Supply text, attachments, or both.
         answersQuestionId:
           type: string
           minLength: 1
@@ -3813,6 +3819,12 @@ components:
         actorBotId: { type: string }
         trust: { type: string, enum: [owner, agent, external] }
         content: { type: string }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/Attachment" }
+        attachmentBotId:
+          type: string
+          description: Bot ID for preview and download through the Chat upload endpoint.
         createdAt: { type: integer, format: int64 }
         eventId: { type: string }
         status: { $ref: "#/components/schemas/TaskStatus" }

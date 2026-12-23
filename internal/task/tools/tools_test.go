@@ -102,7 +102,7 @@ func TestUserReadsTaskAndPostsTrustedTimelineEntriesFromTaskTools(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if replay, err := s.Post(ctx, delivery("post"), TaskPostArgs{ID: task.Key, Content: "Retry"}); err != nil || replay != entry {
+	if replay, err := s.Post(ctx, delivery("post"), TaskPostArgs{ID: task.Key, Content: "Retry"}); err != nil || !reflect.DeepEqual(replay, entry) {
 		t.Fatalf("replay: %+v, %v; want %+v", replay, err, entry)
 	}
 	if err := pluginLink(ctx, s, delivery("link-result"), task.Key, link); err != nil {

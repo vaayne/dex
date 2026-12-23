@@ -252,7 +252,12 @@ export type TaskUpdate = {
 
 export type TaskEntryCreate = {
     kind?: 'note' | 'decision' | 'artifact';
-    content: string;
+    content?: string;
+    /**
+     * Upload IDs from the assigned Bot. Each file must be at most 16 MiB so it can be delivered to a remote Runner. Supply text, attachments, or both.
+     *
+     */
+    attachments?: Array<string>;
     /**
      * ID of an open non-action question from this Task's current delivery.
      */
@@ -276,6 +281,11 @@ export type TaskEntry = {
     actorBotId: string;
     trust: 'owner' | 'agent' | 'external';
     content: string;
+    attachments?: Array<Attachment>;
+    /**
+     * Bot ID for preview and download through the Chat upload endpoint.
+     */
+    attachmentBotId?: string;
     createdAt: number;
     eventId?: string;
     status?: TaskStatus;

@@ -27,6 +27,7 @@ type Service struct {
 	now               func() time.Time
 	tasks             *tasksvc.Service
 	channelUserOrigin func(string) bool
+	copyAttachment    func(context.Context, engine.TaskContext, string, string) (string, error)
 }
 
 func New(conn *sql.DB) *Service {
@@ -41,6 +42,11 @@ func (s *Service) ConfigureTasks(tasks *tasksvc.Service) {
 // ConfigureChannelOrigins binds the owner of channel origin rules before the tools start.
 func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 	s.channelUserOrigin = userOrigin
+}
+
+// ConfigureAttachmentCopy binds the upload transfer to the caller's Runner.
+func (s *Service) ConfigureAttachmentCopy(transfer func(context.Context, engine.TaskContext, string, string) (string, error)) {
+	s.copyAttachment = transfer
 }
 
 // Handlers binds the engine tools to this service.

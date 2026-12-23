@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"strings"
 	"uuid"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 // Ledger applies Task changes inside an existing write transaction. The caller
@@ -144,7 +147,30 @@ func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) 
 // statusMeta takes only canonical status constants.
 func statusMeta(status string) string { return `{"status":"` + status + `"}` }
 
+// MaxAttachmentBytes lets Task attachments travel to any supported Runner.
+const MaxAttachmentBytes = outbound.MaxFileBytes
+
+func CheckAttachmentSize(file engine.Attachment) error {
+	if file.Size > MaxAttachmentBytes {
+		return fmt.Errorf("%w: %q exceeds the Task attachment limit of 16 MiB. Upload a smaller file", ErrInvalid, file.Name)
+	}
+	return nil
+}
+
+// EntryAttachments records the upload namespace at the time the entry is written.
+type EntryAttachments struct {
+	AttachmentBotID string              `json:"attachmentBotId,omitempty"`
+	Attachments     []engine.Attachment `json:"attachments,omitempty"`
+}
+
+func ReadEntryAttachments(meta string) (EntryAttachments, error) {
+	var files EntryAttachments
+	err := json.Unmarshal([]byte(meta), &files)
+	return files, err
+}
+
 type PostEntryParams struct {
+	EntryAttachments
 	Kind              string
 	Content           string
 	AnswersQuestionID *string
@@ -183,9 +209,30 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	default:
 		return sqlc.TaskEntry{}, ErrInvalid
 	}
-	content, err := Content(p.Content)
-	if err != nil {
-		return sqlc.TaskEntry{}, err
+	content := strings.TrimSpace(p.Content)
+	var meta string
+	if len(p.Attachments) > 0 {
+		if actor.kind != ActorOwner {
+			return sqlc.TaskEntry{}, ErrForbidden
+		}
+		if task.AssigneeBotID != p.AttachmentBotID {
+			return sqlc.TaskEntry{}, ErrRevision
+		}
+		for _, file := range p.Attachments {
+			if err := CheckAttachmentSize(file); err != nil {
+				return sqlc.TaskEntry{}, err
+			}
+		}
+		data, err := json.Marshal(p.EntryAttachments)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+		meta = string(data)
+	}
+	if content != "" || meta == "" {
+		if _, err := Content(content); err != nil {
+			return sqlc.TaskEntry{}, err
+		}
 	}
 	if p.AnswersQuestionID != nil {
 		if role != RoleManager {
@@ -204,7 +251,7 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 			return sqlc.TaskEntry{}, fmt.Errorf("%w: choose an open, non-action question from the current Task delivery", ErrInvalid)
 		}
 	}
-	updated, entry, err := l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{Kind: p.Kind, Content: content, CreatedAt: now})
+	updated, entry, err := l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{Kind: p.Kind, Content: content, MetaJson: meta, CreatedAt: now})
 	if err != nil {
 		return sqlc.TaskEntry{}, err
 	}

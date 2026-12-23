@@ -1621,7 +1621,7 @@ export const watchSession = <ThrowOnError extends boolean = false>(options: Opti
 });
 
 /**
- * Stores one file for a later message, in the bot workspace at `uploads/<id>/<name>`. The bot reads it with its tools. The largest file is 20 MB.
+ * Stores one file for a later message, in the bot workspace at `uploads/<id>/<name>`. The bot reads it with its tools. The largest file is 20 MiB.
  *
  */
 export const createUpload = <ThrowOnError extends boolean = false>(options: Options<CreateUploadData, ThrowOnError>): RequestResult<CreateUploadResponses, CreateUploadErrors, ThrowOnError> => (options.client ?? client).post<CreateUploadResponses, CreateUploadErrors, ThrowOnError>({

@@ -47,6 +47,9 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 }
 
 func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs) (TaskDetail, error) {
+	if a.Attachment != nil {
+		return s.readAttachment(ctx, c, a.ID, *a.Attachment)
+	}
 	var afterSeq int64
 	if a.AfterSeq != nil {
 		afterSeq = *a.AfterSeq
@@ -111,7 +114,10 @@ func readTimeline(ctx context.Context, q *sqlc.Queries, taskID string, a TaskRea
 		return err
 	}
 	for _, row := range entries[:min(int(limit), len(entries))] {
-		entry := entryInfo(row)
+		entry, err := entryInfo(row)
+		if err != nil {
+			return err
+		}
 		if bootstrap {
 			encoded, err := json.Marshal(entry)
 			if err != nil {
@@ -133,24 +139,26 @@ func readTimeline(ctx context.Context, q *sqlc.Queries, taskID string, a TaskRea
 	return nil
 }
 
-func entryInfo(e sqlc.ListTaskTimelineRow) TaskEntryInfo {
+func entryInfo(e sqlc.ListTaskTimelineRow) (TaskEntryInfo, error) {
 	info := TaskEntryInfo{Seq: e.Seq, Trust: e.Trust, CreatedAt: e.CreatedAt}
 	if e.Trust == tasksvc.TrustExternal {
 		info.Kind = tasksvc.KindExternal
 		info.EventType, info.SourceURL, info.AuthorClass = e.EventType, e.SourceUrl, e.AuthorAssociation
-		return info
+		return info, nil
 	}
 	info.ID, info.Kind = e.ID, e.Kind
 	if e.Trust == tasksvc.TrustOwner {
 		info.Content = new(e.Content)
-		return info
+		files, err := tasksvc.ReadEntryAttachments(e.MetaJson)
+		info.EntryAttachments = files
+		return info, err
 	}
 	actor := e.ActorKind
 	if id := cmp.Or(e.ActorBotID, e.ActorExecutionID); id != "" {
 		actor += ":" + id
 	}
 	info.Content = new(fmt.Sprintf(`<task-entry seq="%d" actor="%s" trust="agent">%s</task-entry>`, e.Seq, html.EscapeString(actor), html.EscapeString(e.Content)))
-	return info
+	return info, nil
 }
 
 func summary(task sqlc.Task) TaskInfo {

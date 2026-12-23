@@ -72,19 +72,25 @@ func (q *Queries) CreateTaskWake(ctx context.Context, arg CreateTaskWakeParams) 
 }
 
 const freezeTaskWake = `-- name: FreezeTaskWake :exec
-UPDATE submissions SET content = ?1, admitted_at = ?2
-WHERE id = ?3 AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
+UPDATE submissions SET content = ?1, attachments = ?2, admitted_at = ?3
+WHERE id = ?4 AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
 `
 
 type FreezeTaskWakeParams struct {
-	Content    string        `json:"content"`
-	AdmittedAt sql.NullInt64 `json:"admitted_at"`
-	ID         string        `json:"id"`
+	Content     string        `json:"content"`
+	Attachments string        `json:"attachments"`
+	AdmittedAt  sql.NullInt64 `json:"admitted_at"`
+	ID          string        `json:"id"`
 }
 
-// Native admission freezes the content. Later pointers then queue a new wake.
+// Native admission freezes content and attachments. Later pointers then queue a new wake.
 func (q *Queries) FreezeTaskWake(ctx context.Context, arg FreezeTaskWakeParams) error {
-	_, err := q.db.ExecContext(ctx, freezeTaskWake, arg.Content, arg.AdmittedAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, freezeTaskWake,
+		arg.Content,
+		arg.Attachments,
+		arg.AdmittedAt,
+		arg.ID,
+	)
 	return err
 }
 

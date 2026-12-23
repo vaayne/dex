@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
 import { client } from "../api/generated/client.gen";
 import type { TaskSummary } from "../api/generated/types.gen";
+import { AppProvider } from "../lib/app-state";
 import { submitTaskEntry, ThreadComposer } from "./task-detail";
 
 function makeTask(overrides: Partial<TaskSummary>): TaskSummary {
@@ -29,7 +30,9 @@ function renderComposer(task: TaskSummary) {
 
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
-      <ThreadComposer task={task} assigneeName="Coder" />
+      <AppProvider>
+        <ThreadComposer task={task} assigneeName="Coder" />
+      </AppProvider>
     </QueryClientProvider>,
   );
 }
@@ -43,10 +46,10 @@ test("ThreadComposer renders a single Send button without Note only across task 
 
   for (const task of cases) {
     const html = renderComposer(task);
-    const buttons = html.match(/<button\b/g) ?? [];
+    const sendButtons = html.match(/>Send<\/button>/g) ?? [];
 
-    expect(buttons).toHaveLength(1);
-    expect(html).toContain(">Send</button>");
+    expect(sendButtons).toHaveLength(1);
+    expect(html).toContain('aria-label="Attach files"');
     expect(html).toContain("⌘↵ to send");
     expect(html).not.toContain("Note only");
     expect(html).not.toContain("Send to ");
@@ -54,7 +57,16 @@ test("ThreadComposer renders a single Send button without Note only across task 
   }
 });
 
-test("submitTaskEntry posts the trimmed note to createTaskEntry", async () => {
+test.each([
+  ["a note", "  Use the new endpoint  ", [], { content: "Use the new endpoint" }],
+  [
+    "a note with files",
+    "  See these files  ",
+    ["image", "file"],
+    { content: "See these files", attachments: ["image", "file"] },
+  ],
+  ["only a file", "  ", ["file"], { attachments: ["file"] }],
+] as const)("posts %s to the Task Timeline", async (_scenario, text, attachments, expected) => {
   let received: { method?: string; url?: string; body: string } | undefined;
 
   const server = createServer((req, res) => {
@@ -84,7 +96,7 @@ test("submitTaskEntry posts the trimmed note to createTaskEntry", async () => {
 
   try {
     client.setConfig({ baseUrl: `http://127.0.0.1:${port}` });
-    await submitTaskEntry("T-7", "  Use the new endpoint  ");
+    await submitTaskEntry("T-7", text, [...attachments]);
   } finally {
     client.setConfig({ baseUrl: previousBaseUrl });
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -92,5 +104,5 @@ test("submitTaskEntry posts the trimmed note to createTaskEntry", async () => {
 
   expect(received?.method).toBe("POST");
   expect(received?.url).toBe("/api/tasks/T-7/entries");
-  expect(JSON.parse(received?.body ?? "{}")).toEqual({ content: "Use the new endpoint" });
+  expect(JSON.parse(received?.body ?? "{}")).toEqual(expected);
 });

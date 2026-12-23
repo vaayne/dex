@@ -23,11 +23,17 @@ type TaskListArgs struct {
 	Status        string `json:"status,omitempty"`
 }
 
+type TaskAttachmentRequest struct {
+	EntryID int64  `json:"entryId"`
+	ID      string `json:"id"`
+}
+
 type TaskReadArgs struct {
-	ID       string   `json:"id"`
-	AfterSeq *int64   `json:"afterSeq,omitzero"`
-	Limit    int64    `json:"limit,omitzero"`
-	Kinds    []string `json:"kinds,omitempty"`
+	Attachment *TaskAttachmentRequest `json:"attachment,omitempty"`
+	ID         string                 `json:"id"`
+	AfterSeq   *int64                 `json:"afterSeq,omitzero"`
+	Limit      int64                  `json:"limit,omitzero"`
+	Kinds      []string               `json:"kinds,omitempty"`
 }
 
 type TaskNewArgs struct {
@@ -80,6 +86,7 @@ type TaskInfo struct {
 
 // TaskEntryInfo omits content for entries from external Sources.
 type TaskEntryInfo struct {
+	tasksvc.EntryAttachments
 	ID          int64   `json:"id,omitzero"`
 	Seq         int64   `json:"seq"`
 	Kind        string  `json:"kind"`
@@ -105,6 +112,7 @@ type TaskLinkInfo struct {
 }
 
 type TaskDetail struct {
+	AttachmentPath string `json:"attachmentPath,omitempty"`
 	TaskInfo
 	Blockers   []tasksvc.Blocker  `json:"blockers"`
 	Entries    []TaskEntryInfo    `json:"entries"`
@@ -123,8 +131,12 @@ func taskEnum(values ...string) map[string]any {
 }
 
 func readTool(handlers TaskTools) engine.ContextJSONTool {
-	return engine.NewContextJSONTool("task_read", "Read Task details and Timeline entries for any Bot. Omit afterSeq for a compact selection. Set afterSeq to 0 to start a full Timeline scan, then use nextCursor for each next page. External entries have no text.",
+	return engine.NewContextJSONTool("task_read", "Read Task details and Timeline entries for any Bot. Omit afterSeq for a compact selection. Set afterSeq to 0 to start a full Timeline scan, then use nextCursor for each next page. External entries have no text. In the current Delivery Session, pass attachment with an Owner entry ID and upload ID to copy that file to your Runner and get attachmentPath.",
 		engine.ObjectSchema([]string{"id"}, map[string]any{
+			"attachment": engine.ObjectSchema([]string{"entryId", "id"}, map[string]any{
+				"entryId": map[string]any{"type": "integer", "minimum": 1},
+				"id":      map[string]any{"type": "string", "minLength": 1},
+			}),
 			"id": taskIDSchema(), "afterSeq": map[string]any{"type": "integer", "minimum": 0},
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
 			"kinds": map[string]any{"type": "array", "items": taskEnum("note", "brief", "decision", "handoff", "update", "artifact", "status", "assign", "execution", "external")},
@@ -137,7 +149,7 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 	enum := taskEnum
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
 	tools := []*durable.ToolRegistration{
-		readTool(handlers).CLINative(botID, cli, true),
+		readTool(handlers).CLINative(botID, cli, false),
 		engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact on any Task. Posts from the assignee Main on user, wake, or child input steer active delivery and return in_review to in_progress. On those inputs, use answersQuestionId from task_read to answer an ordinary question.",
 			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post).CLINative(botID, cli, false),
 	}

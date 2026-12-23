@@ -44,7 +44,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Attachment, Item, Retry, TimelineNotification, ToolItem } from "../../api/generated/types.gen";
 import { getSessionItemOptions } from "../../api/generated/@tanstack/react-query.gen";
-import { formatSize, isImage } from "../../lib/attachments";
+import { MessageAttachments } from "../message-attachments";
 import {
   blocks,
   describeTool,
@@ -106,7 +106,7 @@ import {
   type ThreadCall,
 } from "../../lib/threads";
 import { cn } from "../../lib/utils";
-import { ImagePreview, Markdown } from "./markdown-view";
+import { Markdown } from "./markdown-view";
 import { ThoughtDetails, ToolDetails } from "./tool-views";
 
 export { Markdown } from "./markdown-view";
@@ -930,43 +930,10 @@ function CopyText({ text, label }: { text: string; label: string }) {
   );
 }
 
-// GET /api/bots/{botId}/uploads/{id} serves an image inline and any other file as a download.
 function Files({ files }: { files: Attachment[] }) {
   const botId = useBotId();
 
-  return (
-    <ul aria-label="Attached files" className="flex max-w-full flex-wrap justify-end gap-1.5">
-      {files.map((f) =>
-        isImage(f.mimeType) ? (
-          <li key={f.id} className="min-w-0">
-            <ImagePreview
-              src={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
-              alt={f.name}
-              className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover"
-            />
-          </li>
-        ) : (
-          <li key={f.id} className="min-w-0">
-            <a
-              href={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
-              download={f.name}
-              className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs transition-colors hover:bg-accent"
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                <FileText size={15} />
-              </span>
-              <span className="flex min-w-0 flex-col leading-tight">
-                <span className="max-w-48 truncate font-medium text-foreground" title={f.name}>
-                  {f.name}
-                </span>
-                <span className="text-muted-foreground tabular-nums">{formatSize(f.size)}</span>
-              </span>
-            </a>
-          </li>
-        ),
-      )}
-    </ul>
-  );
+  return <MessageAttachments botId={botId} files={files} className="justify-end" />;
 }
 
 const answerPrefix = "Answer to: ";
