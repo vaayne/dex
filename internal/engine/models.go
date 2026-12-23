@@ -375,7 +375,9 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 	if p.staticModels() {
 		for _, id := range p.Models {
 			if IsCLIAPI(p.API) {
-				opts.Models = append(opts.Models, cliBaseModel(p, id))
+				m := cliBaseModel(p, id)
+				c.applyOARModelCapabilities(m, dexoar.ModelEntry{ID: id})
+				opts.Models = append(opts.Models, m)
 			} else {
 				m, _ := c.resolveCustomModel(p, id, nil)
 				opts.Models = append(opts.Models, m)
@@ -430,9 +432,14 @@ func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([
 		}
 		out := make([]ListedModel, len(models))
 		for i, m := range models {
-			out[i] = ListedModel{ID: m.ID, Name: m.DisplayName}
-			out[i].Reasoning = m.ProviderMeta.Reasoning
-			out[i].SupportsImages = m.Capabilities.SupportsImages
+			out[i] = ListedModel{
+				ID:              m.ID,
+				Name:            m.DisplayName,
+				ContextWindow:   m.Capabilities.ContextWindow,
+				MaxOutputTokens: m.Capabilities.MaxOutputTokens,
+				Reasoning:       m.ProviderMeta.Reasoning,
+				SupportsImages:  m.Capabilities.SupportsImages,
+			}
 		}
 		return out, nil
 	}
@@ -460,7 +467,7 @@ func cliBaseModel(p ProviderSettings, id string) *ai.Model {
 		ID:           id,
 		DisplayName:  id,
 		Input:        []ai.ModelInputModality{ai.ModelInputText},
-		Capabilities: ai.ModelCapabilities{ContextWindow: 128000, MaxOutputTokens: 16384, SupportsToolUse: true},
+		Capabilities: ai.ModelCapabilities{SupportsToolUse: true},
 		ProviderMeta: ai.ProviderMetadata{ProviderID: p.ID, API: ai.API(p.API), BaseURL: p.BaseURL},
 	}
 }

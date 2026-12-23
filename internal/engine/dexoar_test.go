@@ -324,10 +324,10 @@ func TestOARHelpers(t *testing.T) {
 	}
 
 	// buildOARModels and parseOARQuota error/unsupported paths.
-	if _, err := buildOARModels(ProviderSettings{Args: "demo"}, oarCapabilities{}, &dexoar.ModelsResult{Kind: "unauthenticated"}, CLIBinding{}); err == nil || !strings.Contains(err.Error(), "Log in") {
+	if _, err := (&Catalog{}).buildOARModels(ProviderSettings{Args: "demo"}, oarCapabilities{}, &dexoar.ModelsResult{Kind: "unauthenticated"}, CLIBinding{}); err == nil || !strings.Contains(err.Error(), "Log in") {
 		t.Fatalf("unauthenticated models err = %v", err)
 	}
-	if _, err := buildOARModels(ProviderSettings{Args: "demo"}, oarCapabilities{}, &dexoar.ModelsResult{Kind: "ok"}, CLIBinding{}); err == nil {
+	if _, err := (&Catalog{}).buildOARModels(ProviderSettings{Args: "demo"}, oarCapabilities{}, &dexoar.ModelsResult{Kind: "ok"}, CLIBinding{}); err == nil {
 		t.Fatal("empty models should fail")
 	}
 	if q, err := parseOARQuota(oarAccount{Kind: "unsupported"}, false); err != nil || q.Supported {
@@ -408,5 +408,92 @@ rl.on("close", () => process.exit(0));
 	}, CLIStream{}, fixtureCLIHooks(&b))
 	if failure != "" || answer != "root-answer" {
 		t.Fatalf("got answer=%q failure=%q, want root-answer", answer, failure)
+	}
+}
+
+func TestBuildOARModelsContextWindowResolution(t *testing.T) {
+	t.Parallel()
+
+	catalog := newCatalog(false, "")
+	defer catalog.Models.Close()
+	catalog.modelsDev = &modelsDevStore{}
+	catalog.modelsDev.storeSnapshot(modelsDevCacheFile{
+		Version:   modelsDevCacheVersion,
+		FetchedAt: time.Now().UnixMilli(),
+		Models: []modelSpec{
+			{ID: "acme/custom-think-4.5", Name: "Custom Think 4.5", ContextWindow: 400000, MaxOutputTokens: 32768},
+			{ID: "anthropic/claude-opus-9-9", Name: "Claude Opus 9.9", ContextWindow: 1000000, MaxOutputTokens: 65536},
+		},
+	})
+
+	p := ProviderSettings{ID: "codex-test", API: "oar", Command: "dex-oar", Args: "codex"}
+	res := &dexoar.ModelsResult{
+		Kind: "ok",
+		Models: []dexoar.ModelEntry{
+			// 1. Explicit OAR contextWindow / maxOutputTokens win over models.dev.
+			{ID: "acme/custom-think-4.5", DisplayName: "Native OAR", ContextWindow: 256000, MaxOutputTokens: 16000},
+			// 2. OAR omits contextWindow; resolvedId matches models.dev.
+			{ID: "opus", ResolvedID: "claude-opus-9.9", DisplayName: "Opus Alias"},
+			// 3. OAR omits contextWindow; provider + id normalization matches models.dev.
+			{ID: "custom-think-4-5", Provider: &dexoar.ModelProvider{ID: "acme"}, DisplayName: "Normalized"},
+			// 4. Unknown private model must not get a fake 128000 contextWindow.
+			{ID: "internal-private-model-xyz", DisplayName: "Private Model", EffortLevels: []string{"low", "high"}},
+		},
+	}
+
+	models, err := catalog.buildOARModels(p, oarCapabilities{dexoar.DeclaredCapabilities{Images: true}}, res, CLIBinding{})
+	if err != nil {
+		t.Fatalf("buildOARModels: %v", err)
+	}
+	if len(models) != 4 {
+		t.Fatalf("len(models) = %d, want 4", len(models))
+	}
+
+	if got := models[0].Capabilities; got.ContextWindow != 256000 || got.MaxOutputTokens != 16000 {
+		t.Fatalf("native OAR caps = (%d, %d), want (256000, 16000)", got.ContextWindow, got.MaxOutputTokens)
+	}
+	if got := models[1].Capabilities; got.ContextWindow != 1000000 || got.MaxOutputTokens != 65536 {
+		t.Fatalf("resolvedId fallback caps = (%d, %d), want (1000000, 65536)", got.ContextWindow, got.MaxOutputTokens)
+	}
+	if got := models[2].Capabilities; got.ContextWindow != 400000 || got.MaxOutputTokens != 32768 {
+		t.Fatalf("provider+id fallback caps = (%d, %d), want (400000, 32768)", got.ContextWindow, got.MaxOutputTokens)
+	}
+	if got := models[3].Capabilities; got.ContextWindow != 0 || got.MaxOutputTokens != 0 || !got.SupportsToolUse || !got.SupportsImages {
+		t.Fatalf("unknown OAR model caps = %+v, want zero contextWindow/maxOutputTokens (no fake 128k)", got)
+	}
+	if !models[3].ProviderMeta.Reasoning {
+		t.Fatal("unknown OAR model with effortLevels should remain reasoning=true")
+	}
+
+	// Static CLI provider models also resolve via models.dev and leave unknown models at 0.
+	staticProv := ProviderSettings{
+		ID:      "oar-static",
+		API:     "oar",
+		Command: "dex-oar",
+		Args:    "codex",
+		Models:  []string{"acme/custom-think-4.5", "unlisted-private-model"},
+	}
+	op, err := catalog.ConfigureAsync(t.Context(), []ProviderSettings{staticProv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failures, err := op.Wait(t.Context()); err != nil || len(failures) > 0 {
+		t.Fatalf("configure static OAR failures=%+v err=%v", failures, err)
+	}
+	avail, err := catalog.Available(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]ModelInfo, len(avail))
+	for _, item := range avail {
+		if item.Provider == staticProv.ID {
+			byID[item.ID] = item
+		}
+	}
+	if byID["acme/custom-think-4.5"].ContextWindow != 400000 {
+		t.Fatalf("static matched contextWindow = %d, want 400000", byID["acme/custom-think-4.5"].ContextWindow)
+	}
+	if byID["unlisted-private-model"].ContextWindow != 0 || byID["unlisted-private-model"].MaxOutputTokens != 0 {
+		t.Fatalf("static unknown model got fake limits: %+v", byID["unlisted-private-model"])
 	}
 }

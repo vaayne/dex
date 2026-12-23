@@ -105,13 +105,23 @@ type AccountUsageReport struct {
 	AccountUsage jsontext.Value `json:"accountUsage,omitempty"`
 }
 
+// ModelProvider identifies the upstream provider serving a multi-provider runtime model.
+type ModelProvider struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName,omitempty"`
+}
+
 // ModelEntry describes one model reported by runtime.models.
 type ModelEntry struct {
-	ID           string         `json:"id"`
-	DisplayName  string         `json:"displayName,omitempty"`
-	Default      bool           `json:"default,omitzero"`
-	Disabled     jsontext.Value `json:"disabled,omitempty"`
-	EffortLevels []string       `json:"effortLevels,omitempty"`
+	ID              string         `json:"id"`
+	ResolvedID      string         `json:"resolvedId,omitempty"`
+	DisplayName     string         `json:"displayName,omitempty"`
+	Default         bool           `json:"default,omitzero"`
+	Disabled        jsontext.Value `json:"disabled,omitempty"`
+	EffortLevels    []string       `json:"effortLevels,omitempty"`
+	Provider        *ModelProvider `json:"provider,omitempty"`
+	ContextWindow   int            `json:"contextWindow,omitzero"`
+	MaxOutputTokens int            `json:"maxOutputTokens,omitzero"`
 }
 
 // ModelsResult contains the outcome of listing models for a runtime.

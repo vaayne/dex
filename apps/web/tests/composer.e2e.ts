@@ -612,19 +612,26 @@ test("keeps the phone Sheet open for a reasoning model and saves thinking effort
   await expect(panel.getByRole("option", /think/i)).toHaveCount(0);
   await search.fill("think");
   await panel.getByRole("option", /think/i).click();
-  await expect(panel.getByRole("button", "High", { exact: true })).toBeEnabled();
-  expect(await settings()).toMatchObject({ modelId: "think" });
-  await panel.getByRole("button", "High", { exact: true }).click();
+  const slider = panel.getByRole("slider", { name: /Thinking level/ });
+  await expect(slider).toBeVisible();
+  await expect.poll(async () => (await settings()).modelId).toBe("think");
+  await browser.locator('[data-testid="thinking-level-slider"] [data-value="high"]').click();
+  await expect(panel).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuetext", "High");
+  await expect.poll(async () => (await settings()).thinkingLevel).toBe("high");
+  await browser.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  expect(await settings()).toMatchObject({ modelId: "think", thinkingLevel: "high" });
 
   await trigger.click();
   await panel.getByRole("option", /think/i).click();
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("button", "High", { exact: true })).toHaveAttribute("aria-pressed", "true");
-  await panel.getByRole("button", "Default", { exact: true }).click();
+  await expect(slider).toHaveAttribute("aria-valuetext", "High");
+  await browser.locator('[data-testid="thinking-level-slider"] [data-value="default"]').click();
+  await expect(panel).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuetext", "Default");
+  await expect.poll(async () => (await settings()).thinkingLevel).toBeFalsy();
+  await browser.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  expect((await settings()).thinkingLevel).toBeFalsy();
 
   await trigger.click();
   await panel.getByRole("option", /Use default/).click();
@@ -646,15 +653,15 @@ test("previews desktop thinking levels only after moving to a model", async ({ a
   await expect(inherited).toBeVisible();
 
   await model.hover();
-  const high = panel.getByRole("button", "High", { exact: true });
-  await expect(high).toBeVisible();
-  await high.hover();
-  await expect(high).toBeVisible();
+  const slider = panel.getByRole("slider", { name: /Thinking level/ });
+  await expect(slider).toBeVisible();
+  await slider.hover();
+  await expect(slider).toBeVisible();
   await expect(inherited).toHaveCount(0);
   await search.fill("echo");
   await expect(panel.getByRole("option", /^echo\b/i).first()).toBeVisible();
   await expect(inherited).toBeVisible();
-  await expect(high).toHaveCount(0);
+  await expect(slider).toHaveCount(0);
 
   await browser.keyboard.press("Escape");
   await expect(panel).toBeHidden();
@@ -691,11 +698,136 @@ test("previews and saves the only matching thinking model with the keyboard", as
   await expect(panel.getByRole("option")).toHaveCount(1);
   await expect(panel.getByText("Following bot default", { exact: true })).toBeVisible();
   await search.press("ArrowDown");
-  const high = panel.getByRole("button", "High", { exact: true });
-  await expect(high).toBeVisible();
-  await high.press("Enter");
-  await expect(panel).toBeHidden();
+  const slider = panel.getByRole("slider", { name: /Thinking level/ });
+  await expect(slider).toBeVisible();
+  await slider.focus();
+  await slider.press("End");
+  await expect(panel).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuetext", "High");
   await expect(trigger).toContainText("High");
+  await browser.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+});
+
+test("keeps desktop Model Picker open on thinking model and commits once when dragging preview slider outside", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Slider drag", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const settingsUrl = `${origin}/api/bots/${bot.id}/sessions/${session.id}/settings`;
+  const patchPayloads: Array<{ modelId?: string; thinkingLevel?: string }> = [];
+
+  await browser.route(settingsUrl, async (route) => {
+    if (route.request.method === "PATCH") {
+      patchPayloads.push(JSON.parse(route.request.postData ?? "{}"));
+    }
+
+    await route.continue();
+  });
+
+  await app.open(`/b/${bot.id}/s/${session.id}`);
+  await screen.getByRole("textbox", "Message Slider drag").waitFor();
+  await openSettings(screen);
+  const trigger = screen.getByRole("button", "Set model", { exact: true });
+  await trigger.click();
+  const panel = screen.getByRole("dialog", "Session model");
+
+  // Preview think (B) while echo (A) is active, drag B's slider outside popover and release.
+  const thinkOption = panel.getByRole("option", /^think\b/i);
+  await thinkOption.hover();
+  const slider = panel.getByRole("slider", { name: "Thinking level for think" });
+  await expect(slider).toBeVisible();
+  await expect(browser.locator('[data-testid="thinking-level-rail"]')).toBeVisible();
+  await expect(browser.locator('[data-testid="thinking-level-thumb"]')).toBeVisible();
+
+  const sliderBox = (await slider.boundingBox())!;
+  const panelBox = (await panel.boundingBox())!;
+
+  await browser.mouse.move(sliderBox.x + 16, sliderBox.y + 18);
+  await browser.mouse.down();
+  await browser.mouse.move(panelBox.x + panelBox.width + 80, sliderBox.y + 18, {
+    steps: 6,
+  });
+  await browser.mouse.up();
+
+  await expect.poll(() => patchPayloads.length).toBe(1);
+  expect(patchPayloads[0]).toMatchObject({ modelId: "think", thinkingLevel: "high" });
+  await expect(panel).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuetext", "High");
+  await expect(browser.locator('[data-testid="thinking-level-fill"]')).toBeVisible();
+
+  // Moving the pointer across a non-reasoning model keeps the slider pinned to think.
+  await panel.getByRole("option", /^echo\b/i).hover();
+  await expect(slider).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuetext", "High");
+
+  // Cancelled drag does not commit a save.
+  const beforeCancel = patchPayloads.length;
+
+  await browser.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('[data-testid="thinking-level-slider"]');
+
+    if (!el) throw new Error("slider missing");
+
+    const rect = el.getBoundingClientRect();
+
+    el.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        pointerId: 77,
+        pointerType: "mouse",
+        button: 0,
+        clientX: rect.left + 12,
+        clientY: rect.top + rect.height / 2,
+      }),
+    );
+    el.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        pointerId: 77,
+        pointerType: "mouse",
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+      }),
+    );
+    el.dispatchEvent(
+      new PointerEvent("pointercancel", {
+        bubbles: true,
+        pointerId: 77,
+        pointerType: "mouse",
+      }),
+    );
+  });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(patchPayloads.length).toBe(beforeCancel);
+
+  // Picking think directly also keeps the desktop Model Picker open for slider adjustment.
+  await browser.locator('[data-testid="thinking-level-slider"] [data-value="default"]').click();
+  await expect(slider).toHaveAttribute("aria-valuetext", "Default");
+  await thinkOption.click();
+  await expect(panel).toBeVisible();
+  await slider.focus();
+  await slider.press("ArrowRight");
+  await expect(trigger).toContainText("Off");
+  await slider.press("ArrowRight");
+  await expect(trigger).toContainText("Minimal");
+  await slider.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Off");
+  await expect(trigger).toContainText("Off");
+  await browser.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
 });
 
 test("rejects a project save if another client changes the previewed Runner", async ({ app, browser }) => {
