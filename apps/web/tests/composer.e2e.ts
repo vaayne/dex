@@ -768,6 +768,11 @@ test("keeps desktop Model Picker open on thinking model and commits once when dr
   await expect(slider).toHaveAttribute("aria-valuetext", "High");
   await expect(browser.locator('[data-testid="thinking-level-fill"]')).toBeVisible();
 
+  // Moving the pointer across a non-reasoning model keeps the slider pinned to think.
+  await panel.getByRole("option", /^echo\b/i).hover();
+  await expect(slider).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuetext", "High");
+
   // Cancelled drag does not commit a save.
   const beforeCancel = patchPayloads.length;
 

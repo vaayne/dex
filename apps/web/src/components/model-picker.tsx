@@ -838,6 +838,7 @@ function ModelList({
               mobile={mobile}
               onDragChange={onDraggingThinking}
               onCommit={(chosenModel, chosenLevel) => {
+                onPin(chosenModel);
                 onPreview(chosenModel);
                 pick(chosenModel, chosenLevel, false);
               }}
