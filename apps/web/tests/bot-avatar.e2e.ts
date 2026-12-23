@@ -99,6 +99,60 @@ test("switches between Plush and Flat Bloub avatars with offline textures and re
   // Reset back to default.
   await screen.getByRole("button", "Use default", { exact: true }).click();
   await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:plush:nexo");
+  await expect(screen.getByRole("button", "Plush", { exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // Mobile Bots directory passes the 40px size prop matching its 40px avatar box.
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/bots");
+  const mobileBotSvg = browser.locator('ul[aria-label="Bots"] a[href="/b/default"] [data-avatar-spec] > svg');
+
+  await expect(mobileBotSvg).toHaveAttribute("width", "40");
+  await expect(mobileBotSvg).toHaveAttribute("height", "40");
+});
+
+test("resets a Flat-default bot back to Flat style tab when clicking Use default", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const baseUrl = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl });
+
+  // Find or create a Bot whose deterministic default hashes to a Flat Bloub preset.
+  let flatBotId = "";
+
+  for (let attempt = 0; attempt < 20 && !flatBotId; attempt++) {
+    // eslint-disable-next-line no-await-in-loop -- stop as soon as a flat-default bot is created
+    const { data: candidate } = await createBot({
+      client,
+      body: { name: `Flat default ${attempt}`, provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    });
+
+    // Match the 18-slot hash from bot-avatar.tsx: slots 6..11 and 16..17 are flat.
+    let hash = 0;
+
+    for (const ch of candidate.id!) hash = (hash * 31 + ch.codePointAt(0)!) % 18;
+
+    if ((hash >= 6 && hash <= 11) || hash >= 16) flatBotId = candidate.id!;
+  }
+
+  expect(flatBotId, "created a bot whose default avatar is flat").not.toBe("");
+
+  await app.open(`/b/${flatBotId}/bot`);
+  const preview = browser.locator('[data-testid="avatar-live-preview"] [data-avatar-spec]');
+
+  await expect(preview).toHaveAttribute("data-avatar-style", "flat");
+
+  // Switch to a Plush preset, then reset to default: both preview and style tab must return to Flat.
+  await screen.getByRole("button", "Plush", { exact: true }).click();
+  await screen.getByRole("button", "Plush Vita", { exact: true }).click();
+  await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:plush:vita");
+  await screen.getByRole("button", "Use default", { exact: true }).click();
+  await expect(preview).toHaveAttribute("data-avatar-style", "flat");
+  await expect(screen.getByRole("button", "Flat", { exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("maps legacy mascot avatars cleanly and animates running bot avatars in sidebar and chat header", async ({

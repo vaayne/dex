@@ -202,7 +202,7 @@ export function BotAvatarSettings({ bot }: { bot: BotAvatarChoice }) {
                   disabled={busy}
                   onClick={() => {
                     selectBloub("");
-                    setMode("plush");
+                    setMode(resolveBloubAvatar({ id: bot.id, name: bot.name }).style);
                   }}
                 >
                   Use default
