@@ -104,6 +104,9 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if !errors.Is(err, sql.ErrNoRows) {
 		return zero, err
 	}
+	if conv.AbortPending != 0 {
+		return zero, fmt.Errorf("%w: the source Session is stopping", tasksvc.ErrForbidden)
+	}
 	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
 		return zero, errors.Join(tasksvc.ErrForbidden, err)
 	}

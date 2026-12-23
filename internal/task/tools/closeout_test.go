@@ -180,3 +180,55 @@ func TestUserCannotSubmitReviewFromMismatchedOrStaleTaskInput(t *testing.T) {
 		t.Errorf("mismatched delivery review: status=%q err=%v, want ErrForbidden", got.Status, err)
 	}
 }
+
+func TestUserOldDeliveryCannotCancelReassignedTask(t *testing.T) {
+	t.Parallel()
+	s, conn := openTools(t)
+	ctx := t.Context()
+	q := sqlc.New(conn)
+
+	// Given a delivery that has submitted its work for review.
+	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+		AssigneeBotID: "assignee", Title: "Verify", Status: tasksvc.StatusInProgress,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery := scopedToolCall(ctx, t, conn, task, "review")
+	if _, err := s.Update(ctx, delivery, TaskUpdateArgs{
+		ID: task.ID, Status: tasksvc.StatusInReview, Result: "Verified",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A user input admitted in the review state has no task_inputs binding.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions
+		(id, session_id, content, status, created_at, admitted_at, origin, source)
+		VALUES ('while-reviewing', ?, 'Review follow-up', 'pending', 2, 2, 'web', 'user')`,
+		task.ResponsibleSessionID.Int64); err != nil {
+		t.Fatal(err)
+	}
+	// When the user reassigns the Task, the old delivery is still stopping.
+	moved, err := s.Update(ctx, toolCall("assignee", 1, "user", "reassign"), TaskUpdateArgs{
+		ID: task.ID, AssigneeBotID: new("reviewer"),
+	})
+	if err != nil || moved.Status != tasksvc.StatusInProgress {
+		t.Fatalf("reassign = %+v, %v", moved, err)
+	}
+	old, err := q.GetSession(ctx, task.ResponsibleSessionID.Int64)
+	if err != nil || old.AbortPending != 1 {
+		t.Fatalf("old session abort = %d, %v", old.AbortPending, err)
+	}
+	// The old delivery cannot cancel the replacement while its input still looks live.
+	got, err := s.Update(ctx, toolCall("assignee", delivery.ConversationID, "while-reviewing", "late-cancel"), TaskUpdateArgs{
+		ID: task.ID, Status: tasksvc.StatusCancelled,
+	})
+	if !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("old delivery call = status %q, err %v; want ErrForbidden", got.Status, err)
+	}
+	current, err := q.GetTask(ctx, task.ID)
+	if err != nil || current.Status != tasksvc.StatusInProgress ||
+		current.ResponsibleSessionID.Int64 != moved.ResponsibleSessionID || current.Revision != moved.Revision {
+		t.Fatalf("reassigned Task changed after rejected cancel: %+v, %v", current, err)
+	}
+}
