@@ -235,7 +235,7 @@ export function GenUIView({
   );
 
   const sourceBlock = (
-    <pre className="overflow-x-auto bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre text-foreground">
+    <pre className="dex-code-pre overflow-x-auto bg-transparent p-3 font-mono text-xs leading-relaxed whitespace-pre text-foreground">
       <code>{text}</code>
     </pre>
   );
@@ -244,7 +244,7 @@ export function GenUIView({
     <section
       aria-label="Interactive UI"
       data-genui-state={streaming ? "streaming" : canRenderSpec ? "ready" : "error"}
-      className={cn("my-2.5 max-w-full overflow-hidden rounded-lg border border-border bg-card", className)}
+      className={cn("dex-content-frame my-2.5 max-w-full", className)}
     >
       <div
         className={cn(
@@ -296,7 +296,7 @@ export function GenUIView({
         )}
       </div>
 
-      <footer className="flex min-h-8 flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/40 px-3 py-1 text-xs text-muted-foreground">
+      <footer className="dex-content-frame-bar flex min-h-7 flex-wrap items-center justify-between gap-2 border-t border-border/50 py-0.5 pr-1 pl-3 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-2">
           {streaming ? (
             <span>Streaming UI…</span>
@@ -311,16 +311,17 @@ export function GenUIView({
           ) : notice ? (
             <span className="text-foreground">{notice}</span>
           ) : (
-            <span>Interactive UI</span>
+            <span className="font-mono">ui</span>
           )}
         </span>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
           {canRenderSpec ? (
             <Button
               type="button"
               variant="ghost"
               size="xs"
+              className="dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground"
               aria-label={view === "preview" ? "View spec" : "View preview"}
               onClick={() => setView((current) => (current === "preview" ? "source" : "preview"))}
             >
@@ -341,6 +342,7 @@ export function GenUIView({
             type="button"
             variant="ghost"
             size="xs"
+            className="dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground"
             aria-label="Copy spec"
             onClick={() => {
               void navigator.clipboard

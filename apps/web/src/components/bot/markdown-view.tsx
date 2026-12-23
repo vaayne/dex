@@ -1,4 +1,4 @@
-import { Check, CodeXml, Copy, ImageIcon } from "lucide-react";
+import { Check, Copy, ImageIcon } from "lucide-react";
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -42,6 +42,8 @@ export function isCjkDominant(text: string): boolean {
 }
 
 const LinkedImage = createContext(false);
+
+const frameAction = "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
 
 const markdown: Components = {
   p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
@@ -223,17 +225,15 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
   }, [copied]);
 
   return (
-    <figure className="my-3 max-w-full overflow-hidden rounded-2xl border border-border bg-background shadow-inset-card">
-      <figcaption className="dex-touch-row flex min-h-8 items-center justify-between gap-2 border-b border-border bg-sidebar pr-1 pl-3 text-xs font-medium text-muted-foreground">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <CodeXml className="size-3.5 shrink-0" />
-          <span className="truncate">{language || "Code"}</span>
-        </span>
-        <div className="flex shrink-0 items-center">
+    <figure className="dex-content-frame my-2.5 max-w-full">
+      <figcaption className="dex-content-frame-bar flex h-7 items-center justify-between gap-2 border-b border-border/50 pr-1 pl-3 text-xs text-muted-foreground">
+        <span className="truncate font-mono text-xs text-muted-foreground">{language || "code"}</span>
+        <div className="flex shrink-0 items-center gap-0.5">
           <Button
             type="button"
             variant="ghost"
             size="xs"
+            className={cn(frameAction, wrap && "bg-accent/70 text-foreground")}
             tabIndex={tabIndex}
             aria-pressed={wrap}
             onClick={() => setWrap(!wrap)}
@@ -244,6 +244,7 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
             type="button"
             variant="ghost"
             size="xs"
+            className={frameAction}
             tabIndex={tabIndex}
             onClick={() =>
               void navigator.clipboard.writeText(text).then(
@@ -259,7 +260,7 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
       </figcaption>
       <pre
         className={cn(
-          "overflow-x-auto bg-background px-3 py-2 font-mono text-xs leading-normal text-foreground",
+          "dex-code-pre overflow-x-auto bg-transparent px-3 py-2.5 font-mono text-xs leading-normal text-foreground",
           cjk && "dex-prose-cjk",
           wrap && "whitespace-pre-wrap [overflow-wrap:anywhere]",
         )}
@@ -349,15 +350,10 @@ export function ImagePreview({
           />
         ) : null}
         <footer className="flex flex-wrap justify-end gap-2">
-          <a href={src} download className={cn(buttonVariants({ variant: "ghost" }))}>
+          <a href={src} download className={buttonVariants({ variant: "ghost" })}>
             Download
           </a>
-          <a
-            href={src}
-            target="_blank"
-            rel="noreferrer"
-            className={cn(buttonVariants({ variant: "outline" }))}
-          >
+          <a href={src} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>
             Open image
           </a>
         </footer>
@@ -396,7 +392,7 @@ export const Markdown = memo(function Markdown({
         "dex-markdown max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-normal [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         cjk && "dex-prose-cjk",
         user
-          ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/60 [&_code]:text-current [&_pre]:bg-background/60 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"
+          ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/60 [&_code]:text-current [&_pre:not(.dex-code-pre)]:bg-background/60 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"
           : compact
             ? "text-muted-foreground [&_p]:my-1.5"
             : "text-foreground",

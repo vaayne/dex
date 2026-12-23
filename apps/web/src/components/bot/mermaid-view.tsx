@@ -1,9 +1,11 @@
-import { Check, CodeXml, Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { renderMermaid, type MermaidRenderer } from "../../lib/mermaid";
 import { cn } from "../../lib/utils";
 import { useResolvedDark } from "../theme";
 import { Button } from "../ui/button";
+
+const frameAction = "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
 
 export type MermaidOutcome =
   | { status: "ready"; text: string; svg: string }
@@ -64,21 +66,20 @@ export function MermaidBlock({
   const state = streaming ? "streaming" : failed ? "error" : svg !== null ? view : "rendering";
 
   return (
-    <figure data-mermaid-state={state} className="my-2.5 max-w-full overflow-hidden rounded-md bg-muted">
-      <figcaption className="dex-touch-row flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
+    <figure data-mermaid-state={state} className="dex-content-frame my-2.5 max-w-full">
+      <figcaption className="dex-content-frame-bar flex h-7 items-center justify-between gap-2 border-b border-border/50 pr-1 pl-3 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
-          <CodeXml className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">mermaid</span>
+          <span className="truncate font-mono">mermaid</span>
           {failed ? <span className="truncate text-muted-foreground">· Could not render diagram</span> : null}
         </span>
         <div className="flex shrink-0 items-center gap-0.5">
           {svg !== null ? (
-            <div role="group" aria-label="Mermaid view" className="flex items-center">
+            <div role="group" aria-label="Mermaid view" className="flex items-center gap-0.5">
               <Button
                 type="button"
                 variant="ghost"
                 size="xs"
-                className={cn(view === "diagram" && "bg-accent text-foreground")}
+                className={cn(frameAction, view === "diagram" && "bg-accent/70 text-foreground")}
                 tabIndex={tabIndex}
                 aria-pressed={view === "diagram"}
                 onClick={() => setView("diagram")}
@@ -89,7 +90,7 @@ export function MermaidBlock({
                 type="button"
                 variant="ghost"
                 size="xs"
-                className={cn(view === "code" && "bg-accent text-foreground")}
+                className={cn(frameAction, view === "code" && "bg-accent/70 text-foreground")}
                 tabIndex={tabIndex}
                 aria-pressed={view === "code"}
                 onClick={() => setView("code")}
@@ -103,6 +104,7 @@ export function MermaidBlock({
               type="button"
               variant="ghost"
               size="xs"
+              className={cn(frameAction, wrap && "bg-accent/70 text-foreground")}
               tabIndex={tabIndex}
               aria-pressed={wrap}
               onClick={() => setWrap(!wrap)}
@@ -114,6 +116,7 @@ export function MermaidBlock({
             type="button"
             variant="ghost"
             size="xs"
+            className={frameAction}
             tabIndex={tabIndex}
             onClick={() =>
               void navigator.clipboard.writeText(text).then(
@@ -129,7 +132,7 @@ export function MermaidBlock({
       </figcaption>
       {showingDiagram ? (
         <div
-          className="dex-mermaid overflow-x-auto bg-background p-4"
+          className="dex-mermaid overflow-x-auto bg-transparent p-4"
           tabIndex={tabIndex}
           // Mermaid sanitizes the SVG output under securityLevel: "strict".
           dangerouslySetInnerHTML={{ __html: svg }}
@@ -137,7 +140,7 @@ export function MermaidBlock({
       ) : (
         <pre
           className={cn(
-            "overflow-x-auto bg-background px-3 py-2 font-mono text-xs leading-relaxed text-foreground",
+            "dex-code-pre overflow-x-auto bg-transparent px-3 py-2.5 font-mono text-xs leading-relaxed text-foreground",
             wrap && "whitespace-pre-wrap [overflow-wrap:anywhere]",
           )}
           tabIndex={tabIndex}

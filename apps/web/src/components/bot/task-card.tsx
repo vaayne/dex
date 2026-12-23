@@ -26,7 +26,7 @@ import { cn } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { StatusBadge, type StatusBadgeStatus } from "../ui/status-badge";
+import type { StatusBadgeStatus } from "../ui/status-badge";
 
 class TaskConflict extends Error {}
 
@@ -39,46 +39,75 @@ function formatEntryTime(at: number) {
   return date.toDateString() === new Date().toDateString() ? shortTime.format(date) : shortDate.format(date);
 }
 
-const touchTarget = "dex-touch-row max-sm:min-w-11 pointer-coarse:min-w-11";
+const touchTarget = "dex-touch-row min-w-11";
 
-function StatusGlyph({ status }: { status: TaskStatus }) {
-  return (
-    <span aria-hidden className="inline-flex size-4 shrink-0 items-center justify-center">
-      {status === "done" ? (
-        <Check className="size-3.5 text-green" />
-      ) : status === "cancelled" ? (
-        <X className="size-3.5 text-muted-foreground" />
-      ) : status === "in_review" ? (
-        <span className="size-2 rounded-full bg-orange-solid" />
-      ) : status === "in_progress" ? (
-        <span className="size-2 rounded-full bg-primary motion-safe:animate-pulse" />
-      ) : (
-        <span className="size-2 rounded-full border-2 border-muted-foreground" />
-      )}
-    </span>
-  );
-}
+type StatusMeta = {
+  label: string;
+  status: StatusBadgeStatus;
+  beaconTone: "running" | "review" | "blocked" | "done" | "neutral";
+  textClass: string;
+};
 
-type StatusPillMeta = { label: string; status: StatusBadgeStatus };
-
-function statusPillMeta(status: TaskStatus, workState?: TaskWorkState, blocked?: boolean): StatusPillMeta {
-  if (blocked) return { label: "Blocked", status: "blocked" };
+function statusMeta(status: TaskStatus, workState?: TaskWorkState, blocked?: boolean): StatusMeta {
+  if (blocked) {
+    return { label: "Blocked", status: "blocked", beaconTone: "blocked", textClass: "text-red" };
+  }
 
   if (status === "in_progress") {
     const label = workState ? boardState(workState) : "In progress";
 
-    const badgeStatus: StatusBadgeStatus =
-      label === "In progress" ? "in_progress" : label === "Blocked" ? "blocked" : "needs_attention";
+    if (label === "Blocked") {
+      return { label, status: "blocked", beaconTone: "blocked", textClass: "text-red" };
+    }
 
-    return { label, status: badgeStatus };
+    if (label === "In progress") {
+      return { label, status: "in_progress", beaconTone: "running", textClass: "text-primary" };
+    }
+
+    return { label, status: "needs_attention", beaconTone: "review", textClass: "text-orange" };
   }
 
-  return { label: statusLabel[status], status };
+  if (status === "in_review") {
+    return {
+      label: statusLabel[status],
+      status,
+      beaconTone: "review",
+      textClass: "text-orange",
+    };
+  }
+
+  if (status === "done") {
+    return {
+      label: statusLabel[status],
+      status,
+      beaconTone: "done",
+      textClass: "text-green",
+    };
+  }
+
+  return {
+    label: statusLabel[status],
+    status,
+    beaconTone: "neutral",
+    textClass: "text-muted-foreground",
+  };
+}
+
+function StatusLead({ status, beaconTone }: { status: TaskStatus; beaconTone: StatusMeta["beaconTone"] }) {
+  if (status === "done") {
+    return <Check aria-hidden className="size-3.5 shrink-0 text-green" />;
+  }
+
+  if (status === "cancelled") {
+    return <X aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
+  }
+
+  return <span aria-hidden className="dex-beacon" data-tone={beaconTone} />;
 }
 
 function PrChip({ pr }: { pr: PrLink }) {
   const base =
-    "inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 font-mono text-xs font-medium text-foreground";
+    "inline-flex shrink-0 items-center gap-1 rounded-md border border-border/60 bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground";
 
   if (pr.url) {
     return (
@@ -86,9 +115,9 @@ function PrChip({ pr }: { pr: PrLink }) {
         href={pr.url}
         target="_blank"
         rel="noreferrer"
-        className={cn(base, "transition-colors hover:bg-accent dex-touch-row")}
+        className={cn(base, "transition-colors hover:bg-accent hover:text-foreground dex-touch-row")}
       >
-        <GitPullRequest aria-hidden className="size-3 text-muted-foreground" />
+        <GitPullRequest aria-hidden className="size-3 shrink-0" />
         <span>{pr.label}</span>
       </a>
     );
@@ -96,7 +125,7 @@ function PrChip({ pr }: { pr: PrLink }) {
 
   return (
     <span className={base}>
-      <GitPullRequest aria-hidden className="size-3 text-muted-foreground" />
+      <GitPullRequest aria-hidden className="size-3 shrink-0" />
       <span>{pr.label}</span>
     </span>
   );
@@ -106,11 +135,13 @@ function SessionAction({
   botId,
   sessionId,
   label = "Open session",
+  className,
 }: {
   botId: string;
   sessionId: number;
   variant?: "outline" | "secondary" | "ghost";
   label?: string;
+  className?: string;
 }) {
   const currentBotId = useBotId();
   const targetBotId = botId || currentBotId;
@@ -120,11 +151,13 @@ function SessionAction({
       to="/b/$botId/s/$sessionId"
       params={{ botId: targetBotId, sessionId: String(sessionId) }}
       className={cn(
-        "inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted",
+        "dex-inline-link inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
         touchTarget,
+        className,
       )}
     >
-      {label}
+      <span>{label}</span>
+      <ArrowUpRight aria-hidden className="dex-ext-arrow size-3.5 shrink-0" />
     </Link>
   );
 }
@@ -188,11 +221,14 @@ function extractArtifactRefs(content: string): { id: string; version: number }[]
   return out;
 }
 
-/** Live interactive Task card embedded directly in the chat transcript. */
+/** Live interactive Task rail embedded directly in the chat transcript. */
 export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const client = useQueryClient();
   const currentBotId = useBotId();
   const [expanded, setExpanded] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  if (expanded && !mounted) setMounted(true);
   const [noteText, setNoteText] = useState("");
   const [requestingChanges, setRequestingChanges] = useState(false);
   const [confirmForceApprove, setConfirmForceApprove] = useState(false);
@@ -234,7 +270,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const latestEntry = latestEntries[0];
 
   const summary = summarizeTask(liveTask, taskRef, latestEntry);
-  const pill = statusPillMeta(status, workState, blocked);
+  const meta = statusMeta(status, workState, blocked);
 
   const patchTask = useMutation({
     mutationFn: async (changes: TaskUpdate) => {
@@ -295,26 +331,14 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
 
   const busy = patchTask.isPending || sendUpdate.isPending;
   const mutationError = patchTask.error ?? sendUpdate.error;
-
   const canMessageDelivery = Boolean(liveTask && status === "in_progress" && responsibleSessionId);
-
   const canMutate = Boolean(liveTask);
 
   const toggleExpanded = () => setExpanded((prev) => !prev);
 
-  const cardToneClass =
-    status === "in_progress"
-      ? "border-primary/35"
-      : status === "in_review"
-        ? "border-orange/35"
-        : status === "done" || status === "cancelled"
-          ? "border-border bg-card/75"
-          : "border-border";
+  const railTone = meta.beaconTone === "neutral" ? undefined : meta.beaconTone;
 
-  const hasCollapsedPrimaryAction =
-    status === "ready" ||
-    status === "in_review" ||
-    (status === "in_progress" && Boolean(responsibleSessionId));
+  const hasSoftWash = railTone === "review" || railTone === "blocked";
 
   return (
     <section
@@ -322,66 +346,117 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       data-task-card={key}
       data-task-status={status}
       data-expanded={expanded ? "true" : "false"}
+      data-tone={railTone}
       className={cn(
-        "my-2 min-w-0 overflow-hidden rounded-lg border bg-card text-sm transition-colors",
-        cardToneClass,
+        "dex-rail my-2 flex min-w-0 flex-col gap-1.5 text-sm",
+        hasSoftWash ? "py-2.5 pr-3" : "py-1.5",
       )}
     >
-      {/* Compact ~2-row Header */}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2 px-3 py-2.5 sm:flex-nowrap sm:px-3.5">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          {/* Row 1: Status glyph + Key + Title + Bot tag + Live status pill */}
+      {/* Row 1: Editorial Eyebrow (Live status · Key · Bot) + Compact Right Controls */}
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+          <span className={cn("inline-flex shrink-0 items-center gap-1.5 font-medium", meta.textClass)}>
+            <StatusLead status={status} beaconTone={meta.beaconTone} />
+            <span>{meta.label}</span>
+          </span>
+          <span aria-hidden className="text-muted-foreground/50">
+            ·
+          </span>
+          <span className="shrink-0 font-mono font-semibold text-muted-foreground tabular-nums">{key}</span>
+          <span aria-hidden className="text-muted-foreground/50">
+            ·
+          </span>
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <BotAvatar bot={assigneeBot} className="size-4 rounded-sm" />
+            <span className="max-w-24 truncate sm:max-w-32">{assigneeBot.name}</span>
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            {status === "ready" ? (
+              <Button
+                type="button"
+                size="xs"
+                disabled={!canMutate || busy}
+                className="h-7 px-2.5"
+                onClick={() => patchTask.mutate({ status: "in_progress" })}
+              >
+                Start
+              </Button>
+            ) : null}
+
+            {status === "in_progress" && responsibleSessionId ? (
+              <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} />
+            ) : null}
+
+            {status === "in_review" ? (
+              <Button
+                type="button"
+                size="xs"
+                disabled={!canMutate || busy}
+                className="h-7 px-2.5"
+                onClick={handleApprove}
+              >
+                {confirmForceApprove ? "Approve anyway" : "Approve"}
+              </Button>
+            ) : null}
+          </span>
+
           <button
             type="button"
             aria-expanded={expanded}
             aria-controls={drawerId}
+            aria-label={expanded ? `Collapse ${key} details` : `Expand ${key} details`}
             onClick={toggleExpanded}
-            className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-nowrap"
+            className={cn(
+              "dex-inline-link inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              touchTarget,
+            )}
           >
-            <StatusGlyph status={status} />
-            <span className="shrink-0 font-mono text-xs font-semibold text-muted-foreground tabular-nums">
-              {key}
-            </span>
-            <span
-              className={cn(
-                "min-w-0 truncate text-sm font-semibold text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal",
-                status === "done" && "font-medium text-muted-foreground",
-                status === "cancelled" && "font-medium text-muted-foreground line-through",
-              )}
-              title={title}
-            >
-              {title}
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
-              <BotAvatar bot={assigneeBot} className="size-5 rounded-md" />
-              <span className="max-w-24 truncate">{assigneeBot.name}</span>
-            </span>
-            <StatusBadge status={pill.status} label={pill.label} size="sm" className="font-semibold" />
+            <ChevronDown
+              aria-hidden
+              className={cn("size-4 duration-200 motion-safe:transition-transform", expanded && "rotate-180")}
+            />
           </button>
-
-          {/* Row 2: Progress summary + optional PR chip */}
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5 pl-5 text-xs text-muted-foreground sm:flex-nowrap">
-            <button
-              type="button"
-              onClick={toggleExpanded}
-              className="min-w-0 flex-1 truncate text-left hover:text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal"
-              title={summary.text}
-            >
-              {summary.text}
-            </button>
-            {summary.pr ? <PrChip pr={summary.pr} /> : null}
-          </div>
         </div>
+      </div>
 
-        {/* Right Actions: 1 adaptive primary action + expand chevron */}
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1.5",
-            hasCollapsedPrimaryAction
-              ? "max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:border-border max-sm:pt-2 max-sm:pl-5"
-              : "max-sm:ml-auto",
-          )}
+      {/* Row 2: Unobstructed Full-Width Title */}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={drawerId}
+        onClick={toggleExpanded}
+        className={cn(
+          "min-w-0 text-left text-sm leading-snug font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [overflow-wrap:anywhere]",
+          status === "done" && "font-medium text-muted-foreground",
+          status === "cancelled" && "font-medium text-muted-foreground line-through",
+        )}
+        title={title}
+      >
+        {title}
+      </button>
+
+      {/* Row 3: Live Progress Summary + Optional PR Chip */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <button
+          type="button"
+          onClick={toggleExpanded}
+          className="min-w-0 flex-1 truncate text-left hover:text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal"
+          title={summary.text}
         >
+          {summary.text}
+        </button>
+        {summary.pr ? <PrChip pr={summary.pr} /> : null}
+      </div>
+
+      {/* Narrow-viewport primary action sits cleanly below summary so the eyebrow never collides */}
+      {!expanded &&
+      (status === "ready" ||
+        status === "in_review" ||
+        (status === "in_progress" && Boolean(responsibleSessionId))) ? (
+        <div className="flex items-center gap-2 sm:hidden">
           {status === "ready" ? (
             <Button
               type="button"
@@ -395,7 +470,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
           ) : null}
 
           {status === "in_progress" && responsibleSessionId ? (
-            <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} />
+            <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} className="-ml-1.5" />
           ) : null}
 
           {status === "in_review" ? (
@@ -409,31 +484,14 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               {confirmForceApprove ? "Approve anyway" : "Approve"}
             </Button>
           ) : null}
-
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-controls={drawerId}
-            aria-label={expanded ? `Collapse ${key} details` : `Expand ${key} details`}
-            onClick={toggleExpanded}
-            className={cn(
-              "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-              touchTarget,
-            )}
-          >
-            <ChevronDown
-              aria-hidden
-              className={cn("size-4 motion-safe:transition-transform", expanded && "rotate-180")}
-            />
-          </button>
         </div>
-      </div>
+      ) : null}
 
       {/* Force-close confirmation */}
       {confirmForceApprove ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-orange-tint/40 px-3.5 py-2 text-xs text-foreground"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-orange-tint/50 px-2.5 py-2 text-xs text-foreground"
         >
           <span>Unresolved blockers remain. Click Approve anyway to force close.</span>
           <Button type="button" size="xs" variant="ghost" onClick={() => setConfirmForceApprove(false)}>
@@ -444,337 +502,328 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
 
       {/* Inline error feedback when collapsed */}
       {!expanded && mutationError ? (
-        <div role="alert" className="border-t border-border bg-red-tint px-3.5 py-2 text-xs text-red">
+        <div role="alert" className="rounded-md bg-red-tint px-2.5 py-2 text-xs text-red">
           {mutationError instanceof Error ? mutationError.message : "Could not update task."}
         </div>
       ) : null}
 
-      {/* Expanded In-Place Drawer (1px border-t only, no nested cards) */}
-      {expanded ? (
-        <div id={drawerId} className="space-y-3 border-t border-border px-3.5 py-3">
-          {/* Top metadata bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>
-              {detailQuery.isPending
-                ? "Loading updates…"
-                : detailQuery.isError
-                  ? "Could not load timeline"
-                  : entries.length === 0
-                    ? "No updates yet"
-                    : entries.length > 5
-                      ? `Latest 5 of ${entries.length} updates`
-                      : `${entries.length} ${entries.length === 1 ? "update" : "updates"}`}
-            </span>
-            <span className="font-mono tabular-nums">
-              {responsibleSessionId
-                ? `${assigneeBot.name} / s/${responsibleSessionId}`
-                : latestSession
-                  ? `${latestSession.botName} / s/${latestSession.sessionId}`
-                  : "No session yet"}
-            </span>
-          </div>
+      {/* Expanded In-Place Drawer continuing cleanly along the Editorial Rail */}
+      <div id={drawerId} className="dex-collapse" data-open={expanded} inert={!expanded}>
+        <div className="min-h-0 overflow-hidden">
+          {mounted ? (
+            <div className="dex-collapse-body space-y-3 border-t border-border/70 pt-3">
+              {/* Top metadata bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  {detailQuery.isPending
+                    ? "Loading updates…"
+                    : detailQuery.isError
+                      ? "Could not load timeline"
+                      : entries.length === 0
+                        ? "No updates yet"
+                        : entries.length > 5
+                          ? `Latest 5 of ${entries.length} updates`
+                          : `${entries.length} ${entries.length === 1 ? "update" : "updates"}`}
+                </span>
+                <span className="font-mono tabular-nums">
+                  {responsibleSessionId
+                    ? `${assigneeBot.name} / s/${responsibleSessionId}`
+                    : latestSession
+                      ? `${latestSession.botName} / s/${latestSession.sessionId}`
+                      : "No session yet"}
+                </span>
+              </div>
 
-          {/* Reverse-chronological latest 5 Timeline entries */}
-          {latestEntries.length > 0 ? (
-            <ol aria-label={`Timeline for ${key}`} className="flex flex-col">
-              {latestEntries.map((entry, idx) => {
-                const isNewest = idx === 0;
-                const isLast = idx === latestEntries.length - 1;
-                const text = entrySummaryText(entry, botById);
-                const pr = extractPrLink(entry.content);
-                const artifacts = extractArtifactRefs(entry.content);
+              {/* Reverse-chronological latest 5 Timeline entries */}
+              {latestEntries.length > 0 ? (
+                <ol aria-label={`Timeline for ${key}`} className="flex flex-col">
+                  {latestEntries.map((entry, idx) => {
+                    const isNewest = idx === 0;
+                    const isLast = idx === latestEntries.length - 1;
+                    const text = entrySummaryText(entry, botById);
+                    const pr = extractPrLink(entry.content);
+                    const artifacts = extractArtifactRefs(entry.content);
 
-                return (
-                  <li key={entry.id} className="relative flex items-start gap-2.5 py-1.5 text-xs">
-                    {!isLast ? (
-                      <span aria-hidden className="absolute top-4 bottom-0 left-1 w-px bg-border" />
-                    ) : null}
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "relative z-1 mt-1 size-2 shrink-0 rounded-full",
-                        timelineDotClass(entry, isNewest),
-                      )}
-                    />
-                    <time
-                      dateTime={new Date(entry.createdAt).toISOString()}
-                      title={new Date(entry.createdAt).toLocaleString()}
-                      className="w-11 shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
-                    >
-                      {formatEntryTime(entry.createdAt)}
-                    </time>
-                    <div
-                      className={cn(
-                        "min-w-0 flex-1 [overflow-wrap:anywhere]",
-                        isNewest ? "text-foreground" : "text-muted-foreground",
-                      )}
-                    >
-                      <span>{text}</span>
-                      {pr || artifacts.length > 0 ? (
-                        <span className="ml-1.5 inline-flex flex-wrap items-center gap-1 align-baseline">
-                          {pr ? <PrChip pr={pr} /> : null}
-                          {artifacts.map((art) => (
-                            <Link
-                              key={`${art.id}:${art.version}`}
-                              to="/artifacts"
-                              search={{ artifact: art.id, version: art.version }}
-                              className="inline-flex items-center gap-1 rounded-sm bg-sidebar-accent px-1.5 py-0.5 font-mono text-xs text-sidebar-accent-foreground hover:underline dex-touch-row"
-                            >
-                              <FileText aria-hidden className="size-3" />
-                              <span>v{art.version}</span>
-                            </Link>
-                          ))}
-                        </span>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          ) : null}
+                    return (
+                      <li key={entry.id} className="relative flex items-start gap-2.5 py-1.5 text-xs">
+                        {!isLast ? (
+                          <span aria-hidden className="absolute top-4 bottom-0 left-1 w-px bg-border" />
+                        ) : null}
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "relative z-1 mt-1 size-2 shrink-0 rounded-full",
+                            timelineDotClass(entry, isNewest),
+                          )}
+                        />
+                        <time
+                          dateTime={new Date(entry.createdAt).toISOString()}
+                          title={new Date(entry.createdAt).toLocaleString()}
+                          className="w-11 shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
+                        >
+                          {formatEntryTime(entry.createdAt)}
+                        </time>
+                        <div
+                          className={cn(
+                            "min-w-0 flex-1 [overflow-wrap:anywhere]",
+                            isNewest ? "text-foreground" : "text-muted-foreground",
+                          )}
+                        >
+                          <span>{text}</span>
+                          {pr || artifacts.length > 0 ? (
+                            <span className="ml-1.5 inline-flex flex-wrap items-center gap-1 align-baseline">
+                              {pr ? <PrChip pr={pr} /> : null}
+                              {artifacts.map((art) => (
+                                <Link
+                                  key={`${art.id}:${art.version}`}
+                                  to="/artifacts"
+                                  search={{ artifact: art.id, version: art.version }}
+                                  className="inline-flex items-center gap-1 rounded-sm bg-sidebar-accent px-1.5 py-0.5 font-mono text-xs text-sidebar-accent-foreground hover:underline dex-touch-row"
+                                >
+                                  <FileText aria-hidden className="size-3" />
+                                  <span>v{art.version}</span>
+                                </Link>
+                              ))}
+                            </span>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : null}
 
-          {mutationError ? (
-            <div role="alert" className="rounded-md bg-red-tint px-2.5 py-1.5 text-xs text-red">
-              {mutationError instanceof Error ? mutationError.message : "Could not update task."}
-            </div>
-          ) : null}
+              {mutationError ? (
+                <div role="alert" className="rounded-md bg-red-tint px-2.5 py-1.5 text-xs text-red">
+                  {mutationError instanceof Error ? mutationError.message : "Could not update task."}
+                </div>
+              ) : null}
 
-          {/* In-Place Action Bar */}
-          <div className="space-y-2.5 border-t border-border pt-2.5">
-            {status === "in_progress" ? (
-              <form
-                className="flex items-center gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
+              {/* In-Place Action Bar */}
+              <div className="space-y-2.5 border-t border-border/70 pt-2.5">
+                {status === "in_progress" ? (
+                  <form
+                    className="flex items-center gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
 
-                  if (!noteText.trim() || busy) return;
-                  sendUpdate.mutate(noteText);
-                }}
-              >
-                <Input
-                  aria-label={`Instruction for ${key}`}
-                  placeholder={
-                    canMessageDelivery ? `Send instruction to ${assigneeBot.name}…` : "Add a timeline note…"
-                  }
-                  value={noteText}
-                  disabled={busy}
-                  onChange={(event) => setNoteText(event.target.value)}
-                  className="h-8 flex-1 text-sm dex-touch-row max-sm:text-base"
-                />
-                <Button type="submit" size="xs" disabled={!noteText.trim() || busy} className="h-8 px-3">
-                  <Send aria-hidden className="size-3.5" />
-                  <span>Send</span>
-                </Button>
-              </form>
-            ) : null}
-
-            {status === "in_review" && requestingChanges ? (
-              <form
-                className="flex flex-wrap items-center gap-2 sm:flex-nowrap"
-                onSubmit={(event) => {
-                  event.preventDefault();
-
-                  if (!reviewFeedback.trim() || busy) return;
-                  sendUpdate.mutate(reviewFeedback);
-                }}
-              >
-                <Input
-                  aria-label={`Change request for ${key}`}
-                  placeholder="Describe what needs to change…"
-                  value={reviewFeedback}
-                  disabled={busy}
-                  onChange={(event) => setReviewFeedback(event.target.value)}
-                  className="h-8 flex-1 text-sm dex-touch-row max-sm:text-base"
-                />
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Button
-                    type="submit"
-                    size="xs"
-                    disabled={!reviewFeedback.trim() || busy}
-                    className="h-8 px-3"
-                  >
-                    Submit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    disabled={busy}
-                    className="h-8 px-2.5"
-                    onClick={() => {
-                      setRequestingChanges(false);
-                      setReviewFeedback("");
+                      if (!noteText.trim() || busy) return;
+                      sendUpdate.mutate(noteText);
                     }}
                   >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            ) : null}
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {status === "in_progress" ? (
-                  <>
-                    {responsibleSessionId ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        disabled={!canMutate || busy}
-                        className="dex-touch-row h-7 px-2.5"
-                        onClick={() => patchTask.mutate({ deliveryAction: "stop" })}
-                      >
-                        Stop
-                      </Button>
-                    ) : null}
-                    {responsibleSessionId ? (
-                      <SessionAction
-                        botId={assigneeBotId}
-                        sessionId={responsibleSessionId}
-                        variant="secondary"
-                      />
-                    ) : latestSession ? (
-                      <SessionAction
-                        botId={latestSession.botId}
-                        sessionId={latestSession.sessionId}
-                        variant="secondary"
-                        label="Latest session"
-                      />
-                    ) : null}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      disabled={!canMutate || busy}
-                      className="h-7 px-2.5 text-red hover:bg-red-tint hover:text-red"
-                      onClick={() => patchTask.mutate({ status: "cancelled" })}
-                    >
-                      Cancel
+                    <Input
+                      aria-label={`Instruction for ${key}`}
+                      placeholder={
+                        canMessageDelivery
+                          ? `Send instruction to ${assigneeBot.name}…`
+                          : "Add a timeline note…"
+                      }
+                      value={noteText}
+                      disabled={busy}
+                      onChange={(event) => setNoteText(event.target.value)}
+                      className="h-8 flex-1 text-sm dex-touch-row max-sm:text-base"
+                    />
+                    <Button type="submit" size="xs" disabled={!noteText.trim() || busy} className="h-8 px-3">
+                      <Send aria-hidden className="size-3.5" />
+                      <span>Send</span>
                     </Button>
-                  </>
+                  </form>
                 ) : null}
 
-                {status === "in_review" ? (
-                  <>
-                    <Button
-                      type="button"
-                      size="xs"
-                      disabled={!canMutate || busy}
-                      className="h-7 px-2.5"
-                      onClick={handleApprove}
-                    >
-                      {confirmForceApprove ? "Approve anyway" : "Approve"}
-                    </Button>
-                    {confirmForceApprove ? (
+                {status === "in_review" && requestingChanges ? (
+                  <form
+                    className="flex flex-wrap items-center gap-2 sm:flex-nowrap"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+
+                      if (!reviewFeedback.trim() || busy) return;
+                      sendUpdate.mutate(reviewFeedback);
+                    }}
+                  >
+                    <Input
+                      aria-label={`Change request for ${key}`}
+                      placeholder="Describe what needs to change…"
+                      value={reviewFeedback}
+                      disabled={busy}
+                      onChange={(event) => setReviewFeedback(event.target.value)}
+                      className="h-8 flex-1 text-sm dex-touch-row max-sm:text-base"
+                    />
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        type="submit"
+                        size="xs"
+                        disabled={!reviewFeedback.trim() || busy}
+                        className="h-8 px-3"
+                      >
+                        Submit
+                      </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="xs"
-                        className="h-7 px-2.5"
-                        onClick={() => setConfirmForceApprove(false)}
+                        disabled={busy}
+                        className="h-8 px-2.5"
+                        onClick={() => {
+                          setRequestingChanges(false);
+                          setReviewFeedback("");
+                        }}
                       >
                         Cancel
                       </Button>
-                    ) : null}
-                    {!requestingChanges ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="xs"
-                        disabled={!canMutate || busy}
-                        className="h-7 px-2.5"
-                        onClick={() => setRequestingChanges(true)}
-                      >
-                        Request changes
-                      </Button>
-                    ) : null}
-                    {responsibleSessionId ? (
-                      <SessionAction
-                        botId={assigneeBotId}
-                        sessionId={responsibleSessionId}
-                        variant="outline"
-                      />
-                    ) : latestSession ? (
-                      <SessionAction
-                        botId={latestSession.botId}
-                        sessionId={latestSession.sessionId}
-                        variant="outline"
-                        label="Latest session"
-                      />
-                    ) : null}
-                  </>
+                    </div>
+                  </form>
                 ) : null}
 
-                {status === "ready" ? (
-                  <>
-                    <Button
-                      type="button"
-                      size="xs"
-                      disabled={!canMutate || busy}
-                      className="h-7 px-2.5"
-                      onClick={() => patchTask.mutate({ status: "in_progress" })}
-                    >
-                      Start
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      disabled={!canMutate || busy}
-                      className="h-7 px-2.5 text-red hover:bg-red-tint hover:text-red"
-                      onClick={() => patchTask.mutate({ status: "cancelled" })}
-                    >
-                      Cancel
-                    </Button>
-                  </>
-                ) : null}
-
-                {status === "done" || status === "cancelled" ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      disabled={!canMutate || busy}
-                      className="dex-touch-row h-7 px-2.5"
-                      onClick={() => patchTask.mutate({ status: "ready" })}
-                    >
-                      Reopen
-                    </Button>
-                    {responsibleSessionId ? (
-                      <SessionAction
-                        botId={assigneeBotId}
-                        sessionId={responsibleSessionId}
-                        variant="secondary"
-                      />
-                    ) : latestSession ? (
-                      <SessionAction
-                        botId={latestSession.botId}
-                        sessionId={latestSession.sessionId}
-                        variant="secondary"
-                        label="Latest session"
-                      />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {status === "in_progress" ? (
+                      <>
+                        {responsibleSessionId ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            disabled={!canMutate || busy}
+                            className="h-7 px-2.5"
+                            onClick={() => patchTask.mutate({ deliveryAction: "stop" })}
+                          >
+                            Stop
+                          </Button>
+                        ) : null}
+                        {responsibleSessionId ? (
+                          <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} />
+                        ) : latestSession ? (
+                          <SessionAction
+                            botId={latestSession.botId}
+                            sessionId={latestSession.sessionId}
+                            label="Latest session"
+                          />
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={!canMutate || busy}
+                          className="h-7 px-2.5 text-red hover:bg-red-tint hover:text-red"
+                          onClick={() => patchTask.mutate({ status: "cancelled" })}
+                        >
+                          Cancel
+                        </Button>
+                      </>
                     ) : null}
-                  </>
-                ) : null}
+
+                    {status === "in_review" ? (
+                      <>
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={!canMutate || busy}
+                          className="h-7 px-2.5"
+                          onClick={handleApprove}
+                        >
+                          {confirmForceApprove ? "Approve anyway" : "Approve"}
+                        </Button>
+                        {confirmForceApprove ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            className="h-7 px-2.5"
+                            onClick={() => setConfirmForceApprove(false)}
+                          >
+                            Cancel
+                          </Button>
+                        ) : null}
+                        {!requestingChanges ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="xs"
+                            disabled={!canMutate || busy}
+                            className="h-7 px-2.5"
+                            onClick={() => setRequestingChanges(true)}
+                          >
+                            Request changes
+                          </Button>
+                        ) : null}
+                        {responsibleSessionId ? (
+                          <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} />
+                        ) : latestSession ? (
+                          <SessionAction
+                            botId={latestSession.botId}
+                            sessionId={latestSession.sessionId}
+                            label="Latest session"
+                          />
+                        ) : null}
+                      </>
+                    ) : null}
+
+                    {status === "ready" ? (
+                      <>
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={!canMutate || busy}
+                          className="h-7 px-2.5"
+                          onClick={() => patchTask.mutate({ status: "in_progress" })}
+                        >
+                          Start
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={!canMutate || busy}
+                          className="h-7 px-2.5 text-red hover:bg-red-tint hover:text-red"
+                          onClick={() => patchTask.mutate({ status: "cancelled" })}
+                        >
+                          Cancel
+                        </Button>
+                      </>
+                    ) : null}
+
+                    {status === "done" || status === "cancelled" ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={!canMutate || busy}
+                          className="dex-touch-row h-7 px-2.5"
+                          onClick={() => patchTask.mutate({ status: "ready" })}
+                        >
+                          Reopen
+                        </Button>
+                        {responsibleSessionId ? (
+                          <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} />
+                        ) : latestSession ? (
+                          <SessionAction
+                            botId={latestSession.botId}
+                            sessionId={latestSession.sessionId}
+                            label="Latest session"
+                          />
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+
+                  <Link
+                    to="/board/$taskKey"
+                    params={{ taskKey: key }}
+                    className={cn(
+                      "dex-inline-link ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground",
+                      touchTarget,
+                    )}
+                  >
+                    <span>Open on Board</span>
+                    <ArrowUpRight aria-hidden className="dex-ext-arrow size-3.5 shrink-0" />
+                  </Link>
+                </div>
               </div>
-
-              <Link
-                to="/board/$taskKey"
-                params={{ taskKey: key }}
-                className={cn(
-                  "ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-                  touchTarget,
-                )}
-              >
-                <span>Open on Board</span>
-                <ArrowUpRight aria-hidden className="size-3.5" />
-              </Link>
             </div>
-          </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
     </section>
   );
 }
