@@ -1030,8 +1030,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return nil
 		}
 		if taskWake && errors.Is(err, ErrNoModel) {
-			// Keep the pending wake slot so pointers survive until a model is configured.
-			return err
+			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: tasksvc.DeliveryModelMissing})
 		}
 		// Other busy inputs stay pending for settlement or the delivery backoff.
 		if !taskWake && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {

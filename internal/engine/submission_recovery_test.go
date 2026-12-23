@@ -78,3 +78,30 @@ func TestUserSubmissionReplayNeedsNoCurrentModel(t *testing.T) {
 		t.Fatalf("new admission without model: %v", err)
 	}
 }
+
+func TestUserTaskWakeReplayNeedsNoCurrentModel(t *testing.T) {
+	t.Parallel()
+	// Given a Task wake with a saved native outcome.
+	a := coreEngine(t, Config{})
+	ref := coreCreate(t, a, "alpha", coreOptions("echo"))
+	input := Input{RequestID: "assigned", Kind: "task_wake", Content: "Start delivery", Options: coreOptions("echo")}
+	first, err := a.Submit(t.Context(), ref, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := coreWait(t, first)
+	if want.Status != "done" {
+		t.Fatalf("original outcome: %+v", want)
+	}
+
+	// When Dex recovers the wake after the Owner clears its model.
+	input.Options = coreOptions("")
+	replay, err := a.Submit(t.Context(), ref, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Then it keeps the original execution and outcome.
+	if got := coreWait(t, replay); replay.ID != first.ID || !got.Equal(want) {
+		t.Fatalf("replayed id=%d outcome=%+v; want id=%d outcome=%+v", replay.ID, got, first.ID, want)
+	}
+}

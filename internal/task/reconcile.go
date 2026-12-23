@@ -11,12 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/scheduler"
 )
 
 // AttentionWakeRootPrefix identifies Main attention wakes created for Tasks.
 const AttentionWakeRootPrefix = "task-attention:"
+
+// DeliveryModelMissing is the receipt reason for a Task wake rejected before native admission.
+const DeliveryModelMissing = "task_model_missing"
 
 // AttentionWakePrefix returns the generation-scoped prefix for a Task's Main attention wakes.
 func AttentionWakePrefix(taskID string, generation int64) string {
@@ -108,7 +112,7 @@ func (l *Ledger) ReconcileReceipt(ctx context.Context, id string, now int64) (in
 	if err != nil {
 		return 0, err
 	}
-	return t.ResponsibleSessionID.Int64, l.reconcile(ctx, t, now, false)
+	return t.ResponsibleSessionID.Int64, l.reconcile(ctx, t, now, false, id)
 }
 
 // ReconcileDue checks only indexed due work, not every open Task or Session.
@@ -132,7 +136,7 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 			if current.Generation != snapshot.Generation || !current.NextCheckAt.Valid || current.NextCheckAt.Int64 > at {
 				return nil
 			}
-			return l.reconcile(ctx, current, at, true)
+			return l.reconcile(ctx, current, at, true, "")
 		})
 		if err != nil {
 			return fmt.Errorf("task %s: %w", snapshot.ID, err)
@@ -161,7 +165,7 @@ func (l *Ledger) wakeMain(ctx context.Context, t sqlc.Task, reason, key, body st
 	return nil
 }
 
-func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool) error {
+func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool, receiptID string) error {
 	if t.Status != StatusInProgress || !t.ResponsibleSessionID.Valid || needsAttention(t) {
 		return nil
 	}
@@ -201,7 +205,17 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 		return nil
 	}
 	if !work.live() {
-		return attention("stopped", "Task delivery stopped without finishing or opening a blocker.")
+		message := "Task delivery stopped without finishing or opening a blocker."
+		if receiptID != "" {
+			receipt, err := q.GetSubmission(ctx, receiptID)
+			if err != nil {
+				return err
+			}
+			if receipt.Source == db.SourceTask && receipt.Status == "unanswered" && receipt.Reason.String == DeliveryModelMissing {
+				message = "Task delivery stopped because the bot has no model; choose one in Settings."
+			}
+		}
+		return attention("stopped", message)
 	}
 	if due {
 		since := t.LastMilestoneAt
