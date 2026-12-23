@@ -53,7 +53,7 @@ export function RunnerInstall({
               <Button
                 size="sm"
                 variant="outline"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                className=""
                 aria-label="Copy install command"
                 onClick={() =>
                   void navigator.clipboard.writeText(command).then(
@@ -77,7 +77,7 @@ export function RunnerInstall({
         <Button
           size="sm"
           variant="outline"
-          className="self-start max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="self-start "
           disabled={issue.isPending}
           onClick={() => {
             setIssued(null);

@@ -1,27 +1,17 @@
-import {
-  useId,
-  type ComponentPropsWithRef,
-  type ReactNode,
-  type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
-} from "react";
+import { useId, type ReactNode, type SelectHTMLAttributes } from "react";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { cn } from "../lib/utils";
 
-const fieldClass =
-  "w-full rounded-dex-field border border-input bg-background px-3 text-sm text-foreground outline-none transition-[border-color,box-shadow,background-color] placeholder:text-muted-foreground hover:border-ring/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20";
+const selectClass =
+  "h-9 w-full min-w-0 appearance-auto rounded-dex-field border border-input bg-input/50 px-3 py-1 pr-2 text-base text-foreground transition-[color,box-shadow,background-color,border-color] outline-none hover:border-ring/50 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40";
 
-export function Input({ className, ...props }: ComponentPropsWithRef<"input">) {
-  return <input {...props} className={cn(fieldClass, "h-9", className)} />;
-}
-
-export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={cn(fieldClass, "block resize-y py-2 leading-6", className)} />;
-}
+export { Input, Textarea };
 
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={cn(fieldClass, "h-9 appearance-auto pr-2", className)} />;
+  return <select {...props} data-slot="select" className={cn(selectClass, className)} />;
 }
 
 type FieldIds = { id: string; describedBy: string | undefined; invalid: boolean };
@@ -86,7 +76,7 @@ export function RadioSegments<T extends string>({
         value={[value]}
         // SAFETY: ToggleGroup values come from the readonly options list above.
         onValueChange={(next) => next[0] && onChange(next[0] as T)}
-        className="h-8 w-full rounded-full bg-border/60 p-0.5"
+        className="inline-flex h-8 w-full items-center gap-0.5 rounded-lg bg-muted p-0.5"
       >
         {options.map((option) => (
           <ToggleGroupItem
@@ -94,7 +84,7 @@ export function RadioSegments<T extends string>({
             value={option.value}
             aria-label={option.label}
             // The stock pressed color matches the track, so the chosen segment is raised instead.
-            className="h-7 flex-1 rounded-full px-3 text-sm text-muted-foreground hover:bg-transparent hover:text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border"
+            className="h-7 flex-1 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground"
           >
             {option.label}
           </ToggleGroupItem>

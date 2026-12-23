@@ -65,7 +65,7 @@ export function QuestionCard({
               size="xs"
               disabled={stopPending}
               onClick={onStop}
-              className="shrink-0 text-muted-foreground hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="shrink-0 text-muted-foreground hover:text-foreground "
             >
               Stop run
             </Button>
@@ -81,7 +81,7 @@ export function QuestionCard({
                 disabled={pending}
                 onClick={() => answer(option)}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-sm transition-colors disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11",
+                  "flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-sm transition-colors disabled:opacity-50 ",
                   action && index === 0
                     ? "border-red/30 bg-red-tint text-red hover:bg-red-tint/80"
                     : "border-border bg-card text-foreground hover:bg-muted",
@@ -109,11 +109,7 @@ export function QuestionCard({
               maxLength={2000}
               onChange={(event) => setOther(event.target.value)}
             />
-            <Button
-              type="submit"
-              disabled={pending || !other.trim()}
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            >
+            <Button type="submit" disabled={pending || !other.trim()} className="">
               Answer
             </Button>
           </form>
@@ -125,7 +121,7 @@ export function QuestionCard({
               variant="ghost"
               size="xs"
               onClick={onToggleComposer}
-              className="text-muted-foreground hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="text-muted-foreground hover:text-foreground "
             >
               {composerRevealed ? "Hide composer" : `Message ${botName} instead`}
             </Button>

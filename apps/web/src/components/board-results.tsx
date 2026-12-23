@@ -169,7 +169,7 @@ export function QuestionRow({
   );
 }
 
-const controlSize = "max-sm:min-h-11 pointer-coarse:min-h-11";
+const controlSize = "";
 
 const resultDate = new Intl.DateTimeFormat(undefined, {
   month: "short",

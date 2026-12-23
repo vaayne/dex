@@ -146,7 +146,7 @@ function ParentLink({
 
   const className = cn(
     buttonVariants({ variant: "ghost", size: "sm" }),
-    "max-w-40 gap-1 px-1.5 text-muted-foreground max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center",
+    "max-w-40 gap-1 px-1.5 text-muted-foreground max-sm:min-w-11 max-sm:justify-center",
   );
 
   const label = `Started by ${name}`;
@@ -1018,7 +1018,7 @@ function Session({
               runnerBlock && !settingsPending ? (
                 <button
                   type="button"
-                  className="font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
+                  className="font-medium text-sidebar-accent-foreground underline "
                   onClick={() => setLocationOpen(true)}
                 >
                   Open Runner settings
@@ -1027,17 +1027,14 @@ function Session({
             ) : settings.providers.length ? (
               <ModelPicker
                 trigger={
-                  <button
-                    type="button"
-                    className="font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
-                  >
+                  <button type="button" className="font-medium text-sidebar-accent-foreground underline ">
                     Choose a model
                   </button>
                 }
               />
             ) : (
               <Link
-                className="inline-flex items-center font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
+                className="inline-flex items-center font-medium text-sidebar-accent-foreground underline "
                 to="/settings/providers"
               >
                 Add a provider
@@ -1319,7 +1316,7 @@ function Session({
                               <Link
                                 to="/b/$botId/s/$sessionId"
                                 params={{ botId, sessionId: String(item.id) }}
-                                className="flex items-baseline gap-3 px-3 py-2 text-sm focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+                                className="flex items-baseline gap-3 px-3 py-2 text-sm focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring "
                               >
                                 <span className="min-w-0 flex-1 truncate text-foreground">
                                   {item.title || "New session"}

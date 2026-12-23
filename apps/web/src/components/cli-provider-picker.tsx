@@ -212,12 +212,7 @@ export function CliProviderPicker({
 
   return (
     <div className="space-y-3">
-      <Button
-        variant="outline"
-        size="sm"
-        className="max-sm:min-h-11"
-        onClick={() => onManual(runnerId, "", "", runnerName)}
-      >
+      <Button variant="outline" size="sm" className="" onClick={() => onManual(runnerId, "", "", runnerName)}>
         Manual setup
       </Button>
       <div className="min-w-0 shrink-0 overflow-hidden rounded-xl border border-border bg-card">

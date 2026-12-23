@@ -299,7 +299,7 @@ export function RunnerDialog({
             <Button
               variant="ghost"
               size="sm"
-              className="self-start max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="self-start "
               disabled={pending || testPending}
               onClick={() => choose(null)}
             >
@@ -328,7 +328,7 @@ export function RunnerDialog({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                    className=""
                     disabled={!liveMachine?.online}
                     onClick={() => setAction("desktop")}
                   >
@@ -338,7 +338,7 @@ export function RunnerDialog({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  className=""
                   disabled={testPending || pending}
                   onClick={runProbe}
                 >
@@ -347,20 +347,10 @@ export function RunnerDialog({
                 </Button>
                 {kind === "runner" ? (
                   <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                      onClick={() => setAction("install")}
-                    >
+                    <Button size="sm" variant="outline" className="" onClick={() => setAction("install")}>
                       Install cmd
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                      onClick={() => setConfirmRevoke(true)}
-                    >
+                    <Button size="sm" variant="ghost" className="" onClick={() => setConfirmRevoke(true)}>
                       Revoke machine
                     </Button>
                   </>

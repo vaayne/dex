@@ -94,11 +94,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         query.isSuccess ? `${envs.length + 1} available · ${attentionCount} need attention` : undefined
       }
       actions={
-        <Button
-          size="sm"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
-          onClick={() => select({ kind: null })}
-        >
+        <Button size="sm" className="" onClick={() => select({ kind: null })}>
           <Plus data-icon="inline-start" /> Add Runner
         </Button>
       }
@@ -122,7 +118,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
               <Button
                 size="sm"
                 variant="outline"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                className=""
                 onClick={() => select({ id: "local", action: "desktop" })}
               >
                 Desktop
@@ -183,7 +179,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                        className=""
                         onClick={() => select({ id: env.id, action: attention ? "install" : "desktop" })}
                       >
                         {attention ? "Install cmd" : "Desktop"}
@@ -192,7 +188,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                        className=""
                         aria-label={`Test ${env.name}`}
                         disabled={pendingTest === env.id}
                         onClick={() => {
@@ -235,30 +231,15 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
               Quick Connect
             </h2>
             <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                onClick={() => select({ kind: "runner" })}
-              >
+              <Button size="sm" variant="outline" className="" onClick={() => select({ kind: "runner" })}>
                 <Laptop data-icon="inline-start" /> Machine
               </Button>
               {sshHosts.length > 0 ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                  onClick={() => select({ kind: "ssh" })}
-                >
+                <Button size="sm" variant="outline" className="" onClick={() => select({ kind: "ssh" })}>
                   <SquareTerminal data-icon="inline-start" /> ~/.ssh/config
                 </Button>
               ) : null}
-              <Button
-                size="sm"
-                variant="outline"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                onClick={() => select({ kind: "e2b" })}
-              >
+              <Button size="sm" variant="outline" className="" onClick={() => select({ kind: "e2b" })}>
                 <Box data-icon="inline-start" /> Sandbox
               </Button>
             </div>

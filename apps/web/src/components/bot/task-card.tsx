@@ -39,7 +39,7 @@ function formatEntryTime(at: number) {
   return date.toDateString() === new Date().toDateString() ? shortTime.format(date) : shortDate.format(date);
 }
 
-const touchTarget = "max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const touchTarget = "max-sm:min-w-11 pointer-coarse:min-w-11";
 
 function StatusGlyph({ status }: { status: TaskStatus }) {
   return (
@@ -86,7 +86,7 @@ function PrChip({ pr }: { pr: PrLink }) {
         href={pr.url}
         target="_blank"
         rel="noreferrer"
-        className={cn(base, "transition-colors hover:bg-accent max-sm:min-h-11 pointer-coarse:min-h-11")}
+        className={cn(base, "transition-colors hover:bg-accent ")}
       >
         <GitPullRequest aria-hidden className="size-3 text-muted-foreground" />
         <span>{pr.label}</span>
@@ -518,7 +518,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                               key={`${art.id}:${art.version}`}
                               to="/artifacts"
                               search={{ artifact: art.id, version: art.version }}
-                              className="inline-flex items-center gap-1 rounded-sm bg-sidebar-accent px-1.5 py-0.5 font-mono text-xs text-sidebar-accent-foreground hover:underline max-sm:min-h-11 pointer-coarse:min-h-11"
+                              className="inline-flex items-center gap-1 rounded-sm bg-sidebar-accent px-1.5 py-0.5 font-mono text-xs text-sidebar-accent-foreground hover:underline "
                             >
                               <FileText aria-hidden className="size-3" />
                               <span>v{art.version}</span>
@@ -559,7 +559,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                   value={noteText}
                   disabled={busy}
                   onChange={(event) => setNoteText(event.target.value)}
-                  className="h-8 flex-1 text-sm max-sm:min-h-11 max-sm:text-base"
+                  className="h-8 flex-1 text-sm max-sm:text-base"
                 />
                 <Button
                   type="submit"
@@ -589,7 +589,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                   value={reviewFeedback}
                   disabled={busy}
                   onChange={(event) => setReviewFeedback(event.target.value)}
-                  className="h-8 flex-1 text-sm max-sm:min-h-11 max-sm:text-base"
+                  className="h-8 flex-1 text-sm max-sm:text-base"
                 />
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button

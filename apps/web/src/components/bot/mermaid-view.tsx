@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 import { useResolvedDark } from "../theme";
 import { Button } from "../ui/button";
 
-const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
+const touchAction = "";
 
 export type MermaidOutcome =
   | { status: "ready"; text: string; svg: string }

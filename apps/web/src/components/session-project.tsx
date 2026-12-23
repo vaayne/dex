@@ -55,10 +55,7 @@ export function DirectoryBrowser({
   const active = view === "browse" ? listing : recent;
 
   return (
-    <fieldset
-      disabled={disabled}
-      className="min-w-0 space-y-2 [&_button]:max-sm:min-h-11 [&_button]:pointer-coarse:min-h-11"
-    >
+    <fieldset disabled={disabled} className="min-w-0 space-y-2 [&_button]:[&_button]:">
       <legend className="mb-1 text-xs font-medium">Project directory</legend>
       <Input
         aria-label="Directory path"

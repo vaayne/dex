@@ -42,7 +42,7 @@ export function isCjkDominant(text: string): boolean {
 }
 
 const LinkedImage = createContext(false);
-const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
+const touchAction = "";
 
 const markdown: Components = {
   p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,

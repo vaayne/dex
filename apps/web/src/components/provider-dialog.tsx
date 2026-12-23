@@ -314,7 +314,7 @@ export function ProviderDialog({
     >
       {!existing && choice ? (
         <Button
-          className="self-start max-sm:min-h-11"
+          className="self-start "
           variant="ghost"
           size="sm"
           disabled={save.isPending}
@@ -344,7 +344,7 @@ export function ProviderDialog({
             <Failure title="Listing failed" error={listingFailure}>
               <p>The provider stays saved. {isCli ? cliSetupHint : "Check the connection and API key."}</p>
               <Button
-                className="mt-2 max-sm:min-h-11"
+                className="mt-2 "
                 size="sm"
                 variant="outline"
                 onClick={submit}
@@ -379,7 +379,7 @@ export function ProviderDialog({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="max-sm:min-h-11"
+                        className=""
                         onClick={() => {
                           setApi(protocol);
                           setUrl(endpoint);
@@ -579,7 +579,7 @@ export function ProviderDialog({
           </form>
           {existing ? (
             <Button
-              className="self-start max-sm:min-h-11"
+              className="self-start "
               variant="destructive"
               disabled={save.isPending}
               onClick={() => onRemove(existing)}

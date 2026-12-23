@@ -100,7 +100,7 @@ export function QuickProviderConnect({
             key={choiceKey(choice)}
             size="sm"
             variant="outline"
-            className="max-w-full max-sm:min-h-11 pointer-coarse:min-h-11"
+            className="max-w-full "
             onClick={() => onChoose(choice)}
           >
             <ConnectionLogo choice={choice} />
@@ -170,7 +170,7 @@ export function ProviderLibrary({
             )}
           </ul>
         ) : null}
-        <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={onBrowseCli}>
+        <Button size="sm" variant="outline" className="" onClick={onBrowseCli}>
           <Terminal aria-hidden /> Browse CLI runtimes
         </Button>
       </section>

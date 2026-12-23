@@ -995,18 +995,9 @@ p:has(+ .stream-caret) {
 }
 
 [data-slot="switch"][data-size="default"] {
-  width: 38px;
-  height: 22px;
-  padding: 2px;
-  border-width: 1px;
   border-color: var(--border);
   background-color: var(--input);
   box-shadow: var(--dex-shadow-switch-track);
-}
-
-[data-slot="switch"][data-size="default"]::after {
-  inset-block: -12px;
-  inset-inline: -4px;
 }
 
 [data-slot="switch"][data-size="default"][data-unchecked] {
@@ -1033,15 +1024,8 @@ p:has(+ .stream-caret) {
 }
 
 [data-slot="switch"][data-size="default"] [data-slot="switch-thumb"] {
-  width: 16px;
-  height: 16px;
   background-color: var(--paper);
   box-shadow: var(--dex-shadow-switch-thumb);
-  --tw-translate-x: 0px;
-}
-
-[data-slot="switch"][data-size="default"][data-checked] [data-slot="switch-thumb"] {
-  --tw-translate-x: 16px;
 }
 
 [data-slot="switch"]:focus-visible {
@@ -1050,7 +1034,8 @@ p:has(+ .stream-caret) {
 }
 
 [data-slot="input"],
-[data-slot="textarea"]:not(.dex-composer-textarea) {
+[data-slot="textarea"]:not(.dex-composer-textarea),
+[data-slot="select"] {
   background-color: var(--popover);
   border-color: var(--input);
   box-shadow: var(--dex-shadow-input);

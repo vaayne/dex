@@ -178,7 +178,7 @@ function ExtraArgs({ text }: { text: string }) {
           type="button"
           variant="ghost"
           size="xs"
-          className="mt-1 max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="mt-1 "
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >

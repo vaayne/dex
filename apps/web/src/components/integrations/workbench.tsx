@@ -72,7 +72,7 @@ export function WorkbenchFilterPills<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted/70 p-0.5"
+      className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5"
     >
       {options.map((pill) => (
         <button
@@ -80,7 +80,7 @@ export function WorkbenchFilterPills<T extends string>({
           type="button"
           aria-pressed={value === pill.id}
           onClick={() => onChange(pill.id)}
-          className="inline-flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground"
+          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground"
         >
           {pill.tone === "attention" ? (
             <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
@@ -115,7 +115,7 @@ export function SegmentedControl<T extends string>({
           type="button"
           aria-pressed={value === option.id}
           onClick={() => onChange(option.id)}
-          className="inline-flex h-6 items-center justify-center rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground"
+          className="inline-flex h-7 items-center justify-center rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground"
         >
           {option.label}
         </button>
