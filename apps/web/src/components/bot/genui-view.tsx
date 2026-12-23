@@ -244,7 +244,7 @@ export function GenUIView({
     <section
       aria-label="Interactive UI"
       data-genui-state={streaming ? "streaming" : canRenderSpec ? "ready" : "error"}
-      className={cn("my-2.5 max-w-full overflow-hidden rounded-lg border border-border bg-card", className)}
+      className={cn("dex-content-frame my-2.5 max-w-full", className)}
     >
       <div
         className={cn(
@@ -296,7 +296,7 @@ export function GenUIView({
         )}
       </div>
 
-      <footer className="flex min-h-8 flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/40 px-3 py-1 text-xs text-muted-foreground">
+      <footer className="dex-content-frame-bar flex min-h-8 flex-wrap items-center justify-between gap-2 border-t border-border/80 px-3 py-1 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-2">
           {streaming ? (
             <span>Streaming UI…</span>

@@ -1,15 +1,16 @@
 import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDown, ChevronUp, FolderOpen } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, FolderOpen } from "lucide-react";
 import { listArtifactVersionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { ArtifactPreviewVisibility } from "../../lib/native-host";
 import type { VersionRef } from "../../lib/tools";
+import { cn } from "../../lib/utils";
 import { ArtifactDownload, ArtifactMenu, ArtifactToolbar, HtmlArtifactFrame } from "../artifact-preview";
 import { ArtifactIcon, artifactHtmlPattern } from "../artifact-icon";
 import { DropdownMenuItem } from "../ui/dropdown-menu";
 
-/** A published Artifact Version. It stays visible when the step run is folded. */
+/** A published Artifact Version. File artifacts sit on the Editorial Rail; HTML previews default expanded in a Content Frame. */
 export function VersionCard({
   version,
   sessionId,
@@ -32,6 +33,7 @@ export function VersionCard({
       : undefined;
 
   const navigate = useNavigate();
+  // Owner decision (T-161): HTML Artifact previews stay expanded by default and collapse to a single-line rail.
   const [collapsed, setCollapsed] = useState(false);
   const search = { artifact: version.id, version: version.version, session: sessionId };
   const fileName = entry?.fileName ?? version.name;
@@ -42,7 +44,7 @@ export function VersionCard({
     artifactHtmlPattern.test(entry.fileName) &&
     entry.mimeType.split(";", 1)[0]?.trim().toLowerCase() === "text/html";
 
-  const expand = html && !collapsed;
+  const expand = Boolean(html && !collapsed);
 
   const title = (
     <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
@@ -51,7 +53,7 @@ export function VersionCard({
         to="/artifacts"
         search={search}
         title={version.name}
-        className="min-w-0 truncate font-medium hover:underline"
+        className="min-w-0 truncate text-sm font-medium text-foreground hover:underline"
       >
         {version.name}
       </Link>
@@ -60,6 +62,22 @@ export function VersionCard({
       </span>
     </div>
   );
+
+  const collapseToggle = html ? (
+    <button
+      type="button"
+      aria-expanded={expand}
+      onClick={() => setCollapsed((prev) => !prev)}
+      className="dex-inline-link inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+    >
+      <span>{expand ? "Collapse" : "Preview"}</span>
+      {expand ? (
+        <ChevronUp aria-hidden className="size-3.5 shrink-0" />
+      ) : (
+        <ChevronDown aria-hidden className="size-3.5 shrink-0" />
+      )}
+    </button>
+  ) : null;
 
   const menu = html ? (
     <>
@@ -79,7 +97,8 @@ export function VersionCard({
   return (
     <section
       aria-label={`Artifact: ${version.name}`}
-      className="my-2 min-w-0 overflow-hidden rounded-lg border border-border bg-card text-sm"
+      data-collapsed={!expand}
+      className={cn("dex-content-frame dex-artifact-shell my-2 min-w-0 text-sm", !expand && "py-0.5 pl-3")}
     >
       {expand && entry ? (
         <HtmlArtifactFrame
@@ -88,11 +107,27 @@ export function VersionCard({
           url={entry.url}
           size={entry.size}
           leading={title}
-          trailing={download}
+          trailing={
+            <>
+              {collapseToggle}
+              {download}
+            </>
+          }
           menu={menu}
         />
       ) : (
-        <ArtifactToolbar leading={title}>
+        <ArtifactToolbar leading={title} compact>
+          {collapseToggle}
+          {!html ? (
+            <Link
+              to="/artifacts"
+              search={search}
+              className="dex-inline-link inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+            >
+              <span>Open</span>
+              <ArrowUpRight aria-hidden className="dex-ext-arrow size-3.5 shrink-0" />
+            </Link>
+          ) : null}
           {download}
           {menu ? <ArtifactMenu label="Artifact actions">{menu}</ArtifactMenu> : null}
         </ArtifactToolbar>

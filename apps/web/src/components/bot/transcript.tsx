@@ -582,7 +582,7 @@ function ProcessCard({
       data-collapsed={!active && !open ? "true" : undefined}
       data-status={latestUnrecovered ? "error" : undefined}
       className={cn(
-        "dex-process-card flex min-w-0 flex-col gap-1 border-y border-border/70 bg-transparent",
+        "dex-process-card flex min-w-0 flex-col gap-1 bg-transparent",
         !active && !open ? "w-fit max-w-full" : "w-full",
       )}
     >
@@ -590,12 +590,19 @@ function ProcessCard({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 px-1.5 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-0 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
         onClick={() => onOpenChange(!open)}
       >
         {icon}
         <span
-          className={cn("min-w-0 flex-1 truncate font-medium", active && "dex-shimmer")}
+          className={cn(
+            "min-w-0 flex-1 truncate font-medium",
+            active
+              ? "dex-shimmer text-foreground"
+              : latestUnrecovered
+                ? "text-foreground"
+                : "text-foreground/90",
+          )}
           title={running?.title || title}
         >
           {title}
@@ -605,7 +612,7 @@ function ProcessCard({
             {failureLabel}
           </span>
         ) : !active && recovered > 0 ? (
-          <span className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+          <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
             {recovered} retried
           </span>
         ) : null}
@@ -615,14 +622,14 @@ function ProcessCard({
         </span>
       </button>
       {lastThought?.kind === "thinking" ? (
-        <div className="dex-process-whisper relative mx-1.5 mb-1 max-h-14 overflow-hidden rounded-lg border border-border/75 bg-card px-2.5 py-2 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
+        <div className="dex-process-whisper relative mb-1 max-h-12 overflow-hidden py-0.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
           {lastThought.text}
         </div>
       ) : null}
       <div id={panelId} className="dex-process-collapse" data-open={open} inert={!open}>
         <div className="min-w-0 overflow-hidden">
           {mounted ? (
-            <div className="dex-process-timeline flex min-w-0 flex-col gap-1 border-l border-border bg-card/40 py-1 pl-2">
+            <div className="dex-process-timeline flex min-w-0 flex-col gap-1 border-l-2 border-border/80 py-1 pl-2">
               {children}
             </div>
           ) : null}
@@ -1046,9 +1053,9 @@ function Divider({ label }: { label: string }) {
 function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
   if (item.boundary === "runner")
     return (
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5">
         <Divider label="Runner changed" />
-        <p className="mx-auto max-w-[var(--dex-chat-note-max,560px)] rounded-md bg-muted px-3 py-2 text-xs text-foreground [overflow-wrap:anywhere]">
+        <p className="dex-rail mx-auto w-full max-w-[var(--dex-chat-note-max,560px)] py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {item.text}
         </p>
       </div>
@@ -1056,10 +1063,10 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
 
   if (item.boundary === "reset")
     return (
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5">
         <Divider label="Context cleared" />
         {item.text ? (
-          <div className="mx-auto flex max-w-[var(--dex-chat-note-max,560px)] flex-col gap-1 rounded-md bg-muted px-3 py-2 text-xs">
+          <div className="dex-rail mx-auto flex w-full max-w-[var(--dex-chat-note-max,560px)] flex-col gap-1 py-1 text-xs">
             <span className="font-medium text-muted-foreground">Carried into the new context</span>
             <p className="whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{item.text}</p>
           </div>
@@ -1094,7 +1101,8 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
       return (
         <div
           role="alert"
-          className="mx-auto flex max-w-[var(--dex-chat-note-max,560px)] flex-col gap-1 rounded-md bg-red-tint px-3 py-2 text-xs"
+          data-tone="error"
+          className="dex-rail mx-auto flex w-full max-w-[var(--dex-chat-note-max,560px)] flex-col gap-1 py-2 pr-3 text-xs"
         >
           <span className="font-medium text-red">Could not compact the context</span>
           {item.reason ? <FailureDetails text={item.reason} /> : null}
@@ -1106,14 +1114,14 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
           <Divider label="Context compacted" />
           {item.text ? (
             <details className="group mx-auto w-full max-w-[var(--dex-chat-card-max,640px)] text-xs">
-              <summary className="flex cursor-pointer list-none items-center justify-center gap-1 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+              <summary className="dex-inline-link mx-auto flex w-fit cursor-pointer list-none items-center justify-center gap-1 rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden max-sm:min-h-11 pointer-coarse:min-h-11">
                 Show summary
                 <ChevronRight
                   aria-hidden
                   className="size-3.5 transition-transform duration-200 group-open:rotate-90"
                 />
               </summary>
-              <div className="mt-2 rounded-md bg-muted px-3 py-2">
+              <div className="dex-rail mt-2 py-1 text-muted-foreground">
                 <Markdown text={item.text} />
               </div>
             </details>
@@ -1177,13 +1185,14 @@ function TranscriptItem({
                 )}
               </span>
               {queuedActions?.ids.has(item.id) ? (
-                <>
+                <span className="inline-flex flex-wrap items-center gap-0.5">
                   {!item.steer && queuedActions.steerNow ? (
                     <Button
                       size="xs"
-                      variant="secondary"
+                      variant="ghost"
                       disabled={queuedActions.pending}
                       title="Withdraw and send immediately as a steer"
+                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
                       onClick={() => queuedActions.steerNow?.(item.id)}
                     >
                       Send now
@@ -1191,22 +1200,24 @@ function TranscriptItem({
                   ) : null}
                   <Button
                     size="xs"
-                    variant="secondary"
+                    variant="ghost"
                     disabled={queuedActions.pending}
                     title="Edit moves it back to the box"
+                    className="max-sm:min-h-11 pointer-coarse:min-h-11"
                     onClick={() => queuedActions.edit(item.id)}
                   >
                     Edit
                   </Button>
                   <Button
                     size="xs"
-                    variant="secondary"
+                    variant="ghost"
                     disabled={queuedActions.pending}
+                    className="text-red hover:bg-red-tint hover:text-red max-sm:min-h-11 pointer-coarse:min-h-11"
                     onClick={() => queuedActions.remove(item.id)}
                   >
                     Remove
                   </Button>
-                </>
+                </span>
               ) : null}
             </span>
           ) : actionable || origin || item.at ? (
@@ -1317,22 +1328,19 @@ function TranscriptItem({
       return (
         <div
           role={item.aborted ? "status" : "alert"}
-          className={cn(
-            "flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-2 rounded-md dex-touch:rounded-dex-group dex-touch:text-dex-body px-3.5 py-3 text-sm",
-            item.aborted ? "bg-muted" : "bg-red-tint",
-          )}
+          data-tone={item.aborted ? "muted" : "error"}
+          className="dex-rail flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-2 py-2.5 pr-3 text-sm dex-touch:text-dex-body"
         >
           <div className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                item.aborted ? "bg-muted-foreground" : "bg-red-solid",
-              )}
-            />
+            <span aria-hidden className="dex-beacon" data-tone={item.aborted ? "neutral" : "error"} />
             <span className={cn("font-medium", item.aborted ? "text-foreground" : "text-red")}>
               {item.aborted ? "Run stopped" : "The bot could not finish"}
             </span>
+            {canRetry ? (
+              <Button size="xs" variant="secondary" className="ml-auto" onClick={retry}>
+                Retry
+              </Button>
+            ) : null}
           </div>
           {item.reason ? (
             <div className="pl-3.5">
@@ -1341,13 +1349,6 @@ function TranscriptItem({
               ) : (
                 <FailureDetails text={item.reason} />
               )}
-            </div>
-          ) : null}
-          {canRetry ? (
-            <div className="pl-3.5">
-              <Button size="xs" variant="secondary" onClick={retry}>
-                Retry
-              </Button>
             </div>
           ) : null}
         </div>
@@ -1661,12 +1662,18 @@ function notificationRow(notice: TimelineNotification) {
     <article
       key={`outbox:${notice.id}`}
       aria-label="Notification"
-      className="mt-5 min-w-0 space-y-2 rounded-md border border-border bg-muted/30 px-4 py-3 first:mt-0"
+      data-tone="notice"
+      className="dex-rail mt-5 min-w-0 space-y-1.5 py-2.5 pr-3 first:mt-0"
     >
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <Bell size={14} aria-hidden />
+        <Bell size={13} aria-hidden />
         <span className="font-medium text-foreground">Notification</span>
-        <time dateTime={time.toISOString()}>{time.toLocaleString()}</time>
+        <span aria-hidden className="text-muted-foreground/50">
+          ·
+        </span>
+        <time className="font-mono tabular-nums" dateTime={time.toISOString()}>
+          {time.toLocaleString()}
+        </time>
       </header>
       <Markdown text={notice.text} />
     </article>
@@ -1712,9 +1719,15 @@ function isSilentSystemTrace(trace: ContentBlock[]): boolean {
 
 function SilentTrace({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <details className="min-w-0 rounded-md border border-border/60 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-      <summary className="cursor-pointer font-medium select-none [overflow-wrap:anywhere]">{label}</summary>
-      <div className="mt-2 flex min-w-0 flex-col gap-3">{children}</div>
+    <details className="group/silent min-w-0 text-xs text-muted-foreground">
+      <summary className="dex-inline-link inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md py-1 pr-2 pl-0 font-medium select-none hover:bg-muted hover:text-foreground [overflow-wrap:anywhere] [&::-webkit-details-marker]:hidden max-sm:min-h-11 pointer-coarse:min-h-11">
+        <ChevronRight
+          aria-hidden
+          className="size-3.5 shrink-0 duration-200 group-open/silent:rotate-90 motion-safe:transition-transform"
+        />
+        {label}
+      </summary>
+      <div className="dex-rail mt-1 flex min-w-0 flex-col gap-2 py-1">{children}</div>
     </details>
   );
 }
@@ -1808,10 +1821,14 @@ export function RetryNotice({ retry }: { retry: Retry }) {
   return (
     <div
       role="status"
-      className="flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 rounded-md bg-muted px-3.5 py-3"
+      data-tone="muted"
+      className="dex-rail flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 py-2 pr-3"
     >
-      <span className="truncate text-sm font-medium text-muted-foreground">
-        Provider error · retry {retry.attempt} in {Math.max(0, Math.ceil((retry.at - now) / 1000))} s
+      <span className="flex items-center gap-2 truncate text-xs font-medium text-muted-foreground tabular-nums">
+        <Spinner />
+        <span className="truncate">
+          Provider error · retry {retry.attempt} in {Math.max(0, Math.ceil((retry.at - now) / 1000))} s
+        </span>
       </span>
       {retry.reason ? <FailureDetails text={retry.reason} /> : null}
     </div>

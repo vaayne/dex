@@ -224,8 +224,8 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
   }, [copied]);
 
   return (
-    <figure className="my-3 max-w-full overflow-hidden rounded-2xl border border-border bg-background shadow-inset-card">
-      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border bg-sidebar pr-1 pl-3 text-xs font-medium text-muted-foreground">
+    <figure className="dex-content-frame my-2.5 max-w-full">
+      <figcaption className="dex-content-frame-bar flex min-h-9 items-center justify-between gap-2 border-b border-border/80 pr-1.5 pl-3 text-xs font-medium text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <CodeXml className="size-3.5 shrink-0" />
           <span className="truncate">{language || "Code"}</span>
