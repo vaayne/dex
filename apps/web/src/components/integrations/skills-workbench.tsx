@@ -45,6 +45,7 @@ import {
   AttentionBanner,
   CopyChip,
   ScopeBadge,
+  SegmentedControl,
   WorkbenchEmpty,
   WorkbenchFilterPills,
   WorkbenchSearch,
@@ -169,48 +170,41 @@ export function SkillsWorkbench({
 
   return (
     <div className="space-y-5 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-baseline gap-2">
-          <h2
-            ref={heading}
-            tabIndex={-1}
-            className="dex-section-label font-display text-lg font-semibold tracking-[-0.015em] text-foreground outline-none"
-          >
-            Skills
-          </h2>
-          {installed.length > 0 ? (
-            <span className="text-xs tabular-nums text-muted-foreground">{installed.length}</span>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {extraActions}
-          {!onCreateOpenChange ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              onClick={() => setCreateOpen(true)}
-            >
-              <Plus aria-hidden /> New skill
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <h2 ref={heading} tabIndex={-1} className="sr-only">
+        Skills
+      </h2>
 
       <div className="flex flex-col gap-3">
-        <div className="max-w-md">
-          <WorkbenchSearch
-            id="skill-catalog-search"
-            label="Search skill catalog"
-            placeholder={
-              scope.kind === "shared"
-                ? "Search installed skills or catalog…"
-                : "Filter Bot skills by name or description…"
-            }
-            value={search.text}
-            onChange={search.setText}
-            inputRef={inputRef}
-          />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="sm:w-80 sm:shrink-0">
+            <WorkbenchSearch
+              id="skill-catalog-search"
+              label="Search skill catalog"
+              placeholder={
+                scope.kind === "shared"
+                  ? "Search installed skills or catalog…"
+                  : "Filter Bot skills by name or description…"
+              }
+              value={search.text}
+              onChange={search.setText}
+              inputRef={inputRef}
+            />
+          </div>
+          {extraActions || !onCreateOpenChange ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {extraActions}
+              {!onCreateOpenChange ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  onClick={() => setCreateOpen(true)}
+                >
+                  <Plus aria-hidden /> New skill
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {scope.kind === "bot" ? (
@@ -280,20 +274,20 @@ export function SkillsWorkbench({
             {visibleSkills.map((skill) => (
               <li
                 key={`${skill.scope}:${skill.name}`}
-                className="flex flex-col gap-1 px-3 py-2 sm:px-4 [overflow-wrap:anywhere]"
+                className="group relative flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-muted/30 [overflow-wrap:anywhere]"
               >
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <Button
-                    variant="ghost"
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                  <button
+                    type="button"
                     aria-label={`Inspect ${skill.name}`}
                     aria-haspopup="dialog"
-                    className="h-auto min-h-12 w-full min-w-0 flex-1 justify-start gap-3 rounded-lg px-1 py-1.5 text-left whitespace-normal"
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => setSelected({ name: skill.name, scope: skill.scope })}
                   >
                     <span className={workbenchIconTile} aria-hidden>
                       <BookOpen className="size-4" />
                     </span>
-                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm font-medium text-foreground">{skill.name}</span>
                         <ScopeBadge scope={skill.scope} overrides={skill.overrides} />
@@ -310,13 +304,16 @@ export function SkillsWorkbench({
                         {skill.error ?? skill.description}
                       </span>
                     </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  </Button>
+                    <ChevronRight
+                      className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                      aria-hidden
+                    />
+                  </button>
                   {botId && skill.scope === "dex" ? (
                     <Link
                       to="/integrations"
                       search={{ section: "skills" }}
-                      className="pl-12 text-xs text-muted-foreground underline hover:text-foreground sm:pl-0"
+                      className="relative z-10 pl-12 text-xs text-muted-foreground underline hover:text-foreground sm:shrink-0 sm:pl-0"
                     >
                       Manage in Integrations
                     </Link>
@@ -743,7 +740,7 @@ function SkillDetailDrawer({
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <ScopeBadge scope={detail.scope} overrides={detail.overrides} />
-              <Mono>{detail.dirName}</Mono>
+              {detail.dirName !== detail.name ? <Mono>{detail.dirName}</Mono> : null}
               {detail.error ? (
                 <StatusBadge status="failed" label="Invalid" tone="negative" size="sm" />
               ) : null}
@@ -818,24 +815,15 @@ function SkillDetailDrawer({
                   <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-3.5 py-2">
                     <span className="font-mono text-xs font-medium text-foreground">{detail.activeFile}</span>
                     {isMarkdown ? (
-                      <div role="group" aria-label="View mode" className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant={viewMode === "rendered" ? "secondary" : "ghost"}
-                          onClick={() => setViewMode("rendered")}
-                        >
-                          Preview
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant={viewMode === "source" ? "secondary" : "ghost"}
-                          onClick={() => setViewMode("source")}
-                        >
-                          Source
-                        </Button>
-                      </div>
+                      <SegmentedControl
+                        label="View mode"
+                        value={viewMode}
+                        onChange={setViewMode}
+                        options={[
+                          { id: "rendered", label: "Preview" },
+                          { id: "source", label: "Source" },
+                        ]}
+                      />
                     ) : null}
                   </div>
                   <div className="max-h-96 overflow-y-auto px-4 py-3">
@@ -996,34 +984,26 @@ function CreateSkillDialog({
 
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-muted-foreground">Authoring mode</span>
-          <div role="group" aria-label="Skill editor mode" className="flex items-center gap-1">
-            <Button
-              type="button"
-              size="xs"
-              variant={!rawMode ? "secondary" : "ghost"}
-              onClick={() => setRawMode(false)}
-            >
-              Guided
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant={rawMode ? "secondary" : "ghost"}
-              onClick={() => {
-                if (
-                  !rawMode &&
-                  !rawContent.trim() &&
-                  (name.trim() || description.trim() || instructions.trim())
-                ) {
-                  setRawContent(buildSkillMarkdown(name || "my-skill", description, instructions));
-                }
+          <SegmentedControl
+            label="Skill editor mode"
+            value={rawMode ? "raw" : "guided"}
+            onChange={(next) => {
+              if (
+                next === "raw" &&
+                !rawMode &&
+                !rawContent.trim() &&
+                (name.trim() || description.trim() || instructions.trim())
+              ) {
+                setRawContent(buildSkillMarkdown(name || "my-skill", description, instructions));
+              }
 
-                setRawMode(true);
-              }}
-            >
-              Raw SKILL.md
-            </Button>
-          </div>
+              setRawMode(next === "raw");
+            }}
+            options={[
+              { id: "guided", label: "Guided" },
+              { id: "raw", label: "Raw SKILL.md" },
+            ]}
+          />
         </div>
 
         {rawMode ? (

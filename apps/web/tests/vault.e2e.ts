@@ -24,9 +24,12 @@ test("saves, searches, replaces, and deletes a write-only shared secret", async 
   const endpoint = new URL("/api/bots/default/vault", await browser.url());
 
   try {
-    await screen.getByLabel("Secret name").fill(name);
-    await screen.getByLabel("Secret value").fill(value);
-    await screen.getByRole("button", "Save secret").tap();
+    await screen.getByRole("button", "Add secret", { exact: true }).tap();
+    const addDialog = screen.getByRole("dialog", "Add shared secret");
+    await addDialog.getByLabel("Secret name").fill(name);
+    await addDialog.getByLabel("Secret value").fill(value);
+    await addDialog.getByRole("button", "Save secret", { exact: true }).tap();
+    await expect(addDialog).toHaveCount(0);
     await expect(screen.getByText(`vault:${name}`)).toBeVisible();
 
     // Filter by name in the workbench search box.

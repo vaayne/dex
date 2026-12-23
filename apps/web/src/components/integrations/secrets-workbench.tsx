@@ -1,6 +1,6 @@
 import { useMemo, useState, type Ref } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { KeyRound, RefreshCw, Shield, Trash2 } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Shield, Trash2 } from "lucide-react";
 import {
   deleteVaultMutation,
   getOnePasswordOptions,
@@ -71,9 +71,13 @@ function onePasswordStatus(saved: OnePassword) {
 export function SecretsWorkbench({
   scope,
   heading,
+  createOpen: controlledCreateOpen,
+  onCreateOpenChange,
 }: {
   scope: SecretsWorkbenchScope;
   heading?: Ref<HTMLHeadingElement>;
+  createOpen?: boolean;
+  onCreateOpenChange?: (open: boolean) => void;
 }) {
   const { notify } = useApp();
   const botId = scope.kind === "bot" ? scope.botId : "default";
@@ -85,8 +89,10 @@ export function SecretsWorkbench({
 
   const [search, setSearch] = useState("");
   const [scopeFilter, setScopeFilter] = useState<"all" | "agent" | "dex">("all");
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
+  const [internalCreateOpen, setInternalCreateOpen] = useState(false);
+
+  const createOpen = controlledCreateOpen ?? internalCreateOpen;
+  const setCreateOpen = onCreateOpenChange ?? setInternalCreateOpen;
 
   const [replacing, setReplacing] = useState<{
     name: string;
@@ -100,16 +106,6 @@ export function SecretsWorkbench({
     void queryClient.invalidateQueries({ queryKey: [{ _id: "listVault" }] });
     void queryClient.invalidateQueries({ queryKey: [{ _id: "getBotIntegrations" }] });
   };
-
-  const save = useMutation({
-    ...putVaultMutation(),
-    gcTime: 0,
-    onSuccess: () => {
-      refresh();
-      notify("Secret saved. The change applies when the bot is idle.");
-    },
-    onError: (error) => notify(errorText(error)),
-  });
 
   const remove = useMutation({
     ...deleteVaultMutation(),
@@ -154,17 +150,8 @@ export function SecretsWorkbench({
     });
   }, [scope.kind, scopeFilter, sharedEntries, botEntries, terms]);
 
-  const busy = save.isPending || remove.isPending;
-  const trimmedName = name.trim();
-
-  const nameError =
-    trimmedName && !vaultNamePattern.test(trimmedName)
-      ? "Use letters, numbers, and underscores. Start with a letter or underscore."
-      : undefined;
-
-  const willReplace =
-    trimmedName && (targetScope === "agent" ? botNames.has(trimmedName) : sharedNames.has(trimmedName));
-
+  const busy = remove.isPending;
+  const existingNames = targetScope === "agent" ? botNames : sharedNames;
   const opStatus = onePasswordQuery.data ? onePasswordStatus(onePasswordQuery.data) : undefined;
 
   return (
@@ -189,93 +176,25 @@ export function SecretsWorkbench({
         title="Secret vault"
         caption={
           scope.kind === "bot"
-            ? "Write-only encrypted secrets for this Bot. A Bot secret overrides a shared secret with the same name. Reference secrets as vault:NAME."
-            : "Write-only encrypted secrets shared by all Bots. A Bot secret with the same name takes precedence. Reference secrets as vault:NAME."
+            ? "Write-only encrypted secrets for this Bot. Overrides shared secrets with the same name. Reference as vault:NAME."
+            : "Encrypted with age and strictly write-only. Reference in MCP headers, env, or tools as vault:NAME."
+        }
+        action={
+          !onCreateOpenChange ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="max-sm:min-h-10 pointer-coarse:min-h-10"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className="size-3.5" aria-hidden /> Add secret
+            </Button>
+          ) : undefined
         }
       >
         <div className="space-y-4">
-          <Note>
-            Values are encrypted with age in control storage and are strictly write-only. Dex never displays a
-            saved value after you save it. Use <Mono className="text-foreground">vault:NAME</Mono> in MCP
-            headers, env, or tool calls instead of pasting raw secrets.
-          </Note>
-
-          <Panel>
-            <form
-              className="grid gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
-              onSubmit={(event) => {
-                event.preventDefault();
-
-                if (!trimmedName || nameError || !value) return;
-
-                save.mutate(
-                  { path, body: { scope: targetScope, name: trimmedName, value } },
-                  {
-                    onSuccess: () => {
-                      setName("");
-                      setValue("");
-                    },
-                    onSettled: () => save.reset(),
-                  },
-                );
-              }}
-            >
-              <Field
-                label="Secret name"
-                hint={
-                  willReplace
-                    ? `Matches existing ${targetScope === "agent" ? "Bot" : "shared"} secret — saving replaces its value.`
-                    : "Letters, numbers, and underscores."
-                }
-                error={nameError}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid || undefined}
-                    required
-                    pattern="[A-Za-z_][A-Za-z0-9_]*"
-                    placeholder="GITHUB_TOKEN"
-                    autoComplete="off"
-                    spellCheck={false}
-                    disabled={busy}
-                  />
-                )}
-              </Field>
-              <Field label="Secret value" hint="Encrypted on save. Never shown again.">
-                {({ id, describedBy }) => (
-                  <Input
-                    id={id}
-                    type="password"
-                    value={value}
-                    onChange={(event) => setValue(event.target.value)}
-                    aria-describedby={describedBy}
-                    placeholder="Paste secret value"
-                    autoComplete="new-password"
-                    required
-                    disabled={busy}
-                  />
-                )}
-              </Field>
-              <div className="sm:pb-5">
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="w-full max-sm:min-h-11 pointer-coarse:min-h-11 sm:w-auto"
-                  disabled={busy || !trimmedName || Boolean(nameError) || !value}
-                >
-                  {save.isPending ? <Spinner /> : null}
-                  {willReplace ? "Replace secret" : "Save secret"}
-                </Button>
-              </div>
-            </form>
-          </Panel>
-
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="sm:w-72">
+            <div className="sm:w-80 sm:shrink-0">
               <WorkbenchSearch
                 id="vault-secrets-search"
                 label="Search secrets"
@@ -323,33 +242,37 @@ export function SecretsWorkbench({
                   return (
                     <li
                       key={`${entry.scope}:${entry.name}`}
-                      className="flex flex-wrap items-center gap-3 px-4 py-3 [overflow-wrap:anywhere]"
+                      className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-3 [overflow-wrap:anywhere]"
                     >
-                      <span className={workbenchIconTile} aria-hidden>
-                        <KeyRound className="size-4" />
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <CopyChip value={`vault:${entry.name}`} ariaLabel={`vault:${entry.name}`} />
-                          <ScopeBadge
-                            scope={entry.scope}
-                            overrides={overridesShared}
-                            overriddenByBot={overriddenByBot}
-                          />
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <span className={workbenchIconTile} aria-hidden>
+                          <KeyRound className="size-4" />
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CopyChip value={`vault:${entry.name}`} ariaLabel={`vault:${entry.name}`} />
+                            <ScopeBadge
+                              scope={entry.scope}
+                              overrides={overridesShared}
+                              overriddenByBot={overriddenByBot}
+                            />
+                          </div>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            Updated{" "}
+                            <time dateTime={entry.updatedAt}>
+                              {new Date(entry.updatedAt).toLocaleString()}
+                            </time>
+                          </p>
                         </div>
-                        <p className="text-xs text-muted-foreground tabular-nums">
-                          Write-only · Updated{" "}
-                          <time dateTime={entry.updatedAt}>{new Date(entry.updatedAt).toLocaleString()}</time>
-                        </p>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 pl-12 sm:shrink-0 sm:pl-0">
                         {isOwn ? (
                           <>
                             <Button
                               variant="outline"
-                              size="sm"
+                              size="xs"
                               aria-label={`Replace ${entry.name}`}
-                              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                              className="max-sm:min-h-10 pointer-coarse:min-h-10"
                               disabled={busy}
                               onClick={() => setReplacing({ name: entry.name, scope: entry.scope })}
                             >
@@ -357,9 +280,9 @@ export function SecretsWorkbench({
                             </Button>
                             <Button
                               variant="ghost"
-                              size="sm"
+                              size="xs"
                               aria-label={`Delete ${entry.name}`}
-                              className="text-red hover:bg-red-tint hover:text-red max-sm:min-h-11 pointer-coarse:min-h-11"
+                              className="text-red hover:bg-red-tint hover:text-red max-sm:min-h-10 pointer-coarse:min-h-10"
                               disabled={busy}
                               onClick={() => {
                                 remove.reset();
@@ -372,9 +295,9 @@ export function SecretsWorkbench({
                         ) : !overriddenByBot ? (
                           <Button
                             variant="outline"
-                            size="sm"
+                            size="xs"
                             aria-label={`Override ${entry.name} for this Bot`}
-                            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                            className="max-sm:min-h-10 pointer-coarse:min-h-10"
                             disabled={busy}
                             onClick={() =>
                               setReplacing({ name: entry.name, scope: "agent", isOverride: true })
@@ -402,7 +325,7 @@ export function SecretsWorkbench({
               description={
                 terms
                   ? "Try another vault name or clear the search filter."
-                  : "Add a secret above to reference it safely via vault:NAME."
+                  : "Add a secret to reference it safely via vault:NAME without pasting raw tokens."
               }
               action={
                 terms || scopeFilter !== "all" ? (
@@ -431,6 +354,20 @@ export function SecretsWorkbench({
           data={onePasswordQuery.data}
           onRetry={() => {
             void onePasswordQuery.refetch();
+          }}
+        />
+      ) : null}
+
+      {createOpen ? (
+        <AddSecretDialog
+          botId={botId}
+          scope={targetScope}
+          existingNames={existingNames}
+          onClose={() => setCreateOpen(false)}
+          onSaved={(savedName) => {
+            refresh();
+            setCreateOpen(false);
+            notify(`Saved vault:${savedName}. Applies when the bot is idle.`);
           }}
         />
       ) : null}
@@ -472,6 +409,126 @@ export function SecretsWorkbench({
         />
       ) : null}
     </div>
+  );
+}
+
+function AddSecretDialog({
+  botId,
+  scope,
+  existingNames,
+  onClose,
+  onSaved,
+}: {
+  botId: string;
+  scope: IntegrationScope;
+  existingNames: Set<string>;
+  onClose: () => void;
+  onSaved: (name: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const trimmedName = name.trim();
+
+  const nameError =
+    trimmedName && !vaultNamePattern.test(trimmedName)
+      ? "Use letters, numbers, and underscores. Start with a letter or underscore."
+      : undefined;
+
+  const willReplace = Boolean(trimmedName && existingNames.has(trimmedName));
+
+  const save = useMutation({
+    ...putVaultMutation(),
+    gcTime: 0,
+    onSuccess: () => {
+      const saved = trimmedName;
+      setName("");
+      setValue("");
+      onSaved(saved);
+    },
+  });
+
+  const canSave = Boolean(trimmedName && !nameError && value && !save.isPending);
+
+  return (
+    <AdaptiveOverlay
+      title={scope === "agent" ? "Add Bot secret" : "Add shared secret"}
+      description="Values are encrypted with age and strictly write-only. Dex never displays a saved secret again."
+      pending={save.isPending}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" disabled={save.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="add-secret-form" disabled={!canSave}>
+            {save.isPending ? (
+              <>
+                <Spinner /> Saving…
+              </>
+            ) : willReplace ? (
+              "Replace secret"
+            ) : (
+              "Save secret"
+            )}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="add-secret-form"
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (!canSave) return;
+
+          save.mutate({ path: { botId }, body: { scope, name: trimmedName, value } });
+        }}
+      >
+        <Field
+          label="Secret name"
+          hint={
+            willReplace
+              ? `Matches existing ${scope === "agent" ? "Bot" : "shared"} secret. Saving replaces its value.`
+              : "Letters, numbers, and underscores. Referenced as vault:NAME."
+          }
+          error={nameError}
+        >
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              aria-describedby={describedBy}
+              aria-invalid={invalid || undefined}
+              required
+              autoFocus
+              pattern="[A-Za-z_][A-Za-z0-9_]*"
+              placeholder="GITHUB_TOKEN"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={save.isPending}
+            />
+          )}
+        </Field>
+        <Field label="Secret value" hint="Encrypted on save. Cleared from memory immediately.">
+          {({ id, describedBy }) => (
+            <Input
+              id={id}
+              type="password"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              aria-describedby={describedBy}
+              placeholder="Paste secret value"
+              autoComplete="new-password"
+              required
+              disabled={save.isPending}
+            />
+          )}
+        </Field>
+        {save.isError ? <Failure title="Could not save secret" error={save.error} /> : null}
+      </form>
+    </AdaptiveOverlay>
   );
 }
 
@@ -722,7 +779,7 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
         ) : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
-          <Button type="submit" size="sm" disabled={save.isPending}>
+          <Button type="submit" size="sm" variant="secondary" disabled={save.isPending}>
             {save.isPending ? <Spinner /> : null}
             Save
           </Button>

@@ -59,6 +59,7 @@ import { Textarea } from "../ui/textarea";
 import {
   AttentionBanner,
   CopyChip,
+  DrawerCard,
   WorkbenchEmpty,
   WorkbenchFilterPills,
   WorkbenchSearch,
@@ -76,13 +77,20 @@ function hasHookIssue(plugin: InstalledPlugin) {
   return Boolean(plugin.hook && (plugin.hook.failures > 0 || plugin.hook.lastError));
 }
 
-export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingElement | null> }) {
+export function PluginsWorkbench({
+  heading,
+  fileInputRef: externalFileInputRef,
+}: {
+  heading?: RefObject<HTMLHeadingElement | null>;
+  fileInputRef?: RefObject<HTMLInputElement | null>;
+}) {
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 10000 });
   const client = useQueryClient();
   const [candidate, setCandidate] = useState<Candidate>();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled" | "attention">("all");
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const internalFileInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = externalFileInputRef ?? internalFileInputRef;
 
   const preview = useMutation({
     mutationFn: async (file: File) => {
@@ -181,7 +189,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
         <>
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="sm:w-72">
+              <div className="sm:w-80 sm:shrink-0">
                 <WorkbenchSearch
                   id="plugins-search"
                   label="Search plugins"
@@ -190,20 +198,20 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                   onChange={setSearch}
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={fileInputRef}
-                  id="plugin-zip-upload"
-                  aria-label="Upload a plugin ZIP"
-                  type="file"
-                  accept=".zip,application/zip"
-                  disabled={preview.isPending}
-                  className="sr-only"
-                  onChange={(event) => {
-                    install.reset();
-                    upload(event);
-                  }}
-                />
+              <input
+                ref={fileInputRef}
+                id="plugin-zip-upload"
+                aria-label="Upload a plugin ZIP"
+                type="file"
+                accept=".zip,application/zip"
+                disabled={preview.isPending}
+                className="sr-only"
+                onChange={(event) => {
+                  install.reset();
+                  upload(event);
+                }}
+              />
+              {!externalFileInputRef ? (
                 <Button
                   type="button"
                   size="sm"
@@ -213,9 +221,9 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload className="size-3.5" aria-hidden />
-                  <span>{preview.isPending ? "Inspecting ZIP…" : "Upload plugin ZIP"}</span>
+                  <span>{preview.isPending ? "Inspecting ZIP…" : "Upload ZIP"}</span>
                 </Button>
-              </div>
+              ) : null}
             </div>
 
             <WorkbenchFilterPills
@@ -303,7 +311,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
           </Section>
 
           <Section
-            title="Install a plugin"
+            title="Available plugins"
             caption="Review requested permissions before installing or updating. Only install ZIP packages from authors you trust."
           >
             <Panel>
@@ -335,7 +343,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                             <p className="break-words font-mono text-sm font-medium text-foreground">
                               {name}
                             </p>
-                            <Badge variant="secondary" className="h-5 px-2 text-xs">
+                            <Badge variant="secondary" className="h-5 border border-border/80 px-2 text-xs">
                               Built-in
                             </Badge>
                             <span className="text-xs text-muted-foreground">v{builtIn.manifest.version}</span>
@@ -354,7 +362,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                         <Button
                           variant="outline"
                           size="sm"
-                          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                          className="max-sm:min-h-10 pointer-coarse:min-h-10"
                           disabled={preview.isPending}
                           onClick={() => {
                             install.reset();
@@ -367,24 +375,6 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                     </li>
                   );
                 })}
-                <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-foreground">Custom plugin package (.zip)</p>
-                    <p className="text-xs text-muted-foreground">
-                      Inspect manifest permissions before confirming installation.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                    disabled={preview.isPending}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload className="size-3.5" aria-hidden /> Choose ZIP
-                  </Button>
-                </li>
               </ul>
             </Panel>
           </Section>
@@ -647,8 +637,8 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
   return (
     <Panel className="divide-y divide-border">
       <div className="space-y-3 p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5 sm:flex sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3 sm:flex-1">
             <span className={workbenchIconTile} aria-hidden>
               {plugin.manifest.trigger.webhook ? (
                 <Webhook className="size-4" />
@@ -656,7 +646,7 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
                 <Puzzle className="size-4" />
               )}
             </span>
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-mono text-sm font-semibold text-foreground break-words">{name}</h3>
                 <span className="text-xs text-muted-foreground">v{plugin.manifest.version}</span>
@@ -688,7 +678,7 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center justify-self-end sm:order-3 sm:border-l sm:border-border sm:pl-3">
             <Switch
               checked={plugin.enabled}
               disabled={toggle.isPending}
@@ -698,15 +688,18 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
                 toggle.mutate(checked);
               }}
             />
-            <Button variant="outline" size="sm" onClick={() => setDialog("config")}>
+          </div>
+
+          <div className="col-span-2 flex flex-wrap items-center gap-1.5 sm:order-2 sm:shrink-0">
+            <Button variant="outline" size="xs" onClick={() => setDialog("config")}>
               <Settings2 className="size-3.5" aria-hidden /> Config
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setDialog("permissions")}>
+            <Button variant="outline" size="xs" onClick={() => setDialog("permissions")}>
               <ShieldCheck className="size-3.5" aria-hidden /> Permissions
             </Button>
             <Button
               variant="ghost"
-              size="sm"
+              size="xs"
               className="text-red hover:bg-red-tint hover:text-red"
               onClick={() => {
                 remove.reset();
@@ -722,13 +715,13 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
         {toggle.isError ? <Failure title="Could not change the plugin" error={toggle.error} /> : null}
       </div>
 
-      <div className="bg-muted/20 p-4 space-y-3">
+      <div className="bg-muted/20 px-4 py-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-baseline gap-2">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sources</h4>
             <span className="text-xs tabular-nums text-muted-foreground">{sourceList.length}</span>
           </div>
-          <Button variant="secondary" size="xs" onClick={() => setDialog("source")}>
+          <Button variant="outline" size="xs" onClick={() => setDialog("source")}>
             <Plus className="size-3.5" aria-hidden /> Create Source
           </Button>
         </div>
@@ -747,10 +740,7 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
           </p>
         ) : null}
         {sourceList.length > 0 ? (
-          <ul
-            role="list"
-            className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
-          >
+          <ul role="list" className="divide-y divide-border/70 border-t border-border/70">
             {sourceList.map((source) => (
               <SourceRow key={source.id} plugin={plugin} source={source} refresh={refreshSources} />
             ))}
@@ -772,14 +762,14 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
           }
         >
           <PermissionsSummary permissions={plugin.permissions} />
-          <Panel>
+          <DrawerCard>
             <Facts
               rows={[
                 ["Version", plugin.manifest.version],
                 ["Digest", <Mono key="digest">{plugin.digest.slice(0, 16)}…</Mono>],
               ]}
             />
-          </Panel>
+          </DrawerCard>
         </SettingsDrawer>
       ) : null}
       {dialog === "delete" ? (
@@ -821,41 +811,29 @@ function SourceRow({
   });
 
   return (
-    <li className="space-y-2.5 px-3.5 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-medium text-foreground break-words">{source.name}</p>
-            <StatusBadge
-              status={source.lastError ? "failed" : source.enabled ? "done" : "idle"}
-              label={source.lastError ? "Error" : source.enabled ? "Active" : "Disabled"}
-              tone={source.lastError ? "negative" : source.enabled ? "positive" : "neutral"}
-              size="sm"
-            />
-            {source.holdUnmatched ? (
-              <Badge variant="outline" className="h-5 px-2 text-xs">
-                Holds unmatched
-              </Badge>
-            ) : null}
-          </div>
-          {plugin.manifest.trigger.webhook ? (
-            <div>
-              <CopyChip value={hookURL} ariaLabel="Webhook URL" />
-            </div>
-          ) : null}
-          {plugin.manifest.trigger.poll ? (
-            <p className="text-xs text-muted-foreground">
-              Polls every {Math.round(plugin.manifest.trigger.poll.intervalSeconds / 60)} min
-            </p>
+    <li className="space-y-2 py-3 first:pt-2.5 last:pb-0">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <p className="text-sm font-medium text-foreground break-words">{source.name}</p>
+          <StatusBadge
+            status={source.lastError ? "failed" : source.enabled ? "done" : "idle"}
+            label={source.lastError ? "Error" : source.enabled ? "Active" : "Disabled"}
+            tone={source.lastError ? "negative" : source.enabled ? "positive" : "neutral"}
+            size="sm"
+          />
+          {source.holdUnmatched ? (
+            <Badge variant="outline" className="h-5 px-2 text-xs">
+              Holds unmatched
+            </Badge>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
           {plugin.manifest.config.secrets.map((secretName) => (
             <Button key={secretName} size="xs" variant="outline" onClick={() => setSecret(secretName)}>
               <KeyRound className="size-3" aria-hidden /> Set {secretName}
             </Button>
           ))}
-          <Button size="xs" variant="secondary" onClick={() => setDialog("edit")}>
+          <Button size="xs" variant="outline" onClick={() => setDialog("edit")}>
             <Pencil className="size-3" aria-hidden /> Edit Source
           </Button>
           <Button
@@ -871,6 +849,16 @@ function SourceRow({
           </Button>
         </div>
       </div>
+      {plugin.manifest.trigger.webhook ? (
+        <div>
+          <CopyChip value={hookURL} ariaLabel="Webhook URL" />
+        </div>
+      ) : null}
+      {plugin.manifest.trigger.poll ? (
+        <p className="text-xs text-muted-foreground">
+          Polls every {Math.round(plugin.manifest.trigger.poll.intervalSeconds / 60)} min
+        </p>
+      ) : null}
       {source.lastError ? (
         <div className="rounded-md bg-red-tint px-3 py-2 text-xs text-red">
           Last error: {source.lastError}

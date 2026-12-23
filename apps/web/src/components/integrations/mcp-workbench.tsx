@@ -61,6 +61,7 @@ import { useAuthorizeMcp } from "../../routes/skills";
 import {
   AttentionBanner,
   CopyChip,
+  DrawerCard,
   ScopeBadge,
   WorkbenchEmpty,
   WorkbenchFilterPills,
@@ -277,7 +278,7 @@ export function McpWorkbench({
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="sm:w-72 sm:shrink-0">
+            <div className="sm:w-80 sm:shrink-0">
               <WorkbenchSearch
                 id="mcp-catalog-search"
                 label={scope.kind === "shared" ? "Search MCP Registry" : "Search MCP servers"}
@@ -589,20 +590,20 @@ function McpServerRow({
     badge.label !== "Authorized";
 
   return (
-    <li className="flex flex-col gap-2 px-3 py-2.5 sm:px-4 [overflow-wrap:anywhere]">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Button
-          variant="ghost"
+    <li className="group relative flex flex-col gap-2.5 px-4 py-3 transition-colors hover:bg-muted/30 [overflow-wrap:anywhere]">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+        <button
+          type="button"
           aria-label={`Inspect ${server.name}`}
           aria-haspopup="dialog"
-          className="h-auto min-h-12 w-full min-w-0 flex-1 justify-start gap-3 rounded-lg px-1 py-1.5 text-left whitespace-normal"
           onClick={onInspect}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className={workbenchIconTile} aria-hidden>
             <ServerIcon server={server} />
           </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex flex-wrap items-center gap-1.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm font-medium text-foreground">{server.name}</span>
               <ScopeBadge scope={server.scope} overrides={server.overrides} />
               {server.transport ? <Mono>{server.transport}</Mono> : null}
@@ -619,47 +620,50 @@ function McpServerRow({
               ) : server.oauth === "authorize" ? (
                 <span>Browser sign-in required</span>
               ) : (
-                <span>Click to inspect settings and status</span>
+                <span>Inspect settings and status</span>
               )}
             </span>
           </span>
-          <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-            <StatusBadge status={badge.status} label={badge.label} tone={badge.tone} size="sm" />
-            {showSecondaryAuth ? (
-              <StatusBadge status="done" label="Authorized" tone="positive" size="sm" />
-            ) : null}
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          </span>
-        </Button>
+          <ChevronRight
+            className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:hidden"
+            aria-hidden
+          />
+        </button>
 
-        {(botId && shared) || canAuthorize ? (
-          <div className="flex flex-wrap items-center gap-2 pl-12 sm:shrink-0 sm:pl-0">
-            {botId && shared ? (
-              <Link
-                to="/integrations"
-                search={{ section: "mcp" }}
-                className="text-xs text-muted-foreground underline hover:text-foreground"
-              >
-                Manage in Integrations
-              </Link>
-            ) : null}
-            {canAuthorize ? (
-              <Button
-                size="sm"
-                variant={server.oauth === "reauthorize" ? "default" : "outline"}
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                disabled={authorize.isPending}
-                onClick={() => authorize.mutate({ name: server.name, scope: server.scope })}
-              >
-                {authorize.isPending ? "Authorizing…" : authorizeLabel}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2 pl-12 sm:shrink-0 sm:pl-0">
+          {botId && shared ? (
+            <Link
+              to="/integrations"
+              search={{ section: "mcp" }}
+              className="relative z-10 text-xs text-muted-foreground underline hover:text-foreground"
+            >
+              Manage in Integrations
+            </Link>
+          ) : null}
+          {canAuthorize ? (
+            <Button
+              size="xs"
+              variant={server.oauth === "reauthorize" ? "default" : "outline"}
+              className="relative z-10 max-sm:min-h-10 pointer-coarse:min-h-10"
+              disabled={authorize.isPending}
+              onClick={() => authorize.mutate({ name: server.name, scope: server.scope })}
+            >
+              {authorize.isPending ? "Authorizing…" : authorizeLabel}
+            </Button>
+          ) : null}
+          <StatusBadge status={badge.status} label={badge.label} tone={badge.tone} size="sm" />
+          {showSecondaryAuth ? (
+            <StatusBadge status="done" label="Authorized" tone="positive" size="sm" />
+          ) : null}
+          <ChevronRight
+            className="hidden size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:block"
+            aria-hidden
+          />
+        </div>
       </div>
 
       {authorize.isError ? (
-        <div className="pl-12">
+        <div className="relative z-10 pl-12">
           <Failure error={authorize.error} title="Could not complete authorization" />
         </div>
       ) : null}
@@ -876,8 +880,8 @@ function McpDetailDrawer({
           />
         ) : detail ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-              <div className="min-w-0 space-y-1">
+            <DrawerCard className="flex items-center justify-between gap-4 px-4 py-3">
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   {badge ? (
                     <StatusBadge status={badge.status} label={badge.label} tone={badge.tone} size="sm" />
@@ -894,7 +898,7 @@ function McpDetailDrawer({
                       : "Open Bots pick up changes when they become idle."}
                 </p>
               </div>
-              <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+              <label className="flex shrink-0 items-center gap-2 text-xs font-medium text-foreground">
                 <Switch
                   checked={!detail.disabled}
                   disabled={busy}
@@ -906,27 +910,28 @@ function McpDetailDrawer({
                 />
                 <span>{detail.disabled ? "Off" : "Enabled"}</span>
               </label>
-            </div>
+            </DrawerCard>
 
             {toggle.isError ? <Failure title="Could not update server state" error={toggle.error} /> : null}
 
             {detail.error ? <Failure title="Server error" error={detail.error} /> : null}
 
             {canAuthorize ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3">
-                <div className="min-w-0 space-y-0.5">
+              <DrawerCard className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="text-xs font-medium text-foreground">Browser OAuth</p>
                   <p className="text-xs text-muted-foreground">
                     {effectiveOAuth === "authorized"
-                      ? "An encrypted grant is stored. Reauthorize if permissions changed."
+                      ? "Encrypted grant stored. Reauthorize if scopes changed."
                       : effectiveOAuth === "reauthorize"
-                        ? "The previous grant expired or was rejected. Reauthorize to reconnect."
+                        ? "Previous grant expired or rejected. Reauthorize to reconnect."
                         : "Sign in through this browser to store an encrypted OAuth grant."}
                   </p>
                 </div>
                 <Button
                   size="sm"
                   variant={effectiveOAuth === "authorized" ? "outline" : "default"}
+                  className="shrink-0 self-start sm:self-center"
                   disabled={busy}
                   onClick={() => authorize.mutate({ name: detail.name, scope: detail.scope })}
                 >
@@ -940,21 +945,21 @@ function McpDetailDrawer({
                     "Reauthorize"
                   )}
                 </Button>
-              </div>
+              </DrawerCard>
             ) : null}
 
             {authorize.isError ? (
               <Failure title="Could not complete authorization" error={authorize.error} />
             ) : null}
 
-            <Panel>
+            <DrawerCard>
               <Facts rows={buildMcpFactRows(detail)} />
-            </Panel>
+            </DrawerCard>
 
             {detail.headers && Object.keys(detail.headers).length > 0 ? (
               <div className="space-y-2">
                 <h3 className="text-xs font-medium text-muted-foreground">HTTP headers</h3>
-                <Panel>
+                <DrawerCard>
                   <Facts
                     monoLabels
                     rows={Object.entries(detail.headers).map(([key, val]) => [
@@ -962,19 +967,19 @@ function McpDetailDrawer({
                       <Mono key={key}>{val}</Mono>,
                     ])}
                   />
-                </Panel>
+                </DrawerCard>
               </div>
             ) : null}
 
             {detail.env && Object.keys(detail.env).length > 0 ? (
               <div className="space-y-2">
                 <h3 className="text-xs font-medium text-muted-foreground">Environment variables</h3>
-                <Panel>
+                <DrawerCard>
                   <Facts
                     monoLabels
                     rows={Object.entries(detail.env).map(([key, val]) => [key, <Mono key={key}>{val}</Mono>])}
                   />
-                </Panel>
+                </DrawerCard>
               </div>
             ) : null}
 
@@ -985,7 +990,7 @@ function McpDetailDrawer({
                   <span className="text-xs tabular-nums text-muted-foreground">{detail.tools.length}</span>
                 </div>
                 {detail.tools.length > 0 ? (
-                  <Panel className="p-3">
+                  <DrawerCard className="p-3">
                     <ul className="flex flex-wrap gap-1.5">
                       {detail.tools.map((tool) => (
                         <li
@@ -997,7 +1002,7 @@ function McpDetailDrawer({
                         </li>
                       ))}
                     </ul>
-                  </Panel>
+                  </DrawerCard>
                 ) : (
                   <Note>
                     {detail.state === "connected"

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Upload } from "lucide-react";
 import {
   getBotIntegrationsQueryKey,
   getSharedIntegrationsOptions,
@@ -75,6 +75,8 @@ export function IntegrationsPage({
   const [install, setInstall] = useState<SkillCatalogEntry>();
   const [draft, setDraft] = useState<McpDraft>();
   const [createSkillOpen, setCreateSkillOpen] = useState(false);
+  const [createSecretOpen, setCreateSecretOpen] = useState(false);
+  const pluginUploadRef = useRef<HTMLInputElement>(null);
 
   const mcpHeading = useRef<HTMLHeadingElement>(null);
   const skillsHeading = useRef<HTMLHeadingElement>(null);
@@ -129,14 +131,14 @@ export function IntegrationsPage({
     mode === "mcp"
       ? query.data
         ? `${sharedServers.length} shared ${sharedServers.length === 1 ? "server" : "servers"}${mcpAttention ? ` · ${mcpAttention} ${mcpAttention === 1 ? "needs" : "need"} attention` : ""}`
-        : "Manage shared Streamable HTTP MCP servers, presets, and OAuth grants."
+        : "Shared Streamable HTTP MCP servers, presets, and browser OAuth grants."
       : mode === "skills"
         ? query.data
-          ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"} · Browse SKILL.md files or install from the catalog.`
-          : "Manage shared skills and install from the Skill catalog."
+          ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"} · Inspect SKILL.md files or install from the catalog.`
+          : "Shared skills and Skill catalog."
         : mode === "plugins"
-          ? "Install plugins, review permissions, and configure webhook or poll Sources."
-          : "Encrypted write-only vault secrets (vault:NAME) and 1Password CLI setup.";
+          ? "Manage installed plugins, permissions, and webhook or poll Sources."
+          : "Shared encrypted vault secrets and 1Password CLI configuration.";
 
   return (
     <FramedPage
@@ -188,13 +190,60 @@ export function IntegrationsPage({
               <span>New skill</span>
             </Button>
           </>
-        ) : undefined
+        ) : mode === "plugins" ? (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Upload plugin ZIP"
+              className="size-11 rounded-lg sm:hidden"
+              onClick={() => pluginUploadRef.current?.click()}
+            >
+              <Upload aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              aria-label="Upload plugin ZIP"
+              className="hidden sm:inline-flex pointer-coarse:min-h-11"
+              onClick={() => pluginUploadRef.current?.click()}
+            >
+              <Upload aria-hidden />
+              <span>Upload ZIP</span>
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Add secret"
+              className="size-11 rounded-lg sm:hidden"
+              onClick={() => setCreateSecretOpen(true)}
+            >
+              <Plus aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              aria-label="Add secret"
+              className="hidden sm:inline-flex pointer-coarse:min-h-11"
+              onClick={() => setCreateSecretOpen(true)}
+            >
+              <Plus aria-hidden />
+              <span>Add secret</span>
+            </Button>
+          </>
+        )
       }
     >
       {mode === "plugins" ? (
-        <PluginsWorkbench heading={pluginsHeading} />
+        <PluginsWorkbench heading={pluginsHeading} fileInputRef={pluginUploadRef} />
       ) : mode === "secrets" ? (
-        <SecretsWorkbench scope={{ kind: "shared" }} heading={secretsHeading} />
+        <SecretsWorkbench
+          scope={{ kind: "shared" }}
+          heading={secretsHeading}
+          createOpen={createSecretOpen}
+          onCreateOpenChange={setCreateSecretOpen}
+        />
       ) : (
         <>
           {query.isError ? (

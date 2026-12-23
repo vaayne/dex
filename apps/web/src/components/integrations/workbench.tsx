@@ -24,7 +24,7 @@ export function WorkbenchSearch({
   className?: string;
 }) {
   return (
-    <div className={cn("relative", className)}>
+    <div className={cn("relative w-full", className)}>
       <Search
         className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden
@@ -76,7 +76,7 @@ export function WorkbenchFilterPills<T extends string>({
           type="button"
           aria-pressed={value === pill.id}
           onClick={() => onChange(pill.id)}
-          className="inline-flex min-h-8 max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:bg-sidebar dark:sm:bg-background aria-pressed:border-transparent aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground"
+          className="inline-flex min-h-8 max-sm:min-h-10 pointer-coarse:min-h-10 items-center gap-1.5 rounded-full border border-border bg-transparent px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/15 aria-pressed:bg-foreground aria-pressed:font-medium aria-pressed:text-background"
         >
           {pill.tone === "attention" ? (
             <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
@@ -85,6 +85,44 @@ export function WorkbenchFilterPills<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+export function SegmentedControl<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { id: T; label: string }[];
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
+    >
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          aria-pressed={value === option.id}
+          onClick={() => onChange(option.id)}
+          className="inline-flex h-6 items-center justify-center rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground"
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function DrawerCard({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <div className={cn("overflow-hidden rounded-xl border border-border bg-card", className)}>{children}</div>
   );
 }
 
@@ -111,7 +149,7 @@ export function AttentionBanner({
         negative ? "bg-red-tint" : "bg-orange-tint",
       )}
     >
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex items-center gap-2">
           <span
             aria-hidden
@@ -178,7 +216,10 @@ export function ScopeBadge({
           : "Project";
 
   return (
-    <Badge variant={overrides || overriddenByBot ? "outline" : "secondary"} className="h-5 px-2 text-xs">
+    <Badge
+      variant={overrides || overriddenByBot ? "outline" : "secondary"}
+      className="h-5 border border-border/80 px-2 text-xs font-medium"
+    >
       {label}
     </Badge>
   );
@@ -208,10 +249,15 @@ export function CopyChip({
   }
 
   return (
-    <span className={cn("inline-flex max-w-full items-center gap-1.5", className)}>
+    <span
+      className={cn(
+        "inline-flex max-w-full items-center gap-1 rounded-lg border border-border/80 bg-muted/40 py-0.5 pr-1 pl-2 sm:gap-1.5 sm:pl-2.5",
+        className,
+      )}
+    >
       <code
         aria-label={ariaLabel}
-        className="min-w-0 select-all rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground [overflow-wrap:anywhere]"
+        className="min-w-0 select-all font-mono text-xs text-foreground [overflow-wrap:anywhere]"
       >
         {label ?? value}
       </code>
@@ -220,7 +266,7 @@ export function CopyChip({
         size="xs"
         variant="ghost"
         aria-label={copied ? "Copied" : `Copy ${ariaLabel ?? value}`}
-        className="size-7 shrink-0 p-0 max-sm:size-11 pointer-coarse:size-11"
+        className="size-6 shrink-0 rounded-md p-0 max-sm:size-8 pointer-coarse:size-8"
         onClick={() => void copy()}
       >
         {copied ? (
