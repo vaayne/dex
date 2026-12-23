@@ -225,7 +225,7 @@ export function ChildCard({ child }: { child: ChildThread }) {
             />
             {count} progress {count === 1 ? "report" : "reports"}
           </button>
-          <div id={body} className="dex-collapse" data-open={reportsOpen} hidden={!reportsOpen}>
+          <div id={body} className="dex-collapse" data-open={reportsOpen} inert={!reportsOpen}>
             <div className="min-h-0 overflow-hidden">
               <div className="dex-collapse-body mt-1 mb-1 space-y-2.5 border-l border-border pl-3">
                 {rounds.map(([turn, round], index) => (

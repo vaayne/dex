@@ -109,6 +109,14 @@ test("TaskCard reflects live status transitions on the Editorial Rail with compa
   expect(reviewHtml).toContain("In Review");
   expect(reviewHtml).toContain("Approve");
 
+  const attentionHtml = await renderNode(
+    createElement(TaskCard, { taskRef: { key: "T-161" } }),
+    seededClient([baseTask({ status: "in_progress", workState: "needs_attention" })]),
+  );
+
+  expect(attentionHtml).toContain('data-tone="review"');
+  expect(attentionHtml).toContain("Needs attention");
+
   const blockedHtml = await renderNode(
     createElement(TaskCard, { taskRef: { key: "T-161" } }),
     seededClient([baseTask({ status: "in_review", blocked: true })]),

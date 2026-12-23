@@ -229,6 +229,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const client = useQueryClient();
   const currentBotId = useBotId();
   const [expanded, setExpanded] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  if (expanded && !mounted) setMounted(true);
   const [noteText, setNoteText] = useState("");
   const [requestingChanges, setRequestingChanges] = useState(false);
   const [confirmForceApprove, setConfirmForceApprove] = useState(false);
@@ -336,15 +339,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
 
   const toggleExpanded = () => setExpanded((prev) => !prev);
 
-  const railTone = blocked
-    ? "blocked"
-    : status === "in_progress"
-      ? "running"
-      : status === "in_review"
-        ? "review"
-        : status === "done"
-          ? "done"
-          : undefined;
+  const railTone = meta.beaconTone === "neutral" ? undefined : meta.beaconTone;
 
   const hasSoftWash = railTone === "review" || railTone === "blocked";
 
@@ -516,9 +511,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       ) : null}
 
       {/* Expanded In-Place Drawer continuing cleanly along the Editorial Rail */}
-      <div id={drawerId} className="dex-collapse" data-open={expanded} hidden={!expanded}>
+      <div id={drawerId} className="dex-collapse" data-open={expanded} inert={!expanded}>
         <div className="min-h-0 overflow-hidden">
-          {expanded ? (
+          {mounted ? (
             <div className="dex-collapse-body space-y-3 border-t border-border/70 pt-3">
               {/* Top metadata bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
