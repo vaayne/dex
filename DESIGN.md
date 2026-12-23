@@ -105,20 +105,38 @@ keep the same links in the 52px icon rail. Give tablet drawer rows at least
 Keep Session navigation in the Chat header.
 
 **Session Switcher.** Use a 440px Header Popover on desktop (`⌘J` / `Ctrl+J`)
-and a Bottom Sheet on phones. The fixed header has two rows. Put search and
-`+ New` in the first row. Put All, Chats, Tasks, and a Bot dropdown in the
-second row. From a child Session, show `Back to <Bot>`. When the Owner selects
-a different Bot, show `Open <Bot>`. Hide these links in search and on the
-selected Bot's Main chat.
+and a Bottom Sheet on phones (no horizontal swipe gestures on mobile). On
+desktop, hovering the Session title trigger opens the popover after ~150ms and
+moving away closes it after ~180ms; clicking the trigger or interacting with
+search, filters, or the Bot dropdown locks the popover open until an outside
+click or Escape. Clicking the Bot avatar/name on the left returns to Main chat
+in one step. `⌘[` / `⌘]` (or `Ctrl+[` / `Ctrl+]`) steps through the current
+Bot's recent and active sessions without crossing Bots. The fixed header has
+two rows: search and secondary-weight `+ New` in the first row; All, Chats,
+Tasks, and a Bot dropdown in the second row. Directly below the header, pin a
+fixed Main chat row (showing `Open <Bot>` when another Bot is selected, hidden
+only during search) so Main chat is always one click or tap away.
 
-Group complete Session trees as Active, Today, or Earlier. Chats includes
-active trees. Tasks shows trees with a Task key on any node. Open active trees
-and trees that contain the current Session by default. Collapse other trees
-with a child count. Indent child rows along one left rail. Show a Task key on
-root rows and flat search results. Search across all categories. Show relative
-times and live status signals. Allow single and bulk mark-read actions without
-navigation. Fade the bottom of the scroll area when more rows are below it.
-Keep `All sessions · N` visible with the selected Bot's deduplicated total.
+Group complete Session trees as Active, Today, or Earlier. Prioritize Active
+rows (`Needs you`, `Running`, `In review`, `Stalled`, `Queued`, `Offline`,
+`Failed`, `Unread`) with a live status dot and a `StatusBadge`, keeping title
+lines wide for CJK text; visually quiet completed history rows in Today and
+Earlier. Chats includes active trees. Tasks shows trees with a Task key on any
+node. Open active trees and trees that contain the current Session by default.
+Collapse other trees with a clear branch count control. Indent child rows
+along one left rail. Show a Task key on root rows and flat search results.
+Search across all categories. Show relative times and live status signals.
+Allow single and bulk mark-read actions without navigation. Fade the bottom of
+the scroll area when more rows are below it. Keep `All sessions · N` visible
+with the selected Bot's deduplicated total.
+
+**Model Picker.** Keep the Model Picker open after selecting a reasoning model
+that exposes thinking levels so the Owner can adjust thinking effort in place
+before closing with Escape or an outside click. Present Thinking Level as a
+discrete horizontal slider (`role="slider"`) matched to the target model's
+supported levels, supporting click, horizontal pointer drag with pointer
+capture, keyboard arrow/Home/End keys, composited thumb motion, and
+`prefers-reduced-motion`.
 
 **Chat.** Prose is the Spectrum Body style (14px at a 150% line height,
 170% for a CJK-dominant message — Dex selects per message by character
@@ -615,12 +633,14 @@ sets the order of the shell and workspace changes.
   Use `ScrollFade` at the transcript edge. Use a floating composer with
   `rounded-3xl` and `shadow-composer`. Put `QuestionCard` in a `Tray` with
   `InsetCard` surfaces and mono answer keycaps. After a successful save, show
-  `Answer saved` before the card closes. Keep the receipt fully visible at
+  Answer saved before the card closes. Keep the receipt fully visible at
   390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
-  shows the `[BotAvatar + Bot name] / [Session title + ⌄]` trigger on the left,
-  which opens the Session Switcher Popover (also `⌘J` / `Ctrl+J`); phones use
-  the centered two-line `Bot name` / `Session title + ⌄` trigger to open the
-  switcher sheet. The right side holds at most a compact `T-xxx` Task pill when
+  shows a direct `[BotAvatar + Bot name]` link to Main chat beside `/` and the
+  `[Session title + ⌄]` trigger, which opens the Session Switcher Popover on
+  hover or click (also `⌘J` / `Ctrl+J`, with `⌘[` / `⌘]` or `Ctrl+[` / `Ctrl+]`
+  for instant switching within the current Bot); phones use the centered
+  two-line `Bot name` / `Session title + ⌄` trigger to open the switcher sheet
+  with a pinned Main chat entry. The right side holds at most a compact `T-xxx` Task pill when
   linked, a phone-free `More (•••)` menu, and on desktop the Wide reading width
   toggle (`Maximize2` / `Minimize2`, synced with `dex-chat-width` and Settings →
   General under Appearance). The More menu is one order on every platform:

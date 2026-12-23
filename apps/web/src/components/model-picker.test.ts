@@ -6,6 +6,9 @@ import {
   modelGroups,
   resolveThinkingLevel,
   searchModelGroups,
+  shouldCloseOnModelPick,
+  thinkingSliderPosition,
+  thinkingStopLabel,
 } from "./model-picker";
 
 const model = (provider: string, id: string, extra: Partial<Model> = {}): Model => ({
@@ -69,6 +72,31 @@ test("keeps compatible thinking effort and falls back to default for other model
   expect(resolveThinkingLevel(reasoning, "high")).toBe("high");
   expect(resolveThinkingLevel(reasoning, "medium")).toBe("");
   expect(resolveThinkingLevel(model("faux", "echo"), "high")).toBe("");
+});
+
+test("keeps Model Picker open when picking a thinking-capable model", () => {
+  const reasoning = model("faux", "think", { reasoning: true, thinkingLevels: ["low", "high"] });
+  const plain = model("faux", "echo");
+
+  expect(shouldCloseOnModelPick(reasoning, true)).toBe(false);
+  expect(shouldCloseOnModelPick(reasoning, false)).toBe(true);
+  expect(shouldCloseOnModelPick(plain, true)).toBe(true);
+});
+
+test("maps horizontal pointer coordinates across thinking slider stops and clamps outside bounds", () => {
+  const rect = { left: 100, width: 300 };
+
+  expect(thinkingSliderPosition(50, rect, 3)).toEqual({ rawPos: 0, index: 0 });
+  expect(thinkingSliderPosition(150, rect, 3)).toEqual({ rawPos: 0, index: 0 });
+  expect(thinkingSliderPosition(250, rect, 3)).toEqual({ rawPos: 1, index: 1 });
+  expect(thinkingSliderPosition(350, rect, 3)).toEqual({ rawPos: 2, index: 2 });
+  expect(thinkingSliderPosition(500, rect, 3)).toEqual({ rawPos: 2, index: 2 });
+  expect(thinkingSliderPosition(200, rect, 1)).toEqual({ rawPos: 0, index: 0 });
+
+  expect(thinkingStopLabel("xhigh", 4)).toBe("Extra high");
+  expect(thinkingStopLabel("xhigh", 6)).toBe("XHigh");
+  expect(thinkingStopLabel("minimal", 6)).toBe("Min");
+  expect(thinkingStopLabel("high", 6)).toBe("High");
 });
 
 test("opens only the active or first provider when more than three providers are listed", () => {

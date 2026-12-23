@@ -1,5 +1,7 @@
 import { format, isSameDay, subDays } from "date-fns";
 import type { Session } from "../api/generated/types.gen";
+import type { StatusBadgeStatus, StatusBadgeTone } from "../components/ui/status-badge";
+import type { RecentSession } from "./recent-sessions";
 import { sessionBotId, sessionState, type SessionState } from "./sessions";
 import { sessionDisplayTitle } from "./session-title";
 
@@ -145,6 +147,108 @@ export function switcherUnread(row: SwitcherSession, state: SessionState, recent
   return state === "done" && recent.has(switcherKey(row));
 }
 
+export type SwitcherStatusMeta = {
+  label: string;
+  badgeStatus: StatusBadgeStatus;
+  tone: StatusBadgeTone;
+  beacon?: "running" | "review" | "error" | "notice";
+  priority: number;
+};
+
+/**
+ * Classifies a session's active signal for the Session Switcher. Returns undefined for quiet
+ * history rows so completed work stays visually understated.
+ */
+export function switcherRowStatus(
+  row: SwitcherSession,
+  state: SessionState,
+  unread: boolean,
+  attentionTaskKeys?: ReadonlySet<string>,
+): SwitcherStatusMeta | undefined {
+  if (state === "attention") {
+    return {
+      label: "Needs you",
+      badgeStatus: "needs_attention",
+      tone: "notice",
+      beacon: "review",
+      priority: 0,
+    };
+  }
+
+  const taskNeedsAttention = Boolean(row.taskKey && attentionTaskKeys?.has(row.taskKey));
+
+  if (state === "running") {
+    return {
+      label: "Running",
+      badgeStatus: "working",
+      tone: "accent",
+      beacon: "running",
+      priority: 1,
+    };
+  }
+
+  if (taskNeedsAttention && (state === "idle" || state === "done")) {
+    return {
+      label: "In review",
+      badgeStatus: "in_review",
+      tone: "notice",
+      beacon: "review",
+      priority: 1,
+    };
+  }
+
+  if (state === "stalled") {
+    return {
+      label: "Stalled",
+      badgeStatus: "needs_attention",
+      tone: "notice",
+      beacon: "review",
+      priority: 2,
+    };
+  }
+
+  if (state === "queued") {
+    return {
+      label: "Queued",
+      badgeStatus: "queued",
+      tone: "neutral",
+      beacon: "running",
+      priority: 3,
+    };
+  }
+
+  if (state === "offline") {
+    return {
+      label: "Offline",
+      badgeStatus: "offline",
+      tone: "neutral",
+      priority: 3,
+    };
+  }
+
+  if (state === "failed") {
+    return {
+      label: "Failed",
+      badgeStatus: "failed",
+      tone: "negative",
+      beacon: "error",
+      priority: 4,
+    };
+  }
+
+  if (unread) {
+    return {
+      label: "Unread",
+      badgeStatus: "done",
+      tone: "accent",
+      beacon: "notice",
+      priority: 5,
+    };
+  }
+
+  return undefined;
+}
+
 export function switcherView(
   botId: string,
   rows: readonly SwitcherSession[],
@@ -154,12 +258,14 @@ export function switcherView(
     now,
     recent,
     current,
+    attentionTaskKeys,
   }: {
     query: string;
     filter: SwitcherFilter;
     now: number;
     recent: ReadonlySet<string>;
     current?: string;
+    attentionTaskKeys?: ReadonlySet<string>;
   },
 ) {
   const tree = buildTree(botId, rows, query);
@@ -174,14 +280,17 @@ export function switcherView(
     const isTask = subtree.some(({ session }) => !!session.taskKey);
     const unread = subtree.some(({ session }) => switcherUnread(session, sessionState(session, now), recent));
 
-    const active =
-      unread ||
-      subtree.some(({ session }) => {
-        const state = sessionState(session, now);
+    let priority = Number.POSITIVE_INFINITY;
 
-        return state !== "idle" && state !== "done";
-      });
+    for (const { session } of subtree) {
+      const state = sessionState(session, now);
+      const rowUnread = switcherUnread(session, state, recent);
+      const meta = switcherRowStatus(session, state, rowUnread, attentionTaskKeys);
 
+      if (meta && meta.priority < priority) priority = meta.priority;
+    }
+
+    const active = priority !== Number.POSITIVE_INFINITY;
     const updatedAt = subtree.reduce((latest, { session }) => Math.max(latest, session.updatedAt), 0);
     const group = active ? "active" : isSameDay(updatedAt, now) ? "today" : "earlier";
 
@@ -195,10 +304,13 @@ export function switcherView(
       unread,
       expanded: active || subtree.some(({ session }) => switcherKey(session) === current),
       updatedAt,
+      priority,
     });
   }
 
-  for (const name of switcherGroups) groups[name].sort((a, b) => b.updatedAt - a.updatedAt);
+  groups.active.sort((a, b) => a.priority - b.priority || b.updatedAt - a.updatedAt);
+  groups.today.sort((a, b) => b.updatedAt - a.updatedAt);
+  groups.earlier.sort((a, b) => b.updatedAt - a.updatedAt);
 
   return { matches: [], groups };
 }
@@ -209,6 +321,7 @@ type SwitcherBranch = {
   unread: boolean;
   expanded: boolean;
   updatedAt: number;
+  priority: number;
 };
 
 export function switcherTaskKey({ session, depth }: SwitcherNode) {
@@ -227,4 +340,112 @@ export function switcherTime(updatedAt: number, now: number) {
   if (isSameDay(updatedAt, subDays(now, 1))) return "Yesterday";
 
   return format(updatedAt, "MMM d");
+}
+
+export type SwitcherCycleTarget = "main" | number;
+
+export type SwitcherCycleSnapshot = {
+  botId: string;
+  order: SwitcherCycleTarget[];
+  index: number;
+  expected: SwitcherCycleTarget;
+};
+
+/**
+ * Builds an ordered list of switch targets strictly inside `botId`:
+ * current session first, then recent visits for this Bot (MRU), then active sessions for this Bot,
+ * then Main chat (when not already included), then remaining recent sessions by updatedAt.
+ */
+export function switcherCycleTargets(
+  botId: string,
+  current: SwitcherCycleTarget,
+  recents: readonly RecentSession[],
+  sessions: readonly Session[],
+  {
+    now,
+    unreadKeys,
+    attentionTaskKeys,
+  }: {
+    now: number;
+    unreadKeys?: ReadonlySet<string>;
+    attentionTaskKeys?: ReadonlySet<string>;
+  },
+): SwitcherCycleTarget[] {
+  const seen = new Set<SwitcherCycleTarget>();
+  const order: SwitcherCycleTarget[] = [];
+
+  const add = (target: SwitcherCycleTarget) => {
+    if (seen.has(target)) return;
+    seen.add(target);
+    order.push(target);
+  };
+
+  add(current);
+
+  const ownSessions = switcherSessions(botId, sessions).filter(
+    (session) => session.botId === botId && !session.main,
+  );
+
+  const ownIds = new Set(ownSessions.map((session) => session.id));
+
+  for (const row of recents) {
+    if (row.botId !== botId) continue;
+
+    // If the session list is loaded, drop deleted sessions; before it loads, keep known recents.
+    if (sessions.length > 0 && !ownIds.has(row.id)) continue;
+
+    add(row.id);
+  }
+
+  const activeOwn = ownSessions
+    .map((session) => {
+      const state = sessionState(session, now);
+      const unread = Boolean(unreadKeys && switcherUnread(session, state, unreadKeys));
+      const meta = switcherRowStatus(session, state, unread, attentionTaskKeys);
+
+      return meta ? { session, priority: meta.priority } : null;
+    })
+    .filter((item): item is { session: SwitcherSession; priority: number } => item !== null)
+    .toSorted((a, b) => a.priority - b.priority || compareSessions(a.session, b.session));
+
+  for (const { session } of activeOwn) add(session.id);
+
+  add("main");
+
+  for (const session of ownSessions.toSorted(compareSessions)) {
+    if (order.length >= 20) break;
+    add(session.id);
+  }
+
+  return order;
+}
+
+/**
+ * Steps one slot through the Bot's session cycle using a frozen order snapshot while consecutive
+ * shortcuts continue, so recording visits to recents never causes two-session ping-pong.
+ */
+export function stepSessionCycle(
+  snapshot: SwitcherCycleSnapshot | null,
+  botId: string,
+  current: SwitcherCycleTarget,
+  direction: 1 | -1,
+  buildOrder: () => SwitcherCycleTarget[],
+): { target: SwitcherCycleTarget; next: SwitcherCycleSnapshot } | null {
+  const active =
+    snapshot && snapshot.botId === botId && snapshot.expected === current && snapshot.order.length > 1
+      ? snapshot
+      : null;
+
+  const order = active ? active.order : buildOrder();
+
+  if (order.length <= 1) return null;
+
+  const baseIndex = active ? active.index : Math.max(0, order.indexOf(current));
+  const nextIndex = (baseIndex + direction + order.length) % order.length;
+  const target = order[nextIndex]!;
+
+  return {
+    target,
+    next: { botId, order, index: nextIndex, expected: target },
+  };
 }

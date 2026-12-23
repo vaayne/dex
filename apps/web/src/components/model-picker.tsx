@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Eye, Search, Sparkles, X } from "lucide-react";
@@ -95,6 +95,41 @@ export function resolveThinkingLevel(model: Model, currentLevel: ThinkingLevel):
   return model.reasoning && model.thinkingLevels.includes(currentLevel) ? currentLevel : "";
 }
 
+/**
+ * Keeps the Model Picker open after picking a model whose thinking level can be adjusted,
+ * so the Owner can immediately slide or step the thinking effort before dismissing.
+ */
+export function shouldCloseOnModelPick(model: Model, supportsThinking: boolean): boolean {
+  return !(supportsThinking && model.reasoning && model.thinkingLevels.length > 0);
+}
+
+/**
+ * Maps a pointer X coordinate along a horizontal thinking slider track to a clamped continuous
+ * stop position (`0..count-1`) and snapped stop index.
+ */
+export function thinkingSliderPosition(
+  clientX: number,
+  rect: { left: number; width: number },
+  count: number,
+) {
+  if (count <= 1 || rect.width <= 0) return { rawPos: 0, index: 0 };
+
+  const normalized = ((clientX - rect.left) / rect.width) * count - 0.5;
+  const rawPos = Math.min(count - 1, Math.max(0, normalized));
+
+  return { rawPos, index: Math.round(rawPos) };
+}
+
+export function thinkingStopLabel(level: ThinkingLevel, count: number): string {
+  if (count >= 6) {
+    if (level === "xhigh") return "XHigh";
+
+    if (level === "minimal") return "Min";
+  }
+
+  return thinkingNames[level];
+}
+
 export function defaultExpandedProviders(providers: Group[], activeProviderId?: string) {
   if (providers.length <= 3) return providers.map(({ id }) => id);
 
@@ -128,6 +163,7 @@ export function ModelPicker({
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [sheet, setSheet] = useState(false);
   const [previewModel, setPreviewModel] = useState<Model | null>(null);
+  const draggingThinkingRef = useRef(false);
   const close = () => setOpen(false);
 
   const save = useMutation({
@@ -156,7 +192,10 @@ export function ModelPicker({
       mobile={sheet}
       previewModel={previewModel}
       onPreview={setPreviewModel}
-      pending={save.isPending ? save.variables?.model : undefined}
+      onDraggingThinking={(dragging) => {
+        draggingThinkingRef.current = dragging;
+      }}
+      pendingPick={save.isPending ? save.variables : undefined}
       error={save.isError ? save.error : undefined}
       onPick={(pick, sameSelection) => {
         if (save.isPending) return;
@@ -173,7 +212,7 @@ export function ModelPicker({
     <Popover
       open={open && !sheet}
       onOpenChange={(next, details) => {
-        if (save.isPending) {
+        if (save.isPending || (!next && draggingThinkingRef.current)) {
           details.cancel();
 
           return;
@@ -184,6 +223,7 @@ export function ModelPicker({
           setSheet(small);
           save.reset();
           setPreviewModel(null);
+          draggingThinkingRef.current = false;
           setAnchor(
             small && details.trigger instanceof HTMLElement
               ? details.trigger
@@ -214,7 +254,9 @@ export function ModelPicker({
           side={side}
           sideOffset={6}
           aria-label={title}
-          onMouseLeave={() => setPreviewModel(null)}
+          onMouseLeave={() => {
+            if (!draggingThinkingRef.current) setPreviewModel(null);
+          }}
           className="z-[60] flex max-h-[min(460px,65dvh,var(--available-height))] w-[540px] max-w-[calc(100dvw-1rem)] flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {list}
@@ -224,12 +266,257 @@ export function ModelPicker({
   );
 }
 
+type ThinkingDragState = {
+  pointerId: number;
+  model: Model;
+  levels: ThinkingLevel[];
+  index: number;
+  rawPos: number;
+};
+
+function ThinkingLevelSlider({
+  model,
+  levels,
+  resolvedIndex,
+  isCurrentModel,
+  busy,
+  mobile,
+  onDragChange,
+  onCommit,
+}: {
+  model: Model;
+  levels: ThinkingLevel[];
+  resolvedIndex: number;
+  isCurrentModel: boolean;
+  busy: boolean;
+  mobile: boolean;
+  onDragChange: (dragging: boolean) => void;
+  onCommit: (model: Model, level: ThinkingLevel) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<ThinkingDragState | null>(null);
+  const [dragVisual, setDragVisual] = useState<ThinkingDragState | null>(null);
+
+  const activeModel = dragVisual?.model ?? model;
+  const activeLevels = dragVisual?.levels ?? levels;
+  const activeIndex = dragVisual ? dragVisual.index : Math.max(0, Math.min(levels.length - 1, resolvedIndex));
+  const thumbPos = dragVisual ? dragVisual.rawPos : activeIndex;
+  const dragging = dragVisual !== null;
+  const activeLevel = activeLevels[activeIndex] ?? "";
+  const activeLabel = thinkingNames[activeLevel];
+  const highlighted = dragging || isCurrentModel;
+
+  function clearDrag() {
+    dragRef.current = null;
+    setDragVisual(null);
+    onDragChange(false);
+  }
+
+  function locate(clientX: number, count: number) {
+    const rect = trackRef.current?.getBoundingClientRect();
+
+    return thinkingSliderPosition(clientX, rect ?? { left: 0, width: 0 }, count);
+  }
+
+  // SAFETY: CSSProperties omits custom property keys, while React passes --* keys directly to inline styles.
+  const sliderStyle = {
+    "--dex-slider-count": activeLevels.length,
+    "--dex-slider-pos": thumbPos,
+  } as CSSProperties;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+        <p className="min-w-0 truncate text-muted-foreground">
+          <strong className="font-medium text-foreground">Thinking</strong> · {activeModel.name}
+        </p>
+        <span
+          data-testid="thinking-level-value"
+          className={cn(
+            "shrink-0 font-mono text-xs font-medium tabular-nums",
+            highlighted ? "text-sidebar-accent-foreground" : "text-muted-foreground",
+          )}
+        >
+          {activeLabel}
+        </span>
+      </div>
+      <div
+        ref={trackRef}
+        role="slider"
+        tabIndex={busy ? -1 : 0}
+        aria-label={`Thinking level for ${activeModel.name}`}
+        aria-orientation="horizontal"
+        aria-valuemin={0}
+        aria-valuemax={activeLevels.length - 1}
+        aria-valuenow={activeIndex}
+        aria-valuetext={activeLabel}
+        aria-disabled={busy || undefined}
+        data-dragging={dragging || undefined}
+        data-testid="thinking-level-slider"
+        className={cn(
+          "dex-thinking-track relative rounded-xl border border-border bg-background p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          busy && "pointer-events-none opacity-50",
+        )}
+        onPointerDown={(event) => {
+          if (busy) return;
+
+          if (event.pointerType === "mouse" && event.button !== 0) return;
+
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // Synthetic events in tests may not have an active pointer ID to capture.
+          }
+
+          const { rawPos, index } = locate(event.clientX, levels.length);
+
+          const next: ThinkingDragState = {
+            pointerId: event.pointerId,
+            model,
+            levels,
+            index,
+            rawPos,
+          };
+
+          dragRef.current = next;
+          setDragVisual(next);
+          onDragChange(true);
+        }}
+        onPointerMove={(event) => {
+          const current = dragRef.current;
+
+          if (!current || current.pointerId !== event.pointerId) return;
+
+          const { rawPos, index } = locate(event.clientX, current.levels.length);
+
+          current.rawPos = rawPos;
+          current.index = index;
+          setDragVisual({ ...current });
+        }}
+        onPointerUp={(event) => {
+          const current = dragRef.current;
+
+          if (!current || current.pointerId !== event.pointerId) return;
+
+          const { index } = locate(event.clientX, current.levels.length);
+          const chosenModel = current.model;
+          const chosenLevel = current.levels[index] ?? "";
+
+          try {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId);
+            }
+          } catch {
+            // Ignore synthetic capture release errors.
+          }
+
+          clearDrag();
+          onCommit(chosenModel, chosenLevel);
+        }}
+        onPointerCancel={(event) => {
+          const current = dragRef.current;
+
+          if (!current || current.pointerId !== event.pointerId) return;
+
+          clearDrag();
+        }}
+        onKeyDown={(event) => {
+          if (busy) return;
+
+          if (event.key === "Escape" && dragRef.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            clearDrag();
+
+            return;
+          }
+
+          const max = activeLevels.length - 1;
+          let nextIndex: number | undefined;
+
+          switch (event.key) {
+            case "ArrowRight":
+            case "ArrowUp":
+              nextIndex = Math.min(max, activeIndex + 1);
+              break;
+            case "ArrowLeft":
+            case "ArrowDown":
+              nextIndex = Math.max(0, activeIndex - 1);
+              break;
+            case "Home":
+              nextIndex = 0;
+              break;
+            case "End":
+              nextIndex = max;
+              break;
+            case "Enter":
+            case " ":
+              nextIndex = activeIndex;
+              break;
+            default:
+              return;
+          }
+
+          event.preventDefault();
+          event.stopPropagation();
+          onCommit(activeModel, activeLevels[nextIndex] ?? "");
+        }}
+      >
+        <div
+          style={sliderStyle}
+          className={cn("relative grid auto-cols-fr grid-flow-col items-center", mobile ? "min-h-11" : "h-8")}
+        >
+          <span
+            aria-hidden
+            data-dragging={dragging || undefined}
+            data-testid="thinking-level-thumb"
+            className={cn(
+              "dex-thinking-thumb pointer-events-none absolute inset-y-0 left-0 rounded-lg border",
+              highlighted
+                ? "border-primary/30 bg-sidebar-accent shadow-sm"
+                : "border-border bg-card shadow-sm",
+            )}
+          />
+          {activeLevels.map((level, index) => {
+            const selected = index === activeIndex;
+            const fullName = thinkingNames[level];
+
+            return (
+              <span
+                key={level || "default"}
+                aria-hidden
+                data-value={level || "default"}
+                data-active={selected || undefined}
+                title={fullName}
+                className={cn(
+                  "relative z-10 flex min-w-0 items-center justify-center truncate px-1 text-center text-xs transition-colors duration-150",
+                  selected
+                    ? highlighted
+                      ? "font-semibold text-sidebar-accent-foreground"
+                      : "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {thinkingStopLabel(level, activeLevels.length)}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ModelList({
   override,
   mobile,
   previewModel,
   onPreview,
-  pending,
+  onDraggingThinking,
+  pendingPick,
   error,
   onPick,
   onLeave,
@@ -238,7 +525,8 @@ function ModelList({
   mobile: boolean;
   previewModel: Model | null;
   onPreview: (model: Model | null) => void;
-  pending?: Model | null;
+  onDraggingThinking: (dragging: boolean) => void;
+  pendingPick?: ModelPick;
   error?: unknown;
   onPick: (pick: ModelPick, sameSelection: boolean) => void;
   onLeave: () => void;
@@ -263,10 +551,13 @@ function ModelList({
   const current = chosen ? `${chosen.provider}/${chosen.modelId}` : "";
   const currentLevel = override?.thinkingLevel ?? bot?.thinkingLevel ?? "";
   const all = models.data?.models ?? [];
-  const currentModel = all.find((model) => modelKey(model) === current);
+  const pending = pendingPick ? pendingPick.model : undefined;
+  const effectiveCurrent = pendingPick ? (pendingPick.model ? modelKey(pendingPick.model) : "") : current;
+  const effectiveLevel = pendingPick ? pendingPick.level : currentLevel;
+  const currentModel = all.find((model) => modelKey(model) === effectiveCurrent);
   const supportsThinking = !override || override.thinkingLevel !== undefined;
   const dirty = !override && instructionsDirty(draft, bot);
-  const busy = pending !== undefined;
+  const busy = pendingPick !== undefined;
 
   if (settings.isPending || models.isPending || (!override && botQuery.isPending))
     return (
@@ -341,8 +632,11 @@ function ModelList({
   }
 
   function pickRow(model: Model) {
-    const canAdjust = supportsThinking && model.reasoning && model.thinkingLevels.length > 0;
-    pick(model, canAdjust ? resolveThinkingLevel(model, currentLevel) : "", !mobile || !canAdjust);
+    const closeAfter = shouldCloseOnModelPick(model, supportsThinking);
+
+    if (!closeAfter) onPreview(model);
+
+    pick(model, closeAfter ? "" : resolveThinkingLevel(model, currentLevel), closeAfter);
   }
 
   function changeQuery(value: string) {
@@ -395,7 +689,7 @@ function ModelList({
 
   function modelDetails(model: Model, group: Group, withLogo: boolean) {
     const context = formatContextWindow(model.contextWindow);
-    const checked = modelKey(model) === current;
+    const checked = modelKey(model) === effectiveCurrent;
     const saving = !!pending && modelKey(pending) === modelKey(model);
 
     return (
@@ -420,6 +714,9 @@ function ModelList({
   }
 
   const levels: ThinkingLevel[] = ["", ...(targetModel?.thinkingLevels ?? [])];
+  const isTargetCurrent = Boolean(targetModel && modelKey(targetModel) === effectiveCurrent);
+  const resolvedTargetLevel = targetModel ? resolveThinkingLevel(targetModel, effectiveLevel) : "";
+  const resolvedIndex = Math.max(0, levels.indexOf(resolvedTargetLevel));
 
   const footer = (
     <div
@@ -429,38 +726,23 @@ function ModelList({
       )}
     >
       {supportsThinking ? (
-        <section aria-label="Thinking level" className="px-3 py-2">
-          {override && !override.value && !activePreview ? (
+        <section aria-label="Thinking level" className="px-3 py-2.5">
+          {override && !effectiveCurrent && !activePreview ? (
             <p className="text-xs text-muted-foreground">Following bot default</p>
           ) : targetModel?.reasoning && targetModel.thinkingLevels.length > 0 ? (
-            <>
-              <p className="mb-1 truncate text-xs text-muted-foreground">
-                <strong className="font-medium text-foreground">Thinking</strong> · {targetModel.name}
-              </p>
-              <div className="flex flex-wrap gap-0.5">
-                {levels.map((level) => (
-                  <Button
-                    key={level}
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    data-value={level || "default"}
-                    aria-pressed={
-                      modelKey(targetModel) === current &&
-                      resolveThinkingLevel(targetModel, currentLevel) === level
-                    }
-                    disabled={busy}
-                    className={cn(
-                      "px-2 aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground",
-                      mobile && "min-h-11",
-                    )}
-                    onClick={() => pick(targetModel, level, true)}
-                  >
-                    {thinkingNames[level]}
-                  </Button>
-                ))}
-              </div>
-            </>
+            <ThinkingLevelSlider
+              model={targetModel}
+              levels={levels}
+              resolvedIndex={resolvedIndex}
+              isCurrentModel={isTargetCurrent}
+              busy={busy}
+              mobile={mobile}
+              onDragChange={onDraggingThinking}
+              onCommit={(chosenModel, chosenLevel) => {
+                onPreview(chosenModel);
+                pick(chosenModel, chosenLevel, false);
+              }}
+            />
           ) : targetModel ? (
             <p className="text-xs text-muted-foreground">This model does not use thinking effort</p>
           ) : null}
@@ -524,15 +806,15 @@ function ModelList({
                     variant="ghost"
                     type="button"
                     role="option"
-                    aria-selected={!current}
-                    data-checked={!current}
+                    aria-selected={!effectiveCurrent}
+                    data-checked={!effectiveCurrent}
                     disabled={busy}
                     className={cn(modelRow, "min-h-11 justify-start")}
                     onClick={() => pick(null, "", true)}
                   >
                     <span className="min-w-0 flex-1 truncate">{defaultLabel}</span>
-                    <Mark checked={!current} saving={pending === null} />
-                    {!current ? <Check aria-hidden /> : null}
+                    <Mark checked={!effectiveCurrent} saving={pending === null} />
+                    {!effectiveCurrent ? <Check aria-hidden /> : null}
                   </Button>
                 </div>
               ) : null}
@@ -589,8 +871,8 @@ function ModelList({
                                     variant="ghost"
                                     type="button"
                                     role="option"
-                                    aria-selected={modelKey(model) === current}
-                                    data-checked={modelKey(model) === current}
+                                    aria-selected={modelKey(model) === effectiveCurrent}
+                                    data-checked={modelKey(model) === effectiveCurrent}
                                     disabled={busy}
                                     className={cn(modelRow, "min-h-11 justify-start")}
                                     onClick={() => pickRow(model)}
@@ -707,13 +989,13 @@ function ModelList({
             {allowDefault ? (
               <CommandItem
                 value="default"
-                data-checked={!current}
+                data-checked={!effectiveCurrent}
                 disabled={busy}
                 onSelect={() => pick(null, "", true)}
                 className={cn(modelRow, "min-h-8 py-1")}
               >
                 <span className="min-w-0 flex-1 truncate">{defaultLabel}</span>
-                <Mark checked={!current} saving={pending === null} />
+                <Mark checked={!effectiveCurrent} saving={pending === null} />
               </CommandItem>
             ) : null}
             {shown.length === 0
@@ -738,7 +1020,7 @@ function ModelList({
                           <CommandItem
                             key={modelKey(model)}
                             value={modelKey(model)}
-                            data-checked={modelKey(model) === current}
+                            data-checked={modelKey(model) === effectiveCurrent}
                             disabled={busy}
                             onMouseEnter={() => onPreview(model)}
                             onSelect={() => pickRow(model)}
