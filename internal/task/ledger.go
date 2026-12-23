@@ -73,7 +73,7 @@ type CreateTaskParams struct {
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
-	if !CanCreate(actor, source) {
+	if !actor.canWriteTask(source) {
 		return sqlc.Task{}, ErrForbidden
 	}
 	return l.createTask(ctx, actor, p, now)
@@ -199,7 +199,7 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	if err != nil {
 		return sqlc.TaskEntry{}, err
 	}
-	if role == RoleNone {
+	if !actor.canWriteTask(source) {
 		return sqlc.TaskEntry{}, ErrForbidden
 	}
 	switch p.Kind {
@@ -259,7 +259,10 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		_, err = TouchProgress(ctx, l.q, updated, now)
 		return entry, err
 	}
-	// Rule 1: Manager Timeline entries steer an active delivery Session.
+	if role != RoleManager {
+		return entry, nil
+	}
+	// Manager Timeline entries steer an active delivery Session.
 	if updated.Status == StatusInReview && updated.ResponsibleSessionID.Valid {
 		updated, err = l.q.ClearTaskAcceptance(ctx, sqlc.ClearTaskAcceptanceParams{ID: updated.ID, Generation: updated.Generation})
 		if err != nil {
@@ -298,7 +301,7 @@ func (l *Ledger) Rename(ctx context.Context, actor Actor, source string, task sq
 	if err != nil {
 		return sqlc.Task{}, err
 	}
-	if role == RoleNone {
+	if !actor.canWriteTask(source) {
 		return sqlc.Task{}, ErrForbidden
 	}
 	updated, _, err := l.append(ctx, actor, task, task.Status, title,

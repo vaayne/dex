@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
 )
 
 func TestUserCannotSplitTasksOrAddDependencies(t *testing.T) {
@@ -35,7 +36,7 @@ func TestUserCannotSplitTasksOrAddDependencies(t *testing.T) {
 	}
 }
 
-func TestUserDelegatesWorkWithoutGrantingChildBoardAccess(t *testing.T) {
+func TestUserChildCanUseTaskToolsWithoutClosingDelivery(t *testing.T) {
 	t.Parallel()
 	// Given a Task input to delivery that starts a linked child on the faux tool model.
 	d := startDex(t, t.TempDir(), "")
@@ -54,7 +55,7 @@ func TestUserDelegatesWorkWithoutGrantingChildBoardAccess(t *testing.T) {
 		}),
 	}, nil, http.StatusAccepted)
 
-	// The child is linked for cancellation, not authorized to act on the Board.
+	// The linked child can post its evidence directly to the Board.
 	var detail api.TaskDetail
 	eventually(t, "child linked to delivery", func() (bool, any) {
 		d.must(t, http.MethodGet, path, nil, &detail)
@@ -62,42 +63,32 @@ func TestUserDelegatesWorkWithoutGrantingChildBoardAccess(t *testing.T) {
 	})
 	child := detail.Sessions[1].SessionId
 	w := d.watch(t, child)
-	w.until(t, "child is idle", func(tr *transcript) bool { return !tr.running })
-
-	// Neither the linked Task nor unrelated work is available to a child.
-	check := func(tool, key, fragment string) {
-		t.Helper()
-		args := map[string]string{"id": key}
-		if tool == "task_update" {
-			args["status"] = "in_progress"
-		}
-		id := d.send(t, child, tool+" "+childJSON(t, args))
-		w.until(t, "answer to "+id, func(tr *transcript) bool {
-			if tr.running {
-				return false
-			}
-			for i, item := range tr.items {
-				if item.ID == id {
-					for _, reply := range tr.items[i+1:] {
-						if reply.Kind == "assistant" && strings.Contains(reply.Text, fragment) {
-							return true
-						}
-					}
-				}
-			}
-			return false
-		})
-	}
-	check("task_read", task.Key, "not available")
-	check("task_read", unrelated.Key, "not available")
-	check("task_update", task.Key, "not available")
+	w.until(t, "child tool reply", func(tr *transcript) bool {
+		return !tr.running && len(assistantTexts(tr)) > 0
+	})
 	d.must(t, http.MethodGet, path, nil, &detail)
+	found := false
 	for _, entry := range detail.Entries {
-		if entry.Content == note {
-			t.Fatal("child posted directly to the Board")
-		}
+		found = found || entry.Content == note && entry.ActorKind == "bot"
 	}
-	if detail.Task.Status != task.Status {
-		t.Fatalf("child changed Task status to %s", detail.Task.Status)
+	if !found {
+		t.Fatalf("child did not post evidence to the Board: %q", assistantTexts(&w.tr))
+	}
+
+	var read tasktools.TaskDetail
+	taskToolJSON(t, d, child, "task_read", map[string]string{"id": unrelated.Key}, &read)
+	if read.ID != unrelated.Id {
+		t.Fatalf("child task_read = %+v", read)
+	}
+	taskToolJSON(t, d, child, "task_update", map[string]string{"id": unrelated.Key, "title": "Related after verification"}, &read)
+	if read.Title != "Related after verification" {
+		t.Fatalf("child task_update = %+v", read)
+	}
+	for _, status := range []string{"done", "in_review"} {
+		if got := taskTool(t, d, child, "task_update", map[string]string{
+			"id": task.Key, "status": status, "result": note,
+		}); !strings.Contains(got, "task action not allowed") {
+			t.Errorf("child task_update(%s) = %s; want forbidden", status, got)
+		}
 	}
 }

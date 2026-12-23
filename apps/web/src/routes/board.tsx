@@ -1,5 +1,5 @@
 import { playHaptic } from "../lib/native-host";
-import { useContext, useEffect, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ListFilter, Plus, X } from "lucide-react";
@@ -9,9 +9,8 @@ import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
 import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
-import { Failure, Spinner } from "../components/feedback";
+import { Failure, Loading, Spinner } from "../components/feedback";
 import { InsetCard, MainPane, ShellContext, Tray } from "../components/page";
-import { TaskDetailPane } from "./task-detail";
 import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
@@ -29,6 +28,10 @@ import { invalidateTasks } from "../lib/change-stream";
 import { cn } from "../lib/utils";
 import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
 
+const LazyTaskDetailPane = lazy(() =>
+  import("./task-detail").then((module) => ({ default: module.TaskDetailPane })),
+);
+
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({
   bot,
@@ -44,6 +47,20 @@ export function BoardPage({
   const { phone } = useContext(ShellContext);
   const [selectionActive, setSelectionActive] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
+
+  const [desktopSplit, setDesktopSplit] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(width >= 64rem)").matches,
+  );
+
+  useEffect(() => {
+    const media = window.matchMedia("(width >= 64rem)");
+    const update = () => setDesktopSplit(media.matches);
+
+    update();
+    media.addEventListener("change", update);
+
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -354,8 +371,10 @@ export function BoardPage({
           aria-label="Selected task"
           className="hidden min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-card p-6 lg:block"
         >
-          {selectedTaskKey ? (
-            <TaskDetailPane key={selectedTaskKey} taskKey={selectedTaskKey} embedded />
+          {desktopSplit && selectedTaskKey ? (
+            <Suspense fallback={<Loading className="p-4" />}>
+              <LazyTaskDetailPane key={selectedTaskKey} taskKey={selectedTaskKey} embedded />
+            </Suspense>
           ) : (
             <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
               Select a task to view its details.

@@ -14,13 +14,10 @@ import {
   Link,
 } from "@tanstack/react-router";
 import { errorText, queryClient } from "./lib/queries";
-import { BoardPage } from "./routes/board";
-import { BotsPage } from "./routes/bots";
 import type { IntegrationsSearch } from "./routes/integrations";
 import { Shell } from "./components/shell";
 import { BotLayout } from "./components/bot-layout";
 import { SessionPage } from "./routes/session";
-import { SessionsPage } from "./routes/sessions";
 import type { IntegrationSection } from "./components/integration-tabs";
 import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
@@ -32,6 +29,9 @@ import { reportNativeAuthRequired, useSignedOut } from "./lib/session";
 import { applyNativeShellClass, hasNativeBridge, isNativeMobileThinShell } from "./lib/native-host";
 import "./styles.css";
 
+const BoardPage = lazyRouteComponent(() => import("./routes/board"), "BoardPage");
+const BotsPage = lazyRouteComponent(() => import("./routes/bots"), "BotsPage");
+const SessionsPage = lazyRouteComponent(() => import("./routes/sessions"), "SessionsPage");
 const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
 const TaskDetailPage = lazyRouteComponent(() => import("./routes/task-detail"), "TaskDetailPage");
 const ArtifactsPage = lazyRouteComponent(() => import("./routes/artifacts"), "ArtifactsPage");
@@ -207,22 +207,24 @@ const board = createRoute({
 
     return {};
   },
-  component: () => {
-    const { bot, task } = board.useSearch();
-    const navigate = board.useNavigate();
-
-    return (
-      <BoardPage
-        bot={bot}
-        task={task}
-        onBotChange={(id) => void navigate({ search: (prev) => ({ ...prev, bot: id }) })}
-        onTaskChange={(taskKey) =>
-          void navigate({ search: (prev) => ({ ...prev, task: taskKey }), replace: true })
-        }
-      />
-    );
-  },
+  component: withPagePreload(BoardRoute, BoardPage),
 });
+
+function BoardRoute() {
+  const { bot, task } = board.useSearch();
+  const navigate = board.useNavigate();
+
+  return (
+    <BoardPage
+      bot={bot}
+      task={task}
+      onBotChange={(id) => void navigate({ search: (prev) => ({ ...prev, bot: id }) })}
+      onTaskChange={(taskKey) =>
+        void navigate({ search: (prev) => ({ ...prev, task: taskKey }), replace: true })
+      }
+    />
+  );
+}
 
 const integrations = createRoute({
   getParentRoute: () => root,
@@ -373,7 +375,7 @@ const sessions = createRoute({
     bot: z.string().optional().catch(undefined),
     q: z.union([z.string(), z.number(), z.boolean()]).transform(String).optional().catch(undefined),
   }),
-  component: SessionsRoute,
+  component: withPagePreload(SessionsRoute, SessionsPage),
 });
 
 function SessionsRoute() {

@@ -66,10 +66,12 @@ external action before you repeat it.
 
 ## Timeline messages and answers
 
-Use **Send** to post an instruction. Dex delivers Owner and Main posts to
+Use **Send** to post an instruction. Dex delivers posts from the Owner and the
+Assignee Bot’s Main (on user, wake, or child input) to
 the active Task Session and advances the progress clock. If the Session is
 idle, the post starts a turn. A Task Session does not receive its own posts.
-System entries and external events do not steer it.
+Other Sessions can post without steering delivery. System entries and
+external events do not steer it.
 
 The Owner can attach images and files with or without text. Each entry can
 have up to 10 files. Each file must be 16 MiB or smaller so a remote Runner
@@ -107,21 +109,23 @@ rules for Main, delivery Sessions, and children. Read the
 [Task tools](../../internal/task/tools/extension.go) describe their inputs.
 The Ledger checks permissions on each write.
 
-Each scoped input binds one Task generation and one Session before native
-admission. Access follows one rule:
+All Sessions except Dream can use Task tools across Bots. Children still
+report to their direct parent. A delivery Session can read other Tasks while
+it remains bound to its own delivery for input admission.
 
-- **Manager**: The Owner over HTTP or the Assignee Bot’s Main Session on a
-  `user`, `wake`, or `child` turn can post, rename, start, accept, cancel, or
-  reopen a Task. Main can create a Task only on a direct Owner request. Only
-  the Owner can reassign a Task, edit acceptance criteria, or approve tool actions.
-- **Task Session**: The responsible Session bound to the current generation of
-  an `in_progress` Task. It can `post`, `rename`, submit `in_review` (with
-  verified `result`, no unresolved blockers, and no other live work), or
-  `cancel` its own delivery. Setting `done` or `ready` returns `ErrForbidden`.
-- **Delivery scope**: A Task Session stays scoped while its Task is
-  `in_progress` or `in_review` so it cannot act as a Manager, read unrelated
-  Tasks, or accept independent channel/Automation/fork inputs until accepted or
-  fenced. Children report to their direct parent and have no Board tools.
+- `task_new` defaults to the current Bot. Set `assigneeBotId` to select another
+  active Bot. With `in_progress`, Dex starts delivery under that Bot.
+- `task_read` and `task_list` cover all Bots. Set `assigneeBotId` on
+  `task_list` to filter by Bot.
+- Any of these Sessions can post, rename, reassign with `assigneeBotId`, or
+  set `ready`, `in_progress`, or `cancelled`. Send title and assignee changes
+  separately from `done` or `in_review`.
+- Only the Assignee Bot’s Main Session can set `done` through a tool.
+- Only the responsible Session with an input bound to the current generation
+  of an `in_progress` Task can submit `in_review`. It must supply a nonempty
+  `result`, resolve all blockers, and finish other live work first.
+
+The Owner retains HTTP control. Task access grants no tool approvals.
 
 A reopen, cancel, close, stop, or reassignment fences the old generation: it
 clears the responsible Session, cancels its Monitors, and stops the old

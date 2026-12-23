@@ -11,7 +11,10 @@ import (
 	"github.com/vaayne/dex/internal/server"
 )
 
-const immutableCache = "public, max-age=31536000, immutable"
+const (
+	immutableCache   = "public, max-age=31536000, immutable"
+	publicImageCache = "public, max-age=86400"
+)
 
 func TestUserReceivesCachePolicyForEmbeddedUI(t *testing.T) {
 	t.Parallel()
@@ -41,6 +44,8 @@ func TestUserReceivesLongCacheOnlyForSuccessfulHashedAssets(t *testing.T) {
 	const asset = "/assets/app-aZ09_-bC.js"
 	h := assetHandler(fstest.MapFS{
 		asset[1:]:                         {Data: []byte("test asset")},
+		"assets/bots/cat.webp":            {Data: []byte("test image")},
+		"assets/dex-avatar.png":           {Data: []byte("test image")},
 		"assets/public.js":                {Data: []byte("test asset")},
 		"assets/app-abcdefghi.js":         {Data: []byte("test asset")},
 		"assets/app-aZ09_-bC.ttf":         {Data: []byte("test asset")},
@@ -57,6 +62,10 @@ func TestUserReceivesLongCacheOnlyForSuccessfulHashedAssets(t *testing.T) {
 		{http.MethodGet, asset, "bytes=0-2", http.StatusPartialContent, immutableCache},
 		{http.MethodGet, asset, "bytes=100-", http.StatusRequestedRangeNotSatisfiable, ""},
 		{http.MethodPost, asset, "", http.StatusOK, ""},
+		{http.MethodGet, "/assets/bots/cat.webp", "", http.StatusOK, publicImageCache},
+		{http.MethodHead, "/assets/bots/cat.webp", "", http.StatusOK, publicImageCache},
+		{http.MethodGet, "/assets/dex-avatar.png", "", http.StatusOK, publicImageCache},
+		{http.MethodGet, "/assets/bots/missing.webp", "", http.StatusNotFound, ""},
 		{http.MethodGet, "/assets/missing-aZ09_-bC.js", "", http.StatusNotFound, ""},
 		{http.MethodGet, "/assets/dir-aZ09_-bC.js", "", http.StatusMovedPermanently, ""},
 		{http.MethodGet, "/assets/public.js", "", http.StatusOK, ""},

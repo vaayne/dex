@@ -75,7 +75,7 @@ Use `font-display` for large page titles, the Chat welcome heading, Board
 group titles and KPI numbers, and Markdown h1–h3. Use the UI sans stack for
 forms, buttons, sidebar rows, body text, and Trace.
 
-Use `shadow-pane` on the standalone desktop browser canvas,
+Use `shadow-pane` on the inset desktop browser and macOS desktop canvas,
 `shadow-inset-card` on an `InsetCard` inside a `Tray`, and
 `shadow-composer` on the floating composer. Apply `shadow-primary` in the
 shared primary and accent Button skin. Reserve `shadow-card` for the

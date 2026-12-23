@@ -993,7 +993,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return err
 		}
 	}
-	if scoped && delivery.ResponsibleSessionID.Int64 == conv.ID {
+	input.TaskDelivery = scoped && delivery.ResponsibleSessionID.Int64 == conv.ID
+	if input.TaskDelivery {
 		if t, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: p.ID, SessionID: conv.ID}); err == nil {
 			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t)
 			if err != nil {

@@ -20,7 +20,7 @@ export type CliRuntimeState = {
   canStopTask?: boolean;
 };
 
-type SessionState = {
+export type SessionState = {
   items: Item[];
   running: boolean;
   runTarget?: string;
@@ -211,12 +211,7 @@ export function applySessionEvent(state: SessionState, event: SessionEvent): Ses
     }
 
     case "append":
-      return {
-        ...state,
-        items: state.items.map((item) =>
-          item.id === event.id && "text" in item ? { ...item, text: item.text + event.text } : item,
-        ),
-      };
+      return applyPendingAppends(state, new Map([[event.id, event.text]]));
     case "run":
       return {
         ...state,
@@ -225,6 +220,24 @@ export function applySessionEvent(state: SessionState, event: SessionEvent): Ses
         retry: event.retry,
       };
   }
+}
+
+/** Merge a frame's accumulated append deltas into the item list in one pass. */
+export function applyPendingAppends(state: SessionState, pending: ReadonlyMap<string, string>): SessionState {
+  if (pending.size === 0) return state;
+
+  let changed = false;
+
+  const items = state.items.map((item) => {
+    const delta = pending.get(item.id);
+
+    if (delta === undefined || !("text" in item)) return item;
+    changed = true;
+
+    return { ...item, text: item.text + delta };
+  });
+
+  return changed ? { ...state, items } : state;
 }
 
 // Live items win overlaps. Worker entries keep entry order; queued inputs stay last.

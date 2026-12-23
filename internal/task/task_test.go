@@ -16,7 +16,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-func TestUserTaskBoardAccessMatrix(t *testing.T) {
+func TestUserTaskDeliveryPrivilegesFollowActorAndOrigin(t *testing.T) {
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
 
@@ -38,7 +38,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 
 	delivery := scopedActor(t.Context(), t, q, task.ResponsibleSessionID.Int64)
 
-	// Check CanRead and CanAct across actors and trusted tool sources.
+	// Check delivery privileges across actors and trusted tool sources.
 	origins := []struct {
 		name string
 		item string
@@ -53,31 +53,27 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 	for _, row := range []struct {
 		name     string
 		actor    tasksvc.Actor
-		read     bool
 		manager  []string
 		delivery []string
 	}{
-		{"owner", tasksvc.Owner, true, []string{"user"}, nil},
-		{"responsible-session", delivery, true, nil, []string{"user", "task-wake", "child", "wake", "automation", "other"}},
-		{"assignee-main", actorAt(1, "turn"), true, []string{"user", "child", "wake"}, nil},
-		{"assignee-main-no-source", actorAt(1, ""), true, nil, nil},
-		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, nil, nil},
-		{"unrelated-main", actorAt(2, "turn"), false, nil, nil},
-		{"linked-main", actorAt(7, "turn"), false, nil, nil},
-		{"assignee-standalone", actorAt(6, "turn"), true, nil, nil},
-		{"assignee-standalone-no-source", actorAt(6, ""), true, nil, nil},
-		{"linked-bot-session", actorAt(8, "turn"), false, nil, nil},
-		{"unlinked-assignee-child", actorAt(3, "turn"), false, nil, nil},
-		{"historical-link", actorAt(4, "turn"), false, nil, nil},
-		{"unlinked-session-same-bot", actorAt(5, "turn"), false, nil, nil},
-		{"unrelated-bot-linked-session-id", botForInput(ctx, t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{ID: "turn"}), false, nil, nil},
-		{"source", tasksvc.Source, false, nil, nil},
-		{"system", tasksvc.System, false, nil, nil},
+		{"owner", tasksvc.Owner, []string{"user"}, nil},
+		{"responsible-session", delivery, nil, []string{"user", "task-wake", "child", "wake", "automation", "other"}},
+		{"assignee-main", actorAt(1, "turn"), []string{"user", "child", "wake"}, nil},
+		{"assignee-main-no-source", actorAt(1, ""), nil, nil},
+		{"former-bot-reviewer", tasksvc.Bot("reviewer"), nil, nil},
+		{"unrelated-main", actorAt(2, "turn"), nil, nil},
+		{"linked-main", actorAt(7, "turn"), nil, nil},
+		{"assignee-standalone", actorAt(6, "turn"), nil, nil},
+		{"assignee-standalone-no-source", actorAt(6, ""), nil, nil},
+		{"linked-bot-session", actorAt(8, "turn"), nil, nil},
+		{"unlinked-assignee-child", actorAt(3, "turn"), nil, nil},
+		{"historical-link", actorAt(4, "turn"), nil, nil},
+		{"unlinked-session-same-bot", actorAt(5, "turn"), nil, nil},
+		{"unrelated-bot-linked-session-id", botForInput(ctx, t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{ID: "turn"}), nil, nil},
+		{"source", tasksvc.Source, nil, nil},
+		{"system", tasksvc.System, nil, nil},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			if read, err := tasksvc.CanRead(ctx, q, row.actor, task); err != nil || read != row.read {
-				t.Errorf("CanRead = %v, %v; want %v, nil", read, err, row.read)
-			}
 			for _, source := range origins {
 				want := tasksvc.RoleNone
 				if slices.Contains(row.manager, source.name) {
@@ -92,18 +88,13 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		})
 	}
 
-	// Delivery session isolation: CanAct on an unrelated Task of the same Bot is denied even on a user turn.
-	if role, err := tasksvc.CanAct(ctx, q, delivery, db.SourceUser, unrelated); err != nil || role != tasksvc.RoleNone {
-		t.Errorf("delivery CanAct on unrelated Task = %v, %v; want RoleNone, nil", role, err)
-	}
+	// Another Task's delivery or a historically linked Session cannot steer this Task.
 	for name, actor := range map[string]tasksvc.Actor{
+		"other-delivery": delivery,
 		"linked-session": actorAt(4, "turn"),
 	} {
-		if read, err := tasksvc.CanRead(ctx, q, actor, unrelated); err != nil || read {
-			t.Errorf("%s read other Task = %v, %v; want false, nil", name, read, err)
-		}
 		if role, err := tasksvc.CanAct(ctx, q, actor, db.SourceUser, unrelated); err != nil || role != tasksvc.RoleNone {
-			t.Errorf("%s act on other Task = %v, %v; want RoleNone, nil", name, role, err)
+			t.Errorf("%s delivery role on other Task = %v, %v; want RoleNone", name, role, err)
 		}
 	}
 }

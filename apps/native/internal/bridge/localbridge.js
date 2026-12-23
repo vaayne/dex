@@ -21,7 +21,13 @@
         url.username || url.password || !url.pathname.startsWith("/api/")) return null;
     return url;
   };
-  const decode = (text) => Uint8Array.from(atob(text ?? ""), (c) => c.charCodeAt(0));
+  const decode = (text) => {
+    if (!text) return new Uint8Array(0);
+    const bin = atob(text);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  };
   const encode = (bytes) => {
     const parts = [];
     for (let i = 0; i < bytes.length; i += 16384) {

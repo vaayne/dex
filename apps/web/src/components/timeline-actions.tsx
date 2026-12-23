@@ -6,6 +6,7 @@ import { clearContext } from "../api/generated/sdk.gen";
 import { getSessionHistoryOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { HistoryPage, Item } from "../api/generated/types.gen";
 import { queryClient } from "../lib/queries";
+import { deleteSessionPreview } from "../lib/session-preview-cache";
 import { newId } from "../lib/utils";
 import { Button } from "./ui/button";
 import { Failure } from "./feedback";
@@ -58,6 +59,7 @@ export function useClearContext(sessionId: number, running: boolean, onCleared: 
       if (accepted) {
         request.current = newId();
         handoff.current = "";
+        deleteSessionPreview(botId, sessionId);
         onCleared();
       }
     },

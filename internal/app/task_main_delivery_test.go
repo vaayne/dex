@@ -746,9 +746,7 @@ func TestUserMainCannotAnswerActionQuestion(t *testing.T) {
 	}
 }
 
-// B4: An in_review Task Session stays scoped (cannot list unrelated Tasks, create Tasks,
-// act as Manager, or be targeted by Fork/Automation).
-func TestUserInReviewTaskSessionStaysScoped(t *testing.T) {
+func TestUserManagesBoardFromInReviewDelivery(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
@@ -760,7 +758,7 @@ func TestUserInReviewTaskSessionStaysScoped(t *testing.T) {
 		"title": "In review scoped", "assigneeBotId": "default", "status": "in_progress",
 	}, &first, http.StatusCreated)
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
-		"title": "Other bot task", "assigneeBotId": "default", "status": "ready",
+		"title": "Other work", "assigneeBotId": "default", "status": "ready",
 	}, &other, http.StatusCreated)
 	sid := *first.ResponsibleSessionId
 	waitQuiet(t, conn)
@@ -771,24 +769,24 @@ func TestUserInReviewTaskSessionStaysScoped(t *testing.T) {
 	}, &submitted)
 	waitQuiet(t, conn)
 
-	// task_list inside the in_review Task Session stays scoped and never exposes unrelated Bot Tasks.
+	// A delivery in review can list, create, and start other Tasks.
 	var list []tasktools.TaskInfo
 	taskToolJSON(t, d, sid, "task_list", map[string]any{}, &list)
-	for _, item := range list {
-		if item.Key != first.Key {
-			t.Fatalf("in_review Task Session task_list leaked unrelated Task %s: %+v", item.Key, list)
-		}
+	if len(list) != 2 {
+		t.Fatalf("in_review Task Session list = %+v", list)
 	}
-
-	// task_new and task_update(done) on own or unrelated Task are rejected.
-	if got := taskTool(t, d, sid, "task_new", map[string]string{"title": "Escaped"}); !strings.HasPrefix(got, "tool error:") {
-		t.Fatalf("in_review Task Session created a Task: %s", got)
+	var created tasktools.TaskInfo
+	taskToolJSON(t, d, sid, "task_new", map[string]string{"title": "Related follow-up"}, &created)
+	if created.ID == "" || created.AssigneeBotID != "default" {
+		t.Fatalf("in_review Task Session task_new = %+v", created)
 	}
-	if got := taskTool(t, d, sid, "task_update", map[string]string{"id": first.Key, "status": "done"}); !strings.HasPrefix(got, "tool error:") {
+	if got := taskTool(t, d, sid, "task_update", map[string]string{"id": first.Key, "status": "done"}); !strings.Contains(got, "task action not allowed") {
 		t.Fatalf("in_review Task Session set done: %s", got)
 	}
-	if got := taskTool(t, d, sid, "task_update", map[string]string{"id": other.Key, "status": "in_progress"}); !strings.HasPrefix(got, "tool error:") {
-		t.Fatalf("in_review Task Session touched other Task: %s", got)
+	var started tasktools.TaskInfo
+	taskToolJSON(t, d, sid, "task_update", map[string]string{"id": other.Key, "status": "in_progress"}, &started)
+	if started.ResponsibleSessionID == 0 || started.ResponsibleSessionID == sid {
+		t.Fatalf("in_review Task Session start other delivery = %+v", started)
 	}
 
 	// Automation targeting an in_review Task Session is still rejected.
@@ -798,10 +796,7 @@ func TestUserInReviewTaskSessionStaysScoped(t *testing.T) {
 	}
 }
 
-// ACL & Removals: Task Session cannot set done; Main can set done on wake turn;
-// only Owner reassigns; second stop wakes Main again with no resume counter or Owner outbox;
-// /review returns 404; task_update rejects session and action; task_new needs Owner user turn;
-// child work counts as live.
+// Delivery cannot close a Task. Live child work keeps delivery active.
 func TestUserTaskACLRemovalsAndLiveChildWork(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -829,11 +824,6 @@ func TestUserTaskACLRemovalsAndLiveChildWork(t *testing.T) {
 	}
 	if got := taskTool(t, d, mainID, "task_update", map[string]any{"id": task.Key, "action": "resume"}); !strings.HasPrefix(got, "tool error:") {
 		t.Fatalf("task_update accepted action: %s", got)
-	}
-
-	// 3. Only Owner reassigns (task_update rejects assigneeBotId).
-	if got := taskTool(t, d, mainID, "task_update", map[string]any{"id": task.Key, "assigneeBotId": coder.ID}); !strings.HasPrefix(got, "tool error:") {
-		t.Fatalf("Main reassigned Task: %s", got)
 	}
 
 	// 4. /review endpoint returns 404.
@@ -878,6 +868,11 @@ func TestUserTaskACLRemovalsAndLiveChildWork(t *testing.T) {
 	if detail.Task.AttentionReason != nil && *detail.Task.AttentionReason != "" {
 		t.Fatalf("Task with live child must not be marked stopped: %+v", detail.Task)
 	}
+	if got := taskTool(t, d, sid, "task_update", map[string]string{
+		"id": task.Key, "status": "in_review", "result": "Verified",
+	}); !strings.Contains(got, "task changed") {
+		t.Fatalf("in_review with a live child should fail: %s", got)
+	}
 	childGate.open()
 	waitQuiet(t, conn)
 
@@ -889,8 +884,7 @@ func TestUserTaskACLRemovalsAndLiveChildWork(t *testing.T) {
 	}
 }
 
-// Main can set done on a real wake turn, while task_new is rejected on a wake turn.
-func TestUserMainCanSetDoneOnWakeTurnAndCreateNeedsOwnerTurn(t *testing.T) {
+func TestUserMainCanCreateAndCloseOnWakeTurns(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	d := startDexWith(t, app.Config{DataDir: dir, AutomationCheck: 50 * time.Millisecond})
@@ -911,7 +905,7 @@ func TestUserMainCanSetDoneOnWakeTurnAndCreateNeedsOwnerTurn(t *testing.T) {
 	}, &submitted)
 	waitQuiet(t, conn)
 
-	// 1. A wake turn on Main cannot create a Task.
+	// 1. A wake turn on Main can create a Task.
 	d.setModel(t, "tool")
 	var createMon api.Monitor
 	taskToolJSON(t, d, mainID, "monitor_create", map[string]any{
@@ -921,11 +915,11 @@ func TestUserMainCanSetDoneOnWakeTurnAndCreateNeedsOwnerTurn(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), `UPDATE monitors SET due_at = ? WHERE id = ?`, time.Now().UnixMilli(), strings.TrimPrefix(createMon.Id, "schedule-")); err != nil {
 		t.Fatal(err)
 	}
-	d.watch(t, mainID).until(t, "wake task_new refused", answeredWith("tool error:"))
-	var count int
-	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM tasks WHERE title = 'From wake'`).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("wake created a Task: count=%d err=%v", count, err)
-	}
+	eventually(t, "a wake creates one Task", func() (bool, any) {
+		var count int
+		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM tasks WHERE title = 'From wake'`).Scan(&count)
+		return err == nil && count == 1, fmt.Sprintf("count=%d err=%v", count, err)
+	})
 
 	// 2. A wake turn on Main CAN accept (set done) preserving result.
 	var acceptMon api.Monitor

@@ -10,41 +10,23 @@ import (
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
-func TestUserOwnerOriginAndMainWakeControlCloseAndCancel(t *testing.T) {
+func TestUserAssigneeMainCanCloseOnAutomationTurn(t *testing.T) {
 	t.Parallel()
-	// Given channel policies where telegram:owner and web are authorized user origins, while telegram:guest is not.
 	s, conn := openTools(t)
-	s.ConfigureChannelOrigins(func(origin string) bool { return origin == "web" || origin == "telegram:owner" })
 	ctx := t.Context()
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin) VALUES
-		('guest-turn', 1, 'guest', 'pending', 1, 'user', 'telegram:guest'),
-		('owner-tg-turn', 1, 'owner', 'pending', 1, 'user', 'telegram:owner'),
-		('monitor:close-check', 1, 'wake', 'pending', 1, 'wake', '')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin)
+		VALUES ('automation', 1, 'close work', 'pending', 1, 'automation', '')`); err != nil {
 		t.Fatal(err)
 	}
-	t1, err := s.New(ctx, toolCall("assignee", 1, "user", "held-cancel"), TaskNewArgs{Title: "Held cancel", Status: tasksvc.StatusInProgress})
+	active, err := s.New(ctx, toolCall("assignee", 1, "user", "held-close"), TaskNewArgs{Title: "Held close", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t2, err := s.New(ctx, toolCall("assignee", 1, "user", "held-close"), TaskNewArgs{Title: "Held close", Status: tasksvc.StatusInProgress})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Non-Owner channel user is refused.
-	if _, err := s.Update(ctx, toolCall("assignee", 1, "guest-turn", "guest-cancel"), TaskUpdateArgs{ID: t1.Key, Status: tasksvc.StatusCancelled}); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Fatalf("guest cancel task: got %v, want ErrForbidden", err)
-	}
-	if _, err := s.Update(ctx, toolCall("assignee", 1, "guest-turn", "guest-done"), TaskUpdateArgs{ID: t2.Key, Status: tasksvc.StatusDone, Result: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Fatalf("guest close task: got %v, want ErrForbidden", err)
-	}
-
-	// Owner channel turn can cancel, and Main on a wake turn can mark done.
-	if cancelled, err := s.Update(ctx, toolCall("assignee", 1, "owner-tg-turn", "owner-tg-cancel"), TaskUpdateArgs{ID: t1.Key, Status: tasksvc.StatusCancelled}); err != nil || cancelled.Status != tasksvc.StatusCancelled {
-		t.Fatalf("owner channel cancel: %+v, %v", cancelled, err)
-	}
-	if closed, err := s.Update(ctx, toolCall("assignee", 1, "monitor:close-check", "wake-done"), TaskUpdateArgs{ID: t2.Key, Status: tasksvc.StatusDone, Result: "Verified by Main"}); err != nil || closed.Status != tasksvc.StatusDone {
-		t.Fatalf("Main wake close: %+v, %v", closed, err)
+	got, err := s.Update(ctx, toolCall("assignee", 1, "automation", "auto-done"), TaskUpdateArgs{
+		ID: active.Key, Status: tasksvc.StatusDone, Result: "Verified by Main",
+	})
+	if err != nil || got.Status != tasksvc.StatusDone || got.ResponsibleSessionID != 0 {
+		t.Fatalf("Main closed on Automation input: %+v, %v", got, err)
 	}
 }
 

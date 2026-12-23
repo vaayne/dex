@@ -11,6 +11,7 @@ import { Input } from "../components/ui/input";
 import { useNavigation } from "../lib/navigation-model";
 import { QuotaButton } from "../components/provider-quota";
 import { playHaptic } from "../lib/native-host";
+import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
 
 function botActivitySummary(bot: Bot) {
   const active = bot.activity?.activeSessions ?? 0;
@@ -120,7 +121,12 @@ export function BotsPage() {
                         to="/b/$botId"
                         params={{ botId: bot.id! }}
                         onClick={() => playHaptic("selection")}
-                        className="flex min-h-14 items-center gap-3 px-3 py-1.5 max-sm:min-h-[52px] hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
+                        onPointerEnter={() =>
+                          scheduleHoverPrefetch(`bots-row:${bot.id!}`, () => prefetchBot(bot.id!))
+                        }
+                        onPointerLeave={() => cancelHoverPrefetch(`bots-row:${bot.id!}`)}
+                        onPointerDown={() => prefetchBot(bot.id!)}
+                        className="dex-nav-row flex min-h-14 items-center gap-3 px-3 py-1.5 max-sm:min-h-[52px] hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
                       >
                         <BotAvatar
                           bot={bot}

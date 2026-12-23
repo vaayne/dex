@@ -553,6 +553,12 @@ func applyDexAppleBackground(container, view objc.ID, local, dark bool) {
 	if dark {
 		rgb = tokens.Dark().Background
 	}
+	if runtime.GOOS == "darwin" && !local {
+		rgb = tokens.Light().Sidebar
+		if dark {
+			rgb = tokens.Dark().Sidebar
+		}
+	}
 	r := float64(uint8(rgb>>16)) / 255.0
 	g := float64(uint8(rgb>>8)) / 255.0
 	b := float64(uint8(rgb)) / 255.0

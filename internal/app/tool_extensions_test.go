@@ -20,3 +20,13 @@ func TestInputExtensionsStripsPersistedAutomationCheck(t *testing.T) {
 		t.Fatalf("Add = %v, want automations", edit.Add)
 	}
 }
+
+func TestUserDreamRemovesSavedTaskExtension(t *testing.T) {
+	t.Parallel()
+	// Given a Dream input that must remove any prior interactive selection.
+	edit := inputExtensions(engine.Input{Origin: "dream"})
+
+	if !slices.Contains(edit.Remove, "tasks") {
+		t.Fatalf("Dream does not remove tasks: %v", edit.Remove)
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"html"
 	"slices"
@@ -29,27 +28,10 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	conv, source, err := caller(ctx, q, c)
-	if err != nil {
+	if _, _, err := caller(ctx, q, c); err != nil {
 		return nil, err
 	}
-	if conv.ParentID.Valid {
-		return []TaskInfo{}, tx.Commit()
-	}
-	params := sqlc.ListBotTasksParams{BotID: conv.BotID, StatusFilter: status}
-	if _, scoped, err := tasksvc.ActiveDeliveryTask(ctx, q, conv.ID); err != nil {
-		return nil, err
-	} else if scoped {
-		bound, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
-		if errors.Is(err, sql.ErrNoRows) {
-			return []TaskInfo{}, tx.Commit()
-		}
-		if err != nil {
-			return nil, err
-		}
-		params.ScopedTaskID = bound.ID
-	}
-	rows, err := q.ListBotTasks(ctx, params)
+	rows, err := q.ListToolTasks(ctx, sqlc.ListToolTasksParams{BotID: a.AssigneeBotID, StatusFilter: status})
 	if err != nil {
 		return nil, err
 	}
@@ -81,15 +63,10 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	conv, source, err := caller(ctx, q, c)
-	if err != nil {
+	if _, _, err := caller(ctx, q, c); err != nil {
 		return TaskDetail{}, err
 	}
-	actor, err := tasksvc.BotForInput(ctx, q, conv, source, c.RunInputIDs...)
-	if err != nil {
-		return TaskDetail{}, err
-	}
-	task, err := readableTask(ctx, q, actor, a.ID)
+	task, err := lookupTask(ctx, q, a.ID)
 	if err != nil {
 		return TaskDetail{}, err
 	}

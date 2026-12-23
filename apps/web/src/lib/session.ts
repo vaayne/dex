@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { client } from "../api/generated/client.gen";
 import { getHealth } from "../api/generated/sdk.gen";
 import { hasNativeBridge, postNativeHost } from "./native-host";
+import { clearAllSessionPreviews } from "./session-preview-cache";
 
 // The API answers 401 when dex requires the access token and the browser has no session cookie.
 let signedOut = false;
@@ -10,6 +11,7 @@ const listeners = new Set<() => void>();
 client.interceptors.response.use((response) => {
   if (response.status === 401 && !signedOut) {
     signedOut = true;
+    clearAllSessionPreviews();
 
     if (hasNativeBridge()) reportNativeAuthRequired();
 

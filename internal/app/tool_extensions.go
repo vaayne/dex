@@ -29,7 +29,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	var edit engine.ExtensionEdit
 	switch {
 	case input.Origin == "dream" || strings.Contains(input.Source, "/dream/"):
-		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox"}
+		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox", "tasks", engine.TaskDeliveryToolsExtension}
 		edit.Add = []string{"dream-message"}
 		return edit
 	default:
@@ -42,16 +42,15 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 			edit.Remove = append(edit.Remove, "work-loop")
 			edit.Add = append(edit.Add, "front-desk")
 		}
-		edit.Add = append(edit.Add, "automations", "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage", "providers")
-		if !input.Child {
-			edit.Add = append(edit.Add, "tasks")
+		edit.Add = append(edit.Add, "automations", "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage", "providers", "tasks")
+		if input.TaskDelivery {
+			edit.Add = append(edit.Add, engine.TaskDeliveryToolsExtension)
 		}
 		edit.Add = append(edit.Add, "genui")
 		edit.Plugins = true
 	}
 	if input.Child {
-		// Remove any previously persisted Board selection too.
-		edit.Remove = append(edit.Remove, "work-loop", "tasks", "front-desk")
+		edit.Remove = append(edit.Remove, "work-loop", "front-desk")
 		edit.Add = append(edit.Add, "child-rules", "child-outbox")
 	}
 	return edit
