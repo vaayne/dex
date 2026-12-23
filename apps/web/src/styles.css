@@ -1611,28 +1611,61 @@ p:has(+ .stream-caret) {
   user-select: none;
 }
 
-.dex-thinking-thumb {
-  width: calc(100% / var(--dex-slider-count, 1));
-  transform: translateX(calc(var(--dex-slider-pos, 0) * 100%));
-  transition:
-    transform var(--dex-duration-200) var(--ease-out-strong),
-    opacity var(--dex-duration-150) ease;
+.dex-thinking-stop {
+  left: calc(var(--dex-stop-ratio, 0) * 100%);
+}
+
+.dex-thinking-fill {
+  transform-origin: left center;
+  transform: scaleX(var(--dex-slider-ratio, 0));
+  transition: transform var(--dex-duration-200) var(--ease-out-strong);
   will-change: transform;
 }
 
-.dex-thinking-thumb[data-dragging="true"] {
+.dex-thinking-knob-anchor {
+  transform: translateX(calc(var(--dex-slider-ratio, 0) * 100%));
+  transition: transform var(--dex-duration-200) var(--ease-out-strong);
+  will-change: transform;
+}
+
+.dex-thinking-knob {
+  background-color: var(--paper);
+  box-shadow: var(--dex-shadow-switch-thumb);
+  transform: translate(-50%, -50%) scale(1);
+  transition: transform var(--dex-duration-150) var(--ease-out-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dex-thinking-track:hover .dex-thinking-knob {
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+
+.dex-thinking-track[data-dragging="true"] .dex-thinking-fill,
+.dex-thinking-track[data-dragging="true"] .dex-thinking-knob-anchor {
   transition: none;
+}
+
+.dex-thinking-track[data-dragging="true"] .dex-thinking-knob {
+  transform: translate(-50%, -50%) scale(1.14);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .dex-switcher-popover,
   .dex-switcher-row,
-  .dex-thinking-thumb {
+  .dex-thinking-fill,
+  .dex-thinking-knob-anchor,
+  .dex-thinking-knob {
     transition: none;
   }
 
   .dex-switcher-row:active {
     transform: none;
+  }
+
+  .dex-thinking-track:hover .dex-thinking-knob,
+  .dex-thinking-track[data-dragging="true"] .dex-thinking-knob {
+    transform: translate(-50%, -50%) scale(1);
   }
 
   .dex-switcher-children,
@@ -1642,8 +1675,9 @@ p:has(+ .stream-caret) {
 }
 
 @media (forced-colors: active) {
-  .dex-thinking-thumb {
-    border: 2px solid Highlight;
+  .dex-thinking-fill,
+  .dex-thinking-knob {
+    border-color: Highlight;
     background-color: Highlight;
   }
 }

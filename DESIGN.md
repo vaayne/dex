@@ -133,10 +133,11 @@ with the selected Bot's deduplicated total.
 **Model Picker.** Keep the Model Picker open after selecting a reasoning model
 that exposes thinking levels so the Owner can adjust thinking effort in place
 before closing with Escape or an outside click. Present Thinking Level as a
-discrete horizontal slider (`role="slider"`) matched to the target model's
-supported levels, supporting click, horizontal pointer drag with pointer
-capture, keyboard arrow/Home/End keys, composited thumb motion, and
-`prefers-reduced-motion`.
+discrete horizontal track-and-knob slider (`role="slider"` with horizontal
+rail, left active fill, stop ticks, circular drag knob, and stop labels below
+the track) matched to the target model's supported levels, supporting click,
+horizontal pointer drag with pointer capture, keyboard arrow/Home/End keys,
+composited fill and knob motion, and `prefers-reduced-motion`.
 
 **Chat.** Prose is the Spectrum Body style (14px at a 150% line height,
 170% for a CJK-dominant message — Dex selects per message by character

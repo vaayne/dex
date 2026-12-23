@@ -87,15 +87,17 @@ test("maps horizontal pointer coordinates across thinking slider stops and clamp
   const rect = { left: 100, width: 300 };
 
   expect(thinkingSliderPosition(50, rect, 3)).toEqual({ rawPos: 0, index: 0 });
-  expect(thinkingSliderPosition(150, rect, 3)).toEqual({ rawPos: 0, index: 0 });
+  expect(thinkingSliderPosition(100, rect, 3)).toEqual({ rawPos: 0, index: 0 });
   expect(thinkingSliderPosition(250, rect, 3)).toEqual({ rawPos: 1, index: 1 });
-  expect(thinkingSliderPosition(350, rect, 3)).toEqual({ rawPos: 2, index: 2 });
+  expect(thinkingSliderPosition(400, rect, 3)).toEqual({ rawPos: 2, index: 2 });
   expect(thinkingSliderPosition(500, rect, 3)).toEqual({ rawPos: 2, index: 2 });
   expect(thinkingSliderPosition(200, rect, 1)).toEqual({ rawPos: 0, index: 0 });
 
   expect(thinkingStopLabel("xhigh", 4)).toBe("Extra high");
   expect(thinkingStopLabel("xhigh", 6)).toBe("XHigh");
   expect(thinkingStopLabel("minimal", 6)).toBe("Min");
+  expect(thinkingStopLabel("medium", 6)).toBe("Medium");
+  expect(thinkingStopLabel("medium", 7)).toBe("Med");
   expect(thinkingStopLabel("high", 6)).toBe("High");
 });
 

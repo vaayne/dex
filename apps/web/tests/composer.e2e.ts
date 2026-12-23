@@ -749,13 +749,15 @@ test("keeps desktop Model Picker open on thinking model and commits once when dr
   await thinkOption.hover();
   const slider = panel.getByRole("slider", { name: "Thinking level for think" });
   await expect(slider).toBeVisible();
+  await expect(browser.locator('[data-testid="thinking-level-rail"]')).toBeVisible();
+  await expect(browser.locator('[data-testid="thinking-level-thumb"]')).toBeVisible();
 
   const sliderBox = (await slider.boundingBox())!;
   const panelBox = (await panel.boundingBox())!;
 
-  await browser.mouse.move(sliderBox.x + 12, sliderBox.y + sliderBox.height / 2);
+  await browser.mouse.move(sliderBox.x + 16, sliderBox.y + 18);
   await browser.mouse.down();
-  await browser.mouse.move(panelBox.x + panelBox.width + 80, sliderBox.y + sliderBox.height / 2, {
+  await browser.mouse.move(panelBox.x + panelBox.width + 80, sliderBox.y + 18, {
     steps: 6,
   });
   await browser.mouse.up();
@@ -764,6 +766,7 @@ test("keeps desktop Model Picker open on thinking model and commits once when dr
   expect(patchPayloads[0]).toMatchObject({ modelId: "think", thinkingLevel: "high" });
   await expect(panel).toBeVisible();
   await expect(slider).toHaveAttribute("aria-valuetext", "High");
+  await expect(browser.locator('[data-testid="thinking-level-fill"]')).toBeVisible();
 
   // Cancelled drag does not commit a save.
   const beforeCancel = patchPayloads.length;

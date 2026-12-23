@@ -104,8 +104,8 @@ export function shouldCloseOnModelPick(model: Model, supportsThinking: boolean):
 }
 
 /**
- * Maps a pointer X coordinate along a horizontal thinking slider track to a clamped continuous
- * stop position (`0..count-1`) and snapped stop index.
+ * Maps a pointer X coordinate along a horizontal thinking slider rail (`0%..100%`) to a clamped
+ * continuous stop position (`0..count-1`) and snapped stop index.
  */
 export function thinkingSliderPosition(
   clientX: number,
@@ -114,8 +114,8 @@ export function thinkingSliderPosition(
 ) {
   if (count <= 1 || rect.width <= 0) return { rawPos: 0, index: 0 };
 
-  const normalized = ((clientX - rect.left) / rect.width) * count - 0.5;
-  const rawPos = Math.min(count - 1, Math.max(0, normalized));
+  const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  const rawPos = ratio * (count - 1);
 
   return { rawPos, index: Math.round(rawPos) };
 }
@@ -126,6 +126,8 @@ export function thinkingStopLabel(level: ThinkingLevel, count: number): string {
 
     if (level === "minimal") return "Min";
   }
+
+  if (count >= 7 && level === "medium") return "Med";
 
   return thinkingNames[level];
 }
@@ -163,6 +165,7 @@ export function ModelPicker({
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [sheet, setSheet] = useState(false);
   const [previewModel, setPreviewModel] = useState<Model | null>(null);
+  const [pinnedModel, setPinnedModel] = useState<Model | null>(null);
   const draggingThinkingRef = useRef(false);
   const close = () => setOpen(false);
 
@@ -191,7 +194,12 @@ export function ModelPicker({
       override={override}
       mobile={sheet}
       previewModel={previewModel}
-      onPreview={setPreviewModel}
+      pinnedModel={pinnedModel}
+      onPreview={(model) => {
+        if (pinnedModel && model) return;
+        setPreviewModel(model);
+      }}
+      onPin={setPinnedModel}
       onDraggingThinking={(dragging) => {
         draggingThinkingRef.current = dragging;
       }}
@@ -223,6 +231,7 @@ export function ModelPicker({
           setSheet(small);
           save.reset();
           setPreviewModel(null);
+          setPinnedModel(null);
           draggingThinkingRef.current = false;
           setAnchor(
             small && details.trigger instanceof HTMLElement
@@ -272,6 +281,9 @@ type ThinkingDragState = {
   levels: ThinkingLevel[];
   index: number;
   rawPos: number;
+  startX: number;
+  moved: boolean;
+  clickedStop?: number;
 };
 
 function ThinkingLevelSlider({
@@ -293,14 +305,16 @@ function ThinkingLevelSlider({
   onDragChange: (dragging: boolean) => void;
   onCommit: (model: Model, level: ThinkingLevel) => void;
 }) {
-  const trackRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<ThinkingDragState | null>(null);
   const [dragVisual, setDragVisual] = useState<ThinkingDragState | null>(null);
 
   const activeModel = dragVisual?.model ?? model;
   const activeLevels = dragVisual?.levels ?? levels;
-  const activeIndex = dragVisual ? dragVisual.index : Math.max(0, Math.min(levels.length - 1, resolvedIndex));
+  const maxIndex = Math.max(0, activeLevels.length - 1);
+  const activeIndex = dragVisual ? dragVisual.index : Math.max(0, Math.min(maxIndex, resolvedIndex));
   const thumbPos = dragVisual ? dragVisual.rawPos : activeIndex;
+  const sliderRatio = maxIndex > 0 ? thumbPos / maxIndex : 0;
   const dragging = dragVisual !== null;
   const activeLevel = activeLevels[activeIndex] ?? "";
   const activeLabel = thinkingNames[activeLevel];
@@ -313,19 +327,30 @@ function ThinkingLevelSlider({
   }
 
   function locate(clientX: number, count: number) {
-    const rect = trackRef.current?.getBoundingClientRect();
+    const rect = railRef.current?.getBoundingClientRect();
 
     return thinkingSliderPosition(clientX, rect ?? { left: 0, width: 0 }, count);
   }
 
+  function stopIndexFromTarget(target: EventTarget | null, count: number): number | undefined {
+    if (!(target instanceof Element)) return undefined;
+
+    const raw = target.closest("[data-stop-index]")?.getAttribute("data-stop-index");
+
+    if (raw === null || raw === undefined) return undefined;
+
+    const parsed = Number(raw);
+
+    return Number.isInteger(parsed) && parsed >= 0 && parsed < count ? parsed : undefined;
+  }
+
   // SAFETY: CSSProperties omits custom property keys, while React passes --* keys directly to inline styles.
-  const sliderStyle = {
-    "--dex-slider-count": activeLevels.length,
-    "--dex-slider-pos": thumbPos,
+  const railStyle = {
+    "--dex-slider-ratio": sliderRatio,
   } as CSSProperties;
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1">
       <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
         <p className="min-w-0 truncate text-muted-foreground">
           <strong className="font-medium text-foreground">Thinking</strong> · {activeModel.name}
@@ -333,28 +358,31 @@ function ThinkingLevelSlider({
         <span
           data-testid="thinking-level-value"
           className={cn(
-            "shrink-0 font-mono text-xs font-medium tabular-nums",
-            highlighted ? "text-sidebar-accent-foreground" : "text-muted-foreground",
+            "shrink-0 rounded-full px-2 py-0.5 font-mono text-xs font-medium tabular-nums",
+            highlighted
+              ? "bg-sidebar-accent text-sidebar-accent-foreground"
+              : "bg-muted text-muted-foreground",
           )}
         >
           {activeLabel}
         </span>
       </div>
       <div
-        ref={trackRef}
         role="slider"
         tabIndex={busy ? -1 : 0}
         aria-label={`Thinking level for ${activeModel.name}`}
         aria-orientation="horizontal"
         aria-valuemin={0}
-        aria-valuemax={activeLevels.length - 1}
+        aria-valuemax={maxIndex}
         aria-valuenow={activeIndex}
         aria-valuetext={activeLabel}
         aria-disabled={busy || undefined}
         data-dragging={dragging || undefined}
         data-testid="thinking-level-slider"
         className={cn(
-          "dex-thinking-track relative rounded-xl border border-border bg-background p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "dex-thinking-track group/slider relative rounded-xl px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          dragging ? "cursor-grabbing" : "cursor-grab",
+          mobile ? "py-2.5" : "py-2",
           busy && "pointer-events-none opacity-50",
         )}
         onPointerDown={(event) => {
@@ -371,14 +399,22 @@ function ThinkingLevelSlider({
             // Synthetic events in tests may not have an active pointer ID to capture.
           }
 
-          const { rawPos, index } = locate(event.clientX, levels.length);
+          const clickedStop = stopIndexFromTarget(event.target, levels.length);
+
+          const pos =
+            clickedStop !== undefined
+              ? { rawPos: clickedStop, index: clickedStop }
+              : locate(event.clientX, levels.length);
 
           const next: ThinkingDragState = {
             pointerId: event.pointerId,
             model,
             levels,
-            index,
-            rawPos,
+            index: pos.index,
+            rawPos: pos.rawPos,
+            startX: event.clientX,
+            moved: false,
+            clickedStop,
           };
 
           dragRef.current = next;
@@ -390,6 +426,9 @@ function ThinkingLevelSlider({
 
           if (!current || current.pointerId !== event.pointerId) return;
 
+          if (!current.moved && Math.abs(event.clientX - current.startX) < 4) return;
+
+          current.moved = true;
           const { rawPos, index } = locate(event.clientX, current.levels.length);
 
           current.rawPos = rawPos;
@@ -401,9 +440,13 @@ function ThinkingLevelSlider({
 
           if (!current || current.pointerId !== event.pointerId) return;
 
-          const { index } = locate(event.clientX, current.levels.length);
+          const finalIndex =
+            !current.moved && current.clickedStop !== undefined
+              ? current.clickedStop
+              : locate(event.clientX, current.levels.length).index;
+
           const chosenModel = current.model;
-          const chosenLevel = current.levels[index] ?? "";
+          const chosenLevel = current.levels[finalIndex] ?? "";
 
           try {
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -434,13 +477,12 @@ function ThinkingLevelSlider({
             return;
           }
 
-          const max = activeLevels.length - 1;
           let nextIndex: number | undefined;
 
           switch (event.key) {
             case "ArrowRight":
             case "ArrowUp":
-              nextIndex = Math.min(max, activeIndex + 1);
+              nextIndex = Math.min(maxIndex, activeIndex + 1);
               break;
             case "ArrowLeft":
             case "ArrowDown":
@@ -450,7 +492,7 @@ function ThinkingLevelSlider({
               nextIndex = 0;
               break;
             case "End":
-              nextIndex = max;
+              nextIndex = maxIndex;
               break;
             case "Enter":
             case " ":
@@ -466,33 +508,83 @@ function ThinkingLevelSlider({
         }}
       >
         <div
-          style={sliderStyle}
-          className={cn("relative grid auto-cols-fr grid-flow-col items-center", mobile ? "min-h-11" : "h-8")}
+          ref={railRef}
+          style={railStyle}
+          data-testid="thinking-level-rail"
+          className={cn("relative flex items-center", mobile ? "h-7" : "h-6")}
         >
-          <span
-            aria-hidden
-            data-dragging={dragging || undefined}
-            data-testid="thinking-level-thumb"
-            className={cn(
-              "dex-thinking-thumb pointer-events-none absolute inset-y-0 left-0 rounded-lg border",
-              highlighted
-                ? "border-primary/30 bg-sidebar-accent shadow-sm"
-                : "border-border bg-card shadow-sm",
-            )}
-          />
+          <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-border">
+            <span
+              aria-hidden
+              data-testid="thinking-level-fill"
+              className={cn(
+                "dex-thinking-fill absolute inset-0 rounded-full",
+                highlighted ? "bg-primary" : "bg-primary/60",
+              )}
+            />
+          </div>
           {activeLevels.map((level, index) => {
+            const stopRatio = maxIndex > 0 ? index / maxIndex : 0;
+            const filled = index <= activeIndex;
+
+            // SAFETY: CSSProperties omits custom property keys, while React passes --* keys directly to inline styles.
+            const tickStyle = { "--dex-stop-ratio": stopRatio } as CSSProperties;
+
+            return (
+              <span
+                key={`tick-${level || "default"}`}
+                aria-hidden
+                style={tickStyle}
+                data-stop-index={index}
+                data-filled={filled || undefined}
+                className={cn(
+                  "dex-thinking-stop pointer-events-none absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-popover transition-colors duration-150",
+                  filled ? (highlighted ? "bg-primary" : "bg-primary/60") : "bg-muted-foreground/60",
+                )}
+              />
+            );
+          })}
+          <div aria-hidden className="dex-thinking-knob-anchor pointer-events-none absolute inset-0">
+            <span
+              data-dragging={dragging || undefined}
+              data-testid="thinking-level-thumb"
+              className={cn(
+                "dex-thinking-knob absolute top-1/2 left-0 rounded-full border-2",
+                mobile ? "size-6" : "size-5",
+                highlighted ? "border-primary" : "border-primary/70",
+                dragging && "ring-4 ring-primary/20",
+              )}
+            />
+          </div>
+        </div>
+        <div className="relative mt-2 h-4">
+          {activeLevels.map((level, index) => {
+            const stopRatio = maxIndex > 0 ? index / maxIndex : 0;
             const selected = index === activeIndex;
             const fullName = thinkingNames[level];
+            const first = index === 0;
+            const last = index === maxIndex;
+
+            // SAFETY: CSSProperties omits custom property keys, while React passes --* keys directly to inline styles.
+            const labelStyle =
+              first || last ? undefined : ({ "--dex-stop-ratio": stopRatio } as CSSProperties);
 
             return (
               <span
                 key={level || "default"}
                 aria-hidden
+                style={labelStyle}
                 data-value={level || "default"}
+                data-stop-index={index}
                 data-active={selected || undefined}
                 title={fullName}
                 className={cn(
-                  "relative z-10 flex min-w-0 items-center justify-center truncate px-1 text-center text-xs transition-colors duration-150",
+                  "absolute top-0 cursor-pointer text-xs leading-4 whitespace-nowrap transition-colors duration-150",
+                  first
+                    ? "left-0 text-left"
+                    : last
+                      ? "right-0 text-right"
+                      : "dex-thinking-stop -translate-x-1/2 text-center",
                   selected
                     ? highlighted
                       ? "font-semibold text-sidebar-accent-foreground"
@@ -514,7 +606,9 @@ function ModelList({
   override,
   mobile,
   previewModel,
+  pinnedModel,
   onPreview,
+  onPin,
   onDraggingThinking,
   pendingPick,
   error,
@@ -524,7 +618,9 @@ function ModelList({
   override?: ModelOverride;
   mobile: boolean;
   previewModel: Model | null;
+  pinnedModel: Model | null;
   onPreview: (model: Model | null) => void;
+  onPin: (model: Model | null) => void;
   onDraggingThinking: (dragging: boolean) => void;
   pendingPick?: ModelPick;
   error?: unknown;
@@ -612,7 +708,7 @@ function ModelList({
       ? previewModel
       : null;
 
-  const targetModel = activePreview ?? currentModel;
+  const targetModel = pinnedModel ?? activePreview ?? currentModel;
 
   const shownIds = shown.map(({ id }) => id);
 
@@ -634,18 +730,21 @@ function ModelList({
   function pickRow(model: Model) {
     const closeAfter = shouldCloseOnModelPick(model, supportsThinking);
 
-    if (!closeAfter) onPreview(model);
+    onPin(closeAfter ? null : model);
+    onPreview(closeAfter ? null : model);
 
     pick(model, closeAfter ? "" : resolveThinkingLevel(model, currentLevel), closeAfter);
   }
 
   function changeQuery(value: string) {
+    onPin(null);
     onPreview(null);
     setQuery(value);
     setSearchExpanded(undefined);
   }
 
   function selectProvider(id: string) {
+    onPin(null);
     onPreview(null);
     setProvider(id);
   }
