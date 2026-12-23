@@ -1,10 +1,14 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +76,19 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 		t.Fatalf("restart must keep the pending decision: %d", got)
 	}
 
+	// While the Runner is offline, two Timeline entries join the original wake.
+	imageBytes, fileBytes := pngImage(t), []byte("Runner feedback")
+	image := d.mustUpload(t, "runner.png", imageBytes)
+	file := d.mustUpload(t, "runner.txt", fileBytes)
+	for _, a := range []attachment{image, file} {
+		d.must(t, http.MethodPost, "/api/tasks/"+task.Key+"/entries", map[string]any{
+			"attachments": []string{a.ID},
+		}, nil, http.StatusCreated)
+	}
+	if got := pending(); got != 1 {
+		t.Fatalf("offline feedback must join the pending wake: %d", got)
+	}
+
 	// And the runner connects.
 	dialCtx, cancelDial := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancelDial()
@@ -84,7 +101,11 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 		t.Fatal(err)
 	}
 	cancelDial()
-	local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: t.TempDir()})
+	machineDir := t.TempDir()
+	local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(machineDir, "agent")})
+	if err := os.MkdirAll(local.Cwd(), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	runnerDone := make(chan error, 1)
 	go func() { runnerDone <- outbound.Serve(t.Context(), ws, local) }()
 	defer func() {
@@ -100,12 +121,28 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 	if err := conn.QueryRowContext(t.Context(), `SELECT s.id FROM submissions s JOIN task_inputs i ON i.submission_id = s.id WHERE s.source = 'task' AND instr(s.content, 'assigned') > 0`).Scan(&wakeID); err != nil {
 		t.Fatal(err)
 	}
-	waitResultSubmission(t, conn, wakeID, "done")
+	settled := waitResultSubmission(t, conn, wakeID, "done")
+	for _, a := range []struct {
+		file attachment
+		body []byte
+	}{{image, imageBytes}, {file, fileBytes}} {
+		target := filepath.Join(machineDir, "workspaces", "default", "workspace", a.file.Path)
+		got, err := os.ReadFile(target)
+		if !bytes.Equal(got, a.body) || err != nil || !strings.Contains(settled.answer, target) {
+			t.Fatalf("model Runner did not receive %s and its path: bytes=%d, error=%v, answer=%s", a.file.Name, len(got), err, settled.answer)
+		}
+	}
 	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE source = 'task' AND instr(content, 'assigned') > 0`); got != 1 {
 		t.Fatalf("Delivery has %d Task wakes, want one", got)
 	}
 	w := d.watch(t, chat)
 	w.until(t, "the settled transcript snapshot", func(tr *transcript) bool { return tr.snapshots > 0 })
+	if !slices.ContainsFunc(w.tr.items, func(item item) bool {
+		return item.Kind == "task_wake" && slices.Equal(item.Attachments, []attachment{image, file})
+	}) {
+		t.Fatalf("delivery wake omitted merged attachments: %+v", w.tr.items)
+	}
+
 	answers := 0
 	for _, it := range w.tr.items {
 		if it.Kind == "assistant" && strings.HasPrefix(it.Text, "context: ") && strings.Contains(it.Text, `\"reason\":\"assigned\"`) {

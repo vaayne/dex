@@ -198,7 +198,7 @@ func inputItem(m inputMetadata, id string, at int64, text string) Item {
 	item := Item{ID: cmp.Or(m.RequestID, id), At: at}
 	switch m.Kind {
 	case "task_wake":
-		item.Kind, item.Title = "task_wake", "Task wake"
+		item.Kind, item.Title, item.Attachments = "task_wake", "Task wake", m.Attachments
 	case "session_result":
 		item.Kind = "session_result"
 		// Only explicit report text is displayed. Automatic answers stay in the child session.

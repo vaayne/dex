@@ -71,6 +71,13 @@ the active Task Session and advances the progress clock. If the Session is
 idle, the post starts a turn. A Task Session does not receive its own posts.
 System entries and external events do not steer it.
 
+The Owner can attach images and files with or without text. The Board uploads
+the files to the Assignee Bot and sends the upload IDs in `attachments` to
+`POST /api/tasks/{taskKey}/entries`. Dex checks the IDs against that Bot's
+uploads. The Timeline and `task_read` return the file metadata and
+`attachmentBotId`. Use that Bot ID and the file ID for
+`GET /api/bots/{botId}/uploads/{uploadId}`, even after reassignment.
+
 Use the question card to answer a question. For example, if the Session asks
 which account to use, a Timeline note asking for more tests leaves the
 question open. Selecting an account on the card answers that question.
@@ -122,6 +129,11 @@ Timeline entries sent to an `in_progress` Task Session queue a coalesced task
 wake with `when_busy = 'steer'`. Native execution steers the running turn
 directly after refreshing the wake body; OAR falls back to queueing in control
 storage until the turn ends.
+
+Dex uses each Timeline entry ID to find the files for a combined wake.
+It prepares the files on the Session Runner before admission. If the file
+list changes during preparation, Dex retries with the same request ID.
+Admission fixes the text and the file list together.
 
 Dispatch with `session_new`, `session_fork`, or `session_send` keeps one
 receipt for the turn and the direct-parent relationship. A follow-up binds

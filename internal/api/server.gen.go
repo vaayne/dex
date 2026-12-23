@@ -3257,17 +3257,21 @@ type TaskDetail struct {
 
 // TaskEntry defines model for TaskEntry.
 type TaskEntry struct {
-	ActorBotId string             `json:"actorBotId"`
-	ActorKind  string             `json:"actorKind"`
-	Content    string             `json:"content"`
-	CreatedAt  int64              `json:"createdAt"`
-	Decision   *TaskEntryDecision `json:"decision,omitempty"`
-	EventId    *string            `json:"eventId,omitempty"`
-	Id         int64              `json:"id"`
-	Kind       TaskEntryKind      `json:"kind"`
-	Seq        int64              `json:"seq"`
-	Status     *TaskStatus        `json:"status,omitempty"`
-	Trust      TaskEntryTrust     `json:"trust"`
+	ActorBotId string `json:"actorBotId"`
+	ActorKind  string `json:"actorKind"`
+
+	// AttachmentBotId Bot ID for preview and download through the Chat upload endpoint.
+	AttachmentBotId *string            `json:"attachmentBotId,omitempty"`
+	Attachments     *[]Attachment      `json:"attachments,omitempty"`
+	Content         string             `json:"content"`
+	CreatedAt       int64              `json:"createdAt"`
+	Decision        *TaskEntryDecision `json:"decision,omitempty"`
+	EventId         *string            `json:"eventId,omitempty"`
+	Id              int64              `json:"id"`
+	Kind            TaskEntryKind      `json:"kind"`
+	Seq             int64              `json:"seq"`
+	Status          *TaskStatus        `json:"status,omitempty"`
+	Trust           TaskEntryTrust     `json:"trust"`
 }
 
 // TaskEntryDecision defines model for TaskEntry.Decision.
@@ -3282,9 +3286,12 @@ type TaskEntryTrust string
 // TaskEntryCreate defines model for TaskEntryCreate.
 type TaskEntryCreate struct {
 	// AnswersQuestionId ID of an open non-action question from this Task's current delivery.
-	AnswersQuestionId *string              `json:"answersQuestionId,omitempty"`
-	Content           string               `json:"content"`
-	Kind              *TaskEntryCreateKind `json:"kind,omitempty"`
+	AnswersQuestionId *string `json:"answersQuestionId,omitempty"`
+
+	// Attachments Upload IDs from the assigned Bot. Supply text, attachments, or both.
+	Attachments *[]string            `json:"attachments,omitempty"`
+	Content     *string              `json:"content,omitempty"`
+	Kind        *TaskEntryCreateKind `json:"kind,omitempty"`
 }
 
 // TaskEntryCreateKind defines model for TaskEntryCreate.Kind.

@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChevronDown, FileText, Plus, SlidersHorizontal, X } from "lucide-react";
-import { formatSize, type Attachments, type DraftFile } from "../lib/attachments";
+import { ArrowUp, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
+import { type Attachments } from "../lib/attachments";
 import { useNativeBackOverlay } from "../lib/native-host";
-import { Spinner } from "./feedback";
+import { DraftAttachment } from "./message-attachments";
 import { Button } from "./ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 import {
@@ -24,53 +24,6 @@ import {
   type SlashCommand,
 } from "./slash-commands";
 import { cn } from "../lib/utils";
-
-// The file chip from upstream PromptBar.tsx, with a thumbnail, the upload state and the error.
-function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void }) {
-  const uploading = !file.upload && !file.error;
-
-  return (
-    <li
-      className={cn(
-        "flex h-10 max-w-full min-w-0 dex-anim-pop items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs pointer-coarse:h-auto",
-        file.error ? "bg-red-tint" : "bg-card",
-      )}
-    >
-      {file.preview ? (
-        <img src={file.preview} alt="" className="size-8 shrink-0 rounded-md object-cover" />
-      ) : (
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <FileText className="size-4" />
-        </span>
-      )}
-      <span className="flex min-w-0 flex-col leading-tight">
-        <span className="max-w-40 truncate font-medium text-foreground" title={file.name}>
-          {file.name}
-        </span>
-        {file.error ? (
-          <span role="alert" className="max-w-40 truncate text-red" title={file.error}>
-            {file.error}
-          </span>
-        ) : (
-          <span className="text-muted-foreground tabular-nums">
-            {uploading ? "Uploading…" : formatSize(file.size)}
-          </span>
-        )}
-      </span>
-      {uploading ? <Spinner /> : null}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label={`Remove ${file.name}`}
-        onClick={onRemove}
-        className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
-      >
-        <X className="size-3.5" />
-      </Button>
-    </li>
-  );
-}
 
 /** What a message does while the bot runs: join the run after the current tool step, or wait. */
 export type SendMode = "steer" | "followUp";
@@ -314,7 +267,7 @@ export function Composer({
             className="order-1 col-span-full -m-1 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto overscroll-contain p-1"
           >
             {files.files.map((file) => (
-              <FileChip key={file.key} file={file} onRemove={() => files.remove(file.key)} />
+              <DraftAttachment key={file.key} file={file} onRemove={() => files.remove(file.key)} />
             ))}
           </ul>
         ) : null}

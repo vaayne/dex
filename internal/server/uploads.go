@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -16,6 +17,27 @@ import (
 
 func (h *handler) uploads(ctx context.Context) *upload.Store {
 	return upload.New(bot.Home(h.DataDir, botID(ctx)))
+}
+
+func resolveAttachments(store *upload.Store, ids []string) ([]engine.Attachment, error) {
+	if len(ids) > 10 {
+		return nil, errors.Join(errInvalid, errors.New("at most 10 attachments are allowed"))
+	}
+	var attachments []engine.Attachment
+	for i, id := range ids {
+		if slices.Contains(ids[:i], id) {
+			return nil, errors.Join(errInvalid, fmt.Errorf("the attachment %q is listed twice", id))
+		}
+		a, err := store.Get(id)
+		if errors.Is(err, upload.ErrNotFound) {
+			return nil, errors.Join(errInvalid, fmt.Errorf("no upload %q; upload the file again", id))
+		}
+		if err != nil {
+			return nil, err
+		}
+		attachments = append(attachments, a)
+	}
+	return attachments, nil
 }
 
 // CreateUpload stores the first part named file. The browser sends the file's base name.

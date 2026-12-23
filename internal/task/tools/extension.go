@@ -77,6 +77,7 @@ type TaskInfo struct {
 
 // TaskEntryInfo omits content for entries from external Sources.
 type TaskEntryInfo struct {
+	tasksvc.EntryAttachments
 	ID          int64   `json:"id,omitzero"`
 	Seq         int64   `json:"seq"`
 	Kind        string  `json:"kind"`

@@ -13,8 +13,8 @@ SET content = @content,
 WHERE id = @id AND source = 'task' AND status = 'pending' AND admitted_at IS NULL;
 
 -- name: FreezeTaskWake :exec
--- Native admission freezes the content. Later pointers then queue a new wake.
-UPDATE submissions SET content = @content, admitted_at = @admitted_at
+-- Native admission freezes content and attachments. Later pointers then queue a new wake.
+UPDATE submissions SET content = @content, attachments = @attachments, admitted_at = @admitted_at
 WHERE id = @id AND source = 'task' AND status = 'pending' AND admitted_at IS NULL;
 
 -- name: ClearTaskWakeAssociation :exec
