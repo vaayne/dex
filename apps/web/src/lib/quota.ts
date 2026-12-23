@@ -86,6 +86,7 @@ export function readings(q: Snapshot | undefined, remaining: boolean, now: numbe
       period,
       reset,
       expired: reset <= now,
+      used,
       value,
       text: Math.round(value) + "%",
       low: used >= 80,

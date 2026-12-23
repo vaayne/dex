@@ -195,10 +195,32 @@ body,
   html:not(.dex-mobile) .dex-sidebar {
     border-right-width: 0;
   }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] {
+    --dex-shell-inset: 6px;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-shell {
+    gap: 6px;
+    padding: 6px;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-shell[data-sidebar-open="false"] {
+    --dex-shell-inset: 0px;
+    gap: 0;
+    padding: 0;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-sidebar-open="false"]
+    .dex-main-pane {
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 
 @layer components {
-  .dex-mobile :is(.dex-tray, .dex-inset-card) {
+  .dex-mobile .dex-inset-card {
     @apply border-0 bg-card p-0 shadow-none;
   }
 }
@@ -372,18 +394,65 @@ html.dex-thin-shell.dex-mobile .dex-shell {
 }
 
 @media (min-width: 40rem) {
-  html.dex-thin-shell[data-host="macos"] .dex-sidebar {
+  .dex-shell > .dex-sidebar:not([data-compact]) {
+    container: sidebar / inline-size;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-pane-titlebar {
+    height: max(36px, calc(var(--dex-titlebar-height) - var(--dex-shell-inset) * 2));
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell
+    > .dex-sidebar:not([data-compact])
+    .dex-sidebar-header {
+    height: max(36px, calc(var(--dex-titlebar-height) - var(--dex-shell-inset) * 2));
+    padding-left: max(8px, calc(var(--dex-traffic-light-width) - var(--dex-shell-inset)));
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-sidebar[data-compact] {
+    min-width: max(52px, var(--dex-traffic-light-width));
     padding-top: max(0px, calc(var(--dex-titlebar-height) - var(--dex-shell-inset)));
   }
 
-  html.dex-thin-shell[data-host="macos"] .dex-sidebar[data-compact] {
-    min-width: max(52px, var(--dex-traffic-light-width));
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-nav-drawer .dex-sidebar {
+    padding-top: var(--dex-titlebar-height);
+  }
+}
+
+@container sidebar (width < 248px) {
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-sidebar-search kbd {
+    display: none;
+  }
+}
+
+@container sidebar (width < 224px) {
+  .dex-quota-period {
+    display: none;
+  }
+}
+
+@container sidebar (width < 208px) {
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-sidebar-search span {
+    display: none;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-sidebar-search button {
+    justify-content: center;
+  }
+}
+
+@container sidebar (width < 196px) {
+  .dex-quota-summary {
+    display: none;
   }
 }
 
 @media (min-width: 64rem) {
-  html.dex-thin-shell[data-host="macos"] .dex-shell[data-sidebar-open="false"] .dex-pane-titlebar {
-    padding-left: max(16px, calc(var(--dex-traffic-light-width) - var(--dex-shell-inset) + 12px));
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-sidebar-open="false"]
+    .dex-pane-titlebar {
+    padding-left: max(16px, calc(var(--dex-traffic-light-width) + 4px));
   }
 }
 

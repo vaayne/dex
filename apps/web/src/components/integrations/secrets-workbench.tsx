@@ -18,7 +18,7 @@ import { Confirm } from "../confirm";
 import { AdaptiveOverlay } from "../dialog";
 import { Failure, Loading, Spinner } from "../feedback";
 import { Field, Input, RadioSegments, SavedSecret } from "../form";
-import { Mono, Note, Panel, Section, SettingRow } from "../page";
+import { Mono, Note, Section, SettingRow } from "../page";
 import { Button } from "../ui/button";
 import { StatusBadge } from "../ui/status-badge";
 import {
@@ -27,6 +27,7 @@ import {
   ScopeBadge,
   WorkbenchEmpty,
   WorkbenchSearch,
+  WorkbenchSurface,
   workbenchIconTile,
 } from "./workbench";
 
@@ -171,7 +172,12 @@ export function SecretsWorkbench({
         title="Secret vault"
         action={
           !onCreateOpenChange ? (
-            <Button size="xs" variant="outline" onClick={() => setCreateOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-lg px-3"
+              onClick={() => setCreateOpen(true)}
+            >
               <Plus className="size-3.5" aria-hidden /> Add secret
             </Button>
           ) : undefined
@@ -197,7 +203,7 @@ export function SecretsWorkbench({
           ) : vaultQuery.isPending ? (
             <Loading rows={2} />
           ) : primaryEntries.length > 0 ? (
-            <Panel>
+            <WorkbenchSurface>
               <ul role="list" className="divide-y divide-border">
                 {primaryEntries.map((entry) => {
                   const overridesShared = entry.scope === "agent" && sharedNames.has(entry.name);
@@ -228,6 +234,7 @@ export function SecretsWorkbench({
                         <Button
                           variant="outline"
                           size="xs"
+                          className="rounded-md px-2.5"
                           aria-label={`Replace ${entry.name}`}
                           disabled={busy}
                           onClick={() => setReplacing({ name: entry.name, scope: entry.scope })}
@@ -238,7 +245,7 @@ export function SecretsWorkbench({
                           variant="ghost"
                           size="icon-xs"
                           aria-label={`Delete ${entry.name}`}
-                          className="text-muted-foreground hover:bg-red-tint hover:text-red"
+                          className="rounded-md text-muted-foreground hover:bg-red-tint hover:text-red"
                           disabled={busy}
                           onClick={() => {
                             remove.reset();
@@ -252,7 +259,7 @@ export function SecretsWorkbench({
                   );
                 })}
               </ul>
-            </Panel>
+            </WorkbenchSurface>
           ) : (
             <WorkbenchEmpty
               icon={<KeyRound className="size-4" />}
@@ -264,7 +271,12 @@ export function SecretsWorkbench({
               }
               action={
                 terms ? (
-                  <Button size="xs" variant="outline" onClick={() => setSearch("")}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-lg px-3"
+                    onClick={() => setSearch("")}
+                  >
                     Clear filter
                   </Button>
                 ) : undefined
@@ -290,7 +302,7 @@ export function SecretsWorkbench({
           {vaultQuery.isPending ? (
             <Loading rows={1} />
           ) : inheritedSharedEntries.length > 0 ? (
-            <Panel>
+            <WorkbenchSurface>
               <ul role="list" className="divide-y divide-border">
                 {inheritedSharedEntries.map((entry) => {
                   const overriddenByBot = botNames.has(entry.name);
@@ -321,6 +333,7 @@ export function SecretsWorkbench({
                         <Button
                           variant="outline"
                           size="xs"
+                          className="rounded-md px-2.5"
                           aria-label={`Override ${entry.name} for this Bot`}
                           disabled={busy}
                           onClick={() => setReplacing({ name: entry.name, scope: "agent", isOverride: true })}
@@ -332,7 +345,7 @@ export function SecretsWorkbench({
                   );
                 })}
               </ul>
-            </Panel>
+            </WorkbenchSurface>
           ) : (
             <Note>{terms ? "No matching shared secrets." : "No shared secrets configured yet."}</Note>
           )}
@@ -671,7 +684,7 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
   const tokenLabel = mode === "connect" ? "Connect token" : "Service account token";
 
   return (
-    <Panel>
+    <WorkbenchSurface>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -772,12 +785,18 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
         ) : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
-          <Button type="submit" size="sm" variant="secondary" disabled={save.isPending}>
+          <Button
+            type="submit"
+            size="sm"
+            variant="secondary"
+            className="rounded-lg px-3"
+            disabled={save.isPending}
+          >
             {save.isPending ? <Spinner /> : null}
             Save
           </Button>
         </div>
       </form>
-    </Panel>
+    </WorkbenchSurface>
   );
 }

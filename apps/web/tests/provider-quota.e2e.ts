@@ -41,38 +41,82 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
 
   try {
     await app.open(path);
-    const quota = screen.getByRole("button", /^CLI quota, Antigravity/);
-    const panel = screen.getByRole("dialog", /^CLI quota$/i);
+    const quota = screen.getByRole("button", /^Quota, Antigravity/);
+    const panel = screen.getByRole("dialog", /^Quota$/i);
     const section = panel.getByRole("region", "Antigravity quota");
     const full = section.getByRole("meter", "Google AI Ultra Claude and GPT models · Five Hour Limit");
     const amber = section.getByRole("meter", "Google AI Ultra Claude and GPT models · Weekly Limit");
 
-    const trigger = '#desktop-sidebar button[aria-haspopup="dialog"][aria-label^="CLI quota"]';
+    const trigger = '#desktop-sidebar button[aria-haspopup="dialog"][aria-label^="Quota"]';
 
-    await expect(quota).toContainText("5h 4% · 7d 22%");
+    await expect(quota).toContainText("Antigravity");
+    await expect(quota).toContainText("5h 100%");
     await expect(browser.locator(trigger + ' img[src*="antigravity"]')).toBeVisible();
     await expect(browser.locator(trigger + " .bg-red-solid")).toHaveCount(1);
 
-    // Check geometry with the real minimum desktop sidebar width.
+    // Check flat nav-row geometry, Settings alignment, and full provider name at default and minimum widths.
+    const defaultLayout = await browser.evaluate(() => {
+      const button = document.querySelector<HTMLElement>(
+        '#desktop-sidebar button[aria-haspopup="dialog"][aria-label^="Quota"]',
+      )!;
+
+      const settings = document.querySelector<HTMLElement>(
+        '#desktop-sidebar nav[aria-label="Settings"] a[href="/settings"]',
+      )!;
+
+      const nameEl = button.children[1];
+      const summaryEl = button.querySelector<HTMLElement>(".dex-quota-summary")!;
+      const bounds = button.getBoundingClientRect();
+      const style = getComputedStyle(button);
+
+      return {
+        height: bounds.height,
+        borderTop: parseFloat(style.borderTopWidth),
+        leftDelta: Math.abs(bounds.left - settings.getBoundingClientRect().left),
+        nameFits: nameEl instanceof HTMLElement && nameEl.scrollWidth <= nameEl.clientWidth + 1,
+        summaryFits: summaryEl.getBoundingClientRect().right <= bounds.right,
+      };
+    });
+
+    expect(defaultLayout.height).toBe(36);
+    expect(defaultLayout.borderTop).toBe(0);
+    expect(defaultLayout.leftDelta).toBeLessThanOrEqual(1);
+    expect(defaultLayout.nameFits).toBe(true);
+    expect(defaultLayout.summaryFits).toBe(true);
+
     await browser.evaluate(() => localStorage.setItem("dex-sidebar-width", "180"));
     await app.open(path);
-    await expect(quota).toContainText("5h 4% · 7d 22%");
-    expect(
-      await browser.evaluate(() => {
-        const button = document.querySelector<HTMLElement>(
-          '#desktop-sidebar button[aria-haspopup="dialog"][aria-label^="CLI quota"]',
-        )!;
+    await expect(quota).toContainText("Antigravity");
 
-        const value = [...button.children].find((child) => child.textContent?.includes("5h 4%"))!;
-        const bounds = button.getBoundingClientRect();
+    const minWidthLayout = await browser.evaluate(() => {
+      const button = document.querySelector<HTMLElement>(
+        '#desktop-sidebar button[aria-haspopup="dialog"][aria-label^="Quota"]',
+      )!;
 
-        return bounds.height === 40 && value.getBoundingClientRect().right <= bounds.right;
-      }),
-    ).toBe(true);
+      const nameEl = button.children[1];
+      const dotEl = button.querySelector<HTMLElement>(".bg-red-solid")!;
+      const bounds = button.getBoundingClientRect();
+
+      return {
+        height: bounds.height,
+        nameFits: nameEl instanceof HTMLElement && nameEl.scrollWidth <= nameEl.clientWidth + 1,
+        dotFits: dotEl.getBoundingClientRect().right <= bounds.right,
+      };
+    });
+
+    expect(minWidthLayout).toEqual({ height: 36, nameFits: true, dotFits: true });
     await browser.evaluate(() => localStorage.removeItem("dex-sidebar-width"));
     await app.open(path);
-    await expect(quota).toContainText("5h 4% · 7d 22%");
+    await expect(quota).toContainText("5h 100%");
     await app.screenshot("quota-desktop-light");
+
+    // Outside a provider-scoped Bot page, the row stays consistent as "Quota" with the same height.
+    await app.open("/board");
+    const genericQuota = screen.getByRole("button", /^Quota,/);
+    await expect(genericQuota).toContainText("Quota");
+    await expect(genericQuota).not.toContainText("CLI");
+    await app.open(path);
+    await expect(quota).toContainText("5h 100%");
 
     await quota.click();
     await expect(full).toHaveAttribute("aria-valuetext", "100% used");
@@ -92,7 +136,7 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
 
     await browser.evaluate(() => localStorage.setItem("dex-theme", "dark"));
     await app.open(path);
-    await expect(quota).toContainText("5h 4% · 7d 22%");
+    await expect(quota).toContainText("5h 100%");
     await app.screenshot("quota-desktop-dark");
     await quota.click();
     await expect(full).toBeVisible();
@@ -134,7 +178,7 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await app.open("/bots");
     const tabs = screen.getByRole("navigation", "Primary navigation");
     await expect(tabs).toBeVisible();
-    await screen.getByRole("button", /^CLI quota,/).click();
+    await screen.getByRole("button", /^Quota,/).click();
     await expect(browser.locator(".dex-mobile-tabbar")).toHaveCount(0);
     await expect(full).toBeVisible();
     await expect(section.getByText("Claude and GPT models · Five Hour Limit", { exact: true })).toBeVisible();

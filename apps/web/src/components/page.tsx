@@ -59,7 +59,7 @@ function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode 
   const hasRight = Boolean(actions || activity);
 
   return (
-    <header className="dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar pr-2 pl-3 sm:bg-card sm:pl-4">
+    <header className="dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar pr-2 pl-3 sm:bg-card sm:px-4">
       <MobileBackLink />
       <MenuButton />
       <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none max-sm:justify-center max-sm:text-base max-sm:tracking-tight">
@@ -171,6 +171,8 @@ type PageProps = {
   description?: ReactNode;
   badge?: ReactNode;
   actions?: ReactNode;
+  /** Desktop-aligned page actions shown beside the content heading instead of the pane title bar. */
+  contentActions?: ReactNode;
   /** A control that switches between the pages of this area, shown above the content. */
   toolbar?: ReactNode;
   sideNavigation?: ReactNode;
@@ -196,6 +198,7 @@ export function FramedPage(props: PageProps) {
     description,
     badge,
     actions,
+    contentActions,
     toolbar,
     sideNavigation,
     wide,
@@ -255,18 +258,28 @@ export function FramedPage(props: PageProps) {
         )}
       >
         {inTitleBar ? (
-          <div className={cn("mb-6", description ? "max-sm:mb-4" : "max-sm:sr-only max-sm:mb-0")}>
-            <h1
-              id="page-title"
-              tabIndex={-1}
-              className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
-            >
-              {title}
-            </h1>
-            {description ? (
-              <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground max-sm:mt-0">
-                {description}
-              </p>
+          <div
+            className={cn(
+              "mb-6 flex items-start justify-between gap-4",
+              description ? "max-sm:mb-4" : "max-sm:sr-only max-sm:mb-0",
+            )}
+          >
+            <div className="min-w-0 flex-1">
+              <h1
+                id="page-title"
+                tabIndex={-1}
+                className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
+              >
+                {title}
+              </h1>
+              {description ? (
+                <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground max-sm:mt-0">
+                  {description}
+                </p>
+              ) : null}
+            </div>
+            {contentActions ? (
+              <div className="hidden shrink-0 flex-wrap items-center gap-2 sm:flex">{contentActions}</div>
             ) : null}
           </div>
         ) : (
@@ -393,19 +406,6 @@ export function Section({
   );
 }
 
-export function Tray({ className, ...props }: ComponentPropsWithRef<"div">) {
-  return (
-    <div
-      data-slot="tray"
-      className={cn(
-        "dex-tray rounded-2xl border border-border bg-background p-2 dex-touch:rounded-dex-group dex-touch:border-0 dex-touch:bg-card dex-touch:p-0",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
 export function InsetCard({ className, ...props }: ComponentPropsWithRef<"div">) {
   return (
     <div
@@ -428,11 +428,7 @@ export function Panel({
   trayClassName?: string;
   children: ReactNode;
 }) {
-  return (
-    <Tray className={cn("dex-group", trayClassName)}>
-      <InsetCard className={className}>{children}</InsetCard>
-    </Tray>
-  );
+  return <InsetCard className={cn("dex-group", trayClassName, className)}>{children}</InsetCard>;
 }
 
 /** Label-left and value-right rows, like upstream TextRow, divided by hairlines. Labels are unique. */

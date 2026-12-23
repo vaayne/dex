@@ -22,13 +22,13 @@ test("switches between Plush and Flat Bloub avatars with offline textures and re
   await expect(sidebarDefault).toHaveAttribute("data-avatar-spec", "bloub:plush:nexo");
   await expect(sidebarDefault).toHaveAttribute("data-avatar-animated", "false");
 
-  // Small sidebar avatar passes the 20px size prop for crisp eye rendering.
+  // Expanded sidebar avatar passes the 32px size prop for expressive Bloub rendering.
   const sidebarSvg = browser.locator(
     '#desktop-sidebar nav[aria-label="Bots"] a[href="/b/default"] [data-avatar-spec] > svg',
   );
 
-  await expect(sidebarSvg).toHaveAttribute("width", "20");
-  await expect(sidebarSvg).toHaveAttribute("height", "20");
+  await expect(sidebarSvg).toHaveAttribute("width", "32");
+  await expect(sidebarSvg).toHaveAttribute("height", "32");
 
   // Preview Thinking toggle activates thinking state in the live preview.
   await screen.getByRole("button", "Thinking", { exact: true }).click();
@@ -212,15 +212,25 @@ test("maps legacy mascot avatars cleanly and animates running bot avatars in sid
 
   await app.open(`/b/${legacyBot.id}`);
 
-  const sidebarAvatar = browser.locator(
-    `#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${legacyBot.id}"] [data-avatar-spec]`,
-  );
-
+  const sidebarRowSelector = `#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${legacyBot.id}"]`;
+  const sidebarRow = browser.locator(sidebarRowSelector);
+  const sidebarAvatar = browser.locator(`${sidebarRowSelector} [data-avatar-spec]`);
+  const sidebarFallbackDot = browser.locator(`${sidebarRowSelector} [data-working-fallback-dot]`);
   const headerAvatar = browser.locator(".dex-pane-titlebar [data-avatar-spec]").first();
 
   await expect(sidebarAvatar).toHaveAttribute("data-avatar-spec", "bloub:plush:yoshi");
   await expect(sidebarAvatar).toHaveAttribute("data-avatar-state", "thinking");
   await expect(sidebarAvatar).toHaveAttribute("data-avatar-animated", "true");
+  await expect(sidebarRow).toHaveAttribute("aria-label", /Working/);
+  await expect(sidebarRow).not.toContainText("Running");
+  await expect(sidebarFallbackDot).toHaveCount(0);
+
+  // Reduced motion freezes the thinking animation and restores the subtle working dot fallback.
+  await browser.emulateMedia({ reducedMotion: "reduce" });
+  await expect(sidebarAvatar).toHaveAttribute("data-avatar-animated", "false");
+  await expect(sidebarFallbackDot).toHaveCount(1);
+  await browser.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(sidebarFallbackDot).toHaveCount(0);
 
   await expect(headerAvatar).toHaveAttribute("data-avatar-spec", "bloub:plush:yoshi");
   await expect(headerAvatar).toHaveAttribute("data-avatar-state", "thinking");

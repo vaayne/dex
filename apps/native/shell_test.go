@@ -166,7 +166,7 @@ func TestUserGetsMacCommandsAndAppearanceInTheSameWorkspace(t *testing.T) {
 
 func TestUserGetsMacDragAreasOnlyWithATitleBar(t *testing.T) {
 	t.Parallel()
-	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 48, Left: 80}}
+	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 52, Left: 80}}
 	var geometry hostCapabilitiesPayload
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		host := workspaceHost{}
@@ -176,10 +176,10 @@ func TestUserGetsMacDragAreasOnlyWithATitleBar(t *testing.T) {
 		cx.Effect(func() { geometry = workspaceGeometry(cx, true, false) })
 		return shell.workspace(cx)
 	}, nsgotest.Environment(env), nsgotest.Size(800, 640))
-	if top, leading := app.Find("id:mac-titlebar-drag-top").Bounds(), app.Find("id:mac-titlebar-drag-leading").Bounds(); top.Size.Height != 8 || top.Size.Width != 800 || leading.Size.Width != 52 || leading.Size.Height != 48 {
+	if top, leading := app.Find("id:mac-titlebar-drag-top").Bounds(), app.Find("id:mac-titlebar-drag-leading").Bounds(); top.Size.Height != 8 || top.Size.Width != 800 || leading.Size.Width != 52 || leading.Size.Height != 52 {
 		t.Fatalf("drag areas: top %+v, leading %+v", top, leading)
 	}
-	if geometry.TitlebarHeight == nil || *geometry.TitlebarHeight != 48 || geometry.TrafficLightWidth == nil || *geometry.TrafficLightWidth != 80 {
+	if geometry.TitlebarHeight == nil || *geometry.TitlebarHeight != 52 || geometry.TrafficLightWidth == nil || *geometry.TrafficLightWidth != 80 {
 		t.Fatalf("missing title bar geometry: %+v", geometry)
 	}
 	for _, next := range []core.Environment{

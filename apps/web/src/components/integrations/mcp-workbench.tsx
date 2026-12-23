@@ -53,7 +53,7 @@ import { Confirm } from "../confirm";
 import { SettingsDrawer } from "../dialog";
 import { Failure, Loading, Spinner } from "../feedback";
 import { Field, Input, RadioSegments, Select } from "../form";
-import { Facts, Mono, Note, Panel } from "../page";
+import { Facts, Mono, Note } from "../page";
 import { Button } from "../ui/button";
 import { StatusBadge, type StatusBadgeStatus, type StatusBadgeTone } from "../ui/status-badge";
 import { Switch } from "../ui/switch";
@@ -66,6 +66,7 @@ import {
   WorkbenchEmpty,
   WorkbenchFilterPills,
   WorkbenchSearch,
+  WorkbenchSurface,
   workbenchIconTile,
 } from "./workbench";
 
@@ -310,7 +311,7 @@ export function McpWorkbench({
           {scope.kind === "shared" && presetsExpanded ? (
             <Select
               aria-label="MCP category"
-              className="h-8 rounded-lg border-border bg-card text-xs sm:bg-sidebar dark:sm:bg-background sm:w-48"
+              className="h-8 rounded-lg border-input bg-popover text-xs sm:w-48"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
             >
@@ -348,7 +349,12 @@ export function McpWorkbench({
           description="Reauthorize, edit, or reload affected servers below so Bots can call their tools."
           action={
             statusFilter !== "attention" ? (
-              <Button size="xs" variant="secondary" onClick={() => setStatusFilter("attention")}>
+              <Button
+                size="xs"
+                variant="secondary"
+                className="rounded-md"
+                onClick={() => setStatusFilter("attention")}
+              >
                 Show issues
               </Button>
             ) : undefined
@@ -358,7 +364,7 @@ export function McpWorkbench({
 
       {filter === "All" || filter === "Configured" ? (
         visibleServers.length ? (
-          <Panel>
+          <WorkbenchSurface>
             <ul role="list" className="divide-y divide-border">
               {visibleServers.map((server) => (
                 <McpServerRow
@@ -369,7 +375,7 @@ export function McpWorkbench({
                 />
               ))}
             </ul>
-          </Panel>
+          </WorkbenchSurface>
         ) : servers ? (
           <WorkbenchEmpty
             icon={<Plug className="size-4" />}
@@ -400,6 +406,7 @@ export function McpWorkbench({
                 <Button
                   size="sm"
                   variant="outline"
+                  className="rounded-lg px-3"
                   onClick={() => {
                     setStatusFilter("all");
                     search.setText("");
@@ -426,7 +433,8 @@ export function McpWorkbench({
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
+                size="sm"
+                className="rounded-lg px-3 text-xs"
                 aria-expanded={presetsExpanded}
                 onClick={() => setShowPresets((open) => !open)}
               >
@@ -468,7 +476,7 @@ export function McpWorkbench({
                       </Button>
                     ) : null}
                   </div>
-                  <Panel>
+                  <WorkbenchSurface>
                     <ul
                       role="list"
                       className="dex-directory grid grid-cols-1 gap-x-8 gap-y-4 p-4 md:grid-cols-2"
@@ -494,7 +502,7 @@ export function McpWorkbench({
                             size="sm"
                             variant="outline"
                             aria-label={`Add ${preset.title}`}
-                            className="pointer-fine:opacity-0 pointer-fine:group-focus-within/preset:opacity-100 pointer-fine:group-hover/preset:opacity-100"
+                            className="rounded-lg px-3 pointer-fine:opacity-0 pointer-fine:group-focus-within/preset:opacity-100 pointer-fine:group-hover/preset:opacity-100"
                             onClick={(event) => onAdd(event.currentTarget, preset)}
                           >
                             Add
@@ -502,7 +510,7 @@ export function McpWorkbench({
                         </li>
                       ))}
                     </ul>
-                  </Panel>
+                  </WorkbenchSurface>
                 </div>
               ))}
             </section>
@@ -532,18 +540,19 @@ export function McpWorkbench({
                 <p className="text-xs text-muted-foreground">No matching servers in MCP Registry.</p>
               ) : null}
               {entries.length > 0 ? (
-                <Panel>
+                <WorkbenchSurface>
                   <ul role="list" className="divide-y divide-border">
                     {entries.map((entry) => (
                       <RegistryRow key={`${entry.name}:${entry.version}`} entry={entry} onAdd={onAdd} />
                     ))}
                   </ul>
-                </Panel>
+                </WorkbenchSurface>
               ) : null}
               {registryQuery.hasNextPage && !registryQuery.isFetchNextPageError ? (
                 <Button
                   size="sm"
                   variant="outline"
+                  className="rounded-lg px-3"
                   disabled={registryQuery.isFetchingNextPage}
                   onClick={() => void registryQuery.fetchNextPage()}
                 >
@@ -645,7 +654,7 @@ function McpServerRow({
             <Button
               size="xs"
               variant={server.oauth === "reauthorize" ? "default" : "outline"}
-              className="relative z-10"
+              className="relative z-10 rounded-md px-2.5"
               disabled={authorize.isPending}
               onClick={() => authorize.mutate({ name: server.name, scope: server.scope })}
             >
@@ -1620,6 +1629,7 @@ function RegistryRow({ entry, onAdd }: { entry: McpCatalogEntry; onAdd: AddMcpPr
               <Button
                 size="sm"
                 variant="outline"
+                className="rounded-lg px-3"
                 aria-label={remotes.length > 1 ? `Add ${title} at ${remote.url}` : `Add ${title}`}
                 onClick={(event) => onAdd(event.currentTarget, registryDraft(entry, remote))}
               >
@@ -1637,7 +1647,7 @@ function RegistryRow({ entry, onAdd }: { entry: McpCatalogEntry; onAdd: AddMcpPr
 
 export function ReloadMcpButton({ pending, onClick }: { pending: boolean; onClick: () => void }) {
   return (
-    <Button variant="secondary" size="sm" disabled={pending} onClick={onClick}>
+    <Button variant="secondary" size="sm" className="rounded-lg px-3" disabled={pending} onClick={onClick}>
       <RefreshCw className={cn("size-3.5", pending && "dex-anim-spin-fast")} aria-hidden />
       <span>{pending ? "Reloading…" : "Reload"}</span>
     </Button>

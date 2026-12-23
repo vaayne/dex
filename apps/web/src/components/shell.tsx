@@ -548,7 +548,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
                 aria-label="Hide sidebar"
                 title="Hide sidebar"
                 onClick={toggleSidebar}
-                className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <PanelLeft size={16} />
               </button>

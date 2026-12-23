@@ -481,13 +481,17 @@ function geometry(event: Event) {
 
   const { top, right, bottom, left, keyboard, trafficLightWidth, titlebarHeight } = sizes.data;
   const values = [top, right, bottom, left, keyboard, trafficLightWidth, titlebarHeight];
-  const { style } = document.documentElement;
+  const root = document.documentElement;
+  const { style } = root;
   geometryProperties.forEach((property, index) => {
     const value = values[index];
 
     if (value !== undefined) style.setProperty(property, `${value}px`);
     else style.removeProperty(property);
   });
+
+  if (titlebarHeight !== undefined && titlebarHeight > 0) root.dataset.macosTitlebar = "true";
+  else delete root.dataset.macosTitlebar;
 
   const keyboardChanged = nativeKeyboardHeight !== keyboard;
   nativeKeyboardHeight = keyboard;
@@ -503,8 +507,10 @@ function clearGeometry() {
   injected = undefined;
   nativeKeyboardHeight = 0;
 
-  if (globalThis.document)
+  if (globalThis.document) {
+    delete document.documentElement.dataset.macosTitlebar;
     geometryProperties.forEach((property) => document.documentElement.style.removeProperty(property));
+  }
 
   notifyHostListeners();
 }

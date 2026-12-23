@@ -38,7 +38,7 @@ import { AdaptiveOverlay, SettingsDrawer } from "../dialog";
 import { Failure, Loading, Spinner } from "../feedback";
 import { Field, Input, Textarea } from "../form";
 import { MarkdownBody } from "../markdown-body";
-import { Mono, Note, Panel } from "../page";
+import { Mono, Note } from "../page";
 import { Button } from "../ui/button";
 import { StatusBadge } from "../ui/status-badge";
 import {
@@ -49,6 +49,7 @@ import {
   WorkbenchEmpty,
   WorkbenchFilterPills,
   WorkbenchSearch,
+  WorkbenchSurface,
   workbenchIconTile,
 } from "./workbench";
 
@@ -226,7 +227,12 @@ export function SkillsWorkbench({
           ) : null}
           {extraActions}
           {!onCreateOpenChange ? (
-            <Button size="xs" variant="outline" onClick={() => setCreateOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-lg px-3"
+              onClick={() => setCreateOpen(true)}
+            >
               <Plus aria-hidden /> New skill
             </Button>
           ) : null}
@@ -244,7 +250,12 @@ export function SkillsWorkbench({
           }
           description="Invalid skills are skipped from Bot prompts. Open a skill below to inspect or fix SKILL.md."
           action={
-            <Button size="xs" variant="secondary" onClick={() => setScopeFilter("attention")}>
+            <Button
+              size="xs"
+              variant="secondary"
+              className="rounded-md"
+              onClick={() => setScopeFilter("attention")}
+            >
               Show errors
             </Button>
           }
@@ -252,7 +263,7 @@ export function SkillsWorkbench({
       ) : null}
 
       {visibleSkills.length > 0 ? (
-        <Panel>
+        <WorkbenchSurface>
           <ul role="list" className="divide-y divide-border">
             {visibleSkills.map((skill) => (
               <li
@@ -307,7 +318,7 @@ export function SkillsWorkbench({
               </li>
             ))}
           </ul>
-        </Panel>
+        </WorkbenchSurface>
       ) : skills ? (
         <WorkbenchEmpty
           icon={<BookOpen className="size-4" />}
@@ -334,6 +345,7 @@ export function SkillsWorkbench({
               <Button
                 size="sm"
                 variant="outline"
+                className="rounded-lg px-3"
                 onClick={() => {
                   search.setText("");
                   setScopeFilter("all");
@@ -394,7 +406,7 @@ export function SkillsWorkbench({
             <p className="text-xs text-muted-foreground">No matching skills in catalog.</p>
           ) : null}
           {catalogSkills.length > 0 ? (
-            <Panel>
+            <WorkbenchSurface>
               <ul role="list" className="divide-y divide-border">
                 {catalogSkills.map((skill) => {
                   const source = skillSource(skill.sourceUrl);
@@ -439,7 +451,7 @@ export function SkillsWorkbench({
                           size="sm"
                           variant="outline"
                           aria-label={`Install ${skill.name}`}
-                          className="shrink-0"
+                          className="shrink-0 rounded-lg px-3"
                           onClick={() => onInstallCatalog(skill)}
                         >
                           Install
@@ -449,12 +461,13 @@ export function SkillsWorkbench({
                   );
                 })}
               </ul>
-            </Panel>
+            </WorkbenchSurface>
           ) : null}
           {catalogQuery.hasNextPage && !catalogQuery.isFetchNextPageError ? (
             <Button
               size="sm"
               variant="outline"
+              className="rounded-lg px-3"
               disabled={catalogQuery.isFetchingNextPage}
               onClick={() => void catalogQuery.fetchNextPage()}
             >

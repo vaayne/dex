@@ -50,7 +50,7 @@ import { Confirm } from "../confirm";
 import { AdaptiveOverlay, SettingsDrawer } from "../dialog";
 import { Failure, Loading } from "../feedback";
 import { Field, Select } from "../form";
-import { Facts, Mono, Note, Panel, Section } from "../page";
+import { Facts, Mono, Note, Section } from "../page";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -71,6 +71,7 @@ import {
   WorkbenchEmpty,
   WorkbenchFilterPills,
   WorkbenchSearch,
+  WorkbenchSurface,
   workbenchIconTile,
 } from "./workbench";
 
@@ -251,8 +252,9 @@ export function PluginsWorkbench({
               {!externalFileInputRef ? (
                 <Button
                   type="button"
-                  size="xs"
+                  size="sm"
                   variant="outline"
+                  className="rounded-lg px-3"
                   disabled={preview.isPending}
                   onClick={() => fileInputRef.current?.click()}
                 >
@@ -277,7 +279,12 @@ export function PluginsWorkbench({
               }
               description="Inspect hook errors or Source failures below to restore delivery."
               action={
-                <Button size="xs" variant="secondary" onClick={() => setStatusFilter("attention")}>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  className="rounded-md"
+                  onClick={() => setStatusFilter("attention")}
+                >
                   Show issues
                 </Button>
               }
@@ -298,8 +305,9 @@ export function PluginsWorkbench({
                 description="Try clearing your search or switching the status filter."
                 action={
                   <Button
-                    size="xs"
+                    size="sm"
                     variant="outline"
+                    className="rounded-lg px-3"
                     onClick={() => {
                       setSearch("");
                       setStatusFilter("all");
@@ -319,7 +327,7 @@ export function PluginsWorkbench({
           </Section>
 
           <Section title="Available plugins">
-            <Panel>
+            <WorkbenchSurface>
               <ul role="list" className="divide-y divide-border">
                 {filteredBuiltins.map((builtIn) => {
                   const name = builtIn.manifest.name;
@@ -364,6 +372,7 @@ export function PluginsWorkbench({
                         <Button
                           variant="outline"
                           size="xs"
+                          className="rounded-md px-2.5"
                           disabled={preview.isPending}
                           onClick={() => {
                             install.reset();
@@ -377,7 +386,7 @@ export function PluginsWorkbench({
                   );
                 })}
               </ul>
-            </Panel>
+            </WorkbenchSurface>
           </Section>
         </>
       ) : null}
@@ -461,7 +470,7 @@ export function BotPluginsWorkbench({ botId }: { botId: string }) {
                 />
               </div>
             ) : null}
-            <Panel>
+            <WorkbenchSurface>
               <ul role="list" className="divide-y divide-border">
                 {visible.map((plugin) => (
                   <li key={plugin.name} className="px-4 py-3 [overflow-wrap:anywhere]">
@@ -500,7 +509,7 @@ export function BotPluginsWorkbench({ botId }: { botId: string }) {
                   </li>
                 ))}
               </ul>
-            </Panel>
+            </WorkbenchSurface>
           </div>
         ) : (
           <WorkbenchEmpty
@@ -529,7 +538,7 @@ function PermissionsSummary({ permissions }: { permissions: PluginPermissions })
 
   return (
     <div className="space-y-3 text-xs break-words">
-      <Panel>
+      <DrawerCard>
         <dl className="divide-y divide-border">
           <PermissionLine label="Secrets" value={permissions.secrets.join(", ") || "None"} />
           <PermissionLine label="Network" value={permissions.origins.join(", ") || "None"} />
@@ -546,7 +555,7 @@ function PermissionsSummary({ permissions }: { permissions: PluginPermissions })
             }
           />
         </dl>
-      </Panel>
+      </DrawerCard>
       <div className="rounded-xl border border-border bg-muted/30 px-3.5 py-3">
         <p className="text-xs font-medium text-foreground">Events</p>
         {rules.length ? (
@@ -636,7 +645,7 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
   const issue = hasHookIssue(plugin) || sourceErrors > 0;
 
   return (
-    <Panel className="divide-y divide-border">
+    <WorkbenchSurface className="divide-y divide-border">
       <div className="space-y-3 px-4 py-3.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -726,7 +735,7 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
       <div className="bg-muted/20 px-4 py-3 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-xs font-medium text-muted-foreground">Sources</h4>
-          <Button variant="ghost" size="xs" onClick={() => setDialog("source")}>
+          <Button variant="ghost" size="xs" className="rounded-md" onClick={() => setDialog("source")}>
             <Plus className="size-3" aria-hidden /> Create Source
           </Button>
         </div>
@@ -784,7 +793,7 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
           onConfirm={() => remove.mutate()}
         />
       ) : null}
-    </Panel>
+    </WorkbenchSurface>
   );
 }
 
@@ -829,7 +838,13 @@ function SourceRow({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {plugin.manifest.config.secrets.map((secretName) => (
-            <Button key={secretName} size="xs" variant="outline" onClick={() => setSecret(secretName)}>
+            <Button
+              key={secretName}
+              size="xs"
+              variant="outline"
+              className="rounded-md px-2.5"
+              onClick={() => setSecret(secretName)}
+            >
               <KeyRound className="size-3" aria-hidden /> Set {secretName}
             </Button>
           ))}

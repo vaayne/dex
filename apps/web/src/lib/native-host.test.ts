@@ -73,9 +73,10 @@ test.each([
 ] as const)("the %s event replaces UA features until the next handshake", (shell, navigation) => {
   const { page } = androidHost("DexWorkspace/1 DexShell/2 DexPlatform/macOS DexHtmlPreview/1");
   const styles = new Map<string, string>();
+  const dataset: Record<string, string> = {};
   vi.stubGlobal("document", {
     documentElement: {
-      dataset: {},
+      dataset,
       style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
     },
   });
@@ -439,9 +440,10 @@ test("the thin shell reads keyboard and optional title bar measurements until th
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { page } = androidHost(thinAgent);
   const styles = new Map<string, string>();
+  const dataset: Record<string, string> = {};
   vi.stubGlobal("document", {
     documentElement: {
-      dataset: {},
+      dataset,
       style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
     },
   });
@@ -466,20 +468,28 @@ test("the thin shell reads keyboard and optional title bar measurements until th
     emit(291);
     expect(keyboard()).toBe("<span>291</span>");
     expect(hostCapabilities().keyboardHeight).toBe(291);
-    emit(0, { trafficLightWidth: 76, titlebarHeight: 32 });
+    expect(dataset.macosTitlebar).toBeUndefined();
+    emit(0, { trafficLightWidth: 76, titlebarHeight: 52 });
     expect(keyboard()).toBe("<span>0</span>");
     expect(styles.get("--dex-traffic-light-width")).toBe("76px");
-    expect(styles.get("--dex-titlebar-height")).toBe("32px");
+    expect(styles.get("--dex-titlebar-height")).toBe("52px");
+    expect(dataset.macosTitlebar).toBe("true");
+    emit(0);
+    expect(dataset.macosTitlebar).toBeUndefined();
+    emit(0, { trafficLightWidth: 76, titlebarHeight: 32 });
+    expect(dataset.macosTitlebar).toBe("true");
     emit(291, { trafficLightWidth: -1 });
     expect(keyboard()).toBe("<span>291</span>");
     page.dispatchEvent(new Event("dex-host-ready"));
     expect(keyboard()).toBe("<span>0</span>");
     expect(styles.size).toBe(0);
-    emit(100, { trafficLightWidth: 80, titlebarHeight: 32 });
+    expect(dataset.macosTitlebar).toBeUndefined();
+    emit(100, { trafficLightWidth: 80, titlebarHeight: 52 });
   } finally {
     stop();
   }
 
   expect(keyboard()).toBe("<span>0</span>");
   expect(styles.size).toBe(0);
+  expect(dataset.macosTitlebar).toBeUndefined();
 });

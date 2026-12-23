@@ -44,17 +44,18 @@ body text, and Geist Mono with a JetBrains Mono fallback for code and IDs.
 See §5 for the display roles and CJK fallbacks.
 
 **Surfaces and layering.** Use `sidebar` for the workspace ground, `card`
-for the main canvas, `background` for trays, and `popover` for floating
-overlays. On desktop (1024px and above with a fine pointer) in both browsers
-and macOS desktop hosts, inset the main canvas and apply `rounded-3xl` and
-`shadow-pane`, with macOS local vibrancy keeping the outer shell and sidebar
-transparent behind the raised canvas. Mobile and touch hosts use a full-bleed
-canvas. Use a shared `Tray` to group content and
-an `InsetCard` for each raised paper card inside the tray. Use a surface
-step, hairline, and role-specific shadow to show the layers. Give each
-core screen a display-tier title (at least 24px at weight 560 or higher)
-and two distinct background layers. Below 640px, use one centered page
-title in the 56px header and hide the content heading visually.
+for the main canvas, `background` for recessed wells, and `popover` for raised
+single-layer cards and floating overlays. On desktop (1024px and above with a
+fine pointer) in both browsers and macOS desktop hosts, inset the main canvas
+and apply `rounded-3xl` and `shadow-pane`, with macOS local vibrancy keeping
+the outer shell and sidebar transparent behind the raised canvas. Mobile and
+touch hosts use a full-bleed canvas. Group in-flow content with a single-layer
+`InsetCard` / `Panel` (`rounded-xl border border-border bg-popover
+shadow-inset-card`) rather than nested outer tray shells. Use a surface step,
+hairline, and role-specific shadow to show the layers. Give each core screen a
+display-tier title (at least 24px at weight 560 or higher) and two distinct
+background layers. Below 640px, use one centered page title in the 56px header
+and hide the content heading visually.
 
 **Actions and selection.** Use a vertical tomato gradient on primary buttons.
 Use a tomato tint and dark tomato ink for current sidebar rows. Use a warm
@@ -64,8 +65,13 @@ or modal context. Apply skins in `apps/web/src/styles.css` through
 `apps/web/src/components/ui/*.tsx` intact.
 
 **State and avatars.** Use step-9 dots and step-3 tints for status. Keep the
-text or shape that identifies each state. Give Bot avatars 20px inline on
-desktop, 24px in lists, and 40px on touch hosts.
+text or shape that identifies each state. Give Bloub Bot avatars 32px in the
+desktop sidebar (expanded and icon rail), 28px in the desktop Chat header,
+20px inline in compact metadata, and 40px on touch hosts. When an animated
+Bloub avatar in the sidebar displays `thinking` for a running Bot, omit the
+redundant right-side `Running` text and green dot while preserving the
+accessible label (keep a subtle dot fallback for uploaded images or
+`prefers-reduced-motion`).
 
 **Motion.** Entrances use the rise-in (`dex-rise-in`): opacity and blur settle
 while rising 8px over 1100ms on the strong ease curve, staggered where lists
@@ -96,13 +102,18 @@ text enlarges, never crop focus or body text.
 
 **Sidebar and drawer.** Keep Workspace links in this order: Board, Artifacts,
 Integrations. Keep Search, the Bots list with live status, and the footer
-with CLI quota, workspace switching where available, and Settings. On desktop,
-expanded rows share 8px side padding, a 20px first column, a 10px column gap,
-and 36px height. Body text starts 46px from the sidebar's inner edge at every
-sidebar width (180–380). Center icons and Bot avatars in the first column and
-keep the same links in the 52px icon rail. Give tablet drawer rows at least
-44px touch targets. Anchor the drawer footer below the scrolling Bots list.
-Keep Session navigation in the Chat header.
+with Quota, workspace switching where available, and Settings. On desktop,
+expanded rows share 8px side padding, a 28px first column, and a 10px column
+gap (36px height for Workspace, Quota, and Settings rows; 40px height for Bot
+rows so 32px Bloub avatars breathe). Body text starts 54px from the sidebar's
+inner edge at every sidebar width (180–380). Center icons, provider logos, and
+Bot avatars in the first column and keep the same links in the 52px icon rail
+(40px Bot targets). Style the footer Quota entry as a lightweight borderless
+navigation row (`rounded-lg`, matching Settings) showing the current provider's
+full name and single tightest window summary (hiding the period prefix below
+208px) or `Quota` with a status dot when no provider is scoped. Give tablet
+drawer rows at least 44px touch targets. Anchor the drawer footer below the
+scrolling Bots list. Keep Session navigation in the Chat header.
 
 **Session Switcher.** Use a 440px Header Popover on desktop (`⌘J` / `Ctrl+J`)
 and a Bottom Sheet on phones (no horizontal swipe gestures on mobile). On
@@ -204,7 +215,7 @@ widths move the control below and keep the same target size.
      utility bar separated by a soft hairline). HTML Artifact previews stay
      expanded by default and collapse smoothly back onto the Tier 1 Editorial
      Rail.
-  3. **Tier 3 — Focal Attention**: Reserve elevated `Tray` + `InsetCard`
+  3. **Tier 3 — Focal Attention**: Reserve elevated single-layer `InsetCard`
      framing for human input gates (`QuestionCard` / approvals) and reserve
      soft warm tint + primary action emphasis for `in_review` / `blocked` Tasks.
 - **Do** preserve all Process Card semantics on the Tier 1 Editorial Rail: one
@@ -220,8 +231,10 @@ widths move the control below and keep the same target size.
   `prefers-reduced-motion`; direct single-step display on finished single-step
   turns; and keeping human approval, child, Task, and Artifact Version surfaces
   outside the Process block in both states.
-- **Do** use the shared Tray and InsetCard for nested surfaces. Use the
-  approved semantic gradients and the named scale. Avoid arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
+- **Do** use single-layer `InsetCard` / `Panel` surfaces on top of the canvas
+  rather than nested double-bordered trays. Use the approved semantic gradients
+  and the named scale. Avoid arbitrary pixel sizes (`text-[13px]`) or palette
+  colors (`bg-blue-500`).
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or
   Desktop tiers from the available window size and keep touch-first ergonomics
   on touch devices.
@@ -390,7 +403,7 @@ exception above. Nothing derived or exceptional may be cited as Spectrum.
 | T3  | Title style (bold) for need-to-know text: file/task names, cards, panels; Detail is smaller, medium weight, muted                                                                                  | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#type-styles-1)                                                      | Markdown h1/h2 bold; Board section titles 16px display; metadata/hints Detail-medium                                                                                        | Design-contract title/colour checks; review                                                            |
 | L1  | Layout spacing tokens are the geometric set 1...96; smaller = tighter, larger = more independent; fixed 8px-multiple grids are rejected                                                            | O — [Layout spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/layout-spacing) ("Why not a fixed grid?")                              | Paragraph/block rhythm 12px, list items 4px, sections 24px; lint token set                                                                                                  | `check-design-lint` spacing-literal + spacing utilities; self-test fixtures                            |
 | C1  | Component-internal spacing uses per-component semantic values; density steps collections/containers by one token                                                                                   | O — [Component spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/component-spacing)                                                  | Pointer/Touch densities (E3); 10/14px inside components only (E9)                                                                                                           | Lint distinguishes literals from utilities; self-test fixtures                                         |
-| C2  | Containers separate by background step, border without fill, or spacing (least emphasis); emphasized/shadowed containers sparingly, generally one group per page; padding by size 8/12/16/24/32/40 | O — [Containers](https://spectrum.adobe.com/foundations/layout-and-structure/containers)                                                                        | Use `shadow-pane` on the desktop canvas. Use `shadow-inset-card` on InsetCard inside Tray.                                                                                  | Lint reserves `shadow-card` for approved floating surfaces. Check tray and pane layers in the browser. |
+| C2  | Containers separate by background step, border without fill, or spacing (least emphasis); emphasized/shadowed containers sparingly, generally one group per page; padding by size 8/12/16/24/32/40 | O — [Containers](https://spectrum.adobe.com/foundations/layout-and-structure/containers)                                                                        | Use `shadow-pane` on the desktop canvas. Use `shadow-inset-card` on single-layer `InsetCard` / `Panel` surfaces.                                                            | Lint reserves `shadow-card` for approved floating surfaces. Check card and pane layers in the browser. |
 | A1  | High-attention elements sparingly; only one element or group high per page; shadow and high-contrast colour both spend attention                                                                   | O — [Attention hierarchy](https://spectrum.adobe.com/foundations/composition/attention-hierarchy)                                                               | Give Needs you a dot and reason tag. Use a tomato tint and a 3px marker for the current sidebar row. Use `shadow-composer` for the floating composer.                       | Check Board alignment, sidebar selection, and Chat focus in captures.                                  |
 | B1  | Button states default/hover/down/keyboard-focus/disabled; focus = hover visual + ring; side padding = half the height; pending only for quick actions                                              | O — [Button](https://spectrum.adobe.com/web/rsp/components/button)                                                                                              | Use a tomato gradient, a `primary-highlight` top edge, and `shadow-primary` for primary and accent buttons. Add press feedback and a focus ring.                            | Check the focus ring and at least 4.5:1 text contrast across the gradient in every state.              |
 | B2  | Text field states default/hover/focus/disabled/error; every field labelled; help text is not placeholder text                                                                                      | O — [Text field](https://spectrum.adobe.com/web/rsp/components/text-field)                                                                                      | `form` fields and model pickers: border ground, hover boundary, focus ring, error ring                                                                                      | Contract tabs to a visible ring; review                                                                |
@@ -490,7 +503,7 @@ The theme generator takes shadow colors from Radix alpha steps in
 | Utility             | Generated variable        | Use                                                                |
 | ------------------- | ------------------------- | ------------------------------------------------------------------ |
 | `shadow-pane`       | `--dex-shadow-pane`       | Inset main canvas on desktop browsers and macOS desktop hosts      |
-| `shadow-inset-card` | `--dex-shadow-inset-card` | InsetCard in a Tray                                                |
+| `shadow-inset-card` | `--dex-shadow-inset-card` | Single-layer `InsetCard` / `Panel` surface                         |
 | `shadow-composer`   | `--dex-shadow-composer`   | Floating Chat composer                                             |
 | `shadow-primary`    | `--dex-shadow-primary`    | Primary and accent button skin                                     |
 | `shadow-card`       | `--dex-shadow-card`       | Provider model listbox, jump-to-latest button, and activity island |
@@ -574,17 +587,26 @@ sets the order of the shell and workspace changes.
   and Mobile Web: `Artifacts`, `Remote desktop: <Runner>` when available,
   `Automations` (failure dot), and `Bot settings` (unsaved-draft dot). Show one
   `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
-  the Bots header and CLI quota in the Bots page. Mobile headers use 56px
+  the Bots header and Quota in the Bots page. Mobile headers use 56px
   (`h-14`). Web subpages use a 44px Back control in the header.
 - **Pad / iPad:** Use a 320 px touch sidebar. Collapse it in landscape and
   save the portrait choice. Show Board, Artifacts, Integrations, Bots, and Settings.
   Open Sessions from the Chat header.
-- **Desktop / macOS:** The sidebar can collapse to a 52 px icon rail (on
-  non-fullscreen macOS windows, the rail expands to at least the host traffic
-  light width so window controls never overlap the raised canvas edge or Chat
-  header avatar, and returns to 52 px in full screen).
-  The Chat header opens the Session Switcher popover. On macOS, `⌘J`
-  opens the same popover through the View menu.
+- **Desktop / macOS:** The sidebar can collapse to a 52 px icon rail. In
+  windowed macOS, NSGo configures a 52 pt hidden title bar (traffic lights
+  centered at 26 pt). When the sidebar is open, the shell uses a 6 px outer
+  inset and 40 px header bars so the traffic lights, the expanded sidebar
+  toggle and Search row, and the main pane header share one 26 pt horizontal
+  centerline. In the compact icon rail, the rail expands to at least
+  `trafficLightWidth` and stacks its controls below the title bar while the
+  main pane header stays centered at 26 pt. When the sidebar is hidden in
+  windowed macOS, the main pane goes full-bleed (no outer inset or corner
+  radius behind the traffic lights), keeps a 52 pt title bar centered at
+  26 pt, and keeps the sidebar toggle button at the same leading coordinate
+  used in the expanded state. Fullscreen clears host title bar geometry and
+  restores the standard desktop inset and 52 px rail. The Chat header opens
+  the Session Switcher popover. On macOS, `⌘J` opens the same popover through
+  the View menu.
 - **Android phones and tablets:** Use the shared touch layout. Android owns
   system Back. The WebView reports whether it can close an overlay or open
   a parent route.
@@ -617,14 +639,15 @@ sets the order of the shell and workspace changes.
   input; child sessions, Tasks, and Automations never light the dot. Do not put
   any Sessions list in the sidebar or drawer on Web or native: sessions are
   reached only through the Session Switcher and the `All sessions` fallback.
-  Desktop geometry for Board, Artifacts, Integrations, Bot, and Settings rows
-  is 8px container inset, 8px row padding, a 20px first column, a 10px column
-  gap, and 36px row height, so titles start 46px from the sidebar edge
-  (the tablet drawer grows rows to at least 44px). Native touch platforms use
-  the theme touch sizes instead: a 40pt first column, a 12pt gap, and 52pt
-  rows. Anchor Settings and workspace switching in the footer. On a docked
-  touch sidebar, that footer is an independent status area below a rule: CLI
-  quota first, then workspace/settings controls.
+  Desktop geometry for Board, Artifacts, Integrations, Bot, Quota, and Settings
+  rows is 8px container inset, 8px row padding, a 28px first column, and a 10px
+  column gap (36px row height for nav/footer rows and 40px for Bot rows), so
+  titles start 54px from the sidebar edge (the tablet drawer grows rows to at
+  least 44px). Native touch platforms use the theme touch sizes instead: a 40pt
+  first column, a 12pt gap, and 52pt rows. Anchor Quota, Settings, and
+  workspace switching in the footer using lightweight borderless navigation
+  rows (`rounded-lg`). On a docked touch sidebar, that footer is an independent
+  status area below a rule: Quota first, then workspace/settings controls.
 - **Session navigation.** Use the shared Session Switcher: a Header Popover on
   desktop and native macOS/iPad, and a Bottom Sheet on phones (Mobile Web,
   iOS, Android). Use the same Session Switcher header, groups, and footer on both surfaces.
@@ -632,8 +655,9 @@ sets the order of the shell and workspace changes.
   and a 2 × 2 grid of cards with live data or shortcuts in the empty state.
   Use warm oat user bubbles and warm paper code blocks with a header.
   Use `ScrollFade` at the transcript edge. Use a floating composer with
-  `rounded-3xl` and `shadow-composer`. Put `QuestionCard` in a `Tray` with
-  `InsetCard` surfaces and mono answer keycaps. After a successful save, show
+  `rounded-3xl` and `shadow-composer`. Render `QuestionCard` as a single-layer
+  `InsetCard` with a tinted attention header and mono answer keycaps. After a
+  successful save, show
   Answer saved before the card closes. Keep the receipt fully visible at
   390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
   shows a direct `[BotAvatar + Bot name]` link to Main chat beside `/` and the
@@ -703,7 +727,8 @@ sets the order of the shell and workspace changes.
   explain script execution and the platform's isolation limits. Keep Source
   available without running scripts. See
   [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
-- **Settings.** Group settings with `Tray` and `InsetCard`. Use the 38 × 22px
+- **Settings.** Group settings in single-layer `Panel` / `InsetCard` surfaces.
+  Use the 38 × 22px
   round-thumb Switch from the shared skin (E10). Keep four Global Settings areas (`General`,
   `Providers`, `Runners`, and `About`). On desktop Web, open Settings directly
   at General. Show horizontal Settings tabs at the top of the main pane.
@@ -720,12 +745,17 @@ sets the order of the shell and workspace changes.
   top-level `Integrations` directory and in each Bot's `Integrations` page as
   four tabs (`MCP | Skills | Plugins | Secrets`) so all capability extensions
   and secret configuration live in one place. Keep `/settings/secrets` and
-  `/b/$botId/secrets` as redirects to the Secrets tab. Lead the MCP view with
-  search, status pills (`All`, `Connected`, `Needs attention`), an attention
-  banner when any server fails or needs OAuth, and connected server cards;
-  collapse official presets behind an explicit toggle unless searching or
-  filtering by category. Use 44px touch targets and an icon-only `+` button on
-  narrow viewports.
+  `/b/$botId/secrets` as redirects to the Secrets tab. Use a single-layer
+  `rounded-xl` surface (`WorkbenchSurface`) for lists, forms, and empty states
+  instead of nested `Tray` + `InsetCard` shells. Align the segmented tabs,
+  search input, category select, and desktop primary action button on one
+  32 px control height and `rounded-lg` radius (`rounded-md` for compact row
+  actions), placing the desktop primary action in the content header row
+  aligned with the list right edge while keeping a 44 px icon-only button in
+  the mobile header. Lead the MCP view with search, status pills (`All`,
+  `Attention`, `Off`), an attention banner when any server fails or needs
+  OAuth, and connected server cards; collapse official presets behind an
+  explicit toggle unless searching or filtering by category.
 - **Bot Profile.** Render Bot settings (`/b/$botId/bot`) as a single-column
   profile page with no top sub-navigation bar: Profile & Model, Instructions,
   inline Channels (drilling into per-channel setup), one Capabilities row
@@ -734,8 +764,9 @@ sets the order of the shell and workspace changes.
   `Bot / Settings / Page` breadcrumbs on both Web and native shells.
 - **Board.** Use one large serif title and three KPI cards at the top.
   Compute Needs you, In progress, and Completed or In review counts from
-  live Board data. Use `Tray` and `InsetCard` for every group. Align the
-  group edges. Put batch actions such as Mark all done in tray footers.
+  live Board data. Render each group with a flat section heading above a
+  single-layer `InsetCard` (no outer `Tray` wrapper). Align the group edges.
+  Put batch actions such as Mark all done in the card footer.
   On desktop (`lg:`), render a Stitch master-detail split: a
   `380px` left task list column (with `QuickAddTask`, `Needs you`,
   `In Progress`, `Up Next`, `Updates`, and collapsed `Completed` groups) beside
@@ -785,8 +816,9 @@ enabled.
   keyboard focus rings, reduced-motion durations, production absence of the
   design preview, mobile touch targets, overlay
   focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
-  52px rail, first-column centers and text starts agree across Board, Bot, and
-  Settings rows within 1px, rows hold 36px (44px in the tablet drawer), and the
+  52px rail, first-column centers and text starts agree across Board, Bot,
+  Quota, and Settings rows within 1px, nav/footer rows hold 36px and Bot rows
+  hold 40px (44px in the tablet drawer), and the
   sidebar contains no Sessions list. Phone tabs and Back links use targets of
   at least 44px.
 - The development-only preview at `/design-preview` (dev server only, E6)
