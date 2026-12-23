@@ -574,9 +574,9 @@ input[type="radio"] {
 /* ── Tier 2: Unified Content Frame (HTML Artifact, Code, Mermaid, GenUI) ── */
 
 .dex-content-frame {
-  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
-  border-radius: var(--radius-xl);
-  background-color: var(--card);
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in srgb, var(--muted) 72%, var(--card));
   overflow: hidden;
   transition:
     border-color var(--dex-duration-200) var(--ease-out-strong),
@@ -584,8 +584,25 @@ input[type="radio"] {
     background-color var(--dex-duration-200) var(--ease-out-strong);
 }
 
+.dark .dex-content-frame {
+  background-color: color-mix(in srgb, var(--background) 78%, var(--card));
+}
+
 .dex-content-frame-bar {
-  background-color: color-mix(in srgb, var(--muted) 58%, var(--card));
+  background-color: transparent;
+}
+
+.dex-frame-action {
+  position: relative;
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .dex-frame-action::after {
+    position: absolute;
+    inset-block: -8px;
+    inset-inline: -4px;
+    content: "";
+  }
 }
 
 .dex-artifact-shell[data-collapsed="true"] {

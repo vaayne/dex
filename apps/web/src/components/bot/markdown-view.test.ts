@@ -104,6 +104,16 @@ test("MermaidBlock renders SVG with Diagram/Code toggle and silent fallback on s
   expect(errorHtml).not.toContain('aria-label="Mermaid view"');
 });
 
+test("fenced code blocks use a single tinted frame and compact 28px header bar", () => {
+  const html = renderToStaticMarkup(createElement(Markdown, { text: "```ts\nconst gap = 12;\n```" }));
+
+  expect(html).toContain("dex-content-frame");
+  expect(html).toContain("dex-content-frame-bar flex h-7");
+  expect(html).toContain("dex-frame-action");
+  expect(html).toContain("dex-code-pre overflow-x-auto bg-transparent");
+  expect(html).not.toContain("min-h-11");
+});
+
 test("renderMermaid safely returns ok=false without throwing on blank input or missing DOM", async () => {
   expect(await renderMermaid("   ", false)).toEqual({ ok: false });
   expect(await renderMermaid("graph TD\n  A --> B", true)).toEqual({ ok: false });

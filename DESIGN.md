@@ -178,9 +178,11 @@ widths move the control below and keep the same target size.
      session metadata when available, and fall back to quiet `Offline` text.
   2. **Tier 2 — Unified Content Frame**: Embedded rich media and code blocks
      (expanded HTML Artifact previews, Code blocks, Mermaid diagrams, and
-     GenUI `spec` blocks) share one hairline frame (`.dex-content-frame`,
-     `rounded-xl`, quiet top/bottom bar). HTML Artifact previews stay expanded
-     by default and collapse smoothly back onto the Tier 1 Editorial Rail.
+     GenUI `spec` blocks) share one quiet tinted hairline frame
+     (`.dex-content-frame`, `rounded-lg`, transparent single-surface 28px/32px
+     utility bar separated by a soft hairline). HTML Artifact previews stay
+     expanded by default and collapse smoothly back onto the Tier 1 Editorial
+     Rail.
   3. **Tier 3 — Focal Attention**: Reserve elevated `Tray` + `InsetCard`
      framing for human input gates (`QuestionCard` / approvals) and reserve
      soft warm tint + primary action emphasis for `in_review` / `blocked` Tasks.
