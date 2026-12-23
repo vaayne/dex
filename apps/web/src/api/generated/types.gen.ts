@@ -2007,14 +2007,16 @@ export type BotIntegrations = {
  */
 export type IntegrationScope = 'dex' | 'agent';
 
+/**
+ * A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
+ *
+ */
+export type SkillScope = 'dex' | 'agent' | 'project';
+
 export type Skill = {
     name: string;
     description: string;
-    /**
-     * A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
-     *
-     */
-    scope: 'dex' | 'agent' | 'project';
+    scope: SkillScope;
     /**
      * The SKILL.md file.
      */
@@ -2027,6 +2029,31 @@ export type Skill = {
      * Why the skill is not valid. The prompt does not list it.
      */
     error?: string;
+};
+
+export type SkillDetail = {
+    name: string;
+    description: string;
+    scope: SkillScope;
+    dirName: string;
+    path: string;
+    overrides: boolean;
+    hasShared: boolean;
+    editable: boolean;
+    error?: string;
+    files: Array<string>;
+    activeFile: string;
+    content: string;
+    truncated: boolean;
+};
+
+export type SkillCreateInput = {
+    name: string;
+    content: string;
+};
+
+export type SkillUpdateInput = {
+    content: string;
 };
 
 export type SkillCatalogPage = {
@@ -2146,6 +2173,70 @@ export type McpServer = {
         };
     };
     error?: string;
+};
+
+export type McpOAuthDetail = {
+    clientId?: string;
+    clientSecret?: string;
+    scope?: string;
+    tokenEndpointAuthMethod?: 'client_secret_basic' | 'client_secret_post';
+};
+
+/**
+ * Detailed view of one MCP server declaration with plain secrets redacted.
+ *
+ */
+export type McpServerDetail = {
+    name: string;
+    scope: IntegrationScope;
+    overrides: boolean;
+    hasShared: boolean;
+    transport?: 'stdio' | 'http';
+    state: 'idle' | 'connected' | 'failed' | 'disabled';
+    disabled: boolean;
+    tools: Array<string>;
+    oauthStatus?: 'authorize' | 'reauthorize' | 'authorized';
+    error?: string;
+    url?: string;
+    command?: string;
+    args?: Array<string>;
+    cwd?: string;
+    headers?: {
+        [key: string]: string;
+    };
+    env?: {
+        [key: string]: string;
+    };
+    oauth?: McpOAuthDetail;
+};
+
+/**
+ * Update payload for an existing MCP declaration. The server decodes it strictly.
+ *
+ */
+export type McpServerUpdateInput = {
+    type?: 'http' | 'stdio';
+    url?: string;
+    headers?: {
+        [key: string]: string;
+    };
+    oauth?: {
+        clientId?: string;
+        clientSecret?: string;
+        scope?: string;
+        tokenEndpointAuthMethod?: 'client_secret_basic' | 'client_secret_post';
+    };
+    command?: string;
+    args?: Array<string>;
+    cwd?: string;
+    env?: {
+        [key: string]: string;
+    };
+    disabled?: boolean;
+};
+
+export type McpServerEnabledInput = {
+    enabled: boolean;
 };
 
 export type Wechat = {
@@ -6513,6 +6604,290 @@ export type CreateSharedMcpServerResponses = {
 
 export type CreateSharedMcpServerResponse = CreateSharedMcpServerResponses[keyof CreateSharedMcpServerResponses];
 
+export type DeleteSharedMcpServerData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/integrations/mcp/{name}';
+};
+
+export type DeleteSharedMcpServerErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeleteSharedMcpServerError = DeleteSharedMcpServerErrors[keyof DeleteSharedMcpServerErrors];
+
+export type DeleteSharedMcpServerResponses = {
+    /**
+     * The declaration is removed.
+     */
+    200: Ok;
+};
+
+export type DeleteSharedMcpServerResponse = DeleteSharedMcpServerResponses[keyof DeleteSharedMcpServerResponses];
+
+export type GetSharedMcpServerData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/integrations/mcp/{name}';
+};
+
+export type GetSharedMcpServerErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetSharedMcpServerError = GetSharedMcpServerErrors[keyof GetSharedMcpServerErrors];
+
+export type GetSharedMcpServerResponses = {
+    /**
+     * The redacted Dex-level MCP declaration.
+     */
+    200: McpServerDetail;
+};
+
+export type GetSharedMcpServerResponse = GetSharedMcpServerResponses[keyof GetSharedMcpServerResponses];
+
+export type UpdateSharedMcpServerData = {
+    body: McpServerUpdateInput;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/integrations/mcp/{name}';
+};
+
+export type UpdateSharedMcpServerErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdateSharedMcpServerError = UpdateSharedMcpServerErrors[keyof UpdateSharedMcpServerErrors];
+
+export type UpdateSharedMcpServerResponses = {
+    /**
+     * The updated Dex-level MCP declaration.
+     */
+    200: McpServerDetail;
+};
+
+export type UpdateSharedMcpServerResponse = UpdateSharedMcpServerResponses[keyof UpdateSharedMcpServerResponses];
+
+export type SetSharedMcpServerEnabledData = {
+    body: McpServerEnabledInput;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/integrations/mcp/{name}/enabled';
+};
+
+export type SetSharedMcpServerEnabledErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetSharedMcpServerEnabledError = SetSharedMcpServerEnabledErrors[keyof SetSharedMcpServerEnabledErrors];
+
+export type SetSharedMcpServerEnabledResponses = {
+    /**
+     * The updated Dex-level MCP declaration.
+     */
+    200: McpServerDetail;
+};
+
+export type SetSharedMcpServerEnabledResponse = SetSharedMcpServerEnabledResponses[keyof SetSharedMcpServerEnabledResponses];
+
+export type CreateSharedSkillData = {
+    body: SkillCreateInput;
+    path?: never;
+    query?: never;
+    url: '/api/integrations/skills';
+};
+
+export type CreateSharedSkillErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreateSharedSkillError = CreateSharedSkillErrors[keyof CreateSharedSkillErrors];
+
+export type CreateSharedSkillResponses = {
+    /**
+     * The created skill.
+     */
+    201: SkillDetail;
+};
+
+export type CreateSharedSkillResponse = CreateSharedSkillResponses[keyof CreateSharedSkillResponses];
+
+export type DeleteSharedSkillData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/integrations/skills/{name}';
+};
+
+export type DeleteSharedSkillErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeleteSharedSkillError = DeleteSharedSkillErrors[keyof DeleteSharedSkillErrors];
+
+export type DeleteSharedSkillResponses = {
+    /**
+     * The skill is removed.
+     */
+    200: Ok;
+};
+
+export type DeleteSharedSkillResponse = DeleteSharedSkillResponses[keyof DeleteSharedSkillResponses];
+
+export type GetSharedSkillData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        file?: string;
+    };
+    url: '/api/integrations/skills/{name}';
+};
+
+export type GetSharedSkillErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetSharedSkillError = GetSharedSkillErrors[keyof GetSharedSkillErrors];
+
+export type GetSharedSkillResponses = {
+    /**
+     * The skill metadata, files, and requested text content.
+     */
+    200: SkillDetail;
+};
+
+export type GetSharedSkillResponse = GetSharedSkillResponses[keyof GetSharedSkillResponses];
+
+export type UpdateSharedSkillData = {
+    body: SkillUpdateInput;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/integrations/skills/{name}';
+};
+
+export type UpdateSharedSkillErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdateSharedSkillError = UpdateSharedSkillErrors[keyof UpdateSharedSkillErrors];
+
+export type UpdateSharedSkillResponses = {
+    /**
+     * The updated skill.
+     */
+    200: SkillDetail;
+};
+
+export type UpdateSharedSkillResponse = UpdateSharedSkillResponses[keyof UpdateSharedSkillResponses];
+
 export type StartSharedMcpOAuthData = {
     body?: {
         native?: boolean;
@@ -6681,6 +7056,304 @@ export type CreateMcpServerResponses = {
 };
 
 export type CreateMcpServerResponse = CreateMcpServerResponses[keyof CreateMcpServerResponses];
+
+export type DeleteBotMcpServerData = {
+    body?: never;
+    path: {
+        botId: string;
+        name: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/mcp/{name}';
+};
+
+export type DeleteBotMcpServerErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeleteBotMcpServerError = DeleteBotMcpServerErrors[keyof DeleteBotMcpServerErrors];
+
+export type DeleteBotMcpServerResponses = {
+    /**
+     * The Bot-level declaration is removed.
+     */
+    200: Ok;
+};
+
+export type DeleteBotMcpServerResponse = DeleteBotMcpServerResponses[keyof DeleteBotMcpServerResponses];
+
+export type GetBotMcpServerData = {
+    body?: never;
+    path: {
+        botId: string;
+        name: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/mcp/{name}';
+};
+
+export type GetBotMcpServerErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetBotMcpServerError = GetBotMcpServerErrors[keyof GetBotMcpServerErrors];
+
+export type GetBotMcpServerResponses = {
+    /**
+     * The redacted effective MCP declaration and status.
+     */
+    200: McpServerDetail;
+};
+
+export type GetBotMcpServerResponse = GetBotMcpServerResponses[keyof GetBotMcpServerResponses];
+
+export type UpdateBotMcpServerData = {
+    body: McpServerUpdateInput;
+    path: {
+        botId: string;
+        name: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/mcp/{name}';
+};
+
+export type UpdateBotMcpServerErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdateBotMcpServerError = UpdateBotMcpServerErrors[keyof UpdateBotMcpServerErrors];
+
+export type UpdateBotMcpServerResponses = {
+    /**
+     * The updated Bot-level MCP declaration.
+     */
+    200: McpServerDetail;
+};
+
+export type UpdateBotMcpServerResponse = UpdateBotMcpServerResponses[keyof UpdateBotMcpServerResponses];
+
+export type SetBotMcpServerEnabledData = {
+    body: McpServerEnabledInput;
+    path: {
+        botId: string;
+        name: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/mcp/{name}/enabled';
+};
+
+export type SetBotMcpServerEnabledErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetBotMcpServerEnabledError = SetBotMcpServerEnabledErrors[keyof SetBotMcpServerEnabledErrors];
+
+export type SetBotMcpServerEnabledResponses = {
+    /**
+     * The updated effective MCP declaration.
+     */
+    200: McpServerDetail;
+};
+
+export type SetBotMcpServerEnabledResponse = SetBotMcpServerEnabledResponses[keyof SetBotMcpServerEnabledResponses];
+
+export type CreateBotSkillData = {
+    body: SkillCreateInput;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/skills';
+};
+
+export type CreateBotSkillErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreateBotSkillError = CreateBotSkillErrors[keyof CreateBotSkillErrors];
+
+export type CreateBotSkillResponses = {
+    /**
+     * The created Bot-level skill.
+     */
+    201: SkillDetail;
+};
+
+export type CreateBotSkillResponse = CreateBotSkillResponses[keyof CreateBotSkillResponses];
+
+export type DeleteBotSkillData = {
+    body?: never;
+    path: {
+        botId: string;
+        name: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/skills/{name}';
+};
+
+export type DeleteBotSkillErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeleteBotSkillError = DeleteBotSkillErrors[keyof DeleteBotSkillErrors];
+
+export type DeleteBotSkillResponses = {
+    /**
+     * The Bot-level skill is removed.
+     */
+    200: Ok;
+};
+
+export type DeleteBotSkillResponse = DeleteBotSkillResponses[keyof DeleteBotSkillResponses];
+
+export type GetBotSkillData = {
+    body?: never;
+    path: {
+        botId: string;
+        name: string;
+    };
+    query?: {
+        scope?: SkillScope;
+        file?: string;
+    };
+    url: '/api/bots/{botId}/integrations/skills/{name}';
+};
+
+export type GetBotSkillErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetBotSkillError = GetBotSkillErrors[keyof GetBotSkillErrors];
+
+export type GetBotSkillResponses = {
+    /**
+     * The skill metadata, files, and requested text content.
+     */
+    200: SkillDetail;
+};
+
+export type GetBotSkillResponse = GetBotSkillResponses[keyof GetBotSkillResponses];
+
+export type UpdateBotSkillData = {
+    body: SkillUpdateInput;
+    path: {
+        botId: string;
+        name: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/skills/{name}';
+};
+
+export type UpdateBotSkillErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdateBotSkillError = UpdateBotSkillErrors[keyof UpdateBotSkillErrors];
+
+export type UpdateBotSkillResponses = {
+    /**
+     * The updated Bot-level skill.
+     */
+    200: SkillDetail;
+};
+
+export type UpdateBotSkillResponse = UpdateBotSkillResponses[keyof UpdateBotSkillResponses];
 
 export type StartMcpOAuthData = {
     body: {

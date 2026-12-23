@@ -84,6 +84,21 @@ It reports duplicate names and import warnings in `errors`. It does not open a
 Bot or lease a Runner. Global Integrations shows these skills. Bot
 Integrations shows the effective skills for that Bot.
 
+Managed skill CRUD routes let the Owner inspect, create, update, and remove skills
+directly from the Integrations workbench:
+
+- `POST /api/integrations/skills` and `POST /api/bots/{botId}/integrations/skills`
+  create a managed skill directory with validated `SKILL.md` front matter (400 on
+  invalid name or front matter, 409 on collision) and commit the host skill repo.
+- `GET /api/integrations/skills/{name}` and `GET /api/bots/{botId}/integrations/skills/{name}`
+  return metadata, scope/override hierarchy, sorted relative files, and UTF-8 text
+  content of `SKILL.md` or `?file=<rel>` (confined to the skill directory, capped at 256 KiB).
+- `PUT /api/integrations/skills/{name}` and `PUT /api/bots/{botId}/integrations/skills/{name}`
+  validate and update `SKILL.md` in place (409 if renaming collides at the same scope).
+- `DELETE /api/integrations/skills/{name}` and `DELETE /api/bots/{botId}/integrations/skills/{name}`
+  delete a managed skill directory at that scope; deleting a Bot override uncovers
+  any shared skill with the same name.
+
 **Add skill** opens the Skill catalog search on global Integrations.
 `GET /api/integrations/catalog/skills` passes the search text and offset to
 [Claude Plugins](https://claude-plugins.dev/). It returns a page of results and
@@ -305,6 +320,24 @@ does not forward Owner credentials or follow redirects on catalog requests.
 only for a name already declared at the Dex level. Bot overrides stay in place.
 On the global Integrations page, the Add dialog can target Shared or one Bot.
 Bot Integrations links to that dialog with its Bot selected.
+
+The Integrations workbench manages existing declarations through scoped detail,
+update, toggle, and delete endpoints:
+
+- `GET /api/integrations/mcp/{name}` and `GET /api/bots/{botId}/integrations/mcp/{name}`
+  return the redacted declaration (`url` query and plain `headers`/`env` values hidden
+  as `[hidden]`, vault references preserved), `hasShared`, `overrides`, OAuth grant
+  status, and live Bot connection state and tools when open.
+- `PUT /api/integrations/mcp/{name}` and `PUT /api/bots/{botId}/integrations/mcp/{name}`
+  strictly decode `McpServerUpdateInput` (rejecting unknown fields with 400), preserve
+  `[hidden]` values, require vault references on credential headers, and mark idle reload.
+- `PUT /api/integrations/mcp/{name}/enabled` and `PUT /api/bots/{botId}/integrations/mcp/{name}/enabled`
+  toggle `disabled` without losing settings; disabling an inherited shared server on a
+  Bot writes a Bot-level `{ disabled: true }` override, and re-enabling a disable-only
+  override removes it to restore inheritance.
+- `DELETE /api/integrations/mcp/{name}` and `DELETE /api/bots/{botId}/integrations/mcp/{name}`
+  remove that scope's declaration and mark idle reload (removing a Bot override uncovers
+  any shared declaration).
 
 The owner can also add a Bot-level remote declaration from Web Integrations.
 `POST /api/bots/{botId}/integrations/mcp` takes a name, a URL, and optional

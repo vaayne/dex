@@ -171,7 +171,7 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
     };
   });
 
-  expect(layout.topLabels).toEqual([expect.stringMatching(/^Board/), "Integrations"]);
+  expect(layout.topLabels).toEqual([expect.stringMatching(/^Board/), "Artifacts", "Integrations"]);
   expect(layout.footerLabels).toEqual(["Settings"]);
   expect(layout.workspaceAboveBots).toBe(true);
   expect(layout.bottom <= layout.height).toBe(true);
@@ -1044,5 +1044,118 @@ test("keeps a saved MCP server confirmed when its status cannot load", async ({ 
     await expect(screen.getByText(serverName, { exact: true })).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
+  }
+});
+
+test("inspects, toggles, edits, and deletes MCP servers in the Integrations workbench", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/integrations?section=mcp");
+  const dex = new URL(await browser.url()).origin;
+  const serverName = `manage_${Date.now() % 100000}`;
+  const botId = await createBot(dex, `Manage MCP ${Date.now()}`);
+
+  try {
+    // Given a newly created shared MCP server.
+    const created = await fetch(`${dex}/api/integrations/mcp`, {
+      method: "POST",
+      headers: contentType,
+      body: JSON.stringify({ name: serverName, url: "http://127.0.0.1:9/mcp" }),
+    });
+
+    expect(created.status).toBe(201);
+    await app.open("/integrations?section=mcp");
+    await expect(screen.getByText(serverName, { exact: true })).toBeVisible();
+
+    // Open the detail drawer, inspect URL, toggle off, edit URL, and re-enable.
+    await screen.getByRole("button", `Inspect ${serverName}`, { exact: true }).tap();
+    const drawer = screen.getByRole("dialog", serverName);
+    await expect(drawer.getByText("http://127.0.0.1:9/mcp", { exact: true })).toBeVisible();
+
+    const toggle = drawer.getByRole("switch", `Enable ${serverName}`, { exact: true });
+    await expect(toggle).toBeChecked();
+    await toggle.tap();
+    await expect(toggle).not.toBeChecked();
+
+    await drawer.getByRole("button", "Edit", { exact: true }).tap();
+    await drawer.getByLabel("Server URL", { exact: true }).fill("http://127.0.0.1:10/mcp");
+    await drawer.getByRole("button", "Save changes", { exact: true }).tap();
+    await expect(drawer.getByText("http://127.0.0.1:10/mcp", { exact: true })).toBeVisible();
+
+    await drawer.getByRole("switch", `Enable ${serverName}`, { exact: true }).tap();
+    await expect(drawer.getByRole("switch", `Enable ${serverName}`, { exact: true })).toBeChecked();
+    await drawer.getByRole("button", "Done", { exact: true }).tap();
+
+    // Bot view inherits the shared server, can disable it locally, and restore inheritance.
+    await app.open(`/b/${botId}/integrations?section=mcp`);
+    await screen.getByRole("button", `Inspect ${serverName}`, { exact: true }).tap();
+    const botDrawer = screen.getByRole("dialog", serverName);
+    await botDrawer.getByRole("switch", `Enable ${serverName}`, { exact: true }).tap();
+    await expect(botDrawer.getByRole("switch", `Enable ${serverName}`, { exact: true })).not.toBeChecked();
+    await expect(botDrawer.getByRole("button", "Restore inherited", { exact: true })).toBeVisible();
+    await botDrawer.getByRole("button", "Restore inherited", { exact: true }).tap();
+    const restoreConfirm = screen.getByRole("dialog", `Restore inherited ${serverName}`);
+    await restoreConfirm.getByRole("button", "Restore inherited", { exact: true }).tap();
+    await expect(botDrawer).toHaveCount(0);
+
+    // Delete the shared server from global Integrations.
+    await app.open("/integrations?section=mcp");
+    await screen.getByRole("button", `Inspect ${serverName}`, { exact: true }).tap();
+    const globalDrawer = screen.getByRole("dialog", serverName);
+    await globalDrawer.getByRole("button", "Delete server", { exact: true }).tap();
+    const deleteConfirm = screen.getByRole("dialog", `Delete ${serverName}`);
+    await deleteConfirm.getByRole("button", "Delete server", { exact: true }).tap();
+    await expect(screen.getByText(serverName, { exact: true })).toHaveCount(0);
+  } finally {
+    await fetch(`${dex}/api/integrations/mcp/${serverName}`, { method: "DELETE" });
+    await fetch(`${dex}/api/bots/${botId}`, { method: "DELETE" });
+  }
+});
+
+test("creates, previews, edits, and deletes a shared skill in the Integrations workbench", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/integrations?section=skills");
+  const dex = new URL(await browser.url()).origin;
+  const skillName = `workbench-skill-${Date.now() % 100000}`;
+
+  try {
+    await screen.getByRole("button", "New skill", { exact: true }).tap();
+    const createDialog = screen.getByRole("dialog", "New shared skill");
+    await createDialog.getByLabel("Skill name", { exact: true }).fill(skillName);
+    await createDialog.getByLabel("Description", { exact: true }).fill("Verify release checklist steps.");
+    await createDialog
+      .getByLabel("Instructions (Markdown)", { exact: true })
+      .fill("# Checklist\n\nRun full checks before tagging.");
+    await createDialog.getByRole("button", "Create skill", { exact: true }).tap();
+
+    // Detail drawer opens automatically with rendered SKILL.md preview.
+    const drawer = screen.getByRole("dialog", skillName);
+    await expect(drawer.getByText("Run full checks before tagging.", { exact: true })).toBeVisible();
+
+    // Toggle Source view and edit SKILL.md.
+    await drawer.getByRole("button", "Source", { exact: true }).tap();
+    await expect(drawer.getByText(/description:/)).toBeVisible();
+    await drawer.getByRole("button", "Edit SKILL.md", { exact: true }).tap();
+    await drawer
+      .getByLabel("SKILL.md", { exact: true })
+      .fill(
+        `---\nname: ${skillName}\ndescription: Updated checklist\n---\n\n# Updated\n\nAll checks verified.\n`,
+      );
+    await drawer.getByRole("button", "Save SKILL.md", { exact: true }).tap();
+    await drawer.getByRole("button", "Preview", { exact: true }).tap();
+    await expect(drawer.getByText("All checks verified.", { exact: true })).toBeVisible();
+
+    // Delete with confirmation.
+    await drawer.getByRole("button", "Delete skill", { exact: true }).tap();
+    const confirmDialog = screen.getByRole("dialog", `Delete ${skillName}`);
+    await confirmDialog.getByRole("button", "Delete skill", { exact: true }).tap();
+    await expect(screen.getByText(skillName, { exact: true })).toHaveCount(0);
+  } finally {
+    await fetch(`${dex}/api/integrations/skills/${skillName}`, { method: "DELETE" });
   }
 });

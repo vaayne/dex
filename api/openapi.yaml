@@ -2581,6 +2581,155 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/integrations/mcp/{name}:
+    parameters:
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSharedMcpServer
+      description: >
+        Read one Dex-level MCP declaration. Plain environment and header values
+        and URL queries are hidden; vault references are returned as written.
+      responses:
+        "200":
+          description: The redacted Dex-level MCP declaration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServerDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateSharedMcpServer
+      description: >
+        Update one Dex-level MCP declaration. Send [hidden] to keep an existing
+        hidden header, env value, OAuth client secret, or URL query. Open bots
+        reload when idle.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/McpServerUpdateInput" }
+      responses:
+        "200":
+          description: The updated Dex-level MCP declaration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServerDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSharedMcpServer
+      description: Delete one Dex-level MCP declaration. Open bots reload when idle.
+      responses:
+        "200":
+          description: The declaration is removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/integrations/mcp/{name}/enabled:
+    parameters:
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+    put:
+      operationId: setSharedMcpServerEnabled
+      description: Enable or disable one Dex-level MCP declaration without discarding its settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/McpServerEnabledInput" }
+      responses:
+        "200":
+          description: The updated Dex-level MCP declaration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServerDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/integrations/skills:
+    post:
+      operationId: createSharedSkill
+      description: Create a new Dex-level managed skill with validated SKILL.md front matter.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SkillCreateInput" }
+      responses:
+        "201":
+          description: The created skill.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/integrations/skills/{name}:
+    parameters:
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSharedSkill
+      description: Read one Dex-level managed skill, its file list, and SKILL.md or a selected UTF-8 file.
+      parameters:
+        - in: query
+          name: file
+          schema: { type: string }
+      responses:
+        "200":
+          description: The skill metadata, files, and requested text content.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateSharedSkill
+      description: Update the SKILL.md content of an existing Dex-level managed skill.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SkillUpdateInput" }
+      responses:
+        "200":
+          description: The updated skill.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSharedSkill
+      description: Delete a Dex-level managed skill directory.
+      responses:
+        "200":
+          description: The skill is removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/integrations/mcp/{name}/oauth:
     parameters:
       - in: path
@@ -2703,6 +2852,182 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/integrations/mcp/{name}:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getBotMcpServer
+      description: >
+        Read one effective MCP declaration for this Bot with redacted secrets
+        and live connection state when the Bot is open.
+      responses:
+        "200":
+          description: The redacted effective MCP declaration and status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServerDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateBotMcpServer
+      description: >
+        Update a Bot-level MCP declaration or write a Bot-level override for an
+        inherited shared declaration. The Bot reloads when idle.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/McpServerUpdateInput" }
+      responses:
+        "200":
+          description: The updated Bot-level MCP declaration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServerDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteBotMcpServer
+      description: >
+        Delete a Bot-level MCP declaration. Removing a Bot override uncovers
+        any shared declaration with the same name. The Bot reloads when idle.
+      responses:
+        "200":
+          description: The Bot-level declaration is removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/integrations/mcp/{name}/enabled:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+    put:
+      operationId: setBotMcpServerEnabled
+      description: >
+        Enable or disable an MCP server for this Bot. Disabling an inherited
+        shared server creates a Bot-level disabled override; re-enabling a
+        disable-only override removes it to restore inheritance.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/McpServerEnabledInput" }
+      responses:
+        "200":
+          description: The updated effective MCP declaration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServerDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/integrations/skills:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: createBotSkill
+      description: Create a Bot-level managed skill with validated SKILL.md front matter.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SkillCreateInput" }
+      responses:
+        "201":
+          description: The created Bot-level skill.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/integrations/skills/{name}:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getBotSkill
+      description: Read one effective skill for this Bot, its file list, and SKILL.md or a selected UTF-8 file.
+      parameters:
+        - in: query
+          name: scope
+          schema: { $ref: "#/components/schemas/SkillScope" }
+        - in: query
+          name: file
+          schema: { type: string }
+      responses:
+        "200":
+          description: The skill metadata, files, and requested text content.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateBotSkill
+      description: Update the SKILL.md content of an existing Bot-level managed skill.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SkillUpdateInput" }
+      responses:
+        "200":
+          description: The updated Bot-level skill.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteBotSkill
+      description: >
+        Delete a Bot-level managed skill directory. Removing a Bot override
+        uncovers any shared skill with the same name.
+      responses:
+        "200":
+          description: The Bot-level skill is removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/integrations/mcp/{name}/oauth:
@@ -5641,18 +5966,20 @@ components:
       description: Shared across dex or scoped to one bot.
       enum: [dex, agent]
 
+    SkillScope:
+      type: string
+      description: >
+        A file level, or project for .agents/skills under the bot workspace. The
+        prompt reads the project level under the session's cwd.
+      enum: [dex, agent, project]
+
     Skill:
       type: object
       required: [name, description, scope, path, overrides]
       properties:
         name: { type: string }
         description: { type: string }
-        scope:
-          type: string
-          description: >
-            A file level, or project for .agents/skills under the bot workspace. The
-            prompt reads the project level under the session's cwd.
-          enum: [dex, agent, project]
+        scope: { $ref: "#/components/schemas/SkillScope" }
         path: { type: string, description: The SKILL.md file. }
         overrides:
           type: boolean
@@ -5660,6 +5987,55 @@ components:
         error:
           type: string
           description: Why the skill is not valid. The prompt does not list it.
+
+    SkillDetail:
+      type: object
+      required:
+        [
+          name,
+          description,
+          scope,
+          dirName,
+          path,
+          overrides,
+          hasShared,
+          editable,
+          files,
+          activeFile,
+          content,
+          truncated,
+        ]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        scope: { $ref: "#/components/schemas/SkillScope" }
+        dirName: { type: string }
+        path: { type: string }
+        overrides: { type: boolean }
+        hasShared: { type: boolean }
+        editable: { type: boolean }
+        error: { type: string }
+        files:
+          type: array
+          items: { type: string }
+        activeFile: { type: string }
+        content: { type: string }
+        truncated: { type: boolean }
+
+    SkillCreateInput:
+      type: object
+      required: [name, content]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$" }
+        content: { type: string, minLength: 1 }
+
+    SkillUpdateInput:
+      type: object
+      required: [content]
+      additionalProperties: false
+      properties:
+        content: { type: string, minLength: 1 }
 
     SkillCatalogPage:
       type: object
@@ -5797,6 +6173,97 @@ components:
             env: { type: object, additionalProperties: { type: string } }
             headers: { type: object, additionalProperties: { type: string } }
         error: { type: string }
+
+    McpOAuthDetail:
+      type: object
+      properties:
+        clientId: { type: string }
+        clientSecret: { type: string }
+        scope: { type: string }
+        tokenEndpointAuthMethod:
+          type: string
+          enum: [client_secret_basic, client_secret_post]
+
+    McpServerDetail:
+      type: object
+      description: >
+        Detailed view of one MCP server declaration with plain secrets redacted.
+      required: [name, scope, overrides, hasShared, state, disabled, tools]
+      properties:
+        name: { type: string }
+        scope: { $ref: "#/components/schemas/IntegrationScope" }
+        overrides: { type: boolean }
+        hasShared: { type: boolean }
+        transport:
+          type: string
+          enum: [stdio, http]
+        state:
+          type: string
+          enum: [idle, connected, failed, disabled]
+        disabled: { type: boolean }
+        tools:
+          type: array
+          items: { type: string }
+        oauthStatus:
+          type: string
+          enum: [authorize, reauthorize, authorized]
+        error: { type: string }
+        url: { type: string }
+        command: { type: string }
+        args:
+          type: array
+          items: { type: string }
+        cwd: { type: string }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+        env:
+          type: object
+          additionalProperties: { type: string }
+        oauth: { $ref: "#/components/schemas/McpOAuthDetail" }
+
+    McpServerUpdateInput:
+      x-go-type: engine.MCPServerUpdateInput
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/engine
+      type: object
+      description: >
+        Update payload for an existing MCP declaration. The server decodes it strictly.
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [http, stdio]
+        url: { type: string }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+        oauth:
+          type: object
+          additionalProperties: false
+          properties:
+            clientId: { type: string }
+            clientSecret: { type: string }
+            scope: { type: string }
+            tokenEndpointAuthMethod:
+              type: string
+              enum: [client_secret_basic, client_secret_post]
+        command: { type: string }
+        args:
+          type: array
+          items: { type: string }
+        cwd: { type: string }
+        env:
+          type: object
+          additionalProperties: { type: string }
+        disabled: { type: boolean }
+
+    McpServerEnabledInput:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
 
     Wechat:
       x-go-type: wechat.Wechat
