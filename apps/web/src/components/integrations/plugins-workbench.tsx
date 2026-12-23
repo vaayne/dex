@@ -171,7 +171,8 @@ export function PluginsWorkbench({
                         ) : (
                           <Button
                             variant="outline"
-                            size="sm"
+                            size="xs"
+                            className="rounded-md px-2.5"
                             disabled={inspect.isPending || install.isPending}
                             onClick={() => {
                               install.reset();
@@ -278,12 +279,18 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           <p className="text-sm text-muted-foreground">{manifest.version}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => setDialog("declaration")}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="rounded-lg px-3"
+            onClick={() => setDialog("declaration")}
+          >
             Permissions
           </Button>
           <Button
             size="sm"
             variant="ghost"
+            className="rounded-lg px-3"
             onClick={() => {
               remove.reset();
               setDialog("delete");
@@ -306,6 +313,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
                 <Button
                   size="sm"
                   variant="outline"
+                  className="rounded-lg px-3"
                   disabled={toggle.isPending}
                   onClick={() => toggle.mutate({ module, enabled: false })}
                 >
@@ -315,6 +323,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
                 <Button
                   size="sm"
                   variant="outline"
+                  className="rounded-lg px-3"
                   onClick={() => {
                     toggle.reset();
                     setDialog(module);
@@ -326,7 +335,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
             </div>
             {module === "sources" && manifest.sources ? (
               <>
-                <Button size="sm" variant="outline" onClick={() => setDialog("source")}>
+                <Button size="xs" variant="ghost" className="rounded-md" onClick={() => setDialog("source")}>
                   Create Source
                 </Button>
                 <SourceRows plugin={manifest.name} />
@@ -345,11 +354,22 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
                   ))}
                 </ul>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setDialog("config")}>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    className="rounded-md px-2.5"
+                    onClick={() => setDialog("config")}
+                  >
                     Tools config
                   </Button>
                   {manifest.tools.config.secrets.map((name) => (
-                    <Button key={name} size="sm" variant="outline" onClick={() => setSecret(name)}>
+                    <Button
+                      key={name}
+                      size="xs"
+                      variant="outline"
+                      className="rounded-md px-2.5"
+                      onClick={() => setSecret(name)}
+                    >
                       Set {name}
                       {plugin.tools?.configuredSecrets.includes(name) ? " · Saved" : ""}
                     </Button>
