@@ -590,7 +590,7 @@ function ProcessCard({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-0 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-0 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
         onClick={() => onOpenChange(!open)}
       >
         {icon}
@@ -1028,7 +1028,7 @@ function UserText({ text, queued }: { text: string; queued?: boolean }) {
           type="button"
           variant="ghost"
           size="xs"
-          className="mt-1 max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="mt-1"
           aria-controls={id}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
@@ -1114,7 +1114,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
           <Divider label="Context compacted" />
           {item.text ? (
             <details className="group mx-auto w-full max-w-[var(--dex-chat-card-max,640px)] text-xs">
-              <summary className="dex-inline-link mx-auto flex w-fit cursor-pointer list-none items-center justify-center gap-1 rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden max-sm:min-h-11 pointer-coarse:min-h-11">
+              <summary className="dex-inline-link mx-auto flex w-fit cursor-pointer list-none items-center justify-center gap-1 rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden dex-touch-row">
                 Show summary
                 <ChevronRight
                   aria-hidden
@@ -1192,7 +1192,6 @@ function TranscriptItem({
                       variant="ghost"
                       disabled={queuedActions.pending}
                       title="Withdraw and send immediately as a steer"
-                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
                       onClick={() => queuedActions.steerNow?.(item.id)}
                     >
                       Send now
@@ -1203,7 +1202,6 @@ function TranscriptItem({
                     variant="ghost"
                     disabled={queuedActions.pending}
                     title="Edit moves it back to the box"
-                    className="max-sm:min-h-11 pointer-coarse:min-h-11"
                     onClick={() => queuedActions.edit(item.id)}
                   >
                     Edit
@@ -1212,7 +1210,7 @@ function TranscriptItem({
                     size="xs"
                     variant="ghost"
                     disabled={queuedActions.pending}
-                    className="text-red hover:bg-red-tint hover:text-red max-sm:min-h-11 pointer-coarse:min-h-11"
+                    className="text-red hover:bg-red-tint hover:text-red"
                     onClick={() => queuedActions.remove(item.id)}
                   >
                     Remove
@@ -1224,7 +1222,7 @@ function TranscriptItem({
             <footer
               className={cn(
                 "flex min-h-7 items-center gap-0.5 text-xs font-medium text-muted-foreground",
-                actionable && "max-sm:min-h-11 pointer-coarse:min-h-11",
+                actionable && "dex-touch-row",
               )}
             >
               {actionable ? (
@@ -1720,7 +1718,7 @@ function isSilentSystemTrace(trace: ContentBlock[]): boolean {
 function SilentTrace({ label, children }: { label: string; children: ReactNode }) {
   return (
     <details className="group/silent min-w-0 text-xs text-muted-foreground">
-      <summary className="dex-inline-link inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md py-1 pr-2 pl-0 font-medium select-none hover:bg-muted hover:text-foreground [overflow-wrap:anywhere] [&::-webkit-details-marker]:hidden max-sm:min-h-11 pointer-coarse:min-h-11">
+      <summary className="dex-inline-link inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md py-1 pr-2 pl-0 font-medium select-none hover:bg-muted hover:text-foreground [overflow-wrap:anywhere] [&::-webkit-details-marker]:hidden dex-touch-row">
         <ChevronRight
           aria-hidden
           className="size-3.5 shrink-0 duration-200 group-open/silent:rotate-90 motion-safe:transition-transform"

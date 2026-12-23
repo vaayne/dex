@@ -244,12 +244,7 @@ export function SkillsWorkbench({
           }
           description="Invalid skills are skipped from Bot prompts. Open a skill below to inspect or fix SKILL.md."
           action={
-            <Button
-              size="xs"
-              variant="secondary"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              onClick={() => setScopeFilter("attention")}
-            >
+            <Button size="xs" variant="secondary" onClick={() => setScopeFilter("attention")}>
               Show errors
             </Button>
           }
@@ -444,7 +439,7 @@ export function SkillsWorkbench({
                           size="sm"
                           variant="outline"
                           aria-label={`Install ${skill.name}`}
-                          className="shrink-0 max-sm:min-h-11 pointer-coarse:min-h-11"
+                          className="shrink-0"
                           onClick={() => onInstallCatalog(skill)}
                         >
                           Install

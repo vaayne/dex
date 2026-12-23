@@ -68,7 +68,7 @@ export function VersionCard({
       type="button"
       aria-expanded={expand}
       onClick={() => setCollapsed((prev) => !prev)}
-      className="dex-inline-link inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+      className="dex-inline-link inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
     >
       <span>{expand ? "Collapse" : "Preview"}</span>
       {expand ? (
@@ -122,7 +122,7 @@ export function VersionCard({
             <Link
               to="/artifacts"
               search={search}
-              className="dex-inline-link inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="dex-inline-link inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
             >
               <span>Open</span>
               <ArrowUpRight aria-hidden className="dex-ext-arrow size-3.5 shrink-0" />

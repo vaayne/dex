@@ -58,7 +58,7 @@ export function SettingsPage({
                 key={to}
                 to={to}
                 aria-current={active === to ? "page" : undefined}
-                className="flex min-h-9 items-center gap-2 border-b-2 border-transparent px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground pointer-coarse:min-h-11"
+                className="flex min-h-9 items-center gap-2 border-b-2 border-transparent px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground dex-touch-row"
               >
                 <Icon className="size-4 shrink-0" aria-hidden />
                 {label}

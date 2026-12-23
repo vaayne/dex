@@ -42,7 +42,6 @@ export function isCjkDominant(text: string): boolean {
 }
 
 const LinkedImage = createContext(false);
-const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
 
 const frameAction =
   "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
@@ -321,11 +320,7 @@ export function ImagePreview({
         tabIndex={tabIndex}
         className={cn(
           "inline-block max-w-full rounded-md align-middle",
-          deferred && [
-            buttonVariants({ variant: "secondary", size: "sm" }),
-            touchAction,
-            "text-muted-foreground",
-          ],
+          deferred && [buttonVariants({ variant: "secondary", size: "sm" }), "text-muted-foreground"],
         )}
       >
         {deferred ? (
@@ -345,7 +340,7 @@ export function ImagePreview({
           <DialogTitle className="min-w-0 text-base leading-snug font-medium [overflow-wrap:anywhere]">
             {alt || "Image preview"}
           </DialogTitle>
-          <DialogClose render={<Button variant="ghost" className={touchAction} />}>Close</DialogClose>
+          <DialogClose render={<Button variant="ghost" />}>Close</DialogClose>
         </header>
         {!deferred || open ? (
           <img
@@ -356,15 +351,10 @@ export function ImagePreview({
           />
         ) : null}
         <footer className="flex flex-wrap justify-end gap-2">
-          <a href={src} download className={cn(buttonVariants({ variant: "ghost" }), touchAction)}>
+          <a href={src} download className={buttonVariants({ variant: "ghost" })}>
             Download
           </a>
-          <a
-            href={src}
-            target="_blank"
-            rel="noreferrer"
-            className={cn(buttonVariants({ variant: "outline" }), touchAction)}
-          >
+          <a href={src} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>
             Open image
           </a>
         </footer>

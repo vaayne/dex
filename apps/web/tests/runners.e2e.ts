@@ -52,6 +52,15 @@ test("Quick Connect opens Machine and Sandbox setup directly", async ({ app, scr
   await quick.getByRole("button", "Sandbox", { exact: true }).tap();
   await expect(dialog.getByRole("heading", "Sandbox", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("group", "Sandbox runtime")).toBeVisible();
+  const cloud = dialog.getByRole("button", "E2B Cloud", { exact: true });
+  const local = dialog.getByRole("button", "Local Docker / VM", { exact: true });
+
+  await cloud.focus();
+  await cloud.press("ArrowRight");
+  await expect(local).toBeFocused();
+  await local.press("Space");
+  await expect(local).toHaveAttribute("aria-pressed", "true");
+  await expect(cloud).toHaveAttribute("aria-pressed", "false");
 });
 
 for (const [action, desc] of [

@@ -502,7 +502,7 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
             aria-expanded={Boolean(open)}
             aria-label={label}
             onClick={() => (open ? close() : expand())}
-            className="flex min-h-9 min-w-0 flex-auto rounded-[inherit] items-center gap-2 px-3 text-left hover:bg-accent/50 focus-visible:inset-ring-2 focus-visible:inset-ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+            className="flex min-h-9 min-w-0 flex-auto rounded-[inherit] items-center gap-2 px-3 text-left hover:bg-accent/50 focus-visible:inset-ring-2 focus-visible:inset-ring-ring dex-touch-row"
           >
             {tier !== "scheduled" && <TierIndicator tier={tier} />}
             {preview?.child ? (
@@ -665,7 +665,7 @@ function ChildSessionItem({ entry }: { entry: ActiveChildEntry }) {
       <Link
         to="/b/$botId/s/$sessionId"
         params={{ botId: session.botId, sessionId: String(session.id) }}
-        className="flex min-h-7 items-center gap-2 rounded-md px-1 text-foreground transition-colors hover:bg-accent/50 max-sm:min-h-11 pointer-coarse:min-h-11"
+        className="flex min-h-7 items-center gap-2 rounded-md px-1 text-foreground transition-colors hover:bg-accent/50 dex-touch-row"
       >
         <SessionStatusIcon state={state} />
         <span className="min-w-0 flex-1 truncate font-medium">{session.title || "New session"}</span>
@@ -773,7 +773,6 @@ function MonitorItem({
               size="xs"
               aria-expanded={commandOpen}
               onClick={() => setCommandOpen(!commandOpen)}
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
             >
               {commandOpen ? "Hide command" : "Show command"}
             </Button>
@@ -782,13 +781,7 @@ function MonitorItem({
             (confirming ? (
               <div role="group" aria-label="Confirm stop" className="flex flex-wrap items-center gap-1">
                 <span>Stop this process?</span>
-                <Button
-                  variant="destructive"
-                  size="xs"
-                  disabled={stop.isPending}
-                  onClick={stopMonitor}
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                >
+                <Button variant="destructive" size="xs" disabled={stop.isPending} onClick={stopMonitor}>
                   Confirm stop
                 </Button>
                 <Button
@@ -796,7 +789,6 @@ function MonitorItem({
                   size="xs"
                   disabled={stop.isPending}
                   onClick={() => setConfirming(false)}
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
                 >
                   Keep running
                 </Button>
@@ -807,7 +799,6 @@ function MonitorItem({
                 size="xs"
                 disabled={stop.isPending}
                 onClick={() => (process ? setConfirming(true) : stopMonitor())}
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
               >
                 {process ? "Stop" : "Cancel"}
               </Button>

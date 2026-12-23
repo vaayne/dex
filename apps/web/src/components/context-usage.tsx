@@ -31,7 +31,7 @@ const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maxim
 const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
 
 const touchTarget =
-  "max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 dex-touch:min-h-11 dex-touch:min-w-11";
+  "dex-touch-row max-sm:min-w-11 pointer-coarse:min-w-11 dex-touch:min-h-11 dex-touch:min-w-11";
 
 const mobileQuery = "(width < 40rem)";
 

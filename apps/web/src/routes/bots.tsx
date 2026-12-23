@@ -59,7 +59,7 @@ export function BotsPage() {
             aria-label="Search bots and sessions"
             aria-haspopup="dialog"
             onClick={openSearch}
-            className="hidden size-10 sm:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            className="hidden size-10 sm:inline-flex"
           >
             <Search aria-hidden />
           </Button>
@@ -75,7 +75,7 @@ export function BotsPage() {
           <Button
             variant="secondary"
             onClick={() => setCreating(true)}
-            className="hidden h-10 sm:inline-flex pointer-coarse:min-h-11"
+            className="hidden h-10 sm:inline-flex"
           >
             <Plus aria-hidden /> New bot
           </Button>
@@ -99,7 +99,7 @@ export function BotsPage() {
               placeholder="Search bots"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="h-10 rounded-xl border-border bg-card pr-3 pl-[calc(2rem_+_4px)] sm:bg-sidebar dark:sm:bg-background max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="h-10 pr-3 pl-[calc(2rem_+_4px)]"
             />
           </div>
           <div className="empty:hidden sm:hidden">

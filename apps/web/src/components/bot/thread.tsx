@@ -135,7 +135,7 @@ export function StateBadge({ state, connection }: { state: ThreadState; connecti
 }
 
 const threadControl =
-  "dex-inline-link inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11";
+  "dex-inline-link inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row";
 
 export function ChildCard({ child }: { child: ChildThread }) {
   const botId = useBotId();
@@ -308,7 +308,7 @@ function ReportText({ text }: { text: string }) {
           type="button"
           variant="ghost"
           size="xs"
-          className="mt-1 -ml-2 max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="mt-1 -ml-2"
           aria-controls={id}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}

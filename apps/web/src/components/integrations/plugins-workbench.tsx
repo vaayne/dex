@@ -687,7 +687,12 @@ function PluginWorkbenchCard({ plugin }: { plugin: InstalledPlugin }) {
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button variant="ghost" size="icon-xs" aria-label={`More actions for ${name}`}>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="pointer-coarse:size-11 dex-touch:size-11"
+                    aria-label={`More actions for ${name}`}
+                  >
                     <MoreHorizontal className="size-4" aria-hidden />
                   </Button>
                 }
@@ -831,7 +836,12 @@ function SourceRow({
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button variant="ghost" size="icon-xs" aria-label={`More actions for ${source.name}`}>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="pointer-coarse:size-11 dex-touch:size-11"
+                  aria-label={`More actions for ${source.name}`}
+                >
                   <MoreHorizontal className="size-4" aria-hidden />
                 </Button>
               }

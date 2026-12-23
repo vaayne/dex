@@ -299,7 +299,7 @@ export function RunnerDialog({
             <Button
               variant="ghost"
               size="sm"
-              className="self-start max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="self-start"
               disabled={pending || testPending}
               onClick={() => choose(null)}
             >
@@ -328,39 +328,22 @@ export function RunnerDialog({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="max-sm:min-h-11 pointer-coarse:min-h-11"
                     disabled={!liveMachine?.online}
                     onClick={() => setAction("desktop")}
                   >
                     Desktop
                   </Button>
                 ) : null}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                  disabled={testPending || pending}
-                  onClick={runProbe}
-                >
+                <Button size="sm" variant="outline" disabled={testPending || pending} onClick={runProbe}>
                   {testPending ? <Spinner /> : null}
                   {testPending ? "Testing…" : "Test connection"}
                 </Button>
                 {kind === "runner" ? (
                   <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                      onClick={() => setAction("install")}
-                    >
+                    <Button size="sm" variant="outline" onClick={() => setAction("install")}>
                       Install cmd
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                      onClick={() => setConfirmRevoke(true)}
-                    >
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmRevoke(true)}>
                       Revoke machine
                     </Button>
                   </>

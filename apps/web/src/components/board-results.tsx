@@ -149,7 +149,7 @@ export function QuestionRow({
             key={choice}
             size="sm"
             variant="secondary"
-            className={`${controlSize} h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]`}
+            className="h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]"
             disabled={answer.isPending}
             onClick={() => answer.mutate(choice)}
           >
@@ -169,7 +169,7 @@ export function QuestionRow({
   );
 }
 
-const controlSize = "max-sm:min-h-11 pointer-coarse:min-h-11";
+const controlSize = "dex-touch-row";
 
 const resultDate = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -316,7 +316,7 @@ export function ResultGroupRow({
             aria-label={`Mark ${group.automationName} done`}
             title="Done"
             disabled={busy || selecting}
-            className={`${controlSize} shrink-0 max-sm:min-w-11 pointer-coarse:min-w-11`}
+            className="shrink-0"
             onClick={dismissGroup}
           >
             <Check className="size-4" />
@@ -332,14 +332,14 @@ export function ResultGroupRow({
             <p className="text-sm text-muted-foreground">No summary.</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" className={controlSize} disabled={busy || selecting} onClick={dismissGroup}>
+            <Button size="sm" disabled={busy || selecting} onClick={dismissGroup}>
               {group.runs.length > 1 ? `Done (${group.runs.length})` : "Done"}
             </Button>
             {latest.sessionId ? (
               <Button
                 size="sm"
                 variant="secondary"
-                className={controlSize}
+
                 disabled={busy}
                 onClick={() => next.mutate({ result: latest })}
               >
@@ -350,7 +350,7 @@ export function ResultGroupRow({
               <Link
                 to="/b/$botId/s/$sessionId"
                 params={{ botId: latest.botId, sessionId: String(latest.sessionId) }}
-                className={buttonVariants({ variant: "ghost", size: "sm", className: controlSize })}
+                className={buttonVariants({ variant: "ghost", size: "sm" })}
               >
                 Run transcript
                 <ExternalLink className="size-3" />
@@ -359,7 +359,7 @@ export function ResultGroupRow({
             <Link
               to="/b/$botId/automations/$automationId"
               params={{ botId: latest.botId, automationId: latest.automationId }}
-              className={buttonVariants({ variant: "ghost", size: "sm", className: controlSize })}
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
               Automation
             </Link>
@@ -420,7 +420,7 @@ export function ResultGroupRow({
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Dismiss earlier run"
-                      className={`${controlSize} shrink-0 max-sm:min-w-11 pointer-coarse:min-w-11`}
+                      className="shrink-0"
                       disabled={busy || selecting}
                       onClick={() => dismiss.mutate(run.runId)}
                     >

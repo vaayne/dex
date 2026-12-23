@@ -391,7 +391,7 @@ function WorkspaceNav({
     row,
     compact ? current : currentExpanded,
     compact ? "size-9 justify-center rounded-lg p-0" : "w-full",
-    !compact && "pointer-coarse:min-h-11",
+    !compact && "dex-touch-row",
     mobileDrawer && !compact && "min-h-11",
   );
 

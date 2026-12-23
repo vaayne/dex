@@ -165,12 +165,7 @@ function TaskWorkspace({
     <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
       <DropdownMenuTrigger
         render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Task actions"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11 max-sm:min-w-11 pointer-coarse:min-w-11"
-          >
+          <Button variant="ghost" size="icon-sm" aria-label="Task actions">
             <MoreHorizontal className="size-4" />
           </Button>
         }
@@ -371,7 +366,7 @@ function TaskPropertyStrip({
   const primaryStatus = taskPrimaryStatus(task);
 
   const pillClass =
-    "inline-flex h-8 max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
+    "inline-flex h-8 dex-touch-row items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
 
   return (
     <Panel className="space-y-2.5 p-3.5">
@@ -399,7 +394,7 @@ function TaskPropertyStrip({
 
                   if (option !== task.status && option !== "in_review") onPatch({ status: option });
                 }}
-                className="flex w-full max-sm:min-h-11 pointer-coarse:min-h-11 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                className="flex w-full dex-touch-row items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
                 <span className="inline-flex items-center gap-2">
                   <span aria-hidden className={statusDotClass(option)} />
@@ -427,7 +422,7 @@ function TaskPropertyStrip({
 
                   if (bot.id !== task.assigneeBotId) onPatch({ assigneeBotId: bot.id });
                 }}
-                className="flex w-full max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                className="flex w-full dex-touch-row items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
                 <BotAvatar bot={bot} className="size-5 text-xs" />
                 <span className="min-w-0 flex-1 truncate">{bot.name}</span>
@@ -458,7 +453,6 @@ function TaskPropertyStrip({
           <Button
             variant="outline"
             size="xs"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
             onClick={() => onPatch({ deliveryAction: "stop" })}
           >
@@ -487,7 +481,6 @@ function TaskPropertyStrip({
             <Button
               size="xs"
               variant="destructive"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
               disabled={pending}
               onClick={() => {
                 setConfirmForceClose(false);
@@ -496,12 +489,7 @@ function TaskPropertyStrip({
             >
               Force close
             </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              onClick={() => setConfirmForceClose(false)}
-            >
+            <Button size="xs" variant="ghost" onClick={() => setConfirmForceClose(false)}>
               Cancel
             </Button>
           </div>
@@ -578,7 +566,7 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
               variant="ghost"
               size="xs"
               aria-expanded={expanded}
-              className="-ml-2 max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="-ml-2"
               onClick={() => setExpanded(!expanded)}
             >
               {expanded ? "Collapse brief" : "Show full brief"}
@@ -663,7 +651,6 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
               <Button
                 variant="secondary"
                 size="sm"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
                 disabled={stopWait.isPending}
                 onClick={() => stopWait.mutate({ botId: detail.task.assigneeBotId, sessionId, monitorId })}
               >
@@ -682,7 +669,6 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
                 key={text}
                 variant="secondary"
                 size="sm"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
                 disabled={answer.isPending}
                 onClick={() => answer.mutate({ question, text })}
               >
@@ -1036,13 +1022,7 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
             />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
               <span className="text-xs text-muted-foreground">⌘↵ to send</span>
-              <Button
-                type="submit"
-                size="sm"
-
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                disabled={!text.trim() || busy}
-              >
+              <Button type="submit" size="sm" disabled={!text.trim() || busy}>
                 Send
               </Button>
             </div>
@@ -1074,16 +1054,10 @@ function RenameDialog({
       onClose={onClose}
       footer={
         <>
-          <Button
-            variant="ghost"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={onClose}
-          >
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
           <Button
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={!title.trim() || title.trim() === task.title || pending}
             onClick={() => void onSave(title.trim())}
           >

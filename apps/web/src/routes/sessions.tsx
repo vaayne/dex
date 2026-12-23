@@ -147,11 +147,11 @@ export function SessionsPage({
               placeholder="Search title or Bot name"
               value={query}
               onChange={(event) => onQuery(event.target.value)}
-              className="h-10 flex-1 rounded-xl border-border bg-card sm:bg-sidebar dark:sm:bg-background max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="h-10 flex-1"
             />
             <Select
               aria-label="Kind"
-              className="h-10 w-full rounded-xl sm:w-auto sm:text-xs max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="h-10 w-full sm:w-auto sm:text-xs"
               value={kind}
               onChange={(event) => setKind(event.target.value)}
             >
@@ -168,7 +168,7 @@ export function SessionsPage({
                 size="sm"
                 aria-pressed={id === botFilter}
                 onClick={() => onFilter(id)}
-                className="rounded-full max-sm:min-h-11 pointer-coarse:min-h-11"
+                className="rounded-full"
               >
                 {name}{" "}
                 <span className="text-muted-foreground tabular-nums">
