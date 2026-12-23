@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.33.0] - 2026-12-23
+
+### Added
+
+- Attach images and files to Task Timeline entries, preview or download them inline, and deliver them to active or reassigned Task Delivery Sessions (#823).
+- Support cross-Bot Task creation, reading, listing, and reassignment via `assigneeBotId`, expose `tasks` tools in child sessions, and surface core Task tools eagerly in Task Delivery Sessions (#821).
+- Replace built-in static mascot avatars with animated Bloub SVG avatars in both Plush and Flat styles while keeping custom uploads, deterministic legacy mascot mapping, and static PNG fallbacks for iOS Live Activities and Widgets (#825).
+
+### Changed
+
+- Redesign the Integrations pages (MCP, Skills, Plugins, and Secrets) into full management workbenches (#817).
+- Unify inline Transcript surfaces (Process, Task status, and child sessions) with a quiet editorial rail and motion (#818).
+- Standardize base Web controls (Button touch targets, Switch geometry, Form fields, and SegmentedControl) across desktop and mobile (#819).
+- Improve Web and native shell responsiveness with session preview caching, pointer prefetching, `requestAnimationFrame` SSE batching, route/component code splitting, faster local bridge decoding, and a unified macOS rounded floating canvas with traffic-light clearance (#822).
+- Upgrade the Session Switcher with desktop hover-to-open, one-click Bot return to Main, `⌘[`/`⌘]` cycling, and pinned Main and Active groups; keep the Model Picker open after selecting a thinking-capable model and replace Thinking Level selection with a draggable track slider (#824).
+
+### Fixed
+
+- Stop Task delivery cleanly as `needs_attention` with a clear missing-model notice instead of retrying forever when a Bot has no default model (#820).
+- Resolve OAR model context windows from native OAR fields or `models.dev` capabilities instead of showing hardcoded `128K` badges for unknown models (#824).
+- Fix the truncated Codex provider icon (#825).
+
 ## [v0.32.0] - 2026-12-22
 
 ### Upgrade notes
@@ -450,7 +472,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.33.0...HEAD
+[v0.33.0]: https://github.com/vaayne/dex/compare/v0.32.0...v0.33.0
 [v0.32.0]: https://github.com/vaayne/dex/compare/v0.31.0...v0.32.0
 [v0.31.0]: https://github.com/vaayne/dex/compare/v0.30.0...v0.31.0
 [v0.30.0]: https://github.com/vaayne/dex/compare/v0.29.0...v0.30.0
