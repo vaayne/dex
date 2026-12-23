@@ -69,7 +69,7 @@ func (a Actor) isAssignee(task sqlc.Task) bool {
 	return a.isBot() && a.botID == task.AssigneeBotID
 }
 
-func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool, error) {
+func (a Actor) bound(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (bool, error) {
 	if !a.isBot() || !a.scoped || a.child || a.sourceID == "" {
 		return false, nil
 	}
@@ -77,30 +77,24 @@ func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool,
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	return t.ID == taskID, err
+	return t.ID == task.ID && t.Generation == task.Generation, err
 }
 
-func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) (bool, error) {
-	if actor.kind == ActorOwner || !actor.scoped && !actor.child && actor.isAssignee(task) {
-		return true, nil
-	}
-	return actor.bound(ctx, q, task.ID)
-}
-
-// CanCreate reports whether actor on source can create a new Task.
-// Task creation requires an Owner HTTP request or a direct user turn in Main.
-func CanCreate(actor Actor, source string) bool {
-	if source != db.SourceUser {
-		return false
-	}
-	if actor.kind == ActorOwner {
-		return true
-	}
-	return actor.isMainInput()
+// canWriteTask accepts an authenticated Session input or the Owner's HTTP request.
+func (a Actor) canWriteTask(source string) bool {
+	return a.kind == ActorOwner && source == db.SourceUser || a.isBot() && a.sourceID != ""
 }
 
 func (a Actor) isMainInput() bool {
 	return a.isBot() && a.main && !a.child && !a.scoped && a.sourceID != ""
+}
+
+// canSubmitReview requires the current input of the responsible delivery Session.
+func (a Actor) canSubmitReview(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (bool, error) {
+	if !a.isAssignee(t) || !t.ResponsibleSessionID.Valid || a.sessionID != t.ResponsibleSessionID.Int64 {
+		return false, nil
+	}
+	return a.bound(ctx, q, t)
 }
 
 func isManager(actor Actor, source string, task sqlc.Task) bool {
@@ -118,7 +112,8 @@ func isManager(actor Actor, source string, task sqlc.Task) bool {
 	}
 }
 
-// CanAct returns the actor's role on task:
+// CanAct identifies the roles used to steer delivery, answer Task questions,
+// link plugin objects, and manage delivery Session settings.
 //   - RoleManager: Owner HTTP, or Assignee Main on user, wake, or child input.
 //   - RoleDelivery: responsible Session bound to the current generation of an
 //     in_progress Task.
@@ -127,7 +122,7 @@ func CanAct(ctx context.Context, q *sqlc.Queries, actor Actor, source string, ta
 	if isManager(actor, source, task) {
 		return RoleManager, nil
 	}
-	bound, err := actor.bound(ctx, q, task.ID)
+	bound, err := actor.bound(ctx, q, task)
 	if err != nil || !bound {
 		return RoleNone, err
 	}

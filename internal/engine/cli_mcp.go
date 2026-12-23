@@ -59,7 +59,7 @@ func (a CLITools) Expose(native *durable.ToolRegistration, tool ContextJSONTool,
 // exposeRich adds a direct CLI tool whose executor returns the native result, with images.
 func (a CLITools) exposeRich(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool, rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)) {
 	if a.tools != nil {
-		a.tools[native] = cliMCPTool{tool: tool, readOnly: readOnly, rich: rich}
+		a.tools[native] = cliMCPTool{tool: tool, readOnly: readOnly, direct: true, rich: rich}
 	}
 }
 
@@ -163,9 +163,9 @@ type cliMCPTool struct {
 	native    *durable.ToolRegistration // Set only for Dex-loaded MCP tools.
 	tool      ContextJSONTool
 	readOnly  bool
+	direct    bool
 	validator *schema.Validator
-	// rich runs a validated call and returns the native result. A tool with rich is also
-	// a direct tool on the Dex MCP server.
+	// rich runs a validated call and returns the native result.
 	rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)
 }
 
@@ -338,6 +338,14 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	}
 	extensions := resource.cli.selectExtensions(b.inputExtensionEdit(input, ""))
 	tools := resource.cli.selectTools(extensions)
+	if input.TaskDelivery {
+		for _, name := range deliveryToolNames {
+			if tool, ok := tools[name]; ok {
+				tool.direct = true
+				tools[name] = tool
+			}
+		}
+	}
 	secrets := resource.loaded.Vault
 	maps.DeleteFunc(tools, func(name string, tool cliMCPTool) bool {
 		return tool.native != nil && secrets.Mask(name) != name

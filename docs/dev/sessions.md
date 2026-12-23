@@ -315,8 +315,9 @@ get the bridge.
 The catalog includes these platform tools when the native selection permits them:
 
 - Tasks: `task_read`, `task_post`, `task_list`, `task_new`,
-  `task_update`. Children report to their parent
-  without direct access to Board tools.
+  `task_update`. Children can use these tools and still report to their parent.
+  Dream has no Task tools. In a delivery Session, the native model and the CLI
+  MCP client get `task_read`, `task_post`, and `task_update` directly.
 - Sessions and projects: `session_new`, `session_send`, `session_stop`,
   `session_compact`, `session_fork`, `session_list`, `session_read`,
   `session_search`, `runner_list`, `session_update`. An OAR child queues a
@@ -530,7 +531,7 @@ Only its parent can use `session_send`, `session_stop`, `session_compact`, or
 child uses the ordinary Session tools, can
 delegate to its own children, and can add a notice with `notify_user`. A delegated
 input is not an Owner input: privileged handlers check the source on every call.
-Task tools in a child use the exact current turn binding, not historical links.
+Children can work across Bots. They cannot set `done` or `in_review`.
 
 ### Queued session actions
 
@@ -587,9 +588,9 @@ respect Stop. After an interruption, check for side
 effects and withdrawn inputs before notifying the user when permitted. A report
 for an Automation parent stays with that parent. A Task wake does not authorize
 creating or reopening a Task. The current delivery brief tells the responsible
-Session to submit verified work with evidence in `in_review`. It cannot set
-`done` or `ready`. Main can accept work assigned to its Bot on a user message,
-wake, or child result. Only a direct Owner request lets Main create a Task.
+Session to submit verified work with evidence in `in_review`. Only the
+Assignee Bot’s Main can accept work with `task_update`. See the
+[Task access rules](tasks.md#session-admission-and-access).
 The guidance does not grant access and is not included in OAR handoff history.
 
 ## Cross-bot sessions

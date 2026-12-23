@@ -1,4 +1,4 @@
-// Package tools implements the task_* tools of Main and writable Sessions.
+// Package tools implements the task_* tools for non-Dream Sessions.
 package tools
 
 import (
@@ -64,19 +64,11 @@ func caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Se
 	return conv, source, nil
 }
 
-// readableTask resolves public keys before applying the central ACL. An unknown
-// key and an inaccessible Task produce the same response.
-func readableTask(ctx context.Context, q *sqlc.Queries, actor tasksvc.Actor, id string) (sqlc.Task, error) {
+// lookupTask resolves a Task by UUID or Board key.
+func lookupTask(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Task, error) {
 	task, err := tasksvc.Lookup(ctx, q, id)
-	if err == nil {
-		var allowed bool
-		allowed, err = tasksvc.CanRead(ctx, q, actor, task)
-		if err == nil && !allowed {
-			err = sql.ErrNoRows
-		}
-	}
 	if errors.Is(err, sql.ErrNoRows) {
-		err = invalid("no Task visible to this Bot has this ID or key; call task_list")
+		err = invalid("no Task has this ID or key; call task_list")
 	}
 	return task, err
 }
@@ -139,12 +131,16 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 }
 
 func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) (TaskInfo, error) {
+	assignee := c.BotID
+	if a.AssigneeBotID != nil {
+		assignee = *a.AssigneeBotID
+	}
 	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := l.CreateTask(ctx, actor, source, tasksvc.CreateTaskParams{
-			AssigneeBotID: c.BotID, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
+			AssigneeBotID: assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
-		if errors.Is(err, tasksvc.ErrForbidden) {
-			return TaskInfo{}, fmt.Errorf("%w: ask to create the Task in a user message in Main. If a reply is running, use Queue instead of Steer", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return TaskInfo{}, invalid("assigneeBotId must identify an active Bot")
 		}
 		info := summary(task)
 		info.Goal = strings.TrimSpace(a.Note)
@@ -154,7 +150,7 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 
 func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs) (TaskEntryInfo, error) {
 	return mutate(ctx, s, c, "post", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskEntryInfo, error) {
-		task, err := readableTask(ctx, q, actor, a.ID)
+		task, err := lookupTask(ctx, q, a.ID)
 		if err != nil {
 			return TaskEntryInfo{}, err
 		}
@@ -164,32 +160,31 @@ func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs
 }
 
 func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdateArgs) (TaskInfo, error) {
-	var title string
+	p := tasksvc.UpdateParams{AssigneeBotID: a.AssigneeBotID}
 	if a.Title != "" {
-		var err error
-		if title, err = tasksvc.Title(a.Title); err != nil {
+		title, err := tasksvc.Title(a.Title)
+		if err != nil {
 			return TaskInfo{}, invalid("the title has 1 to 160 characters")
 		}
+		p.Title = new(title)
 	}
-	if title == "" && a.Status == "" {
+	if a.Status != "" {
+		p.Status = new(a.Status)
+	}
+	if p.Title == nil && p.Status == nil && p.AssigneeBotID == nil {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
 	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
-		task, err := readableTask(ctx, q, actor, a.ID)
+		task, err := lookupTask(ctx, q, a.ID)
 		if err != nil {
 			return TaskInfo{}, err
 		}
-		if title != "" && (a.Status == tasksvc.StatusDone || a.Status == tasksvc.StatusInReview) {
-			return TaskInfo{}, invalid("acceptance is a separate decision")
+		task, err = l.UpdateFromBot(ctx, actor, source, task, p, a.Result, now)
+		if errors.Is(err, sql.ErrNoRows) {
+			return TaskInfo{}, invalid("assigneeBotId must identify an active Bot")
 		}
-		task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, a.Result, now)
 		if err != nil {
 			return TaskInfo{}, err
-		}
-		if title != "" && title != task.Title {
-			if task, err = l.Rename(ctx, actor, source, task, title, now); err != nil {
-				return TaskInfo{}, err
-			}
 		}
 		return taskInfo(ctx, q, task)
 	})
@@ -197,7 +192,7 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 
 // linkObject links one external object to a Task under the link authorization and returns the changed Task.
 func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
-	task, err := readableTask(ctx, q, actor, taskID)
+	task, err := lookupTask(ctx, q, taskID)
 	if err != nil {
 		return task, err
 	}

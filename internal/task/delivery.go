@@ -158,7 +158,7 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (string,
 		Revision                                       int64
 		Blockers                                       []Blocker
 	}{title, FormatKey(t.Number), t.ID, goal, t.AcceptanceCriteria,
-		"Delivery Session. You cannot set status to done or ready. With Task tools, verify then call task_update for in_review with concrete evidence in result. If questions are available and permitted, use ask_user for missing prerequisites or Owner decisions. No implied authorization for external effects.",
+		"Delivery Session. Use task_read for Task details and task_post for progress notes. Verify the outcome, then call task_update with status in_review and concrete evidence in result. Only the assigned Bot’s Main Session or the Owner can mark the Task done. If questions are available and permitted, use ask_user for missing prerequisites or Owner decisions. No implied authorization for external effects.",
 		t.AcceptanceResult, t.Revision, blockers[:min(len(blockers), 16)]}
 	for _, text := range []*string{&brief.Goal, &brief.Criteria, &brief.Result} {
 		r := []rune(*text)

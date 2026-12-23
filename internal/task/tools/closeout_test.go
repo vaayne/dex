@@ -67,46 +67,35 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 		return toolCall(bot, execution, request, toolKey)
 	}
 
-	// Automation turns, non-Main wake turns, child Sessions, and unrelated Bots are rejected.
+	// Only the assignee Main can close, and only the active responsible Session can submit a result.
 	for _, tc := range []struct {
 		name string
 		want error
 		call func() error
 	}{
-		{"automation turn on Main", tasksvc.ErrForbidden, func() error {
-			return update(main("auto-turn", "auto-done"), TaskUpdateArgs{ID: active, Status: "done"})
-		}},
-		{"non-Main wake turn", tasksvc.ErrForbidden, func() error {
+		{"non-Main wake cannot close", tasksvc.ErrForbidden, func() error {
 			return update(toolCall("assignee", 5, "session-wake", "sess-wake-done"), TaskUpdateArgs{ID: active, Status: "done"})
 		}},
-		{"non-Main user turn cannot manage", tasksvc.ErrForbidden, func() error {
-			return update(toolCall("assignee", 5, "session-user-live", "sess-user-rename"), TaskUpdateArgs{ID: ready, Title: "Renamed"})
-		}},
-		{"non-Main user turn cannot create", tasksvc.ErrForbidden, func() error {
-			_, err := s.New(ctx, toolCall("assignee", 5, "session-user-live", "sess-user-new"), TaskNewArgs{Title: "New"})
-			return err
+		{"ordinary Chat cannot close", tasksvc.ErrForbidden, func() error {
+			return update(toolCall("assignee", 5, "session-user-live", "chat-done"), TaskUpdateArgs{ID: active, Status: "done"})
 		}},
 		{"Main cannot submit for review", tasksvc.ErrForbidden, func() error {
 			return update(main("user", "main-review"), TaskUpdateArgs{ID: active, Status: "in_review", Result: "Verified"})
 		}},
-		{"child Session cannot update", ErrInvalid, func() error {
+		{"child cannot close", tasksvc.ErrForbidden, func() error {
 			return update(toolCall("assignee", 7, "worker-turn", "child-done"), TaskUpdateArgs{ID: active, Status: "done"})
 		}},
-		{"unrelated Bot cannot see Task", ErrInvalid, func() error {
+		{"other Bot Main cannot close", tasksvc.ErrForbidden, func() error {
+			return update(toolCall("reviewer", 2, "rev-user-live", "rev-done"), TaskUpdateArgs{ID: active, Status: "done"})
+		}},
+		{"other Bot Main cannot submit for review", tasksvc.ErrForbidden, func() error {
 			return update(toolCall("reviewer", 2, "rev-user-live", "rev-submit"), TaskUpdateArgs{ID: active, Status: "in_review"})
 		}},
-		{"create on wake turn", tasksvc.ErrForbidden, func() error {
-			_, err := s.New(ctx, main("main-wake", "wake-new"), TaskNewArgs{Title: "New"})
-			return err
-		}},
-		{"done with rename", ErrInvalid, func() error {
+		{"done with rename", tasksvc.ErrInvalid, func() error {
 			return update(main("user", "done-rename"), TaskUpdateArgs{ID: active, Status: "done", Title: "Renamed"})
 		}},
 		{"delivery Session cannot set done", tasksvc.ErrForbidden, func() error {
 			return update(decision(active, "assignee", "deliv-done"), TaskUpdateArgs{ID: active, Status: "done", Result: "nope"})
-		}},
-		{"delivery Session cannot set ready", tasksvc.ErrForbidden, func() error {
-			return update(decision(active, "assignee", "deliv-ready"), TaskUpdateArgs{ID: active, Status: "ready"})
 		}},
 	} {
 		if err := tc.call(); !errors.Is(err, tc.want) {
@@ -138,5 +127,56 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 	})
 	if err != nil || cancelled.Status != tasksvc.StatusCancelled || cancelled.ResponsibleSessionID != 0 {
 		t.Fatalf("delivery cancel = %+v, %v", cancelled, err)
+	}
+}
+
+func TestUserCannotSubmitReviewFromMismatchedOrStaleTaskInput(t *testing.T) {
+	t.Parallel()
+	s, conn := openTools(t)
+	ctx := t.Context()
+	q := sqlc.New(conn)
+	makeTask := func(title string) (sqlc.Task, engine.TaskContext) {
+		t.Helper()
+		task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+			AssigneeBotID: "assignee", Title: title, Status: tasksvc.StatusInProgress,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task, scopedToolCall(ctx, t, conn, task, title)
+	}
+
+	// Given two active delivery Sessions and a child of the target delivery.
+	target, delivery := makeTask("Target")
+	_, other := makeTask("Other")
+	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET bot_id = 'assignee', parent_id = ? WHERE id = 4`, target.ResponsibleSessionID.Int64); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: target.ID, SessionID: 4, LinkedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	bindToolWorker(t, conn, "child-user")
+
+	// When a different delivery receipt refers to the target, the session guard still applies.
+	if _, err := conn.ExecContext(ctx, `UPDATE task_inputs SET task_id = ?, generation = ? WHERE submission_id = ?`,
+		target.ID, target.Generation, other.SourceRequestID); err != nil {
+		t.Fatal(err)
+	}
+	review := TaskUpdateArgs{ID: target.ID, Status: tasksvc.StatusInReview, Result: "Verified"}
+	if got, err := s.Update(ctx, toolCall("assignee", 4, "child-user", "child-review"), review); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Errorf("child review: status=%q err=%v, want ErrForbidden", got.Status, err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE task_inputs SET generation = generation - 1 WHERE submission_id = ?`, delivery.SourceRequestID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Update(ctx, delivery, review); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Errorf("stale input review: status=%q err=%v, want ErrForbidden", got.Status, err)
+	}
+	// The other delivery receipt is the only current receipt left after the stale binding.
+	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'done' WHERE id = 'child-user'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Update(ctx, other, review); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Errorf("mismatched delivery review: status=%q err=%v, want ErrForbidden", got.Status, err)
 	}
 }

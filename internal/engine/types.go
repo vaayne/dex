@@ -77,6 +77,8 @@ type Input struct {
 	Child bool
 	// FrontDesk selects communication guidance, not an execution mode or authority.
 	FrontDesk bool
+	// TaskDelivery marks the current responsible Session of an active Task.
+	TaskDelivery bool
 	// Title overrides the transcript label for an input linked to a Task.
 	Title string
 	// TaskContext is model context. It is not part of the owner's message.

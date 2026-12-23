@@ -119,6 +119,24 @@ var eagerTools = []string{
 	"session_report", "memory_source_read", "automation_report",
 }
 
+const TaskDeliveryToolsExtension = "task-delivery-tools"
+
+var deliveryToolNames = []string{"task_read", "task_post", "task_update"}
+
+// TaskDeliveryTools makes the selected Task tools eager for native delivery.
+// The base registrations stay deferred in other Sessions.
+func TaskDeliveryTools() *Extension {
+	ext := &Extension{Name: TaskDeliveryToolsExtension}
+	for _, name := range deliveryToolNames {
+		ext.Wraps = append(ext.Wraps, durable.ToolWrap{Tool: name, Wrap: func(tool *durable.ToolRegistration) *durable.ToolRegistration {
+			eager := *tool
+			eager.Deferred = false
+			return &eager
+		}})
+	}
+	return ext
+}
+
 // Keep automation_report registered while a follow-up enters the queue.
 // Hide its declaration based on the input that started the active generation.
 func automationReportPrompt(store durable.Storage) *Extension {
