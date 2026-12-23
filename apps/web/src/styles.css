@@ -1042,12 +1042,11 @@ p:has(+ .stream-caret) {
   height: 16px;
   background-color: var(--paper);
   box-shadow: var(--dex-shadow-switch-thumb);
-  translate: none;
-  transform: translateX(0);
+  --tw-translate-x: 0px;
 }
 
 [data-slot="switch"][data-size="default"][data-checked] [data-slot="switch-thumb"] {
-  transform: translateX(16px);
+  --tw-translate-x: 16px;
 }
 
 [data-slot="switch"]:focus-visible {

@@ -3,8 +3,8 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { abortSession, acquireMaintenance, attachHeldEvent, backupSystemDatabase, beginFeishu, beginTelegramManagedSetup, beginWechatLogin, cancelSystemOperation, cancelTelegramManagedSetup, checkSystemUpdate, clearContext, compactSession, continueSession, createAutomation, createBot, createBotSession, createMcpServer, createPluginSource, createRunner, createSession, createSharedMcpServer, createTask, createTaskEntry, createTelegramPairing, createUpload, deleteArtifact, deleteAutomation, deleteFeishu, deletePlugin, deletePluginSource, deleteProvider, deleteRunner, deleteTelegram, deleteVault, deleteWechat, discoverSshConfig, dismissAutomationResult, dismissHeldEvent, forgetRunnerHostKey, forkSession, getArtifactVersion, getAutomation, getBoardAttention, getBot, getBotAvatarImage, getBotIntegrations, getChannels, getFeishu, getHealth, getLegacyArtifact, getMainSession, getNotificationTargets, getOnePassword, getPluginSource, getProviderQuota, getRunnerDesktop, getSession, getSessionCliRuntime, getSessionHistory, getSessionItem, getSessionMonitorCommand, getSettings, getSharedIntegrations, getSystemLogs, getSystemStatus, getTask, getTelegramManagedSetup, getUpload, inspectPlugin, installPlugin, issueRunnerCode, listAllAutomations, listArtifacts, listArtifactVersions, listAutomationResults, listAutomationRuns, listAutomations, listAutomationTargets, listBotPlugins, listBotRunners, listBots, listDirectories, listHeldEvents, listModels, listOarRuntimes, listPlugins, listPluginSources, listProviderModels, listRecentProjects, listRunners, listSessionMonitors, listSessions, listTasks, listVault, markSessionSeen, type Options, patchSessionSettings, pollFeishu, pollWechatLogin, previewSchedule, probeRunner, putBotAvatarImage, putVault, readAutomationResult, releaseMaintenance, reloadBotIntegrations, renameArtifact, resetBotRunner, restartSystem, revokeRunner, runAutomation, searchMcpCatalog, searchModelTemplates, searchSkillCatalog, sendMessage, setBotPlugins, setContextWindow, setFeishu, setOnePassword, setPluginConfig, setPluginEnabled, setPluginSourceSecret, setPrimaryNotificationTarget, setProvider, setQuietHours, setSessionProject, setSessionRunner, setSessionSettings, setTelegram, setTelegramManager, setupOar, startMcpOAuth, startSharedMcpOAuth, stopSessionCliTask, stopSessionMonitor, testRunner, updateAutomation, updateBot, updatePluginSource, updateRunner, updateSystemSettings, updateTask, upgradeSystem, withdrawMessage } from '../sdk.gen';
-import type { AbortSessionData, AbortSessionError, AbortSessionResponse, AcquireMaintenanceData, AcquireMaintenanceError, AcquireMaintenanceResponse, AttachHeldEventData, AttachHeldEventError, AttachHeldEventResponse, BackupSystemDatabaseData, BackupSystemDatabaseError, BackupSystemDatabaseResponse, BeginFeishuData, BeginFeishuError, BeginFeishuResponse, BeginTelegramManagedSetupData, BeginTelegramManagedSetupError, BeginTelegramManagedSetupResponse, BeginWechatLoginData, BeginWechatLoginError, BeginWechatLoginResponse, CancelSystemOperationData, CancelSystemOperationError, CancelSystemOperationResponse, CancelTelegramManagedSetupData, CancelTelegramManagedSetupError, CancelTelegramManagedSetupResponse, CheckSystemUpdateData, CheckSystemUpdateError, CheckSystemUpdateResponse, ClearContextData, ClearContextError, ClearContextResponse, CompactSessionData, CompactSessionError, ContinueSessionData, ContinueSessionError, ContinueSessionResponse, CreateAutomationData, CreateAutomationError, CreateAutomationResponse, CreateBotData, CreateBotError, CreateBotResponse, CreateBotSessionData, CreateBotSessionError, CreateBotSessionResponse, CreateMcpServerData, CreateMcpServerError, CreateMcpServerResponse, CreatePluginSourceData, CreatePluginSourceError, CreatePluginSourceResponse, CreateRunnerData, CreateRunnerError, CreateRunnerResponse, CreateSessionData, CreateSessionError, CreateSessionResponse, CreateSharedMcpServerData, CreateSharedMcpServerError, CreateSharedMcpServerResponse, CreateTaskData, CreateTaskEntryData, CreateTaskEntryError, CreateTaskEntryResponse, CreateTaskError, CreateTaskResponse, CreateTelegramPairingData, CreateTelegramPairingError, CreateTelegramPairingResponse, CreateUploadData, CreateUploadError, CreateUploadResponse, DeleteArtifactData, DeleteArtifactError, DeleteArtifactResponse, DeleteAutomationData, DeleteAutomationError, DeleteAutomationResponse, DeleteFeishuData, DeleteFeishuError, DeleteFeishuResponse, DeletePluginData, DeletePluginError, DeletePluginResponse, DeletePluginSourceData, DeletePluginSourceError, DeletePluginSourceResponse, DeleteProviderData, DeleteProviderError, DeleteProviderResponse, DeleteRunnerData, DeleteRunnerError, DeleteRunnerResponse, DeleteTelegramData, DeleteTelegramError, DeleteTelegramResponse, DeleteVaultData, DeleteVaultError, DeleteVaultResponse, DeleteWechatData, DeleteWechatError, DeleteWechatResponse, DiscoverSshConfigData, DiscoverSshConfigError, DiscoverSshConfigResponse, DismissAutomationResultData, DismissAutomationResultError, DismissAutomationResultResponse, DismissHeldEventData, DismissHeldEventError, DismissHeldEventResponse, ForgetRunnerHostKeyData, ForgetRunnerHostKeyError, ForgetRunnerHostKeyResponse, ForkSessionData, ForkSessionError, ForkSessionResponse, GetArtifactVersionData, GetArtifactVersionError, GetArtifactVersionResponse, GetAutomationData, GetAutomationError, GetAutomationResponse, GetBoardAttentionData, GetBoardAttentionError, GetBoardAttentionResponse, GetBotAvatarImageData, GetBotAvatarImageError, GetBotAvatarImageResponse, GetBotData, GetBotError, GetBotIntegrationsData, GetBotIntegrationsError, GetBotIntegrationsResponse, GetBotResponse, GetChannelsData, GetChannelsError, GetChannelsResponse, GetFeishuData, GetFeishuError, GetFeishuResponse, GetHealthData, GetHealthResponse, GetLegacyArtifactData, GetLegacyArtifactError, GetLegacyArtifactResponse, GetMainSessionData, GetMainSessionError, GetMainSessionResponse, GetNotificationTargetsData, GetNotificationTargetsError, GetNotificationTargetsResponse, GetOnePasswordData, GetOnePasswordError, GetOnePasswordResponse, GetPluginSourceData, GetPluginSourceError, GetPluginSourceResponse, GetProviderQuotaData, GetProviderQuotaError, GetProviderQuotaResponse, GetRunnerDesktopData, GetRunnerDesktopError, GetRunnerDesktopResponse, GetSessionCliRuntimeData, GetSessionCliRuntimeError, GetSessionCliRuntimeResponse, GetSessionData, GetSessionError, GetSessionHistoryData, GetSessionHistoryError, GetSessionHistoryResponse, GetSessionItemData, GetSessionItemError, GetSessionItemResponse, GetSessionMonitorCommandData, GetSessionMonitorCommandError, GetSessionMonitorCommandResponse, GetSessionResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetSharedIntegrationsData, GetSharedIntegrationsError, GetSharedIntegrationsResponse, GetSystemLogsData, GetSystemLogsError, GetSystemLogsResponse, GetSystemStatusData, GetSystemStatusError, GetSystemStatusResponse, GetTaskData, GetTaskError, GetTaskResponse, GetTelegramManagedSetupData, GetTelegramManagedSetupError, GetTelegramManagedSetupResponse, GetUploadData, GetUploadError, GetUploadResponse, InspectPluginData, InspectPluginError, InspectPluginResponse, InstallPluginData, InstallPluginError, InstallPluginResponse, IssueRunnerCodeData, IssueRunnerCodeError, IssueRunnerCodeResponse, ListAllAutomationsData, ListAllAutomationsError, ListAllAutomationsResponse, ListArtifactsData, ListArtifactsError, ListArtifactsResponse, ListArtifactVersionsData, ListArtifactVersionsError, ListArtifactVersionsResponse, ListAutomationResultsData, ListAutomationResultsError, ListAutomationResultsResponse, ListAutomationRunsData, ListAutomationRunsError, ListAutomationRunsResponse, ListAutomationsData, ListAutomationsError, ListAutomationsResponse, ListAutomationTargetsData, ListAutomationTargetsResponse, ListBotPluginsData, ListBotPluginsError, ListBotPluginsResponse, ListBotRunnersData, ListBotRunnersError, ListBotRunnersResponse, ListBotsData, ListBotsError, ListBotsResponse, ListDirectoriesData, ListDirectoriesError, ListDirectoriesResponse, ListHeldEventsData, ListHeldEventsError, ListHeldEventsResponse, ListModelsData, ListModelsError, ListModelsResponse, ListOarRuntimesData, ListOarRuntimesError, ListOarRuntimesResponse, ListPluginsData, ListPluginsError, ListPluginSourcesData, ListPluginSourcesError, ListPluginSourcesResponse, ListPluginsResponse, ListProviderModelsData, ListProviderModelsError, ListProviderModelsResponse, ListRecentProjectsData, ListRecentProjectsError, ListRecentProjectsResponse, ListRunnersData, ListRunnersError, ListRunnersResponse, ListSessionMonitorsData, ListSessionMonitorsError, ListSessionMonitorsResponse, ListSessionsData, ListSessionsError, ListSessionsResponse, ListTasksData, ListTasksError, ListTasksResponse, ListVaultData, ListVaultError, ListVaultResponse, MarkSessionSeenData, MarkSessionSeenError, MarkSessionSeenResponse, PatchSessionSettingsData, PatchSessionSettingsError, PatchSessionSettingsResponse, PollFeishuData, PollFeishuError, PollFeishuResponse, PollWechatLoginData, PollWechatLoginError, PollWechatLoginResponse, PreviewScheduleData, PreviewScheduleError, PreviewScheduleResponse, ProbeRunnerData, ProbeRunnerError, ProbeRunnerResponse, PutBotAvatarImageData, PutBotAvatarImageError, PutBotAvatarImageResponse, PutVaultData, PutVaultError, PutVaultResponse, ReadAutomationResultData, ReadAutomationResultError, ReadAutomationResultResponse, ReleaseMaintenanceData, ReleaseMaintenanceError, ReleaseMaintenanceResponse, ReloadBotIntegrationsData, ReloadBotIntegrationsError, ReloadBotIntegrationsResponse, RenameArtifactData, RenameArtifactError, RenameArtifactResponse, ResetBotRunnerData, ResetBotRunnerError, ResetBotRunnerResponse, RestartSystemData, RestartSystemError, RestartSystemResponse, RevokeRunnerData, RevokeRunnerError, RevokeRunnerResponse, RunAutomationData, RunAutomationError, RunAutomationResponse, SearchMcpCatalogData, SearchMcpCatalogError, SearchMcpCatalogResponse, SearchModelTemplatesData, SearchModelTemplatesError, SearchModelTemplatesResponse, SearchSkillCatalogData, SearchSkillCatalogError, SearchSkillCatalogResponse, SendMessageData, SendMessageError, SendMessageResponse, SetBotPluginsData, SetBotPluginsError, SetBotPluginsResponse, SetContextWindowData, SetContextWindowError, SetContextWindowResponse, SetFeishuData, SetFeishuError, SetFeishuResponse, SetOnePasswordData, SetOnePasswordError, SetOnePasswordResponse, SetPluginConfigData, SetPluginConfigError, SetPluginConfigResponse, SetPluginEnabledData, SetPluginEnabledError, SetPluginEnabledResponse, SetPluginSourceSecretData, SetPluginSourceSecretError, SetPluginSourceSecretResponse, SetPrimaryNotificationTargetData, SetPrimaryNotificationTargetError, SetPrimaryNotificationTargetResponse, SetProviderData, SetProviderError, SetProviderResponse, SetQuietHoursData, SetQuietHoursError, SetQuietHoursResponse, SetSessionProjectData, SetSessionProjectError, SetSessionProjectResponse, SetSessionRunnerData, SetSessionRunnerError, SetSessionRunnerResponse, SetSessionSettingsData, SetSessionSettingsError, SetSessionSettingsResponse, SetTelegramData, SetTelegramError, SetTelegramManagerData, SetTelegramManagerError, SetTelegramManagerResponse, SetTelegramResponse, SetupOarData, SetupOarError, SetupOarResponse, StartMcpOAuthData, StartMcpOAuthError, StartMcpOAuthResponse, StartSharedMcpOAuthData, StartSharedMcpOAuthError, StartSharedMcpOAuthResponse, StopSessionCliTaskData, StopSessionCliTaskError, StopSessionCliTaskResponse, StopSessionMonitorData, StopSessionMonitorError, StopSessionMonitorResponse, TestRunnerData, TestRunnerError, TestRunnerResponse, UpdateAutomationData, UpdateAutomationError, UpdateAutomationResponse, UpdateBotData, UpdateBotError, UpdateBotResponse, UpdatePluginSourceData, UpdatePluginSourceError, UpdatePluginSourceResponse, UpdateRunnerData, UpdateRunnerError, UpdateRunnerResponse, UpdateSystemSettingsData, UpdateSystemSettingsError, UpdateSystemSettingsResponse, UpdateTaskData, UpdateTaskError, UpdateTaskResponse, UpgradeSystemData, UpgradeSystemError, UpgradeSystemResponse, WithdrawMessageData, WithdrawMessageError, WithdrawMessageResponse } from '../types.gen';
+import { abortSession, acquireMaintenance, attachHeldEvent, backupSystemDatabase, beginFeishu, beginTelegramManagedSetup, beginWechatLogin, cancelSystemOperation, cancelTelegramManagedSetup, checkSystemUpdate, clearContext, compactSession, continueSession, createAutomation, createBot, createBotSession, createBotSkill, createMcpServer, createPluginSource, createRunner, createSession, createSharedMcpServer, createSharedSkill, createTask, createTaskEntry, createTelegramPairing, createUpload, deleteArtifact, deleteAutomation, deleteBotMcpServer, deleteBotSkill, deleteFeishu, deletePlugin, deletePluginSource, deleteProvider, deleteRunner, deleteSharedMcpServer, deleteSharedSkill, deleteTelegram, deleteVault, deleteWechat, discoverSshConfig, dismissAutomationResult, dismissHeldEvent, forgetRunnerHostKey, forkSession, getArtifactVersion, getAutomation, getBoardAttention, getBot, getBotAvatarImage, getBotIntegrations, getBotMcpServer, getBotSkill, getChannels, getFeishu, getHealth, getLegacyArtifact, getMainSession, getNotificationTargets, getOnePassword, getPluginSource, getProviderQuota, getRunnerDesktop, getSession, getSessionCliRuntime, getSessionHistory, getSessionItem, getSessionMonitorCommand, getSettings, getSharedIntegrations, getSharedMcpServer, getSharedSkill, getSystemLogs, getSystemStatus, getTask, getTelegramManagedSetup, getUpload, inspectPlugin, installPlugin, issueRunnerCode, listAllAutomations, listArtifacts, listArtifactVersions, listAutomationResults, listAutomationRuns, listAutomations, listAutomationTargets, listBotPlugins, listBotRunners, listBots, listDirectories, listHeldEvents, listModels, listOarRuntimes, listPlugins, listPluginSources, listProviderModels, listRecentProjects, listRunners, listSessionMonitors, listSessions, listTasks, listVault, markSessionSeen, type Options, patchSessionSettings, pollFeishu, pollWechatLogin, previewSchedule, probeRunner, putBotAvatarImage, putVault, readAutomationResult, releaseMaintenance, reloadBotIntegrations, renameArtifact, resetBotRunner, restartSystem, revokeRunner, runAutomation, searchMcpCatalog, searchModelTemplates, searchSkillCatalog, sendMessage, setBotMcpServerEnabled, setBotPlugins, setContextWindow, setFeishu, setOnePassword, setPluginConfig, setPluginEnabled, setPluginSourceSecret, setPrimaryNotificationTarget, setProvider, setQuietHours, setSessionProject, setSessionRunner, setSessionSettings, setSharedMcpServerEnabled, setTelegram, setTelegramManager, setupOar, startMcpOAuth, startSharedMcpOAuth, stopSessionCliTask, stopSessionMonitor, testRunner, updateAutomation, updateBot, updateBotMcpServer, updateBotSkill, updatePluginSource, updateRunner, updateSharedMcpServer, updateSharedSkill, updateSystemSettings, updateTask, upgradeSystem, withdrawMessage } from '../sdk.gen';
+import type { AbortSessionData, AbortSessionError, AbortSessionResponse, AcquireMaintenanceData, AcquireMaintenanceError, AcquireMaintenanceResponse, AttachHeldEventData, AttachHeldEventError, AttachHeldEventResponse, BackupSystemDatabaseData, BackupSystemDatabaseError, BackupSystemDatabaseResponse, BeginFeishuData, BeginFeishuError, BeginFeishuResponse, BeginTelegramManagedSetupData, BeginTelegramManagedSetupError, BeginTelegramManagedSetupResponse, BeginWechatLoginData, BeginWechatLoginError, BeginWechatLoginResponse, CancelSystemOperationData, CancelSystemOperationError, CancelSystemOperationResponse, CancelTelegramManagedSetupData, CancelTelegramManagedSetupError, CancelTelegramManagedSetupResponse, CheckSystemUpdateData, CheckSystemUpdateError, CheckSystemUpdateResponse, ClearContextData, ClearContextError, ClearContextResponse, CompactSessionData, CompactSessionError, ContinueSessionData, ContinueSessionError, ContinueSessionResponse, CreateAutomationData, CreateAutomationError, CreateAutomationResponse, CreateBotData, CreateBotError, CreateBotResponse, CreateBotSessionData, CreateBotSessionError, CreateBotSessionResponse, CreateBotSkillData, CreateBotSkillError, CreateBotSkillResponse, CreateMcpServerData, CreateMcpServerError, CreateMcpServerResponse, CreatePluginSourceData, CreatePluginSourceError, CreatePluginSourceResponse, CreateRunnerData, CreateRunnerError, CreateRunnerResponse, CreateSessionData, CreateSessionError, CreateSessionResponse, CreateSharedMcpServerData, CreateSharedMcpServerError, CreateSharedMcpServerResponse, CreateSharedSkillData, CreateSharedSkillError, CreateSharedSkillResponse, CreateTaskData, CreateTaskEntryData, CreateTaskEntryError, CreateTaskEntryResponse, CreateTaskError, CreateTaskResponse, CreateTelegramPairingData, CreateTelegramPairingError, CreateTelegramPairingResponse, CreateUploadData, CreateUploadError, CreateUploadResponse, DeleteArtifactData, DeleteArtifactError, DeleteArtifactResponse, DeleteAutomationData, DeleteAutomationError, DeleteAutomationResponse, DeleteBotMcpServerData, DeleteBotMcpServerError, DeleteBotMcpServerResponse, DeleteBotSkillData, DeleteBotSkillError, DeleteBotSkillResponse, DeleteFeishuData, DeleteFeishuError, DeleteFeishuResponse, DeletePluginData, DeletePluginError, DeletePluginResponse, DeletePluginSourceData, DeletePluginSourceError, DeletePluginSourceResponse, DeleteProviderData, DeleteProviderError, DeleteProviderResponse, DeleteRunnerData, DeleteRunnerError, DeleteRunnerResponse, DeleteSharedMcpServerData, DeleteSharedMcpServerError, DeleteSharedMcpServerResponse, DeleteSharedSkillData, DeleteSharedSkillError, DeleteSharedSkillResponse, DeleteTelegramData, DeleteTelegramError, DeleteTelegramResponse, DeleteVaultData, DeleteVaultError, DeleteVaultResponse, DeleteWechatData, DeleteWechatError, DeleteWechatResponse, DiscoverSshConfigData, DiscoverSshConfigError, DiscoverSshConfigResponse, DismissAutomationResultData, DismissAutomationResultError, DismissAutomationResultResponse, DismissHeldEventData, DismissHeldEventError, DismissHeldEventResponse, ForgetRunnerHostKeyData, ForgetRunnerHostKeyError, ForgetRunnerHostKeyResponse, ForkSessionData, ForkSessionError, ForkSessionResponse, GetArtifactVersionData, GetArtifactVersionError, GetArtifactVersionResponse, GetAutomationData, GetAutomationError, GetAutomationResponse, GetBoardAttentionData, GetBoardAttentionError, GetBoardAttentionResponse, GetBotAvatarImageData, GetBotAvatarImageError, GetBotAvatarImageResponse, GetBotData, GetBotError, GetBotIntegrationsData, GetBotIntegrationsError, GetBotIntegrationsResponse, GetBotMcpServerData, GetBotMcpServerError, GetBotMcpServerResponse, GetBotResponse, GetBotSkillData, GetBotSkillError, GetBotSkillResponse, GetChannelsData, GetChannelsError, GetChannelsResponse, GetFeishuData, GetFeishuError, GetFeishuResponse, GetHealthData, GetHealthResponse, GetLegacyArtifactData, GetLegacyArtifactError, GetLegacyArtifactResponse, GetMainSessionData, GetMainSessionError, GetMainSessionResponse, GetNotificationTargetsData, GetNotificationTargetsError, GetNotificationTargetsResponse, GetOnePasswordData, GetOnePasswordError, GetOnePasswordResponse, GetPluginSourceData, GetPluginSourceError, GetPluginSourceResponse, GetProviderQuotaData, GetProviderQuotaError, GetProviderQuotaResponse, GetRunnerDesktopData, GetRunnerDesktopError, GetRunnerDesktopResponse, GetSessionCliRuntimeData, GetSessionCliRuntimeError, GetSessionCliRuntimeResponse, GetSessionData, GetSessionError, GetSessionHistoryData, GetSessionHistoryError, GetSessionHistoryResponse, GetSessionItemData, GetSessionItemError, GetSessionItemResponse, GetSessionMonitorCommandData, GetSessionMonitorCommandError, GetSessionMonitorCommandResponse, GetSessionResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetSharedIntegrationsData, GetSharedIntegrationsError, GetSharedIntegrationsResponse, GetSharedMcpServerData, GetSharedMcpServerError, GetSharedMcpServerResponse, GetSharedSkillData, GetSharedSkillError, GetSharedSkillResponse, GetSystemLogsData, GetSystemLogsError, GetSystemLogsResponse, GetSystemStatusData, GetSystemStatusError, GetSystemStatusResponse, GetTaskData, GetTaskError, GetTaskResponse, GetTelegramManagedSetupData, GetTelegramManagedSetupError, GetTelegramManagedSetupResponse, GetUploadData, GetUploadError, GetUploadResponse, InspectPluginData, InspectPluginError, InspectPluginResponse, InstallPluginData, InstallPluginError, InstallPluginResponse, IssueRunnerCodeData, IssueRunnerCodeError, IssueRunnerCodeResponse, ListAllAutomationsData, ListAllAutomationsError, ListAllAutomationsResponse, ListArtifactsData, ListArtifactsError, ListArtifactsResponse, ListArtifactVersionsData, ListArtifactVersionsError, ListArtifactVersionsResponse, ListAutomationResultsData, ListAutomationResultsError, ListAutomationResultsResponse, ListAutomationRunsData, ListAutomationRunsError, ListAutomationRunsResponse, ListAutomationsData, ListAutomationsError, ListAutomationsResponse, ListAutomationTargetsData, ListAutomationTargetsResponse, ListBotPluginsData, ListBotPluginsError, ListBotPluginsResponse, ListBotRunnersData, ListBotRunnersError, ListBotRunnersResponse, ListBotsData, ListBotsError, ListBotsResponse, ListDirectoriesData, ListDirectoriesError, ListDirectoriesResponse, ListHeldEventsData, ListHeldEventsError, ListHeldEventsResponse, ListModelsData, ListModelsError, ListModelsResponse, ListOarRuntimesData, ListOarRuntimesError, ListOarRuntimesResponse, ListPluginsData, ListPluginsError, ListPluginSourcesData, ListPluginSourcesError, ListPluginSourcesResponse, ListPluginsResponse, ListProviderModelsData, ListProviderModelsError, ListProviderModelsResponse, ListRecentProjectsData, ListRecentProjectsError, ListRecentProjectsResponse, ListRunnersData, ListRunnersError, ListRunnersResponse, ListSessionMonitorsData, ListSessionMonitorsError, ListSessionMonitorsResponse, ListSessionsData, ListSessionsError, ListSessionsResponse, ListTasksData, ListTasksError, ListTasksResponse, ListVaultData, ListVaultError, ListVaultResponse, MarkSessionSeenData, MarkSessionSeenError, MarkSessionSeenResponse, PatchSessionSettingsData, PatchSessionSettingsError, PatchSessionSettingsResponse, PollFeishuData, PollFeishuError, PollFeishuResponse, PollWechatLoginData, PollWechatLoginError, PollWechatLoginResponse, PreviewScheduleData, PreviewScheduleError, PreviewScheduleResponse, ProbeRunnerData, ProbeRunnerError, ProbeRunnerResponse, PutBotAvatarImageData, PutBotAvatarImageError, PutBotAvatarImageResponse, PutVaultData, PutVaultError, PutVaultResponse, ReadAutomationResultData, ReadAutomationResultError, ReadAutomationResultResponse, ReleaseMaintenanceData, ReleaseMaintenanceError, ReleaseMaintenanceResponse, ReloadBotIntegrationsData, ReloadBotIntegrationsError, ReloadBotIntegrationsResponse, RenameArtifactData, RenameArtifactError, RenameArtifactResponse, ResetBotRunnerData, ResetBotRunnerError, ResetBotRunnerResponse, RestartSystemData, RestartSystemError, RestartSystemResponse, RevokeRunnerData, RevokeRunnerError, RevokeRunnerResponse, RunAutomationData, RunAutomationError, RunAutomationResponse, SearchMcpCatalogData, SearchMcpCatalogError, SearchMcpCatalogResponse, SearchModelTemplatesData, SearchModelTemplatesError, SearchModelTemplatesResponse, SearchSkillCatalogData, SearchSkillCatalogError, SearchSkillCatalogResponse, SendMessageData, SendMessageError, SendMessageResponse, SetBotMcpServerEnabledData, SetBotMcpServerEnabledError, SetBotMcpServerEnabledResponse, SetBotPluginsData, SetBotPluginsError, SetBotPluginsResponse, SetContextWindowData, SetContextWindowError, SetContextWindowResponse, SetFeishuData, SetFeishuError, SetFeishuResponse, SetOnePasswordData, SetOnePasswordError, SetOnePasswordResponse, SetPluginConfigData, SetPluginConfigError, SetPluginConfigResponse, SetPluginEnabledData, SetPluginEnabledError, SetPluginEnabledResponse, SetPluginSourceSecretData, SetPluginSourceSecretError, SetPluginSourceSecretResponse, SetPrimaryNotificationTargetData, SetPrimaryNotificationTargetError, SetPrimaryNotificationTargetResponse, SetProviderData, SetProviderError, SetProviderResponse, SetQuietHoursData, SetQuietHoursError, SetQuietHoursResponse, SetSessionProjectData, SetSessionProjectError, SetSessionProjectResponse, SetSessionRunnerData, SetSessionRunnerError, SetSessionRunnerResponse, SetSessionSettingsData, SetSessionSettingsError, SetSessionSettingsResponse, SetSharedMcpServerEnabledData, SetSharedMcpServerEnabledError, SetSharedMcpServerEnabledResponse, SetTelegramData, SetTelegramError, SetTelegramManagerData, SetTelegramManagerError, SetTelegramManagerResponse, SetTelegramResponse, SetupOarData, SetupOarError, SetupOarResponse, StartMcpOAuthData, StartMcpOAuthError, StartMcpOAuthResponse, StartSharedMcpOAuthData, StartSharedMcpOAuthError, StartSharedMcpOAuthResponse, StopSessionCliTaskData, StopSessionCliTaskError, StopSessionCliTaskResponse, StopSessionMonitorData, StopSessionMonitorError, StopSessionMonitorResponse, TestRunnerData, TestRunnerError, TestRunnerResponse, UpdateAutomationData, UpdateAutomationError, UpdateAutomationResponse, UpdateBotData, UpdateBotError, UpdateBotMcpServerData, UpdateBotMcpServerError, UpdateBotMcpServerResponse, UpdateBotResponse, UpdateBotSkillData, UpdateBotSkillError, UpdateBotSkillResponse, UpdatePluginSourceData, UpdatePluginSourceError, UpdatePluginSourceResponse, UpdateRunnerData, UpdateRunnerError, UpdateRunnerResponse, UpdateSharedMcpServerData, UpdateSharedMcpServerError, UpdateSharedMcpServerResponse, UpdateSharedSkillData, UpdateSharedSkillError, UpdateSharedSkillResponse, UpdateSystemSettingsData, UpdateSystemSettingsError, UpdateSystemSettingsResponse, UpdateTaskData, UpdateTaskError, UpdateTaskResponse, UpgradeSystemData, UpgradeSystemError, UpgradeSystemResponse, WithdrawMessageData, WithdrawMessageError, WithdrawMessageResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -2260,6 +2260,146 @@ export const createSharedMcpServerMutation = (options?: Partial<Options<CreateSh
 };
 
 /**
+ * Delete one Dex-level MCP declaration. Open bots reload when idle.
+ */
+export const deleteSharedMcpServerMutation = (options?: Partial<Options<DeleteSharedMcpServerData>>): UseMutationOptions<DeleteSharedMcpServerResponse, DeleteSharedMcpServerError, Options<DeleteSharedMcpServerData>> => {
+    const mutationOptions: UseMutationOptions<DeleteSharedMcpServerResponse, DeleteSharedMcpServerError, Options<DeleteSharedMcpServerData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteSharedMcpServer({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getSharedMcpServerQueryKey = (options: Options<GetSharedMcpServerData>) => createQueryKey('getSharedMcpServer', options);
+
+/**
+ * Read one Dex-level MCP declaration. Plain environment and header values and URL queries are hidden; vault references are returned as written.
+ *
+ */
+export const getSharedMcpServerOptions = (options: Options<GetSharedMcpServerData>) => queryOptions<GetSharedMcpServerResponse, GetSharedMcpServerError, GetSharedMcpServerResponse, ReturnType<typeof getSharedMcpServerQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getSharedMcpServer({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getSharedMcpServerQueryKey(options)
+});
+
+/**
+ * Update one Dex-level MCP declaration. Send [hidden] to keep an existing hidden header, env value, OAuth client secret, or URL query. Open bots reload when idle.
+ *
+ */
+export const updateSharedMcpServerMutation = (options?: Partial<Options<UpdateSharedMcpServerData>>): UseMutationOptions<UpdateSharedMcpServerResponse, UpdateSharedMcpServerError, Options<UpdateSharedMcpServerData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSharedMcpServerResponse, UpdateSharedMcpServerError, Options<UpdateSharedMcpServerData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSharedMcpServer({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Enable or disable one Dex-level MCP declaration without discarding its settings.
+ */
+export const setSharedMcpServerEnabledMutation = (options?: Partial<Options<SetSharedMcpServerEnabledData>>): UseMutationOptions<SetSharedMcpServerEnabledResponse, SetSharedMcpServerEnabledError, Options<SetSharedMcpServerEnabledData>> => {
+    const mutationOptions: UseMutationOptions<SetSharedMcpServerEnabledResponse, SetSharedMcpServerEnabledError, Options<SetSharedMcpServerEnabledData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await setSharedMcpServerEnabled({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Create a new Dex-level managed skill with validated SKILL.md front matter.
+ */
+export const createSharedSkillMutation = (options?: Partial<Options<CreateSharedSkillData>>): UseMutationOptions<CreateSharedSkillResponse, CreateSharedSkillError, Options<CreateSharedSkillData>> => {
+    const mutationOptions: UseMutationOptions<CreateSharedSkillResponse, CreateSharedSkillError, Options<CreateSharedSkillData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createSharedSkill({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Delete a Dex-level managed skill directory.
+ */
+export const deleteSharedSkillMutation = (options?: Partial<Options<DeleteSharedSkillData>>): UseMutationOptions<DeleteSharedSkillResponse, DeleteSharedSkillError, Options<DeleteSharedSkillData>> => {
+    const mutationOptions: UseMutationOptions<DeleteSharedSkillResponse, DeleteSharedSkillError, Options<DeleteSharedSkillData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteSharedSkill({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getSharedSkillQueryKey = (options: Options<GetSharedSkillData>) => createQueryKey('getSharedSkill', options);
+
+/**
+ * Read one Dex-level managed skill, its file list, and SKILL.md or a selected UTF-8 file.
+ */
+export const getSharedSkillOptions = (options: Options<GetSharedSkillData>) => queryOptions<GetSharedSkillResponse, GetSharedSkillError, GetSharedSkillResponse, ReturnType<typeof getSharedSkillQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getSharedSkill({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getSharedSkillQueryKey(options)
+});
+
+/**
+ * Update the SKILL.md content of an existing Dex-level managed skill.
+ */
+export const updateSharedSkillMutation = (options?: Partial<Options<UpdateSharedSkillData>>): UseMutationOptions<UpdateSharedSkillResponse, UpdateSharedSkillError, Options<UpdateSharedSkillData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSharedSkillResponse, UpdateSharedSkillError, Options<UpdateSharedSkillData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSharedSkill({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
  * Start browser authorization for the named Dex-level MCP declaration.
  */
 export const startSharedMcpOAuthMutation = (options?: Partial<Options<StartSharedMcpOAuthData>>): UseMutationOptions<StartSharedMcpOAuthResponse, StartSharedMcpOAuthError, Options<StartSharedMcpOAuthData>> => {
@@ -2339,6 +2479,149 @@ export const createMcpServerMutation = (options?: Partial<Options<CreateMcpServe
     const mutationOptions: UseMutationOptions<CreateMcpServerResponse, CreateMcpServerError, Options<CreateMcpServerData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await createMcpServer({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Delete a Bot-level MCP declaration. Removing a Bot override uncovers any shared declaration with the same name. The Bot reloads when idle.
+ *
+ */
+export const deleteBotMcpServerMutation = (options?: Partial<Options<DeleteBotMcpServerData>>): UseMutationOptions<DeleteBotMcpServerResponse, DeleteBotMcpServerError, Options<DeleteBotMcpServerData>> => {
+    const mutationOptions: UseMutationOptions<DeleteBotMcpServerResponse, DeleteBotMcpServerError, Options<DeleteBotMcpServerData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteBotMcpServer({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getBotMcpServerQueryKey = (options: Options<GetBotMcpServerData>) => createQueryKey('getBotMcpServer', options);
+
+/**
+ * Read one effective MCP declaration for this Bot with redacted secrets and live connection state when the Bot is open.
+ *
+ */
+export const getBotMcpServerOptions = (options: Options<GetBotMcpServerData>) => queryOptions<GetBotMcpServerResponse, GetBotMcpServerError, GetBotMcpServerResponse, ReturnType<typeof getBotMcpServerQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getBotMcpServer({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getBotMcpServerQueryKey(options)
+});
+
+/**
+ * Update a Bot-level MCP declaration or write a Bot-level override for an inherited shared declaration. The Bot reloads when idle.
+ *
+ */
+export const updateBotMcpServerMutation = (options?: Partial<Options<UpdateBotMcpServerData>>): UseMutationOptions<UpdateBotMcpServerResponse, UpdateBotMcpServerError, Options<UpdateBotMcpServerData>> => {
+    const mutationOptions: UseMutationOptions<UpdateBotMcpServerResponse, UpdateBotMcpServerError, Options<UpdateBotMcpServerData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateBotMcpServer({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Enable or disable an MCP server for this Bot. Disabling an inherited shared server creates a Bot-level disabled override; re-enabling a disable-only override removes it to restore inheritance.
+ *
+ */
+export const setBotMcpServerEnabledMutation = (options?: Partial<Options<SetBotMcpServerEnabledData>>): UseMutationOptions<SetBotMcpServerEnabledResponse, SetBotMcpServerEnabledError, Options<SetBotMcpServerEnabledData>> => {
+    const mutationOptions: UseMutationOptions<SetBotMcpServerEnabledResponse, SetBotMcpServerEnabledError, Options<SetBotMcpServerEnabledData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await setBotMcpServerEnabled({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Create a Bot-level managed skill with validated SKILL.md front matter.
+ */
+export const createBotSkillMutation = (options?: Partial<Options<CreateBotSkillData>>): UseMutationOptions<CreateBotSkillResponse, CreateBotSkillError, Options<CreateBotSkillData>> => {
+    const mutationOptions: UseMutationOptions<CreateBotSkillResponse, CreateBotSkillError, Options<CreateBotSkillData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createBotSkill({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Delete a Bot-level managed skill directory. Removing a Bot override uncovers any shared skill with the same name.
+ *
+ */
+export const deleteBotSkillMutation = (options?: Partial<Options<DeleteBotSkillData>>): UseMutationOptions<DeleteBotSkillResponse, DeleteBotSkillError, Options<DeleteBotSkillData>> => {
+    const mutationOptions: UseMutationOptions<DeleteBotSkillResponse, DeleteBotSkillError, Options<DeleteBotSkillData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteBotSkill({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getBotSkillQueryKey = (options: Options<GetBotSkillData>) => createQueryKey('getBotSkill', options);
+
+/**
+ * Read one effective skill for this Bot, its file list, and SKILL.md or a selected UTF-8 file.
+ */
+export const getBotSkillOptions = (options: Options<GetBotSkillData>) => queryOptions<GetBotSkillResponse, GetBotSkillError, GetBotSkillResponse, ReturnType<typeof getBotSkillQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getBotSkill({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getBotSkillQueryKey(options)
+});
+
+/**
+ * Update the SKILL.md content of an existing Bot-level managed skill.
+ */
+export const updateBotSkillMutation = (options?: Partial<Options<UpdateBotSkillData>>): UseMutationOptions<UpdateBotSkillResponse, UpdateBotSkillError, Options<UpdateBotSkillData>> => {
+    const mutationOptions: UseMutationOptions<UpdateBotSkillResponse, UpdateBotSkillError, Options<UpdateBotSkillData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateBotSkill({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

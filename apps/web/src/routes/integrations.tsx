@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Upload } from "lucide-react";
 import {
   getBotIntegrationsQueryKey,
   getSharedIntegrationsOptions,
@@ -39,10 +39,10 @@ import {
 } from "../lib/skill-install";
 import { newId } from "../lib/utils";
 import { GoogleMcpClientFields, reusedClientSecret, type GoogleClientForm } from "./google-mcp-client";
-import { McpCatalog, SkillCatalog } from "./integration-catalogs";
-import { PluginsCatalog } from "./plugins";
-import { Vault } from "../components/vault";
-import { OnePasswordSettings } from "../components/one-password";
+import { McpWorkbench } from "../components/integrations/mcp-workbench";
+import { PluginsWorkbench } from "../components/integrations/plugins-workbench";
+import { SecretsWorkbench } from "../components/integrations/secrets-workbench";
+import { SkillsWorkbench } from "../components/integrations/skills-workbench";
 import { IntegrationTabs, type IntegrationSection } from "../components/integration-tabs";
 import { Configuration, McpServerStatus, useAuthorizeMcp } from "./skills";
 
@@ -74,10 +74,14 @@ export function IntegrationsPage({
 
   const [install, setInstall] = useState<SkillCatalogEntry>();
   const [draft, setDraft] = useState<McpDraft>();
+  const [createSkillOpen, setCreateSkillOpen] = useState(false);
+  const [createSecretOpen, setCreateSecretOpen] = useState(false);
+  const pluginUploadRef = useRef<HTMLInputElement>(null);
 
   const mcpHeading = useRef<HTMLHeadingElement>(null);
   const skillsHeading = useRef<HTMLHeadingElement>(null);
   const pluginsHeading = useRef<HTMLHeadingElement>(null);
+  const secretsHeading = useRef<HTMLHeadingElement>(null);
   const previousAdd = useRef(add);
   const mcpTrigger = useRef<HTMLButtonElement>(null);
 
@@ -94,7 +98,13 @@ export function IntegrationsPage({
     if (add) return;
 
     const targetHeading =
-      mode === "skills" ? skillsHeading : mode === "plugins" ? pluginsHeading : mcpHeading;
+      mode === "skills"
+        ? skillsHeading
+        : mode === "plugins"
+          ? pluginsHeading
+          : mode === "secrets"
+            ? secretsHeading
+            : mcpHeading;
 
     const frame = requestAnimationFrame(() => targetHeading.current?.focus());
 
@@ -107,10 +117,34 @@ export function IntegrationsPage({
     onAdd();
   }
 
+  const sharedServers = query.data?.servers ?? [];
+  const sharedSkills = query.data?.skills ?? [];
+
+  const mcpAttention = sharedServers.filter(
+    (server) =>
+      server.state === "failed" ||
+      Boolean(server.error) ||
+      (server.state !== "disabled" && (server.oauth === "reauthorize" || server.oauth === "authorize")),
+  ).length;
+
+  const pageDescription =
+    mode === "mcp"
+      ? query.data
+        ? `${sharedServers.length} shared ${sharedServers.length === 1 ? "server" : "servers"}${mcpAttention ? ` · ${mcpAttention} ${mcpAttention === 1 ? "needs" : "need"} attention` : ""}`
+        : "Shared Streamable HTTP MCP servers, presets, and browser OAuth grants."
+      : mode === "skills"
+        ? query.data
+          ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"} · Inspect SKILL.md files or install from the catalog.`
+          : "Shared skills and Skill catalog."
+        : mode === "plugins"
+          ? "Manage installed plugins, permissions, and webhook or poll Sources."
+          : "Shared encrypted vault secrets and 1Password CLI configuration.";
+
   return (
     <FramedPage
       headerTitle="Integrations"
       title="Integrations"
+      description={pageDescription}
       wide
       toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
       actions={
@@ -135,16 +169,81 @@ export function IntegrationsPage({
               <span>Add MCP server</span>
             </Button>
           </>
-        ) : undefined
+        ) : mode === "skills" ? (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="New skill"
+              className="size-11 rounded-lg sm:hidden"
+              onClick={() => setCreateSkillOpen(true)}
+            >
+              <Plus aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              aria-label="New skill"
+              className="hidden sm:inline-flex pointer-coarse:min-h-11"
+              onClick={() => setCreateSkillOpen(true)}
+            >
+              <Plus aria-hidden />
+              <span>New skill</span>
+            </Button>
+          </>
+        ) : mode === "plugins" ? (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Upload plugin ZIP"
+              className="size-11 rounded-lg sm:hidden"
+              onClick={() => pluginUploadRef.current?.click()}
+            >
+              <Upload aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              aria-label="Upload plugin ZIP"
+              className="hidden sm:inline-flex pointer-coarse:min-h-11"
+              onClick={() => pluginUploadRef.current?.click()}
+            >
+              <Upload aria-hidden />
+              <span>Upload ZIP</span>
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Add secret"
+              className="size-11 rounded-lg sm:hidden"
+              onClick={() => setCreateSecretOpen(true)}
+            >
+              <Plus aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              aria-label="Add secret"
+              className="hidden sm:inline-flex pointer-coarse:min-h-11"
+              onClick={() => setCreateSecretOpen(true)}
+            >
+              <Plus aria-hidden />
+              <span>Add secret</span>
+            </Button>
+          </>
+        )
       }
     >
       {mode === "plugins" ? (
-        <PluginsCatalog heading={pluginsHeading} />
+        <PluginsWorkbench heading={pluginsHeading} fileInputRef={pluginUploadRef} />
       ) : mode === "secrets" ? (
-        <>
-          <Vault target={{ scope: "dex" }} />
-          <OnePasswordSettings />
-        </>
+        <SecretsWorkbench
+          scope={{ kind: "shared" }}
+          heading={secretsHeading}
+          createOpen={createSecretOpen}
+          onCreateOpenChange={setCreateSecretOpen}
+        />
       ) : (
         <>
           {query.isError ? (
@@ -157,13 +256,21 @@ export function IntegrationsPage({
           {query.data ? <Configuration extensions={{ warnings: query.data.errors, errors: [] }} /> : null}
           {query.isPending ? <Loading /> : null}
           {mode === "mcp" ? (
-            <McpCatalog heading={mcpHeading} servers={query.data?.servers} onAdd={openMcp} />
+            <McpWorkbench
+              scope={{ kind: "shared" }}
+              heading={mcpHeading}
+              servers={query.data?.servers}
+              onAdd={openMcp}
+            />
           ) : (
-            <SkillCatalog
+            <SkillsWorkbench
+              scope={{ kind: "shared" }}
               heading={skillsHeading}
-              shared={query.data?.skills}
-              focus={add === "skill"}
-              onInstall={setInstall}
+              skills={query.data?.skills}
+              focusSearch={add === "skill"}
+              onInstallCatalog={setInstall}
+              createOpen={createSkillOpen}
+              onCreateOpenChange={setCreateSkillOpen}
             />
           )}
         </>

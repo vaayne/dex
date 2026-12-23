@@ -310,6 +310,56 @@ async function seed() {
     return row && !row.busy ? row : null;
   }, "parent session settles for switcher screenshots");
 
+  // Seed representative Integrations data across all four tabs (MCP, Skills, Plugins, Secrets).
+  await j("POST", "/api/integrations/mcp", {
+    name: "notion",
+    url: "https://mcp.notion.com/mcp",
+    oauth: {},
+  });
+  await j("POST", "/api/integrations/mcp", {
+    name: "github-docs",
+    url: "https://api.github.com/mcp",
+  });
+  await j("PUT", "/api/integrations/mcp/github-docs/enabled", { enabled: false });
+  await j("POST", "/api/integrations/skills", {
+    name: "release-checklist",
+    content:
+      "---\nname: release-checklist\ndescription: Run verification, tag checks, and changelog audit before a release.\n---\n\n# Release checklist\n\n1. Run `mise run check` and full race tests.\n2. Verify `CHANGELOG.md` and release notes.\n",
+  });
+  await j("POST", "/api/integrations/skills", {
+    name: "sql-audit",
+    content:
+      "---\nname: sql-audit\ndescription: Inspect SQLite migrations and sqlc queries for index and lock safety.\n---\n\n# SQL Audit\n\nCheck every migration for safe WAL transactions.\n",
+  });
+  await j("PUT", "/api/bots/default/vault", {
+    scope: "dex",
+    name: "GITHUB_TOKEN",
+    value: "screenshot-fixture-github-token",
+  });
+  await j("PUT", "/api/bots/default/vault", {
+    scope: "dex",
+    name: "STRIPE_API_KEY",
+    value: "screenshot-fixture-stripe-key",
+  });
+  const pluginsList = await j("GET", "/api/settings/plugins");
+  const webhookBuiltin = pluginsList?.builtins?.find((item) => item.manifest?.name === "webhook");
+
+  if (webhookBuiltin) {
+    await j("POST", "/api/settings/plugins", {
+      builtin: "webhook",
+      digest: webhookBuiltin.digest,
+      permissions: webhookBuiltin.permissions,
+    });
+    await j("PUT", "/api/settings/plugins/webhook/enabled", { enabled: true });
+    await j("POST", "/api/settings/plugins/webhook/sources", {
+      name: "CI release hooks",
+      enabled: true,
+      taskBotId: "default",
+      holdUnmatched: false,
+      config: {},
+    });
+  }
+
   return { featuredTaskKey, childTitle, treePath: "/b/default" };
 }
 
@@ -421,6 +471,69 @@ async function stock() {
       await mobilePage.waitForTimeout(300);
       await mobilePage.screenshot({ path: `${out}/t137-mobile-switcher-${theme}.png` });
       await mobileCtx.close();
+
+      // Integrations workbench (MCP, Skills, Plugins, Secrets) at 1280 and 390 in Light/Dark.
+      const intDesktop = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: 2,
+        colorScheme: theme,
+      });
+
+      await intDesktop.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
+      const idp = await intDesktop.newPage();
+
+      for (const [tab, marker] of [
+        ["mcp", "notion"],
+        ["skills", "release-checklist"],
+        ["plugins", "CI release hooks"],
+        ["secrets", "vault:GITHUB_TOKEN"],
+      ]) {
+        await idp.goto(`${origin}/integrations?section=${tab}`);
+        await idp.getByRole("main").waitFor();
+        await idp.getByText(marker).first().waitFor();
+        await idp.evaluate(() => document.fonts.ready.then(() => undefined));
+        await idp.screenshot({ path: `${out}/integrations-${tab}-desktop-${theme}.png` });
+      }
+
+      // Open the MCP and Skill detail drawers on desktop to inspect management controls.
+      await idp.goto(`${origin}/integrations?section=mcp`);
+      await idp.getByRole("button", { name: "Inspect notion", exact: true }).click();
+      await idp.getByRole("dialog", { name: "notion" }).waitFor();
+      await idp.waitForTimeout(250);
+      await idp.screenshot({ path: `${out}/integrations-mcp-drawer-desktop-${theme}.png` });
+
+      await idp.goto(`${origin}/integrations?section=skills`);
+      await idp.getByRole("button", { name: "Inspect release-checklist", exact: true }).click();
+      await idp.getByRole("dialog", { name: "release-checklist" }).waitFor();
+      await idp.waitForTimeout(250);
+      await idp.screenshot({ path: `${out}/integrations-skill-drawer-desktop-${theme}.png` });
+      await intDesktop.close();
+
+      const intMobile = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2,
+        colorScheme: theme,
+        hasTouch: true,
+        isMobile: true,
+      });
+
+      await intMobile.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
+      const imp = await intMobile.newPage();
+
+      for (const [tab, marker] of [
+        ["mcp", "notion"],
+        ["skills", "release-checklist"],
+        ["plugins", "CI release hooks"],
+        ["secrets", "vault:GITHUB_TOKEN"],
+      ]) {
+        await imp.goto(`${origin}/integrations?section=${tab}`);
+        await imp.getByRole("main").waitFor();
+        await imp.getByText(marker).first().waitFor();
+        await imp.evaluate(() => document.fonts.ready.then(() => undefined));
+        await imp.screenshot({ path: `${out}/integrations-${tab}-mobile-${theme}.png` });
+      }
+
+      await intMobile.close();
     }
 
     if (before) {
