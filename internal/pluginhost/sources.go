@@ -99,12 +99,13 @@ func (s *Service) sourceView(ctx context.Context, row sqlc.Source) (api.Source, 
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return view, err
 	}
-	if row.Mode != "collect" && (row.Enabled == 0 || plugin.SourcesEnabled == 0) {
+	switch {
+	case row.Mode != "collect" && (row.Enabled == 0 || plugin.SourcesEnabled == 0):
 		view.ProcessingStatus = new(api.SourceProcessingStatus("paused"))
-	} else if batch.LastError != "" {
+	case batch.LastError != "":
 		view.ProcessingStatus = new(api.SourceProcessingStatus("failed"))
 		view.ProcessingReason = new(batch.LastError)
-	} else if row.Mode != "collect" && s.EventSessionModelReady != nil && s.EventSessionModelReady(ctx, row.BotID, conv.ID) != nil {
+	case row.Mode != "collect" && s.EventSessionModelReady != nil && s.EventSessionModelReady(ctx, row.BotID, conv.ID) != nil:
 		view.ProcessingStatus = new(api.SourceProcessingStatus("paused"))
 		view.ProcessingReason = new("Sorting requires an available native API model. Intake continues.")
 	}
