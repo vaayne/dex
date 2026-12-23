@@ -98,9 +98,10 @@ export function ArtifactToolbar({
   return (
     <header
       className={cn(
-        "flex min-h-11 shrink-0 items-center gap-0.5 px-1.5 sm:gap-1",
-        framed && "border-b border-border",
-        compact && "sm:min-h-9.5 sm:gap-0.5",
+        "flex min-h-11 shrink-0 items-center gap-0.5 px-2 sm:gap-1",
+        framed && "dex-content-frame-bar border-b border-border/50",
+        compact && "min-h-9 sm:min-h-8 sm:gap-0.5",
+        !framed && compact && "px-0",
       )}
     >
       {leading}

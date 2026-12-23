@@ -101,6 +101,7 @@
 
   /* easing — strong curves; built-ins are too weak */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -373,63 +374,319 @@ input[type="radio"] {
   animation: dex-pulse-dot var(--dex-duration-1100) ease-in-out infinite;
 }
 
+@keyframes dex-beacon-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  70%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes dex-rail-travel {
+  0% {
+    transform: translateY(-20%);
+    opacity: 0;
+  }
+  20%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(200%);
+    opacity: 0;
+  }
+}
+
+@keyframes dex-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ── Tier 1: Editorial Rail & Live Beacons ────────────── */
+
+.dex-rail {
+  position: relative;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 12px;
+  transition:
+    border-color var(--dex-duration-240) var(--ease-out-strong),
+    background-color var(--dex-duration-240) var(--ease-out-strong);
+}
+
+.dex-rail[data-tone="running"] {
+  border-inline-start-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+}
+
+.dex-rail[data-tone="running"]::before {
+  position: absolute;
+  inset-inline-start: -2px;
+  top: 0;
+  height: 36%;
+  border-inline-start: 2px solid var(--primary);
+  border-radius: 999px;
+  mask-image: linear-gradient(180deg, transparent, currentColor, transparent);
+  animation: dex-rail-travel var(--dex-duration-2000) var(--ease-in-out-strong) infinite;
+  pointer-events: none;
+  content: "";
+}
+
+.dex-rail[data-tone="review"] {
+  border-inline-start-color: var(--orange-solid);
+  background-color: color-mix(in srgb, var(--orange-tint) 30%, transparent);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+}
+
+.dex-rail[data-tone="blocked"],
+.dex-rail[data-tone="error"] {
+  border-inline-start-color: var(--red-solid);
+  background-color: color-mix(in srgb, var(--red-tint) 30%, transparent);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+}
+
+.dex-rail[data-tone="done"] {
+  border-inline-start-color: color-mix(in srgb, var(--green-solid) 55%, var(--border));
+}
+
+.dex-rail[data-tone="notice"] {
+  border-inline-start-color: var(--blue-solid);
+  background-color: color-mix(in srgb, var(--muted) 40%, transparent);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+}
+
+.dex-rail[data-tone="muted"] {
+  border-inline-start-color: var(--muted-foreground);
+  background-color: color-mix(in srgb, var(--muted) 45%, transparent);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+}
+
+.dex-beacon {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.dex-beacon[data-tone="running"] {
+  background-color: var(--primary);
+}
+
+.dex-beacon[data-tone="running"]::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background-color: var(--primary);
+  animation: dex-beacon-halo var(--dex-duration-2000) var(--ease-out-strong) infinite;
+  content: "";
+}
+
+.dex-beacon[data-tone="review"] {
+  background-color: var(--orange-solid);
+}
+
+.dex-beacon[data-tone="review"]::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background-color: var(--orange-solid);
+  animation: dex-beacon-halo var(--dex-duration-2000) var(--ease-out-strong) infinite;
+  content: "";
+}
+
+.dex-beacon[data-tone="blocked"],
+.dex-beacon[data-tone="error"] {
+  background-color: var(--red-solid);
+}
+
+.dex-beacon[data-tone="done"] {
+  background-color: var(--green-solid);
+}
+
+.dex-beacon[data-tone="neutral"] {
+  border: 1.5px solid var(--muted-foreground);
+  background-color: transparent;
+}
+
+.dex-beacon[data-tone="reconnecting"] {
+  border: 1.5px dashed var(--muted-foreground);
+  background-color: transparent;
+  animation: spin var(--dex-duration-2000) linear infinite;
+}
+
+.dex-inline-link {
+  transition:
+    transform var(--dex-duration-150) var(--ease-out-strong),
+    background-color var(--dex-duration-160) ease,
+    color var(--dex-duration-160) ease;
+}
+
+.dex-inline-link:active {
+  transform: scale(0.97);
+}
+
+.dex-ext-arrow {
+  transition: transform var(--dex-duration-160) var(--ease-out-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dex-inline-link:hover .dex-ext-arrow {
+    transform: translate(2px, -2px);
+  }
+}
+
+.dex-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--dex-duration-220) var(--ease-out-strong),
+    opacity var(--dex-duration-180) ease-out,
+    visibility var(--dex-duration-220);
+}
+
+.dex-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+
+.dex-collapse-body {
+  transform: translateY(-4px);
+  transition: transform var(--dex-duration-220) var(--ease-out-strong);
+}
+
+.dex-collapse[data-open="true"] > div > .dex-collapse-body {
+  transform: translateY(0);
+}
+
+/* ── Tier 2: Unified Content Frame (HTML Artifact, Code, Mermaid, GenUI) ── */
+
+.dex-content-frame {
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in srgb, var(--muted) 72%, var(--card));
+  overflow: hidden;
+  transition:
+    border-color var(--dex-duration-200) var(--ease-out-strong),
+    border-radius var(--dex-duration-200) var(--ease-out-strong),
+    background-color var(--dex-duration-200) var(--ease-out-strong);
+}
+
+.dark .dex-content-frame {
+  background-color: color-mix(in srgb, var(--background) 78%, var(--card));
+}
+
+.dex-content-frame-bar {
+  background-color: transparent;
+}
+
+.dex-frame-action {
+  position: relative;
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .dex-frame-action::after {
+    position: absolute;
+    inset-block: -8px;
+    inset-inline: -4px;
+    content: "";
+  }
+}
+
+.dex-artifact-shell[data-collapsed="true"] {
+  border-color: transparent;
+  border-inline-start: 2px solid var(--border);
+  border-radius: 0;
+  background-color: transparent;
+}
+
 .dex-process-card {
   interpolate-size: allow-keywords;
   transition:
-    width var(--dex-duration-200) ease-out,
-    padding var(--dex-duration-200) ease-out,
-    border-radius var(--dex-duration-200) ease-out,
-    border-color var(--dex-duration-200) ease-out,
-    background-color var(--dex-duration-200) ease-out;
+    width var(--dex-duration-200) var(--ease-out-strong),
+    border-color var(--dex-duration-200) var(--ease-out-strong),
+    background-color var(--dex-duration-200) var(--ease-out-strong);
 }
 
 .dex-process-card[data-status="error"] {
-  border-color: color-mix(in oklch, var(--destructive) 28%, var(--border));
+  border-color: color-mix(in srgb, var(--destructive) 28%, var(--border));
 }
 
 .dex-process-head .text-destructive {
-  color: color-mix(in oklch, var(--destructive) 85%, var(--foreground));
+  color: color-mix(in srgb, var(--destructive) 85%, var(--foreground));
 }
 
 .dex-process-timeline [data-status="error"],
 .dex-process-timeline [data-status="error"] .text-red {
-  color: color-mix(in oklch, var(--red) 85%, var(--foreground));
+  color: color-mix(in srgb, var(--red) 85%, var(--foreground));
 }
 
 .dex-process-head {
-  transition-duration: var(--dex-duration-200);
+  transition:
+    background-color var(--dex-duration-160) ease,
+    color var(--dex-duration-160) ease,
+    transform var(--dex-duration-150) var(--ease-out-strong);
+}
 
-  @media (hover: hover) {
-    &:hover {
-      background-color: var(--muted);
-    }
+.dex-process-head:active {
+  transform: scale(0.99);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dex-process-head:hover {
+    background-color: color-mix(in srgb, var(--muted) 75%, transparent);
   }
 }
 
 .dex-process-chevron {
-  transition: transform var(--dex-duration-200) ease-out;
+  transition: transform var(--dex-duration-200) var(--ease-out-strong);
 }
 
 .dex-process-head[aria-expanded="true"] .dex-process-chevron {
   transform: rotate(90deg);
 }
 
+.dex-process-whisper {
+  border-inline-start: 2px solid color-mix(in srgb, var(--primary) 35%, var(--border));
+  padding-inline-start: 12px;
+}
+
 .dex-process-whisper::after {
   position: absolute;
   inset: auto 0 0;
-  height: 12px;
+  height: 16px;
   pointer-events: none;
-  background: linear-gradient(transparent, var(--card));
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--card) 24%, transparent) 40%,
+    color-mix(in srgb, var(--card) 70%, transparent) 72%,
+    var(--card) 100%
+  );
   content: "";
 }
 
 .dex-process-collapse {
   display: grid;
   grid-template-rows: 0fr;
+  opacity: 0;
   visibility: hidden;
   transition:
-    grid-template-rows var(--dex-duration-200) ease-out,
-    visibility var(--dex-duration-200);
+    grid-template-rows var(--dex-duration-220) var(--ease-out-strong),
+    opacity var(--dex-duration-180) ease-out,
+    visibility var(--dex-duration-220);
 }
 
 .dex-process-card[data-collapsed="true"] .dex-process-collapse {
@@ -439,20 +696,46 @@ input[type="radio"] {
 
 .dex-process-collapse[data-open="true"] {
   grid-template-rows: 1fr;
+  opacity: 1;
   visibility: visible;
 }
 
+.dex-process-collapse[data-open="true"] .dex-process-timeline > * {
+  animation: dex-step-in var(--dex-duration-200) var(--ease-out-strong) backwards;
+}
+
+.dex-process-collapse[data-open="true"] .dex-process-timeline > *:nth-child(2) {
+  animation-delay: var(--dex-duration-100);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .dex-pulse-dot {
+  .dex-pulse-dot,
+  .dex-rail[data-tone="running"]::before,
+  .dex-beacon::after,
+  .dex-beacon[data-tone="reconnecting"],
+  .dex-process-collapse[data-open="true"] .dex-process-timeline > * {
     animation: none;
   }
 
   .dex-process-card,
   .dex-process-head,
   .dex-process-chevron,
-  .dex-process-collapse {
+  .dex-process-collapse,
+  .dex-rail,
+  .dex-collapse,
+  .dex-collapse-body,
+  .dex-inline-link,
+  .dex-ext-arrow,
+  .dex-content-frame {
     transition: none;
     transition-duration: 0s !important;
+  }
+
+  .dex-process-head:active,
+  .dex-inline-link:active,
+  .dex-inline-link:hover .dex-ext-arrow,
+  .dex-collapse-body {
+    transform: none;
   }
 }
 
@@ -1075,8 +1358,34 @@ p:has(+ .stream-caret) {
 }
 
 [data-slot="trace-collapsible-trigger"] {
-  border: 1px solid var(--border);
-  background-color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  padding-inline: 6px;
+  transition:
+    background-color var(--dex-duration-150) ease,
+    color var(--dex-duration-150) ease;
+
+  &[data-reasoning] {
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    border-inline-start-width: 2px;
+    border-inline-start-color: color-mix(in srgb, var(--primary) 30%, transparent);
+  }
+
+  &:has([data-status="error"]) {
+    color: var(--red);
+    background-color: color-mix(in srgb, var(--red-tint) 50%, transparent);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background-color: color-mix(in srgb, var(--muted) 80%, transparent);
+    }
+
+    &:has([data-status="error"]):hover {
+      background-color: var(--red-tint);
+    }
+  }
 }
 
 .dex-process-timeline [data-slot="trace-collapsible-trigger"] {
@@ -1084,19 +1393,19 @@ p:has(+ .stream-caret) {
   background-color: transparent;
 
   &[data-reasoning] {
-    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
     border-inline-start-width: 2px;
-    border-inline-start-color: color-mix(in oklch, var(--primary) 30%, transparent);
+    border-inline-start-color: color-mix(in srgb, var(--primary) 30%, transparent);
   }
 
   &:has([data-status="error"]) {
     color: var(--red);
-    background-color: color-mix(in oklch, var(--red-tint) 60%, transparent);
+    background-color: color-mix(in srgb, var(--red-tint) 55%, transparent);
   }
 
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) {
     &:hover {
-      background-color: var(--muted);
+      background-color: color-mix(in srgb, var(--muted) 85%, transparent);
     }
 
     &:has([data-status="error"]):hover {

@@ -165,24 +165,40 @@ widths move the control below and keep the same target size.
 - **Do** map task and session states to the shared status vocabulary. Keep
   business components responsible for labels and actions, while primitives own
   tone, spacing, focus, and contrast.
-- **Do** show reasoning and tool steps in one Warm Paper Process Card per
-  running turn in all sessions, including Main. Between tool calls, show
-  “Thinking next step…” in the header.
-  When the card is closed during thinking or between tools, show a short
-  preview of the last thought. Add a failure count chip to the running header
-  when a failure remains. Keep a finished card as one compact summary. Use a
-  short failure title and exit code for a stopped turn without a reply, or a
-  failure count chip for other unresolved errors. Keep error details in the
-  open timeline. After a successful retry, show the warm paper completion
-  state with a neutral retry count. Open the card to show the steps and
-  intermediate messages in order. Group consecutive read-only steps together.
-  When the final reply starts, keep the same card and its open state. A closed
-  card becomes compact in place over 200 ms. Remove motion when the user requests
-  reduced motion. A finished turn with one step and no intermediate message
-  shows the step directly. A single failure without a reply uses the compact
-  failure summary. A failed session call with its own label keeps that label.
-  Keep human approval, child, Task, and Artifact Version cards outside the
-  Process Card in both states.
+- **Do** unify inline transcript surfaces into three tiers so conversation
+  prose stays foreground:
+  1. **Tier 1 — Editorial Rail**: Borderless single-line disclosures and 2px
+     semantic left-rail rows (`.dex-rail`) for Process (reasoning & tools),
+     live Task status, child Sessions, silent traces, file/collapsed Artifact
+     versions, operational notices, errors, retries, and compaction notes.
+     Task and child Session rows share the same live beacon + status text +
+     compact `Open session` / `View session` link grammar; never display an
+     outlined `Status unavailable` badge — show `Connecting…` / `Reconnecting…`
+     during stream handshakes or outages, recover live running/idle state from
+     session metadata when available, and fall back to quiet `Offline` text.
+  2. **Tier 2 — Unified Content Frame**: Embedded rich media and code blocks
+     (expanded HTML Artifact previews, Code blocks, Mermaid diagrams, and
+     GenUI `spec` blocks) share one quiet tinted hairline frame
+     (`.dex-content-frame`, `rounded-lg`, transparent single-surface 28px/32px
+     utility bar separated by a soft hairline). HTML Artifact previews stay
+     expanded by default and collapse smoothly back onto the Tier 1 Editorial
+     Rail.
+  3. **Tier 3 — Focal Attention**: Reserve elevated `Tray` + `InsetCard`
+     framing for human input gates (`QuestionCard` / approvals) and reserve
+     soft warm tint + primary action emphasis for `in_review` / `blocked` Tasks.
+- **Do** preserve all Process Card semantics on the Tier 1 Editorial Rail: one
+  Process block per running turn in all sessions including Main; “Thinking next
+  step…” between tool calls; a left-ruled thought whisper with eased fade when
+  closed during thinking or between tools; a failure count chip for unresolved
+  failures; one compact summary when finished; short failure title and exit code
+  for a stopped turn without a reply; neutral retry count after a successful
+  retry; ordered steps and intermediate messages with consecutive read-only
+  steps grouped; keeping the same block and open state when the final reply
+  starts; smooth interruptible `grid-template-rows` collapse over
+  `--dex-duration-220` (`--ease-out-strong`), with `0s` transitions under
+  `prefers-reduced-motion`; direct single-step display on finished single-step
+  turns; and keeping human approval, child, Task, and Artifact Version surfaces
+  outside the Process block in both states.
 - **Do** use the shared Tray and InsetCard for nested surfaces. Use the
   approved semantic gradients and the named scale. Avoid arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or

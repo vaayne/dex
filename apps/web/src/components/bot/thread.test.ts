@@ -199,7 +199,7 @@ test("user sees an existing child as a card at its first send", async () => {
   expect(html).toContain("Child session: Check logs");
   expect(html).not.toContain("Sent to");
   expect(html).toContain('href="/b/default/s/7"');
-  expect(html).toMatch(/<a\b[^>]*href="\/b\/default\/s\/7"[^>]*>View session<\/a>/);
+  expect(html).toMatch(/<a\b[^>]*href="\/b\/default\/s\/7"[^>]*>View session/);
 });
 
 test("user sees a failed dispatch label with its diagnostic closed and no thread", async () => {
@@ -694,7 +694,7 @@ test("user keeps a historical child card without a link after its Bot is deleted
   const html = await render(createElement(Steps, { steps: [child], active: false }));
 
   expect(html).toContain("Child session: Old notes");
-  expect(html).toContain("Session unavailable");
+  expect(html).toContain("Session link unavailable");
   expect(html).not.toContain('href="/b/removed/s/7"');
 });
 
@@ -750,4 +750,89 @@ test("child, Task, and Artifact cards stay outside a running or completed proces
       expect(html.indexOf(label)).toBeGreaterThan(endOfPanel);
     }
   }
+});
+
+async function renderWithThreadContext(
+  children: ReactNode,
+  threadContext: {
+    children?: Record<number, "running" | "idle" | "waiting" | "attention" | "unavailable">;
+    connection?: "connecting" | "ready" | "error";
+  },
+  client = seeded(),
+) {
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () =>
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(ThreadContext.Provider, { value: threadContext }, children),
+        ),
+    }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+
+  await router.load();
+
+  return renderToStaticMarkup(createElement(RouterProvider, { router }));
+}
+
+test("child session renders clear fallback states instead of Status unavailable and recovers live status from sessions cache", async () => {
+  const childStep = created("child-fallback", 42, "Audit transcript");
+
+  const connectingHtml = await renderWithThreadContext(createElement(Steps, { steps: [childStep] }), {
+    children: {},
+    connection: "connecting",
+  });
+
+  expect(connectingHtml).toContain("Connecting…");
+  expect(connectingHtml).not.toContain("Status unavailable");
+
+  const errorHtml = await renderWithThreadContext(createElement(Steps, { steps: [childStep] }), {
+    children: {},
+    connection: "error",
+  });
+
+  expect(errorHtml).toContain("Reconnecting…");
+  expect(errorHtml).not.toContain("Status unavailable");
+
+  // When ready without a stream entry, recover running/idle from the owner bot's sessions query.
+  const busyClient = seeded();
+  busyClient.setQueryData(listSessionsOptions({ path: { botId: "default" } }).queryKey, {
+    sessions: [session(42, "Audit transcript", true)],
+  });
+
+  const recoveredRunning = await renderWithThreadContext(
+    createElement(Steps, { steps: [childStep] }),
+    { children: {}, connection: "ready" },
+    busyClient,
+  );
+
+  expect(recoveredRunning).toContain('data-state="running"');
+  expect(recoveredRunning).toContain("Running");
+  expect(recoveredRunning).not.toContain("Status unavailable");
+
+  const idleClient = seeded();
+  idleClient.setQueryData(listSessionsOptions({ path: { botId: "default" } }).queryKey, {
+    sessions: [session(42, "Audit transcript", false)],
+  });
+
+  const recoveredIdle = await renderWithThreadContext(
+    createElement(Steps, { steps: [childStep] }),
+    { children: {}, connection: "ready" },
+    idleClient,
+  );
+
+  expect(recoveredIdle).toContain('data-state="idle"');
+  expect(recoveredIdle).toContain("Idle");
+  expect(recoveredIdle).not.toContain("Status unavailable");
+
+  // Historical child absent from both stream and session cache renders quiet Offline, never Status unavailable.
+  const offlineHtml = await renderWithThreadContext(createElement(Steps, { steps: [childStep] }), {
+    children: {},
+    connection: "ready",
+  });
+
+  expect(offlineHtml).toContain("Offline");
+  expect(offlineHtml).not.toContain("Status unavailable");
 });
