@@ -39,7 +39,7 @@ the small track measures 30 × 18px. Both use a 3px thumb inset.
 Use the shared field styles in `ui/input.tsx` for Input, Textarea and Select.
 Use SegmentedControl for pressed buttons and RadioSegments for form choices.
 
-Keep `Tray`, `InsetCard`, `ScrollFade`, and route logic in the business
+Keep `InsetCard`, `Panel`, `ScrollFade`, and route logic in the business
 component layer outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
@@ -77,7 +77,7 @@ group titles and KPI numbers, and Markdown h1–h3. Use the UI sans stack for
 forms, buttons, sidebar rows, body text, and Trace.
 
 Use `shadow-pane` on the inset desktop browser and macOS desktop canvas,
-`shadow-inset-card` on an `InsetCard` inside a `Tray`, and
+`shadow-inset-card` on single-layer `InsetCard` and `Panel` surfaces, and
 `shadow-composer` on the floating composer. Apply `shadow-primary` in the
 shared primary and accent Button skin. Reserve `shadow-card` for the
 floating surfaces that the design lint permits. Use generated shadow

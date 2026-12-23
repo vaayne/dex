@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionQuestion } from "../../api/generated/types.gen";
-import { InsetCard, Tray } from "../page";
+import { InsetCard } from "../page";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "../../lib/utils";
@@ -54,8 +54,8 @@ export function QuestionCard({
 
   return (
     <section ref={cardRef} tabIndex={-1} aria-label="Question from the bot" className="shrink-0 outline-none">
-      <Tray className="flex flex-col gap-2">
-        <div className="flex min-h-6 items-center gap-2 px-2">
+      <InsetCard className="flex flex-col">
+        <div className="flex min-h-9 items-center gap-2 border-b border-border bg-orange-tint/40 px-3.5 py-2">
           <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
           <span className="min-w-0 flex-1 text-xs font-semibold text-foreground">{title}</span>
           {stoppable && onStop ? (
@@ -71,7 +71,7 @@ export function QuestionCard({
             </Button>
           ) : null}
         </div>
-        <InsetCard className="flex flex-col gap-3 p-3.5">
+        <div className="flex flex-col gap-3 p-3.5">
           <p className="text-sm leading-relaxed font-medium text-foreground">{question.text}</p>
           <div className="flex flex-col gap-1.5">
             {question.options.map((option, index) => (
@@ -113,9 +113,9 @@ export function QuestionCard({
               Answer
             </Button>
           </form>
-        </InsetCard>
+        </div>
         {onToggleComposer ? (
-          <div className="flex items-center justify-end px-2">
+          <div className="flex items-center justify-end border-t border-border px-3.5 py-1.5">
             <Button
               type="button"
               variant="ghost"
@@ -127,7 +127,7 @@ export function QuestionCard({
             </Button>
           </div>
         ) : null}
-      </Tray>
+      </InsetCard>
     </section>
   );
 }

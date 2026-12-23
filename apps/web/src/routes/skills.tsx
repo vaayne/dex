@@ -19,6 +19,7 @@ import { IntegrationTabs, type IntegrationSection } from "../components/integrat
 import { FramedPage, Note, Section } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { buttonVariants } from "../components/ui/button";
+import { cn } from "../lib/utils";
 import { useBotId } from "../lib/bot-scope";
 import {
   isLocalNativeWorkspace,
@@ -124,7 +125,7 @@ function AddLink({ section, botId }: { section: CatalogSection; botId: string })
     <Link
       to="/integrations"
       search={{ section, target: botId, add: section === "skills" ? "skill" : "mcp" }}
-      className={buttonVariants({ size: "sm" })}
+      className={cn(buttonVariants({ size: "sm" }), "rounded-lg px-3")}
     >
       <Plus aria-hidden /> {section === "skills" ? "Add skill" : "Add MCP server"}
     </Link>

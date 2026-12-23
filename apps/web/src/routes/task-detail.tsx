@@ -28,7 +28,7 @@ import { Failure, Loading } from "../components/feedback";
 import { Field } from "../components/form";
 import { DraftAttachment, MessageAttachments } from "../components/message-attachments";
 import { MarkdownBody } from "../components/markdown-body";
-import { FramedPage, HeaderBreadcrumb, InsetCard, Panel, Tray } from "../components/page";
+import { FramedPage, HeaderBreadcrumb, InsetCard, Panel } from "../components/page";
 import { VersionCard } from "../components/bot/version-card";
 import { taskDeliverables, type VersionRef } from "../lib/tools";
 import { Badge } from "../components/ui/badge";
@@ -1048,123 +1048,121 @@ function TaskNoteForm({
 
   return (
     <div className="space-y-2">
-      <Tray className="dex-group">
-        <InsetCard
-          className={cn(
-            "transition-shadow focus-within:ring-1 focus-within:ring-ring",
-            dropping && "ring-1 ring-primary",
-          )}
-        >
-          <form
-            className="space-y-2.5 p-3.5"
-            onDragOver={(event) => {
-              if (!event.dataTransfer.types.includes("Files")) return;
-              event.preventDefault();
+      <InsetCard
+        className={cn(
+          "dex-group transition-shadow focus-within:ring-1 focus-within:ring-ring",
+          dropping && "ring-1 ring-primary",
+        )}
+      >
+        <form
+          className="space-y-2.5 p-3.5"
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
 
-              if (!busy) setDropping(true);
-            }}
-            onDragLeave={(event) => {
-              if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
-                setDropping(false);
-            }}
-            onDrop={(event) => {
+            if (!busy) setDropping(true);
+          }}
+          onDragLeave={(event) => {
+            if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
               setDropping(false);
+          }}
+          onDrop={(event) => {
+            setDropping(false);
 
-              if (!event.dataTransfer.files.length) return;
+            if (!event.dataTransfer.files.length) return;
+            event.preventDefault();
+
+            if (!busy) files.add([...event.dataTransfer.files]);
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <Textarea
+            aria-label="Task note"
+            placeholder={active ? `Message ${assigneeName}…` : "Add a note…"}
+            value={text}
+            maxLength={32000}
+            disabled={busy}
+            onChange={(event) => setText(event.target.value)}
+            onPaste={(event) => {
+              const pasted = [...event.clipboardData.files];
+
+              if (busy || !pasted.length) return;
               event.preventDefault();
-
-              if (!busy) files.add([...event.dataTransfer.files]);
+              files.add(pasted);
             }}
-            onSubmit={(event) => {
-              event.preventDefault();
-              submit();
-            }}
-          >
-            <Textarea
-              aria-label="Task note"
-              placeholder={active ? `Message ${assigneeName}…` : "Add a note…"}
-              value={text}
-              maxLength={32000}
-              disabled={busy}
-              onChange={(event) => setText(event.target.value)}
-              onPaste={(event) => {
-                const pasted = [...event.clipboardData.files];
-
-                if (busy || !pasted.length) return;
+            onKeyDown={(event) => {
+              if (
+                !event.nativeEvent.isComposing &&
+                (event.metaKey || event.ctrlKey) &&
+                event.key === "Enter"
+              ) {
                 event.preventDefault();
-                files.add(pasted);
-              }}
-              onKeyDown={(event) => {
-                if (
-                  !event.nativeEvent.isComposing &&
-                  (event.metaKey || event.ctrlKey) &&
-                  event.key === "Enter"
-                ) {
-                  event.preventDefault();
-                  submit();
-                }
-              }}
-              className="dex-composer-textarea min-h-20 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
-            />
-            {files.files.length ? (
-              <ul
-                aria-label="Files to send"
-                className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto overscroll-contain"
-              >
-                {files.files.map((file) => (
-                  <DraftAttachment
-                    key={file.key}
-                    file={file}
-                    disabled={busy}
-                    onRemove={() => files.remove(file.key)}
-                  />
-                ))}
-              </ul>
-            ) : null}
-            {files.notice ? (
-              <p role="alert" className="text-xs text-red">
-                {files.notice}
-              </p>
-            ) : null}
-            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Attach files"
-                  title="Attach files"
+                submit();
+              }
+            }}
+            className="dex-composer-textarea min-h-20 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
+          />
+          {files.files.length ? (
+            <ul
+              aria-label="Files to send"
+              className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto overscroll-contain"
+            >
+              {files.files.map((file) => (
+                <DraftAttachment
+                  key={file.key}
+                  file={file}
                   disabled={busy}
-                  onClick={() => picker.current?.click()}
-                  className="text-muted-foreground max-sm:size-11 pointer-coarse:size-11"
-                >
-                  <Plus className="size-4" />
-                </Button>
-                <input
-                  ref={picker}
-                  type="file"
-                  multiple
-                  hidden
-                  disabled={busy}
-                  onChange={(event) => {
-                    files.add([...(event.target.files ?? [])]);
-                    event.target.value = "";
-                  }}
+                  onRemove={() => files.remove(file.key)}
                 />
-                <span className="text-xs text-muted-foreground pointer-coarse:hidden">⌘↵ to send</span>
-              </div>
+              ))}
+            </ul>
+          ) : null}
+          {files.notice ? (
+            <p role="alert" className="text-xs text-red">
+              {files.notice}
+            </p>
+          ) : null}
+          <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+            <div className="flex items-center gap-2">
               <Button
-                type="submit"
-                size="sm"
-                disabled={!canSend}
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Attach files"
+                title="Attach files"
+                disabled={busy}
+                onClick={() => picker.current?.click()}
+                className="text-muted-foreground max-sm:size-11 pointer-coarse:size-11"
               >
-                Send
+                <Plus className="size-4" />
               </Button>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                disabled={busy}
+                onChange={(event) => {
+                  files.add([...(event.target.files ?? [])]);
+                  event.target.value = "";
+                }}
+              />
+              <span className="text-xs text-muted-foreground pointer-coarse:hidden">⌘↵ to send</span>
             </div>
-          </form>
-        </InsetCard>
-      </Tray>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!canSend}
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            >
+              Send
+            </Button>
+          </div>
+        </form>
+      </InsetCard>
       {sendEntry.error ? <Failure title="Could not send note" error={sendEntry.error} /> : null}
     </div>
   );

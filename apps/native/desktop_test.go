@@ -131,7 +131,7 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 
 func assertMacTitleBar(t *testing.T, app *nsgotest.App) {
 	t.Helper()
-	const height core.Points = 48
+	const height core.Points = 52
 	for _, request := range slices.Backward(app.Window) {
 		if request.Action == nsgotest.WindowSetTitleBar {
 			if request.TitleBar != core.TitleBarHidden || request.Height != height {

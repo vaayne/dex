@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { FramedPage, InsetCard, Panel, Section, SettingRow, Tray } from "../components/page";
+import { FramedPage, InsetCard, Panel, Section, SettingRow } from "../components/page";
 import { BotAvatar } from "../components/bot-avatar";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -300,9 +300,7 @@ export function DesignPreviewPage() {
                   <p className="mt-1 text-sm text-muted-foreground">
                     Canvas, surface, and elevated layers stay distinguishable.
                   </p>
-                  <Tray className="mt-3">
-                    <InsetCard className="px-3 py-2 text-sm">Inset card inside a tray</InsetCard>
-                  </Tray>
+                  <InsetCard className="mt-3 px-3 py-2 text-sm">Single-layer card on canvas</InsetCard>
                 </div>
               </div>
             </div>

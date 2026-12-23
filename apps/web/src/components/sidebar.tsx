@@ -11,7 +11,7 @@ import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
-import { BotAvatar } from "./bot-avatar";
+import { BotAvatar, usePrefersReducedMotion } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { Button, buttonVariants } from "./ui/button";
@@ -29,10 +29,9 @@ const row =
   "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-sm font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground";
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
-const statusBadgeText = { needs: "Needs you", working: "Running" } as const;
 
-/** First column: every sidebar row leads with a 20px slot so icons and status glyphs center alike. */
-const rowLead = "flex w-5 shrink-0 items-center justify-center";
+/** First column: every sidebar row leads with a 28px slot so icons, logos, and Bloub avatars center alike. */
+export const sidebarRowLead = "flex w-7 shrink-0 items-center justify-center";
 export const sidebarWidth = { min: 180, max: 380, default: 260, rail: 52 } as const;
 
 const sidebarSize = (compact: boolean, width: number) => (compact ? `${sidebarWidth.rail}px` : `${width}px`);
@@ -249,9 +248,9 @@ export function Sidebar({
             <Search />
             {compact ? null : (
               <>
-                <span>Search</span>
+                <span className="truncate">Search</span>
                 {mobileDrawer ? null : (
-                  <kbd className="ml-auto rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                  <kbd className="ml-auto shrink-0 rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                     ⌘K
                   </kbd>
                 )}
@@ -415,8 +414,8 @@ function WorkspaceNav({
         title={compact ? boardLabel : undefined}
         className={link}
       >
-        <span className={rowLead}>
-          <ListTodo size={15} aria-hidden />
+        <span className={sidebarRowLead}>
+          <ListTodo size={16} aria-hidden />
         </span>
         {compact ? null : "Board"}
         {attentionCount ? (
@@ -439,8 +438,8 @@ function WorkspaceNav({
         title={compact ? "Artifacts" : undefined}
         className={link}
       >
-        <span className={rowLead}>
-          <Files size={15} aria-hidden />
+        <span className={sidebarRowLead}>
+          <Files size={16} aria-hidden />
         </span>
         {compact ? null : "Artifacts"}
       </Link>
@@ -451,8 +450,8 @@ function WorkspaceNav({
         title={compact ? "Integrations" : undefined}
         className={link}
       >
-        <span className={rowLead}>
-          <Cable size={15} aria-hidden />
+        <span className={sidebarRowLead}>
+          <Cable size={16} aria-hidden />
         </span>
         {compact ? null : "Integrations"}
       </Link>
@@ -507,8 +506,8 @@ function Footer({
         title={compact ? settingsLabel : undefined}
         className={link}
       >
-        <span className={rowLead}>
-          <Settings size={15} aria-hidden />
+        <span className={sidebarRowLead}>
+          <Settings size={16} aria-hidden />
         </span>
         {compact ? null : "Settings"}
         {errors ? (
@@ -541,6 +540,8 @@ function BotGroup({
   const botId = bot.id!;
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot);
+  const reducedMotion = usePrefersReducedMotion();
+  const animatedWorkingAvatar = status === "working" && bot.avatar !== "upload" && !reducedMotion;
 
   const label = [bot.name, dirty ? "instructions draft" : "", status ? statusLabel[status] : ""]
     .filter(Boolean)
@@ -563,25 +564,20 @@ function BotGroup({
         onPointerLeave={onPointerLeave}
         onPointerDown={onPointerDown}
         className={cn(
-          "dex-nav-row flex size-9 items-center justify-center rounded-lg p-0 text-sm hover:bg-accent",
+          "dex-nav-row flex size-10 items-center justify-center rounded-lg p-0 text-sm hover:bg-accent",
           current,
           open ? "font-semibold" : "font-medium text-muted-foreground",
         )}
       >
-        <BotAvatar
-          bot={bot}
-          size={24}
-          thinking={status === "working"}
-          className="size-6 rounded-md text-xs"
-        />
-        {status ? (
+        <BotAvatar bot={bot} size={32} thinking={status === "working"} className="size-8 shrink-0 text-xs" />
+        {status === "needs" || (status === "working" && !animatedWorkingAvatar) ? (
           <span
             role="img"
             aria-label={statusLabel[status]}
             title={statusLabel[status]}
             className={cn(
               "absolute top-1 right-1 size-2 shrink-0 rounded-full",
-              status === "needs" ? "bg-orange-solid" : "motion-safe:animate-pulse bg-green-solid",
+              status === "needs" ? "bg-orange-solid" : "bg-green-solid",
             )}
           />
         ) : null}
@@ -602,29 +598,26 @@ function BotGroup({
       onPointerDown={onPointerDown}
       className={cn(
         "dex-nav-row flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
-        mobileDrawer ? "min-h-11" : "h-9",
+        mobileDrawer ? "min-h-11" : "h-10",
         currentExpanded,
         open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
       )}
     >
-      <BotAvatar bot={bot} size={20} thinking={status === "working"} className="size-5 shrink-0 text-xs" />
+      <span className={sidebarRowLead}>
+        <BotAvatar bot={bot} size={32} thinking={status === "working"} className="size-8 shrink-0 text-xs" />
+      </span>
       <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-      {status ? (
-        <span
-          className={cn(
-            "flex shrink-0 items-center gap-1.5 text-xs font-medium",
-            status === "needs" ? "text-orange" : "text-green",
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "size-2 shrink-0 rounded-full",
-              status === "needs" ? "bg-orange-solid" : "motion-safe:animate-pulse bg-green-solid",
-            )}
-          />
-          <span>{statusBadgeText[status]}</span>
+      {status === "needs" ? (
+        <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-orange">
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
+          <span>Needs you</span>
         </span>
+      ) : status === "working" && !animatedWorkingAvatar ? (
+        <span
+          aria-hidden
+          data-working-fallback-dot=""
+          className="size-2 shrink-0 rounded-full bg-green-solid"
+        />
       ) : null}
     </Link>
   );

@@ -1,7 +1,6 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { Check, Copy, Search, X } from "lucide-react";
 import { Input } from "../form";
-import { Panel } from "../page";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
@@ -37,7 +36,7 @@ export function WorkbenchSearch({
         value={value}
         maxLength={200}
         placeholder={placeholder}
-        className={cn("h-8 pl-8", value ? "pr-8" : "")}
+        className={cn("h-8 rounded-lg pl-8", value ? "pr-8" : "")}
         onChange={(event) => onChange(event.target.value)}
       />
       {value ? (
@@ -55,6 +54,20 @@ export function WorkbenchSearch({
 }
 
 export { SegmentedControl, SegmentedControl as WorkbenchFilterPills } from "../segmented-control";
+
+export function WorkbenchSurface({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <div
+      data-workbench-surface=""
+      className={cn(
+        "dex-group overflow-hidden rounded-xl border border-border bg-popover shadow-inset-card dex-touch:rounded-dex-group dex-touch:border-0 dex-touch:bg-card dex-touch:shadow-none",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
 
 export function DrawerCard({ className, children }: { className?: string; children: ReactNode }) {
   return (
@@ -112,7 +125,7 @@ export function WorkbenchEmpty({
   action?: ReactNode;
 }) {
   return (
-    <Panel className="px-5 py-6">
+    <WorkbenchSurface className="px-5 py-6">
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <span
@@ -128,7 +141,7 @@ export function WorkbenchEmpty({
         </div>
         {action ? <div className="shrink-0">{action}</div> : null}
       </div>
-    </Panel>
+    </WorkbenchSurface>
   );
 }
 

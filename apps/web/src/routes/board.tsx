@@ -10,7 +10,7 @@ import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board
 import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Loading, Spinner } from "../components/feedback";
-import { InsetCard, MainPane, ShellContext, Tray } from "../components/page";
+import { InsetCard, MainPane, ShellContext } from "../components/page";
 import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
@@ -559,41 +559,37 @@ function BoardSection({
   );
 
   return (
-    <section aria-label={title} className="dex-section min-w-0">
-      <Tray className="dex-group flex flex-col gap-2">
-        <h2 className="dex-section-label font-display text-base font-semibold tracking-[-0.01em] text-foreground">
-          {disclosure ? (
-            <button
-              type="button"
-              aria-expanded={disclosure.expanded}
-              onClick={disclosure.toggle}
-              className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-muted dex-touch-row dex-touch:min-h-dex-target"
-            >
-              {disclosure.expanded ? (
-                <ChevronDown className="size-4" aria-hidden />
-              ) : (
-                <ChevronRight className="size-4" aria-hidden />
-              )}
-              {title}
-              {countLabel}
-            </button>
-          ) : (
-            <span className="flex min-h-7 items-center gap-2 px-2">
-              {dotClass ? (
-                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotClass)} />
-              ) : null}
-              {title}
-              {countLabel}
-            </span>
-          )}
-        </h2>
-        {!disclosure || disclosure.expanded ? (
-          <InsetCard>
-            <ul className="divide-y divide-border px-2 dex-touch:px-3">{children}</ul>
-          </InsetCard>
-        ) : null}
-        {footer ? <div className="px-2">{footer}</div> : null}
-      </Tray>
+    <section aria-label={title} className="dex-section flex min-w-0 flex-col gap-2">
+      <h2 className="dex-section-label font-display text-base font-semibold tracking-[-0.01em] text-foreground">
+        {disclosure ? (
+          <button
+            type="button"
+            aria-expanded={disclosure.expanded}
+            onClick={disclosure.toggle}
+            className="flex min-h-8 w-full items-center gap-2 rounded-lg px-1.5 text-left transition-colors hover:bg-muted dex-touch-row dex-touch:min-h-dex-target"
+          >
+            {disclosure.expanded ? (
+              <ChevronDown className="size-4" aria-hidden />
+            ) : (
+              <ChevronRight className="size-4" aria-hidden />
+            )}
+            {title}
+            {countLabel}
+          </button>
+        ) : (
+          <span className="flex min-h-7 items-center gap-2 px-1">
+            {dotClass ? <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotClass)} /> : null}
+            {title}
+            {countLabel}
+          </span>
+        )}
+      </h2>
+      {!disclosure || disclosure.expanded ? (
+        <InsetCard className="dex-group">
+          <ul className="divide-y divide-border px-2 dex-touch:px-3">{children}</ul>
+          {footer ? <div className="border-t border-border px-3 py-2">{footer}</div> : null}
+        </InsetCard>
+      ) : null}
     </section>
   );
 }
