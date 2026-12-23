@@ -5,12 +5,14 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"uuid"
 )
 
 func taskJSON(t *testing.T, value any) string {
@@ -28,8 +30,15 @@ type resultSubmissionState struct {
 
 func taskTurn(t *testing.T, d *dex, sessionID int64, text string) string {
 	t.Helper()
-	id := d.send(t, sessionID, text)
-	w := d.watch(t, sessionID)
+	return taskTurnForBot(t, d, "default", sessionID, text)
+}
+
+func taskTurnForBot(t *testing.T, d *dex, bot string, sessionID int64, text string) string {
+	t.Helper()
+	id := uuid.NewV7().String()
+	path := fmt.Sprintf("/api/bots/%s/sessions/%d", bot, sessionID)
+	d.must(t, http.MethodPost, path+"/messages", map[string]string{"id": id, "text": text}, nil, http.StatusAccepted)
+	w := d.watchPath(t, path+"/events")
 	var answer string
 	w.until(t, "answer to "+id, func(tr *transcript) bool {
 		if tr.running {

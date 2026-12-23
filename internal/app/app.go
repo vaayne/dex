@@ -397,6 +397,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	sessions.ConfigureChannelReceipts(bots.reactionIntake, bots.reactionAdmission)
 	bindSessionChannels(sessions)
 	taskToolService.ConfigureChannelOrigins(sessions.UserOrigin)
+	taskToolService.ConfigureAttachmentCopy(taskAttachmentCopy(cfg.DataDir, native))
 
 	a := &App{db: conn, engine: native, envs: envs, bots: bots, jobs: jobs, background: bg, cancel: cancel}
 	defer func() { //nolint:contextcheck // Shutdown joins the app lifetime.

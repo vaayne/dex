@@ -71,12 +71,21 @@ the active Task Session and advances the progress clock. If the Session is
 idle, the post starts a turn. A Task Session does not receive its own posts.
 System entries and external events do not steer it.
 
-The Owner can attach images and files with or without text. The Board uploads
+The Owner can attach images and files with or without text. Each entry can
+have up to 10 files. Each file must be 16 MiB or smaller so a remote Runner
+can receive it if the Owner reassigns the Task. The Board uploads
 the files to the Assignee Bot and sends the upload IDs in `attachments` to
 `POST /api/tasks/{taskKey}/entries`. Dex checks the IDs against that Bot's
 uploads. The Timeline and `task_read` return the file metadata and
 `attachmentBotId`. Use that Bot ID and the file ID for
 `GET /api/bots/{botId}/uploads/{uploadId}`, even after reassignment.
+
+An attachment path belongs to the Bot that received the upload. If the file
+is missing on the current Runner, the active Task Session can request a copy.
+Call `task_read` with the Task key in `id` and
+`"attachment": {"entryId": 42, "id": "<upload ID>"}`. Use the Owner entry's
+`id` for `entryId`. Read the file at the returned `attachmentPath` in the
+Runner workspace.
 
 Use the question card to answer a question. For example, if the Session asks
 which account to use, a Timeline note asking for more tests leaves the

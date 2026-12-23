@@ -12,6 +12,7 @@ import (
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 // Ledger applies Task changes inside an existing write transaction. The caller
@@ -146,6 +147,16 @@ func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) 
 // statusMeta takes only canonical status constants.
 func statusMeta(status string) string { return `{"status":"` + status + `"}` }
 
+// MaxAttachmentBytes lets Task attachments travel to any supported Runner.
+const MaxAttachmentBytes = outbound.MaxFileBytes
+
+func CheckAttachmentSize(file engine.Attachment) error {
+	if file.Size > MaxAttachmentBytes {
+		return fmt.Errorf("%w: %q exceeds the Task attachment limit of 16 MiB. Upload a smaller file", ErrInvalid, file.Name)
+	}
+	return nil
+}
+
 // EntryAttachments records the upload namespace at the time the entry is written.
 type EntryAttachments struct {
 	AttachmentBotID string              `json:"attachmentBotId,omitempty"`
@@ -206,6 +217,11 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		}
 		if task.AssigneeBotID != p.AttachmentBotID {
 			return sqlc.TaskEntry{}, ErrRevision
+		}
+		for _, file := range p.Attachments {
+			if err := CheckAttachmentSize(file); err != nil {
+				return sqlc.TaskEntry{}, err
+			}
 		}
 		data, err := json.Marshal(p.EntryAttachments)
 		if err != nil {

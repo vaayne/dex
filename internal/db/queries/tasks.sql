@@ -39,7 +39,9 @@ RETURNING *;
 SELECT * FROM task_entries WHERE task_id = ? AND seq = ?;
 
 -- name: GetTaskEntryByID :one
-SELECT * FROM task_entries WHERE id = ? AND task_id = ?;
+SELECT e.* FROM task_entries e WHERE e.id = ? AND e.task_id = ? AND e.kind <> 'tombstone'
+AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+    AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq);
 
 -- name: TaskForInput :one
 SELECT task_id FROM task_inputs WHERE submission_id = ?;

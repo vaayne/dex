@@ -1016,7 +1016,7 @@ function TaskNoteForm({
   setText: (text: string) => void;
 }) {
   const client = useQueryClient();
-  const files = useAttachments();
+  const files = useAttachments(false, 16);
   const picker = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
 

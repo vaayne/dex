@@ -65,6 +65,9 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 }
 
 func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs) (TaskDetail, error) {
+	if a.Attachment != nil {
+		return s.readAttachment(ctx, c, a.ID, *a.Attachment)
+	}
 	var afterSeq int64
 	if a.AfterSeq != nil {
 		afterSeq = *a.AfterSeq

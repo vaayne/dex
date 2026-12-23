@@ -37,6 +37,58 @@ test("adds and reads Task Timeline attachments across an assignee change", async
     const attach = timeline.getByRole("button", { name: "Attach files" });
     const send = timeline.getByRole("button", { name: "Send", exact: true });
 
+    const picker = timeline.locator("input[type=file]");
+    await note.fill("A note with an oversized file");
+
+    // An 18 MiB file exceeds the Timeline limit even when Chat can upload it.
+    const rejectedName = "oversized.png";
+    let uploadRequests = 0;
+
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === `/api/bots/${assignee.id}/uploads`
+      )
+        uploadRequests++;
+    });
+
+    async function checkRejectedFile() {
+      const error = timeline.getByRole("alert").filter({ hasText: "Larger than 16 MiB" });
+      await error.waitFor();
+      expect(await send.isDisabled()).toBe(true);
+      await timeline.getByRole("button", { name: `Remove ${rejectedName}` }).click();
+      expect(await send.isEnabled()).toBe(true);
+      expect(uploadRequests).toBe(0);
+    }
+
+    async function addOversizedFile(eventType: "paste" | "drop") {
+      await note.evaluate(
+        (element, { type, name }) => {
+          const data = new DataTransfer();
+          data.items.add(new File([new Uint8Array(18 * 2 ** 20)], name, { type: "image/png" }));
+          const options = { bubbles: true, cancelable: true };
+          element.dispatchEvent(
+            type === "paste"
+              ? new ClipboardEvent(type, { ...options, clipboardData: data })
+              : new DragEvent(type, { ...options, dataTransfer: data }),
+          );
+        },
+        { type: eventType, name: rejectedName },
+      );
+    }
+
+    await picker.setInputFiles({
+      name: rejectedName,
+      mimeType: "image/png",
+      buffer: Buffer.alloc(18 * 2 ** 20),
+    });
+    await checkRejectedFile();
+    await addOversizedFile("paste");
+    await checkRejectedFile();
+    await addOversizedFile("drop");
+    await checkRejectedFile();
+    await note.fill("");
+
     const file = {
       name: "launch-review-checklist-and-release-notes.txt",
       mimeType: "text/plain",
@@ -125,7 +177,6 @@ test("adds and reads Task Timeline attachments across an assignee change", async
       .toBe(480);
 
     const screenshotDir = process.env.DEX_TIMELINE_SCREENSHOTS;
-    const picker = timeline.locator("input[type=file]");
 
     const draftImage = {
       name: "next-preview.png",

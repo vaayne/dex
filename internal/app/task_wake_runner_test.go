@@ -25,32 +25,10 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 	d := startDex(t, dir, "")
 	d.setModel(t, "context")
 	// Given a bot on a paired runner that is not connected.
-	var machine apiRunner
-	d.must(t, http.MethodPost, "/api/settings/runners", map[string]string{"name": "Runner", "kind": "runner"}, &machine, http.StatusCreated)
-	var issued struct {
-		Code string `json:"code"`
-	}
-	d.must(t, http.MethodPost, "/api/settings/runners/"+machine.ID+"/pairing", nil, &issued)
-	pair, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+"/machine/"+machine.ID+"/pair", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pair.Header.Set("Authorization", "Bearer "+issued.Code)
-	var enrolled struct {
-		Token string `json:"token"`
-	}
-	paired, err := http.DefaultClient.Do(pair)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = json.NewDecoder(paired.Body).Decode(&enrolled)
-	_ = paired.Body.Close()
-	if err != nil || paired.StatusCode != http.StatusOK || enrolled.Token == "" {
-		t.Fatalf("pairing: %d, %v", paired.StatusCode, err)
-	}
+	machineID, token := pairTaskRunner(t, d)
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Workdir.RunnerID = machine.ID
+	bot.Workdir.RunnerID = machineID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Resume after reconnect", "status": "in_progress"}, &task, http.StatusCreated)
@@ -89,31 +67,7 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 		t.Fatalf("offline feedback must join the pending wake: %d", got)
 	}
 
-	// And the runner connects.
-	dialCtx, cancelDial := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancelDial()
-	url := strings.Replace(d.srv.URL, "http://", "ws://", 1) + "/machine/" + machine.ID + "/connect"
-	ws, res, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + enrolled.Token}}, Subprotocols: []string{outbound.Version}})
-	if res != nil && res.Body != nil {
-		_ = res.Body.Close()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	cancelDial()
-	machineDir := t.TempDir()
-	local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(machineDir, "agent")})
-	if err := os.MkdirAll(local.Cwd(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runnerDone := make(chan error, 1)
-	go func() { runnerDone <- outbound.Serve(t.Context(), ws, local) }()
-	defer func() {
-		_ = ws.CloseNow()
-		if err := <-runnerDone; err != nil {
-			t.Errorf("runner: %v", err)
-		}
-	}()
+	machineDir := connectTaskRunner(t, d, machineID, token)
 
 	// Then Delivery settles the saved Task wake. Open the transcript after settlement so
 	// this test does not depend on live events during the cold start.
@@ -153,4 +107,121 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 		t.Fatalf("Delivery answered the Task wake %d times, want one: %+v", answers, w.tr.items)
 	}
 	t.Logf("artifact: delivery items=%+v", w.tr.items)
+}
+
+func pairTaskRunner(t *testing.T, d *dex) (string, string) {
+	t.Helper()
+	var machine apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]string{"name": "Runner", "kind": "runner"}, &machine, http.StatusCreated)
+	var issued struct {
+		Code string `json:"code"`
+	}
+	d.must(t, http.MethodPost, "/api/settings/runners/"+machine.ID+"/pairing", nil, &issued)
+	pair, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+"/machine/"+machine.ID+"/pair", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair.Header.Set("Authorization", "Bearer "+issued.Code)
+	var enrolled struct {
+		Token string `json:"token"`
+	}
+	paired, err := http.DefaultClient.Do(pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = json.NewDecoder(paired.Body).Decode(&enrolled)
+	_ = paired.Body.Close()
+	if err != nil || paired.StatusCode != http.StatusOK || enrolled.Token == "" {
+		t.Fatalf("pairing: %d, %v", paired.StatusCode, err)
+	}
+	return machine.ID, enrolled.Token
+}
+
+func connectTaskRunner(t *testing.T, d *dex, machineID, token string) string {
+	t.Helper()
+	dialCtx, cancelDial := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancelDial()
+	url := strings.Replace(d.srv.URL, "http://", "ws://", 1) + "/machine/" + machineID + "/connect"
+	ws, res, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + token}}, Subprotocols: []string{outbound.Version}})
+	if res != nil && res.Body != nil {
+		_ = res.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelDial()
+	machineDir := t.TempDir()
+	local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(machineDir, "agent")})
+	if err := os.MkdirAll(local.Cwd(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runnerDone := make(chan error, 1)
+	go func() { runnerDone <- outbound.Serve(t.Context(), ws, local) }()
+	t.Cleanup(func() {
+		_ = ws.CloseNow()
+		if err := <-runnerDone; err != nil {
+			t.Errorf("runner: %v", err)
+		}
+	})
+
+	return machineDir
+}
+
+func TestUserDeliveryFetchesHistoricalTaskAttachmentAfterReassignment(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	machineID, token := pairTaskRunner(t, d)
+	machineDir := connectTaskRunner(t, d, machineID, token)
+	var bot apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{
+		"name": "Remote delivery", "provider": "faux", "modelId": "tool",
+	}, &bot, http.StatusCreated)
+	bot.Workdir.RunnerID = machineID
+	d.must(t, http.MethodPut, "/api/bots/"+bot.ID, bot, nil)
+
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Historical file", "assigneeBotId": "default"}, &task, http.StatusCreated)
+	path := "/api/tasks/" + task.Key
+	body := []byte("owner feedback from the original Bot")
+	file := d.mustUpload(t, "feedback.txt", body)
+	unattached := d.mustUpload(t, "private.txt", []byte("not shared with the Task"))
+	var posted api.TaskEntry
+	d.must(t, http.MethodPost, path+"/entries", map[string]any{"attachments": []string{file.ID}}, &posted, http.StatusCreated)
+	d.must(t, http.MethodPatch, path, map[string]string{"assigneeBotId": bot.ID, "status": "in_progress"}, &task)
+
+	args := map[string]any{"id": task.Key, "attachment": map[string]any{"entryId": posted.Id, "id": file.ID}}
+	send := func(sid int64, args map[string]any) string {
+		t.Helper()
+		return taskTurnForBot(t, d, bot.ID, sid, "task_read "+taskJSON(t, args))
+	}
+	var main sessionListItem
+	d.must(t, http.MethodGet, "/api/bots/"+bot.ID+"/sessions/main", nil, &main)
+	if got := send(main.ID, args); !strings.Contains(got, "requires the current Delivery Session") {
+		t.Fatalf("Main may read the Task but must not copy its upload: %s", got)
+	}
+	sid := *task.ResponsibleSessionId
+	bad := map[string]any{"id": task.Key, "attachment": map[string]any{"entryId": posted.Id, "id": unattached.ID}}
+	if got := send(sid, bad); !strings.Contains(got, "attachment is not on this Owner entry") {
+		t.Fatalf("Delivery could request an unrelated upload: %s", got)
+	}
+	var result struct {
+		AttachmentPath string `json:"attachmentPath"`
+	}
+	got := send(sid, args)
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "tool: ")), &result); err != nil || result.AttachmentPath == "" {
+		t.Fatalf("Delivery could not fetch the historical attachment: %s, %v", got, err)
+	}
+	workspace := filepath.Join(machineDir, "workspaces", bot.ID, "workspace")
+	copied, err := os.ReadFile(filepath.Join(workspace, result.AttachmentPath))
+	if err != nil || !bytes.Equal(copied, body) {
+		t.Fatalf("the historical file is unreadable on the Delivery Runner: %q, %v", copied, err)
+	}
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if !slices.ContainsFunc(detail.Entries, func(e api.TaskEntry) bool {
+		return e.Id == posted.Id && e.AttachmentBotId != nil && *e.AttachmentBotId == "default"
+	}) {
+		t.Fatalf("fetch changed the original attachment namespace: %+v", detail.Entries)
+	}
 }

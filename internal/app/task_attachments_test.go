@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vaayne/dex/internal/api"
@@ -142,4 +143,35 @@ func TestUserSendsFilesToTaskDelivery(t *testing.T) {
 		t.Fatalf("attachment-only feedback did not resume the same delivery: %+v", detail.Task)
 	}
 	w.until(t, "model receives a readable file path on review feedback", answeredWith(file.Path))
+}
+
+func TestUserCannotSendOversizeTaskReviewFeedback(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "tool")
+	file := d.mustUpload(t, "large.bin", make([]byte, 18<<20))
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Review", "assigneeBotId": "default", "status": "in_progress",
+	}, &task, http.StatusCreated)
+	conn := controlWriteDB(t, dir)
+	waitQuiet(t, conn)
+	var delivery tasktools.TaskInfo
+	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]string{
+		"id": task.Key, "status": "in_review", "result": "Verified",
+	}, &delivery)
+	waitQuiet(t, conn)
+	path := "/api/tasks/" + task.Key
+	var before, after api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &before)
+	status, body := d.call(t, http.MethodPost, path+"/entries", map[string]any{"attachments": []string{file.ID}})
+	if status != http.StatusBadRequest || !strings.Contains(body, "16 MiB") || !strings.Contains(body, file.Name) {
+		t.Fatalf("oversize feedback must be refused with the file and limit: %d %s", status, body)
+	}
+	d.must(t, http.MethodGet, path, nil, &after)
+	if before.Task.Status != "in_review" || after.Task.Status != before.Task.Status || after.Task.Revision != before.Task.Revision ||
+		len(after.Entries) != len(before.Entries) {
+		t.Fatalf("oversize feedback changed the Task: before=%+v after=%+v", before.Task, after.Task)
+	}
 }

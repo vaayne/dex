@@ -254,7 +254,8 @@ export type TaskEntryCreate = {
     kind?: 'note' | 'decision' | 'artifact';
     content?: string;
     /**
-     * Upload IDs from the assigned Bot. Supply text, attachments, or both.
+     * Upload IDs from the assigned Bot. Each file must be at most 16 MiB so it can be delivered to a remote Runner. Supply text, attachments, or both.
+     *
      */
     attachments?: Array<string>;
     /**

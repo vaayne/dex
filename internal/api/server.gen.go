@@ -3288,7 +3288,7 @@ type TaskEntryCreate struct {
 	// AnswersQuestionId ID of an open non-action question from this Task's current delivery.
 	AnswersQuestionId *string `json:"answersQuestionId,omitempty"`
 
-	// Attachments Upload IDs from the assigned Bot. Supply text, attachments, or both.
+	// Attachments Upload IDs from the assigned Bot. Each file must be at most 16 MiB so it can be delivered to a remote Runner. Supply text, attachments, or both.
 	Attachments *[]string            `json:"attachments,omitempty"`
 	Content     *string              `json:"content,omitempty"`
 	Kind        *TaskEntryCreateKind `json:"kind,omitempty"`

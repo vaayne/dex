@@ -259,7 +259,9 @@ func (q *Queries) GetTaskEntry(ctx context.Context, arg GetTaskEntryParams) (Tas
 }
 
 const getTaskEntryByID = `-- name: GetTaskEntryByID :one
-SELECT id, task_id, seq, actor_kind, actor_bot_id, actor_execution_id, trust, event_id, meta_json, content, created_at, kind FROM task_entries WHERE id = ? AND task_id = ?
+SELECT e.id, e.task_id, e.seq, e.actor_kind, e.actor_bot_id, e.actor_execution_id, e.trust, e.event_id, e.meta_json, e.content, e.created_at, e.kind FROM task_entries e WHERE e.id = ? AND e.task_id = ? AND e.kind <> 'tombstone'
+AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+    AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
 `
 
 type GetTaskEntryByIDParams struct {
