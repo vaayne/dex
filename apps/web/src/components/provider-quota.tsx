@@ -391,7 +391,7 @@ function QuotaPanel({
               aria-label={m}
               aria-pressed={mode === m}
               onClick={() => setRemaining(m === "Remaining")}
-              className="px-2 text-muted-foreground aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground max-sm:min-w-11 pointer-coarse:min-w-11 dex-touch:min-h-11 dex-touch:min-w-11"
+              className="px-2 text-muted-foreground aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground"
             >
               {m === "Used" ? m : "Left"}
             </Button>
@@ -427,7 +427,7 @@ function QuotaPanel({
         </span>
         <Link
           to="/settings/providers"
-          className="inline-flex items-center text-sidebar-accent-foreground hover:underline dex-touch:min-h-11"
+          className="inline-flex items-center text-sidebar-accent-foreground hover:underline dex-touch-row dex-touch:min-h-11"
           onClick={close}
         >
           Providers →
@@ -672,7 +672,7 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
       aria-haspopup="dialog"
       className={cn(
         "relative gap-1 rounded-xl border border-border bg-card text-xs shadow-inset-card",
-        compact ? "size-9 px-0" : "h-10 w-full justify-start px-2 dex-touch:min-h-11",
+        compact ? "size-9 px-0" : "h-10 w-full justify-start px-2",
       )}
       onClick={(e) => ctx.open(e.currentTarget)}
     >

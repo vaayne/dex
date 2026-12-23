@@ -5,8 +5,6 @@ import { cn } from "../../lib/utils";
 import { useResolvedDark } from "../theme";
 import { Button } from "../ui/button";
 
-const touchAction = "";
-
 export type MermaidOutcome =
   | { status: "ready"; text: string; svg: string }
   | { status: "error"; text: string };
@@ -67,7 +65,7 @@ export function MermaidBlock({
 
   return (
     <figure data-mermaid-state={state} className="my-2.5 max-w-full overflow-hidden rounded-md bg-muted">
-      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
+      <figcaption className="dex-touch-row flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <CodeXml className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">mermaid</span>
@@ -80,7 +78,7 @@ export function MermaidBlock({
                 type="button"
                 variant="ghost"
                 size="xs"
-                className={cn(touchAction, view === "diagram" && "bg-accent text-foreground")}
+                className={cn(view === "diagram" && "bg-accent text-foreground")}
                 tabIndex={tabIndex}
                 aria-pressed={view === "diagram"}
                 onClick={() => setView("diagram")}
@@ -91,7 +89,7 @@ export function MermaidBlock({
                 type="button"
                 variant="ghost"
                 size="xs"
-                className={cn(touchAction, view === "code" && "bg-accent text-foreground")}
+                className={cn(view === "code" && "bg-accent text-foreground")}
                 tabIndex={tabIndex}
                 aria-pressed={view === "code"}
                 onClick={() => setView("code")}
@@ -105,7 +103,6 @@ export function MermaidBlock({
               type="button"
               variant="ghost"
               size="xs"
-              className={touchAction}
               tabIndex={tabIndex}
               aria-pressed={wrap}
               onClick={() => setWrap(!wrap)}
@@ -117,7 +114,6 @@ export function MermaidBlock({
             type="button"
             variant="ghost"
             size="xs"
-            className={touchAction}
             tabIndex={tabIndex}
             onClick={() =>
               void navigator.clipboard.writeText(text).then(

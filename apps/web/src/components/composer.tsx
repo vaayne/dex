@@ -512,7 +512,7 @@ export function Composer({
                 aria-label={sendLabel}
                 title={splitTitle}
                 disabled={!canSend}
-                className="flex items-center justify-center px-2.5 text-xs font-medium whitespace-nowrap transition-colors hover:bg-primary-foreground/10 disabled:opacity-55 min-w-11 @max-[21rem]/composer:px-1"
+                className="flex items-center justify-center px-2.5 text-xs font-medium whitespace-nowrap transition-colors hover:bg-primary-foreground/10 disabled:opacity-55 min-w-11 dex-touch-row @max-[21rem]/composer:px-1"
               >
                 {splitLabel}
               </button>
@@ -520,7 +520,7 @@ export function Composer({
                 <DropdownMenuTrigger
                   aria-label={running && !queueOnly ? "Choose when to send" : "More run actions"}
                   className={cn(
-                    "flex w-6 items-center justify-center border-l transition-colors max-sm:w-11 pointer-coarse:w-11",
+                    "flex w-6 items-center justify-center border-l transition-colors dex-touch-row max-sm:w-11 pointer-coarse:w-11",
                     canSend
                       ? "border-primary-foreground/25 text-primary-foreground/90 hover:bg-primary-foreground/10 hover:text-primary-foreground"
                       : "border-border text-foreground hover:bg-accent",

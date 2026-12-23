@@ -1,17 +1,16 @@
 import { useId, type ReactNode, type SelectHTMLAttributes } from "react";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import { Input, fieldClass } from "./ui/input";
 import { Textarea } from "./ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
+import { SegmentedControl } from "./segmented-control";
 import { cn } from "../lib/utils";
-
-const selectClass =
-  "h-9 w-full min-w-0 appearance-auto rounded-dex-field border border-input bg-input/50 px-3 py-1 pr-2 text-base text-foreground transition-[color,box-shadow,background-color,border-color] outline-none hover:border-ring/50 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40";
 
 export { Input, Textarea };
 
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} data-slot="select" className={cn(selectClass, className)} />;
+  return (
+    <select {...props} data-slot="select" className={cn(fieldClass, "h-9 appearance-auto pr-2", className)} />
+  );
 }
 
 type FieldIds = { id: string; describedBy: string | undefined; invalid: boolean };
@@ -52,10 +51,6 @@ export function Field({
   );
 }
 
-/**
- * A choice of one option in a form. It looks like the upstream SegmentedControl, but uses radio
- * inputs, so the choice has form semantics and arrow keys move between the options.
- */
 export function RadioSegments<T extends string>({
   label,
   options,
@@ -72,24 +67,14 @@ export function RadioSegments<T extends string>({
   return (
     <fieldset className={cn("min-w-0", className)}>
       <legend className="sr-only">{label}</legend>
-      <ToggleGroup
-        value={[value]}
-        // SAFETY: ToggleGroup values come from the readonly options list above.
-        onValueChange={(next) => next[0] && onChange(next[0] as T)}
-        className="inline-flex h-8 w-full items-center gap-0.5 rounded-lg bg-muted p-0.5"
-      >
-        {options.map((option) => (
-          <ToggleGroupItem
-            key={option.value}
-            value={option.value}
-            aria-label={option.label}
-            // The stock pressed color matches the track, so the chosen segment is raised instead.
-            className="h-7 flex-1 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground"
-          >
-            {option.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      <SegmentedControl
+        roving
+        label={label}
+        value={value}
+        onChange={onChange}
+        options={options.map((option) => ({ id: option.value, label: option.label }))}
+        className="w-full"
+      />
     </fieldset>
   );
 }

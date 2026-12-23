@@ -81,7 +81,7 @@ export function QuestionCard({
                 disabled={pending}
                 onClick={() => answer(option)}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-sm transition-colors disabled:opacity-50 ",
+                  "flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-sm transition-colors disabled:opacity-50 dex-touch-row",
                   action && index === 0
                     ? "border-red/30 bg-red-tint text-red hover:bg-red-tint/80"
                     : "border-border bg-card text-foreground hover:bg-muted",

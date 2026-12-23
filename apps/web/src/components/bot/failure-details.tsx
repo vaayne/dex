@@ -13,7 +13,7 @@ export function FailureDetails({ text }: { text: string }) {
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1 rounded-sm py-1 hover:text-foreground"
+        className="flex items-center gap-1 rounded-sm py-1 hover:text-foreground dex-touch-row"
       >
         <ChevronRight aria-hidden className={cn("size-3", open && "rotate-90")} />
         {open ? "Hide error details" : "Show error details"}

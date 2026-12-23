@@ -163,7 +163,7 @@ export function BoardPage({
               variant="ghost"
               size="icon-sm"
               aria-label="Filter by Bot"
-              className="max-sm:min-w-11 pointer-coarse:min-w-11"
+              className="dex-touch-row max-sm:min-w-11 pointer-coarse:min-w-11"
             >
               <ListFilter className="size-4" aria-hidden />
             </Button>
@@ -434,7 +434,6 @@ function BoardUpdates({
                   <Button
                     size="xs"
                     variant="ghost"
-
                     disabled={pending}
                     onClick={(event) => {
                       returnKeyboardFocus(event);
@@ -448,18 +447,12 @@ function BoardUpdates({
                 <Button
                   size="sm"
                   variant="secondary"
-
                   disabled={pending}
                   onClick={(event) => void apply("read", event)}
                 >
                   Mark selected read
                 </Button>
-                <Button
-                  size="sm"
-
-                  disabled={pending}
-                  onClick={(event) => void apply("done", event)}
-                >
+                <Button size="sm" disabled={pending} onClick={(event) => void apply("done", event)}>
                   Mark selected done
                 </Button>
               </div>
@@ -467,7 +460,6 @@ function BoardUpdates({
               <Button
                 variant="ghost"
                 size="xs"
-
                 disabled={pending}
                 onClick={(event) => {
                   returnKeyboardFocus(event);
@@ -556,7 +548,7 @@ function BoardSection({
               type="button"
               aria-expanded={disclosure.expanded}
               onClick={disclosure.toggle}
-              className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-muted dex-touch:min-h-dex-target"
+              className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-muted dex-touch-row dex-touch:min-h-dex-target"
             >
               {disclosure.expanded ? (
                 <ChevronDown className="size-4" aria-hidden />
@@ -637,7 +629,7 @@ function QuickAddTask({
           maxLength={160}
           disabled={create.isPending}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-8 dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
+          className="h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
         />
         {bots.length > 0 ? (
           <select
@@ -645,7 +637,7 @@ function QuickAddTask({
             value={assigneeBotId}
             disabled={create.isPending}
             onChange={(event) => setSelected(event.target.value)}
-            className="h-8 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {bots.map((choice) => (
               <option key={choice.id} value={choice.id}>
@@ -659,7 +651,6 @@ function QuickAddTask({
             type="submit"
             size="xs"
             variant={selectionActive ? "default" : "accent"}
-            className="dex-touch:min-h-dex-target"
             disabled={!canSubmit}
           >
             Add

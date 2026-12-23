@@ -1016,13 +1016,15 @@ test("page titles, the Chat welcome, and Markdown headings use Newsreader", asyn
 
   await expect(reply.getByRole("heading", "Third level", { level: 3 })).toBeVisible();
 
+  await expect(reply.getByText("Body type sample.", { exact: true })).toBeVisible();
+
   const fonts = await browser.evaluate(() => {
-    const article = [...document.querySelectorAll("article")].find((node) =>
-      node.textContent?.includes("echo: Type sample"),
+    const article = [...document.querySelectorAll("article")].find(
+      (node) => node.textContent?.includes("echo: Type sample") && node.querySelector("h3"),
     )!;
 
     const paragraph = [...article.querySelectorAll("p")].find(
-      (node) => node.textContent === "Body type sample.",
+      (node) => node.textContent?.trim() === "Body type sample.",
     );
 
     return {
@@ -1506,7 +1508,7 @@ test("Board leaves KPI counts unknown until the task request succeeds", async ({
 
 test("the Settings switch keeps its compact track and a 44px hit area", async ({ app, browser }) => {
   await browser.setViewport({ width: 1440, height: 900 });
-  await browser.emulateMedia({ colorScheme: "light" });
+  await browser.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await app.open("/settings/general");
   const selector = '[data-slot="switch"][data-size="default"]';
   const control = browser.locator(selector);
@@ -1548,12 +1550,42 @@ test("the Settings switch keeps its compact track and a 44px hit area", async ({
   expect(Math.abs(geometry.thumbHeight - 16)).toBeLessThanOrEqual(1);
   expect(geometry.hitWidth).toBeGreaterThanOrEqual(44);
   expect(geometry.hitHeight).toBeGreaterThanOrEqual(44);
+
+  async function checkThumb() {
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const track = document.querySelector<HTMLElement>('[data-slot="switch"]')!;
+          const thumb = track.querySelector<HTMLElement>('[data-slot="switch-thumb"]')!;
+          const checked = track.getAttribute("aria-checked") === "true";
+
+          // The settings page uses the default size. Exercise both compiled CSS rules.
+          const gaps = ["default", "sm"].map((size) => {
+            track.dataset.size = size;
+            for (const animation of thumb.getAnimations()) animation.finish();
+
+            const rect = track.getBoundingClientRect();
+            const knob = thumb.getBoundingClientRect();
+
+            return Math.round(checked ? rect.right - knob.right : knob.left - rect.left);
+          });
+
+          track.dataset.size = "default";
+
+          return gaps;
+        }),
+      )
+      .toEqual([3, 3]);
+  }
+
   const initial = await control.getAttribute("aria-checked");
 
   expect(initial).toMatch(/^(true|false)$/);
+  await checkThumb();
   await control.click();
   await expect(control).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
 
+  await checkThumb();
   await browser.mouse.move(geometry.x + geometry.width / 2, geometry.y - 10);
   await browser.mouse.down();
   await browser.mouse.up();
@@ -1612,4 +1644,57 @@ test("the sidebar top fade follows scroll and clears for keyboard focus", async 
     top: "false",
     scrolled: "true",
   });
+});
+
+test("touch users can tap outside a compact Wrap button without activating Copy", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/b/default");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Touch probe", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open(`/b/${bot.id}`);
+  const instance = await chromium.launch();
+
+  try {
+    const page = await instance.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await page.goto(await browser.url());
+    await page.getByRole("textbox", { name: /^Message / }).fill("```ts\nconst sample = 1;\n```");
+    await page.getByRole("button", { name: "Send message", exact: true }).tap();
+    const wrap = page.getByRole("button", { name: "Wrap", exact: true }).last();
+    await wrap.waitFor();
+    await wrap.scrollIntoViewIfNeeded();
+    const box = (await wrap.boundingBox())!;
+    const initial = await wrap.getAttribute("aria-pressed");
+
+    expect(box.height).toBe(24);
+    await page.touchscreen.tap(box.x + box.width - 3, box.y - 8);
+    await expect.poll(() => wrap.getAttribute("aria-pressed")).toBe(initial === "true" ? "false" : "true");
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height + 8);
+    await expect.poll(() => wrap.getAttribute("aria-pressed")).toBe(initial);
+  } finally {
+    await instance.close();
+  }
+});
+
+test("Integration section buttons support keyboard navigation and preserve the route", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/integrations?section=mcp");
+  const sections = screen.getByRole("group", "Integration section");
+  const skills = sections.getByRole("button", "Skills");
+
+  await expect(skills).toBeVisible();
+  await skills.focus();
+  await browser.keyboard.press("Space");
+  await expect(skills).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => new URL(await browser.url()).searchParams.get("section")).toBe("skills");
+  await expect(sections.getByRole("button", "MCP")).toHaveAttribute("aria-pressed", "false");
 });

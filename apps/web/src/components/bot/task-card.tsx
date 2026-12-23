@@ -39,7 +39,7 @@ function formatEntryTime(at: number) {
   return date.toDateString() === new Date().toDateString() ? shortTime.format(date) : shortDate.format(date);
 }
 
-const touchTarget = "max-sm:min-w-11 pointer-coarse:min-w-11";
+const touchTarget = "dex-touch-row max-sm:min-w-11 pointer-coarse:min-w-11";
 
 function StatusGlyph({ status }: { status: TaskStatus }) {
   return (
@@ -86,7 +86,7 @@ function PrChip({ pr }: { pr: PrLink }) {
         href={pr.url}
         target="_blank"
         rel="noreferrer"
-        className={cn(base, "transition-colors hover:bg-accent ")}
+        className={cn(base, "transition-colors hover:bg-accent dex-touch-row")}
       >
         <GitPullRequest aria-hidden className="size-3 text-muted-foreground" />
         <span>{pr.label}</span>
@@ -387,7 +387,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               type="button"
               size="xs"
               disabled={!canMutate || busy}
-              className={cn("h-7 px-2.5", touchTarget)}
+              className="h-7 px-2.5"
               onClick={() => patchTask.mutate({ status: "in_progress" })}
             >
               Start
@@ -403,7 +403,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               type="button"
               size="xs"
               disabled={!canMutate || busy}
-              className={cn("h-7 px-2.5", touchTarget)}
+              className="h-7 px-2.5"
               onClick={handleApprove}
             >
               {confirmForceApprove ? "Approve anyway" : "Approve"}
@@ -518,7 +518,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                               key={`${art.id}:${art.version}`}
                               to="/artifacts"
                               search={{ artifact: art.id, version: art.version }}
-                              className="inline-flex items-center gap-1 rounded-sm bg-sidebar-accent px-1.5 py-0.5 font-mono text-xs text-sidebar-accent-foreground hover:underline"
+                              className="inline-flex items-center gap-1 rounded-sm bg-sidebar-accent px-1.5 py-0.5 font-mono text-xs text-sidebar-accent-foreground hover:underline dex-touch-row"
                             >
                               <FileText aria-hidden className="size-3" />
                               <span>v{art.version}</span>
@@ -559,14 +559,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                   value={noteText}
                   disabled={busy}
                   onChange={(event) => setNoteText(event.target.value)}
-                  className="h-8 flex-1 text-sm max-sm:text-base"
+                  className="h-8 flex-1 text-sm dex-touch-row max-sm:text-base"
                 />
-                <Button
-                  type="submit"
-                  size="xs"
-                  disabled={!noteText.trim() || busy}
-                  className={cn("h-8 px-3", touchTarget)}
-                >
+                <Button type="submit" size="xs" disabled={!noteText.trim() || busy} className="h-8 px-3">
                   <Send aria-hidden className="size-3.5" />
                   <span>Send</span>
                 </Button>
@@ -589,14 +584,14 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                   value={reviewFeedback}
                   disabled={busy}
                   onChange={(event) => setReviewFeedback(event.target.value)}
-                  className="h-8 flex-1 text-sm max-sm:text-base"
+                  className="h-8 flex-1 text-sm dex-touch-row max-sm:text-base"
                 />
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button
                     type="submit"
                     size="xs"
                     disabled={!reviewFeedback.trim() || busy}
-                    className={cn("h-8 px-3", touchTarget)}
+                    className="h-8 px-3"
                   >
                     Submit
                   </Button>
@@ -605,7 +600,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                     variant="ghost"
                     size="xs"
                     disabled={busy}
-                    className={cn("h-8 px-2.5", touchTarget)}
+                    className="h-8 px-2.5"
                     onClick={() => {
                       setRequestingChanges(false);
                       setReviewFeedback("");
@@ -627,7 +622,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                         variant="outline"
                         size="xs"
                         disabled={!canMutate || busy}
-                        className={cn("h-7 px-2.5", touchTarget)}
+                        className="dex-touch-row h-7 px-2.5"
                         onClick={() => patchTask.mutate({ deliveryAction: "stop" })}
                       >
                         Stop
@@ -652,7 +647,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       variant="ghost"
                       size="xs"
                       disabled={!canMutate || busy}
-                      className={cn("h-7 px-2.5 text-red hover:bg-red-tint hover:text-red", touchTarget)}
+                      className="h-7 px-2.5 text-red hover:bg-red-tint hover:text-red"
                       onClick={() => patchTask.mutate({ status: "cancelled" })}
                     >
                       Cancel
@@ -666,7 +661,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       type="button"
                       size="xs"
                       disabled={!canMutate || busy}
-                      className={cn("h-7 px-2.5", touchTarget)}
+                      className="h-7 px-2.5"
                       onClick={handleApprove}
                     >
                       {confirmForceApprove ? "Approve anyway" : "Approve"}
@@ -676,7 +671,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                         type="button"
                         variant="ghost"
                         size="xs"
-                        className={cn("h-7 px-2.5", touchTarget)}
+                        className="h-7 px-2.5"
                         onClick={() => setConfirmForceApprove(false)}
                       >
                         Cancel
@@ -688,7 +683,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                         variant="secondary"
                         size="xs"
                         disabled={!canMutate || busy}
-                        className={cn("h-7 px-2.5", touchTarget)}
+                        className="h-7 px-2.5"
                         onClick={() => setRequestingChanges(true)}
                       >
                         Request changes
@@ -717,7 +712,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       type="button"
                       size="xs"
                       disabled={!canMutate || busy}
-                      className={cn("h-7 px-2.5", touchTarget)}
+                      className="h-7 px-2.5"
                       onClick={() => patchTask.mutate({ status: "in_progress" })}
                     >
                       Start
@@ -727,7 +722,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       variant="ghost"
                       size="xs"
                       disabled={!canMutate || busy}
-                      className={cn("h-7 px-2.5 text-red hover:bg-red-tint hover:text-red", touchTarget)}
+                      className="h-7 px-2.5 text-red hover:bg-red-tint hover:text-red"
                       onClick={() => patchTask.mutate({ status: "cancelled" })}
                     >
                       Cancel
@@ -742,7 +737,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       variant="outline"
                       size="xs"
                       disabled={!canMutate || busy}
-                      className={cn("h-7 px-2.5", touchTarget)}
+                      className="dex-touch-row h-7 px-2.5"
                       onClick={() => patchTask.mutate({ status: "ready" })}
                     >
                       Reopen

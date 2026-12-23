@@ -37,10 +37,7 @@ export function WorkbenchSearch({
         value={value}
         maxLength={200}
         placeholder={placeholder}
-        className={cn(
-          "h-8 rounded-lg border-border bg-card pl-8 text-sm sm:bg-sidebar dark:sm:bg-background focus-visible:ring-1 focus-visible:ring-ring",
-          value ? "pr-8" : "",
-        )}
+        className={cn("h-8 pl-8", value ? "pr-8" : "")}
         onChange={(event) => onChange(event.target.value)}
       />
       {value ? (
@@ -48,7 +45,7 @@ export function WorkbenchSearch({
           type="button"
           aria-label={`Clear ${label.toLowerCase()}`}
           onClick={() => onChange("")}
-          className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="dex-hit absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="size-3.5" aria-hidden />
         </button>
@@ -57,72 +54,7 @@ export function WorkbenchSearch({
   );
 }
 
-export function WorkbenchFilterPills<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: readonly { id: T; label: string; tone?: "neutral" | "attention" }[];
-  value: T;
-  onChange: (next: T) => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5"
-    >
-      {options.map((pill) => (
-        <button
-          key={pill.id}
-          type="button"
-          aria-pressed={value === pill.id}
-          onClick={() => onChange(pill.id)}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground"
-        >
-          {pill.tone === "attention" ? (
-            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
-          ) : null}
-          <span>{pill.label}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export function SegmentedControl<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: readonly { id: T; label: string }[];
-  value: T;
-  onChange: (next: T) => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
-    >
-      {options.map((option) => (
-        <button
-          key={option.id}
-          type="button"
-          aria-pressed={value === option.id}
-          onClick={() => onChange(option.id)}
-          className="inline-flex h-7 items-center justify-center rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground"
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+export { SegmentedControl, SegmentedControl as WorkbenchFilterPills } from "../segmented-control";
 
 export function DrawerCard({ className, children }: { className?: string; children: ReactNode }) {
   return (

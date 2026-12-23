@@ -29,11 +29,15 @@ Compose the stock shadcn components in `src/components/ui/` (including
 `collapsible.tsx`, `trace.tsx`, `button.tsx`, and `status-badge.tsx`) in
 domain components. Use `Button` for actions and `StatusBadge` for task and
 session state labels. Pass a state label when business wording differs from
-the shared default. Keep stock `ui/*.tsx` files unchanged when you change a
-skin. Put shared primitive skins in `src/styles.css` through `[data-slot]`
-and, for Button, `[data-emphasis]`. Use the exact selector
-`[data-slot="switch"][data-size="default"]` for the 38 × 22px optical track.
-Keep its touch target at least 44 × 44px.
+the shared default. Keep shared control styles in one place. The Button variants
+select the primary and secondary skins in `src/styles.css` for both buttons
+and links. Use `dex-hit` on positioned compact controls for a 44 × 44px
+touch target. Reserve space around the control so that the target stays
+clear of adjacent actions. Use `dex-touch-row` for full-height touch rows.
+Switch geometry lives in CSS. The default track measures 38 × 22px and
+the small track measures 30 × 18px. Both use a 3px thumb inset.
+Use the shared field styles in `ui/input.tsx` for Input, Textarea and Select.
+Use SegmentedControl for pressed buttons and RadioSegments for form choices.
 
 Keep `Tray`, `InsetCard`, `ScrollFade`, and route logic in the business
 component layer outside `ui/`. Do not add new primitives,

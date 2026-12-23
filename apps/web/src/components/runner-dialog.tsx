@@ -328,20 +328,13 @@ export function RunnerDialog({
                   <Button
                     size="sm"
                     variant="outline"
-
                     disabled={!liveMachine?.online}
                     onClick={() => setAction("desktop")}
                   >
                     Desktop
                   </Button>
                 ) : null}
-                <Button
-                  size="sm"
-                  variant="outline"
-
-                  disabled={testPending || pending}
-                  onClick={runProbe}
-                >
+                <Button size="sm" variant="outline" disabled={testPending || pending} onClick={runProbe}>
                   {testPending ? <Spinner /> : null}
                   {testPending ? "Testing…" : "Test connection"}
                 </Button>

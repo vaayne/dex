@@ -590,7 +590,7 @@ function ProcessCard({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
         onClick={() => onOpenChange(!open)}
       >
         {icon}
@@ -1213,7 +1213,7 @@ function TranscriptItem({
             <footer
               className={cn(
                 "flex min-h-7 items-center gap-0.5 text-xs font-medium text-muted-foreground",
-                actionable && "",
+                actionable && "dex-touch-row",
               )}
             >
               {actionable ? (

@@ -115,12 +115,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                 <p className="text-xs text-muted-foreground">Built-in · This device</p>
               </div>
               <BotAvatarStack bots={usersByEnv.get("local") ?? []} />
-              <Button
-                size="sm"
-                variant="outline"
-
-                onClick={() => select({ id: "local", action: "desktop" })}
-              >
+              <Button size="sm" variant="outline" onClick={() => select({ id: "local", action: "desktop" })}>
                 Desktop
               </Button>
             </div>
@@ -179,7 +174,6 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                       <Button
                         size="sm"
                         variant="outline"
-
                         onClick={() => select({ id: env.id, action: attention ? "install" : "desktop" })}
                       >
                         {attention ? "Install cmd" : "Desktop"}
@@ -188,7 +182,6 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                       <Button
                         size="sm"
                         variant="outline"
-
                         aria-label={`Test ${env.name}`}
                         disabled={pendingTest === env.id}
                         onClick={() => {

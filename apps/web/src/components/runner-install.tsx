@@ -53,7 +53,6 @@ export function RunnerInstall({
               <Button
                 size="sm"
                 variant="outline"
-
                 aria-label="Copy install command"
                 onClick={() =>
                   void navigator.clipboard.writeText(command).then(

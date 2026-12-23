@@ -55,7 +55,7 @@ export function DirectoryBrowser({
   const active = view === "browse" ? listing : recent;
 
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-2 [&_button]:[&_button]:">
+    <fieldset disabled={disabled} className="min-w-0 space-y-2">
       <legend className="mb-1 text-xs font-medium">Project directory</legend>
       <Input
         aria-label="Directory path"
@@ -73,7 +73,7 @@ export function DirectoryBrowser({
           }
         }}
       />
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-x-1 gap-y-3">
         <Button
           type="button"
           size="sm"
@@ -114,7 +114,7 @@ export function DirectoryBrowser({
               <Button
                 type="button"
                 size="icon"
-                className="min-w-11"
+                className="dex-touch-row min-w-11"
                 variant="ghost"
                 aria-label="Home"
                 onClick={() => browse(listing.data?.home || "~")}
@@ -124,7 +124,7 @@ export function DirectoryBrowser({
               <Button
                 type="button"
                 size="icon"
-                className="min-w-11"
+                className="dex-touch-row min-w-11"
                 variant="ghost"
                 aria-label="Up"
                 disabled={!listing.data?.parent || listing.isFetching}
@@ -150,7 +150,7 @@ export function DirectoryBrowser({
                   key={project}
                   size="sm"
                   variant="ghost"
-                  className="min-w-0 justify-start"
+                  className="dex-touch-row min-w-0 justify-start"
                   title={project}
                   onClick={() => {
                     onChange(project);
@@ -172,7 +172,7 @@ export function DirectoryBrowser({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="min-w-0 justify-start"
+                  className="dex-touch-row min-w-0 justify-start"
                   onClick={() => browse(entry.path)}
                 >
                   {entry.git ? <GitBranch aria-label="Git repository" /> : <Folder />}

@@ -199,7 +199,6 @@ function ProviderRow({
           <Button
             size="xs"
             variant="ghost"
-
             disabled={retry.isPending}
             onClick={() =>
               retry.mutate({

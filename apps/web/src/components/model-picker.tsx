@@ -742,7 +742,7 @@ function ModelList({
                             disabled={busy}
                             onMouseEnter={() => onPreview(model)}
                             onSelect={() => pickRow(model)}
-                            className={cn(modelRow, "min-h-8 py-1 ")}
+                            className={cn(modelRow, "min-h-8 py-1 dex-touch-row")}
                           >
                             {modelDetails(model, group, !provider)}
                           </CommandItem>

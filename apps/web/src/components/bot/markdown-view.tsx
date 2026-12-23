@@ -42,7 +42,6 @@ export function isCjkDominant(text: string): boolean {
 }
 
 const LinkedImage = createContext(false);
-const touchAction = "";
 
 const markdown: Components = {
   p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
@@ -225,7 +224,7 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
 
   return (
     <figure className="my-3 max-w-full overflow-hidden rounded-2xl border border-border bg-background shadow-inset-card">
-      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border bg-sidebar pr-1 pl-3 text-xs font-medium text-muted-foreground">
+      <figcaption className="dex-touch-row flex min-h-8 items-center justify-between gap-2 border-b border-border bg-sidebar pr-1 pl-3 text-xs font-medium text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <CodeXml className="size-3.5 shrink-0" />
           <span className="truncate">{language || "Code"}</span>
@@ -235,7 +234,6 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
             type="button"
             variant="ghost"
             size="xs"
-            className={touchAction}
             tabIndex={tabIndex}
             aria-pressed={wrap}
             onClick={() => setWrap(!wrap)}
@@ -246,7 +244,6 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
             type="button"
             variant="ghost"
             size="xs"
-            className={touchAction}
             tabIndex={tabIndex}
             onClick={() =>
               void navigator.clipboard.writeText(text).then(
@@ -321,11 +318,7 @@ export function ImagePreview({
         tabIndex={tabIndex}
         className={cn(
           "inline-block max-w-full rounded-md align-middle",
-          deferred && [
-            buttonVariants({ variant: "secondary", size: "sm" }),
-            touchAction,
-            "text-muted-foreground",
-          ],
+          deferred && [buttonVariants({ variant: "secondary", size: "sm" }), "text-muted-foreground"],
         )}
       >
         {deferred ? (
@@ -345,7 +338,7 @@ export function ImagePreview({
           <DialogTitle className="min-w-0 text-base leading-snug font-medium [overflow-wrap:anywhere]">
             {alt || "Image preview"}
           </DialogTitle>
-          <DialogClose render={<Button variant="ghost" className={touchAction} />}>Close</DialogClose>
+          <DialogClose render={<Button variant="ghost" />}>Close</DialogClose>
         </header>
         {!deferred || open ? (
           <img
@@ -356,14 +349,14 @@ export function ImagePreview({
           />
         ) : null}
         <footer className="flex flex-wrap justify-end gap-2">
-          <a href={src} download className={cn(buttonVariants({ variant: "ghost" }), touchAction)}>
+          <a href={src} download className={cn(buttonVariants({ variant: "ghost" }))}>
             Download
           </a>
           <a
             href={src}
             target="_blank"
             rel="noreferrer"
-            className={cn(buttonVariants({ variant: "outline" }), touchAction)}
+            className={cn(buttonVariants({ variant: "outline" }))}
           >
             Open image
           </a>

@@ -414,7 +414,6 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
     .join(", ");
 
   const MonitorIcon = active.some(isRunningProcess) || unconfirmed.length ? Terminal : Clock;
-
   const quickProcess = active[0]?.type === "process" && active[0].state === "running" ? active[0] : null;
 
   function expand(command?: string) {
@@ -503,7 +502,7 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
             aria-expanded={Boolean(open)}
             aria-label={label}
             onClick={() => (open ? close() : expand())}
-            className="flex min-h-9 min-w-0 flex-auto rounded-[inherit] items-center gap-2 px-3 text-left hover:bg-accent/50 focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+            className="flex min-h-9 min-w-0 flex-auto rounded-[inherit] items-center gap-2 px-3 text-left hover:bg-accent/50 focus-visible:inset-ring-2 focus-visible:inset-ring-ring dex-touch-row"
           >
             {tier !== "scheduled" && <TierIndicator tier={tier} />}
             {preview?.child ? (
@@ -666,7 +665,7 @@ function ChildSessionItem({ entry }: { entry: ActiveChildEntry }) {
       <Link
         to="/b/$botId/s/$sessionId"
         params={{ botId: session.botId, sessionId: String(session.id) }}
-        className="flex min-h-7 items-center gap-2 rounded-md px-1 text-foreground transition-colors hover:bg-accent/50"
+        className="flex min-h-7 items-center gap-2 rounded-md px-1 text-foreground transition-colors hover:bg-accent/50 dex-touch-row"
       >
         <SessionStatusIcon state={state} />
         <span className="min-w-0 flex-1 truncate font-medium">{session.title || "New session"}</span>

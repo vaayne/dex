@@ -82,17 +82,13 @@ export function ProviderDialog({
   const apis = Object.keys(settings.apis).filter((value) => value !== "oar");
   const reserved = [...settings.builtins, ...settings.providers].map((p) => p.id);
   // After a save with a listing error, the dialog stays open and edits the saved provider.
-
   const [saved, setSaved] = useState(initial);
   const existing = settings.providers.find((p) => p.id === saved?.id) ?? saved;
 
   const [choice, setChoice] = useState<ProviderChoice | "browse-cli" | null>(firstChoice ?? null);
   const picked = choice && choice !== "browse-cli" ? choice : null;
-
   const kind = initial ? (initial.api === "oar" ? "oar" : initial.api ? "custom" : "builtin") : picked?.kind;
-
   const builtin = initial?.id ?? (picked?.kind === "builtin" ? picked.id : "");
-
   const cli = firstChoice?.kind === "oar" ? firstChoice : null;
   const [name, setName] = useState(initial?.name ?? cli?.name ?? "");
 
@@ -112,14 +108,11 @@ export function ProviderDialog({
   );
 
   const [key, setKey] = useState("");
-
   const [replace, setReplace] = useState(!initial?.keySet);
   // An empty saved list enables every model that the endpoint lists.
   const [allModels, setAllModels] = useState(!initial?.models.length);
   const [models, setModels] = useState<string[]>(initial?.models ?? []);
-
   const [modelConfigs, setModelConfigs] = useState<Record<string, ModelConfig>>(initial?.modelConfigs ?? {});
-
   const [tried, setTried] = useState(false);
   const targetId = kind === "builtin" ? builtin : id;
   const isCli = kind === "oar";
@@ -380,7 +373,6 @@ export function ProviderDialog({
                         type="button"
                         variant="outline"
                         size="sm"
-
                         onClick={() => {
                           setApi(protocol);
                           setUrl(endpoint);
