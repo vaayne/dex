@@ -201,14 +201,14 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     await screen.getByRole("button", /^(Choose|Change) model$/).tap();
     await screen.getByRole("option", /think/i).tap();
     await expect(screen.getByText(/faux\/think · Default/)).toBeVisible();
-    await screen.getByRole("button", "Change model").tap();
     const dialog = screen.getByRole("dialog", "Workdir");
     const useFolder = dialog.getByRole("button", "Apply");
     const defaults = await (await fetch(bots + "/default")).json();
 
     try {
-      await screen.getByRole("button", "High", { exact: true }).tap();
+      await browser.locator('[data-testid="thinking-level-slider"] [data-value="high"]').tap();
       await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+      await browser.keyboard.press("Escape");
       await screen.getByRole("button", "Change workdir").tap();
       await expect(useFolder).toBeEnabled();
       await dialog.getByLabel("Directory path").fill("/tmp");
@@ -273,8 +273,9 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     await expect(screen.getByRole("button", "Reset sandbox")).toHaveCount(0);
     await expect(screen.getByRole("link", "Manage Runners")).toHaveCount(0);
     await screen.getByRole("button", "Change model").tap();
-    await screen.getByRole("button", "Default", { exact: true }).tap();
+    await browser.locator('[data-testid="thinking-level-slider"] [data-value="default"]').tap();
     await expect(screen.getByText(/faux\/think · Default/)).toBeVisible();
+    await browser.keyboard.press("Escape");
     await app.open("/settings/runners");
     await screen.getByRole("button", "Edit " + name, { exact: true }).tap();
     await screen.getByRole("button", "Remove " + name, { exact: true }).tap();

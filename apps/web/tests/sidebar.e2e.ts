@@ -461,18 +461,140 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
 
     await expect(switcher).toHaveCount(0);
 
-    // New session is the unique primary action and opens the created Session.
+    // New session uses secondary emphasis and opens the created Session.
     await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
     await botDropdown.click();
     await screen.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
-    await browser
+
+    const newSessionButton = browser
       .locator('[data-testid="session-switcher"]')
-      .getByRole("button", { name: "New session", exact: true })
-      .click();
+      .getByRole("button", { name: "New session", exact: true });
+
+    await expect(newSessionButton).toHaveAttribute("data-emphasis", "secondary");
+    await newSessionButton.click();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
   } finally {
     await rm(gate, { recursive: true, force: true });
   }
+});
+
+test("Session Switcher supports hover open/close, click lock, Bot Main link, ⌘[/⌘] cycling, and mobile Main return", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const [{ data: botA }, { data: botB }] = await Promise.all([
+    createBot({
+      client,
+      body: { name: `SwitcherA ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    }),
+    createBot({
+      client,
+      body: { name: `SwitcherB ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    }),
+  ]);
+
+  const createSeededSession = async (botId: string, label: string) => {
+    const { data: created } = await createBotSession({ client, path: { botId }, throwOnError: true });
+
+    await sendMessage({
+      client,
+      path: { botId, sessionId: created.id },
+      body: { id: randomUUID(), text: label },
+      throwOnError: true,
+    });
+
+    return created;
+  };
+
+  const sessionA = await createSeededSession(botA.id, "Session Alpha");
+  const sessionB = await createSeededSession(botA.id, "Session Beta");
+  const sessionC = await createSeededSession(botA.id, "Session Gamma");
+  const otherSession = await createSeededSession(botB.id, "Other Bot Session");
+
+  const pathA = `/b/${botA.id}/s/${sessionA.id}`;
+  const pathB = `/b/${botA.id}/s/${sessionB.id}`;
+  const pathC = `/b/${botA.id}/s/${sessionC.id}`;
+  const pathOther = `/b/${botB.id}/s/${otherSession.id}`;
+
+  // Visit A, then another Bot's session, then B, then C so recents interleave Bots.
+  for (const [path, botName] of [
+    [pathA, botA.name],
+    [pathOther, botB.name],
+    [pathB, botA.name],
+    [pathC, botA.name],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- visits must record in strict order
+    await app.open(path);
+    // eslint-disable-next-line no-await-in-loop -- wait for session visit recording
+    await expect(screen.getByRole("textbox", `Message ${botName}`)).toBeVisible();
+  }
+
+  const trigger = screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, `) });
+  const switcher = browser.locator('[data-testid="session-switcher"]');
+
+  // Desktop hover opens Popover after ~150ms and moving away auto-closes after ~180ms.
+  await trigger.hover();
+  await expect(switcher).toBeVisible({ timeout: 2_000 });
+  await expect(switcher.getByTestId("switcher-pinned-main")).toBeVisible();
+  await browser.mouse.move(900, 600);
+  await expect(switcher).toHaveCount(0, { timeout: 2_000 });
+
+  // Clicking trigger while hover-open locks Popover so moving away does not dismiss it.
+  await trigger.hover();
+  await expect(switcher).toBeVisible({ timeout: 2_000 });
+  await trigger.click();
+  await browser.mouse.move(900, 600);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await expect(switcher).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(switcher).toHaveCount(0);
+
+  // Consecutive Ctrl+[ steps across 3 sessions of the same Bot (C -> B -> A) and Ctrl+] returns to B.
+  await browser.keyboard.press("Control+[");
+  await expect(browser).toHaveURL(pathB);
+  await browser.keyboard.press("Control+[");
+  await expect(browser).toHaveURL(pathA);
+  await browser.keyboard.press("Control+]");
+  await expect(browser).toHaveURL(pathB);
+
+  // Step via shortcut onto Main so the snapshot expects "main", then navigate in-app (no reload)
+  // to a newly created session and return to Main to verify the old cycle snapshot is cleared.
+  await browser.keyboard.press("Control+[");
+  await expect(browser).toHaveURL(pathA);
+  await browser.keyboard.press("Control+[");
+  await expect(browser).toHaveURL(`/b/${botA.id}`);
+
+  const sessionD = await createSeededSession(botA.id, "Session Delta");
+  const pathD = `/b/${botA.id}/s/${sessionD.id}`;
+
+  await screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, Main chat$`) }).click();
+  await browser
+    .locator(`[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${pathD}"]`)
+    .click();
+  await expect(browser).toHaveURL(pathD);
+  await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
+
+  // Clicking the left Bot avatar/name link returns to Main chat in 1 step and clears the old cycle.
+  await screen.getByRole("link", { name: `Back to ${botA.name} Main chat` }).click();
+  await expect(browser).toHaveURL(`/b/${botA.id}`);
+  await browser.keyboard.press("Control+[");
+  await expect(browser).toHaveURL(pathD);
+
+  // Mobile Bottom Sheet pins Main chat for 1-tap return from a non-Main session.
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open(pathB);
+  await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
+  await screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, `) }).click();
+  await expect(switcher.getByTestId("switcher-pinned-main")).toBeVisible();
+  await switcher.getByTestId("switcher-pinned-main").getByRole("link").click();
+  await expect(browser).toHaveURL(`/b/${botA.id}`);
 });
 
 test.skip("shows running work in Activity instead of the sidebar and drawer", async ({

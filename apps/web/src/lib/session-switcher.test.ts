@@ -2,11 +2,16 @@ import { expect, test } from "vite-plus/test";
 import type { Session } from "../api/generated/types.gen";
 import {
   flattenSwitcherTree,
+  stepSessionCycle,
+  switcherCycleTargets,
+  switcherRowStatus,
   switcherSessions,
+  switcherTaskAttentionMap,
   switcherTaskKey,
   switcherTime,
   switcherTree,
   switcherView,
+  type SwitcherCycleSnapshot,
 } from "./session-switcher";
 
 function session(id: number, extra: Partial<Session> = {}): Session {
@@ -86,7 +91,7 @@ test("a running Session stays listed after it finishes so its row updates in pla
   expect(done[0]?.session.activity?.state).toBe("done");
 });
 
-test("groups and filters complete subtrees, then searches across all categories", () => {
+test("groups and filters complete subtrees, prioritizes active work, and searches across all categories", () => {
   const now = new Date(2026, 11, 22, 12).getTime();
   const earlier = new Date(2026, 11, 20, 12).getTime();
 
@@ -98,12 +103,31 @@ test("groups and filters complete subtrees, then searches across all categories"
     session(5, { updatedAt: earlier }),
     session(6, { updatedAt: earlier, activity: { state: "done" } }),
     session(7, { parentId: 5, updatedAt: earlier, botId: "worker" }),
+    session(8, { updatedAt: earlier, taskKey: "T-170" }),
+    session(9, { updatedAt: earlier, activity: { state: "attention" } }),
+    session(10, { updatedAt: earlier, taskKey: "T-171" }),
   ]);
 
-  const options = { now, query: "", recent: new Set(["default:6"]), filter: "all" as const };
+  const attentionTasks = switcherTaskAttentionMap(
+    [
+      { key: "T-170", status: "in_review", workState: "review" },
+      { key: "T-171", status: "in_progress", workState: "needs_attention" },
+    ],
+    [{ key: "T-170" }, { key: "T-171" }, { key: "T-172" }],
+  );
+
+  const options = {
+    now,
+    query: "",
+    recent: new Set(["default:6"]),
+    attentionTasks,
+    filter: "all" as const,
+  };
+
   const full = switcherView("default", rows, options);
 
-  expect(full.groups.active.map(({ root }) => root.session.id)).toEqual([6, 1]);
+  // Attention / needs_attention first, then running / in_review, then unread done.
+  expect(full.groups.active.map(({ root }) => root.session.id)).toEqual([10, 9, 8, 1, 6]);
   expect(full.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
   expect(full.groups.earlier.map(({ root }) => root.session.id)).toEqual([5]);
   expect(full.groups.active.every(({ expanded }) => expanded)).toBe(true);
@@ -117,11 +141,42 @@ test("groups and filters complete subtrees, then searches across all categories"
     false,
   );
 
+  const reviewRow = rows.find((row) => row.id === 8)!;
+  expect(switcherRowStatus(reviewRow, "idle", false, attentionTasks)).toMatchObject({
+    label: "In review",
+    badgeStatus: "in_review",
+  });
+
+  const needsRow = rows.find((row) => row.id === 10)!;
+  expect(switcherRowStatus(needsRow, "idle", false, attentionTasks)).toMatchObject({
+    label: "Needs you",
+    badgeStatus: "needs_attention",
+    priority: 0,
+  });
+  expect(switcherRowStatus(needsRow, "failed", false, attentionTasks)).toMatchObject({
+    label: "Needs you",
+    badgeStatus: "needs_attention",
+    priority: 0,
+  });
+
+  // Fallback entries from boardAttention without Task details never mislabel as In review.
+  expect(
+    switcherRowStatus(
+      { ...session(11, { taskKey: "T-172" }), botId: "default" },
+      "idle",
+      false,
+      attentionTasks,
+    ),
+  ).toMatchObject({
+    label: "Needs you",
+    badgeStatus: "needs_attention",
+  });
+
   const chats = switcherView("default", rows, { ...options, filter: "chats" });
   expect(chats.groups.active.map(({ root }) => root.session.id)).toContain(1);
   expect(chats.groups.today).toEqual([]);
   const tasks = switcherView("default", rows, { ...options, filter: "tasks" });
-  expect(tasks.groups.active.map(({ root }) => root.session.id)).toEqual([1]);
+  expect(tasks.groups.active.map(({ root }) => root.session.id)).toEqual([10, 8, 1]);
   expect(tasks.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
   expect(tasks.groups.earlier).toEqual([]);
 
@@ -132,6 +187,52 @@ test("groups and filters complete subtrees, then searches across all categories"
       (row) => row.session.id,
     ),
   ).toEqual([5]);
+});
+
+test("cycles across three same-Bot sessions without ping-ponging or crossing Bots", () => {
+  const now = new Date(2026, 11, 22, 12).getTime();
+
+  const botSessions = [
+    session(10, { title: "Session A", updatedAt: 100 }),
+    session(20, { title: "Session B", updatedAt: 200 }),
+    session(30, { title: "Session C", updatedAt: 300 }),
+    session(40, { title: "Cross-bot child", botId: "other", updatedAt: 400 }),
+  ];
+
+  // Recents include another Bot's visit mixed in between.
+  let recents = [
+    { botId: "alpha", id: 30, title: "Session C", at: 400 },
+    { botId: "other", id: 99, title: "Other Bot", at: 350 },
+    { botId: "alpha", id: 20, title: "Session B", at: 300 },
+    { botId: "alpha", id: 10, title: "Session A", at: 200 },
+  ];
+
+  const buildOrder = (current: "main" | number) =>
+    switcherCycleTargets("alpha", current, recents, botSessions, { now });
+
+  expect(buildOrder(30)).toEqual([30, 20, 10, "main"]);
+
+  let snapshot: SwitcherCycleSnapshot | null = null;
+
+  // Step 1 from C -> B; simulate visit reordering recents so B moves to front.
+  const first = stepSessionCycle(snapshot, "alpha", 30, 1, () => buildOrder(30));
+  expect(first?.target).toBe(20);
+  snapshot = first!.next;
+  recents = [{ botId: "alpha", id: 20, title: "Session B", at: 500 }, ...recents.filter((r) => r.id !== 20)];
+
+  // Step 2 from B -> reaches A (third session) instead of bouncing back to C.
+  const second = stepSessionCycle(snapshot, "alpha", 20, 1, () => buildOrder(20));
+  expect(second?.target).toBe(10);
+  snapshot = second!.next;
+  recents = [{ botId: "alpha", id: 10, title: "Session A", at: 600 }, ...recents.filter((r) => r.id !== 10)];
+
+  // Reverse step from A -> returns to B.
+  const back = stepSessionCycle(snapshot, "alpha", 10, -1, () => buildOrder(10));
+  expect(back?.target).toBe(20);
+
+  // Manual navigation to Main breaks the old cycle snapshot and starts fresh.
+  const afterManual = stepSessionCycle(back!.next, "alpha", "main", 1, () => buildOrder("main"));
+  expect(afterManual?.target).toBe(10);
 });
 
 test("formats short relative times and local calendar dates", () => {

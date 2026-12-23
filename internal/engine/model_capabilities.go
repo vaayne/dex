@@ -493,7 +493,7 @@ func (c *Catalog) lookupKnownModel(rawID string) (modelSpec, bool) {
 	}
 	builtin := getBuiltinIndex()
 	var mdIndex *specIndex
-	if c.modelsDev != nil {
+	if c != nil && c.modelsDev != nil {
 		if snap := c.modelsDev.snap.Load(); snap != nil {
 			mdIndex = snap.index
 		}
@@ -650,7 +650,7 @@ func (c *Catalog) SyncModelsDev(ctx context.Context) {
 	changed := false
 	if !c.closed {
 		for _, r := range c.custom {
-			if r.settings.API != "" && !IsCLIAPI(r.settings.API) && r.settings.staticModels() {
+			if r.settings.API != "" && r.settings.staticModels() {
 				c.Models.SetProvider(c.configuredProvider(r)) //nolint:contextcheck // Static provider has no refresh callback.
 				changed = true
 			}

@@ -545,6 +545,10 @@ input[type="radio"] {
   background-color: var(--red-solid);
 }
 
+.dex-beacon[data-tone="notice"] {
+  background-color: var(--blue-solid);
+}
+
 .dex-beacon[data-tone="done"] {
   background-color: var(--green-solid);
 }
@@ -1573,4 +1577,107 @@ p:has(+ .stream-caret) {
   background-size: 45% 100%;
   animation: dex-context-shimmer var(--dex-duration-1200) ease-in-out infinite;
   animation-delay: calc(var(--context-cell-column) * var(--dex-duration-900) / 30);
+}
+
+/* ── Session Switcher & Thinking Slider motion ─────────── */
+
+.dex-switcher-popover {
+  transition:
+    opacity var(--dex-duration-150) var(--ease-out-strong),
+    transform var(--dex-duration-150) var(--ease-out-strong);
+}
+
+.dex-switcher-row {
+  transition:
+    transform var(--dex-duration-150) var(--ease-out-strong),
+    background-color var(--dex-duration-150) ease,
+    color var(--dex-duration-150) ease;
+}
+
+.dex-switcher-row:active {
+  transform: scale(0.99);
+}
+
+.dex-switcher-children {
+  animation: dex-step-in var(--dex-duration-160) var(--ease-out-strong) both;
+}
+
+.dex-title-swap {
+  animation: fade-in var(--dex-duration-150) var(--ease-out-strong) both;
+}
+
+.dex-thinking-track {
+  touch-action: none;
+  user-select: none;
+}
+
+.dex-thinking-stop {
+  left: calc(var(--dex-stop-ratio, 0) * 100%);
+}
+
+.dex-thinking-fill {
+  transform-origin: left center;
+  transform: scaleX(var(--dex-slider-ratio, 0));
+  transition: transform var(--dex-duration-200) var(--ease-out-strong);
+  will-change: transform;
+}
+
+.dex-thinking-knob-anchor {
+  transform: translateX(calc(var(--dex-slider-ratio, 0) * 100%));
+  transition: transform var(--dex-duration-200) var(--ease-out-strong);
+  will-change: transform;
+}
+
+.dex-thinking-knob {
+  background-color: var(--paper);
+  box-shadow: var(--dex-shadow-switch-thumb);
+  transform: translate(-50%, -50%) scale(1);
+  transition: transform var(--dex-duration-150) var(--ease-out-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dex-thinking-track:hover .dex-thinking-knob {
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+
+.dex-thinking-track[data-dragging="true"] .dex-thinking-fill,
+.dex-thinking-track[data-dragging="true"] .dex-thinking-knob-anchor {
+  transition: none;
+}
+
+.dex-thinking-track[data-dragging="true"] .dex-thinking-knob {
+  transform: translate(-50%, -50%) scale(1.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dex-switcher-popover,
+  .dex-switcher-row,
+  .dex-thinking-fill,
+  .dex-thinking-knob-anchor,
+  .dex-thinking-knob {
+    transition: none;
+  }
+
+  .dex-switcher-row:active {
+    transform: none;
+  }
+
+  .dex-thinking-track:hover .dex-thinking-knob,
+  .dex-thinking-track[data-dragging="true"] .dex-thinking-knob {
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  .dex-switcher-children,
+  .dex-title-swap {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dex-thinking-fill,
+  .dex-thinking-knob {
+    border-color: Highlight;
+    background-color: Highlight;
+  }
 }

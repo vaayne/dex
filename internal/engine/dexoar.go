@@ -46,7 +46,51 @@ func (c *Catalog) oarCapabilities(ctx context.Context, b CLIBinding, providerID 
 	return c.dexOARInstallation(ctx, b, r)
 }
 
-func buildOARModels(p ProviderSettings, caps oarCapabilities, res *dexoar.ModelsResult, b CLIBinding) ([]*ai.Model, error) {
+func (c *Catalog) applyOARModelCapabilities(m *ai.Model, item dexoar.ModelEntry) {
+	if item.ContextWindow > 0 {
+		m.Capabilities.ContextWindow = item.ContextWindow
+	}
+	if item.MaxOutputTokens > 0 {
+		m.Capabilities.MaxOutputTokens = item.MaxOutputTokens
+	}
+	if m.Capabilities.ContextWindow > 0 && m.Capabilities.MaxOutputTokens > 0 {
+		return
+	}
+	var candidates []string
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id != "" && !slices.Contains(candidates, id) {
+			candidates = append(candidates, id)
+		}
+	}
+	providerID := ""
+	if item.Provider != nil {
+		providerID = strings.TrimSpace(item.Provider.ID)
+	}
+	if item.ResolvedID != "" {
+		if providerID != "" && !strings.Contains(item.ResolvedID, "/") {
+			add(providerID + "/" + item.ResolvedID)
+		}
+		add(item.ResolvedID)
+	}
+	if providerID != "" && !strings.Contains(item.ID, "/") {
+		add(providerID + "/" + item.ID)
+	}
+	add(item.ID)
+	for _, candidate := range candidates {
+		if spec, ok := c.lookupKnownModel(candidate); ok {
+			if m.Capabilities.ContextWindow <= 0 {
+				m.Capabilities.ContextWindow = spec.ContextWindow
+			}
+			if m.Capabilities.MaxOutputTokens <= 0 {
+				m.Capabilities.MaxOutputTokens = spec.MaxOutputTokens
+			}
+			return
+		}
+	}
+}
+
+func (c *Catalog) buildOARModels(p ProviderSettings, caps oarCapabilities, res *dexoar.ModelsResult, b CLIBinding) ([]*ai.Model, error) {
 	if res == nil {
 		return nil, errors.New("invalid OAR models report")
 	}
@@ -64,6 +108,7 @@ func buildOARModels(p ProviderSettings, caps oarCapabilities, res *dexoar.Models
 		}
 		m := cliBaseModel(p, item.ID)
 		m.DisplayName = cmp.Or(item.DisplayName, item.ID)
+		c.applyOARModelCapabilities(m, item)
 		if caps.Images {
 			m.Input = append(m.Input, ai.ModelInputImage)
 			m.Capabilities.SupportsImages = true
@@ -300,7 +345,7 @@ func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *pro
 		}
 		return nil, errors.New(oarError("OAR models failed", err.Error(), b))
 	}
-	return buildOARModels(p, caps, report.Models, b)
+	return c.buildOARModels(p, caps, report.Models, b)
 }
 
 func (c *Catalog) probeDexOARQuota(ctx context.Context, r *providerRegistration) (CLIQuota, error) {
