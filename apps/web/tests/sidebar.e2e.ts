@@ -564,9 +564,22 @@ test("Session Switcher supports hover open/close, click lock, Bot Main link, ⌘
   await browser.keyboard.press("Control+]");
   await expect(browser).toHaveURL(pathB);
 
-  // Clicking the left Bot avatar/name link returns to Main chat in 1 step.
+  // Step via shortcut onto Main so the snapshot expects "main", then leave manually and return.
+  await browser.keyboard.press("Control+[");
+  await expect(browser).toHaveURL(pathA);
+  await browser.keyboard.press("Control+[");
+  await expect(browser).toHaveURL(`/b/${botA.id}`);
+
+  const sessionD = await createSeededSession(botA.id, "Session Delta");
+  const pathD = `/b/${botA.id}/s/${sessionD.id}`;
+  await app.open(pathD);
+  await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
+
+  // Clicking the left Bot avatar/name link returns to Main chat in 1 step and clears the old cycle.
   await screen.getByRole("link", { name: `Back to ${botA.name} Main chat` }).click();
   await expect(browser).toHaveURL(`/b/${botA.id}`);
+  await browser.keyboard.press("Control+[");
+  await expect(browser).toHaveURL(pathD);
 
   // Mobile Bottom Sheet pins Main chat for 1-tap return from a non-Main session.
   await browser.setViewport({ width: 390, height: 844 });

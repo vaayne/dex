@@ -6,6 +6,7 @@ import {
   switcherCycleTargets,
   switcherRowStatus,
   switcherSessions,
+  switcherTaskAttentionMap,
   switcherTaskKey,
   switcherTime,
   switcherTree,
@@ -104,20 +105,29 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
     session(7, { parentId: 5, updatedAt: earlier, botId: "worker" }),
     session(8, { updatedAt: earlier, taskKey: "T-170" }),
     session(9, { updatedAt: earlier, activity: { state: "attention" } }),
+    session(10, { updatedAt: earlier, taskKey: "T-171" }),
   ]);
+
+  const attentionTasks = switcherTaskAttentionMap(
+    [
+      { key: "T-170", status: "in_review", workState: "review" },
+      { key: "T-171", status: "in_progress", workState: "needs_attention" },
+    ],
+    [{ key: "T-170" }, { key: "T-171" }, { key: "T-172" }],
+  );
 
   const options = {
     now,
     query: "",
     recent: new Set(["default:6"]),
-    attentionTaskKeys: new Set(["T-170"]),
+    attentionTasks,
     filter: "all" as const,
   };
 
   const full = switcherView("default", rows, options);
 
-  // Attention first, then running / in-review, then unread done.
-  expect(full.groups.active.map(({ root }) => root.session.id)).toEqual([9, 8, 1, 6]);
+  // Attention / needs_attention first, then running / in_review, then unread done.
+  expect(full.groups.active.map(({ root }) => root.session.id)).toEqual([10, 9, 8, 1, 6]);
   expect(full.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
   expect(full.groups.earlier.map(({ root }) => root.session.id)).toEqual([5]);
   expect(full.groups.active.every(({ expanded }) => expanded)).toBe(true);
@@ -132,16 +142,35 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
   );
 
   const reviewRow = rows.find((row) => row.id === 8)!;
-  expect(switcherRowStatus(reviewRow, "idle", false, options.attentionTaskKeys)).toMatchObject({
+  expect(switcherRowStatus(reviewRow, "idle", false, attentionTasks)).toMatchObject({
     label: "In review",
     badgeStatus: "in_review",
+  });
+
+  const needsRow = rows.find((row) => row.id === 10)!;
+  expect(switcherRowStatus(needsRow, "idle", false, attentionTasks)).toMatchObject({
+    label: "Needs you",
+    badgeStatus: "needs_attention",
+  });
+
+  // Fallback entries from boardAttention without Task details never mislabel as In review.
+  expect(
+    switcherRowStatus(
+      { ...session(11, { taskKey: "T-172" }), botId: "default" },
+      "idle",
+      false,
+      attentionTasks,
+    ),
+  ).toMatchObject({
+    label: "Needs you",
+    badgeStatus: "needs_attention",
   });
 
   const chats = switcherView("default", rows, { ...options, filter: "chats" });
   expect(chats.groups.active.map(({ root }) => root.session.id)).toContain(1);
   expect(chats.groups.today).toEqual([]);
   const tasks = switcherView("default", rows, { ...options, filter: "tasks" });
-  expect(tasks.groups.active.map(({ root }) => root.session.id)).toEqual([8, 1]);
+  expect(tasks.groups.active.map(({ root }) => root.session.id)).toEqual([10, 8, 1]);
   expect(tasks.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
   expect(tasks.groups.earlier).toEqual([]);
 

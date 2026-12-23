@@ -1,5 +1,5 @@
 import { format, isSameDay, subDays } from "date-fns";
-import type { Session } from "../api/generated/types.gen";
+import type { BoardAttentionTaskReview, Session, TaskSummary } from "../api/generated/types.gen";
 import type { StatusBadgeStatus, StatusBadgeTone } from "../components/ui/status-badge";
 import type { RecentSession } from "./recent-sessions";
 import { sessionBotId, sessionState, type SessionState } from "./sessions";
@@ -155,6 +155,34 @@ export type SwitcherStatusMeta = {
   priority: number;
 };
 
+export type SwitcherTaskAttentionKind = "needs_attention" | "in_review";
+
+/**
+ * Maps active Task keys to their distinct owner-attention state (`needs_attention` vs `in_review`).
+ * Falls back to `needs_attention` (generic "Needs you") for `boardAttention.taskAttention` entries
+ * before the open Task list loads, so a `needs_attention` Task is never mislabeled as `In review`.
+ */
+export function switcherTaskAttentionMap(
+  tasks: readonly Pick<TaskSummary, "key" | "status" | "workState">[] | undefined,
+  boardAttention: readonly Pick<BoardAttentionTaskReview, "key">[] | undefined,
+): Map<string, SwitcherTaskAttentionKind> {
+  const map = new Map<string, SwitcherTaskAttentionKind>();
+
+  for (const task of tasks ?? []) {
+    if (task.status === "in_review") {
+      map.set(task.key, "in_review");
+    } else if (task.status === "in_progress" && task.workState === "needs_attention") {
+      map.set(task.key, "needs_attention");
+    }
+  }
+
+  for (const item of boardAttention ?? []) {
+    if (!map.has(item.key)) map.set(item.key, "needs_attention");
+  }
+
+  return map;
+}
+
 /**
  * Classifies a session's active signal for the Session Switcher. Returns undefined for quiet
  * history rows so completed work stays visually understated.
@@ -163,7 +191,7 @@ export function switcherRowStatus(
   row: SwitcherSession,
   state: SessionState,
   unread: boolean,
-  attentionTaskKeys?: ReadonlySet<string>,
+  attentionTasks?: ReadonlyMap<string, SwitcherTaskAttentionKind>,
 ): SwitcherStatusMeta | undefined {
   if (state === "attention") {
     return {
@@ -175,7 +203,17 @@ export function switcherRowStatus(
     };
   }
 
-  const taskNeedsAttention = Boolean(row.taskKey && attentionTaskKeys?.has(row.taskKey));
+  const taskAttention = row.taskKey ? attentionTasks?.get(row.taskKey) : undefined;
+
+  if (taskAttention === "needs_attention" && (state === "idle" || state === "done")) {
+    return {
+      label: "Needs you",
+      badgeStatus: "needs_attention",
+      tone: "notice",
+      beacon: "review",
+      priority: 0,
+    };
+  }
 
   if (state === "running") {
     return {
@@ -187,7 +225,7 @@ export function switcherRowStatus(
     };
   }
 
-  if (taskNeedsAttention && (state === "idle" || state === "done")) {
+  if (taskAttention === "in_review" && (state === "idle" || state === "done")) {
     return {
       label: "In review",
       badgeStatus: "in_review",
@@ -258,14 +296,14 @@ export function switcherView(
     now,
     recent,
     current,
-    attentionTaskKeys,
+    attentionTasks,
   }: {
     query: string;
     filter: SwitcherFilter;
     now: number;
     recent: ReadonlySet<string>;
     current?: string;
-    attentionTaskKeys?: ReadonlySet<string>;
+    attentionTasks?: ReadonlyMap<string, SwitcherTaskAttentionKind>;
   },
 ) {
   const tree = buildTree(botId, rows, query);
@@ -285,7 +323,7 @@ export function switcherView(
     for (const { session } of subtree) {
       const state = sessionState(session, now);
       const rowUnread = switcherUnread(session, state, recent);
-      const meta = switcherRowStatus(session, state, rowUnread, attentionTaskKeys);
+      const meta = switcherRowStatus(session, state, rowUnread, attentionTasks);
 
       if (meta && meta.priority < priority) priority = meta.priority;
     }
@@ -364,11 +402,11 @@ export function switcherCycleTargets(
   {
     now,
     unreadKeys,
-    attentionTaskKeys,
+    attentionTasks,
   }: {
     now: number;
     unreadKeys?: ReadonlySet<string>;
-    attentionTaskKeys?: ReadonlySet<string>;
+    attentionTasks?: ReadonlyMap<string, SwitcherTaskAttentionKind>;
   },
 ): SwitcherCycleTarget[] {
   const seen = new Set<SwitcherCycleTarget>();
@@ -401,7 +439,7 @@ export function switcherCycleTargets(
     .map((session) => {
       const state = sessionState(session, now);
       const unread = Boolean(unreadKeys && switcherUnread(session, state, unreadKeys));
-      const meta = switcherRowStatus(session, state, unread, attentionTaskKeys);
+      const meta = switcherRowStatus(session, state, unread, attentionTasks);
 
       return meta ? { session, priority: meta.priority } : null;
     })

@@ -13,7 +13,11 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { listBotsOptions, listSessionsOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  listBotsOptions,
+  listSessionsOptions,
+  listTasksOptions,
+} from "../api/generated/@tanstack/react-query.gen";
 import { markSessionSeen } from "../api/generated/sdk.gen";
 import { boardAttentionOptions, botStatus } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
@@ -28,6 +32,7 @@ import {
   switcherRowStatus,
   switcherSessions,
   switcherSessionState,
+  switcherTaskAttentionMap,
   switcherTaskKey,
   switcherTime,
   switcherUnread,
@@ -115,6 +120,7 @@ export function SessionSwitcherPanel({
   });
 
   const boardQuery = useQuery(boardAttentionOptions());
+  const tasksQuery = useQuery(listTasksOptions({ query: { botId: selectedBotId, includeClosed: false } }));
   const now = useNow();
 
   const newSession = useNewSession((botId, id) => {
@@ -127,9 +133,9 @@ export function SessionSwitcherPanel({
     [boardQuery.data?.recent],
   );
 
-  const attentionTaskKeys = useMemo(
-    () => new Set((boardQuery.data?.taskAttention ?? []).map((item) => item.key)),
-    [boardQuery.data?.taskAttention],
+  const attentionTasks = useMemo(
+    () => switcherTaskAttentionMap(tasksQuery.data?.tasks, boardQuery.data?.taskAttention),
+    [tasksQuery.data?.tasks, boardQuery.data?.taskAttention],
   );
 
   const sessions = useMemo(
@@ -181,7 +187,7 @@ export function SessionSwitcherPanel({
     now,
     recent,
     current,
-    attentionTaskKeys,
+    attentionTasks,
   });
 
   const unreadRows = sessions.filter(
@@ -216,7 +222,7 @@ export function SessionSwitcherPanel({
     const unread = !pendingReadKeys.has(key) && switcherUnread(session, state, recent);
     const branch = options?.branch;
     const signal = unread || !!(branch && !branch.open && branch.unread);
-    const statusMeta = switcherRowStatus(session, state, signal, attentionTaskKeys);
+    const statusMeta = switcherRowStatus(session, state, signal, attentionTasks);
     const title = sessionDisplayTitle(session);
     const hoverKey = `switcher-session:${key}`;
     const taskKey = switcherTaskKey(node);

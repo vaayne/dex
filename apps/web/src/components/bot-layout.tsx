@@ -10,6 +10,7 @@ import {
   listBotsOptions,
   listRunnersOptions,
   listSessionsOptions,
+  listTasksOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
 import { ChatWidthButton } from "./bot-navigation";
@@ -22,6 +23,7 @@ import { refreshRunningSessions } from "../lib/sessions";
 import {
   stepSessionCycle,
   switcherCycleTargets,
+  switcherTaskAttentionMap,
   type SwitcherCycleSnapshot,
   type SwitcherCycleTarget,
 } from "../lib/session-switcher";
@@ -170,6 +172,11 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     enabled: chatRoute,
   });
 
+  const botTasksQuery = useQuery({
+    ...listTasksOptions({ query: { botId, includeClosed: false } }),
+    enabled: chatRoute,
+  });
+
   const recents = useRecentSessions();
 
   const effectiveRunnerId =
@@ -256,6 +263,19 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
   const isMain = onMain || Boolean(shown?.main);
   const currentCycleTarget: SwitcherCycleTarget = isMain ? "main" : openSession;
+
+  // Clear the frozen shortcut snapshot whenever navigation lands on a route other than the last
+  // shortcut target (e.g. creating/visiting another session and returning manually to Main).
+  useEffect(() => {
+    const snapshot = cycleRef.current;
+
+    if (!snapshot) return;
+
+    if (!isChat || snapshot.botId !== botId || snapshot.expected !== currentCycleTarget) {
+      cycleRef.current = null;
+    }
+  }, [isChat, botId, currentCycleTarget]);
+
   const desktopRunnerName = desktopRunner?.name ?? "";
   const desktopEntryAvailable = desktopAvailable && Boolean(desktopRunner);
 
@@ -275,9 +295,9 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     [boardAttentionQuery.data?.recent],
   );
 
-  const attentionTaskKeys = useMemo(
-    () => new Set((boardAttentionQuery.data?.taskAttention ?? []).map((item) => item.key)),
-    [boardAttentionQuery.data?.taskAttention],
+  const attentionTasks = useMemo(
+    () => switcherTaskAttentionMap(botTasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention),
+    [botTasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention],
   );
 
   useEffect(() => {
@@ -306,7 +326,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
         switcherCycleTargets(botId, currentCycleTarget, recents, botSessionsQuery.data?.sessions ?? [], {
           now: Date.now(),
           unreadKeys,
-          attentionTaskKeys,
+          attentionTasks,
         }),
       );
 
@@ -339,7 +359,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     recents,
     botSessionsQuery.data?.sessions,
     unreadKeys,
-    attentionTaskKeys,
+    attentionTasks,
     navigate,
   ]);
 
