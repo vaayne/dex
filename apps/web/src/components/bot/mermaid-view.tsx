@@ -5,7 +5,8 @@ import { cn } from "../../lib/utils";
 import { useResolvedDark } from "../theme";
 import { Button } from "../ui/button";
 
-const frameAction = "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
+const frameAction =
+  "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
 
 export type MermaidOutcome =
   | { status: "ready"; text: string; svg: string }

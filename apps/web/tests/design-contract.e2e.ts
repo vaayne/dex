@@ -1562,6 +1562,7 @@ test("the Settings switch keeps its compact track and a 44px hit area", async ({
           // The settings page uses the default size. Exercise both compiled CSS rules.
           const gaps = ["default", "sm"].map((size) => {
             track.dataset.size = size;
+
             for (const animation of thumb.getAnimations()) animation.finish();
 
             const rect = track.getBoundingClientRect();
@@ -1652,6 +1653,7 @@ test("touch users can tap outside a compact Wrap button without activating Copy"
 }) => {
   await app.open("/b/default");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
   const { data: bot } = await createBot({
     client,
     body: { name: "Touch probe", provider: "faux", modelId: "echo" },

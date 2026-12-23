@@ -43,7 +43,8 @@ export function isCjkDominant(text: string): boolean {
 
 const LinkedImage = createContext(false);
 
-const frameAction = "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
+const frameAction =
+  "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
 
 const markdown: Components = {
   p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,

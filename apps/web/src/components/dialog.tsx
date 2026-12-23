@@ -146,8 +146,7 @@ function ModalFrame({
         <DialogFooter
           className={cn(
             "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3",
-            sheet && "[&_button]:min-h-11",
-            settings && "flex-row pointer-coarse:[&_button]:min-h-11",
+            settings && "flex-row",
           )}
         >
           {footer}
