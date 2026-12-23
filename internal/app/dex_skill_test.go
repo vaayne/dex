@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
 )
 
@@ -57,7 +58,8 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 				"accepting Tasks assigned to this Bot": kind == "Main",
 				"You cannot set status to done":        false,
 				"Never create or reopen a Task":        false,
-				"project-dex-shadow":                   true, "Each entry is one bullet": false, "### `session_send`": false,
+				"You have no Task permissions":         false, "Tasks are read-only unless assigned": false,
+				"project-dex-shadow": true, "Each entry is one bullet": false, "### `session_send`": false,
 				"Your workdir is on Runner": false,
 			} {
 				if strings.Contains(text, marker) != present {
@@ -72,13 +74,43 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			if slices.Contains(names, "automation_report") != (kind == "Automation") || slices.Contains(names, "session_report") != strings.HasPrefix(kind, "Child") {
 				t.Errorf("unexpected mode-specific tools for %s: %v", kind, names)
 			}
-			for _, name := range []string{"skill_list", "task_list", "memory_read", "memory_source_read", "artifact_get", "artifact_publish", "runner_read", "genui_catalog"} {
+			for _, name := range []string{"skill_list", "task_list", "task_read", "task_post", "task_update", "memory_read", "memory_source_read", "artifact_get", "artifact_publish", "runner_read", "genui_catalog"} {
 				if slices.Contains(names, name) {
 					t.Errorf("unexpected initial %s tool", name)
 				}
 			}
 		})
 	}
+}
+
+func TestUserSeesTaskToolsInFirstNativeDeliveryRequest(t *testing.T) {
+	t.Parallel()
+	// Given a Bot with a model that records the first request.
+	d := startDex(t, t.TempDir(), "")
+	requests := registerCLITestAPI(t, d, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{
+		"name": "Dex", "provider": "cli-test-api", "modelId": "test-api",
+	}, nil)
+
+	// When the Owner starts a Task, the responsible Session receives the wake.
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"assigneeBotId": "default", "title": "Native delivery tool fixture", "status": "in_progress",
+	}, &task, http.StatusCreated)
+	_, names, _ := dexSkillRequest(t, requests)
+
+	// Then the first request contains the three delivery tools.
+	for _, name := range []string{"task_read", "task_post", "task_update"} {
+		if !slices.Contains(names, name) {
+			t.Errorf("initial native delivery request is missing %s: %v", name, names)
+		}
+	}
+	for _, name := range []string{"task_list", "task_new"} {
+		if slices.Contains(names, name) {
+			t.Errorf("initial native delivery request includes deferred tool %s", name)
+		}
+	}
+	waitQuiet(t, sessionDB(t, d))
 }
 
 func assertDexGuide(t *testing.T, prompt string) {

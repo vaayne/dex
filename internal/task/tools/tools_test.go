@@ -59,14 +59,10 @@ func toolCall(bot string, conversation int64, source, key string) engine.TaskCon
 	return engine.TaskContext{BotID: bot, ConversationID: conversation, SourceRequestID: source, Key: bot + "/" + key}
 }
 
-func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
+func TestUserReadsTaskAndPostsTrustedTimelineEntriesFromTaskTools(t *testing.T) {
+	t.Parallel()
 	s, conn := openTools(t)
-	s.ConfigureChannelOrigins(func(origin string) bool { return origin == "web" })
 	ctx := t.Context()
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin)
-		VALUES ('guest-user', 1, 'x', 'pending', 1, 'user', 'telegram:guest')`); err != nil {
-		t.Fatal(err)
-	}
 	main := func(source, key string) engine.TaskContext { return toolCall("assignee", 1, source, key) }
 	task, err := s.New(ctx, main("user", "create"), TaskNewArgs{Title: "Ship login", Status: tasksvc.StatusInProgress})
 	if err != nil || task.Key != "T-1" || task.Status != tasksvc.StatusInProgress {
@@ -78,8 +74,8 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	}
 	child := toolCall("other", 4, "child-user", "child")
 	link := tasksvc.Link{Namespace: "fixture", Name: "PR", Object: tasksvc.Object{Type: "pull", Key: "9"}}
-	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("unlinked child read: %v", err)
+	if got, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); err != nil || got.ID != task.ID {
+		t.Fatalf("cross-Bot child read: %+v, %v", got, err)
 	}
 	delivery := func(key string) engine.TaskContext {
 		return scopedToolCall(t.Context(), t, conn, row, key)
@@ -93,70 +89,9 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if links, err := sqlc.New(conn).ListTaskSessions(ctx, row.ID); err != nil || len(links) != 2 || links[0].SessionID != row.ResponsibleSessionID.Int64 || links[1].BotID != "other" {
 		t.Fatalf("linked Sessions: %+v, %v", links, err)
 	}
-	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("link alone granted a child read: %v", err)
-	}
-	// A pending input from before binding must not acquire Task authority.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin)
-		VALUES ('prior-input', 4, 'x', 'pending', 1, 'user', 'web')`); err != nil {
-		t.Fatal(err)
-	}
 	bindToolWorker(t, conn, "child-user")
-	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("scoped child read: %+v, %v", info, err)
-	}
-
-	prior := toolCall("other", 4, "prior-input", "prior")
-	if _, err := s.Read(ctx, prior, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("first binding retroactively granted a prior input: %v", err)
-	}
-	if list, err := s.List(ctx, prior, TaskListArgs{}); err != nil || len(list) != 0 {
-		t.Fatalf("first binding made a prior Task visible in list: %+v, %v", list, err)
-	}
-
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin) VALUES
-		('auto-main', 1, 'x', 'pending', 1, 'automation', ''),
-		('live-wake', 1, 'x', 'pending', 1, 'wake', ''),
-		('session-wake', 5, 'x', 'pending', 1, 'wake', '')`); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name string
-		want error
-		call func() error
-	}{
-		{"create from wake", tasksvc.ErrForbidden, func() error { _, err := s.New(ctx, main("wake", "new-wake"), TaskNewArgs{Title: "No"}); return err }},
-		{"create from result", tasksvc.ErrForbidden, func() error {
-			_, err := s.New(ctx, main("result", "new-result"), TaskNewArgs{Title: "No"})
-			return err
-		}},
-		{"create from child", tasksvc.ErrForbidden, func() error { _, err := s.New(ctx, child, TaskNewArgs{Title: "No"}); return err }},
-		{"transition from automation", tasksvc.ErrForbidden, func() error {
-			_, err := s.Update(ctx, main("auto-main", "status-auto"), TaskUpdateArgs{ID: task.Key, Status: "cancelled"})
-			return err
-		}},
-		{"transition from non-Main wake", tasksvc.ErrForbidden, func() error {
-			_, err := s.Update(ctx, toolCall("assignee", 5, "session-wake", "sess-wake"), TaskUpdateArgs{ID: task.Key, Status: "cancelled"})
-			return err
-		}},
-		{"cancel held Task on non-Owner user turn", tasksvc.ErrForbidden, func() error {
-			_, err := s.Update(ctx, main("guest-user", "cancel"), TaskUpdateArgs{ID: task.Key, Status: "cancelled"})
-			return err
-		}},
-		{"post from automation", tasksvc.ErrForbidden, func() error {
-			_, err := s.Post(ctx, main("auto-main", "post-auto"), TaskPostArgs{ID: task.Key, Content: "No"})
-			return err
-		}},
-		{"read by another Main", ErrInvalid, func() error {
-			_, err := s.Read(ctx, toolCall("other", 3, "other-user", "read"), TaskReadArgs{ID: task.Key})
-			return err
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := tc.call(); !errors.Is(err, tc.want) {
-				t.Fatalf("got %v, want %v", err, tc.want)
-			}
-		})
+	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); err != nil || info.ID != task.ID {
+		t.Fatalf("bound child read: %+v, %v", info, err)
 	}
 	for _, kind := range []string{"brief", "handoff", "update", "status", "assign", "review", "execution", "external", "tombstone"} {
 		if _, err := s.Post(ctx, delivery(kind), TaskPostArgs{ID: task.Key, Kind: kind, Content: "No"}); !errors.Is(err, tasksvc.ErrInvalid) {
@@ -206,7 +141,10 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if _, err := s.Update(ctx, delivery("delivery-finish"), TaskUpdateArgs{ID: task.Key, Status: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Fatalf("delivery Session completed the Task: %v", err)
 	}
-	if done, err := s.Update(ctx, main("live-wake", "finish"), TaskUpdateArgs{ID: task.Key, Status: "done"}); err != nil || done.Status != "done" {
+	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'pending' WHERE id = 'system-wake'`); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := s.Update(ctx, main("system-wake", "finish"), TaskUpdateArgs{ID: task.Key, Status: "done"}); err != nil || done.Status != "done" {
 		t.Fatalf("Main wake should be able to complete the Task: %+v, %v", done, err)
 	}
 }

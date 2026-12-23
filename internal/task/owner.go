@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -126,6 +127,22 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 		return l.deliveryAction(ctx, task, p.DeliveryAction, now)
 	}
 
+	return l.updateFields(ctx, Owner, db.SourceUser, task, p, "", now)
+}
+
+// UpdateFromBot applies the tool fields together in the caller's transaction.
+func (l *Ledger) UpdateFromBot(ctx context.Context, actor Actor, source string, task sqlc.Task, p UpdateParams, result string, now int64) (sqlc.Task, error) {
+	if !actor.isBot() || !actor.canWriteTask(source) {
+		return task, ErrForbidden
+	}
+	if p.Status != nil && (*p.Status == StatusDone || *p.Status == StatusInReview) &&
+		(p.Title != nil || p.AssigneeBotID != nil) {
+		return task, fmt.Errorf("%w: acceptance is a separate decision", ErrInvalid)
+	}
+	return l.updateFields(ctx, actor, source, task, p, result, now)
+}
+
+func (l *Ledger) updateFields(ctx context.Context, actor Actor, source string, task sqlc.Task, p UpdateParams, result string, now int64) (sqlc.Task, error) {
 	assignee := task.AssigneeBotID
 	if p.AssigneeBotID != nil {
 		assignee = *p.AssigneeBotID
@@ -133,7 +150,7 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 	if p.Status != nil && *p.Status == "" {
 		return task, ErrInvalid
 	}
-	task, assigned, err := l.changeAssignee(ctx, Owner, task, assignee, "", now)
+	task, assigned, err := l.changeAssignee(ctx, actor, task, assignee, "", now)
 	if err != nil {
 		return sqlc.Task{}, err
 	}
@@ -143,14 +160,14 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 			return sqlc.Task{}, err
 		}
 		if title != task.Title {
-			task, err = l.Rename(ctx, Owner, db.SourceUser, task, title, now)
+			task, err = l.Rename(ctx, actor, source, task, title, now)
 			if err != nil {
 				return sqlc.Task{}, err
 			}
 		}
 	}
-	if p.Status != nil && (*p.Status != task.Status || *p.Status == StatusInReview) {
-		task, err = l.TransitionStatus(ctx, Owner, db.SourceUser, task, *p.Status, "", now)
+	if p.Status != nil && (actor.isBot() || *p.Status != task.Status || *p.Status == StatusInReview) {
+		task, err = l.TransitionStatus(ctx, actor, source, task, *p.Status, result, now)
 		if err != nil {
 			return sqlc.Task{}, err
 		}

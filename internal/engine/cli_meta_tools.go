@@ -50,7 +50,7 @@ func (a cliMetaTools) register(turnCtx context.Context, server *mcp.Server) {
 		`{"type":"object","properties":{"query":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":25,"default":8}},"required":["query"]}`,
 		true, a.search)
 	for _, name := range slices.Sorted(maps.Keys(a.tools)) {
-		if tool := a.tools[name]; tool.rich != nil {
+		if tool := a.tools[name]; tool.direct {
 			definition := tool.definition(name, a.secrets.Mask)
 			add(name, definition.Description, string(definition.InputSchema), tool.readOnly, func(ctx context.Context, raw jsontext.Value) (*mcp.CallToolResult, error) {
 				return a.execute(ctx, name, raw, false)

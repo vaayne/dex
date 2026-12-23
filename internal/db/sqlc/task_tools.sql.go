@@ -77,64 +77,6 @@ func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams
 	return result.RowsAffected()
 }
 
-const listBotTasks = `-- name: ListBotTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE (CAST(?1 AS TEXT) = '' OR t.id = ?1)
-AND t.assignee_bot_id = ?2
-AND (CAST(?3 AS TEXT) = 'all' OR t.status = ?3
-  OR (?3 = 'open' AND t.status NOT IN ('done', 'cancelled')))
-ORDER BY t.updated_at DESC, t.id DESC LIMIT 50
-`
-
-type ListBotTasksParams struct {
-	ScopedTaskID string `json:"scoped_task_id"`
-	BotID        string `json:"bot_id"`
-	StatusFilter string `json:"status_filter"`
-}
-
-// Pre-filter by the authorized receipt for scoped callers and by visible relation before the limit.
-func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]Task, error) {
-	rows, err := q.db.QueryContext(ctx, listBotTasks, arg.ScopedTaskID, arg.BotID, arg.StatusFilter)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Task{}
-	for rows.Next() {
-		var i Task
-		if err := rows.Scan(
-			&i.ID,
-			&i.AssigneeBotID,
-			&i.Title,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Number,
-			&i.Status,
-			&i.CreatorKind,
-			&i.CreatorID,
-			&i.NextEntrySeq,
-			&i.Revision,
-			&i.ResponsibleSessionID,
-			&i.Generation,
-			&i.AcceptanceCriteria,
-			&i.LastMilestoneAt,
-			&i.NextCheckAt,
-			&i.AttentionReason,
-			&i.AcceptanceResult,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTaskSessions = `-- name: ListTaskSessions :many
 SELECT c.id AS session_id, c.bot_id, a.name AS bot_name, c.title, s.linked_at,
   CAST(coalesce((SELECT CASE
@@ -264,6 +206,61 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 			&i.AuthorAssociation,
 			&i.Priority,
 			&i.SortSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listToolTasks = `-- name: ListToolTasks :many
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+WHERE (CAST(?1 AS TEXT) = '' OR t.assignee_bot_id = ?1)
+AND (CAST(?2 AS TEXT) = 'all' OR t.status = ?2
+  OR (?2 = 'open' AND t.status NOT IN ('done', 'cancelled')))
+ORDER BY t.updated_at DESC, t.id DESC LIMIT 50
+`
+
+type ListToolTasksParams struct {
+	BotID        string `json:"bot_id"`
+	StatusFilter string `json:"status_filter"`
+}
+
+func (q *Queries) ListToolTasks(ctx context.Context, arg ListToolTasksParams) ([]Task, error) {
+	rows, err := q.db.QueryContext(ctx, listToolTasks, arg.BotID, arg.StatusFilter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Task{}
+	for rows.Next() {
+		var i Task
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssigneeBotID,
+			&i.Title,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Number,
+			&i.Status,
+			&i.CreatorKind,
+			&i.CreatorID,
+			&i.NextEntrySeq,
+			&i.Revision,
+			&i.ResponsibleSessionID,
+			&i.Generation,
+			&i.AcceptanceCriteria,
+			&i.LastMilestoneAt,
+			&i.NextCheckAt,
+			&i.AttentionReason,
+			&i.AcceptanceResult,
 		); err != nil {
 			return nil, err
 		}

@@ -10,21 +10,21 @@ import (
 
 // TransitionStatus authorizes and applies a status change in the current transaction.
 func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source string, t sqlc.Task, status, result string, now int64) (sqlc.Task, error) {
-	role, err := CanAct(ctx, l.q, actor, source, t)
-	if err != nil {
-		return t, err
-	}
-	if role == RoleNone {
+	if !actor.canWriteTask(source) {
 		return t, ErrForbidden
 	}
 	switch status {
 	case StatusInReview:
-		if role != RoleDelivery {
+		allowed, err := actor.canSubmitReview(ctx, l.q, t)
+		if err != nil {
+			return t, err
+		}
+		if !allowed {
 			return t, ErrForbidden
 		}
 		return l.submitReview(ctx, actor, t, result, now)
 	case StatusDone:
-		if role != RoleManager {
+		if actor.kind != ActorOwner && (!actor.isMainInput() || !actor.isAssignee(t)) {
 			return t, ErrForbidden
 		}
 		return l.closeTask(ctx, actor, t, result, now)
@@ -39,13 +39,11 @@ func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source strin
 		if t.Status == status {
 			return t, nil
 		}
-		if role != RoleManager {
-			return t, ErrForbidden
-		}
-		if t.Status == StatusInReview {
+		if actor.kind == ActorOwner && t.Status == StatusInReview {
 			return t, ErrInvalid
 		}
-		if status == StatusReady || !IsOpenStatus(t.Status) {
+		var err error
+		if status == StatusReady || t.Status == StatusInReview || !IsOpenStatus(t.Status) {
 			t, err = l.fenceDelivery(ctx, t, now)
 			if err != nil {
 				return t, err
@@ -134,7 +132,7 @@ func (l *Ledger) closeTask(ctx context.Context, actor Actor, t sqlc.Task, result
 	return l.q.GetTask(ctx, t.ID)
 }
 
-// cancelTask fences the active delivery for either authorized role.
+// cancelTask fences the active delivery.
 func (l *Ledger) cancelTask(ctx context.Context, actor Actor, t sqlc.Task, result string, now int64) (sqlc.Task, error) {
 	if !IsOpenStatus(t.Status) {
 		return t, ErrConflict

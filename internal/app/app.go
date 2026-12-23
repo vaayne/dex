@@ -305,7 +305,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					return channelTools.Request(ctx, c, bot, op, target)
 				},
 			})...)
-			optional = append(optional, tasktools.TaskExtension(id, rt.CLITools, taskTools), session.ChildExtension(rt.CLITools),
+			optional = append(optional, tasktools.TaskExtension(id, rt.CLITools, taskTools), engine.TaskDeliveryTools(), session.ChildExtension(rt.CLITools),
 				session.DreamMessageExtension(id, rt.CLITools, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
 				session.ArtifactExtension(id, rt.CLITools, artifactTools), session.GenUIExtension())
 			return engine.ExtensionSet{

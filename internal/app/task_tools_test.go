@@ -119,20 +119,23 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 		t.Fatalf("the owner sees every entry with its author: %+v", detail.Entries)
 	}
 
-	// And the tools refuse removed session parameter and a Task of another bot.
+	// The tools refuse the removed session parameter and can see another Bot's Task.
 	if out := taskTool(t, d, task.ResponsibleSessionID, "task_update", map[string]any{"id": task.ID, "session": fmt.Sprint(main.ID)}); !strings.Contains(out, "unknown field") {
 		t.Fatalf("task_update accepted removed session parameter: %s", out)
 	}
 	coder := d.createCoder(t)
 	var foreign api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": coder.ID, "title": "Coder work"}, &foreign, http.StatusCreated)
-	if out := taskTool(t, d, task.ResponsibleSessionID, "task_read", map[string]string{"id": foreign.Id}); !strings.Contains(out, "no Task visible to this Bot") {
-		t.Fatalf("task_read read a Task of another bot: %s", out)
+	taskToolJSON(t, d, task.ResponsibleSessionID, "task_read", map[string]string{"id": foreign.Id}, &got)
+	if got.ID != foreign.Id {
+		t.Fatalf("task_read did not read the other Bot's Task: %+v", got)
 	}
 	var listed []tasktools.TaskInfo
 	taskToolJSON(t, d, task.ResponsibleSessionID, "task_list", map[string]string{"status": "all"}, &listed)
-	if len(listed) != 1 || listed[0].ID != task.ID {
-		t.Fatalf("task_list must list only this bot's Tasks: %+v", listed)
+	for _, id := range []string{task.ID, foreign.Id} {
+		if !slices.ContainsFunc(listed, func(item tasktools.TaskInfo) bool { return item.ID == id }) {
+			t.Fatalf("task_list omitted %s: %+v", id, listed)
+		}
 	}
 	if out := taskTool(t, d, task.ResponsibleSessionID, "task_update", map[string]string{"id": task.Key, "status": "done"}); !strings.Contains(out, "task action not allowed") {
 		t.Fatalf("delivery Session setting done was not rejected: %s", out)
@@ -171,56 +174,21 @@ func TestUserReadsTaskByKey(t *testing.T) {
 	}
 }
 
-func TestUserGetsTaskCreationGuidanceWhenSteeringAnAutomationRun(t *testing.T) {
+func TestUserCreatesTasksFromAnAutomationRun(t *testing.T) {
 	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	main := d.mainSession(t)
 	const title = "Track release follow-up"
-	for _, call := range []struct {
-		name string
-		args any
-	}{
-		{"task_new", map[string]string{"title": title}},
-		{"codemode", map[string]string{"code": fmt.Sprintf(`return await tools.task_new({title: %q})`, title)}},
-	} {
-		t.Run(call.name, func(t *testing.T) {
-			t.Parallel()
-			// Given an Automation running a gated tool step in Main.
-			d := startDex(t, t.TempDir(), "")
-			d.setModel(t, "tool")
-			var main sessionListItem
-			d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
-			id := main.ID
-			gate := newGatedRun(t, "automation")
-			prompt := "bash " + taskJSON(t, map[string]string{"command": gate.command})
-			var routine automationInfo
-			d.must(t, http.MethodPost, routinesPath, boundRoutine(id, prompt), &routine, http.StatusCreated)
-			d.runNow(t, routine.ID)
-			gate.waitStarted(t)
-
-			// When the user steers that run and also queues the same request for a new turn.
-			request := call.name + " " + taskJSON(t, call.args)
-			steer, queued := uuid.NewV7().String(), uuid.NewV7().String()
-			sendMode(t, d, id, steer, request, "steer", http.StatusAccepted)
-			sendMode(t, d, id, queued, request, "followUp", http.StatusAccepted)
-			w := d.watch(t, id)
-			w.until(t, "both messages queued", func(tr *transcript) bool {
-				return queuedSteer(steer)(tr) && queuedItem(queued)(tr)
-			})
-			gate.open()
-
-			// Then only the separate user turn can create the Task, and the denial explains how.
-			w.until(t, "queued request creates the Task", answeredWith(title))
-			var board api.TaskList
-			d.must(t, http.MethodGet, "/api/tasks", nil, &board)
-			if len(board.Tasks) != 1 || board.Tasks[0].Title != title {
-				t.Fatalf("only the queued request should create a Task: %+v", board.Tasks)
-			}
-			answers := assistantTexts(&w.tr)
-			if !slices.ContainsFunc(answers, func(answer string) bool {
-				return strings.HasPrefix(answer, "tool error:") && strings.Contains(answer, "use Queue instead of Steer")
-			}) {
-				t.Fatalf("task_new should explain how to start a separate turn: %q", answers)
-			}
-		})
+	request := "task_new " + taskJSON(t, map[string]string{"title": title})
+	var routine automationInfo
+	d.must(t, http.MethodPost, routinesPath, boundRoutine(main, request), &routine, http.StatusCreated)
+	d.runNow(t, routine.ID)
+	d.watch(t, main).until(t, "Automation creates a Task", answeredWith(title))
+	var board api.TaskList
+	d.must(t, http.MethodGet, "/api/tasks", nil, &board)
+	if len(board.Tasks) != 1 || board.Tasks[0].Title != title {
+		t.Fatalf("Automation task_new: %+v", board.Tasks)
 	}
 }
 
@@ -303,5 +271,107 @@ func TestUserAssigneeCancelsAndReopensItsTask(t *testing.T) {
 	taskToolJSON(t, d, main, "task_update", map[string]string{"id": accepted.Key, "status": "ready"}, &got)
 	if got.Status != "ready" || got.ResponsibleSessionID != 0 || generation() != before+1 {
 		t.Fatalf("reopen = %+v, generation %d -> %d", got, before, generation())
+	}
+}
+
+func TestUserManagesTasksAcrossBotsFromChat(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	coder := d.createCoder(t)
+	var chat sessionListItem
+	d.must(t, http.MethodPost, "/api/bots/default/sessions", nil, &chat, http.StatusCreated)
+
+	// Given an ordinary Chat, only an active Bot can receive a new Task.
+	if got := taskTool(t, d, chat.ID, "task_new", map[string]string{
+		"title": "Review release", "assigneeBotId": "missing", "status": "in_progress",
+	}); !strings.Contains(got, "assigneeBotId must identify an active Bot") {
+		t.Fatalf("task_new with unknown assignee: %s", got)
+	}
+
+	// Create work for a different Bot and start its delivery.
+	var created tasktools.TaskInfo
+	taskToolJSON(t, d, chat.ID, "task_new", map[string]string{
+		"title": "Review release", "assigneeBotId": coder.ID, "status": "in_progress",
+	}, &created)
+	path := "/api/tasks/" + created.ID
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if created.AssigneeBotID != coder.ID || created.ResponsibleSessionID == 0 ||
+		len(detail.Sessions) != 1 || detail.Sessions[0].BotId != coder.ID {
+		t.Fatalf("cross-Bot delivery = %+v, sessions = %+v", created, detail.Sessions)
+	}
+
+	// When Chat reads or lists the Board, the other Bot's Task is visible.
+	var read tasktools.TaskDetail
+	taskToolJSON(t, d, chat.ID, "task_read", map[string]string{"id": created.Key}, &read)
+	if read.ID != created.ID {
+		t.Fatalf("cross-Bot task_read = %+v", read)
+	}
+	for bot, count := range map[string]int{coder.ID: 1, "default": 0, "": 1} {
+		var list []tasktools.TaskInfo
+		args := map[string]string{}
+		if bot != "" {
+			args["assigneeBotId"] = bot
+		}
+		taskToolJSON(t, d, chat.ID, "task_list", args, &list)
+		if len(list) != count || count == 1 && list[0].ID != created.ID {
+			t.Fatalf("task_list filtered by %q = %+v", bot, list)
+		}
+	}
+
+	// Then Chat can reassign work and fence the old delivery under the Bot's identity.
+	conn := sessionDB(t, d)
+	generation := func() int64 {
+		t.Helper()
+		var value int64
+		if err := conn.QueryRowContext(t.Context(), `SELECT generation FROM tasks WHERE id = ?`, created.ID).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	before := generation()
+	var moved tasktools.TaskInfo
+	taskToolJSON(t, d, chat.ID, "task_update", map[string]string{
+		"id": created.Key, "assigneeBotId": "default", "title": "Verify release",
+	}, &moved)
+	if moved.AssigneeBotID != "default" || moved.Title != "Verify release" || moved.Status != "in_progress" ||
+		moved.ResponsibleSessionID == 0 || moved.ResponsibleSessionID == created.ResponsibleSessionID {
+		t.Fatalf("reassigned delivery = %+v", moved)
+	}
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if !slices.ContainsFunc(detail.Entries, func(entry api.TaskEntry) bool {
+		return entry.Kind == "assign" && entry.ActorKind == "bot" && entry.ActorBotId == "default" && entry.Content == "Assigned to default"
+	}) {
+		t.Fatalf("reassignment lost its Bot author: %+v", detail.Entries)
+	}
+	if after := generation(); after != before+1 {
+		t.Fatalf("reassignment generation = %d, want %d", after, before+1)
+	}
+}
+
+func TestUserCannotCombineTaskReassignmentWithCloseout(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	coder := d.createCoder(t)
+	main := d.mainSession(t)
+	conn := sessionDB(t, d)
+	for _, status := range []string{"done", "in_review"} {
+		var before tasktools.TaskInfo
+		taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Ship " + status, "status": "in_progress"}, &before)
+		waitQuiet(t, conn)
+		var baseline tasktools.TaskDetail
+		taskToolJSON(t, d, main, "task_read", map[string]string{"id": before.Key}, &baseline)
+		out := taskTool(t, d, main, "task_update", map[string]string{
+			"id": before.Key, "assigneeBotId": coder.ID, "status": status, "result": "Verified",
+		})
+		if !strings.Contains(out, "acceptance is a separate decision") {
+			t.Errorf("reassignment with %s returned %q; want acceptance error", status, out)
+		}
+		var after tasktools.TaskDetail
+		taskToolJSON(t, d, main, "task_read", map[string]string{"id": before.Key}, &after)
+		if after.AssigneeBotID != before.AssigneeBotID || after.ResponsibleSessionID != before.ResponsibleSessionID ||
+			after.Status != before.Status || after.Revision != baseline.Revision {
+			t.Fatalf("rejected %s changed the Task: before=%+v after=%+v", status, before, after.TaskInfo)
+		}
 	}
 }

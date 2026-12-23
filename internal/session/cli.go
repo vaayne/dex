@@ -16,6 +16,7 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // ErrCLIAction rejects actions that cannot start a CLI turn without a new message.
@@ -110,6 +111,12 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 	if s.cliMCP != nil {
 		// Use the native tool selection for this Session kind, not the CLI-only extension.
 		input, err := inputForSession(ctx, s.q, turn.session, engine.Options{})
+		if err == nil && !input.Child {
+			var delivery sqlc.Task
+			var scoped bool
+			delivery, scoped, err = tasksvc.ActiveDeliveryTask(ctx, s.q, sessionID)
+			input.TaskDelivery = scoped && delivery.ResponsibleSessionID.Int64 == sessionID
+		}
 		if err == nil {
 			input.Origin = nativeOrigin(turn.source)
 			input.Cwd = request.Target.Cwd

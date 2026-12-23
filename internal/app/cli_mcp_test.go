@@ -240,6 +240,58 @@ func TestUserApprovesOneCLITaskWrite(t *testing.T) {
 	finishCLIMCP(t, release, d, second)
 }
 
+func TestUserCallsTaskToolsDirectlyInCLIDelivery(t *testing.T) {
+	t.Parallel()
+	// Given a Task whose responsible Session switches to Connected CLI.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	registerCLIProvider(t, d)
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"assigneeBotId": "default", "title": "CLI delivery tool fixture", "status": "in_progress",
+	}, &task, http.StatusCreated)
+	waitQuiet(t, sessionDB(t, d))
+	id := *task.ResponsibleSessionId
+	project := t.TempDir()
+	release := holdCLIMCP(t, project)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
+
+	// When the next delivery input runs, the CLI lists its real MCP tools.
+	turn := d.send(t, id, "Continue delivery")
+	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	list, err := client.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make(map[string]bool)
+	for _, tool := range list.Tools {
+		names[tool.Name] = true
+	}
+
+	// Then the client can call each delivery tool by name.
+	for _, call := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"task_read", map[string]any{"id": task.Key}},
+		{"task_post", map[string]any{"id": task.Key, "content": "CLI delivery note"}},
+		{"task_update", map[string]any{"id": task.Key, "title": "Updated by CLI delivery"}},
+	} {
+		if !names[call.name] {
+			t.Errorf("delivery MCP list is missing %s", call.name)
+			continue
+		}
+		if result := callCLIMeta(t, client, call.name, call.args); result.IsError {
+			t.Errorf("direct %s failed: %s", call.name, cliMCPText(t, result))
+		}
+	}
+	if names["task_list"] || names["task_new"] {
+		t.Error("delivery MCP list includes a deferred Task tool")
+	}
+	finishCLIMCP(t, release, d, turn)
+}
+
 func installCLIPolicy(t *testing.T, d *dex, manifest, script string) {
 	t.Helper()
 	in := api.PluginPackageInput{Package: new(zipForPluginTest(t, manifest, script, false))}
@@ -270,10 +322,9 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 
 			// Given all tools callable by a native model for this Session kind (eager + deferred).
 			native := start("faux", "all-tools", t.TempDir())()
-			taskRead := kind == "Main" || kind == "Web" || kind == "Automation"
 			probe := strings.Split(native, ",")
 			want := slices.DeleteFunc(slices.Clone(probe), deferredCLITool)
-			if !slices.Contains(want, "secret_list") || slices.Contains(want, "task_read") != taskRead ||
+			if !slices.Contains(want, "secret_list") || !slices.Contains(want, "task_read") ||
 				!slices.Contains(want, "monitor_create") || !slices.Contains(want, "monitor_list") || !slices.Contains(want, "monitor_stop") || slices.Contains(want, "task_wait") {
 				t.Fatalf("unexpected native fixture for %s: %q", kind, native)
 			}
@@ -640,9 +691,8 @@ func TestUserUsesScopedDexToolsThroughCLICallTool(t *testing.T) {
 	d.setModel(t, "echo")
 	registerCLIProvider(t, d)
 	var task, other api.TaskSummary
-	for _, dst := range []*api.TaskSummary{&task, &other} {
-		d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Scoped CLI delivery", "status": "in_progress"}, dst, http.StatusCreated)
-	}
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Scoped CLI delivery", "status": "in_progress"}, &task, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Another Task on the Board"}, &other, http.StatusCreated)
 	conn := sessionDB(t, d)
 	waitQuiet(t, conn)
 	id := *task.ResponsibleSessionId
@@ -659,9 +709,7 @@ func TestUserUsesScopedDexToolsThroughCLICallTool(t *testing.T) {
 	}
 	client := begin("Work on this Task with CLI tools")
 	assertCLITask(t, client, task)
-	if result := callCLITask(t, client, map[string]any{"id": other.Key}); !result.IsError {
-		t.Fatal("CLI Task read crossed the Task binding")
-	}
+	assertCLITask(t, client, other)
 	var reminder api.Monitor
 	if err := json.Unmarshal([]byte(requireCLIToolText(t, client, "monitor_create", map[string]any{"prompt": "Check status", "delaySeconds": 600})), &reminder); err != nil || reminder.Id == "" {
 		t.Fatalf("create scoped reminder: %+v %v", reminder, err)
