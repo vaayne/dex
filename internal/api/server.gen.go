@@ -343,21 +343,39 @@ func (e ItemEventType) Valid() bool {
 	}
 }
 
+// Defines values for McpOAuthDetailTokenEndpointAuthMethod.
+const (
+	ClientSecretBasic McpOAuthDetailTokenEndpointAuthMethod = "client_secret_basic"
+	ClientSecretPost  McpOAuthDetailTokenEndpointAuthMethod = "client_secret_post"
+)
+
+// Valid indicates whether the value is a known member of the McpOAuthDetailTokenEndpointAuthMethod enum.
+func (e McpOAuthDetailTokenEndpointAuthMethod) Valid() bool {
+	switch e {
+	case ClientSecretBasic:
+		return true
+	case ClientSecretPost:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for McpServerOauth.
 const (
-	Authorize   McpServerOauth = "authorize"
-	Authorized  McpServerOauth = "authorized"
-	Reauthorize McpServerOauth = "reauthorize"
+	McpServerOauthAuthorize   McpServerOauth = "authorize"
+	McpServerOauthAuthorized  McpServerOauth = "authorized"
+	McpServerOauthReauthorize McpServerOauth = "reauthorize"
 )
 
 // Valid indicates whether the value is a known member of the McpServerOauth enum.
 func (e McpServerOauth) Valid() bool {
 	switch e {
-	case Authorize:
+	case McpServerOauthAuthorize:
 		return true
-	case Authorized:
+	case McpServerOauthAuthorized:
 		return true
-	case Reauthorize:
+	case McpServerOauthReauthorize:
 		return true
 	default:
 		return false
@@ -390,16 +408,79 @@ func (e McpServerState) Valid() bool {
 
 // Defines values for McpServerTransport.
 const (
-	Http  McpServerTransport = "http"
-	Stdio McpServerTransport = "stdio"
+	McpServerTransportHttp  McpServerTransport = "http"
+	McpServerTransportStdio McpServerTransport = "stdio"
 )
 
 // Valid indicates whether the value is a known member of the McpServerTransport enum.
 func (e McpServerTransport) Valid() bool {
 	switch e {
-	case Http:
+	case McpServerTransportHttp:
 		return true
-	case Stdio:
+	case McpServerTransportStdio:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpServerDetailOauthStatus.
+const (
+	McpServerDetailOauthStatusAuthorize   McpServerDetailOauthStatus = "authorize"
+	McpServerDetailOauthStatusAuthorized  McpServerDetailOauthStatus = "authorized"
+	McpServerDetailOauthStatusReauthorize McpServerDetailOauthStatus = "reauthorize"
+)
+
+// Valid indicates whether the value is a known member of the McpServerDetailOauthStatus enum.
+func (e McpServerDetailOauthStatus) Valid() bool {
+	switch e {
+	case McpServerDetailOauthStatusAuthorize:
+		return true
+	case McpServerDetailOauthStatusAuthorized:
+		return true
+	case McpServerDetailOauthStatusReauthorize:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpServerDetailState.
+const (
+	McpServerDetailStateConnected McpServerDetailState = "connected"
+	McpServerDetailStateDisabled  McpServerDetailState = "disabled"
+	McpServerDetailStateFailed    McpServerDetailState = "failed"
+	McpServerDetailStateIdle      McpServerDetailState = "idle"
+)
+
+// Valid indicates whether the value is a known member of the McpServerDetailState enum.
+func (e McpServerDetailState) Valid() bool {
+	switch e {
+	case McpServerDetailStateConnected:
+		return true
+	case McpServerDetailStateDisabled:
+		return true
+	case McpServerDetailStateFailed:
+		return true
+	case McpServerDetailStateIdle:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpServerDetailTransport.
+const (
+	McpServerDetailTransportHttp  McpServerDetailTransport = "http"
+	McpServerDetailTransportStdio McpServerDetailTransport = "stdio"
+)
+
+// Valid indicates whether the value is a known member of the McpServerDetailTransport enum.
+func (e McpServerDetailTransport) Valid() bool {
+	switch e {
+	case McpServerDetailTransportHttp:
+		return true
+	case McpServerDetailTransportStdio:
 		return true
 	default:
 		return false
@@ -2071,6 +2152,17 @@ type McpCatalogRemote struct {
 	Url     string             `json:"url"`
 }
 
+// McpOAuthDetail defines model for McpOAuthDetail.
+type McpOAuthDetail struct {
+	ClientId                *string                                `json:"clientId,omitempty"`
+	ClientSecret            *string                                `json:"clientSecret,omitempty"`
+	Scope                   *string                                `json:"scope,omitempty"`
+	TokenEndpointAuthMethod *McpOAuthDetailTokenEndpointAuthMethod `json:"tokenEndpointAuthMethod,omitempty"`
+}
+
+// McpOAuthDetailTokenEndpointAuthMethod defines model for McpOAuthDetail.TokenEndpointAuthMethod.
+type McpOAuthDetailTokenEndpointAuthMethod string
+
 // McpServer An MCP server from control storage. Plain environment and header values are not returned. Vault references are returned as written.
 type McpServer struct {
 	Error *string `json:"error,omitempty"`
@@ -2108,8 +2200,48 @@ type McpServerState string
 // McpServerTransport Absent for a bot entry that only turns off a global server.
 type McpServerTransport string
 
+// McpServerDetail Detailed view of one MCP server declaration with plain secrets redacted.
+type McpServerDetail struct {
+	Args        *[]string                   `json:"args,omitempty"`
+	Command     *string                     `json:"command,omitempty"`
+	Cwd         *string                     `json:"cwd,omitempty"`
+	Disabled    bool                        `json:"disabled"`
+	Env         *map[string]string          `json:"env,omitempty"`
+	Error       *string                     `json:"error,omitempty"`
+	HasShared   bool                        `json:"hasShared"`
+	Headers     *map[string]string          `json:"headers,omitempty"`
+	Name        string                      `json:"name"`
+	Oauth       *McpOAuthDetail             `json:"oauth,omitempty"`
+	OauthStatus *McpServerDetailOauthStatus `json:"oauthStatus,omitempty"`
+	Overrides   bool                        `json:"overrides"`
+
+	// Scope Shared across dex or scoped to one bot.
+	Scope     IntegrationScope          `json:"scope"`
+	State     McpServerDetailState      `json:"state"`
+	Tools     []string                  `json:"tools"`
+	Transport *McpServerDetailTransport `json:"transport,omitempty"`
+	Url       *string                   `json:"url,omitempty"`
+}
+
+// McpServerDetailOauthStatus defines model for McpServerDetail.OauthStatus.
+type McpServerDetailOauthStatus string
+
+// McpServerDetailState defines model for McpServerDetail.State.
+type McpServerDetailState string
+
+// McpServerDetailTransport defines model for McpServerDetail.Transport.
+type McpServerDetailTransport string
+
+// McpServerEnabledInput defines model for McpServerEnabledInput.
+type McpServerEnabledInput struct {
+	Enabled bool `json:"enabled"`
+}
+
 // McpServerInput A remote Streamable HTTP declaration. The server decodes it strictly.
 type McpServerInput = engine.MCPServerInput
+
+// McpServerUpdateInput Update payload for an existing MCP declaration. The server decodes it strictly.
+type McpServerUpdateInput = engine.MCPServerUpdateInput
 
 // MessageInput defines model for MessageInput.
 type MessageInput struct {
@@ -2937,9 +3069,6 @@ type Skill struct {
 	Scope SkillScope `json:"scope"`
 }
 
-// SkillScope A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
-type SkillScope string
-
 // SkillCatalogEntry defines model for SkillCatalogEntry.
 type SkillCatalogEntry struct {
 	Author        *string `json:"author,omitempty"`
@@ -2957,6 +3086,39 @@ type SkillCatalogEntry struct {
 type SkillCatalogPage struct {
 	NextOffset *int                `json:"nextOffset,omitempty"`
 	Skills     []SkillCatalogEntry `json:"skills"`
+}
+
+// SkillCreateInput defines model for SkillCreateInput.
+type SkillCreateInput struct {
+	Content string `json:"content"`
+	Name    string `json:"name"`
+}
+
+// SkillDetail defines model for SkillDetail.
+type SkillDetail struct {
+	ActiveFile  string   `json:"activeFile"`
+	Content     string   `json:"content"`
+	Description string   `json:"description"`
+	DirName     string   `json:"dirName"`
+	Editable    bool     `json:"editable"`
+	Error       *string  `json:"error,omitempty"`
+	Files       []string `json:"files"`
+	HasShared   bool     `json:"hasShared"`
+	Name        string   `json:"name"`
+	Overrides   bool     `json:"overrides"`
+	Path        string   `json:"path"`
+
+	// Scope A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
+	Scope     SkillScope `json:"scope"`
+	Truncated bool       `json:"truncated"`
+}
+
+// SkillScope A file level, or project for .agents/skills under the bot workspace. The prompt reads the project level under the session's cwd.
+type SkillScope string
+
+// SkillUpdateInput defines model for SkillUpdateInput.
+type SkillUpdateInput struct {
+	Content string `json:"content"`
 }
 
 // SnapshotEvent defines model for SnapshotEvent.
@@ -3484,6 +3646,12 @@ type StartMcpOAuthJSONBody struct {
 	Scope IntegrationScope `json:"scope"`
 }
 
+// GetBotSkillParams defines parameters for GetBotSkill.
+type GetBotSkillParams struct {
+	Scope *SkillScope `form:"scope,omitempty" json:"scope,omitempty"`
+	File  *string     `form:"file,omitempty" json:"file,omitempty"`
+}
+
 // SetPrimaryNotificationTargetJSONBody defines body for SetPrimaryNotificationTarget for application/json ContentType.
 type SetPrimaryNotificationTargetJSONBody struct {
 	// TargetId Empty clears the default.
@@ -3623,6 +3791,11 @@ type SearchSkillCatalogParams struct {
 // StartSharedMcpOAuthJSONBody defines body for StartSharedMcpOAuth for application/json ContentType.
 type StartSharedMcpOAuthJSONBody struct {
 	Native *bool `json:"native,omitempty"`
+}
+
+// GetSharedSkillParams defines parameters for GetSharedSkill.
+type GetSharedSkillParams struct {
+	File *string `form:"file,omitempty" json:"file,omitempty"`
 }
 
 // SearchModelTemplatesParams defines parameters for SearchModelTemplates.
@@ -3771,11 +3944,23 @@ type PollWechatLoginJSONRequestBody PollWechatLoginJSONBody
 // CreateMcpServerJSONRequestBody defines body for CreateMcpServer for application/json ContentType.
 type CreateMcpServerJSONRequestBody = McpServerInput
 
+// UpdateBotMcpServerJSONRequestBody defines body for UpdateBotMcpServer for application/json ContentType.
+type UpdateBotMcpServerJSONRequestBody = McpServerUpdateInput
+
+// SetBotMcpServerEnabledJSONRequestBody defines body for SetBotMcpServerEnabled for application/json ContentType.
+type SetBotMcpServerEnabledJSONRequestBody = McpServerEnabledInput
+
 // StartMcpOAuthJSONRequestBody defines body for StartMcpOAuth for application/json ContentType.
 type StartMcpOAuthJSONRequestBody StartMcpOAuthJSONBody
 
 // SetBotPluginsJSONRequestBody defines body for SetBotPlugins for application/json ContentType.
 type SetBotPluginsJSONRequestBody = BotPluginSelection
+
+// CreateBotSkillJSONRequestBody defines body for CreateBotSkill for application/json ContentType.
+type CreateBotSkillJSONRequestBody = SkillCreateInput
+
+// UpdateBotSkillJSONRequestBody defines body for UpdateBotSkill for application/json ContentType.
+type UpdateBotSkillJSONRequestBody = SkillUpdateInput
 
 // SetPrimaryNotificationTargetJSONRequestBody defines body for SetPrimaryNotificationTarget for application/json ContentType.
 type SetPrimaryNotificationTargetJSONRequestBody SetPrimaryNotificationTargetJSONBody
@@ -3819,8 +4004,20 @@ type AttachHeldEventJSONRequestBody AttachHeldEventJSONBody
 // CreateSharedMcpServerJSONRequestBody defines body for CreateSharedMcpServer for application/json ContentType.
 type CreateSharedMcpServerJSONRequestBody = McpServerInput
 
+// UpdateSharedMcpServerJSONRequestBody defines body for UpdateSharedMcpServer for application/json ContentType.
+type UpdateSharedMcpServerJSONRequestBody = McpServerUpdateInput
+
+// SetSharedMcpServerEnabledJSONRequestBody defines body for SetSharedMcpServerEnabled for application/json ContentType.
+type SetSharedMcpServerEnabledJSONRequestBody = McpServerEnabledInput
+
 // StartSharedMcpOAuthJSONRequestBody defines body for StartSharedMcpOAuth for application/json ContentType.
 type StartSharedMcpOAuthJSONRequestBody StartSharedMcpOAuthJSONBody
+
+// CreateSharedSkillJSONRequestBody defines body for CreateSharedSkill for application/json ContentType.
+type CreateSharedSkillJSONRequestBody = SkillCreateInput
+
+// UpdateSharedSkillJSONRequestBody defines body for UpdateSharedSkill for application/json ContentType.
+type UpdateSharedSkillJSONRequestBody = SkillUpdateInput
 
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = NewSession
@@ -4699,6 +4896,18 @@ type ServerInterface interface {
 	// (POST /api/bots/{botId}/integrations/mcp)
 	CreateMcpServer(w http.ResponseWriter, r *http.Request, botId string)
 
+	// (DELETE /api/bots/{botId}/integrations/mcp/{name})
+	DeleteBotMcpServer(w http.ResponseWriter, r *http.Request, botId string, name string)
+
+	// (GET /api/bots/{botId}/integrations/mcp/{name})
+	GetBotMcpServer(w http.ResponseWriter, r *http.Request, botId string, name string)
+
+	// (PUT /api/bots/{botId}/integrations/mcp/{name})
+	UpdateBotMcpServer(w http.ResponseWriter, r *http.Request, botId string, name string)
+
+	// (PUT /api/bots/{botId}/integrations/mcp/{name}/enabled)
+	SetBotMcpServerEnabled(w http.ResponseWriter, r *http.Request, botId string, name string)
+
 	// (POST /api/bots/{botId}/integrations/mcp/{name}/oauth)
 	StartMcpOAuth(w http.ResponseWriter, r *http.Request, botId string, name string)
 
@@ -4710,6 +4919,18 @@ type ServerInterface interface {
 
 	// (POST /api/bots/{botId}/integrations/reload)
 	ReloadBotIntegrations(w http.ResponseWriter, r *http.Request, botId string)
+
+	// (POST /api/bots/{botId}/integrations/skills)
+	CreateBotSkill(w http.ResponseWriter, r *http.Request, botId string)
+
+	// (DELETE /api/bots/{botId}/integrations/skills/{name})
+	DeleteBotSkill(w http.ResponseWriter, r *http.Request, botId string, name string)
+
+	// (GET /api/bots/{botId}/integrations/skills/{name})
+	GetBotSkill(w http.ResponseWriter, r *http.Request, botId string, name string, params GetBotSkillParams)
+
+	// (PUT /api/bots/{botId}/integrations/skills/{name})
+	UpdateBotSkill(w http.ResponseWriter, r *http.Request, botId string, name string)
 
 	// (GET /api/bots/{botId}/notification-targets)
 	GetNotificationTargets(w http.ResponseWriter, r *http.Request, botId BotId)
@@ -4843,8 +5064,32 @@ type ServerInterface interface {
 	// (POST /api/integrations/mcp)
 	CreateSharedMcpServer(w http.ResponseWriter, r *http.Request)
 
+	// (DELETE /api/integrations/mcp/{name})
+	DeleteSharedMcpServer(w http.ResponseWriter, r *http.Request, name string)
+
+	// (GET /api/integrations/mcp/{name})
+	GetSharedMcpServer(w http.ResponseWriter, r *http.Request, name string)
+
+	// (PUT /api/integrations/mcp/{name})
+	UpdateSharedMcpServer(w http.ResponseWriter, r *http.Request, name string)
+
+	// (PUT /api/integrations/mcp/{name}/enabled)
+	SetSharedMcpServerEnabled(w http.ResponseWriter, r *http.Request, name string)
+
 	// (POST /api/integrations/mcp/{name}/oauth)
 	StartSharedMcpOAuth(w http.ResponseWriter, r *http.Request, name string)
+
+	// (POST /api/integrations/skills)
+	CreateSharedSkill(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/integrations/skills/{name})
+	DeleteSharedSkill(w http.ResponseWriter, r *http.Request, name string)
+
+	// (GET /api/integrations/skills/{name})
+	GetSharedSkill(w http.ResponseWriter, r *http.Request, name string, params GetSharedSkillParams)
+
+	// (PUT /api/integrations/skills/{name})
+	UpdateSharedSkill(w http.ResponseWriter, r *http.Request, name string)
 
 	// (DELETE /api/maintenance)
 	ReleaseMaintenance(w http.ResponseWriter, r *http.Request)
@@ -6222,6 +6467,146 @@ func (siw *ServerInterfaceWrapper) CreateMcpServer(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteBotMcpServer operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBotMcpServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBotMcpServer(w, r, botId, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBotMcpServer operation middleware
+func (siw *ServerInterfaceWrapper) GetBotMcpServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBotMcpServer(w, r, botId, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateBotMcpServer operation middleware
+func (siw *ServerInterfaceWrapper) UpdateBotMcpServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateBotMcpServer(w, r, botId, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetBotMcpServerEnabled operation middleware
+func (siw *ServerInterfaceWrapper) SetBotMcpServerEnabled(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetBotMcpServerEnabled(w, r, botId, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StartMcpOAuth operation middleware
 func (siw *ServerInterfaceWrapper) StartMcpOAuth(w http.ResponseWriter, r *http.Request) {
 
@@ -6326,6 +6711,166 @@ func (siw *ServerInterfaceWrapper) ReloadBotIntegrations(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReloadBotIntegrations(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBotSkill operation middleware
+func (siw *ServerInterfaceWrapper) CreateBotSkill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBotSkill(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBotSkill operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBotSkill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBotSkill(w, r, botId, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBotSkill operation middleware
+func (siw *ServerInterfaceWrapper) GetBotSkill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBotSkillParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "file" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "file", r.URL.Query(), &params.File, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "file"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "file", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBotSkill(w, r, botId, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateBotSkill operation middleware
+func (siw *ServerInterfaceWrapper) UpdateBotSkill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateBotSkill(w, r, botId, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7854,6 +8399,110 @@ func (siw *ServerInterfaceWrapper) CreateSharedMcpServer(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteSharedMcpServer operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSharedMcpServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSharedMcpServer(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSharedMcpServer operation middleware
+func (siw *ServerInterfaceWrapper) GetSharedMcpServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSharedMcpServer(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateSharedMcpServer operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSharedMcpServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSharedMcpServer(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetSharedMcpServerEnabled operation middleware
+func (siw *ServerInterfaceWrapper) SetSharedMcpServerEnabled(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetSharedMcpServerEnabled(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StartSharedMcpOAuth operation middleware
 func (siw *ServerInterfaceWrapper) StartSharedMcpOAuth(w http.ResponseWriter, r *http.Request) {
 
@@ -7871,6 +8520,114 @@ func (siw *ServerInterfaceWrapper) StartSharedMcpOAuth(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StartSharedMcpOAuth(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSharedSkill operation middleware
+func (siw *ServerInterfaceWrapper) CreateSharedSkill(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSharedSkill(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSharedSkill operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSharedSkill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSharedSkill(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSharedSkill operation middleware
+func (siw *ServerInterfaceWrapper) GetSharedSkill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSharedSkillParams
+
+	// ------------- Optional query parameter "file" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "file", r.URL.Query(), &params.File, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "file"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "file", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSharedSkill(w, r, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateSharedSkill operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSharedSkill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSharedSkill(w, r, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9389,11 +10146,27 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/integrations/catalog/skills", wrapper.SearchSkillCatalog)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/integrations/catalog/mcp", wrapper.SearchMcpCatalog)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/integrations/mcp", wrapper.CreateSharedMcpServer)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/integrations/mcp/{name}", wrapper.DeleteSharedMcpServer)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/integrations/mcp/{name}", wrapper.GetSharedMcpServer)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/integrations/mcp/{name}", wrapper.UpdateSharedMcpServer)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/integrations/mcp/{name}/enabled", wrapper.SetSharedMcpServerEnabled)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/integrations/skills", wrapper.CreateSharedSkill)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/integrations/skills/{name}", wrapper.DeleteSharedSkill)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/integrations/skills/{name}", wrapper.GetSharedSkill)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/integrations/skills/{name}", wrapper.UpdateSharedSkill)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/integrations/mcp/{name}/oauth", wrapper.StartSharedMcpOAuth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/integrations", wrapper.GetBotIntegrations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/integrations/plugins", wrapper.ListBotPlugins)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/integrations/plugins", wrapper.SetBotPlugins)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/integrations/mcp", wrapper.CreateMcpServer)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/integrations/mcp/{name}", wrapper.DeleteBotMcpServer)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/integrations/mcp/{name}", wrapper.GetBotMcpServer)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/integrations/mcp/{name}", wrapper.UpdateBotMcpServer)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/integrations/mcp/{name}/enabled", wrapper.SetBotMcpServerEnabled)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/integrations/skills", wrapper.CreateBotSkill)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/integrations/skills/{name}", wrapper.DeleteBotSkill)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/integrations/skills/{name}", wrapper.GetBotSkill)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/integrations/skills/{name}", wrapper.UpdateBotSkill)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/integrations/mcp/{name}/oauth", wrapper.StartMcpOAuth)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/vault", wrapper.DeleteVault)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/vault", wrapper.ListVault)
@@ -11673,6 +12446,280 @@ func (response CreateMcpServerdefaultJSONResponse) VisitCreateMcpServerResponse(
 	return err
 }
 
+type DeleteBotMcpServerRequestObject struct {
+	BotId string `json:"botId"`
+	Name  string `json:"name"`
+}
+
+type DeleteBotMcpServerResponseObject interface {
+	VisitDeleteBotMcpServerResponse(w http.ResponseWriter) error
+}
+
+type DeleteBotMcpServer200JSONResponse Ok
+
+func (response DeleteBotMcpServer200JSONResponse) VisitDeleteBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotMcpServer400JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteBotMcpServer400JSONResponse) VisitDeleteBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotMcpServer404JSONResponse Error
+
+func (response DeleteBotMcpServer404JSONResponse) VisitDeleteBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotMcpServerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteBotMcpServerdefaultJSONResponse) VisitDeleteBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotMcpServerRequestObject struct {
+	BotId string `json:"botId"`
+	Name  string `json:"name"`
+}
+
+type GetBotMcpServerResponseObject interface {
+	VisitGetBotMcpServerResponse(w http.ResponseWriter) error
+}
+
+type GetBotMcpServer200JSONResponse McpServerDetail
+
+func (response GetBotMcpServer200JSONResponse) VisitGetBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotMcpServer400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetBotMcpServer400JSONResponse) VisitGetBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotMcpServer404JSONResponse Error
+
+func (response GetBotMcpServer404JSONResponse) VisitGetBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotMcpServerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBotMcpServerdefaultJSONResponse) VisitGetBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotMcpServerRequestObject struct {
+	BotId string `json:"botId"`
+	Name  string `json:"name"`
+	Body  *UpdateBotMcpServerJSONRequestBody
+}
+
+type UpdateBotMcpServerResponseObject interface {
+	VisitUpdateBotMcpServerResponse(w http.ResponseWriter) error
+}
+
+type UpdateBotMcpServer200JSONResponse McpServerDetail
+
+func (response UpdateBotMcpServer200JSONResponse) VisitUpdateBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotMcpServer400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateBotMcpServer400JSONResponse) VisitUpdateBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotMcpServer404JSONResponse Error
+
+func (response UpdateBotMcpServer404JSONResponse) VisitUpdateBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotMcpServerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateBotMcpServerdefaultJSONResponse) VisitUpdateBotMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBotMcpServerEnabledRequestObject struct {
+	BotId string `json:"botId"`
+	Name  string `json:"name"`
+	Body  *SetBotMcpServerEnabledJSONRequestBody
+}
+
+type SetBotMcpServerEnabledResponseObject interface {
+	VisitSetBotMcpServerEnabledResponse(w http.ResponseWriter) error
+}
+
+type SetBotMcpServerEnabled200JSONResponse McpServerDetail
+
+func (response SetBotMcpServerEnabled200JSONResponse) VisitSetBotMcpServerEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBotMcpServerEnabled400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetBotMcpServerEnabled400JSONResponse) VisitSetBotMcpServerEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBotMcpServerEnabled404JSONResponse Error
+
+func (response SetBotMcpServerEnabled404JSONResponse) VisitSetBotMcpServerEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBotMcpServerEnableddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetBotMcpServerEnableddefaultJSONResponse) VisitSetBotMcpServerEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartMcpOAuthRequestObject struct {
 	BotId string `json:"botId"`
 	Name  string `json:"name"`
@@ -11925,6 +12972,308 @@ type ReloadBotIntegrationsdefaultJSONResponse struct {
 }
 
 func (response ReloadBotIntegrationsdefaultJSONResponse) VisitReloadBotIntegrationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotSkillRequestObject struct {
+	BotId string `json:"botId"`
+	Body  *CreateBotSkillJSONRequestBody
+}
+
+type CreateBotSkillResponseObject interface {
+	VisitCreateBotSkillResponse(w http.ResponseWriter) error
+}
+
+type CreateBotSkill201JSONResponse SkillDetail
+
+func (response CreateBotSkill201JSONResponse) VisitCreateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotSkill400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateBotSkill400JSONResponse) VisitCreateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotSkill404JSONResponse Error
+
+func (response CreateBotSkill404JSONResponse) VisitCreateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotSkill409JSONResponse Error
+
+func (response CreateBotSkill409JSONResponse) VisitCreateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotSkilldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateBotSkilldefaultJSONResponse) VisitCreateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotSkillRequestObject struct {
+	BotId string `json:"botId"`
+	Name  string `json:"name"`
+}
+
+type DeleteBotSkillResponseObject interface {
+	VisitDeleteBotSkillResponse(w http.ResponseWriter) error
+}
+
+type DeleteBotSkill200JSONResponse Ok
+
+func (response DeleteBotSkill200JSONResponse) VisitDeleteBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotSkill400JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteBotSkill400JSONResponse) VisitDeleteBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotSkill404JSONResponse Error
+
+func (response DeleteBotSkill404JSONResponse) VisitDeleteBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotSkilldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteBotSkilldefaultJSONResponse) VisitDeleteBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotSkillRequestObject struct {
+	BotId  string `json:"botId"`
+	Name   string `json:"name"`
+	Params GetBotSkillParams
+}
+
+type GetBotSkillResponseObject interface {
+	VisitGetBotSkillResponse(w http.ResponseWriter) error
+}
+
+type GetBotSkill200JSONResponse SkillDetail
+
+func (response GetBotSkill200JSONResponse) VisitGetBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotSkill400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetBotSkill400JSONResponse) VisitGetBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotSkill404JSONResponse Error
+
+func (response GetBotSkill404JSONResponse) VisitGetBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotSkilldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBotSkilldefaultJSONResponse) VisitGetBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotSkillRequestObject struct {
+	BotId string `json:"botId"`
+	Name  string `json:"name"`
+	Body  *UpdateBotSkillJSONRequestBody
+}
+
+type UpdateBotSkillResponseObject interface {
+	VisitUpdateBotSkillResponse(w http.ResponseWriter) error
+}
+
+type UpdateBotSkill200JSONResponse SkillDetail
+
+func (response UpdateBotSkill200JSONResponse) VisitUpdateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotSkill400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateBotSkill400JSONResponse) VisitUpdateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotSkill404JSONResponse Error
+
+func (response UpdateBotSkill404JSONResponse) VisitUpdateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotSkill409JSONResponse Error
+
+func (response UpdateBotSkill409JSONResponse) VisitUpdateBotSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotSkilldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateBotSkilldefaultJSONResponse) VisitUpdateBotSkillResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -14883,6 +16232,276 @@ func (response CreateSharedMcpServerdefaultJSONResponse) VisitCreateSharedMcpSer
 	return err
 }
 
+type DeleteSharedMcpServerRequestObject struct {
+	Name string `json:"name"`
+}
+
+type DeleteSharedMcpServerResponseObject interface {
+	VisitDeleteSharedMcpServerResponse(w http.ResponseWriter) error
+}
+
+type DeleteSharedMcpServer200JSONResponse Ok
+
+func (response DeleteSharedMcpServer200JSONResponse) VisitDeleteSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSharedMcpServer400JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteSharedMcpServer400JSONResponse) VisitDeleteSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSharedMcpServer404JSONResponse Error
+
+func (response DeleteSharedMcpServer404JSONResponse) VisitDeleteSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSharedMcpServerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteSharedMcpServerdefaultJSONResponse) VisitDeleteSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedMcpServerRequestObject struct {
+	Name string `json:"name"`
+}
+
+type GetSharedMcpServerResponseObject interface {
+	VisitGetSharedMcpServerResponse(w http.ResponseWriter) error
+}
+
+type GetSharedMcpServer200JSONResponse McpServerDetail
+
+func (response GetSharedMcpServer200JSONResponse) VisitGetSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedMcpServer400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSharedMcpServer400JSONResponse) VisitGetSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedMcpServer404JSONResponse Error
+
+func (response GetSharedMcpServer404JSONResponse) VisitGetSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedMcpServerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSharedMcpServerdefaultJSONResponse) VisitGetSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedMcpServerRequestObject struct {
+	Name string `json:"name"`
+	Body *UpdateSharedMcpServerJSONRequestBody
+}
+
+type UpdateSharedMcpServerResponseObject interface {
+	VisitUpdateSharedMcpServerResponse(w http.ResponseWriter) error
+}
+
+type UpdateSharedMcpServer200JSONResponse McpServerDetail
+
+func (response UpdateSharedMcpServer200JSONResponse) VisitUpdateSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedMcpServer400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateSharedMcpServer400JSONResponse) VisitUpdateSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedMcpServer404JSONResponse Error
+
+func (response UpdateSharedMcpServer404JSONResponse) VisitUpdateSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedMcpServerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateSharedMcpServerdefaultJSONResponse) VisitUpdateSharedMcpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSharedMcpServerEnabledRequestObject struct {
+	Name string `json:"name"`
+	Body *SetSharedMcpServerEnabledJSONRequestBody
+}
+
+type SetSharedMcpServerEnabledResponseObject interface {
+	VisitSetSharedMcpServerEnabledResponse(w http.ResponseWriter) error
+}
+
+type SetSharedMcpServerEnabled200JSONResponse McpServerDetail
+
+func (response SetSharedMcpServerEnabled200JSONResponse) VisitSetSharedMcpServerEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSharedMcpServerEnabled400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetSharedMcpServerEnabled400JSONResponse) VisitSetSharedMcpServerEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSharedMcpServerEnabled404JSONResponse Error
+
+func (response SetSharedMcpServerEnabled404JSONResponse) VisitSetSharedMcpServerEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSharedMcpServerEnableddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetSharedMcpServerEnableddefaultJSONResponse) VisitSetSharedMcpServerEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartSharedMcpOAuthRequestObject struct {
 	Name string `json:"name"`
 	Body *StartSharedMcpOAuthJSONRequestBody
@@ -14932,6 +16551,290 @@ type StartSharedMcpOAuthdefaultJSONResponse struct {
 }
 
 func (response StartSharedMcpOAuthdefaultJSONResponse) VisitStartSharedMcpOAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedSkillRequestObject struct {
+	Body *CreateSharedSkillJSONRequestBody
+}
+
+type CreateSharedSkillResponseObject interface {
+	VisitCreateSharedSkillResponse(w http.ResponseWriter) error
+}
+
+type CreateSharedSkill201JSONResponse SkillDetail
+
+func (response CreateSharedSkill201JSONResponse) VisitCreateSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedSkill400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateSharedSkill400JSONResponse) VisitCreateSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedSkill409JSONResponse Error
+
+func (response CreateSharedSkill409JSONResponse) VisitCreateSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedSkilldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSharedSkilldefaultJSONResponse) VisitCreateSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSharedSkillRequestObject struct {
+	Name string `json:"name"`
+}
+
+type DeleteSharedSkillResponseObject interface {
+	VisitDeleteSharedSkillResponse(w http.ResponseWriter) error
+}
+
+type DeleteSharedSkill200JSONResponse Ok
+
+func (response DeleteSharedSkill200JSONResponse) VisitDeleteSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSharedSkill400JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteSharedSkill400JSONResponse) VisitDeleteSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSharedSkill404JSONResponse Error
+
+func (response DeleteSharedSkill404JSONResponse) VisitDeleteSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSharedSkilldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteSharedSkilldefaultJSONResponse) VisitDeleteSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedSkillRequestObject struct {
+	Name   string `json:"name"`
+	Params GetSharedSkillParams
+}
+
+type GetSharedSkillResponseObject interface {
+	VisitGetSharedSkillResponse(w http.ResponseWriter) error
+}
+
+type GetSharedSkill200JSONResponse SkillDetail
+
+func (response GetSharedSkill200JSONResponse) VisitGetSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedSkill400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSharedSkill400JSONResponse) VisitGetSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedSkill404JSONResponse Error
+
+func (response GetSharedSkill404JSONResponse) VisitGetSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedSkilldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSharedSkilldefaultJSONResponse) VisitGetSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedSkillRequestObject struct {
+	Name string `json:"name"`
+	Body *UpdateSharedSkillJSONRequestBody
+}
+
+type UpdateSharedSkillResponseObject interface {
+	VisitUpdateSharedSkillResponse(w http.ResponseWriter) error
+}
+
+type UpdateSharedSkill200JSONResponse SkillDetail
+
+func (response UpdateSharedSkill200JSONResponse) VisitUpdateSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedSkill400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateSharedSkill400JSONResponse) VisitUpdateSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedSkill404JSONResponse Error
+
+func (response UpdateSharedSkill404JSONResponse) VisitUpdateSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedSkill409JSONResponse Error
+
+func (response UpdateSharedSkill409JSONResponse) VisitUpdateSharedSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSharedSkilldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateSharedSkilldefaultJSONResponse) VisitUpdateSharedSkillResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -17571,6 +19474,18 @@ type StrictServerInterface interface {
 	// (POST /api/bots/{botId}/integrations/mcp)
 	CreateMcpServer(ctx context.Context, request CreateMcpServerRequestObject) (CreateMcpServerResponseObject, error)
 
+	// (DELETE /api/bots/{botId}/integrations/mcp/{name})
+	DeleteBotMcpServer(ctx context.Context, request DeleteBotMcpServerRequestObject) (DeleteBotMcpServerResponseObject, error)
+
+	// (GET /api/bots/{botId}/integrations/mcp/{name})
+	GetBotMcpServer(ctx context.Context, request GetBotMcpServerRequestObject) (GetBotMcpServerResponseObject, error)
+
+	// (PUT /api/bots/{botId}/integrations/mcp/{name})
+	UpdateBotMcpServer(ctx context.Context, request UpdateBotMcpServerRequestObject) (UpdateBotMcpServerResponseObject, error)
+
+	// (PUT /api/bots/{botId}/integrations/mcp/{name}/enabled)
+	SetBotMcpServerEnabled(ctx context.Context, request SetBotMcpServerEnabledRequestObject) (SetBotMcpServerEnabledResponseObject, error)
+
 	// (POST /api/bots/{botId}/integrations/mcp/{name}/oauth)
 	StartMcpOAuth(ctx context.Context, request StartMcpOAuthRequestObject) (StartMcpOAuthResponseObject, error)
 
@@ -17582,6 +19497,18 @@ type StrictServerInterface interface {
 
 	// (POST /api/bots/{botId}/integrations/reload)
 	ReloadBotIntegrations(ctx context.Context, request ReloadBotIntegrationsRequestObject) (ReloadBotIntegrationsResponseObject, error)
+
+	// (POST /api/bots/{botId}/integrations/skills)
+	CreateBotSkill(ctx context.Context, request CreateBotSkillRequestObject) (CreateBotSkillResponseObject, error)
+
+	// (DELETE /api/bots/{botId}/integrations/skills/{name})
+	DeleteBotSkill(ctx context.Context, request DeleteBotSkillRequestObject) (DeleteBotSkillResponseObject, error)
+
+	// (GET /api/bots/{botId}/integrations/skills/{name})
+	GetBotSkill(ctx context.Context, request GetBotSkillRequestObject) (GetBotSkillResponseObject, error)
+
+	// (PUT /api/bots/{botId}/integrations/skills/{name})
+	UpdateBotSkill(ctx context.Context, request UpdateBotSkillRequestObject) (UpdateBotSkillResponseObject, error)
 
 	// (GET /api/bots/{botId}/notification-targets)
 	GetNotificationTargets(ctx context.Context, request GetNotificationTargetsRequestObject) (GetNotificationTargetsResponseObject, error)
@@ -17715,8 +19642,32 @@ type StrictServerInterface interface {
 	// (POST /api/integrations/mcp)
 	CreateSharedMcpServer(ctx context.Context, request CreateSharedMcpServerRequestObject) (CreateSharedMcpServerResponseObject, error)
 
+	// (DELETE /api/integrations/mcp/{name})
+	DeleteSharedMcpServer(ctx context.Context, request DeleteSharedMcpServerRequestObject) (DeleteSharedMcpServerResponseObject, error)
+
+	// (GET /api/integrations/mcp/{name})
+	GetSharedMcpServer(ctx context.Context, request GetSharedMcpServerRequestObject) (GetSharedMcpServerResponseObject, error)
+
+	// (PUT /api/integrations/mcp/{name})
+	UpdateSharedMcpServer(ctx context.Context, request UpdateSharedMcpServerRequestObject) (UpdateSharedMcpServerResponseObject, error)
+
+	// (PUT /api/integrations/mcp/{name}/enabled)
+	SetSharedMcpServerEnabled(ctx context.Context, request SetSharedMcpServerEnabledRequestObject) (SetSharedMcpServerEnabledResponseObject, error)
+
 	// (POST /api/integrations/mcp/{name}/oauth)
 	StartSharedMcpOAuth(ctx context.Context, request StartSharedMcpOAuthRequestObject) (StartSharedMcpOAuthResponseObject, error)
+
+	// (POST /api/integrations/skills)
+	CreateSharedSkill(ctx context.Context, request CreateSharedSkillRequestObject) (CreateSharedSkillResponseObject, error)
+
+	// (DELETE /api/integrations/skills/{name})
+	DeleteSharedSkill(ctx context.Context, request DeleteSharedSkillRequestObject) (DeleteSharedSkillResponseObject, error)
+
+	// (GET /api/integrations/skills/{name})
+	GetSharedSkill(ctx context.Context, request GetSharedSkillRequestObject) (GetSharedSkillResponseObject, error)
+
+	// (PUT /api/integrations/skills/{name})
+	UpdateSharedSkill(ctx context.Context, request UpdateSharedSkillRequestObject) (UpdateSharedSkillResponseObject, error)
 
 	// (DELETE /api/maintenance)
 	ReleaseMaintenance(ctx context.Context, request ReleaseMaintenanceRequestObject) (ReleaseMaintenanceResponseObject, error)
@@ -19134,6 +21085,128 @@ func (sh *strictHandler) CreateMcpServer(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// DeleteBotMcpServer operation middleware
+func (sh *strictHandler) DeleteBotMcpServer(w http.ResponseWriter, r *http.Request, botId string, name string) {
+	var request DeleteBotMcpServerRequestObject
+
+	request.BotId = botId
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteBotMcpServer(ctx, request.(DeleteBotMcpServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBotMcpServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBotMcpServerResponseObject); ok {
+		if err := validResponse.VisitDeleteBotMcpServerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBotMcpServer operation middleware
+func (sh *strictHandler) GetBotMcpServer(w http.ResponseWriter, r *http.Request, botId string, name string) {
+	var request GetBotMcpServerRequestObject
+
+	request.BotId = botId
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBotMcpServer(ctx, request.(GetBotMcpServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBotMcpServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBotMcpServerResponseObject); ok {
+		if err := validResponse.VisitGetBotMcpServerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateBotMcpServer operation middleware
+func (sh *strictHandler) UpdateBotMcpServer(w http.ResponseWriter, r *http.Request, botId string, name string) {
+	var request UpdateBotMcpServerRequestObject
+
+	request.BotId = botId
+	request.Name = name
+
+	var body UpdateBotMcpServerJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateBotMcpServer(ctx, request.(UpdateBotMcpServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateBotMcpServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateBotMcpServerResponseObject); ok {
+		if err := validResponse.VisitUpdateBotMcpServerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetBotMcpServerEnabled operation middleware
+func (sh *strictHandler) SetBotMcpServerEnabled(w http.ResponseWriter, r *http.Request, botId string, name string) {
+	var request SetBotMcpServerEnabledRequestObject
+
+	request.BotId = botId
+	request.Name = name
+
+	var body SetBotMcpServerEnabledJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetBotMcpServerEnabled(ctx, request.(SetBotMcpServerEnabledRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetBotMcpServerEnabled")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetBotMcpServerEnabledResponseObject); ok {
+		if err := validResponse.VisitSetBotMcpServerEnabledResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // StartMcpOAuth operation middleware
 func (sh *strictHandler) StartMcpOAuth(w http.ResponseWriter, r *http.Request, botId string, name string) {
 	var request StartMcpOAuthRequestObject
@@ -19246,6 +21319,128 @@ func (sh *strictHandler) ReloadBotIntegrations(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReloadBotIntegrationsResponseObject); ok {
 		if err := validResponse.VisitReloadBotIntegrationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBotSkill operation middleware
+func (sh *strictHandler) CreateBotSkill(w http.ResponseWriter, r *http.Request, botId string) {
+	var request CreateBotSkillRequestObject
+
+	request.BotId = botId
+
+	var body CreateBotSkillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateBotSkill(ctx, request.(CreateBotSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBotSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBotSkillResponseObject); ok {
+		if err := validResponse.VisitCreateBotSkillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteBotSkill operation middleware
+func (sh *strictHandler) DeleteBotSkill(w http.ResponseWriter, r *http.Request, botId string, name string) {
+	var request DeleteBotSkillRequestObject
+
+	request.BotId = botId
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteBotSkill(ctx, request.(DeleteBotSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBotSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBotSkillResponseObject); ok {
+		if err := validResponse.VisitDeleteBotSkillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBotSkill operation middleware
+func (sh *strictHandler) GetBotSkill(w http.ResponseWriter, r *http.Request, botId string, name string, params GetBotSkillParams) {
+	var request GetBotSkillRequestObject
+
+	request.BotId = botId
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBotSkill(ctx, request.(GetBotSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBotSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBotSkillResponseObject); ok {
+		if err := validResponse.VisitGetBotSkillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateBotSkill operation middleware
+func (sh *strictHandler) UpdateBotSkill(w http.ResponseWriter, r *http.Request, botId string, name string) {
+	var request UpdateBotSkillRequestObject
+
+	request.BotId = botId
+	request.Name = name
+
+	var body UpdateBotSkillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateBotSkill(ctx, request.(UpdateBotSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateBotSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateBotSkillResponseObject); ok {
+		if err := validResponse.VisitUpdateBotSkillResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -20520,6 +22715,124 @@ func (sh *strictHandler) CreateSharedMcpServer(w http.ResponseWriter, r *http.Re
 	}
 }
 
+// DeleteSharedMcpServer operation middleware
+func (sh *strictHandler) DeleteSharedMcpServer(w http.ResponseWriter, r *http.Request, name string) {
+	var request DeleteSharedMcpServerRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSharedMcpServer(ctx, request.(DeleteSharedMcpServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSharedMcpServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSharedMcpServerResponseObject); ok {
+		if err := validResponse.VisitDeleteSharedMcpServerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSharedMcpServer operation middleware
+func (sh *strictHandler) GetSharedMcpServer(w http.ResponseWriter, r *http.Request, name string) {
+	var request GetSharedMcpServerRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSharedMcpServer(ctx, request.(GetSharedMcpServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSharedMcpServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSharedMcpServerResponseObject); ok {
+		if err := validResponse.VisitGetSharedMcpServerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSharedMcpServer operation middleware
+func (sh *strictHandler) UpdateSharedMcpServer(w http.ResponseWriter, r *http.Request, name string) {
+	var request UpdateSharedMcpServerRequestObject
+
+	request.Name = name
+
+	var body UpdateSharedMcpServerJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateSharedMcpServer(ctx, request.(UpdateSharedMcpServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSharedMcpServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSharedMcpServerResponseObject); ok {
+		if err := validResponse.VisitUpdateSharedMcpServerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetSharedMcpServerEnabled operation middleware
+func (sh *strictHandler) SetSharedMcpServerEnabled(w http.ResponseWriter, r *http.Request, name string) {
+	var request SetSharedMcpServerEnabledRequestObject
+
+	request.Name = name
+
+	var body SetSharedMcpServerEnabledJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetSharedMcpServerEnabled(ctx, request.(SetSharedMcpServerEnabledRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetSharedMcpServerEnabled")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetSharedMcpServerEnabledResponseObject); ok {
+		if err := validResponse.VisitSetSharedMcpServerEnabledResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // StartSharedMcpOAuth operation middleware
 func (sh *strictHandler) StartSharedMcpOAuth(w http.ResponseWriter, r *http.Request, name string) {
 	var request StartSharedMcpOAuthRequestObject
@@ -20549,6 +22862,123 @@ func (sh *strictHandler) StartSharedMcpOAuth(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartSharedMcpOAuthResponseObject); ok {
 		if err := validResponse.VisitStartSharedMcpOAuthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSharedSkill operation middleware
+func (sh *strictHandler) CreateSharedSkill(w http.ResponseWriter, r *http.Request) {
+	var request CreateSharedSkillRequestObject
+
+	var body CreateSharedSkillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSharedSkill(ctx, request.(CreateSharedSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSharedSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSharedSkillResponseObject); ok {
+		if err := validResponse.VisitCreateSharedSkillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSharedSkill operation middleware
+func (sh *strictHandler) DeleteSharedSkill(w http.ResponseWriter, r *http.Request, name string) {
+	var request DeleteSharedSkillRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSharedSkill(ctx, request.(DeleteSharedSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSharedSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSharedSkillResponseObject); ok {
+		if err := validResponse.VisitDeleteSharedSkillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSharedSkill operation middleware
+func (sh *strictHandler) GetSharedSkill(w http.ResponseWriter, r *http.Request, name string, params GetSharedSkillParams) {
+	var request GetSharedSkillRequestObject
+
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSharedSkill(ctx, request.(GetSharedSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSharedSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSharedSkillResponseObject); ok {
+		if err := validResponse.VisitGetSharedSkillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSharedSkill operation middleware
+func (sh *strictHandler) UpdateSharedSkill(w http.ResponseWriter, r *http.Request, name string) {
+	var request UpdateSharedSkillRequestObject
+
+	request.Name = name
+
+	var body UpdateSharedSkillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateSharedSkill(ctx, request.(UpdateSharedSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSharedSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSharedSkillResponseObject); ok {
+		if err := validResponse.VisitUpdateSharedSkillResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

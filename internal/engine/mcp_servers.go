@@ -1,12 +1,15 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"uuid"
@@ -219,6 +222,399 @@ func (in *MCPServerInput) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*plain)(in), json.RejectUnknownMembers(true))
 }
 
+// MCPOAuthUpdateInput updates browser authorization settings for an HTTP MCP server.
+type MCPOAuthUpdateInput struct {
+	ClientID                string `json:"clientId,omitempty"`
+	ClientSecret            string `json:"clientSecret,omitempty"`
+	Scope                   string `json:"scope,omitempty"`
+	TokenEndpointAuthMethod string `json:"tokenEndpointAuthMethod,omitempty"`
+}
+
+// MCPServerUpdateInput updates an existing MCP declaration. The server decodes it strictly.
+type MCPServerUpdateInput struct {
+	Type     string               `json:"type,omitempty"`
+	URL      string               `json:"url,omitempty"`
+	Headers  map[string]string    `json:"headers,omitempty"`
+	OAuth    *MCPOAuthUpdateInput `json:"oauth,omitzero"`
+	Command  string               `json:"command,omitempty"`
+	Args     []string             `json:"args,omitempty"`
+	Cwd      string               `json:"cwd,omitempty"`
+	Env      map[string]string    `json:"env,omitempty"`
+	Disabled *bool                `json:"disabled,omitempty"`
+}
+
+// UnmarshalJSON refuses unknown members, also inside OAuth.
+func (in *MCPServerUpdateInput) UnmarshalJSON(data []byte) error {
+	type plain MCPServerUpdateInput
+	return json.Unmarshal(data, (*plain)(in), json.RejectUnknownMembers(true))
+}
+
+// MCPOAuthDetail is the redacted OAuth configuration of a stored MCP declaration.
+type MCPOAuthDetail struct {
+	ClientID                string `json:"clientId,omitempty"`
+	ClientSecret            string `json:"clientSecret,omitempty"`
+	Scope                   string `json:"scope,omitempty"`
+	TokenEndpointAuthMethod string `json:"tokenEndpointAuthMethod,omitempty"`
+}
+
+// MCPServerDetail is the redacted detail view of one MCP server declaration.
+type MCPServerDetail struct {
+	Name        string            `json:"name"`
+	Scope       string            `json:"scope"`
+	Overrides   bool              `json:"overrides"`
+	HasShared   bool              `json:"hasShared"`
+	Transport   string            `json:"transport,omitempty"`
+	State       string            `json:"state"`
+	Disabled    bool              `json:"disabled"`
+	Tools       []string          `json:"tools"`
+	OAuthStatus string            `json:"oauthStatus,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Command     string            `json:"command,omitempty"`
+	Args        []string          `json:"args,omitempty"`
+	Cwd         string            `json:"cwd,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	OAuth       *MCPOAuthDetail   `json:"oauth,omitzero"`
+}
+
+func (a *Bots) mcpDetailFromEntry(ctx context.Context, botID string, entry serverEntry, hasShared bool) MCPServerDetail {
+	redacted := redactMCPConfig(entry.config)
+	detail := MCPServerDetail{
+		Name:        entry.info.Name,
+		Scope:       entry.info.Scope,
+		Overrides:   entry.info.Overrides,
+		HasShared:   hasShared,
+		Transport:   entry.info.Transport,
+		State:       entry.info.State,
+		Disabled:    entry.config.Disabled,
+		Tools:       []string{},
+		OAuthStatus: entry.oauthStatus(ctx, a.vault),
+		URL:         redacted.URL,
+		Command:     redacted.Command,
+		Cwd:         redacted.Cwd,
+	}
+	if len(redacted.Args) > 0 {
+		detail.Args = slices.Clone(redacted.Args)
+	}
+	if len(redacted.Headers) > 0 {
+		detail.Headers = redacted.Headers
+	}
+	if len(redacted.Env) > 0 {
+		detail.Env = redacted.Env
+	}
+	if redacted.OAuth != nil {
+		detail.OAuth = &MCPOAuthDetail{
+			ClientID:                redacted.OAuth.ClientID,
+			ClientSecret:            redacted.OAuth.ClientSecret,
+			Scope:                   redacted.OAuth.Scope,
+			TokenEndpointAuthMethod: redacted.OAuth.TokenEndpointAuthMethod,
+		}
+	}
+	if entry.config.incompleteOAuth() {
+		detail.Error = errMCPIncompleteOAuth.Error()
+	}
+	if botID != "" && !entry.config.Disabled {
+		a.mu.Lock()
+		resource := a.resources[botID]
+		a.mu.Unlock()
+		if resource != nil {
+			for _, live := range resource.loaded.serverInfo() {
+				if live.Name == entry.info.Name && live.Scope == entry.info.Scope {
+					detail.State = live.State
+					detail.Tools = slices.Clone(live.Tools)
+					if detail.Tools == nil {
+						detail.Tools = []string{}
+					}
+					if live.Error != "" {
+						detail.Error = live.Error
+					}
+					break
+				}
+			}
+		}
+	}
+	return detail
+}
+
+// GetSharedMCPServer returns the redacted Dex-level MCP declaration.
+func (a *Bots) GetSharedMCPServer(ctx context.Context, name string) (MCPServerDetail, error) {
+	if !serverName.MatchString(name) {
+		return MCPServerDetail{}, ErrInvalidInput
+	}
+	store := a.config.MCPServers
+	if store == nil {
+		return MCPServerDetail{}, sql.ErrNoRows
+	}
+	entries, err := store.list(ctx, "")
+	if err != nil {
+		return MCPServerDetail{}, err
+	}
+	for _, entry := range entries {
+		if entry.info.Name == name {
+			return a.mcpDetailFromEntry(ctx, "", entry, true), nil
+		}
+	}
+	return MCPServerDetail{}, sql.ErrNoRows
+}
+
+// GetBotMCPServer returns the effective MCP declaration for one Bot plus live state when open.
+func (a *Bots) GetBotMCPServer(ctx context.Context, botID, name string) (MCPServerDetail, error) {
+	if !botIDPattern.MatchString(botID) || !serverName.MatchString(name) {
+		return MCPServerDetail{}, ErrInvalidInput
+	}
+	store := a.config.MCPServers
+	if store == nil {
+		return MCPServerDetail{}, sql.ErrNoRows
+	}
+	entries, err := store.list(ctx, botID)
+	if err != nil {
+		return MCPServerDetail{}, err
+	}
+	_, sharedErr := store.get(ctx, "", name)
+	if sharedErr != nil && !errors.Is(sharedErr, sql.ErrNoRows) {
+		return MCPServerDetail{}, sharedErr
+	}
+	hasShared := sharedErr == nil
+	for _, entry := range entries {
+		if entry.info.Name == name {
+			return a.mcpDetailFromEntry(ctx, botID, entry, hasShared), nil
+		}
+	}
+	return MCPServerDetail{}, sql.ErrNoRows
+}
+
+// UpdateSharedMCPServer replaces an existing Dex-level MCP declaration.
+func (a *Bots) UpdateSharedMCPServer(ctx context.Context, name string, in MCPServerUpdateInput) (MCPServerDetail, error) {
+	if !serverName.MatchString(name) {
+		return MCPServerDetail{}, ErrInvalidInput
+	}
+	if err := a.updateMCPServer(ctx, "", "dex", name, in); err != nil {
+		return MCPServerDetail{}, err
+	}
+	return a.GetSharedMCPServer(ctx, name)
+}
+
+// UpdateBotMCPServer replaces a Bot-level MCP declaration or creates a Bot override for a shared server.
+func (a *Bots) UpdateBotMCPServer(ctx context.Context, botID, name string, in MCPServerUpdateInput) (MCPServerDetail, error) {
+	if !botIDPattern.MatchString(botID) || !serverName.MatchString(name) {
+		return MCPServerDetail{}, ErrInvalidInput
+	}
+	if err := a.updateMCPServer(ctx, botID, "agent", name, in); err != nil {
+		return MCPServerDetail{}, err
+	}
+	return a.GetBotMCPServer(ctx, botID, name)
+}
+
+func (a *Bots) updateMCPServer(ctx context.Context, botID, scope, name string, in MCPServerUpdateInput) error {
+	store := a.config.MCPServers
+	if store == nil {
+		return ErrInvalidInput
+	}
+	previous, err := store.get(ctx, botID, name)
+	hasPrevious := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if !hasPrevious {
+		if botID == "" {
+			return sql.ErrNoRows
+		}
+		// Allow editing a shared server at the Bot level to create an explicit Bot override.
+		shared, sharedErr := store.get(ctx, "", name)
+		if sharedErr != nil {
+			return sharedErr
+		}
+		previous = shared
+	}
+	transport := cmp.Or(in.Type, previous.Type)
+	if transport == "" {
+		switch {
+		case in.URL != "" || previous.URL != "":
+			transport = "http"
+		case in.Command != "" || previous.Command != "":
+			transport = "stdio"
+		}
+	}
+	disabled := previous.Disabled
+	if in.Disabled != nil {
+		disabled = *in.Disabled
+	}
+	var next serverConfig
+	next.Disabled = disabled
+	switch transport {
+	case "http":
+		next.Type = "http"
+		next.URL = strings.TrimSpace(in.URL)
+		if !disabled || next.URL != "" {
+			if strings.HasSuffix(next.URL, "?"+hiddenMCPValue) {
+				if !hasPrevious {
+					return fmt.Errorf("%w: enter the full server URL for a new Bot override", ErrInvalidInput)
+				}
+			} else if err := ValidateRemoteMCPURL(next.URL); err != nil {
+				return err
+			}
+		}
+		if in.OAuth != nil {
+			if len(in.Headers) > 0 {
+				return fmt.Errorf("%w: use static headers or OAuth, not both", ErrInvalidInput)
+			}
+			clientSecret := in.OAuth.ClientSecret
+			if clientSecret == hiddenMCPValue {
+				if !hasPrevious || previous.OAuth == nil || previous.OAuth.ClientSecret == "" {
+					return fmt.Errorf("%w: no stored OAuth client secret to keep", ErrInvalidInput)
+				}
+				clientSecret = previous.OAuth.ClientSecret
+			}
+			next.OAuth = &mcpOAuthConfig{
+				ClientID:                in.OAuth.ClientID,
+				ClientSecret:            clientSecret,
+				Scope:                   in.OAuth.Scope,
+				TokenEndpointAuthMethod: in.OAuth.TokenEndpointAuthMethod,
+			}
+		}
+		if len(in.Headers) > 0 {
+			if err := validateWebMCPHeadersUpdate(in.Headers); err != nil {
+				return err
+			}
+			next.Headers = maps.Clone(in.Headers)
+		}
+	case "stdio":
+		if in.OAuth != nil || len(in.Headers) > 0 {
+			return fmt.Errorf("%w: stdio servers do not accept HTTP headers or OAuth", ErrInvalidInput)
+		}
+		next.Type = "stdio"
+		next.Command = strings.TrimSpace(in.Command)
+		if !disabled && next.Command == "" {
+			return fmt.Errorf("%w: stdio command is required", ErrInvalidInput)
+		}
+		if len(in.Args) > 0 {
+			next.Args = slices.Clone(in.Args)
+		}
+		next.Cwd = strings.TrimSpace(in.Cwd)
+		if len(in.Env) > 0 {
+			next.Env = maps.Clone(in.Env)
+		}
+	default:
+		if !disabled {
+			return fmt.Errorf("%w: invalid MCP server transport", ErrInvalidInput)
+		}
+	}
+	if err := store.write(ctx, botID, name, next, false); err != nil {
+		return err
+	}
+	a.markExtensionChange(botID, scope, "MCP server update")
+	return nil
+}
+
+// SetSharedMCPServerEnabled toggles the disabled flag of a Dex-level declaration.
+func (a *Bots) SetSharedMCPServerEnabled(ctx context.Context, name string, enabled bool) (MCPServerDetail, error) {
+	if !serverName.MatchString(name) {
+		return MCPServerDetail{}, ErrInvalidInput
+	}
+	store := a.config.MCPServers
+	if store == nil {
+		return MCPServerDetail{}, sql.ErrNoRows
+	}
+	cfg, err := store.get(ctx, "", name)
+	if err != nil {
+		return MCPServerDetail{}, err
+	}
+	cfg.Disabled = !enabled
+	if err := store.write(ctx, "", name, cfg, false); err != nil {
+		return MCPServerDetail{}, err
+	}
+	a.markExtensionChange("", "dex", "MCP server toggle")
+	return a.GetSharedMCPServer(ctx, name)
+}
+
+// SetBotMCPServerEnabled toggles an MCP server for one Bot, creating or removing
+// a disable-only override when toggling an inherited shared server.
+func (a *Bots) SetBotMCPServerEnabled(ctx context.Context, botID, name string, enabled bool) (MCPServerDetail, error) {
+	if !botIDPattern.MatchString(botID) || !serverName.MatchString(name) {
+		return MCPServerDetail{}, ErrInvalidInput
+	}
+	store := a.config.MCPServers
+	if store == nil {
+		return MCPServerDetail{}, sql.ErrNoRows
+	}
+	botCfg, botErr := store.get(ctx, botID, name)
+	if botErr != nil && !errors.Is(botErr, sql.ErrNoRows) {
+		return MCPServerDetail{}, botErr
+	}
+	sharedCfg, sharedErr := store.get(ctx, "", name)
+	if sharedErr != nil && !errors.Is(sharedErr, sql.ErrNoRows) {
+		return MCPServerDetail{}, sharedErr
+	}
+	switch {
+	case botErr == nil:
+		disableOnly := botCfg.Disabled && botCfg.URL == "" && botCfg.Command == ""
+		if disableOnly {
+			if !enabled {
+				return a.GetBotMCPServer(ctx, botID, name)
+			}
+			if sharedErr != nil {
+				return MCPServerDetail{}, fmt.Errorf("%w: this server has no URL or command to enable", ErrInvalidInput)
+			}
+			if err := store.remove(ctx, botID, name); err != nil {
+				return MCPServerDetail{}, err
+			}
+		} else {
+			botCfg.Disabled = !enabled
+			if err := store.write(ctx, botID, name, botCfg, false); err != nil {
+				return MCPServerDetail{}, err
+			}
+		}
+	case sharedErr == nil:
+		switch {
+		case !enabled:
+			if err := store.write(ctx, botID, name, serverConfig{Disabled: true}, false); err != nil {
+				return MCPServerDetail{}, err
+			}
+		case sharedCfg.Disabled:
+			return MCPServerDetail{}, fmt.Errorf("%w: this shared server is disabled globally; enable it in global Integrations or create a Bot override", ErrInvalidInput)
+		default:
+			return a.GetBotMCPServer(ctx, botID, name)
+		}
+	default:
+		return MCPServerDetail{}, sql.ErrNoRows
+	}
+	a.markExtensionChange(botID, "agent", "MCP server toggle")
+	return a.GetBotMCPServer(ctx, botID, name)
+}
+
+// DeleteSharedMCPServer removes a Dex-level MCP declaration.
+func (a *Bots) DeleteSharedMCPServer(ctx context.Context, name string) error {
+	if !serverName.MatchString(name) {
+		return ErrInvalidInput
+	}
+	store := a.config.MCPServers
+	if store == nil {
+		return sql.ErrNoRows
+	}
+	if err := store.remove(ctx, "", name); err != nil {
+		return err
+	}
+	a.markExtensionChange("", "dex", "MCP server remove")
+	return nil
+}
+
+// DeleteBotMCPServer removes a Bot-level MCP declaration, uncovering any shared server with the same name.
+func (a *Bots) DeleteBotMCPServer(ctx context.Context, botID, name string) error {
+	if !botIDPattern.MatchString(botID) || !serverName.MatchString(name) {
+		return ErrInvalidInput
+	}
+	store := a.config.MCPServers
+	if store == nil {
+		return sql.ErrNoRows
+	}
+	if err := store.remove(ctx, botID, name); err != nil {
+		return err
+	}
+	a.markExtensionChange(botID, "agent", "MCP server remove")
+	return nil
+}
+
 // CreateMCPServer adds a Bot-level declaration and never replaces or masks a stored one.
 // It does not contact the server. The bot reloads when it is idle.
 func (a *Bots) CreateMCPServer(ctx context.Context, botID string, in MCPServerInput) error {
@@ -273,6 +669,14 @@ var mcpHeaderName = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 // Common credential header names require references. For other names, only the
 // caller knows if a value is secret.
 func validateWebMCPHeaders(headers map[string]string) error {
+	return validateWebMCPHeadersMode(headers, false)
+}
+
+func validateWebMCPHeadersUpdate(headers map[string]string) error {
+	return validateWebMCPHeadersMode(headers, true)
+}
+
+func validateWebMCPHeadersMode(headers map[string]string, allowHidden bool) error {
 	seen := make(map[string]bool, len(headers))
 	for key, value := range headers {
 		name := strings.ToLower(key)
@@ -284,6 +688,9 @@ func validateWebMCPHeaders(headers map[string]string) error {
 		seen[name] = true
 		switch name {
 		case "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key":
+			if allowHidden && value == hiddenMCPValue {
+				continue
+			}
 			if !mcpVaultReference.MatchString(value) {
 				return fmt.Errorf("%w: credential headers require a vault reference", ErrInvalidInput)
 			}
