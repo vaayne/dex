@@ -10,12 +10,7 @@ import {
   listBotsOptions,
   listSessionMonitorsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import {
-  createTaskEntry,
-  sendMessage,
-  stopSessionMonitor,
-  updateTask,
-} from "../api/generated/sdk.gen";
+import { createTaskEntry, sendMessage, stopSessionMonitor, updateTask } from "../api/generated/sdk.gen";
 import type {
   Bot,
   TaskDetail,
@@ -71,13 +66,7 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   return <TaskDetailPane taskKey={taskKey} />;
 }
 
-export function TaskDetailPane({
-  taskKey,
-  embedded = false,
-}: {
-  taskKey: string;
-  embedded?: boolean;
-}) {
+export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
 
@@ -88,9 +77,7 @@ export function TaskDetailPane({
       </div>
     ) : (
       <FramedPage
-        breadcrumb={
-          <HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />
-        }
+        breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
       >
         <Loading />
@@ -100,23 +87,13 @@ export function TaskDetailPane({
 
   if (detail.isError || !detail.data) {
     return embedded ? (
-      <Failure
-        title="Could not load task"
-        error={detail.error}
-        retry={() => void detail.refetch()}
-      />
+      <Failure title="Could not load task" error={detail.error} retry={() => void detail.refetch()} />
     ) : (
       <FramedPage
-        breadcrumb={
-          <HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />
-        }
+        breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
       >
-        <Failure
-          title="Could not load task"
-          error={detail.error}
-          retry={() => void detail.refetch()}
-        />
+        <Failure title="Could not load task" error={detail.error} retry={() => void detail.refetch()} />
       </FramedPage>
     );
   }
@@ -158,8 +135,7 @@ function TaskWorkspace({
       ? { botId: latestSession.botId, sessionId: String(latestSession.sessionId) }
       : undefined;
 
-  const hasContext =
-    detail.sessions.length > 0 || detail.links.length > 0 || deliverables.length > 0;
+  const hasContext = detail.sessions.length > 0 || detail.links.length > 0 || deliverables.length > 0;
 
   const patchTask = useMutation({
     mutationFn: async (changes: TaskUpdate) => {
@@ -228,12 +204,7 @@ function TaskWorkspace({
 
       <TaskBriefCard task={task} />
 
-      <TaskTimeline
-        task={task}
-        entries={detail.entries}
-        assigneeName={assignee.name}
-        botOf={botOf}
-      />
+      <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
     </div>
   );
 
@@ -254,8 +225,7 @@ function TaskWorkspace({
         <div
           className={cn(
             "space-y-6",
-            !embedded &&
-              "xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0",
+            !embedded && "xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0",
           )}
         >
           {mainColumn}
@@ -331,9 +301,7 @@ function TaskWorkspace({
   return (
     <FramedPage
       wide={hasContext}
-      breadcrumb={
-        <HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />
-      }
+      breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
       title={task.title}
       badge={
         <Badge variant="outline" className="font-mono text-xs font-normal">
@@ -350,8 +318,7 @@ function TaskWorkspace({
 function statusDotClass(status: TaskStatus) {
   if (status === "in_review") return "size-2 shrink-0 rounded-full bg-orange-solid";
 
-  if (status === "in_progress" || status === "done")
-    return "size-2 shrink-0 rounded-full bg-green-solid";
+  if (status === "in_progress" || status === "done") return "size-2 shrink-0 rounded-full bg-green-solid";
 
   if (status === "ready") return "size-2 shrink-0 rounded-full border-[1.5px] border-foreground/65";
 
@@ -464,9 +431,7 @@ function TaskPropertyStrip({
               >
                 <BotAvatar bot={bot} className="size-5 text-xs" />
                 <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                {bot.id === task.assigneeBotId ? (
-                  <Check className="size-3.5 text-foreground" />
-                ) : null}
+                {bot.id === task.assigneeBotId ? <Check className="size-3.5 text-foreground" /> : null}
               </button>
             ))}
           </PopoverContent>
@@ -540,13 +505,9 @@ function TaskPropertyStrip({
 
       {task.attentionReason || task.nextCheckAt ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/70 pt-2 text-xs text-muted-foreground">
-          {task.attentionReason ? (
-            <span>Attention: {task.attentionReason.replaceAll("_", " ")}</span>
-          ) : null}
+          {task.attentionReason ? <span>Attention: {task.attentionReason.replaceAll("_", " ")}</span> : null}
           {task.nextCheckAt ? (
-            <span className="tabular-nums">
-              Next check: {new Date(task.nextCheckAt).toLocaleString()}
-            </span>
+            <span className="tabular-nums">Next check: {new Date(task.nextCheckAt).toLocaleString()}</span>
           ) : null}
         </div>
       ) : null}
@@ -593,9 +554,7 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
           ) : null}
           {task.acceptanceCriteria ? (
             <div>
-              <dt className="mb-1 text-xs font-medium text-muted-foreground">
-                Acceptance criteria
-              </dt>
+              <dt className="mb-1 text-xs font-medium text-muted-foreground">Acceptance criteria</dt>
               <dd
                 className={cn(
                   "whitespace-pre-wrap break-words text-foreground",
@@ -655,15 +614,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   });
 
   const stopWait = useMutation({
-    mutationFn: ({
-      botId,
-      sessionId,
-      monitorId,
-    }: {
-      botId: string;
-      sessionId: number;
-      monitorId: string;
-    }) =>
+    mutationFn: ({ botId, sessionId, monitorId }: { botId: string; sessionId: number; monitorId: string }) =>
       stopSessionMonitor({
         path: { botId, sessionId, monitorId },
         throwOnError: true,
@@ -696,10 +647,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
 
         return (
           <div
-            key={
-              monitorId ??
-              `${wait.namespace}:${wait.objectType}:${wait.objectKey}:${wait.eventType}`
-            }
+            key={monitorId ?? `${wait.namespace}:${wait.objectType}:${wait.objectKey}:${wait.eventType}`}
             className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground"
           >
             <p>
@@ -712,9 +660,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
                 size="sm"
 
                 disabled={stopWait.isPending}
-                onClick={() =>
-                  stopWait.mutate({ botId: detail.task.assigneeBotId, sessionId, monitorId })
-                }
+                onClick={() => stopWait.mutate({ botId: detail.task.assigneeBotId, sessionId, monitorId })}
               >
                 Stop
               </Button>
@@ -747,13 +693,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   );
 }
 
-function TaskContextCards({
-  detail,
-  deliverables,
-}: {
-  detail: TaskDetail;
-  deliverables: VersionRef[];
-}) {
+function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; deliverables: VersionRef[] }) {
   const hasRuns = detail.sessions.length > 0;
   const hasLinks = detail.links.length > 0;
 
@@ -853,8 +793,7 @@ function RelatedLinkItem({ link }: { link: TaskLink }) {
   return (
     <li className="space-y-1 py-2 first:pt-0 last:pb-0">
       <p className="break-words font-medium text-foreground">
-        {link.type} {link.key} ·{" "}
-        <span className="font-normal text-muted-foreground">{link.namespace}</span>
+        {link.type} {link.key} · <span className="font-normal text-muted-foreground">{link.namespace}</span>
       </p>
     </li>
   );
@@ -891,9 +830,7 @@ function TaskTimeline({
     <section aria-label="Timeline" className="space-y-4">
       <div className="flex items-center gap-2 border-b border-border pb-2">
         <h2 className="text-xs font-medium text-muted-foreground">Timeline</h2>
-        <span className="font-mono text-xs text-muted-foreground tabular-nums">
-          {entries.length}
-        </span>
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">{entries.length}</span>
         <span className="ml-auto text-xs text-muted-foreground">Newest first</span>
       </div>
 
@@ -932,11 +869,9 @@ function TaskTimeline({
               );
             }
 
-
             const isExternal = entry.trust === "external";
 
-            const bot =
-              entry.trust === "agent" && entry.actorBotId ? botOf(entry.actorBotId) : null;
+            const bot = entry.trust === "agent" && entry.actorBotId ? botOf(entry.actorBotId) : null;
 
             const authorLabel = isExternal
               ? "External"
@@ -1051,19 +986,12 @@ export function submitTaskEntry(taskKey: string, content: string) {
   });
 }
 
-export function ThreadComposer({
-  task,
-  assigneeName,
-}: {
-  task: TaskSummary;
-  assigneeName: string;
-}) {
+export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeName: string }) {
   const [text, setText] = useState("");
   const client = useQueryClient();
 
   const active =
-    (task.status === "in_progress" || task.status === "in_review") &&
-    Boolean(task.responsibleSessionId);
+    (task.status === "in_progress" || task.status === "in_review") && Boolean(task.responsibleSessionId);
 
   const sendEntry = useMutation({
     mutationFn: () => submitTaskEntry(task.key, text),

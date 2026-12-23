@@ -96,11 +96,7 @@ function processDisplayName(m: Monitor): string {
   return m.label || `Process ${m.id.slice(-8)}`;
 }
 
-export function formatChildMeta(
-  child: BoardAttentionSession,
-  state: SessionState,
-  now: number,
-): string {
+export function formatChildMeta(child: BoardAttentionSession, state: SessionState, now: number): string {
   if (isAttentionChildState(state)) return sessionStateName[state];
 
   if (state === "queued") return sessionStateName.queued;
@@ -128,8 +124,7 @@ export function directActiveChildren(
   for (const child of board?.sessions ?? []) {
     if (
       child.parentId === sessionId &&
-      (["running", "queued", "attention", "offline"].includes(child.state) ||
-        (child.activeMonitors ?? 0) > 0)
+      (["running", "queued", "attention", "offline"].includes(child.state) || (child.activeMonitors ?? 0) > 0)
     ) {
       matched.push(child);
     }
@@ -280,9 +275,7 @@ export function deriveMonitorStripView(
   }
 
   const needsLiveTick = Boolean(
-    runningProcess ||
-    runningChild ||
-    active.some((m) => m.state === "scheduled" && m.dueAt != null),
+    runningProcess || runningChild || active.some((m) => m.state === "scheduled" && m.dueAt != null),
   );
 
   return {
@@ -393,13 +386,7 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
 
   const now = useLiveNow(needsTickEstimate);
 
-  const view = deriveMonitorStripView(
-    monitors,
-    board.data,
-    scope.sessionId,
-    now,
-    Boolean(query.error),
-  );
+  const view = deriveMonitorStripView(monitors, board.data, scope.sessionId, now, Boolean(query.error));
 
   if (view.tier === "hidden") {
     if (open) setOpen(null);
@@ -419,8 +406,7 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
       activeChildren.length + (activeChildren.length === 1 ? " sub-session" : " sub-sessions"),
     active.length && active.length + (active.length === 1 ? " active monitor" : " active monitors"),
     unconfirmed.length &&
-      unconfirmed.length +
-        (unconfirmed.length === 1 ? " unconfirmed monitor" : " unconfirmed monitors"),
+      unconfirmed.length + (unconfirmed.length === 1 ? " unconfirmed monitor" : " unconfirmed monitors"),
     preview?.title,
     tier === "attention" && preview?.meta,
   ]
@@ -429,12 +415,10 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
 
   const MonitorIcon = active.some(isRunningProcess) || unconfirmed.length ? Terminal : Clock;
 
-  const quickProcess =
-    active[0]?.type === "process" && active[0].state === "running" ? active[0] : null;
+  const quickProcess = active[0]?.type === "process" && active[0].state === "running" ? active[0] : null;
 
   function expand(command?: string) {
-
-  const sheet = matchMedia("(width < 640px), (height < 500px)").matches;
+    const sheet = matchMedia("(width < 640px), (height < 500px)").matches;
 
     if (sheet && document.activeElement instanceof HTMLElement) document.activeElement.blur();
     playHaptic("selection");
@@ -685,13 +669,8 @@ function ChildSessionItem({ entry }: { entry: ActiveChildEntry }) {
         className="flex min-h-7 items-center gap-2 rounded-md px-1 text-foreground transition-colors hover:bg-accent/50"
       >
         <SessionStatusIcon state={state} />
-        <span className="min-w-0 flex-1 truncate font-medium">
-          {session.title || "New session"}
-        </span>
-        <Badge
-          variant={isAttentionChildState(state) ? "outline" : "secondary"}
-          className="h-5 px-1.5"
-        >
+        <span className="min-w-0 flex-1 truncate font-medium">{session.title || "New session"}</span>
+        <Badge variant={isAttentionChildState(state) ? "outline" : "secondary"} className="h-5 px-1.5">
           {sessionStateName[state]}
         </Badge>
         {meta && meta !== sessionStateName[state] ? (
@@ -764,14 +743,10 @@ function MonitorItem({
           <span className="text-muted-foreground tabular-nums">Exit {item.exitStatus}</span>
         )}
         {process && active && (
-          <span className="text-muted-foreground tabular-nums">
-            {formatElapsed(now - item.createdAt)}
-          </span>
+          <span className="text-muted-foreground tabular-nums">{formatElapsed(now - item.createdAt)}</span>
         )}
         {active && item.dueAt != null && (
-          <span className="text-muted-foreground tabular-nums">
-            {formatCountdown(item.dueAt, now)}
-          </span>
+          <span className="text-muted-foreground tabular-nums">{formatCountdown(item.dueAt, now)}</span>
         )}
       </div>
       {item.prompt && <p className="whitespace-pre-wrap wrap-anywhere">{item.prompt}</p>}
@@ -783,15 +758,9 @@ function MonitorItem({
       )}
       {active && item.dueAt != null && (
         <p className="text-muted-foreground">
-          {item.type === "check"
-            ? "Next check"
-            : item.type === "event"
-              ? "Deadline"
-              : "Scheduled for"}
-          : {dateTime(item.dueAt)}
-          {item.type !== "event" && item.expiresAt
-            ? ` · Expires ${dateTime(item.expiresAt)}`
-            : null}
+          {item.type === "check" ? "Next check" : item.type === "event" ? "Deadline" : "Scheduled for"}:{" "}
+          {dateTime(item.dueAt)}
+          {item.type !== "event" && item.expiresAt ? ` · Expires ${dateTime(item.expiresAt)}` : null}
         </p>
       )}
       {item.outcome && item.outcome !== item.state && (
@@ -811,18 +780,9 @@ function MonitorItem({
           )}
           {active &&
             (confirming ? (
-              <div
-                role="group"
-                aria-label="Confirm stop"
-                className="flex flex-wrap items-center gap-1"
-              >
+              <div role="group" aria-label="Confirm stop" className="flex flex-wrap items-center gap-1">
                 <span>Stop this process?</span>
-                <Button
-                  variant="destructive"
-                  size="xs"
-                  disabled={stop.isPending}
-                  onClick={stopMonitor}
-                >
+                <Button variant="destructive" size="xs" disabled={stop.isPending} onClick={stopMonitor}>
                   Confirm stop
                 </Button>
                 <Button
