@@ -25,12 +25,12 @@ import type {
 } from "../../api/generated/types.gen";
 import { Confirm } from "../confirm";
 import { Failure, Loading } from "../feedback";
-import { Note, Panel, Section } from "../page";
+import { Note, Section } from "../page";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { ConfigField, ConfigSchema, parseConfig, PluginEditDialog, PluginSecretDialog } from "./plugin-form";
 import { SourceEditor, SourceRows } from "./sources-workbench";
-import { WorkbenchEmpty, WorkbenchSearch } from "./workbench";
+import { DrawerCard, WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
 
 type Candidate = { input: PluginPackageInput; view: PluginPackageView };
 
@@ -152,7 +152,7 @@ export function PluginsWorkbench({
           </Section>
           <Section title="Available plugins">
             {query.data.builtins.some(matches) ? (
-              <Panel>
+              <WorkbenchSurface>
                 <ul className="divide-y divide-border">
                   {query.data.builtins.filter(matches).map((view) => {
                     const { name, version, sources, tools } = view.manifest;
@@ -185,7 +185,7 @@ export function PluginsWorkbench({
                     );
                   })}
                 </ul>
-              </Panel>
+              </WorkbenchSurface>
             ) : (
               <p className="text-sm text-muted-foreground">No matching built-in packages.</p>
             )}
@@ -219,7 +219,7 @@ function ModuleDeclaration({ manifest, only }: { manifest: PluginManifest; only?
         if (!module) return null;
 
         return (
-          <Panel key={name} className="space-y-2 p-4 text-sm break-words">
+          <DrawerCard key={name} className="space-y-2 p-4 text-sm break-words">
             <h4 className="font-semibold">{name === "sources" ? "Sources" : "Tools"}</h4>
             {name === "sources" && manifest.sources?.webhook ? <p>Signed webhook</p> : null}
             {name === "sources" && manifest.sources?.poll ? (
@@ -237,7 +237,7 @@ function ModuleDeclaration({ manifest, only }: { manifest: PluginManifest; only?
                     .map(({ origin, methods }) => `${origin} (${methods.join(", ")})`)
                     .join(", ")) || "None"}
             </p>
-          </Panel>
+          </DrawerCard>
         );
       })}
     </div>
@@ -271,7 +271,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
   });
 
   return (
-    <Panel className="divide-y divide-border">
+    <WorkbenchSurface className="divide-y divide-border">
       <div className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="min-w-0">
           <h3 className="break-words font-semibold">{manifest.name}</h3>
@@ -407,7 +407,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           }}
         />
       ) : null}
-    </Panel>
+    </WorkbenchSurface>
   );
 }
 
@@ -478,7 +478,7 @@ export function BotPluginsWorkbench({ botId }: { botId: string }) {
   return (
     <Section title="Plugin tools" caption="External writes require Owner approval.">
       {tools.length ? (
-        <Panel>
+        <WorkbenchSurface>
           <ul className="divide-y divide-border">
             {tools.map((item) => (
               <li key={`${item.plugin}/${item.tool}`} className="flex items-start justify-between gap-4 p-4">
@@ -512,7 +512,7 @@ export function BotPluginsWorkbench({ botId }: { botId: string }) {
               </li>
             ))}
           </ul>
-        </Panel>
+        </WorkbenchSurface>
       ) : (
         <Note>No plugin tools are installed.</Note>
       )}

@@ -53,7 +53,7 @@ func connectWithDexOAR(t *testing.T, oarCfg dexoar.Config) (*Client, <-chan stru
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		_ = serveWithConfig(serveCtx, socket, local, Ready{}, os.Getenv("PATH"), oarCfg)
+		_ = serveWithConfig(serveCtx, socket, local, Ready{}, os.Getenv("PATH"), oarCfg, nil)
 	}()
 	t.Cleanup(func() {
 		_ = socket.CloseNow()

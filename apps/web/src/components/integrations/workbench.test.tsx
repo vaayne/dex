@@ -1,6 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
-import { AttentionBanner, CopyChip, ScopeBadge, WorkbenchFilterPills, WorkbenchSearch } from "./workbench";
+import {
+  AttentionBanner,
+  CopyChip,
+  ScopeBadge,
+  WorkbenchEmpty,
+  WorkbenchFilterPills,
+  WorkbenchSearch,
+  WorkbenchSurface,
+} from "./workbench";
 
 test("ScopeBadge distinguishes Shared, Bot, Override, and Project levels", () => {
   expect(renderToStaticMarkup(<ScopeBadge scope="dex" />)).toContain("Shared");
@@ -40,6 +48,22 @@ test("WorkbenchSearch renders a clear button only when a query is present", () =
 
   expect(empty).not.toContain('aria-label="Clear search secrets"');
   expect(filled).toContain('aria-label="Clear search secrets"');
+  expect(empty).toContain("rounded-lg");
+});
+
+test("WorkbenchSurface and WorkbenchEmpty render a flat single-layer surface without Tray nesting", () => {
+  const surface = renderToStaticMarkup(<WorkbenchSurface>Items</WorkbenchSurface>);
+
+  const empty = renderToStaticMarkup(
+    <WorkbenchEmpty icon={<span />} title="Nothing here" description="Add an entry." />,
+  );
+
+  for (const html of [surface, empty]) {
+    expect(html).toContain("data-workbench-surface");
+    expect(html).toContain("rounded-xl");
+    expect(html).not.toContain('data-slot="tray"');
+    expect(html).not.toContain("data-dex-inset-card");
+  }
 });
 
 test("AttentionBanner and CopyChip keep accessible labels and semantic tokens", () => {

@@ -105,7 +105,7 @@ export function BotsPage() {
             />
           </div>
           <div className="empty:hidden sm:hidden">
-            <QuotaButton />
+            <QuotaButton standalone />
           </div>
           {visible.length ? (
             <Panel>

@@ -28,12 +28,27 @@ func Serve(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv) 
 
 const defaultDexOARIdleTimeout = 5 * time.Minute
 
-// ServeWithInfo serves a connection with the host key and login PATH from before dial.
-func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string) error {
-	return serveWithConfig(ctx, socket, local, meta, loginPath, dexoar.Config{IdleTimeout: defaultDexOARIdleTimeout})
+// IdleTask attempts work at At when the runner has no active calls or OAR daemon.
+// Attempt returns a retry time, or an abort function when it has staged a change.
+// Busy or interrupted attempts wait for RetryDelay. On success Serve drains replies
+// and cleans up the session so the caller can apply the change.
+type IdleTask struct {
+	At         time.Time
+	RetryDelay time.Duration
+	Attempt    func(context.Context) (next time.Time, abort func())
 }
 
-func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string, oarCfg dexoar.Config) error {
+// ServeWithInfo serves a connection with the host key and login PATH from before dial.
+func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string) error {
+	return ServeWithIdleTask(ctx, socket, local, meta, loginPath, nil)
+}
+
+// ServeWithIdleTask also runs idle work when idle is set.
+func ServeWithIdleTask(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string, idle *IdleTask) error {
+	return serveWithConfig(ctx, socket, local, meta, loginPath, dexoar.Config{IdleTimeout: defaultDexOARIdleTimeout}, idle)
+}
+
+func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string, oarCfg dexoar.Config, idle *IdleTask) error {
 	ctx, cancel := context.WithCancel(ctx)
 	home, _ := os.UserHomeDir()
 	path := cmp.Or(loginPath, os.Getenv("PATH"))
@@ -81,7 +96,11 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 		return err
 	}
 	go heartbeat(ctx, socket, cancel)
-	<-conn.DisconnectNotify()
+	if idle == nil {
+		<-conn.DisconnectNotify()
+		return nil
+	}
+	m.serveIdle(ctx, conn.DisconnectNotify(), *idle)
 	return nil
 }
 
@@ -100,6 +119,7 @@ type machine struct {
 	active          map[uint64]context.CancelFunc
 	calls           sync.WaitGroup
 	draining        bool
+	cancelIdle      context.CancelFunc
 }
 
 func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
@@ -128,6 +148,9 @@ func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 		return
 	}
 	// Register the operation in the read loop before the next cancel can arrive.
+	if m.cancelIdle != nil {
+		m.cancelIdle()
+	}
 	callCtx, stop := context.WithCancel(ctx)
 	m.active[id.Tag] = stop
 	m.calls.Go(func() {

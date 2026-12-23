@@ -322,10 +322,7 @@ export function BotAvatar({
       data-avatar-style={spec.style}
       data-avatar-state={state}
       data-avatar-animated={animated ? "true" : "false"}
-      className={cn(
-        "inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md",
-        className,
-      )}
+      className={cn("inline-flex size-6 shrink-0 items-center justify-center overflow-visible", className)}
     >
       {spec.style === "plush" ? (
         spec.character ? (
@@ -337,7 +334,7 @@ export function BotAvatar({
             follow={allowFollow}
             transition={safeTransition}
             ariaLabel={label}
-            className="block size-full"
+            className="block size-full scale-110"
           />
         ) : (
           <PlushBot
@@ -349,7 +346,7 @@ export function BotAvatar({
             follow={allowFollow}
             transition={safeTransition}
             ariaLabel={label}
-            className="block size-full"
+            className="block size-full scale-110"
           />
         )
       ) : (
@@ -362,7 +359,7 @@ export function BotAvatar({
           frozenAt={frozenAt}
           follow={allowFollow}
           ariaLabel={label}
-          className="block size-full"
+          className="block size-full scale-110"
         />
       )}
     </span>
@@ -431,7 +428,12 @@ export function BotAvatarStack({ bots }: { bots: readonly BotAvatarChoice[] }) {
     <Tooltip>
       <TooltipTrigger render={<span />} aria-label={names} role="img" className="flex shrink-0 -space-x-1.5">
         {bots.slice(0, 3).map((bot) => (
-          <BotAvatar key={bot.id} bot={bot} size={24} className="rounded-full bg-card ring-2 ring-card" />
+          <BotAvatar
+            key={bot.id}
+            bot={bot}
+            size={24}
+            className="overflow-hidden rounded-full bg-card ring-2 ring-card"
+          />
         ))}
         {bots.length > 3 ? (
           <span className="grid min-w-6 place-items-center rounded-full bg-muted px-1 text-xs font-medium text-muted-foreground ring-2 ring-card">

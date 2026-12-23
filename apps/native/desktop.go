@@ -8,7 +8,7 @@ import (
 	"github.com/vaayne/dex/internal/artifact"
 )
 
-const macTitleBarHeight = 48
+const macTitleBarHeight = 52
 
 func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(string), openSettings, toggleQuickAsk func()) {
 	w := cx.CurrentWindow()

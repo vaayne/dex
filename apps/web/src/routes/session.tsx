@@ -85,7 +85,7 @@ import {
 import type { SlashCommand } from "../components/slash-commands";
 import { ModelPicker } from "../components/model-picker";
 import { Failure, Loading } from "../components/feedback";
-import { InsetCard, MainPane, Note, Tray } from "../components/page";
+import { InsetCard, MainPane, Note } from "../components/page";
 import { ScrollFadeOverlay, useScrollFade } from "../components/scroll-fade";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
@@ -1044,11 +1044,11 @@ function Session({
             data-collapsed={savedReceipt.collapsing ? "true" : "false"}
           >
             <div className="min-h-0 overflow-hidden">
-              <Tray className="flex items-center gap-2 px-3 py-2 dex-touch:px-3 dex-touch:py-2">
+              <InsetCard className="flex items-center gap-2 px-3 py-2 dex-touch:px-3 dex-touch:py-2">
                 <Check aria-hidden className="size-4 shrink-0 text-green" />
                 <span className="shrink-0 text-sm font-medium text-green">Answer saved</span>
                 <span className="min-w-0 truncate text-sm text-muted-foreground">{savedReceipt.answer}</span>
-              </Tray>
+              </InsetCard>
             </div>
           </div>
         ) : null}
@@ -1400,24 +1400,23 @@ function Session({
                         </InsetCard>
                       </div>
                       {recent.length > 1 ? (
-                        <Tray className="mt-3 flex flex-col gap-2">
+                        <InsetCard className="mt-3 divide-y divide-border">
                           {recent.slice(1).map((item) => (
-                            <InsetCard key={item.id} className="hover:border-input transition-colors">
-                              <Link
-                                to="/b/$botId/s/$sessionId"
-                                params={{ botId, sessionId: String(item.id) }}
-                                className="flex items-baseline gap-3 px-3 py-2 text-sm focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
-                              >
-                                <span className="min-w-0 flex-1 truncate text-foreground">
-                                  {item.title || "New session"}
-                                </span>
-                                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                  {sessionTime(item.updatedAt)}
-                                </span>
-                              </Link>
-                            </InsetCard>
+                            <Link
+                              key={item.id}
+                              to="/b/$botId/s/$sessionId"
+                              params={{ botId, sessionId: String(item.id) }}
+                              className="flex items-baseline gap-3 px-3 py-2 text-sm transition-colors hover:bg-muted/40 focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
+                            >
+                              <span className="min-w-0 flex-1 truncate text-foreground">
+                                {item.title || "New session"}
+                              </span>
+                              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                {sessionTime(item.updatedAt)}
+                              </span>
+                            </Link>
                           ))}
-                        </Tray>
+                        </InsetCard>
                       ) : null}
                     </>
                   ) : null}

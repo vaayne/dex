@@ -20,7 +20,6 @@ import {
   contextTone,
   type ContextUsage,
 } from "./context-usage-data";
-import { InsetCard, Tray } from "./page";
 import { ProviderLogo, type ProviderKind } from "./provider-logo";
 import { Button } from "./ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
@@ -193,8 +192,8 @@ export function ContextRing({
   const Title = drawer ? "span" : PopoverTitle;
 
   const content = (
-    <Tray className="min-h-0 overflow-y-auto overscroll-contain dex-touch:p-2">
-      <InsetCard className="px-3 py-2.5">
+    <div className="min-h-0 overflow-y-auto overscroll-contain p-3">
+      <div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <Title className="text-sm font-semibold">Context window</Title>
           <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">
@@ -228,9 +227,9 @@ export function ContextRing({
             {lastTurn && <LastTurn usage={lastTurn} />}
           </div>
         )}
-      </InsetCard>
+      </div>
       {(onCompact || busy || compacted) && (
-        <div className="mt-2 flex items-center justify-between gap-2 px-1 text-xs">
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
           <span role="status" className="tabular-nums text-muted-foreground">
             {compacted && saved > 0 ? `${saved.toLocaleString("en-US")} tokens saved` : null}
           </span>
@@ -252,13 +251,13 @@ export function ContextRing({
         </div>
       )}
       {resources && (
-        <p className="px-1 pt-2 font-mono text-dex-context-footnote text-muted-foreground tabular-nums">
+        <p className="pt-2 font-mono text-dex-context-footnote text-muted-foreground tabular-nums">
           {(resources.rss / (1024 * 1024)).toFixed(1)} MB RSS · {resources.processes}{" "}
           {resources.processes === 1 ? "process" : "processes"}
           {resources.scope === "shared_process" ? " (shared)" : null}
         </p>
       )}
-    </Tray>
+    </div>
   );
 
   if (drawer) {

@@ -399,12 +399,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
     >
       <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
-        <BotAvatar
-          bot={settings.bot}
-          size={16}
-          thinking={botThinking}
-          className="size-4 shrink-0 rounded text-xs"
-        />
+        <BotAvatar bot={settings.bot} size={20} thinking={botThinking} className="size-5 shrink-0 text-xs" />
         <span className="truncate">{settings.bot.name}</span>
         {childSession ? <span className="shrink-0">· Child session</span> : null}
       </span>
@@ -479,9 +474,9 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   >
                     <BotAvatar
                       bot={settings.bot}
-                      size={24}
+                      size={28}
                       thinking={botThinking}
-                      className="size-6 shrink-0 rounded-md text-xs"
+                      className="size-7 shrink-0 text-xs"
                     />
                     <span className="min-w-0 truncate">{settings.bot.name}</span>
                   </Link>
@@ -507,9 +502,9 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                 >
                   <BotAvatar
                     bot={settings.bot}
-                    size={24}
+                    size={28}
                     thinking={botThinking}
-                    className="size-6 shrink-0 rounded-md text-xs"
+                    className="size-7 shrink-0 text-xs"
                   />
                   <span className="truncate">{settings.bot.name}</span>
                 </Link>

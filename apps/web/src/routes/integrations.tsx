@@ -149,89 +149,88 @@ export function IntegrationsPage({
       toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
       actions={
         mode === "mcp" ? (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Add MCP server"
-              className="size-11 rounded-lg sm:hidden"
-              onClick={(event) => openMcp(event.currentTarget)}
-            >
-              <Plus aria-hidden />
-            </Button>
-            <Button
-              size="sm"
-              aria-label="Add MCP server"
-              className="hidden sm:inline-flex"
-              onClick={(event) => openMcp(event.currentTarget)}
-            >
-              <Plus aria-hidden />
-              <span>Add MCP server</span>
-            </Button>
-          </>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Add MCP server"
+            className="size-11 rounded-lg sm:hidden"
+            onClick={(event) => openMcp(event.currentTarget)}
+          >
+            <Plus aria-hidden />
+          </Button>
         ) : mode === "skills" ? (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="New skill"
-              className="size-11 rounded-lg sm:hidden"
-              onClick={() => setCreateSkillOpen(true)}
-            >
-              <Plus aria-hidden />
-            </Button>
-            <Button
-              size="sm"
-              aria-label="New skill"
-              className="hidden sm:inline-flex"
-              onClick={() => setCreateSkillOpen(true)}
-            >
-              <Plus aria-hidden />
-              <span>New skill</span>
-            </Button>
-          </>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="New skill"
+            className="size-11 rounded-lg sm:hidden"
+            onClick={() => setCreateSkillOpen(true)}
+          >
+            <Plus aria-hidden />
+          </Button>
         ) : mode === "plugins" ? (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Upload plugin ZIP"
-              className="size-11 rounded-lg sm:hidden"
-              onClick={() => pluginUploadRef.current?.click()}
-            >
-              <Upload aria-hidden />
-            </Button>
-            <Button
-              size="sm"
-              aria-label="Upload plugin ZIP"
-              className="hidden sm:inline-flex"
-              onClick={() => pluginUploadRef.current?.click()}
-            >
-              <Upload aria-hidden />
-              <span>Upload ZIP</span>
-            </Button>
-          </>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Upload plugin ZIP"
+            className="size-11 rounded-lg sm:hidden"
+            onClick={() => pluginUploadRef.current?.click()}
+          >
+            <Upload aria-hidden />
+          </Button>
         ) : (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Add secret"
-              className="size-11 rounded-lg sm:hidden"
-              onClick={() => setCreateSecretOpen(true)}
-            >
-              <Plus aria-hidden />
-            </Button>
-            <Button
-              size="sm"
-              aria-label="Add secret"
-              className="hidden sm:inline-flex"
-              onClick={() => setCreateSecretOpen(true)}
-            >
-              <Plus aria-hidden />
-              <span>Add secret</span>
-            </Button>
-          </>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Add secret"
+            className="size-11 rounded-lg sm:hidden"
+            onClick={() => setCreateSecretOpen(true)}
+          >
+            <Plus aria-hidden />
+          </Button>
+        )
+      }
+      contentActions={
+        mode === "mcp" ? (
+          <Button
+            size="sm"
+            aria-label="Add MCP server"
+            className="rounded-lg px-3"
+            onClick={(event) => openMcp(event.currentTarget)}
+          >
+            <Plus aria-hidden />
+            <span>Add MCP server</span>
+          </Button>
+        ) : mode === "skills" ? (
+          <Button
+            size="sm"
+            aria-label="New skill"
+            className="rounded-lg px-3"
+            onClick={() => setCreateSkillOpen(true)}
+          >
+            <Plus aria-hidden />
+            <span>New skill</span>
+          </Button>
+        ) : mode === "plugins" ? (
+          <Button
+            size="sm"
+            aria-label="Upload plugin ZIP"
+            className="rounded-lg px-3"
+            onClick={() => pluginUploadRef.current?.click()}
+          >
+            <Upload aria-hidden />
+            <span>Upload ZIP</span>
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            aria-label="Add secret"
+            className="rounded-lg px-3"
+            onClick={() => setCreateSecretOpen(true)}
+          >
+            <Plus aria-hidden />
+            <span>Add secret</span>
+          </Button>
         )
       }
     >

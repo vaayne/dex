@@ -191,12 +191,14 @@ test.describe("design contracts", () => {
       );
       expect(Math.max(...starts) - Math.min(...starts), "text starts align").toBeLessThanOrEqual(1);
 
-      for (const start of starts) expect(Math.abs(start - 46)).toBeLessThanOrEqual(1.5);
+      for (const start of starts) expect(Math.abs(start - 54)).toBeLessThanOrEqual(1.5);
 
-      for (const r of rows) expect(Math.abs(r!.height - 36)).toBeLessThanOrEqual(1);
+      expect(Math.abs(measured!.board!.height - 36)).toBeLessThanOrEqual(1);
+      expect(Math.abs(measured!.settings!.height - 36)).toBeLessThanOrEqual(1);
+      expect(Math.abs(measured!.bot!.height - 40)).toBeLessThanOrEqual(1);
     }
 
-    // Collapsed rail: 52px wide, 36px targets, keyboard-resizable.
+    // Collapsed rail: 52px wide, 40px bot targets, keyboard-resizable.
     await browser.addInitScript(() => {
       if (location.protocol !== "about:") localStorage.setItem("dex-sidebar", "rail");
     });
@@ -219,8 +221,8 @@ test.describe("design contracts", () => {
     });
 
     expect(Math.abs(rail.width - 52)).toBeLessThanOrEqual(1);
-    expect(Math.abs(rail.botWidth - 36)).toBeLessThanOrEqual(1);
-    expect(Math.abs(rail.botHeight - 36)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rail.botWidth - 40)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rail.botHeight - 40)).toBeLessThanOrEqual(1);
     expect(rail.separatorTabIndex).toBe("0");
 
     // The phone Bots directory keeps a full-size row.
@@ -443,7 +445,11 @@ test.describe("design contracts", () => {
     await expect.poll(focusStyle).not.toEqual(rest);
   });
 
-  test("Board groups align and Settings uses inset cards inside trays", async ({ app, browser, screen }) => {
+  test("Board groups align and Board, Task Detail, and Settings use flat single-layer cards", async ({
+    app,
+    browser,
+    screen,
+  }) => {
     await browser.setViewport({ width: 1440, height: 900 });
     await browser.emulateMedia({ colorScheme: "light" });
     await app.open("/board");
@@ -609,19 +615,21 @@ test.describe("design contracts", () => {
         const labels = ["Needs you", "In Progress", "Up Next", "Completed"];
 
         const groups = labels.map((label) => {
-          const tray = document.querySelector(`section[aria-label="${label}"] .dex-group[data-slot="tray"]`)!;
-          const heading = tray.querySelector("h2")!;
-          const card = tray.querySelector("[data-dex-inset-card]")!;
+          const section = document.querySelector(`section[aria-label="${label}"]`)!;
+          const heading = section.querySelector("h2")!;
+          const card = section.querySelector("[data-dex-inset-card]")!;
           const style = getComputedStyle(heading);
 
           return {
             left: card.getBoundingClientRect().left,
-            border: parseFloat(getComputedStyle(tray).borderLeftWidth),
+            border: parseFloat(getComputedStyle(card).borderLeftWidth),
             color: style.color,
             font: style.fontFamily,
             count: card.querySelectorAll("ul > li").length,
           };
         });
+
+        const nestedTrays = document.querySelectorAll('[data-slot="tray"]').length;
 
         const cards = [...document.querySelectorAll("[data-board-kpi-strip] > [data-board-kpi]")].map(
           (card) => {
@@ -638,9 +646,10 @@ test.describe("design contracts", () => {
 
         const edges = groups.map((group) => group.left);
 
-        return { ink, groups, cards, edgeDelta: Math.max(...edges) - Math.min(...edges) };
+        return { ink, groups, cards, nestedTrays, edgeDelta: Math.max(...edges) - Math.min(...edges) };
       });
 
+      expect(board.nestedTrays, "Board has no nested Tray wrappers").toBe(0);
       expect(board.edgeDelta, "Board inset cards share one left edge").toBeLessThanOrEqual(1);
       expect(board.cards.map((card) => card.label)).toEqual(["Needs you", "In progress", "Completed"]);
 
@@ -670,17 +679,24 @@ test.describe("design contracts", () => {
       });
     }
 
-    await app.open("/settings/general");
-    const traySelector = '.dex-group[data-slot="tray"]:has([data-dex-inset-card])';
-    const tray = browser.locator(traySelector).first();
+    await app.open(`/board/${ready.key}`);
+    await expect(browser.locator("[data-dex-inset-card]").first()).toBeVisible();
+    expect(
+      await browser.evaluate(() => ({
+        nestedTrays: document.querySelectorAll('[data-slot="tray"]').length,
+        nestedCards: document.querySelectorAll("[data-dex-inset-card] [data-dex-inset-card]").length,
+      })),
+    ).toEqual({ nestedTrays: 0, nestedCards: 0 });
 
-    await expect(tray).toBeVisible();
+    await app.open("/settings/general");
+    const cardSelector = ".dex-group[data-dex-inset-card]";
+    const card = browser.locator(cardSelector).first();
+
+    await expect(card).toBeVisible();
 
     const panel = await browser.evaluate((selector) => {
       const node = document.querySelector(selector)!;
-      const outer = getComputedStyle(node);
-      const card = node.querySelector("[data-dex-inset-card]")!;
-      const inner = getComputedStyle(card);
+      const style = getComputedStyle(node);
       const canvas = getComputedStyle(node.closest(".dex-main-pane")!);
       const probe = document.createElement("span");
 
@@ -690,18 +706,20 @@ test.describe("design contracts", () => {
       probe.remove();
 
       return {
-        border: parseFloat(outer.borderTopWidth),
-        tray: outer.backgroundColor,
-        card: inner.backgroundColor,
+        nestedTrays: document.querySelectorAll('[data-slot="tray"]').length,
+        nestedCards: document.querySelectorAll("[data-dex-inset-card] [data-dex-inset-card]").length,
+        border: parseFloat(style.borderTopWidth),
+        card: style.backgroundColor,
         canvas: canvas.backgroundColor,
-        shadow: inner.boxShadow,
+        shadow: style.boxShadow,
         warmShadow,
       };
-    }, traySelector);
+    }, cardSelector);
 
+    expect(panel.nestedTrays).toBe(0);
+    expect(panel.nestedCards).toBe(0);
     expect(panel.border).toBe(1);
-    expect(panel.tray).not.toBe(panel.canvas);
-    expect(panel.card).not.toBe(panel.tray);
+    expect(panel.card).not.toBe(panel.canvas);
     expect(panel.shadow).not.toBe("none");
     expect(panel.warmShadow).not.toBe("none");
     expect(panel.shadow).toContain(panel.warmShadow);
@@ -1716,4 +1734,133 @@ test("Integration section buttons support keyboard navigation and preserve the r
   await expect(skills).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => new URL(await browser.url()).searchParams.get("section")).toBe("skills");
   await expect(sections.getByRole("button", "MCP")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("Integrations pages use flat single-layer cards and aligned controls across all four tabs", async ({
+  app,
+  browser,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+
+  const tabs = [
+    { section: "mcp", buttonLabel: "Add MCP server" },
+    { section: "skills", buttonLabel: "New skill" },
+    { section: "plugins", buttonLabel: "Upload plugin ZIP" },
+    { section: "secrets", buttonLabel: "Add secret" },
+  ] as const;
+
+  for (const { section, buttonLabel } of tabs) {
+    // eslint-disable-next-line no-await-in-loop -- tabs share one browser session in order
+    await app.open(`/integrations?section=${section}`);
+    // eslint-disable-next-line no-await-in-loop -- tabs share one browser session in order
+    await expect(browser.locator("[data-workbench-surface]").first()).toBeVisible();
+
+    // eslint-disable-next-line no-await-in-loop -- tabs share one browser session in order
+    const metrics = await browser.evaluate((ctaLabel) => {
+      const main = document.querySelector("main")!;
+      const titlebar = document.querySelector(".dex-pane-titlebar")!;
+      const title = document.querySelector<HTMLElement>("#page-title")!;
+
+      const segmented = document.querySelector<HTMLElement>(
+        '[role="group"][aria-label="Integration section"]',
+      )!;
+
+      const search = main.querySelector<HTMLElement>('input[type="search"]');
+      const surface = main.querySelector<HTMLElement>("[data-workbench-surface]")!;
+
+      const visibleCta = [...main.querySelectorAll<HTMLElement>(`button[aria-label="${ctaLabel}"]`)].find(
+        (el) => el.getBoundingClientRect().width > 0,
+      );
+
+      const box = (el: HTMLElement | null | undefined) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+
+        return {
+          left: r.left,
+          right: r.right,
+          height: r.height,
+          radius: parseFloat(s.borderRadius),
+        };
+      };
+
+      return {
+        nestedTrays: main.querySelectorAll('[data-slot="tray"]').length,
+        nestedInsetCards: main.querySelectorAll("[data-workbench-surface] [data-dex-inset-card]").length,
+        ctaInTitlebar: Boolean(visibleCta && titlebar.contains(visibleCta)),
+        title: box(title),
+        segmented: box(segmented),
+        search: box(search),
+        surface: box(surface),
+        cta: box(visibleCta),
+      };
+    }, buttonLabel);
+
+    expect(metrics.nestedTrays, `${section} has no nested Tray wrappers`).toBe(0);
+    expect(metrics.nestedInsetCards, `${section} has no nested InsetCard inside WorkbenchSurface`).toBe(0);
+    expect(metrics.ctaInTitlebar, `${section} desktop CTA sits in content header, not pane titlebar`).toBe(
+      false,
+    );
+    expect(metrics.cta, `${section} desktop primary CTA renders`).not.toBeNull();
+    expect(metrics.search, `${section} search input renders`).not.toBeNull();
+
+    // Left edges of title, segmented tabs, search input, and list surface align.
+    const leftEdges = [
+      metrics.title!.left,
+      metrics.segmented!.left,
+      metrics.search!.left,
+      metrics.surface!.left,
+    ];
+
+    expect(
+      Math.max(...leftEdges) - Math.min(...leftEdges),
+      `${section} left edges align`,
+    ).toBeLessThanOrEqual(1.5);
+
+    // Desktop primary CTA aligns flush with the right edge of the list surface.
+    expect(
+      Math.abs(metrics.cta!.right - metrics.surface!.right),
+      `${section} CTA right edge aligns with list surface`,
+    ).toBeLessThanOrEqual(1.5);
+
+    // Search, segmented tabs, and primary CTA share unified 32px height and rounded-lg radius (not pill).
+    expect(Math.abs(metrics.search!.height - 32), `${section} search height`).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics.segmented!.height - 32), `${section} tabs height`).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics.cta!.height - 32), `${section} CTA height`).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(metrics.search!.radius - metrics.segmented!.radius),
+      `${section} search and tabs radii match`,
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(metrics.cta!.radius - metrics.search!.radius),
+      `${section} CTA and search radii match`,
+    ).toBeLessThanOrEqual(1);
+    expect(metrics.cta!.radius, `${section} CTA is rounded-lg, not a huge pill`).toBeLessThanOrEqual(14);
+    expect(metrics.surface!.radius, `${section} list surface is rounded-xl`).toBeGreaterThanOrEqual(12);
+  }
+
+  // Mobile 390px keeps the 44px icon button in the header with zero horizontal overflow.
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/integrations?section=mcp");
+
+  const mobile = await browser.evaluate(() => {
+    const btn = [...document.querySelectorAll<HTMLElement>('button[aria-label="Add MCP server"]')].find(
+      (el) => el.getBoundingClientRect().width > 0,
+    );
+
+    const r = btn?.getBoundingClientRect();
+
+    return {
+      inTitlebar: Boolean(btn && document.querySelector(".dex-pane-titlebar")?.contains(btn)),
+      width: r?.width ?? 0,
+      height: r?.height ?? 0,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+
+  expect(mobile.inTitlebar).toBe(true);
+  expect(mobile.width).toBeGreaterThanOrEqual(44);
+  expect(mobile.height).toBeGreaterThanOrEqual(44);
+  expect(mobile.overflow).toBe(0);
 });

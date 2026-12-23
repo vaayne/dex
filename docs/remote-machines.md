@@ -209,6 +209,12 @@ server (`/machine/{id}/release/*`) and verifies the SHA-256 checksum and `versio
 It retains `dex-agent.previous` before it replaces itself and re-execs in place. If re-exec
 fails, it restores the previous binary.
 
+If the update fails and the versions are compatible, the runner connects with its current version.
+It retries after 1 minute. Each update failure doubles the delay up to 15 minutes.
+If the runner is busy or a call interrupts the update, it checks again after 1 minute.
+The runner waits for commands, RPCs, and the DexOAR daemon to finish. If a new call arrives
+during the download, the runner cancels the download and serves the call.
+
 If `device.json` lacks `runnerId`, revoke the machine and enroll it again.
 
 Pass `-no-auto-update` to `dex-agent run` to opt out of automatic version alignment.

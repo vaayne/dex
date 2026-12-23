@@ -130,6 +130,7 @@ func TestUserRunnerSelfUpdateRejectsCorruptChecksumWithoutReplacingBinary(t *tes
 }
 
 func TestUserRunnerSelfUpdateBackoffAndVersionAlignmentPolicy(t *testing.T) {
+	t.Parallel()
 	// Given probeSelfUpdate and alignment rules.
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "dex-agent")
@@ -153,13 +154,18 @@ func TestUserRunnerSelfUpdateBackoffAndVersionAlignmentPolicy(t *testing.T) {
 		t.Fatal("should align to exact differing server release tag")
 	}
 
-	var b updateBackoff
+	b := updateBackoff{initialDelay: time.Minute}
 	now := time.Now()
-	b.recordFailure("v2.0.0", now)
-	if !b.blocked("v2.0.0", now.Add(30*time.Second)) {
-		t.Fatal("expected failure backoff to block immediate retry")
+	for _, minutes := range []time.Duration{1, 2, 4, 8, 15, 15} {
+		b.recordFailure("v2.0.0", now)
+		retryAt := now.Add(minutes * time.Minute)
+		if !b.blocked("v2.0.0", retryAt.Add(-time.Nanosecond)) || b.blocked("v2.0.0", retryAt) {
+			t.Fatalf("retry should become available after %d minutes", minutes)
+		}
+		now = retryAt
 	}
-	if b.blocked("v2.0.1", now.Add(30*time.Second)) {
+	b.recordFailure("v2.0.0", now)
+	if b.blocked("v2.0.1", now) {
 		t.Fatal("different version should not be blocked by earlier version backoff")
 	}
 	b.clear()

@@ -31,7 +31,7 @@ import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
-import { Tray, InsetCard } from "./page";
+import { InsetCard } from "./page";
 import { ProviderLogo, providerKind, type ProviderKind } from "./provider-logo";
 
 type Summary = {
@@ -45,6 +45,7 @@ type Summary = {
   status: string;
   severity?: "warning" | "critical";
   windows: { label: string; text: string; value: number; low: boolean; exhausted?: boolean }[];
+  primaryWindow?: { label: string; text: string; value: number; low: boolean; exhausted?: boolean };
   kind: ProviderKind;
 };
 
@@ -93,8 +94,8 @@ function hasOlderValues(item: Item) {
 function summaryFor(items: Item[], mode: string): Summary {
   const current = items.find((i) => i.current);
   const others = items.filter((i) => !i.current && i.severity).length;
-  const name = current?.p.name || current?.p.id || "CLI quota";
-  const status = current?.status ?? items.length + " CLI";
+  const name = current?.p.name || current?.p.id || "Quota";
+  const status = current?.status ?? (items.length === 1 ? "1 provider" : `${items.length} providers`);
 
   const severity =
     items.find((i) => i.severity === "critical")?.severity ??
@@ -105,13 +106,17 @@ function summaryFor(items: Item[], mode: string): Summary {
   const windows = (current?.windows ?? []).map((w) => ({
     label: w.period,
     text: (older ? "≈" : "") + w.text,
+    used: w.used,
+    rank: w.rank,
     value: w.value,
     low: w.low,
     exhausted: w.exhausted,
   }));
 
+  const tightest = windows.toSorted((a, b) => b.used - a.used || a.rank - b.rank)[0];
+
   const label = [
-    "CLI quota",
+    "Quota",
     current ? name : "",
     mode,
     status,
@@ -120,7 +125,7 @@ function summaryFor(items: Item[], mode: string): Summary {
         .filter(Boolean)
         .join(" "),
     ),
-    others && others + " other CLI need attention",
+    others && `${others} other ${others === 1 ? "provider needs" : "providers need"} attention`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -136,6 +141,15 @@ function summaryFor(items: Item[], mode: string): Summary {
     warning: !!current?.severity,
     severity,
     windows: windows.slice(0, 2),
+    primaryWindow: tightest
+      ? {
+          label: tightest.label,
+          text: tightest.text,
+          value: tightest.value,
+          low: tightest.low,
+          exhausted: tightest.exhausted,
+        }
+      : undefined,
     kind: providerKind(current?.p),
   };
 }
@@ -381,7 +395,7 @@ function QuotaPanel({
   const content = (
     <>
       <div className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border pl-3 pr-2">
-        <Title className="flex-1 font-display text-xl leading-none">CLI Quota</Title>
+        <Title className="flex-1 font-display text-xl leading-none">Quota</Title>
         <div role="group" aria-label="Quota display" className="flex rounded-full bg-muted p-0.5">
           {["Used", "Remaining"].map((m) => (
             <Button
@@ -422,7 +436,11 @@ function QuotaPanel({
       </div>
       <div className="flex shrink-0 items-center gap-2 border-t border-border bg-foreground/5 px-4 py-2.5 text-xs text-muted-foreground">
         <span aria-live="polite" className="flex-1">
-          {busy ? "Checking " + busy + " of " + items.length : items.length + " CLI"}
+          {busy
+            ? `Checking ${busy} of ${items.length}`
+            : items.length === 1
+              ? "1 provider"
+              : `${items.length} providers`}
           {items.some(hasOlderValues) ? " · ≈ older value" : ""}
         </span>
         <Link
@@ -629,7 +647,13 @@ function DualArc({ windows }: Pick<Summary, "windows">) {
   );
 }
 
-export function QuotaButton({ compact = false }: { compact?: boolean }) {
+export function QuotaButton({
+  compact = false,
+  standalone = false,
+}: {
+  compact?: boolean;
+  standalone?: boolean;
+}) {
   const ctx = useContext(Quotas);
   const ref = useRef<HTMLButtonElement>(null);
   const present = !!ctx?.items.length;
@@ -655,9 +679,9 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
     <span
       aria-hidden
       className={cn(
-        "size-1.5 shrink-0 rounded-full",
+        "size-2 shrink-0 rounded-full",
         s.severity === "critical" ? "bg-red-solid" : "bg-orange-solid",
-        compact && "absolute right-1 top-1",
+        compact && "absolute top-1.5 right-1.5",
       )}
     />
   ) : null;
@@ -666,13 +690,18 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
     <Button
       type="button"
       variant="ghost"
+      size="sm"
       ref={ref}
       title={s.label}
       aria-label={s.label}
       aria-haspopup="dialog"
       className={cn(
-        "relative gap-1 rounded-xl border border-border bg-card text-xs shadow-inset-card",
-        compact ? "size-9 px-0" : "h-10 w-full justify-start px-2",
+        "relative min-w-0 font-medium transition-colors",
+        compact
+          ? "size-9 justify-center rounded-lg border-0 p-0 text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+          : standalone
+            ? "h-11 w-full justify-start gap-2.5 rounded-xl border border-border bg-popover px-3 text-sm text-foreground shadow-inset-card hover:bg-accent/60"
+            : "h-9 w-full justify-start gap-2.5 rounded-lg border-0 px-2 text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
       onClick={(e) => ctx.open(e.currentTarget)}
     >
@@ -680,20 +709,36 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
         <DualArc windows={s.windows} />
       ) : (
         <>
-          {s.current ? (
-            <ProviderLogo kind={s.kind} className="size-5 shrink-0" />
-          ) : (
-            <Gauge className="size-4 shrink-0" />
-          )}
-          <span className="min-w-0 flex-1 truncate text-left font-semibold">{s.name}</span>
-          {s.windows.length > 0 && (
-            <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
-              {s.windows.map((w) => [w.label, w.text].filter(Boolean).join(" ")).join(" · ")}
+          <span className="flex w-7 shrink-0 items-center justify-center">
+            {s.current ? (
+              <ProviderLogo kind={s.kind} className="size-5 shrink-0" />
+            ) : (
+              <Gauge size={16} aria-hidden />
+            )}
+          </span>
+          <span
+            className={cn("min-w-0 flex-1 truncate text-left", s.current && !standalone && "text-foreground")}
+          >
+            {s.current ? s.name : "Quota"}
+          </span>
+          {s.current && (s.primaryWindow || dot) ? (
+            <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-normal text-muted-foreground tabular-nums">
+              {s.primaryWindow ? (
+                <span className="dex-quota-summary">
+                  {s.primaryWindow.label ? (
+                    <span className="dex-quota-period">{s.primaryWindow.label} </span>
+                  ) : null}
+                  <span>{s.primaryWindow.text}</span>
+                </span>
+              ) : null}
+              {dot}
             </span>
+          ) : (
+            dot
           )}
         </>
       )}
-      {dot}
+      {compact ? dot : null}
     </Button>
   );
 }
@@ -764,8 +809,8 @@ export function QuotaRow({
 
   return (
     <section aria-label={name + " quota"} className="min-w-0 text-xs [overflow-wrap:anywhere]">
-      <Tray>
-        <div className="px-2 pb-2">
+      <InsetCard>
+        <div className="px-3 py-2.5">
           <div className="flex min-h-8 flex-wrap items-center gap-x-1.5">
             <ProviderLogo kind={providerKind(p)} className="size-5 shrink-0" />
             <h4 className="min-w-0 flex-1 text-sm font-bold">{inline ? "Quota" : name}</h4>
@@ -789,22 +834,22 @@ export function QuotaRow({
               </time>
             ) : null}
           </div>
+          {(message || p.error || data?.problem) && (
+            <div
+              className={cn("pt-1.5", item.severity === "critical" ? "text-red" : "text-muted-foreground")}
+            >
+              {message && <p role="status">{message}</p>}
+              {(p.error || data?.problem) && <p role="alert">{p.error || data?.problem}</p>}
+            </div>
+          )}
         </div>
-        {(message || p.error || data?.problem) && (
-          <div
-            className={cn("px-2 pb-2", item.severity === "critical" ? "text-red" : "text-muted-foreground")}
-          >
-            {message && <p role="status">{message}</p>}
-            {(p.error || data?.problem) && <p role="alert">{p.error || data?.problem}</p>}
-          </div>
-        )}
         {windows.length > 0 && (
-          <InsetCard className="divide-y divide-border">
+          <div className="divide-y divide-border border-t border-border">
             {windows.map((w) => {
               const older = w.expired || stale;
 
               return (
-                <div key={w.key} className="px-2.5 py-2 tabular-nums">
+                <div key={w.key} className="px-3 py-2 tabular-nums">
                   <div className="flex items-start gap-1.5 text-sm leading-tight">
                     <span className="min-w-0 flex-1 font-medium">{w.label}</span>
                     {w.period && w.period !== w.label && (
@@ -836,9 +881,9 @@ export function QuotaRow({
                 </div>
               );
             })}
-          </InsetCard>
+          </div>
         )}
-      </Tray>
+      </InsetCard>
     </section>
   );
 }
