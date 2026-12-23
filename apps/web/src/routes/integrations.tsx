@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, Plus, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import {
   getBotIntegrationsQueryKey,
   getSharedIntegrationsOptions,
@@ -76,7 +76,6 @@ export function IntegrationsPage({
   const [draft, setDraft] = useState<McpDraft>();
   const [createSkillOpen, setCreateSkillOpen] = useState(false);
   const [createSecretOpen, setCreateSecretOpen] = useState(false);
-  const pluginUploadRef = useRef<HTMLInputElement>(null);
 
   const mcpHeading = useRef<HTMLHeadingElement>(null);
   const skillsHeading = useRef<HTMLHeadingElement>(null);
@@ -137,7 +136,7 @@ export function IntegrationsPage({
           ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"} · Inspect SKILL.md files or install from the catalog.`
           : "Shared skills and Skill catalog."
         : mode === "plugins"
-          ? "Manage installed plugins, permissions, and webhook or poll Sources."
+          ? "Manage plugin source code, permissions, and webhook or poll Sources."
           : "Shared encrypted vault secrets and 1Password CLI configuration.";
 
   return (
@@ -168,17 +167,7 @@ export function IntegrationsPage({
           >
             <Plus aria-hidden />
           </Button>
-        ) : mode === "plugins" ? (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Upload plugin ZIP"
-            className="size-11 rounded-lg sm:hidden"
-            onClick={() => pluginUploadRef.current?.click()}
-          >
-            <Upload aria-hidden />
-          </Button>
-        ) : (
+        ) : mode === "plugins" ? null : (
           <Button
             variant="ghost"
             size="icon"
@@ -211,17 +200,7 @@ export function IntegrationsPage({
             <Plus aria-hidden />
             <span>New skill</span>
           </Button>
-        ) : mode === "plugins" ? (
-          <Button
-            size="sm"
-            aria-label="Upload plugin ZIP"
-            className="rounded-lg px-3"
-            onClick={() => pluginUploadRef.current?.click()}
-          >
-            <Upload aria-hidden />
-            <span>Upload ZIP</span>
-          </Button>
-        ) : (
+        ) : mode === "plugins" ? null : (
           <Button
             size="sm"
             aria-label="Add secret"
@@ -235,7 +214,7 @@ export function IntegrationsPage({
       }
     >
       {mode === "plugins" ? (
-        <PluginsWorkbench heading={pluginsHeading} fileInputRef={pluginUploadRef} />
+        <PluginsWorkbench heading={pluginsHeading} />
       ) : mode === "secrets" ? (
         <SecretsWorkbench
           scope={{ kind: "shared" }}

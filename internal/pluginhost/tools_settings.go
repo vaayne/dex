@@ -49,10 +49,23 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err != nil {
 		return nil, err
 	}
-	if err := q.ClearBotPluginTools(ctx, req.BotId); err != nil {
-		return nil, err
+	requested := make(map[api.BotPluginToolRef]bool, len(req.Body.Tools))
+	for _, ref := range req.Body.Tools {
+		requested[ref] = true
+	}
+	for ref := range selected {
+		if !requested[ref] {
+			if _, err := q.DeletePluginToolGrant(ctx, sqlc.DeletePluginToolGrantParams{
+				BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool,
+			}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	for _, ref := range req.Body.Tools {
+		if selected[ref] {
+			continue
+		}
 		row, err := q.GetInstalledPlugin(ctx, ref.Plugin)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, invalid("plugin " + ref.Plugin + " is not installed")
@@ -64,7 +77,7 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 		if err != nil {
 			return nil, err
 		}
-		if findTool(m, ref.Tool) == nil || (row.ToolsEnabled == 0 && !selected[ref]) {
+		if findTool(m, ref.Tool) == nil || row.ToolsEnabled == 0 {
 			return nil, invalid("new grants require a tool in an enabled Tools module")
 		}
 		if err := q.AddBotPluginTool(ctx, sqlc.AddBotPluginToolParams{BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool}); err != nil {

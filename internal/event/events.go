@@ -27,11 +27,21 @@ type Object struct {
 	Key  string `json:"key"`
 }
 
+// ArtifactReference identifies an immutable version published by the Source's Plugin.
+type ArtifactReference struct {
+	ID      string `json:"id"`
+	Version int64  `json:"version"`
+	Title   string `json:"title"`
+}
+
+const MaxArtifactReferences = 8
+
 // Event is one change normalized by a Source adapter. OccurredAt is in Unix milliseconds.
 type Event struct {
 	SourceID, BotID                string
 	ReceiptKey, ChangeKey, Type    string
 	Objects                        []Object
+	Artifacts                      []ArtifactReference
 	Revision, Title, URL, Summary  string
 	AuthorLogin, AuthorAssociation string
 	OccurredAt                     int64
@@ -124,7 +134,7 @@ func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(con
 func prepare(event Event) (string, error) {
 	if !validKey(event.SourceID) || !validKey(event.BotID) || !validKey(event.ReceiptKey) ||
 		!validKey(event.Type) || !validKey(event.ChangeKey) || event.OccurredAt <= 0 ||
-		len(event.Objects) > 16 || len(event.Revision) > 512 ||
+		len(event.Objects) > 16 || len(event.Artifacts) > MaxArtifactReferences || len(event.Revision) > 512 ||
 		!validText(event.Title, 200) || !validText(event.Summary, 2000) ||
 		!validText(event.AuthorLogin, 128) || !validText(event.AuthorAssociation, 128) ||
 		event.TrustedMonitor && (event.Revision == "" || len(event.Objects) == 0) {
@@ -174,11 +184,19 @@ func accept(ctx context.Context, q *sqlc.Queries, event Event, refs string) (Rec
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Receipt{}, err
 	}
+	artifacts := "[]"
+	if len(event.Artifacts) != 0 {
+		data, err := json.Marshal(event.Artifacts)
+		if err != nil {
+			return Receipt{}, err
+		}
+		artifacts = string(data)
+	}
 	now := time.Now().UnixMilli()
 	if _, err := q.StoreEvent(ctx, sqlc.StoreEventParams{
 		ID: id, Namespace: namespace, ChangeKey: change, EventType: event.Type, Objects: refs,
 		Revision: event.Revision, Summary: event.Summary, SourceUrl: event.URL, OccurredAt: event.OccurredAt, ReceivedAt: now,
-		AuthorLogin: event.AuthorLogin, AuthorAssociation: event.AuthorAssociation,
+		AuthorLogin: event.AuthorLogin, AuthorAssociation: event.AuthorAssociation, Artifacts: artifacts,
 		SourceID: sql.NullString{String: event.SourceID, Valid: true}, Title: event.Title,
 		TrustedBotID: sql.NullString{String: event.BotID, Valid: event.TrustedMonitor},
 	}); err != nil {

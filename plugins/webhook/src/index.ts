@@ -51,4 +51,23 @@ async function webhook(request: WebhookRequest): Promise<WebhookResult> {
   return { response: { status: 204 }, receiptKey, events: [payload] };
 }
 
-globalThis.dexPlugin = { webhook };
+export default definePlugin({
+  "apiVersion": 2,
+  "name": "webhook",
+  "version": "2.0.0",
+  "sources": {
+    "config": {
+      "schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "secrets": [
+        "webhookSecret"
+      ]
+    },
+    "webhook": {
+      "maxBody": 1048576
+    }
+  },
+  handlers: { webhook }
+});

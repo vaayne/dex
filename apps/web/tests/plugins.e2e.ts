@@ -98,16 +98,17 @@ test("shows GitHub as a Source module in the install review", async ({ app, scre
   await screen.getByRole("button", "Install github", { exact: true }).tap();
   const review = screen.getByRole("dialog", "Install github");
   await expect(review.getByText("Sources", { exact: true })).toBeVisible();
-  await expect(review.getByText(/https:\/\/api\.github\.com/)).toBeVisible();
+  await expect(review.getByText("GET https://api.github.com", { exact: true })).toBeVisible();
+  await expect(review.getByText("HEAD https://api.github.com", { exact: true })).toBeVisible();
   await expect(review.getByText("Tools", { exact: true })).toHaveCount(0);
 });
 
-test("uploads a tools-only package and grants one tool to a Bot", async ({ app, browser, screen }) => {
+test("uploads a tools-only source file and grants one tool to a Bot", async ({ app, browser, screen }) => {
   await app.open("/integrations?section=plugins");
-  await browser.locator('input[aria-label="Upload a plugin ZIP"]').setInputFiles({
-    name: "browser-tools.zip",
-    mimeType: "application/zip",
-    buffer: await readFile(new URL("./fixtures/browser-tools.zip", import.meta.url)),
+  await browser.locator('input[aria-label="Upload a plugin file"]').setInputFiles({
+    name: "browsertools.ts",
+    mimeType: "text/plain",
+    buffer: await readFile(new URL("./fixtures/browsertools.ts", import.meta.url)),
   });
   const review = screen.getByRole("dialog", "Install browsertools");
   await expect(review.getByText("Tools", { exact: true })).toBeVisible();
@@ -135,11 +136,9 @@ test("uploads a tools-only package and grants one tool to a Bot", async ({ app, 
 
 test("previews a poll without changing recorded history or the cursor", async ({ app, browser, screen }) => {
   await app.open("/integrations?section=plugins");
-  await browser.locator('input[aria-label="Upload a plugin ZIP"]').setInputFiles({
-    name: "browser-feed.zip",
-    mimeType: "application/zip",
-    buffer: await readFile(new URL("./fixtures/browser-feed.zip", import.meta.url)),
-  });
+  await browser
+    .locator('input[aria-label="Upload a plugin directory"]')
+    .setInputFiles("tests/fixtures/browserfeed");
   await expect(screen.getByRole("dialog", "Install browserfeed")).toBeVisible();
   await screen.getByRole("button", "Confirm install", { exact: true }).tap();
   await screen.getByRole("button", "Enable browserfeed Sources", { exact: true }).tap();
@@ -189,4 +188,77 @@ test("previews a poll without changing recorded history or the cursor", async ({
   await screen.getByRole("button", "Refresh events", { exact: true }).tap();
   await expect(screen.getByText("First poll page", { exact: true })).toBeVisible();
   await expect(screen.getByText("Next poll page", { exact: true })).toHaveCount(0);
+  await app.open("/integrations?section=plugins");
+  await screen.getByLabel("Search plugins").fill("browserfeed");
+  await screen.getByRole("button", "Logs", { exact: true }).tap();
+  const logs = screen.getByRole("dialog", "browserfeed logs");
+  await expect(logs.getByText("Read browser feed page", { exact: true }).first()).toBeVisible();
+});
+
+test("creates a plugin from the source editor", async ({ app, screen }) => {
+  await app.open("/integrations?section=plugins");
+  await screen.getByRole("button", "New plugin", { exact: true }).tap();
+  await screen.getByLabel("Entry filename").fill("browsernew.ts");
+  await screen
+    .getByLabel("Source code")
+    .fill(
+      (await readFile(new URL("./fixtures/browsertools.ts", import.meta.url), "utf8")).replace(
+        '"browsertools"',
+        '"browsernew"',
+      ),
+    );
+  await screen.getByRole("button", "Review plugin", { exact: true }).tap();
+  await expect(screen.getByRole("dialog", "Install browsernew")).toBeVisible();
+  await screen.getByRole("button", "Confirm install", { exact: true }).tap();
+  await screen.getByLabel("Search plugins").fill("browsernew");
+  await expect(screen.getByRole("button", "Enable browsernew Tools", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Edit browsernew.ts", { exact: true }).tap();
+  await expect(screen.getByLabel("Source code")).toHaveValue(/"browsernew"/);
+});
+
+test("keeps the active version after a bad edit and requires approval for new permissions", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/integrations?section=plugins");
+  const url = new URL(await browser.url());
+
+  if (url.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
+
+  const source = (await readFile(new URL("./fixtures/browsertools.ts", import.meta.url), "utf8")).replace(
+    '"browsertools"',
+    '"browserreload"',
+  );
+
+  const draft = await fetch(new URL("/api/settings/plugins/source/file?path=browserreload.ts", url), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content: source }),
+  });
+
+  expect(draft.status).toBe(200);
+  await app.open("/integrations?section=plugins");
+  await screen.getByLabel("Search plugins").fill("browserreload");
+  await screen.getByRole("button", "Enable browserreload Tools", { exact: true }).tap();
+  await screen.getByRole("button", "Approve and enable", { exact: true }).tap();
+  await screen.getByRole("button", "Edit browserreload.ts", { exact: true }).tap();
+  await screen.getByLabel("Source code").fill("export default (");
+  await screen.getByRole("button", "Save source", { exact: true }).tap();
+  await expect(screen.getByText("Reload failed", { exact: true }).first()).toBeVisible();
+  await screen.getByRole("button", "Done", { exact: true }).tap();
+  await expect(screen.getByRole("button", "Disable browserreload Tools", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Edit browserreload.ts", { exact: true }).tap();
+  await screen
+    .getByLabel("Source code")
+    .fill(source.replace('"token"', '"token", "extraToken"').replace('"1.0.0"', '"1.1.0"'));
+  await screen.getByRole("button", "Save source", { exact: true }).tap();
+  await expect(screen.getByText("Approval required", { exact: true }).first()).toBeVisible();
+  await screen.getByRole("button", "Done", { exact: true }).tap();
+  await screen.getByRole("button", "Review changes", { exact: true }).tap();
+  await expect(screen.getByRole("dialog").getByText("Credential extraToken", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Approve update", { exact: true }).tap();
+  await expect(screen.getByText("Source active", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Logs", { exact: true }).tap();
+  await expect(screen.getByText("No recent logs.", { exact: true })).toBeVisible();
 });

@@ -36,7 +36,10 @@ export function WorkbenchSearch({
         value={value}
         maxLength={200}
         placeholder={placeholder}
-        className={cn("h-8 rounded-lg pl-8", value ? "pr-8" : "")}
+        className={cn(
+          "h-8 rounded-lg pl-8 [&::-webkit-search-cancel-button]:appearance-none",
+          value ? "pr-8" : "",
+        )}
         onChange={(event) => onChange(event.target.value)}
       />
       {value ? (

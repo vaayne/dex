@@ -18,7 +18,7 @@ func TestUserPluginRunsWithAllOuterVMSlotsInUse(t *testing.T) {
 		}
 		t.Cleanup(release)
 	}
-	s, err := New(nil, nil, nil, t.TempDir(), nil, nil)
+	s, err := New(t.Context(), nil, nil, nil, t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestUserPluginReceivesNoReflectedCredential(t *testing.T) {
 		_, _ = w.Write([]byte(secret))
 	}))
 	t.Cleanup(upstream.Close)
-	s, err := New(nil, nil, nil, t.TempDir(), nil, upstream.Client())
+	s, err := New(t.Context(), nil, nil, nil, t.TempDir(), nil, upstream.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestUserPluginReceivesNoReflectedCredential(t *testing.T) {
 
 func TestUserReadsRSSAndAtomWithoutResolvingXMLResources(t *testing.T) {
 	t.Parallel()
-	s, err := New(nil, nil, nil, t.TempDir(), nil, nil)
+	s, err := New(t.Context(), nil, nil, nil, t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestUserPluginDoesNotFollowRedirectsOrOverrideAuthentication(t *testing.T) 
 		w.WriteHeader(http.StatusTemporaryRedirect)
 	}))
 	t.Cleanup(upstream.Close)
-	s, err := New(nil, nil, nil, t.TempDir(), nil, upstream.Client())
+	s, err := New(t.Context(), nil, nil, nil, t.TempDir(), nil, upstream.Client())
 	if err != nil {
 		t.Fatal(err)
 	}

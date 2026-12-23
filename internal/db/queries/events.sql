@@ -37,12 +37,12 @@ UPDATE events SET task_id = ? WHERE id = ?;
 INSERT INTO events (
     id, source_id, namespace, change_key, event_type, objects, revision, content,
     source_url, occurred_at, received_at, disposition, author_login, author_association,
-    trusted_bot_id, title, summary, received_seq
+    trusted_bot_id, title, summary, artifacts, received_seq
 )
 VALUES (
     @id, @source_id, @namespace, @change_key, @event_type, @objects, @revision, '',
     @source_url, @occurred_at, @received_at, 'unmatched', @author_login, @author_association,
-    @trusted_bot_id, @title, @summary, (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL)
+    @trusted_bot_id, @title, @summary, coalesce(nullif(sqlc.arg(artifacts), ''), '[]'), (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL)
 ) RETURNING *;
 
 -- name: ListSourceEventHistory :many
@@ -51,9 +51,9 @@ ORDER BY received_seq DESC LIMIT @max_rows;
 
 -- name: ClearExpiredEventBodies :execrows
 -- Pass the 30-day cutoff. Keep old events and rows held by intake, batches or Tasks.
-UPDATE events SET title = '', summary = '', source_url = '', author_login = '', author_association = ''
+UPDATE events SET title = '', summary = '', source_url = '', author_login = '', author_association = '', artifacts = '[]'
 WHERE source_id IS NOT NULL AND received_at <= CAST(@cutoff AS INTEGER)
-  AND (title <> '' OR summary <> '' OR source_url <> '' OR author_login <> '' OR author_association <> '')
+  AND (title <> '' OR summary <> '' OR source_url <> '' OR author_login <> '' OR author_association <> '' OR artifacts <> '[]')
   AND task_id IS NULL AND NOT EXISTS (SELECT 1 FROM event_holds h WHERE h.event_id = events.id)
   AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.matched_event_id = events.id)
   AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.id = events.source_id AND events.received_seq > s.consumed_seq

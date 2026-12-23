@@ -292,6 +292,7 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 		if err != nil {
 			return err
 		}
+		input.OwnerInput = true
 		input.Changed = s.activityChanged
 		sub, err := s.engine.Continue(ctx, ref, requestID, input)
 		if err != nil {

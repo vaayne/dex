@@ -51,15 +51,18 @@ var (
 
 // Version is one immutable publish. Number starts at 1.
 type Version struct {
-	Number    int       `json:"-"`
-	FileName  string    `json:"fileName"`
-	Size      int64     `json:"size"`
-	MimeType  string    `json:"mimeType"`
-	BotID     string    `json:"botId"`
-	SessionID int64     `json:"sessionId"`
-	RequestID string    `json:"requestId"`
-	Source    string    `json:"sourcePath"`
-	CreatedAt time.Time `json:"createdAt"`
+	PluginName   string    `json:"pluginName,omitempty"`
+	PluginOwner  string    `json:"pluginOwner,omitempty"`
+	PublishTitle string    `json:"publishTitle,omitempty"`
+	Number       int       `json:"-"`
+	FileName     string    `json:"fileName"`
+	Size         int64     `json:"size"`
+	MimeType     string    `json:"mimeType"`
+	BotID        string    `json:"botId"`
+	SessionID    int64     `json:"sessionId"`
+	RequestID    string    `json:"requestId"`
+	Source       string    `json:"sourcePath"`
+	CreatedAt    time.Time `json:"createdAt"`
 }
 
 // Artifact is a stable ID and a label for a group of Versions. Versions are in ascending order.

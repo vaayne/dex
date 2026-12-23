@@ -72,7 +72,7 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	vault := vaulttest.Open(t, conn, dir)
-	s, err := New(conn, nil, vault, dir, []Builtin{{Manifest: github.Manifest, Script: github.Script}}, client)
+	s, err := New(t.Context(), conn, nil, vault, dir, []Builtin{{Manifest: github.Manifest, Script: github.Script}}, client)
 	if err != nil {
 		t.Fatal(err)
 	}

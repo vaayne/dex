@@ -1,3 +1,4 @@
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
 import { SourceEventRow } from "./source";
@@ -24,4 +25,25 @@ test("the Owner sees event text literally and can follow only a safe HTTPS link"
 
   expect(safe).toContain('href="https://example.com/entry"');
   expect(safe).toContain('rel="noreferrer"');
+});
+
+test("the Owner can open the exact Artifact version from an event", async () => {
+  const event = {
+    type: "feed.entry",
+    changeKey: "entry-1",
+    objects: [],
+    occurredAt: 1760000000000,
+    artifacts: [{ id: "report", version: 3, title: "Weekly report" }],
+  };
+
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => <SourceEventRow event={event} /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+
+  await router.load();
+  const html = renderToStaticMarkup(<RouterProvider router={router} />);
+
+  expect(html).toContain("Weekly report");
+  expect(html).toContain("/artifacts?artifact=report&amp;version=3");
 });

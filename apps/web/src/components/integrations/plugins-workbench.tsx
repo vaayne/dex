@@ -1,7 +1,7 @@
-import { useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Puzzle } from "lucide-react";
+import { FolderOpen, Plus, Puzzle, Upload } from "lucide-react";
 import {
   listBotPluginToolsOptions,
   listPluginsOptions,
@@ -19,18 +19,21 @@ import {
 import type {
   BotPluginToolRef,
   InstalledPlugin,
-  PluginManifest,
   PluginPackageInput,
   PluginPackageView,
 } from "../../api/generated/types.gen";
 import { Confirm } from "../confirm";
 import { Failure, Loading } from "../feedback";
+import { NewPluginDialog, readPluginUpload } from "./plugin-source";
+import { PluginDraft, PluginSourceEditor } from "./plugin-draft";
+import { PluginLogs } from "./plugin-logs";
+import { ModulePermissions, PermissionChanges } from "./plugin-permissions";
 import { Note, Section } from "../page";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { ConfigField, ConfigSchema, parseConfig, PluginEditDialog, PluginSecretDialog } from "./plugin-form";
 import { SourceEditor, SourceRows } from "./sources-workbench";
-import { DrawerCard, WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
+import { WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
 
 type Candidate = { input: PluginPackageInput; view: PluginPackageView };
 
@@ -39,31 +42,30 @@ type ModuleName = "sources" | "tools";
 function useRefreshPlugins() {
   const client = useQueryClient();
 
-  return () =>
-    Promise.all([
+  return async () => {
+    await Promise.all([
       client.invalidateQueries({ queryKey: listPluginsOptions().queryKey }),
       client.invalidateQueries({ queryKey: listSourcesOptions().queryKey }),
       client.invalidateQueries({ queryKey: [{ _id: "listBotPluginTools" }] }),
       client.invalidateQueries({ queryKey: [{ _id: "getSource" }] }),
       client.invalidateQueries({ queryKey: [{ _id: "getSourceSession" }] }),
     ]);
+  };
 }
 
-export function PluginsWorkbench({
-  heading,
-  fileInputRef,
-}: {
-  heading?: RefObject<HTMLHeadingElement | null>;
-  fileInputRef: RefObject<HTMLInputElement | null>;
-}) {
-  const query = useQuery(listPluginsOptions());
+export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingElement | null> }) {
+  const [createOpen, setCreateOpen] = useState(false);
+  const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const refresh = useRefreshPlugins();
   const [candidate, setCandidate] = useState<Candidate>();
+  const [builtinSource, setBuiltinSource] = useState<string>();
   const [search, setSearch] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const directoryInput = useRef<HTMLInputElement>(null);
 
   const inspect = useMutation({
-    mutationFn: async (file: File) => {
-      const input = { package: await encodeZip(file) };
+    mutationFn: async (source: PluginPackageInput | File[]) => {
+      const input = Array.isArray(source) ? await readPluginUpload(source) : source;
       const { data: view } = await inspectPlugin({ body: input, throwOnError: true });
 
       return { input, view };
@@ -79,13 +81,15 @@ export function PluginsWorkbench({
       }),
     onSuccess: async () => {
       await refresh();
+      setCreateOpen(false);
       setCandidate(undefined);
     },
   });
 
   const installed = query.data?.installed ?? [];
   const queryText = search.trim().toLowerCase();
-  const update = installed.some((item) => item.manifest.name === candidate?.view.manifest.name);
+  const previous = installed.find((item) => item.manifest.name === candidate?.view.manifest.name);
+  const drafts = (query.data?.drafts ?? []).filter(({ name }) => name.toLowerCase().includes(queryText));
 
   const matches = ({ manifest }: PluginPackageView) =>
     [manifest.name, ...(manifest.tools?.definitions ?? []).map((tool) => tool.name)].some((value) =>
@@ -104,34 +108,86 @@ export function PluginsWorkbench({
       {query.data && !query.data.available ? <Note tone="warn">The plugin host is unavailable.</Note> : null}
       {query.data?.available ? (
         <>
-          <div className="max-w-72">
-            <WorkbenchSearch
-              id="plugins-search"
-              label="Search plugins"
-              placeholder="Filter plugins…"
-              value={search}
-              onChange={setSearch}
-            />
-          </div>
-          <input
-            ref={fileInputRef}
-            aria-label="Upload a plugin ZIP"
-            type="file"
-            accept=".zip,application/zip"
-            disabled={inspect.isPending || install.isPending}
-            className="sr-only"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="w-full max-w-72">
+              <WorkbenchSearch
+                id="plugins-search"
+                label="Search plugins"
+                placeholder="Filter plugins…"
+                value={search}
+                onChange={setSearch}
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { label: "file", ref: fileInput, Icon: Upload },
+                  { label: "directory", ref: directoryInput, Icon: FolderOpen },
+                ] as const
+              ).map(({ label, ref, Icon }) => (
+                <div key={label}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 rounded-lg"
+                    disabled={inspect.isPending || install.isPending}
+                    onClick={() => ref.current?.click()}
+                  >
+                    <Icon aria-hidden />
+                    Upload {label}
+                  </Button>
+                  <input
+                    ref={ref}
+                    aria-label={`Upload a plugin ${label}`}
+                    type="file"
+                    accept={label === "file" ? ".ts,.js" : undefined}
+                    webkitdirectory={label === "directory" ? "" : undefined}
+                    disabled={inspect.isPending || install.isPending}
+                    hidden
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files ?? []);
+                      event.target.value = "";
 
-              if (file) {
-                install.reset();
-                inspect.mutate(file);
-              }
-            }}
-          />
-          {inspect.isPending ? <Loading label="Inspecting ZIP" bare rows={1} /> : null}
-          {inspect.isError ? <Failure title="Could not inspect the ZIP" error={inspect.error} /> : null}
+                      if (files.length) {
+                        install.reset();
+                        inspect.mutate(files);
+                      }
+                    }}
+                  />
+                </div>
+              ))}
+              <Button
+                size="sm"
+                className="min-h-11 rounded-lg"
+                disabled={inspect.isPending || install.isPending}
+                onClick={() => {
+                  inspect.reset();
+                  setCreateOpen(true);
+                }}
+              >
+                <Plus aria-hidden />
+                New plugin
+              </Button>
+            </div>
+          </div>
+          {!createOpen && inspect.isPending ? <Loading label="Checking source" bare rows={1} /> : null}
+          {!createOpen && inspect.isError ? (
+            <Failure title="Could not inspect the source" error={inspect.error} />
+          ) : null}
+          {drafts.length ? (
+            <Section title="Managed source">
+              <div className="space-y-4">
+                {drafts.map((draft) => (
+                  <PluginDraft
+                    key={draft.name}
+                    draft={draft}
+                    active={installed.find((plugin) => plugin.manifest.name === draft.name)}
+                    refresh={refresh}
+                  />
+                ))}
+              </div>
+            </Section>
+          ) : null}
           <Section title="Installed plugins">
             <div className="space-y-4">
               {installed.filter(matches).map((plugin) => (
@@ -143,8 +199,8 @@ export function PluginsWorkbench({
                   title={queryText ? "No matching plugins" : "No plugins installed"}
                   description={
                     queryText
-                      ? "Change your search to see more packages."
-                      : "Choose a built-in package or upload a ZIP."
+                      ? "Change your search to see more plugins."
+                      : "Create a plugin, upload source code, or install a built-in plugin."
                   }
                 />
               ) : null}
@@ -166,81 +222,81 @@ export function PluginsWorkbench({
                             {[version, sources && "Sources", tools && "Tools"].filter(Boolean).join(" · ")}
                           </p>
                         </div>
-                        {existing?.digest === view.digest ? (
-                          <span className="text-sm text-muted-foreground">Installed</span>
-                        ) : (
+                        <div className="flex flex-wrap items-center gap-2">
                           <Button
-                            variant="outline"
-                            size="xs"
-                            className="rounded-md px-2.5"
-                            disabled={inspect.isPending || install.isPending}
-                            onClick={() => {
-                              install.reset();
-                              setCandidate({ input: { builtin: name }, view });
-                            }}
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setBuiltinSource(`builtin/${name}/index.ts`)}
                           >
-                            {existing ? "Update" : "Install"} {name}
+                            View source
                           </Button>
-                        )}
+                          {existing?.digest === view.digest ? (
+                            <span className="text-sm text-muted-foreground">Installed</span>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              className="rounded-md px-2.5"
+                              disabled={inspect.isPending || install.isPending}
+                              onClick={() => {
+                                install.reset();
+                                setCandidate({ input: { builtin: name }, view });
+                              }}
+                            >
+                              {existing ? "Update" : "Install"} {name}
+                            </Button>
+                          )}
+                        </div>
                       </li>
                     );
                   })}
                 </ul>
               </WorkbenchSurface>
             ) : (
-              <p className="text-sm text-muted-foreground">No matching built-in packages.</p>
+              <p className="text-sm text-muted-foreground">No matching built-in plugins.</p>
             )}
           </Section>
         </>
       ) : null}
+      {createOpen && query.data?.available ? (
+        <NewPluginDialog
+          pending={inspect.isPending}
+          reviewing={Boolean(candidate)}
+          error={inspect.error}
+          close={() => {
+            inspect.reset();
+            setCreateOpen(false);
+          }}
+          review={(input) => {
+            install.reset();
+            inspect.mutate(input);
+          }}
+        />
+      ) : null}
+      {builtinSource ? (
+        <PluginSourceEditor
+          path={builtinSource}
+          close={() => setBuiltinSource(undefined)}
+          refresh={refresh}
+        />
+      ) : null}
       {candidate ? (
         <PluginEditDialog
-          title={`${update ? "Update" : "Install"} ${candidate.view.manifest.name}`}
-          label={update ? "Confirm update" : "Confirm install"}
+          title={`${previous ? "Update" : "Install"} ${candidate.view.manifest.name}`}
+          label={previous ? "Confirm update" : "Confirm install"}
           description={`Review the module permissions for version ${candidate.view.manifest.version}.`}
           pending={install.isPending}
           error={install.error}
           onClose={() => setCandidate(undefined)}
           onSave={() => install.mutate(candidate)}
         >
-          <ModuleDeclaration manifest={candidate.view.manifest} />
+          {previous ? (
+            <PermissionChanges before={previous} after={candidate.view} />
+          ) : (
+            <ModulePermissions view={candidate.view} />
+          )}
         </PluginEditDialog>
       ) : null}
-    </div>
-  );
-}
-
-function ModuleDeclaration({ manifest, only }: { manifest: PluginManifest; only?: ModuleName }) {
-  return (
-    <div className="space-y-3">
-      {(["sources", "tools"] as const).map((name) => {
-        if (only && only !== name) return null;
-        const module = manifest[name];
-
-        if (!module) return null;
-
-        return (
-          <DrawerCard key={name} className="space-y-2 p-4 text-sm break-words">
-            <h4 className="font-semibold">{name === "sources" ? "Sources" : "Tools"}</h4>
-            {name === "sources" && manifest.sources?.webhook ? <p>Signed webhook</p> : null}
-            {name === "sources" && manifest.sources?.poll ? (
-              <p>Poll every {manifest.sources.poll.intervalSeconds} s</p>
-            ) : null}
-            {name === "tools" ? (
-              <p>{manifest.tools?.definitions.map((tool) => tool.name).join(", ")}</p>
-            ) : null}
-            <p>Credentials: {module.config.secrets.join(", ") || "None"}</p>
-            <p>
-              Network:{" "}
-              {(name === "sources"
-                ? manifest.sources?.fetch?.origins.join(", ")
-                : manifest.tools?.fetch?.origins
-                    .map(({ origin, methods }) => `${origin} (${methods.join(", ")})`)
-                    .join(", ")) || "None"}
-            </p>
-          </DrawerCard>
-        );
-      })}
     </div>
   );
 }
@@ -249,7 +305,11 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
   const { manifest } = plugin;
   const path = { name: manifest.name };
   const refresh = useRefreshPlugins();
-  const [dialog, setDialog] = useState<"declaration" | "config" | "source" | "delete" | ModuleName>();
+
+  const [dialog, setDialog] = useState<
+    "declaration" | "config" | "source" | "delete" | "logs" | ModuleName
+  >();
+
   const [secret, setSecret] = useState<string>();
   const close = () => setDialog(undefined);
 
@@ -286,6 +346,9 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
             onClick={() => setDialog("declaration")}
           >
             Permissions
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setDialog("logs")}>
+            Logs
           </Button>
           <Button
             size="sm"
@@ -381,6 +444,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
         );
       })}
       {toggle.isError ? <Failure title="Could not change the module" error={toggle.error} /> : null}
+      {dialog === "logs" ? <PluginLogs name={manifest.name} close={close} /> : null}
       {dialog === "source" ? <SourceEditor plugin={plugin} close={close} /> : null}
       {dialog === "config" ? <ToolsConfig plugin={plugin} close={close} /> : null}
       {dialog === "declaration" ? (
@@ -391,7 +455,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           onClose={close}
           onSave={close}
         >
-          <ModuleDeclaration manifest={manifest} />
+          <ModulePermissions view={plugin} />
         </PluginEditDialog>
       ) : null}
       {dialog === "sources" || dialog === "tools" ? (
@@ -403,13 +467,13 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           onClose={close}
           onSave={() => toggle.mutate({ module: dialog, enabled: true })}
         >
-          <ModuleDeclaration manifest={manifest} only={dialog} />
+          <ModulePermissions view={plugin} only={dialog} />
         </PluginEditDialog>
       ) : null}
       {dialog === "delete" ? (
         <Confirm
           title={`Delete ${manifest.name}`}
-          description="Dex deletes the package, its subscriptions, tools, and credentials. Recorded events and Event Sessions stay available."
+          description="Dex deletes the plugin, its subscriptions, tools, and credentials. Recorded events and Event Sessions stay available."
           confirmLabel="Delete plugin"
           onCancel={close}
           pending={remove.isPending}
@@ -542,15 +606,4 @@ export function BotPluginsWorkbench({ botId }: { botId: string }) {
       </Link>
     </Section>
   );
-}
-
-function encodeZip(file: File): Promise<string> {
-  if (file.size > 5 * 1024 * 1024 + 128 * 1024) return Promise.reject(new Error("The ZIP is too large."));
-
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
-    reader.readAsDataURL(file);
-  });
 }

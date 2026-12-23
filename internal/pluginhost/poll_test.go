@@ -1,11 +1,8 @@
 package pluginhost
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -120,7 +117,7 @@ func newPollHost(t *testing.T) *pollHost {
 		t.Fatal(err)
 	}
 	tasks := task.New(conn, func(int64) {})
-	s, err := New(conn, event.New(conn, tasks), vaulttest.Open(t, conn, dir), dir, nil, nil)
+	s, err := New(t.Context(), conn, event.New(conn, tasks), vaulttest.Open(t, conn, dir), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,25 +161,14 @@ func (h *pollHost) install(manifest, script string) {
 }
 
 func (h *pollHost) inspect(manifest, script string) (api.InstallPluginRequestObject, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for name, data := range map[string]string{"plugin.json": manifest, "index.js": script} {
-		w, err := zw.Create(name)
-		if err != nil {
-			h.t.Fatal(err)
-		}
-		_, _ = w.Write([]byte(data))
-	}
-	if err := zw.Close(); err != nil {
-		h.t.Fatal(err)
-	}
-	encoded := base64.StdEncoding.EncodeToString(buf.Bytes())
-	view, err := h.InspectPlugin(h.t.Context(), api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Package: &encoded}})
+	entry := "index.js"
+	files := sourceFixture(manifest, script)
+	view, err := h.InspectPlugin(h.t.Context(), api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Entry: &entry, Files: &files}})
 	if err != nil {
 		return api.InstallPluginRequestObject{}, err
 	}
 	pkg := view.(api.InspectPlugin200JSONResponse)
-	return api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{Package: &encoded, Digest: pkg.Digest, Permissions: pkg.Permissions}}, nil
+	return api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{Entry: &entry, Files: &files, Digest: pkg.Digest, Permissions: pkg.Permissions}}, nil
 }
 
 func (h *pollHost) must(_ any, err error) {
@@ -224,6 +210,71 @@ func (h *pollHost) events() int { return h.count("SELECT count(*) FROM events") 
 // item is an item.changed Event, which has both rights.
 func item(id, key string) string {
 	return `{"type":"item.changed","changeKey":"change:` + id + `","objects":[{"type":"item","key":"` + key + `"}],"title":"Item ` + key + `","occurredAt":"2026-11-21T03:00:00Z"}`
+}
+
+func TestUserPreviewsPollWithoutChangingPluginData(t *testing.T) {
+	t.Parallel()
+	h := newPollHost(t)
+	ctx := t.Context()
+	manifest := `{"apiVersion":2,"name":"feed","version":"2","sources":{
+		"config":{"schema":{"type":"object"},"secrets":["token"]},
+		"fetch":{"origins":["` + h.feed.srv.URL + `"]},"webhook":{"maxBody":1024},"poll":{"intervalSeconds":60}}}`
+	h.install(manifest, `globalThis.dexPlugin = {
+		webhook() {},
+		async poll() {
+			if (await dex.kv.get("seen")) return {events: []};
+			if (await dex.fs.readText("existing.txt") !== "original" ||
+			    await dex.fs.readBytes("existing.txt") !== "b3JpZ2luYWw=" ||
+			    (await dex.fs.list()).length !== 1 ||
+			    (await dex.fs.stat("existing.txt")).size !== 8 ||
+			    await dex.kv.get("keep") !== true ||
+			    (await dex.kv.list()).length !== 1) throw Error("cannot read plugin data");
+			for (const mutate of [
+				() => dex.kv.set("seen", true),
+				() => dex.kv.delete("keep"),
+				() => dex.fs.writeText("article.txt", "archive"),
+				() => dex.fs.writeBytes("bytes.bin", "AA=="),
+				() => dex.fs.mkdir("new-dir"),
+				() => dex.fs.remove("existing.txt"),
+			]) {
+				try { await mutate(); } catch {}
+			}
+			return {events: [`+item("a", "1")+`]};
+		},
+	};`)
+	if err := h.Data().WriteText(ctx, "feed", "existing.txt", "original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Data().SetKV(ctx, "feed", "keep", []byte("true"), 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Preview can read the stored data and returns the article without changing the store.
+	result, err := h.PreviewSource(ctx, api.PreviewSourceRequestObject{SourceId: h.source.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.(api.PreviewSource200JSONResponse).Events) != 1 {
+		t.Fatalf("preview omitted the article: %+v", result)
+	}
+	if files, err := h.Data().ListFiles(ctx, "feed", "."); err != nil || len(files) != 1 || files[0].Path != "existing.txt" {
+		t.Errorf("preview changed files: %+v, %v", files, err)
+	}
+	if content, err := h.Data().ReadText(ctx, "feed", "existing.txt"); err != nil || content != "original" {
+		t.Errorf("preview changed the existing file: %q, %v", content, err)
+	}
+	if keys, err := h.Data().ListKV(ctx, "feed", ""); err != nil || len(keys) != 1 || keys[0].Key != "keep" {
+		t.Errorf("preview changed KV: %+v, %v", keys, err)
+	}
+
+	// The next regular poll still delivers the article and writes the archive.
+	h.PollDue(ctx)
+	if h.events() != 1 {
+		t.Errorf("regular poll skipped the article: %s", h.lastError())
+	}
+	if content, err := h.Data().ReadText(ctx, "feed", "article.txt"); err != nil || content != "archive" {
+		t.Errorf("regular poll did not archive the article: %q, %v", content, err)
+	}
 }
 
 func TestUserPollsAPageThatCommitsWholeOrNotAtAll(t *testing.T) {

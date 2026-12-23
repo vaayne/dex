@@ -11,7 +11,7 @@ import (
 )
 
 const addBotPluginTool = `-- name: AddBotPluginTool :exec
-INSERT INTO bot_plugin_tools (bot_id, plugin_name, tool_name) VALUES (?, ?, ?)
+INSERT INTO bot_plugin_tools (bot_id, plugin_name, tool_name, grant_token) VALUES (?, ?, ?, lower(hex(randomblob(16))))
 `
 
 type AddBotPluginToolParams struct {
@@ -22,6 +22,15 @@ type AddBotPluginToolParams struct {
 
 func (q *Queries) AddBotPluginTool(ctx context.Context, arg AddBotPluginToolParams) error {
 	_, err := q.db.ExecContext(ctx, addBotPluginTool, arg.BotID, arg.PluginName, arg.ToolName)
+	return err
+}
+
+const bumpPluginGeneration = `-- name: BumpPluginGeneration :exec
+UPDATE plugins SET generation = generation + 1 WHERE name = ?
+`
+
+func (q *Queries) BumpPluginGeneration(ctx context.Context, name string) error {
+	_, err := q.db.ExecContext(ctx, bumpPluginGeneration, name)
 	return err
 }
 
@@ -62,15 +71,6 @@ func (q *Queries) ClaimPluginPoll(ctx context.Context, arg ClaimPluginPollParams
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const clearBotPluginTools = `-- name: ClearBotPluginTools :exec
-DELETE FROM bot_plugin_tools WHERE bot_id = ?
-`
-
-func (q *Queries) ClearBotPluginTools(ctx context.Context, botID string) error {
-	_, err := q.db.ExecContext(ctx, clearBotPluginTools, botID)
-	return err
 }
 
 const createSource = `-- name: CreateSource :one
@@ -131,6 +131,15 @@ func (q *Queries) DeleteInstalledPlugin(ctx context.Context, name string) (int64
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deletePluginDraft = `-- name: DeletePluginDraft :exec
+DELETE FROM plugin_drafts WHERE name = ?
+`
+
+func (q *Queries) DeletePluginDraft(ctx context.Context, name string) error {
+	_, err := q.db.ExecContext(ctx, deletePluginDraft, name)
+	return err
 }
 
 const deletePluginToolGrant = `-- name: DeletePluginToolGrant :execrows
@@ -251,8 +260,19 @@ func (q *Queries) GetInstalledPlugin(ctx context.Context, name string) (GetInsta
 	return i, err
 }
 
+const getPluginDraft = `-- name: GetPluginDraft :one
+SELECT state FROM plugin_drafts WHERE name = ?
+`
+
+func (q *Queries) GetPluginDraft(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getPluginDraft, name)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const getPluginPackage = `-- name: GetPluginPackage :one
-SELECT package FROM plugins WHERE name = ? AND digest = ?
+SELECT script FROM plugins WHERE name = ? AND digest = ?
 `
 
 type GetPluginPackageParams struct {
@@ -262,13 +282,13 @@ type GetPluginPackageParams struct {
 
 func (q *Queries) GetPluginPackage(ctx context.Context, arg GetPluginPackageParams) ([]byte, error) {
 	row := q.db.QueryRowContext(ctx, getPluginPackage, arg.Name, arg.Digest)
-	var package_ []byte
-	err := row.Scan(&package_)
-	return package_, err
+	var script []byte
+	err := row.Scan(&script)
+	return script, err
 }
 
 const getPluginToolState = `-- name: GetPluginToolState :one
-SELECT p.digest, p.generation, p.manifest, p.tools_config
+SELECT p.digest, p.generation, p.manifest, p.tools_config, g.grant_token
 FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ?1 AND g.plugin_name = ?2 AND g.tool_name = ?3 AND p.tools_enabled = 1
 `
@@ -284,6 +304,7 @@ type GetPluginToolStateRow struct {
 	Generation  int64  `json:"generation"`
 	Manifest    string `json:"manifest"`
 	ToolsConfig string `json:"tools_config"`
+	GrantToken  string `json:"grant_token"`
 }
 
 func (q *Queries) GetPluginToolState(ctx context.Context, arg GetPluginToolStateParams) (GetPluginToolStateRow, error) {
@@ -294,6 +315,7 @@ func (q *Queries) GetPluginToolState(ctx context.Context, arg GetPluginToolState
 		&i.Generation,
 		&i.Manifest,
 		&i.ToolsConfig,
+		&i.GrantToken,
 	)
 	return i, err
 }
@@ -426,7 +448,7 @@ func (q *Queries) ListBotPluginTools(ctx context.Context, botID string) ([]ListB
 }
 
 const listBotToolPlugins = `-- name: ListBotToolPlugins :many
-SELECT p.name, p.digest, p.manifest, p.generation, g.tool_name
+SELECT p.name, p.digest, p.manifest, p.generation, g.tool_name, g.grant_token
 FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ? AND p.tools_enabled = 1 ORDER BY p.name, g.tool_name
 `
@@ -437,6 +459,7 @@ type ListBotToolPluginsRow struct {
 	Manifest   string `json:"manifest"`
 	Generation int64  `json:"generation"`
 	ToolName   string `json:"tool_name"`
+	GrantToken string `json:"grant_token"`
 }
 
 func (q *Queries) ListBotToolPlugins(ctx context.Context, botID string) ([]ListBotToolPluginsRow, error) {
@@ -454,6 +477,7 @@ func (q *Queries) ListBotToolPlugins(ctx context.Context, botID string) ([]ListB
 			&i.Manifest,
 			&i.Generation,
 			&i.ToolName,
+			&i.GrantToken,
 		); err != nil {
 			return nil, err
 		}
@@ -504,6 +528,72 @@ func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]ListInstalledPlug
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLegacyPluginPackages = `-- name: ListLegacyPluginPackages :many
+SELECT name, package, digest, manifest FROM plugins WHERE script IS NULL ORDER BY name
+`
+
+type ListLegacyPluginPackagesRow struct {
+	Name     string `json:"name"`
+	Package  []byte `json:"package"`
+	Digest   string `json:"digest"`
+	Manifest string `json:"manifest"`
+}
+
+func (q *Queries) ListLegacyPluginPackages(ctx context.Context) ([]ListLegacyPluginPackagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLegacyPluginPackages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLegacyPluginPackagesRow{}
+	for rows.Next() {
+		var i ListLegacyPluginPackagesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Package,
+			&i.Digest,
+			&i.Manifest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPluginDrafts = `-- name: ListPluginDrafts :many
+SELECT state FROM plugin_drafts ORDER BY name
+`
+
+func (q *Queries) ListPluginDrafts(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPluginDrafts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var state string
+		if err := rows.Scan(&state); err != nil {
+			return nil, err
+		}
+		items = append(items, state)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -662,12 +752,48 @@ func (q *Queries) ListSources(ctx context.Context) ([]Source, error) {
 	return items, nil
 }
 
+const saveLegacyPluginScript = `-- name: SaveLegacyPluginScript :exec
+UPDATE plugins SET script = ?1, manifest = ?2, digest = ?3 WHERE name = ?4
+`
+
+type SaveLegacyPluginScriptParams struct {
+	Script   []byte `json:"script"`
+	Manifest string `json:"manifest"`
+	Digest   string `json:"digest"`
+	Name     string `json:"name"`
+}
+
+func (q *Queries) SaveLegacyPluginScript(ctx context.Context, arg SaveLegacyPluginScriptParams) error {
+	_, err := q.db.ExecContext(ctx, saveLegacyPluginScript,
+		arg.Script,
+		arg.Manifest,
+		arg.Digest,
+		arg.Name,
+	)
+	return err
+}
+
+const savePluginDraft = `-- name: SavePluginDraft :exec
+INSERT INTO plugin_drafts (name, state) VALUES (?, ?)
+ON CONFLICT(name) DO UPDATE SET state = excluded.state
+`
+
+type SavePluginDraftParams struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
+
+func (q *Queries) SavePluginDraft(ctx context.Context, arg SavePluginDraftParams) error {
+	_, err := q.db.ExecContext(ctx, savePluginDraft, arg.Name, arg.State)
+	return err
+}
+
 const savePluginPackage = `-- name: SavePluginPackage :exec
-INSERT INTO plugins (name, package, digest, manifest, sources_enabled, tools_enabled)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+INSERT INTO plugins (name, package, digest, manifest, sources_enabled, tools_enabled, script)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
 ON CONFLICT (name) DO UPDATE SET package = excluded.package, digest = excluded.digest,
-    manifest = excluded.manifest, sources_enabled = excluded.sources_enabled,
-    tools_enabled = excluded.tools_enabled, generation = plugins.generation + 1
+    manifest = excluded.manifest, script = excluded.script, sources_enabled = excluded.sources_enabled,
+    tools_enabled = excluded.tools_enabled
 `
 
 type SavePluginPackageParams struct {
@@ -677,6 +803,7 @@ type SavePluginPackageParams struct {
 	Manifest       string `json:"manifest"`
 	SourcesEnabled int64  `json:"sources_enabled"`
 	ToolsEnabled   int64  `json:"tools_enabled"`
+	Script         []byte `json:"script"`
 }
 
 // Pass the module states after comparing the new package permissions with the old ones.
@@ -688,6 +815,7 @@ func (q *Queries) SavePluginPackage(ctx context.Context, arg SavePluginPackagePa
 		arg.Manifest,
 		arg.SourcesEnabled,
 		arg.ToolsEnabled,
+		arg.Script,
 	)
 	return err
 }

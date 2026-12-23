@@ -8,3 +8,6 @@ var Manifest []byte
 
 //go:embed dist/index.js
 var Script []byte
+
+//go:embed src/index.ts
+var Source []byte

@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
@@ -22,6 +23,7 @@ type feedEntry struct {
 	Title      string `json:"title,omitempty"`
 	URL        string `json:"url,omitempty"`
 	Summary    string `json:"summary,omitempty"`
+	Content    string `json:"content,omitempty"`
 	OccurredAt string `json:"occurredAt,omitempty"`
 }
 
@@ -31,11 +33,16 @@ type xmlFeedEntry struct {
 	Title       string `xml:"title"`
 	Description string `xml:"description"`
 	Summary     string `xml:"summary"`
-	Content     string `xml:"content"`
-	Published   string `xml:"published"`
-	Updated     string `xml:"updated"`
-	PubDate     string `xml:"pubDate"`
-	Links       []struct {
+	Encoded     string `xml:"http://purl.org/rss/1.0/modules/content/ encoded"`
+	Content     struct {
+		Type   string `xml:"type,attr"`
+		Text   string `xml:",chardata"`
+		Markup string `xml:",innerxml"`
+	} `xml:"content"`
+	Published string `xml:"published"`
+	Updated   string `xml:"updated"`
+	PubDate   string `xml:"pubDate"`
+	Links     []struct {
 		Rel  string `xml:"rel,attr"`
 		Href string `xml:"href,attr"`
 		Text string `xml:",chardata"`
@@ -97,8 +104,12 @@ func parseFeed(body, feedURL string) ([]feedEntry, error) {
 }
 
 func (item xmlFeedEntry) entry(base *url.URL) feedEntry {
-	entry := feedEntry{Title: feedText(item.Title, 200)}
-	for _, source := range []string{item.Summary, item.Description, item.Content} {
+	content := cmp.Or(item.Encoded, item.Content.Text)
+	if item.Content.Type == "xhtml" {
+		content = item.Content.Markup
+	}
+	entry := feedEntry{Title: feedText(item.Title, 200), Content: content}
+	for _, source := range []string{item.Summary, item.Description, item.Content.Text} {
 		if entry.Summary = feedText(source, 2000); entry.Summary != "" {
 			break
 		}

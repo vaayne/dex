@@ -43,4 +43,28 @@ async function poll(request: PollRequest<Cursor>): Promise<PollResult<Cursor>> {
   return { events, cursor, again };
 }
 
-globalThis.dexPlugin = { poll };
+export default definePlugin({
+  "apiVersion": 2,
+  "name": "rss",
+  "version": "2.0.0",
+  "sources": {
+    "config": {
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The absolute HTTPS URL of the RSS or Atom feed.",
+            "pattern": "^https://",
+            "maxLength": 2048
+          }
+        }
+      },
+      "secrets": []
+    },
+    "poll": { "intervalSeconds": 300 }
+  },
+  handlers: { poll }
+});

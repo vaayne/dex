@@ -1,13 +1,16 @@
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
+import { Transpiler } from "bun";
 import { runInNewContext } from "node:vm";
-import type { Plugin } from "../sdk";
+import type { Plugin, PluginDeclaration } from "../sdk";
 
 function load(name: string, dex: object): Plugin {
-  const script = readFileSync(new URL(`../${name}/dist/index.js`, import.meta.url), "utf8");
-  const global = { dex, dexPlugin: {} };
-  runInNewContext(script, global);
-  return global.dexPlugin;
+  const source = readFileSync(new URL(`../${name}/src/index.ts`, import.meta.url), "utf8");
+  const script = new Transpiler({ loader: "ts" }).transformSync(source);
+  const declaration: PluginDeclaration = runInNewContext(
+    script.replace("export default ", ""), { dex, definePlugin: (value: PluginDeclaration) => value },
+  );
+  return declaration.handlers;
 }
 
 const time = "2026-12-23T09:00:00Z";

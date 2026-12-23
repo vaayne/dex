@@ -50,6 +50,9 @@ const answerPrefix = "Answer to: "
 
 func questionOf(row sqlc.Question) (Question, error) {
 	q := Question{ID: row.ID, Text: row.Text, Status: row.Status, Action: row.Action.String, Outcome: row.Outcome.String}
+	if q.Action == pluginApprovalAction {
+		q.Action = ""
+	}
 	return q, json.Unmarshal([]byte(row.OptionsJson), &q.Options)
 }
 

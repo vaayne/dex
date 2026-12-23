@@ -25,13 +25,15 @@ func botPluginTools(ctx context.Context, host *pluginhost.Service, rt engine.Ext
 	return extensions
 }
 
+const pluginManagement = "plugin-management"
+
 func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	var edit engine.ExtensionEdit
 	switch {
 	case strings.HasPrefix(input.Origin, "event"):
 		return edit // The engine selects the Event extensions and scopes.
 	case input.Origin == "dream" || strings.Contains(input.Source, "/dream/"):
-		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox", "tasks", engine.TaskDeliveryToolsExtension}
+		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox", "tasks", engine.TaskDeliveryToolsExtension, pluginManagement}
 		edit.Add = []string{"dream-message"}
 		return edit
 	default:
@@ -50,6 +52,11 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		}
 		edit.Add = append(edit.Add, "genui")
 		edit.Plugins = true
+		if input.OwnerInput {
+			edit.Add = append(edit.Add, pluginManagement)
+		} else {
+			edit.Remove = append(edit.Remove, pluginManagement)
+		}
 	}
 	if input.Child {
 		edit.Remove = append(edit.Remove, "work-loop", "front-desk")

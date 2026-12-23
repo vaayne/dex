@@ -294,6 +294,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					return channelTools.Request(ctx, c, bot, op, target)
 				},
 			})...)
+			if pluginHost != nil {
+				optional = append(optional, pluginManagementExtension(rt, pluginHost, sessions.PluginToolCaller))
+			}
 			optional = append(optional, sessions.EventExtensions(id, pluginHost.ReadReviewDiff)...)
 			optional = append(optional, tasktools.TaskExtension(id, rt.CLITools, taskTools), engine.TaskDeliveryTools(), session.ChildExtension(rt.CLITools),
 				session.DreamMessageExtension(id, rt.CLITools, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
@@ -398,11 +401,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := artifacts.Start(); err != nil {
 		return nil, err
 	}
-	a.pluginHost, err = pluginhost.New(conn, events, secrets, cfg.DataDir, cfg.BuiltinPlugins, cfg.PluginHTTPClient)
+	a.pluginHost, err = pluginhost.New(ctx, conn, events, secrets, cfg.DataDir, cfg.BuiltinPlugins, cfg.PluginHTTPClient)
 	if err != nil {
 		return nil, err
 	}
 	pluginHost = a.pluginHost
+	pluginHost.ConfigureArtifacts(artifacts)
 	pluginHost.EventSessionModelReady = sessions.EventSessionModelReady
 	events.OnSource = func(ctx context.Context, id string) {
 		if err := sessions.WakeEventSource(ctx, id); err != nil && ctx.Err() == nil {
@@ -410,6 +414,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	}
 	a.pluginHost.ConfigureTools(taskToolService, func(botID string) { native.MarkStale(botID, "plugin tools changed") })
+	a.pluginHost.ConfigureToolApproval(sessions.ApprovePluginTool)
+	if err := a.pluginHost.StartSources(runCtx); err != nil {
+		return nil, err
+	}
 	if err := jobs.Every("plugin-polls", cmp.Or(cfg.PluginPollCheck, pluginhost.PollCheck), a.pluginHost.PollDue); err != nil {
 		return nil, err
 	}

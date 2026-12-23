@@ -118,6 +118,7 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			input.TaskDelivery = scoped && delivery.ResponsibleSessionID.Int64 == sessionID
 		}
 		if err == nil {
+			input.OwnerInput = s.ownerInput(turn.source)
 			input.Origin = nativeOrigin(turn.source)
 			input.Cwd = request.Target.Cwd
 			hooks.Revoke, err = s.engine.GrantCLIMCP(ctx, s.cliMCP, input, engine.TaskContext{

@@ -18,7 +18,9 @@ export interface Manifest {
 
 export interface SourceModule {
   config: ModuleConfig;
-  fetch?: { origins: string[] };
+  fetch?: FetchPermission[] | { origins: string[]; allowPrivateNetwork?: boolean };
+  allowPrivateNetwork?: boolean;
+  artifacts?: { write: boolean };
   webhook?: { maxBody: number };
   /** Dex polls each Source at least 60 seconds apart. */
   poll?: { intervalSeconds: number };
@@ -26,7 +28,9 @@ export interface SourceModule {
 
 export interface ToolModule {
   config: ModuleConfig;
-  fetch?: { origins: { origin: string; methods: FetchMethod[] }[] };
+  fetch?: FetchPermission[] | { origins: FetchPermission[]; allowPrivateNetwork?: boolean };
+  allowPrivateNetwork?: boolean;
+  artifacts?: { write: boolean };
   /** Each package can declare up to 16 tools. */
   definitions: ToolDefinition[];
 }
@@ -35,6 +39,7 @@ export interface ToolDefinition {
   name: string;
   description: string;
   parameters: Config;
+  approval?: "always";
 }
 
 interface HandlerRequest {
@@ -68,6 +73,7 @@ export interface SourceEvent {
   summary?: string;
   /** Upstream author metadata. Host rules determine Monitor eligibility. */
   author?: { login: string; association: string };
+  artifacts?: { id: string; version: number; title: string }[];
 }
 
 export interface WebhookResult {
@@ -92,14 +98,27 @@ export interface PollResult<Cursor = unknown> {
   again?: boolean;
 }
 
+export interface FetchPermission { origin: string; methods: FetchMethod[] }
+
 export type FetchMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface FetchRequest {
   url: string;
-  method: FetchMethod;
+  method?: FetchMethod;
+  /** Bearer authentication. Do not combine with auth. */
   credential?: Credential;
+  auth?:
+    | { type: "bearer"; credential: Credential }
+    | { type: "header" | "query"; name: string; credential: Credential }
+    | { type: "basic"; username: string; credential: Credential };
   headers?: Record<string, string>;
+  /** Supply at most one body format. */
   body?: string;
+  json?: unknown;
+  form?: Record<string, string>;
+  bodyBase64?: string;
+  timeoutMs?: number;
+  followRedirects?: boolean;
 }
 
 export interface FetchResponse {
@@ -115,6 +134,7 @@ export interface FeedItem {
   title?: string;
   url?: string;
   summary?: string;
+  content?: string;
   occurredAt?: string;
 }
 
@@ -136,9 +156,65 @@ export interface Plugin {
   tools?: Record<string, (request: ToolRequest<any>) => ToolResult | Promise<ToolResult>>;
 }
 
+export interface PluginDeclaration extends Manifest {
+  handlers: Plugin;
+}
+
+export type HashAlgorithm = "sha1" | "sha256" | "sha512";
+export interface FileEntry {
+  path: string;
+  size: number;
+  updatedAt: string;
+  isDir: boolean;
+}
+
+export interface KeyEntry {
+  key: string;
+  size: number;
+  updatedAt: string;
+  expiresAt?: string;
+}
+
 declare global {
-  var dexPlugin: Plugin;
+  function definePlugin(declaration: PluginDeclaration): PluginDeclaration;
   const dex: {
+    artifacts: {
+      /** Up to 10 MiB. Requires the module's approved Artifact write permission. */
+      publish(input: {
+        title: string;
+        filename: string;
+        contentType?: string;
+        artifactId?: string;
+      } & ({ content: string; contentBase64?: never } | { content?: never; contentBase64: string })):
+        Promise<{ id: string; version: number; url: string }>;
+    };
+    fs: {
+      readText(path: string): Promise<string>;
+      writeText(path: string, text: string): Promise<null>;
+      /** Binary file contents use standard Base64. */
+      readBytes(path: string): Promise<string>;
+      writeBytes(path: string, base64: string): Promise<null>;
+      list(path?: string): Promise<FileEntry[]>;
+      stat(path: string): Promise<FileEntry>;
+      mkdir(path: string): Promise<null>;
+      remove(path: string, options?: { recursive?: boolean }): Promise<null>;
+    };
+    kv: {
+      /** Missing and expired keys return null. */
+      get(key: string): Promise<unknown>;
+      set(key: string, value: unknown, options?: { ttlSeconds?: number }): Promise<null>;
+      delete(key: string): Promise<null>;
+      list(prefix?: string): Promise<KeyEntry[]>;
+    };
+    crypto: {
+      /** Hash and HMAC take UTF-8 text and return lowercase hex. */
+      hash(algo: HashAlgorithm, data: string): Promise<string>;
+      hmac(algo: HashAlgorithm, key: string | { credential: Credential }, data: string): Promise<string>;
+      randomUUID(): Promise<string>;
+      /** Request 1 to 65536 bytes. The result uses standard Base64. */
+      randomBytes(n: number): Promise<string>;
+    };
+    log: Record<"info" | "warn" | "error", (message: string, fields?: Config) => Promise<boolean>>;
     /** Webhook only. The signature has the format sha256=<hex>. */
     verifyHmac(input: { credential: Credential; base64: string; signature: string }): Promise<boolean>;
     /** For polls or tools, within the module's network permissions. */
