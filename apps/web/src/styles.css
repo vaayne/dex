@@ -396,6 +396,11 @@ input[type="radio"] {
   color: color-mix(in oklch, var(--red) 85%, var(--foreground));
 }
 
+.dex-process-timeline [data-slot="trace-collapsible-trigger"] {
+  border-radius: 0;
+  background-color: transparent;
+}
+
 .dex-process-head {
   transition-duration: var(--dex-duration-200);
 

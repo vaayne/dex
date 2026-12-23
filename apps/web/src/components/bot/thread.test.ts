@@ -694,7 +694,7 @@ test("user keeps a historical child card without a link after its Bot is deleted
   const html = await render(createElement(Steps, { steps: [child], active: false }));
 
   expect(html).toContain("Child session: Old notes");
-  expect(html).toContain("Session unavailable");
+  expect(html).toContain("Session link unavailable");
   expect(html).not.toContain('href="/b/removed/s/7"');
 });
 

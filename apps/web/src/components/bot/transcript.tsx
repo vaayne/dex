@@ -582,15 +582,15 @@ function ProcessCard({
       data-collapsed={!active && !open ? "true" : undefined}
       data-status={latestUnrecovered ? "error" : undefined}
       className={cn(
-        "dex-process-card flex min-w-0 flex-col gap-1 border border-border bg-background",
-        !active && !open ? "w-fit max-w-full rounded-xl p-0.5" : "w-full rounded-2xl p-1",
+        "dex-process-card flex min-w-0 flex-col gap-1 border-y border-border/70 bg-transparent",
+        !active && !open ? "w-fit max-w-full" : "w-full",
       )}
     >
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 px-1.5 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
         onClick={() => onOpenChange(!open)}
       >
         {icon}
@@ -622,7 +622,7 @@ function ProcessCard({
       <div id={panelId} className="dex-process-collapse" data-open={open} inert={!open}>
         <div className="min-w-0 overflow-hidden">
           {mounted ? (
-            <div className="dex-process-timeline flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card p-2 shadow-inset-card">
+            <div className="dex-process-timeline flex min-w-0 flex-col gap-1 border-l border-border bg-card/40 py-1 pl-2">
               {children}
             </div>
           ) : null}

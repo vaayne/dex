@@ -37,7 +37,7 @@ function ThreadOpen({
   const owner = thread?.botId ?? botId;
 
   if (!thread || !bots.data?.bots.some((bot) => bot.id === owner)) {
-    return <span className="ml-auto text-xs text-muted-foreground">Session unavailable</span>;
+    return <span className="ml-auto text-xs text-muted-foreground">Session link unavailable</span>;
   }
 
   return (
@@ -70,7 +70,7 @@ const stateLabels: Record<ThreadState, string> = {
   idle: "Idle",
   attention: "Needs attention",
   waiting: "Waiting to run",
-  unavailable: "Status unavailable",
+  unavailable: "Live status unavailable",
   running: "Running",
 };
 
@@ -119,8 +119,8 @@ export function ChildCard({ child }: { child: ChildThread }) {
     <section
       aria-label={`Child session: ${child.title}`}
       className={cn(
-        "my-2 min-w-0 rounded-lg border bg-card px-3.5 py-2.5 text-sm transition-colors",
-        state === "running" ? "border-primary/30" : "border-border",
+        "my-2 min-w-0 border-y border-border/70 bg-transparent px-1.5 py-2 text-sm transition-colors",
+        state === "running" ? "border-primary/40" : "border-border/70",
       )}
     >
       <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
