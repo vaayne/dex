@@ -433,7 +433,7 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
     active[0]?.type === "process" && active[0].state === "running" ? active[0] : null;
 
   function expand(command?: string) {
-  
+
   const sheet = matchMedia("(width < 640px), (height < 500px)").matches;
 
     if (sheet && document.activeElement instanceof HTMLElement) document.activeElement.blur();
