@@ -62,6 +62,8 @@ func TestUserInstallsOnlyToolsWithAHandlerAndAValidSchema(t *testing.T) {
 		`[` + tool("file", object) + `,` + tool("file", object) + `]`,
 		`[` + tool("file", `{"type":"string"}`) + `]`,
 		`[` + tool("file", `{"type":"object","properties":{"title":{"type":7}}}`) + `]`,
+		// Go accepts inline flags that the CLI regular expression compiler rejects.
+		`[` + tool("file", `{"type":"object","properties":{"title":{"type":"string","pattern":"(?i)^build"}}}`) + `]`,
 		`[` + strings.Join(many, ",") + `]`,
 	} {
 		if _, _, err := inspect(bad); !errors.Is(err, ErrInvalid) {
