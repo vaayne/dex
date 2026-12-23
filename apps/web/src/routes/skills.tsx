@@ -1,40 +1,31 @@
-import { IntegrationTabs, type IntegrationSection } from "../components/integration-tabs";
-import { useBotId } from "../lib/bot-scope";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import type {
-  BotIntegrations,
-  BotPlugin,
-  IntegrationScope,
-  McpServer,
-  Skill,
-} from "../api/generated/types.gen";
 import {
   getBotIntegrationsOptions,
   getBotIntegrationsQueryKey,
   getSharedIntegrationsQueryKey,
-  listBotPluginsOptions,
-  listVaultOptions,
   reloadBotIntegrationsMutation,
-  setBotPluginsMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { startMcpOAuth, startSharedMcpOAuth } from "../api/generated/sdk.gen";
+import type { BotIntegrations, IntegrationScope, McpServer } from "../api/generated/types.gen";
 import { Failure, Loading } from "../components/feedback";
-import { FramedPage, Mono, Note, Panel, Section } from "../components/page";
+import { McpWorkbench, ReloadMcpButton } from "../components/integrations/mcp-workbench";
+import { BotPluginsWorkbench } from "../components/integrations/plugins-workbench";
+import { SecretsWorkbench } from "../components/integrations/secrets-workbench";
+import { SkillsWorkbench } from "../components/integrations/skills-workbench";
+import { IntegrationTabs, type IntegrationSection } from "../components/integration-tabs";
+import { FramedPage, Note, Section } from "../components/page";
 import { Badge } from "../components/ui/badge";
-import { Button, buttonVariants } from "../components/ui/button";
-import { Switch } from "../components/ui/switch";
-import { Vault } from "../components/vault";
+import { buttonVariants } from "../components/ui/button";
+import { useBotId } from "../lib/bot-scope";
 import {
   isLocalNativeWorkspace,
   isNativeWorkspace,
-  playHaptic,
   runNativeMcpOAuth,
   supportsNativeOAuth,
 } from "../lib/native-host";
-import { cn } from "../lib/utils";
 
 export function BotIntegrationsPage({
   section,
@@ -49,80 +40,26 @@ export function BotIntegrationsPage({
   return (
     <FramedPage
       title="Integrations"
+      description={
+        mode === "mcp"
+          ? "Effective MCP servers for this Bot. Reload applies pending changes when the Bot is idle."
+          : mode === "skills"
+            ? "Effective skills for this Bot across Shared, Bot, and Project levels."
+            : mode === "plugins"
+              ? "Select which enabled plugins expose their tools to this Bot."
+              : "Bot-scoped write-only secrets override shared secrets with the same name."
+      }
       wide
       toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
     >
       {mode === "secrets" ? (
-        <BotSecrets />
+        <SecretsWorkbench key={botId} scope={{ kind: "bot", botId }} />
       ) : mode === "plugins" ? (
-        <PluginTools botId={botId} />
+        <BotPluginsWorkbench botId={botId} />
       ) : (
         <BotCatalog mode={mode} focus={section === mode} />
       )}
     </FramedPage>
-  );
-}
-
-function BotSecrets() {
-  const botId = useBotId();
-  const vault = useQuery(listVaultOptions({ path: { botId } }));
-
-  const botNames = new Set(
-    (vault.data ?? []).filter((entry) => entry.scope === "agent").map((entry) => entry.name),
-  );
-
-  const shared = (vault.data ?? []).filter((entry) => entry.scope === "dex");
-
-  return (
-    <>
-      <div className="mb-6">
-        <Note tone="warn">
-          Put secrets in the vault. Do not paste secret values in sessions, instructions, or skill files. Use
-          vault:NAME to share a reference with the bot.
-        </Note>
-      </div>
-      <Vault key={botId} target={{ scope: "agent", botId }} />
-      <Section
-        title="Shared secrets"
-        caption="Inherited by this Bot from the shared vault. Add a Bot secret with the same name above to override it."
-      >
-        <Panel>
-          {vault.isError ? (
-            <div className="p-4">
-              <Failure error={vault.error} retry={() => void vault.refetch()} />
-            </div>
-          ) : vault.isPending ? (
-            <Loading bare rows={2} />
-          ) : shared.length ? (
-            <ul className="divide-y divide-border">
-              {shared.map((entry) => {
-                const overridden = botNames.has(entry.name);
-
-                return (
-                  <li key={entry.name} className="flex flex-wrap items-center gap-2 px-4 py-3">
-                    <Mono className="min-w-0 flex-1 break-all">vault:{entry.name}</Mono>
-                    {overridden ? (
-                      <Badge variant="outline" className="h-5 px-2 text-xs">
-                        Overridden by bot
-                      </Badge>
-                    ) : (
-                      <Badge variant="secondary" className="h-5 px-2 text-xs">
-                        Shared
-                      </Badge>
-                    )}
-                    <time dateTime={entry.updatedAt} className="text-xs text-muted-foreground">
-                      {new Date(entry.updatedAt).toLocaleString()}
-                    </time>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="px-4 py-3 text-sm text-muted-foreground">No shared secrets configured.</p>
-          )}
-        </Panel>
-      </Section>
-    </>
   );
 }
 
@@ -144,136 +81,41 @@ function BotCatalog({ mode, focus }: { mode: CatalogSection; focus: boolean }) {
   if (!query.data) return <Loading />;
 
   return (
-    <>
+    <div className="space-y-4">
       {query.data.reloadPending && !query.data.errors.length ? (
         <Note>Change waiting for this bot to be idle</Note>
       ) : null}
       <Configuration extensions={query.data} />
       {mode === "skills" ? (
-        <Section
-          title="Skills"
-          headingRef={focus ? focusHeading : undefined}
-          action={<AddLink section="skills" botId={botId} />}
-        >
-          <List
-            items={query.data.skills.map((skill) => (
-              <SkillRow key={skill.name} skill={skill} />
-            ))}
-            empty="No skills available to this Bot."
-          />
-          {query.data.levels?.length ? (
-            <details className="mt-3 text-xs text-muted-foreground">
-              <summary className="cursor-pointer">Skill file levels</summary>
-              <ul className="mt-2 space-y-1 [overflow-wrap:anywhere]">
-                {query.data.levels.map((level) => (
-                  <li key={level.scope}>
-                    {level.scope}: <Mono>{level.dir}/skills/</Mono>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-        </Section>
+        <SkillsWorkbench
+          scope={{ kind: "bot", botId }}
+          heading={focus ? focusHeading : undefined}
+          skills={query.data.skills}
+          levels={query.data.levels}
+          extraActions={<AddLink section="skills" botId={botId} />}
+        />
       ) : (
         <>
-          <Section
-            title="MCP"
-            headingRef={focus ? focusHeading : undefined}
-            caption="Reload refreshes this Bot's tools and MCP connections when it is idle."
-            action={
-              <div className="flex flex-wrap items-center gap-2">
+          <McpWorkbench
+            scope={{ kind: "bot", botId }}
+            heading={focus ? focusHeading : undefined}
+            servers={query.data.servers}
+            extraActions={
+              <>
                 <AddLink section="mcp" botId={botId} />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={reload.isPending}
+                <ReloadMcpButton
+                  pending={reload.isPending}
                   onClick={() => reload.mutate({ path: { botId } })}
-                >
-                  {reload.isPending ? "Reloading…" : "Reload"}
-                </Button>
-              </div>
+                />
+              </>
             }
-          >
-            <List
-              items={query.data.servers.map((server) => (
-                <ServerRow key={server.name} server={server} botId={botId} />
-              ))}
-              empty="No MCP available to this Bot."
-            />
-          </Section>
+          />
           {reload.isError ? (
             <Failure title="Could not reload tools and MCP connections" error={reload.error} />
           ) : null}
         </>
       )}
-    </>
-  );
-}
-
-function PluginTools({ botId }: { botId: string }) {
-  const query = useQuery(listBotPluginsOptions({ path: { botId } }));
-
-  const save = useMutation({
-    ...setBotPluginsMutation(),
-    onSuccess: () => {
-      void query.refetch();
-    },
-  });
-
-  if (query.isError) return <Failure error={query.error} retry={() => void query.refetch()} />;
-
-  if (!query.data) return <Loading />;
-
-  const plugins = query.data.plugins;
-
-  const toggle = (plugin: BotPlugin) => {
-    const selected = plugins.filter((p) => p.selected && p.name !== plugin.name).map((p) => p.name);
-    save.mutate({
-      path: { botId },
-      body: { plugins: plugin.selected ? selected : [...selected, plugin.name] },
-    });
-  };
-
-  return (
-    <Section
-      title="Plugin tools"
-      caption="A selected plugin can use each of its enabled Sources and their secrets. The Bot gets the change when it is idle."
-    >
-      <List
-        items={plugins.map((plugin) => (
-          <li key={plugin.name} className="px-4 py-3 [overflow-wrap:anywhere]">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-medium text-foreground">{plugin.name}</span>
-              <span className="text-xs text-muted-foreground">{plugin.version}</span>
-              {plugin.enabled ? null : <Badge variant="outline">Disabled</Badge>}
-              <span className="flex-1" />
-              <Switch
-                checked={plugin.selected}
-                disabled={save.isPending || (!plugin.enabled && !plugin.selected)}
-                aria-label={`Use ${plugin.name} tools`}
-                onCheckedChange={() => {
-                  playHaptic("light");
-                  toggle(plugin);
-                }}
-              />
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Tools: <Mono>{plugin.tools.join(", ")}</Mono>
-            </p>
-          </li>
-        ))}
-        empty={
-          <>
-            No installed plugin has tools. Install one in{" "}
-            <Link to="/integrations" search={{ section: "plugins" }} className="underline">
-              Integrations → Plugins
-            </Link>
-            .
-          </>
-        }
-      />
-      {save.isError ? <Failure title="Could not save the plugin selection" error={save.error} /> : null}
-    </Section>
+    </div>
   );
 }
 
@@ -330,52 +172,6 @@ export function Configuration({
         </div>
       ) : null}
     </Section>
-  );
-}
-
-function List({ items, empty }: { items: ReactNode[]; empty: ReactNode }) {
-  return (
-    <Panel>
-      {items.length ? (
-        <ul className="divide-y divide-border">{items}</ul>
-      ) : (
-        <p className="px-4 py-3.5 text-xs leading-relaxed text-muted-foreground">{empty}</p>
-      )}
-    </Panel>
-  );
-}
-
-function Header({ name, scope, overrides }: { name: string; scope: Skill["scope"]; overrides: boolean }) {
-  return (
-    <>
-      <span className="font-mono text-xs font-medium text-foreground">{name}</span>
-      <span className="text-xs text-muted-foreground">
-        {scope === "dex" ? "Shared" : scope}
-        {overrides ? ", replaces a wider entry" : ""}
-      </span>
-    </>
-  );
-}
-
-function ManageShared({ section }: { section: IntegrationSection }) {
-  return (
-    <Link to="/integrations" search={{ section }} className="text-xs text-muted-foreground underline">
-      Manage in Integrations
-    </Link>
-  );
-}
-
-function SkillRow({ skill: s }: { skill: Skill }) {
-  return (
-    <li className="px-4 py-3 [overflow-wrap:anywhere]">
-      <div className="flex flex-wrap items-center gap-2">
-        <Header name={s.name} scope={s.scope} overrides={s.overrides} />
-        {s.scope === "dex" ? <ManageShared section="skills" /> : null}
-      </div>
-      <p className={`mt-1 text-xs ${s.error ? "text-red" : "text-muted-foreground"}`}>
-        {s.error ?? s.description}
-      </p>
-    </li>
   );
 }
 
@@ -493,53 +289,5 @@ export function McpServerStatus({ server: s, botView }: { server: McpServer; bot
         <StateBadge name={botView ? "Connection" : "Declaration"} label={state.label} tone={state.tone} />
       ) : null}
     </>
-  );
-}
-
-export function ServerRow({
-  server: s,
-  botId,
-  className,
-}: {
-  server: McpServer;
-  botId?: string;
-  className?: string;
-}) {
-  const shared = s.scope === "dex";
-  // Bot Settings manages only the Bot's own entries. Shared entries are authorized on the global page.
-  const canAuthorize = s.oauth && s.state !== "disabled" && !(botId && shared);
-  const authorizeLabel = s.oauth === "authorize" ? "Authorize" : "Reauthorize";
-  const authorize = useAuthorizeMcp(botId);
-
-  return (
-    <li className={cn("px-4 py-3 [overflow-wrap:anywhere]", className)}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Header name={s.name} scope={s.scope} overrides={s.overrides} />
-        {s.transport ? <Mono>{s.transport}</Mono> : null}
-        {botId && shared ? <ManageShared section="mcp" /> : null}
-        <span className="flex-1" />
-        <McpServerStatus server={s} botView={!!botId} />
-        {canAuthorize ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={authorize.isPending}
-            onClick={() => authorize.mutate({ name: s.name, scope: s.scope })}
-          >
-            {authorize.isPending ? "Authorizing…" : authorizeLabel}
-          </Button>
-        ) : null}
-      </div>
-      {authorize.isError ? (
-        <Failure error={authorize.error} title="Could not complete authorization" />
-      ) : null}
-      {s.oauth === "reauthorize" ? (
-        <p className="mt-1 text-xs text-red">This connection needs a new grant.</p>
-      ) : null}
-      {botId && s.tools.length ? (
-        <p className="mt-1 font-mono text-xs text-muted-foreground">{s.tools.join(", ")}</p>
-      ) : null}
-      {s.error ? <p className="mt-1 text-xs text-red">{s.error}</p> : null}
-    </li>
   );
 }
