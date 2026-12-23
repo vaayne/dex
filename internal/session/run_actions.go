@@ -37,6 +37,9 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 	if err != nil {
 		return err
 	}
+	if isolatedEventSession(conv.ChannelKey) {
+		return eventScopeError()
+	}
 	bot, err := s.q.GetBot(ctx, botID)
 	if err != nil {
 		return err
@@ -186,6 +189,9 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	conv, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
+	}
+	if isolatedEventSession(conv.ChannelKey) {
+		return eventScopeError()
 	}
 	if conv.AbortPending != 0 {
 		return ErrSessionBusy

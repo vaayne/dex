@@ -2,16 +2,14 @@ package pluginhost
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	jsonv1 "encoding/json" // PiG uses the original RawMessage type at its VM boundary.
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -24,9 +22,9 @@ import (
 const (
 	// The package runs as a script. A top-level return must not replace the host's result.
 	loadPackageScript = `;(0, eval)(load("pluginScript"));` + "\n"
-	checkHandlers     = `const p = globalThis.dexPlugin; const t = p?.tools; const h = p?.hooks;
+	checkHandlers     = `const p = globalThis.dexPlugin; const t = p?.tools;
 const names = (o) => o !== null && typeof o === "object" ? Object.keys(o).filter((k) => typeof o[k] === "function") : [];
-return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "function", tools: names(t), hooks: names(h) };`
+return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "function", tools: names(t), legacyHooks: p?.hooks !== undefined };`
 	callWebhook = `return await globalThis.dexPlugin.webhook(load("request"));`
 	callPoll    = `return await globalThis.dexPlugin.poll(load("request"));`
 
@@ -38,10 +36,10 @@ return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "fu
 // errAborted means that the call context ended or the host stopped during the call.
 var errAborted = errors.New("JavaScript execution failed (aborted)")
 
-type fetchFunc func(ctx context.Context, origins []string, a fetchRequest) (fetchResponse, error)
+type fetchFunc func(ctx context.Context, info callInfo, a fetchRequest) (fetchResponse, error)
 
 func newSandbox(dataDir string, fetch fetchFunc) (*codemode.Sandbox, error) {
-	opts := vmbudget.Options(dataDir)
+	opts := vmbudget.PluginOptions(dataDir)
 	opts.TimeoutMs = float64(webhookTimeout.Milliseconds())
 	opts.Globals = globals(fetch)
 	return codemode.NewSandbox(opts)
@@ -51,9 +49,11 @@ type callContextKey struct{}
 
 // callInfo limits the host functions of one call. A nil origins list means no network access.
 type callInfo struct {
-	plugin  string
-	secrets []string
-	origins []string
+	plugin      string
+	credentials map[string]string
+	targets     []fetchTarget
+	sign        bool
+	redactor    *strings.Replacer
 }
 
 func globals(fetch fetchFunc) []codemode.Tool {
@@ -69,20 +69,33 @@ func globals(fetch fetchFunc) []codemode.Tool {
 		return true
 	}
 	return []codemode.Tool{
-		global("dex.hmacSha256", func(_ context.Context, a struct {
-			Key    *string
-			Base64 string
-		}) (string, error) {
-			if a.Key == nil {
-				return "", errors.New("key is required")
+		global("dex.verifyHmac", func(ctx context.Context, a struct {
+			Credential string
+			Base64     string
+			Signature  string
+		}) (bool, error) {
+			info, _ := ctx.Value(callContextKey{}).(callInfo)
+			key := info.credentials[a.Credential]
+			if !info.sign || key == "" {
+				return false, nil
 			}
 			data, err := decodeBase64(a.Base64, maxBody)
 			if err != nil {
-				return "", err
+				return false, err
 			}
-			mac := hmac.New(sha256.New, []byte(*a.Key))
-			_, _ = mac.Write(data)
-			return hex.EncodeToString(mac.Sum(nil)), nil
+			return matchesHMAC(key, a.Signature, data), nil
+		}),
+		global("dex.parseFeed", func(ctx context.Context, a struct{ Body, URL string }) ([]feedEntry, error) {
+			entries, err := parseFeed(a.Body, a.URL)
+			info, _ := ctx.Value(callContextKey{}).(callInfo)
+			for i := range entries {
+				entries[i].Title = info.redact(entries[i].Title)
+				entries[i].Summary = info.redact(entries[i].Summary)
+				if info.redact(entries[i].URL) != entries[i].URL {
+					entries[i].URL = ""
+				}
+			}
+			return entries, err
 		}),
 		global("dex.sha256", func(_ context.Context, a struct{ Base64 string }) (string, error) {
 			data, err := decodeBase64(a.Base64, maxBody)
@@ -92,28 +105,18 @@ func globals(fetch fetchFunc) []codemode.Tool {
 			digest := sha256.Sum256(data)
 			return hex.EncodeToString(digest[:]), nil
 		}),
-		global("dex.timingSafeEqual", func(_ context.Context, a struct{ A, B *string }) (bool, error) {
-			if a.A == nil || a.B == nil {
-				return false, errors.New("a and b are required")
-			}
-			return subtle.ConstantTimeCompare([]byte(*a.A), []byte(*a.B)) == 1, nil
-		}),
 		global("dex.log", func(ctx context.Context, a struct{ Message string }) (bool, error) {
 			info, ok := ctx.Value(callContextKey{}).(callInfo)
 			if !ok || len(a.Message) > 512 || !allowLog() {
 				return false, nil
 			}
-			for _, secret := range info.secrets {
-				if secret != "" {
-					a.Message = strings.ReplaceAll(a.Message, secret, "[secret]")
-				}
-			}
+			a.Message = info.redact(a.Message)
 			slog.InfoContext(ctx, "plugin log", "plugin", info.plugin, "message", a.Message)
 			return true, nil
 		}),
 		global("dex.fetch", func(ctx context.Context, a fetchRequest) (fetchResponse, error) {
 			info, _ := ctx.Value(callContextKey{}).(callInfo)
-			return fetch(ctx, info.origins, a)
+			return fetch(ctx, info, a)
 		}),
 	}
 }
@@ -133,7 +136,7 @@ func global[A, R any](name string, f func(context.Context, A) (R, error)) codemo
 }
 
 func (s *Service) execute(ctx context.Context, script []byte, invocation string, input []byte, timeout time.Duration) (jsonv1.RawMessage, error) {
-	if !vmbudget.Available() {
+	if !vmbudget.PluginAvailable() {
 		return nil, vmbudget.ErrFull
 	}
 	program, err := json.Marshal(string(script))
@@ -148,6 +151,13 @@ func (s *Service) execute(ctx context.Context, script []byte, invocation string,
 		return nil, err
 	}
 	if result.OK {
+		info, _ := ctx.Value(callContextKey{}).(callInfo)
+		if len(result.Value) > maxResult {
+			return nil, errors.New("JavaScript result exceeds the size limit")
+		}
+		if info.containsCredential(string(result.Value)) {
+			return nil, errors.New("JavaScript result contains a credential")
+		}
 		return result.Value, nil
 	}
 	if result.Error.Kind == codemode.ErrorSandbox && result.Error.Message == vmbudget.ErrFull.Error() {
@@ -160,8 +170,65 @@ func (s *Service) execute(ctx context.Context, script []byte, invocation string,
 	return nil, fmt.Errorf("JavaScript execution failed (%s)", result.Error.Kind)
 }
 
-func callContext(ctx context.Context, name string, secrets map[string]string, origins []string) context.Context {
-	values := slices.Collect(maps.Values(secrets))
+func callContext(ctx context.Context, name string, secrets map[string]string, targets []fetchTarget) context.Context {
+	return context.WithValue(ctx, callContextKey{}, newCallInfo(name, secrets, targets))
+}
+
+func newCallInfo(name string, secrets map[string]string, targets []fetchTarget) callInfo {
+	var values []string
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		values = append(values, secret)
+		if escaped, err := json.Marshal(secret); err == nil && string(escaped[1:len(escaped)-1]) != secret {
+			values = append(values, string(escaped[1:len(escaped)-1]))
+		}
+	}
 	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
-	return context.WithValue(ctx, callContextKey{}, callInfo{plugin: name, secrets: values, origins: origins})
+	var replacements []string
+	for _, value := range values {
+		replacements = append(replacements, value, "[secret]")
+	}
+	return callInfo{
+		plugin: name, credentials: secrets, targets: targets, sign: targets == nil,
+		redactor: strings.NewReplacer(replacements...),
+	}
+}
+
+func (info callInfo) redact(value string) string {
+	if info.redactor == nil {
+		return value
+	}
+	return info.redactor.Replace(value)
+}
+
+// containsCredential also checks decoded JSON strings because an upstream can escape a reflected value.
+func (info callInfo) containsCredential(value string) bool {
+	if info.redact(value) != value {
+		return true
+	}
+	if len(info.credentials) == 0 || !strings.Contains(value, "\\") {
+		return false
+	}
+	decoder := jsontext.NewDecoder(strings.NewReader(value))
+	for {
+		token, err := decoder.ReadToken()
+		if err != nil {
+			return false
+		}
+		if token.Kind() == '"' && info.redact(token.String()) != token.String() {
+			return true
+		}
+	}
+}
+
+func credentialHandles(secrets map[string]string) map[string]string {
+	handles := make(map[string]string, len(secrets))
+	for name, value := range secrets {
+		if value != "" {
+			handles[name] = name
+		}
+	}
+	return handles
 }

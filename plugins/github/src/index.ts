@@ -1,7 +1,7 @@
-import type { PollRequest, PollResult, ToolRequest, ToolResult, TriggerEvent, WebhookRequest, WebhookResult } from "../../sdk";
+import type { PollRequest, PollResult, SourceEvent, WebhookRequest, WebhookResult } from "../../sdk";
 
-// Reviews and check suites of one repository. The webhook and the poll give a review the same
-// change key, so Dex records it once. The comment tool writes to the same repository.
+// Review requests, reviews, and check suites of one repository. Webhooks and polls give a review the same
+// change key, so Dex records it once.
 
 type Config = { repository: string; pulls?: number[] };
 type Cursor = { pull: number; page: number };
@@ -15,16 +15,20 @@ type Review = {
   submitted_at?: string | null;
   html_url?: string;
 };
+type ReviewRequest = {
+  pull_request?: { number?: number; head?: { sha?: string }; html_url?: string; updated_at?: string };
+  requested_reviewer?: { id?: number; login?: string } | null;
+  requested_team?: { id?: number; slug?: string } | null;
+};
 
-const maxContent = 32000;
-const trusted = ["OWNER", "MEMBER", "COLLABORATOR"];
+const maxSummary = 2000;
 
 const reply = (status: number, body?: string): WebhookResult => ({ response: { status, body }, events: [] });
 const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
-const clip = (text: string) => [...text].slice(0, maxContent).join("");
+const clip = (text: string) => [...text].slice(0, maxSummary).join("");
 const https = (url: unknown) => (typeof url === "string" && url.startsWith("https://") ? url : undefined);
 
-function review(pull: number, item: Review, id: string): TriggerEvent | undefined {
+function review(pull: number, item: Review): SourceEvent | undefined {
   const state = item.state?.toLowerCase();
   // A list can contain pending and dismissed reviews. Neither is a submitted review.
   if (state !== "approved" && state !== "changes_requested" && state !== "commented") return;
@@ -32,29 +36,50 @@ function review(pull: number, item: Review, id: string): TriggerEvent | undefine
   const login = item.user?.login ?? "";
   const association = item.author_association || "NONE";
   return {
-    id,
     type: "review.submitted",
     changeKey: `review:${item.id}`,
     objects: [{ type: "pull_request", key: String(pull) }],
     revision: item.commit_id || undefined,
-    content: clip(`GitHub review: ${state}` + (item.body ? `\n\n${item.body}` : "")),
-    sourceUrl: https(item.html_url),
+    summary: clip(`GitHub review: ${state}` + (item.body ? `\n\n${item.body}` : "")),
+    url: https(item.html_url),
     occurredAt: item.submitted_at,
     author: { login, association },
-    // Only a known collaborator can resolve a wait or reach Board.
-    ...(login && trusted.includes(association) ? {} : { may: [] }),
+  };
+}
+
+function reviewRequested(payload: ReviewRequest, delivery: string): SourceEvent | undefined {
+  const pull = payload.pull_request;
+  const number = pull?.number ?? 0;
+  const revision = pull?.head?.sha;
+  const occurredAt = pull?.updated_at;
+  const team = payload.requested_team;
+  const reviewer = payload.requested_reviewer;
+  const targetId = (team ? team.id : reviewer?.id) ?? 0;
+  if (!Number.isSafeInteger(number) || number < 1 || typeof revision !== "string" || !/^[0-9a-f]{40}$/i.test(revision)) return;
+  if (typeof occurredAt !== "string" || !(Date.parse(occurredAt) > 0) || !Number.isSafeInteger(targetId) || targetId < 1) return;
+
+  const targetKind = team ? "team" : "user";
+  const name = team ? team.slug : reviewer?.login;
+  return {
+    type: "pull_request.review_requested",
+    changeKey: `review_requested:${number}:${revision}:${targetKind}:${targetId}:${delivery}`,
+    objects: [{ type: "pull_request", key: String(number) }],
+    revision,
+    title: `Review requested for PR #${number}`,
+    summary: typeof name === "string" && name ? clip(`Requested ${targetKind}: ${name}`) : undefined,
+    url: https(pull?.html_url),
+    occurredAt,
   };
 }
 
 async function webhook(request: WebhookRequest): Promise<WebhookResult> {
   const config = request.config as Config;
-  const key = request.secrets.webhookSecret;
+  const credential = request.credentials.webhookSecret;
   const delivery = request.headers["x-github-delivery"]?.[0];
   const kind = request.headers["x-github-event"]?.[0];
   const signature = request.headers["x-hub-signature-256"]?.[0];
-  if (!key || !signature || !/^sha256=[0-9a-f]{64}$/i.test(signature)) return reply(401, "invalid signature");
-  const digest = await dex.hmacSha256({ key, base64: request.bodyBase64 });
-  if (!(await dex.timingSafeEqual({ a: digest, b: signature.slice(7).toLowerCase() }))) return reply(401, "invalid signature");
+  if (!credential || !signature || !/^sha256=[0-9a-f]{64}$/i.test(signature)) return reply(401, "invalid signature");
+  if (!(await dex.verifyHmac({ credential, base64: request.bodyBase64, signature }))) return reply(401, "invalid signature");
   if (!delivery || delivery.length > 200 || delivery.trim() !== delivery || !kind) return reply(400, "invalid delivery");
 
   let payload: any;
@@ -63,14 +88,19 @@ async function webhook(request: WebhookRequest): Promise<WebhookResult> {
   } catch {
     return reply(400, "invalid delivery");
   }
-  if (kind !== "pull_request_review" && kind !== "check_suite") return reply(204);
+  if (kind === "pull_request" && payload?.action !== "review_requested") return reply(204);
+  if (kind !== "pull_request" && kind !== "pull_request_review" && kind !== "check_suite") return reply(204);
   if (!same(payload?.repository?.full_name, config.repository)) return reply(400, "wrong repository");
-  const id = `webhook:${delivery}`;
+  const receiptKey = `webhook:${delivery}`;
 
+  if (kind === "pull_request") {
+    const event = reviewRequested(payload, delivery);
+    return event ? { response: { status: 204 }, receiptKey, events: [event] } : reply(400, "invalid review request");
+  }
   if (kind === "pull_request_review" && payload.action === "submitted") {
     const pull = payload.pull_request?.number;
-    const event = Number.isSafeInteger(pull) && pull > 0 ? review(pull, payload.review ?? {}, id) : undefined;
-    return event ? { response: { status: 204 }, events: [event] } : reply(204);
+    const event = Number.isSafeInteger(pull) && pull > 0 ? review(pull, payload.review ?? {}) : undefined;
+    return event ? { response: { status: 204 }, receiptKey, events: [event] } : reply(204);
   }
   if (kind === "check_suite" && payload.action === "completed") {
     const suite = payload.check_suite ?? {};
@@ -87,15 +117,15 @@ async function webhook(request: WebhookRequest): Promise<WebhookResult> {
     const repo = https(payload.repository.html_url);
     return {
       response: { status: 204 },
+      receiptKey,
       events: [{
-        id,
-        type: "check_suite.completed",
+        type: suite.conclusion === "success" ? "check_suite.passed" : "check_suite.completed",
         // A rerun completes the same suite again, so the completion time is part of the key.
         changeKey: `check_suite:${suite.id}:${updated}`,
         objects: [...new Set(pulls)].slice(0, 16).map((pull) => ({ type: "pull_request", key: String(pull) })),
         revision: head || undefined,
-        content: `GitHub checks: ${app} ${suite.conclusion || "no conclusion"}`,
-        sourceUrl: repo && head ? `${repo}/commit/${head}/checks` : undefined,
+        summary: `GitHub checks: ${app} ${suite.conclusion || "no conclusion"}`,
+        url: repo && head ? `${repo}/commit/${head}/checks` : undefined,
         occurredAt: suite.updated_at,
         author: { login: suite.app?.slug ?? "", association: "APP" },
       }],
@@ -108,8 +138,8 @@ async function webhook(request: WebhookRequest): Promise<WebhookResult> {
 async function poll(request: PollRequest<Cursor>): Promise<PollResult<Cursor>> {
   const config = request.config as Config;
   const pulls = config.pulls ?? [];
-  const token = request.secrets.token;
-  if (!token || !pulls.length) return { events: [], cursor: null };
+  const credential = request.credentials.token;
+  if (!credential || !pulls.length) return { events: [], cursor: null };
   let { pull, page } = request.cursor ?? { pull: 0, page: 1 };
   if (!Number.isSafeInteger(pull) || pull < 0 || pull >= pulls.length || !Number.isSafeInteger(page) || page < 1) {
     pull = 0;
@@ -118,16 +148,17 @@ async function poll(request: PollRequest<Cursor>): Promise<PollResult<Cursor>> {
   const number = pulls[pull];
   const res = await dex.fetch({
     url: `https://api.github.com/repos/${config.repository}/pulls/${number}/reviews?per_page=100&page=${page}`,
+    method: "GET",
+    credential,
     headers: {
       accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
       "x-github-api-version": "2022-11-28",
     },
   });
   if (res.status !== 200) throw new Error(`GitHub API status ${res.status}`);
   const items: Review[] = JSON.parse(res.body);
   if (!Array.isArray(items)) throw new Error("GitHub returned no review list");
-  const events = items.flatMap((item) => review(number, item, `pull:review:${item.id}`) ?? []);
+  const events = items.flatMap((item) => review(number, item) ?? []);
   if (res.headers.link?.some((link) => link.includes('rel="next"'))) {
     return { events, cursor: { pull, page: page + 1 }, again: true };
   }
@@ -135,41 +166,4 @@ async function poll(request: PollRequest<Cursor>): Promise<PollResult<Cursor>> {
   return { events, cursor: null };
 }
 
-type CommentArgs = { pull: number; body: string; taskId?: string };
-
-// The repository and the token come from the Source. The model chooses only the PR and the text.
-async function comment(request: ToolRequest<CommentArgs>): Promise<ToolResult> {
-  const config = request.config as Config;
-  const { pull, body, taskId } = request.args;
-  const token = request.secrets.token;
-  if (!Number.isSafeInteger(pull) || pull < 1 || typeof body !== "string" || !body) {
-    return { content: "Give a PR number and a comment body. Nothing ran.", isError: true };
-  }
-  if (!token) return { content: "The Source has no GitHub token. Nothing ran.", isError: true };
-  const res = await dex.fetch({
-    url: `https://api.github.com/repos/${config.repository}/issues/${pull}/comments`,
-    method: "POST",
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-      "x-github-api-version": "2022-11-28",
-    },
-    body: JSON.stringify({ body }),
-  });
-  if (res.status !== 201) return { content: `GitHub API status ${res.status}. The comment was not created.`, isError: true };
-  let url: string | undefined;
-  try {
-    url = https(JSON.parse(res.body)?.html_url);
-  } catch {
-    // GitHub created the comment. A missing URL does not change that.
-  }
-  return {
-    content: `Commented on PR #${pull}` + (url ? `: ${url}` : "."),
-    links: taskId
-      ? [{ taskId, sourceId: request.sourceId, object: { type: "pull_request", key: String(pull) } }]
-      : [],
-  };
-}
-
-globalThis.dexPlugin = { webhook, poll, tools: { comment } };
+globalThis.dexPlugin = { webhook, poll };

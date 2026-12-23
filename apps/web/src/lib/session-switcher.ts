@@ -2,7 +2,7 @@ import { format, isSameDay, subDays } from "date-fns";
 import type { BoardAttentionTaskReview, Session, TaskSummary } from "../api/generated/types.gen";
 import type { StatusBadgeStatus, StatusBadgeTone } from "../components/ui/status-badge";
 import type { RecentSession } from "./recent-sessions";
-import { sessionBotId, sessionState, type SessionState } from "./sessions";
+import { isEventSession, sessionBotId, sessionState, type SessionState } from "./sessions";
 import { sessionDisplayTitle } from "./session-title";
 
 export type SwitcherSession = Session & { botId: string };
@@ -24,6 +24,8 @@ export function switcherSessions(botId: string, sessions: readonly Session[]): S
   const unique = new Map<string, SwitcherSession>();
 
   for (const session of sessions) {
+    if (isEventSession(session)) continue;
+
     const target = { ...session, botId: sessionBotId(session, botId) };
     const key = switcherKey(target);
     const existing = unique.get(key);

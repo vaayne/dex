@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -26,31 +27,22 @@ func TestUserSeesOneSourceChangeAndMatchesEventMonitorAfterRestart(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	object := tasksvc.Object{Type: "proposal", Key: "1"}
-	unrelated := tasksvc.Object{Type: "proposal", Key: "2"}
-	const namespace = "test/account"
-	*woken = nil // Ignore the initial delivery decision.
+	const namespace = "source:account"
+	*woken = nil
 	linkTestObject(ctx, t, conn, "default", task.ID, namespace, object)
-	linkTestObject(ctx, t, conn, "default", other.ID, namespace, unrelated)
 	deadline := time.Now().Add(time.Hour).UnixMilli()
 	monID := addTestEventMonitor(ctx, t, conn, "default", task.ResponsibleSessionID.Int64, namespace, object, "review", "v2", deadline)
 
-	wrongRev := event.Event{Namespace: namespace, ReceiptKey: "push-old", ChangeKey: "review-1", Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v1", Content: "Old review", OccurredAt: 100, ResolveWait: true}
-	if result, err := s.Accept(ctx, wrongRev); err != nil || result.TaskID != task.ID || monitorDueAt(ctx, t, conn, monID) != deadline {
+	wrongRev := event.Event{SourceID: "account", BotID: "default", ReceiptKey: "push-old", ChangeKey: "review-1",
+		Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v1", Summary: "Old review", OccurredAt: 100, TrustedMonitor: true}
+	if result, err := s.Accept(ctx, wrongRev); err != nil || monitorDueAt(ctx, t, conn, monID) != deadline {
 		t.Fatalf("wrong revision event: %+v, %v", result, err)
 	}
-	conflict := event.Event{Namespace: namespace, ReceiptKey: "push-conflict", Type: "review", Objects: []event.Object{event.Object(object), event.Object(unrelated)}, Revision: "v2", Content: "Ambiguous review", OccurredAt: 102, ResolveWait: true}
-	if result, err := s.Accept(ctx, conflict); err != nil || result.Disposition != "conflict" || monitorDueAt(ctx, t, conn, monID) != deadline {
-		t.Fatalf("conflicting event: %+v, %v", result, err)
-	}
 	match := wrongRev
-	match.ReceiptKey, match.ChangeKey, match.Revision, match.OccurredAt, match.Content = "push-new", "review-2", "v2", 103, "New review"
+	match.ReceiptKey, match.ChangeKey, match.Revision, match.OccurredAt, match.Summary = "push-new", "review-2", "v2", 103, "New review"
 	accepted, err := s.Accept(ctx, match)
-	if err != nil || accepted.TaskID != task.ID || accepted.Duplicate || accepted.Alerted {
+	if err != nil || accepted.Duplicate {
 		t.Fatalf("matching event: %+v, %v", accepted, err)
 	}
 	if due := monitorDueAt(ctx, t, conn, monID); due >= deadline {
@@ -64,7 +56,7 @@ func TestUserSeesOneSourceChangeAndMatchesEventMonitorAfterRestart(t *testing.T)
 	for _, key := range []string{"push-new", "pull-new", "pull-new"} {
 		match.ReceiptKey = key
 		replay, err := s.Accept(ctx, match)
-		if err != nil || replay.EventID != accepted.EventID || !replay.Duplicate || replay.Alerted {
+		if err != nil || replay.EventID != accepted.EventID || !replay.Duplicate {
 			t.Fatalf("replay %s: %+v, %v", key, replay, err)
 		}
 	}
@@ -72,7 +64,7 @@ func TestUserSeesOneSourceChangeAndMatchesEventMonitorAfterRestart(t *testing.T)
 		t.Fatalf("a replay woke delivery: %v", *woken)
 	}
 	detail, err := tasks.Detail(ctx, task.ID)
-	if err != nil || len(detail.Entries) != 3 || detail.Entries[2].Content != "New review" {
+	if err != nil || len(detail.Entries) != 1 {
 		t.Fatalf("timeline: %+v, %v", detail, err)
 	}
 }
@@ -84,7 +76,7 @@ func TestUserTrustsOnlyAuthorizedEventsForEventMonitors(t *testing.T) {
 	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	const namespace = "test/account"
+	const namespace = "source:account"
 	obj := tasksvc.Object{Type: "proposal", Key: "loud"}
 	tsk, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: obj.Key, Status: tasksvc.StatusInProgress})
 	if err != nil {
@@ -92,32 +84,99 @@ func TestUserTrustsOnlyAuthorizedEventsForEventMonitors(t *testing.T) {
 	}
 	linkTestObject(ctx, t, conn, "default", tsk.ID, namespace, obj)
 	deadline := time.Now().Add(time.Hour).UnixMilli()
-	monID := addTestEventMonitor(ctx, t, conn, "default", tsk.ResponsibleSessionID.Int64, namespace, obj, "review", "v1", deadline)
+	monID := addTestEventMonitor(ctx, t, conn, "default", tsk.ResponsibleSessionID.Int64, namespace, obj, "review.approved", "v1", deadline)
 
-	review := func(key string, object tasksvc.Object, resolveWait bool, botID string) event.Receipt {
+	match := event.Event{SourceID: "account", BotID: "default", Type: "review.approved",
+		Objects: []event.Object{event.Object(obj)}, Revision: "v1", OccurredAt: 10, TrustedMonitor: true}
+	for _, tc := range []struct {
+		key    string
+		change func(*event.Event)
+	}{
+		{"custom-source", func(e *event.Event) { e.TrustedMonitor = false }},
+		{"different-bot", func(e *event.Event) { e.BotID = "elsewhere" }},
+		{"different-source", func(e *event.Event) { e.SourceID = "another" }},
+		{"different-object", func(e *event.Event) { e.Objects = []event.Object{{Type: "proposal", Key: "other"}} }},
+		{"review-completed", func(e *event.Event) { e.Type = "review.completed" }},
+	} {
+		entry := match
+		entry.ReceiptKey, entry.ChangeKey = tc.key, tc.key
+		tc.change(&entry)
+		if got, err := s.Accept(ctx, entry); err != nil || monitorDueAt(ctx, t, conn, monID) != deadline {
+			t.Fatalf("%s changed the Monitor: %+v, %v", tc.key, got, err)
+		}
+	}
+	match.ReceiptKey, match.ChangeKey = "verified", "verified"
+	saveErr := errors.New("cursor update failed")
+	if got, err := s.AcceptBatch(ctx, []event.Event{match}, func(context.Context, *sqlc.Queries) error {
+		return saveErr
+	}); !errors.Is(err, saveErr) || got != nil || monitorDueAt(ctx, t, conn, monID) != deadline {
+		t.Fatalf("rolled-back event changed the Monitor: %+v, %v", got, err)
+	}
+	if got, err := s.Accept(ctx, match); err != nil || monitorDueAt(ctx, t, conn, monID) >= deadline {
+		t.Fatalf("matching verified event did not move the Monitor: %+v, %v", got, err)
+	}
+}
+
+func TestUserSortsTrustedEventsUntilTheyMatchAMonitor(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, tasks, conn, _ := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
+	seedBatchBot(t, conn)
+	q := sqlc.New(conn)
+	sessionTask, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+		AssigneeBotID: "bot", Title: "Wait for CI", Status: tasksvc.StatusInProgress,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := tasksvc.Object{Type: "pull", Key: "1"}
+	const source = "ci"
+	makeEvent := func(key, kind string) event.Receipt {
 		t.Helper()
-		got, err := s.Accept(ctx, event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v1", Content: "Approve", OccurredAt: 10, ResolveWait: resolveWait, TaskBotID: botID})
+		got, err := s.Accept(ctx, event.Event{
+			SourceID: source, BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: kind, Revision: "rev",
+			Objects: []event.Object{event.Object(obj)}, OccurredAt: time.Now().UnixMilli(), TrustedMonitor: true,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	// A record-only event does not trust the event or match the Monitor.
-	if got := review("outsider", obj, false, ""); got.TaskID != tsk.ID || monitorDueAt(ctx, t, conn, monID) != deadline {
-		t.Fatalf("a record-only event matched the monitor: %+v", got)
+	checkSorting := func(want ...string) {
+		t.Helper()
+		events, err := q.ListUnsortedSourceEvents(ctx, sqlc.ListUnsortedSourceEventsParams{
+			SourceID: sql.NullString{String: source, Valid: true}, ConsumedSeq: sql.NullInt64{Valid: true},
+		})
+		if err != nil || len(events) != len(want) {
+			t.Fatalf("sorting candidates: %+v, %v; want %v", events, err, want)
+		}
+		for i, id := range want {
+			if events[i].ID != id {
+				t.Fatalf("sorting candidates: %+v; want %v", events, want)
+			}
+		}
 	}
-	// An unmatched event with no bot ID does not write trusted_bot_id or match any Monitor.
-	if got := review("stray", tasksvc.Object{Type: "proposal", Key: "unknown"}, true, ""); got.Disposition != "unmatched" || monitorDueAt(ctx, t, conn, monID) != deadline {
-		t.Fatalf("an unmatched shared event matched the monitor: %+v", got)
+
+	// Given trusted events before a wait exists.
+	prior := makeEvent("completed", "check.completed")
+	unmatched := makeEvent("unmatched", "review.approved")
+	checkSorting(prior.EventID, unmatched.EventID)
+
+	// When registration matches a prior event and intake matches a different Monitor.
+	deadline := time.Now().Add(time.Hour).UnixMilli()
+	sid := sessionTask.ResponsibleSessionID.Int64
+	priorMonitor := addTestEventMonitor(ctx, t, conn, "bot", sid, "source:"+source, obj, "check.completed", "rev", deadline)
+	if err := q.MatchSourceMonitors(ctx, sqlc.MatchSourceMonitorsParams{BotID: "bot", Now: time.Now().UnixMilli()}); err != nil {
+		t.Fatal(err)
 	}
-	var trusted sql.NullString
-	if err := conn.QueryRowContext(ctx, `SELECT trusted_bot_id FROM events WHERE change_key = 'stray'`).Scan(&trusted); err != nil || trusted.Valid {
-		t.Fatalf("unmatched shared event must leave trusted_bot_id NULL, got %+v, %v", trusted, err)
+	newMonitor := addTestEventMonitor(ctx, t, conn, "bot", sid, "source:"+source, obj, "check.success", "rev", deadline)
+	makeEvent("success", "check.success")
+
+	// Then both Monitors can fire and the trusted event without a match is still sorted.
+	if monitorDueAt(ctx, t, conn, priorMonitor) >= deadline || monitorDueAt(ctx, t, conn, newMonitor) >= deadline {
+		t.Fatal("the trusted inputs did not match both Monitors")
 	}
-	// A trusted event on the linked object uses target.AssigneeBotID even when TaskBotID is empty.
-	if got := review("member", obj, true, ""); got.TaskID != tsk.ID || monitorDueAt(ctx, t, conn, monID) >= deadline {
-		t.Fatalf("trusted event on linked object did not match monitor: %+v", got)
-	}
+	checkSorting(unmatched.EventID)
 }
 
 func openEventStore(t *testing.T, path string) (*event.Service, *tasksvc.Service, *sql.DB, *[]int64) {

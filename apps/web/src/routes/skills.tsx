@@ -46,7 +46,7 @@ export function BotIntegrationsPage({
           : mode === "skills"
             ? "Effective skills for this Bot across Shared, Bot, and Project levels."
             : mode === "plugins"
-              ? "Select which enabled plugins expose their tools to this Bot."
+              ? "Choose which plugin tools this Bot can use."
               : "Bot-scoped write-only secrets override shared secrets with the same name."
       }
       wide

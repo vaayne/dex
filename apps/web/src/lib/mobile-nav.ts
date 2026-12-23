@@ -6,12 +6,18 @@ export function mobileParentRoute(pathname: string, search?: string): string {
   const [, area, id, section, detail] = pathname.replace(/\/$/, "").split("/");
 
   if (area === "b" && id) {
+    const sourceId = section === "event" ? new URLSearchParams(search).get("sourceId") : null;
+
+    if (sourceId) return `/integrations/sources/${encodeURIComponent(sourceId)}`;
+
     if (section === "bot") return `/b/${id}`;
 
     if (section === "integrations" || section === "skills" || section === "channels") return `/b/${id}/bot`;
 
     if (section === "automations" && detail) return `/automations?bot=${id}`;
   }
+
+  if (area === "integrations" && id === "sources" && section) return "/integrations?section=plugins";
 
   if (area === "board" && id) return "/board";
 
@@ -34,6 +40,10 @@ export function mobileBackLabel(pathname: string, search?: string): string {
   if (parent === "/board") return "Back to Board";
 
   if (parent === "/settings") return "Back to Settings";
+
+  if (parent.startsWith("/integrations/sources/")) return "Back to Source";
+
+  if (parent === "/integrations?section=plugins") return "Back to Plugins";
 
   if (parent.startsWith("/automations?")) return "Back to Automations";
 

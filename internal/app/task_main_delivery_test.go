@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
@@ -659,93 +658,6 @@ func TestUserSteeredTaskSessionCanSubmitForReview(t *testing.T) {
 
 // B3: Owner approves a Task Session tool action via direct answersQuestionId,
 // keeping the approval submission bound in task_inputs.
-func TestUserOwnerApprovesTaskSessionToolAction(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	d := startDex(t, dir, "")
-	d.setModel(t, "echo")
-	conn := controlWriteDB(t, dir)
-
-	installGuard(t, d, "ask")
-
-	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
-		"title": "Action approval", "assigneeBotId": "default", "status": "in_progress",
-	}, &task, http.StatusCreated)
-	sid := *task.ResponsibleSessionId
-	waitQuiet(t, conn)
-
-	// Task Session runs bash which triggers a real tool_approval action question.
-	d.setModel(t, "tool-retry")
-	d.send(t, sid, "bash "+taskJSON(t, map[string]string{"command": "echo approved-ok"}))
-	q := d.awaitQuestion(t, sid, "open")
-	d.awaitIdle(t, sid)
-
-	// GET /api/tasks/{key} exposes question.action so Web routes action questions to sendMessage.
-	var detail api.TaskDetail
-	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
-	if len(detail.Questions) != 1 || detail.Questions[0].Action == nil || *detail.Questions[0].Action == "" {
-		t.Fatalf("expected action question on Task detail, got %+v", detail.Questions)
-	}
-
-	d.must(t, http.MethodPost, "/api/tasks/"+task.Key+"/entries", map[string]string{
-		"content": "Allow bash once", "answersQuestionId": q.ID,
-	}, nil, http.StatusBadRequest)
-
-	// Owner approves directly with answersQuestionId -> stays bound in task_inputs and bash runs!
-	answerID := uuid.NewV7().String()
-	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", sid), map[string]string{
-		"id": answerID, "text": "Allow bash once", "answersQuestionId": q.ID,
-	}, nil, http.StatusAccepted)
-	d.watch(t, sid).until(t, "approved bash runs", answeredWith("approved-ok"))
-
-	var boundTask string
-	if err := conn.QueryRowContext(t.Context(), `SELECT task_id FROM task_inputs WHERE submission_id = ?`, answerID).Scan(&boundTask); err != nil || boundTask != task.Id {
-		t.Fatalf("action approval submission must remain bound in task_inputs: boundTask=%q want=%q err=%v", boundTask, task.Id, err)
-	}
-}
-
-// ACL: Main posting on Timeline cannot answer or consume an action question (requires UserOrigin).
-func TestUserMainCannotAnswerActionQuestion(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	d := startDex(t, dir, "")
-	d.setModel(t, "echo")
-	conn := controlWriteDB(t, dir)
-	mainID := d.mainSession(t)
-
-	installGuard(t, d, "ask")
-
-	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
-		"title": "Action stays open", "assigneeBotId": "default", "status": "in_progress",
-	}, &task, http.StatusCreated)
-	sid := *task.ResponsibleSessionId
-	waitQuiet(t, conn)
-
-	d.setModel(t, "tool-retry")
-	d.send(t, sid, "bash "+taskJSON(t, map[string]string{"command": "echo should-not-run"}))
-	q := d.awaitQuestion(t, sid, "open")
-	d.awaitIdle(t, sid)
-
-	// Main posting on Timeline MUST NOT consume or approve the action question.
-	d.must(t, http.MethodPatch, fmt.Sprintf("/api/bots/default/sessions/%d/settings", sid), map[string]string{
-		"provider": "faux", "modelId": "echo",
-	}, nil)
-	var posted tasktools.TaskEntryInfo
-	taskToolJSON(t, d, mainID, "task_post", map[string]string{"id": task.Key, "content": "Allow bash once"}, &posted)
-	if got := taskTool(t, d, mainID, "task_post", map[string]string{
-		"id": task.Key, "content": "Allow bash once", "answersQuestionId": q.ID,
-	}); !strings.HasPrefix(got, "tool error:") {
-		t.Fatalf("Main answered an action question: %s", got)
-	}
-	waitQuiet(t, conn)
-
-	if cur := d.question(t, sid); cur == nil || cur.ID != q.ID || cur.Status != "open" {
-		t.Fatalf("Main Timeline post must not consume action question: %+v", cur)
-	}
-}
-
 func TestUserManagesBoardFromInReviewDelivery(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

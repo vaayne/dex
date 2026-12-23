@@ -107,7 +107,7 @@ func New(cfg Config) http.Handler {
 				return
 			}
 			// Decoder errors can quote a value with the wrong JSON type.
-			if strings.HasPrefix(r.URL.Path, "/api/settings/plugins") || strings.HasSuffix(r.URL.Path, "/vault") || strings.HasSuffix(r.URL.Path, "/oauth") || strings.Contains(r.URL.Path, "/integrations/mcp") {
+			if strings.HasPrefix(r.URL.Path, "/api/settings/plugins") || strings.HasPrefix(r.URL.Path, "/api/settings/sources") || strings.HasSuffix(r.URL.Path, "/vault") || strings.HasSuffix(r.URL.Path, "/oauth") || strings.Contains(r.URL.Path, "/integrations/mcp") {
 				writeError(w, http.StatusBadRequest, "the request is not valid")
 				return
 			}
@@ -173,7 +173,7 @@ func New(cfg Config) http.Handler {
 	if cfg.ChannelWebhooks != nil {
 		mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
 	}
-	mux.HandleFunc("POST /hooks/{sourceId}", cfg.PluginHost.ServeWebhook)
+	mux.HandleFunc("POST /hooks/sources/{id}", cfg.PluginHost.ServeWebhook)
 	mux.HandleFunc("/hooks/", http.NotFound)
 	if cfg.WebHandler != nil {
 		mux.Handle("/", cfg.WebHandler)

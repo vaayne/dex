@@ -209,3 +209,34 @@ func TestUserReceivesTheWholeAutomationAnswerInParts(t *testing.T) {
 		t.Fatalf("received %d and %d bytes, want the whole answer of %d bytes", len(first.Text), len(second.Text), len(answer))
 	}
 }
+
+func TestUserDoesNotGetApprovalForForbiddenBoundRoutineNotification(t *testing.T) {
+	t.Parallel()
+	// Given an Automation bound to Main.
+	data := t.TempDir()
+	d := startDex(t, data, "")
+	d.setModel(t, "tool")
+	main := d.mainSession(t)
+	telegramSource(t, data, "report.txt", []byte("fixture report"))
+	conn := sessionDB(t, d)
+	run := func(prompt string) string {
+		t.Helper()
+		body := boundRoutine(main, prompt)
+		body["notification"] = map[string]string{"mode": "none"}
+		var routine automationInfo
+		d.must(t, http.MethodPost, routinesPath, body, &routine, http.StatusCreated)
+		started := d.runNow(t, routine.ID)
+		settledRoutine(t, d, routine.ID, started.ID)
+		return waitResultSubmission(t, conn, started.ID, "done").answer
+	}
+
+	// When the Automation tries to notify the Owner directly.
+	answer := run(`notify_user {"content":"Ready","artifactId":"report","version":1}`)
+	// Then the send is denied without opening a question.
+	if q := d.question(t, main); q != nil {
+		t.Fatalf("forbidden send created an approval: %+v", q)
+	}
+	if !strings.Contains(answer, "artifact_publish") {
+		t.Fatalf("expected the send permission denial, got %q", answer)
+	}
+}

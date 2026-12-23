@@ -19,7 +19,7 @@ import { SessionToolsMenu } from "./session-tools-menu";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
 import { readableSessionTitle } from "../lib/session-title";
-import { refreshRunningSessions } from "../lib/sessions";
+import { isEventSession, refreshRunningSessions } from "../lib/sessions";
 import {
   stepSessionCycle,
   switcherCycleTargets,
@@ -127,6 +127,11 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
+
+  const sourceId = useRouterState({
+    select: (s) => new URLSearchParams(s.location.searchStr).get("sourceId"),
+  });
+
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
   const onMain = segment === undefined;
   const [visitedMain, setVisitedMain] = useState(onMain);
@@ -161,7 +166,8 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   // Switching bot, leaving the chat routes, or changing binding closes the
   // panel and disconnects; it never follows to a new machine, and reopening
   // is always an explicit click.
-  const chatRoute = onMain || openSession > 0;
+  const eventSession = segment === "event" || isEventSession(confirmedShown);
+  const chatRoute = onMain || (openSession > 0 && !eventSession);
 
   const botSessionsQuery = useQuery({
     ...listSessionsOptions({ path: { botId } }),
@@ -237,7 +243,9 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const mountMain = onMain || visitedMain;
   const visitedSession = useRef<string | undefined>(undefined);
   const loadedTitle = session.data?.title ?? "";
-  const recordVisit = !!openSession && session.isSuccess && !session.isPlaceholderData && !session.data.main;
+
+  const recordVisit =
+    !eventSession && !!openSession && session.isSuccess && !session.isPlaceholderData && !session.data.main;
 
   useEffect(() => {
     if (!recordVisit) {
@@ -505,7 +513,19 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   />
                   <span className="truncate">{settings.bot.name}</span>
                 </Link>
-                {botPageCrumbs(segment, sessionSegment).map((crumb, index, crumbs) => (
+                {eventSession && sourceId ? (
+                  <Link
+                    to="/integrations/sources/$sourceId"
+                    params={{ sourceId }}
+                    className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground max-sm:hidden"
+                  >
+                    Source
+                  </Link>
+                ) : null}
+                {(eventSession
+                  ? [{ label: "Event Session", to: undefined }]
+                  : botPageCrumbs(segment, sessionSegment)
+                ).map((crumb, index, crumbs) => (
                   <span
                     key={crumb.label}
                     className={cn(
@@ -533,7 +553,13 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                         {crumb.label}
                       </Link>
                     ) : (
-                      <span className="min-w-0 truncate font-medium text-foreground">{crumb.label}</span>
+                      <span
+                        id={eventSession ? "page-title" : undefined}
+                        tabIndex={eventSession ? -1 : undefined}
+                        className="min-w-0 truncate font-medium text-foreground"
+                      >
+                        {crumb.label}
+                      </span>
                     )}
                   </span>
                 ))}

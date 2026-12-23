@@ -47,7 +47,7 @@ import { errorText, refreshSessions, refreshBoardAttention } from "../lib/querie
 import { botModel, findModel } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
-import { sessionKind, sessionTime } from "../lib/sessions";
+import { isEventSession, sessionKind, sessionTime } from "../lib/sessions";
 import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
 import { latestTurnUsage } from "../components/context-usage-data";
 import { providerKind } from "../components/provider-logo";
@@ -94,7 +94,7 @@ import { cn, newId } from "../lib/utils";
 const welcomeLinkClass =
   "flex h-full flex-col gap-1 px-4 py-3 text-sm text-foreground focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring";
 
-export function SessionPage({ sessionId }: { sessionId?: number }) {
+export function SessionPage({ sessionId, readOnly }: { sessionId?: number; readOnly?: boolean }) {
   const botId = useBotId();
   const settings = useBotSettings(botId);
 
@@ -113,7 +113,7 @@ export function SessionPage({ sessionId }: { sessionId?: number }) {
       </div>
     </MainPane>
   ) : sessionId ? (
-    <Session key={sessionId} sessionId={sessionId} settings={settings.data} />
+    <Session key={sessionId} sessionId={sessionId} settings={settings.data} readOnly={readOnly} />
   ) : (
     <MainTimeline settings={settings.data} />
   );
@@ -301,11 +301,13 @@ function Session({
   settings,
   main = false,
   visible = true,
+  readOnly = false,
 }: {
   sessionId: number;
   settings: Settings;
   main?: boolean;
   visible?: boolean;
+  readOnly?: boolean;
 }) {
   const botId = useBotId();
   const previewVisible = useContext(ArtifactPreviewVisibility) && visible;
@@ -314,11 +316,12 @@ function Session({
   const { session, state, setState, previewItems, queued, setQueued, connection, streamError, reconnect } =
     useSessionStream(sessionId, main);
 
-  useMarkSeen(botId, sessionId);
-
   const hasSession = Boolean(session.data) && !session.isPlaceholderData;
   const confirmedSession = hasSession ? session.data : undefined;
   const isAutomation = confirmedSession?.channel === "automation";
+  const eventSession = readOnly || isEventSession(confirmedSession);
+
+  useMarkSeen(botId, sessionId, !eventSession);
 
   const refetchSession = session.refetch;
 
@@ -327,7 +330,7 @@ function Session({
   const answerWaiting = confirmedSession?.question?.status === "answered";
 
   useEffect(() => {
-    if (!answerWaiting || !visible) return;
+    if (!answerWaiting || !visible || eventSession) return;
 
     const poll = () => {
       if (!document.hidden) void refetchSession({ cancelRefetch: false });
@@ -340,7 +343,7 @@ function Session({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [answerWaiting, refetchSession, visible]);
+  }, [answerWaiting, eventSession, refetchSession, visible]);
 
   const sessions = useQuery({
     ...listSessionsOptions({ path: { botId } }),
@@ -386,6 +389,8 @@ function Session({
   });
 
   useEffect(() => {
+    if (eventSession) return;
+
     function receive() {
       const shared = main && hasSession ? takeMainSessionDraft(botId) : undefined;
       const text = [takeSessionDraft(botId, sessionId), shared?.text].filter(Boolean).join("\n\n");
@@ -397,7 +402,7 @@ function Session({
     window.addEventListener(sessionDraftEvent, receive);
 
     return () => window.removeEventListener(sessionDraftEvent, receive);
-  }, [botId, sessionId, main, hasSession]);
+  }, [botId, sessionId, main, hasSession, eventSession]);
 
   // A session with its own model sends with that model, not the bot's.
   const own = confirmedSession?.settings;
@@ -413,12 +418,12 @@ function Session({
   );
 
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
-  useCurrentCLI(visible, hasSession ? effectiveModelProvider : undefined);
+  useCurrentCLI(visible && !eventSession, hasSession ? effectiveModelProvider : undefined);
 
   const provider = settings.providers.find((p) => p.id === effectiveModelProvider);
   const cliProvider = provider?.api === "oar" ? provider : undefined;
 
-  const isCli = Boolean(cliProvider);
+  const isCli = !eventSession && Boolean(cliProvider);
   const canCompact = !isCli || Boolean(cliProvider?.cliCapabilities?.compact);
   const canSteer = !isCli || Boolean(cliProvider?.cliCapabilities?.steer);
 
@@ -578,6 +583,7 @@ function Session({
   }, [savedReceipt]);
 
   const blank =
+    !eventSession &&
     !openQuestion &&
     !savedReceipt &&
     !items.length &&
@@ -1149,7 +1155,7 @@ function Session({
     sendReplyRef.current = sendText;
   });
 
-  const canReplyGenUI = hasSession && !reason;
+  const canReplyGenUI = hasSession && !eventSession && !reason;
 
   const genUIActions = useMemo(
     () => ({
@@ -1224,11 +1230,11 @@ function Session({
               notifications={showingPreview ? undefined : state.notifications?.entries}
               running={showingPreview ? false : running}
               retry={retryText}
-              canRetry={!showingPreview && !isCli && hasSession && !reason && !pending}
+              canRetry={!eventSession && !showingPreview && !isCli && hasSession && !reason && !pending}
               memory={memory}
               runners={runnerNames}
-              queuedActions={!showingPreview && hasSession ? queuedActions : undefined}
-              messageActions={!showingPreview && hasSession ? messageActions : undefined}
+              queuedActions={!eventSession && !showingPreview && hasSession ? queuedActions : undefined}
+              messageActions={!eventSession && !showingPreview && hasSession ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
@@ -1274,6 +1280,9 @@ function Session({
                     chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
                   )}
                 >
+                  {eventSession && displayedItems.length === 0 && connection === "ready" ? (
+                    <p className="text-sm text-muted-foreground">No Event Session activity yet.</p>
+                  ) : null}
                   {transcript}
                 </div>
               </div>
@@ -1299,7 +1308,7 @@ function Session({
                 </div>
               ) : null}
             </div>
-            {hasSession ? (
+            {hasSession && !eventSession ? (
               <div
                 className={cn(
                   "shrink-0 px-4 pb-3 pt-2 sm:px-6 sm:pb-5 sm:pt-3",

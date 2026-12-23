@@ -1,132 +1,117 @@
 -- name: ListInstalledPlugins :many
-SELECT name, digest, manifest, enabled, config, generation, hook_cursor, hook_failures, hook_error FROM plugins ORDER BY name;
+SELECT name, digest, manifest, sources_enabled, tools_enabled, tools_config, generation
+FROM plugins ORDER BY name;
 
 -- name: GetInstalledPlugin :one
-SELECT name, digest, manifest, enabled, config, generation, hook_cursor, hook_failures, hook_error FROM plugins WHERE name = ?;
+SELECT name, digest, manifest, sources_enabled, tools_enabled, tools_config, generation
+FROM plugins WHERE name = ?;
 
 -- name: GetPluginPackage :one
 SELECT package FROM plugins WHERE name = ? AND digest = ?;
 
 -- name: SavePluginPackage :exec
--- A new install is disabled, so its Hook has not started. An update gives the Hook new attempts and
--- keeps its place. An update without the Hook ends it. An update that adds the Hook starts a new
--- Hook after the newest Task change, or at the next enable of a disabled plugin.
-INSERT INTO plugins (name, package, digest, manifest) VALUES (sqlc.arg(name), sqlc.arg(package), sqlc.arg(digest), sqlc.arg(manifest))
+-- Pass the module states after comparing the new package permissions with the old ones.
+INSERT INTO plugins (name, package, digest, manifest, sources_enabled, tools_enabled)
+VALUES (@name, @package, @digest, @manifest, @sources_enabled, @tools_enabled)
 ON CONFLICT (name) DO UPDATE SET package = excluded.package, digest = excluded.digest,
-  manifest = excluded.manifest, generation = plugins.generation + 1, hook_failures = 0, hook_error = '',
-  hook_cursor = CASE
-    WHEN NOT EXISTS (SELECT 1 FROM json_each(excluded.manifest, '$.hooks') WHERE value = 'task.changed') THEN NULL
-    WHEN EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'task.changed') THEN plugins.hook_cursor
-    WHEN plugins.enabled = 1 THEN (SELECT coalesce(max(id), 0) FROM task_entries)
-  END;
+    manifest = excluded.manifest, sources_enabled = excluded.sources_enabled,
+    tools_enabled = excluded.tools_enabled, generation = plugins.generation + 1;
 
--- name: SetPluginEnabled :execrows
--- The first enable starts the Hook after the newest Task change. A disable pauses the Hook, and a
--- later enable continues from its place, so the Hook gets the changes from the pause.
-UPDATE plugins SET enabled = sqlc.arg(enabled), generation = generation + 1,
-  hook_cursor = CASE WHEN sqlc.arg(enabled) = 1 AND hook_cursor IS NULL
-    AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'task.changed')
-    THEN (SELECT coalesce(max(id), 0) FROM task_entries) ELSE hook_cursor END
-WHERE name = sqlc.arg(name);
+-- name: SetPluginSourcesEnabled :execrows
+UPDATE plugins SET sources_enabled = @enabled, generation = generation + 1 WHERE name = @name;
 
--- name: SetPluginConfig :execrows
-UPDATE plugins SET config = ?, generation = generation + 1 WHERE name = ?;
+-- name: SetPluginToolsEnabled :execrows
+UPDATE plugins SET tools_enabled = @enabled, generation = generation + 1 WHERE name = @name;
+
+-- name: SetPluginToolsConfig :execrows
+UPDATE plugins SET tools_config = @config, generation = generation + 1 WHERE name = @name;
 
 -- name: DeleteInstalledPlugin :execrows
 DELETE FROM plugins WHERE name = ?;
 
--- name: ListPluginSources :many
-SELECT * FROM plugin_sources WHERE plugin_name = ? ORDER BY name, id;
+-- name: ListSources :many
+SELECT * FROM sources ORDER BY plugin_name, name, id;
 
--- name: GetPluginSource :one
-SELECT * FROM plugin_sources WHERE plugin_name = ? AND id = ?;
+-- name: ListPluginSources :many
+SELECT * FROM sources WHERE plugin_name = ? ORDER BY name, id;
+
+-- name: GetSource :one
+SELECT * FROM sources WHERE id = ?;
 
 -- name: GetSourceState :one
-SELECT sqlc.embed(plugin_sources), plugins.manifest, plugins.config AS plugin_config,
-  plugins.digest, plugins.generation AS plugin_generation
-FROM plugin_sources JOIN plugins ON plugins.name = plugin_sources.plugin_name
-WHERE plugin_sources.id = ? AND plugin_sources.enabled = 1 AND plugins.enabled = 1;
+SELECT sqlc.embed(sources), plugins.manifest, plugins.digest, plugins.generation AS plugin_generation
+FROM sources JOIN plugins ON plugins.name = sources.plugin_name
+WHERE sources.id = ? AND sources.enabled = 1 AND plugins.sources_enabled = 1;
 
--- name: CreatePluginSource :one
-INSERT INTO plugin_sources (id, plugin_name, name, enabled, config, task_bot_id, hold_unmatched)
-VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *;
+-- name: CreateSource :one
+INSERT INTO sources (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds)
+VALUES (@id, @plugin_name, @name, @enabled, @config, @bot_id, @mode, @interval_seconds) RETURNING *;
 
--- name: UpdatePluginSource :one
-UPDATE plugin_sources SET name = ?, enabled = ?, config = ?, task_bot_id = ?, hold_unmatched = ?,
-  generation = generation + 1 WHERE plugin_name = ? AND id = ? RETURNING *;
+-- name: UpdateSource :one
+UPDATE sources SET name = @name, enabled = @enabled, config = @config,
+    mode = @mode, interval_seconds = @interval_seconds, generation = generation + 1
+WHERE id = @id AND bot_id = @bot_id RETURNING *;
 
--- name: BumpAllPluginSources :exec
-UPDATE plugin_sources SET generation = generation + 1 WHERE plugin_name = ?;
+-- name: GetSourceEventSession :one
+-- The stable channel key also locates the read-only Session after source deletion.
+SELECT * FROM sessions WHERE channel_key GLOB 'event:*'
+  AND channel_key = 'event:' || CAST(@source_id AS TEXT);
+
+-- name: SetSourcePreferences :execrows
+UPDATE sources SET preferences = @preferences WHERE id = @id;
 
 -- name: BumpPluginSource :exec
-UPDATE plugin_sources SET generation = generation + 1 WHERE plugin_name = ? AND id = ?;
+UPDATE sources SET generation = generation + 1 WHERE id = @id;
 
--- name: DeletePluginSource :execrows
-DELETE FROM plugin_sources WHERE plugin_name = ? AND id = ?;
+-- name: DeleteSource :execrows
+DELETE FROM sources WHERE id = ?;
 
 -- name: FinishPluginDelivery :execrows
-UPDATE plugin_sources SET last_run = ?, last_error = ?
-WHERE plugin_sources.id = ? AND plugin_sources.generation = sqlc.arg(source_generation) AND plugin_sources.enabled = 1
-  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = plugin_sources.plugin_name
-    AND plugins.generation = sqlc.arg(plugin_generation) AND plugins.enabled = 1);
+UPDATE sources SET last_run = @last_run, last_error = @last_error
+WHERE sources.id = @id AND sources.generation = sqlc.arg(source_generation) AND sources.enabled = 1
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+    AND plugins.generation = sqlc.arg(plugin_generation) AND plugins.sources_enabled = 1);
 
 -- name: ListPollSources :many
-SELECT plugin_sources.id FROM plugin_sources JOIN plugins ON plugins.name = plugin_sources.plugin_name
-WHERE plugin_sources.enabled = 1 AND plugins.enabled = 1 AND json_type(plugins.manifest, '$.trigger.poll') IS NOT NULL
-ORDER BY plugin_sources.id;
+SELECT sources.id FROM sources JOIN plugins ON plugins.name = sources.plugin_name
+WHERE sources.enabled = 1 AND plugins.sources_enabled = 1
+  AND json_type(plugins.manifest, '$.sources.poll') = 'object'
+ORDER BY sources.id;
 
 -- name: ClaimPluginPoll :execrows
-UPDATE plugin_sources SET polled_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND generation = sqlc.arg(generation) AND (polled_at IS NULL OR polled_at <= sqlc.arg(due_before));
+UPDATE sources SET polled_at = @now
+WHERE sources.id = @id AND sources.generation = sqlc.arg(source_generation) AND sources.enabled = 1
+  AND (polled_at IS NULL OR polled_at <= CAST(@due_before AS INTEGER))
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+    AND plugins.generation = sqlc.arg(plugin_generation) AND plugins.sources_enabled = 1);
 
 -- name: FinishPluginPoll :execrows
-UPDATE plugin_sources SET poll_cursor = ?, last_run = ?, last_error = ''
-WHERE plugin_sources.id = ? AND plugin_sources.generation = sqlc.arg(source_generation) AND plugin_sources.enabled = 1
-  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = plugin_sources.plugin_name
-    AND plugins.generation = sqlc.arg(plugin_generation) AND plugins.enabled = 1);
+UPDATE sources SET poll_cursor = @poll_cursor, last_run = @last_run, last_error = ''
+WHERE sources.id = @id AND sources.generation = sqlc.arg(source_generation) AND sources.enabled = 1
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+    AND plugins.generation = sqlc.arg(plugin_generation) AND plugins.sources_enabled = 1);
 
--- name: ListBotPlugins :many
-SELECT plugin_name FROM bot_plugins WHERE bot_id = ? ORDER BY plugin_name;
+-- name: ListBotPluginTools :many
+SELECT plugin_name, tool_name FROM bot_plugin_tools WHERE bot_id = ? ORDER BY plugin_name, tool_name;
 
--- name: ClearBotPlugins :exec
-DELETE FROM bot_plugins WHERE bot_id = ?;
+-- name: ClearBotPluginTools :exec
+DELETE FROM bot_plugin_tools WHERE bot_id = ?;
 
--- name: AddBotPlugin :exec
-INSERT INTO bot_plugins (bot_id, plugin_name) VALUES (?, ?);
+-- name: AddBotPluginTool :exec
+INSERT INTO bot_plugin_tools (bot_id, plugin_name, tool_name) VALUES (?, ?, ?);
 
--- name: ListPluginBots :many
-SELECT bot_id FROM bot_plugins WHERE plugin_name = ? ORDER BY bot_id;
+-- name: ListPluginToolGrants :many
+SELECT bot_id, tool_name FROM bot_plugin_tools WHERE plugin_name = ? ORDER BY bot_id, tool_name;
+
+-- name: DeletePluginToolGrant :execrows
+DELETE FROM bot_plugin_tools WHERE plugin_name = @plugin_name AND tool_name = @tool_name AND bot_id = @bot_id;
 
 -- name: GetPluginToolState :one
--- The current state of a plugin tool call. A missing row means the Bot did not select an enabled plugin.
-SELECT plugins.digest, plugins.generation FROM bot_plugins JOIN plugins ON plugins.name = bot_plugins.plugin_name
-WHERE bot_plugins.bot_id = ? AND bot_plugins.plugin_name = ? AND plugins.enabled = 1;
+SELECT p.digest, p.generation, p.manifest, p.tools_config
+FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+WHERE g.bot_id = @bot_id AND g.plugin_name = @plugin_name AND g.tool_name = @tool_name AND p.tools_enabled = 1;
 
 -- name: ListBotToolPlugins :many
-SELECT plugins.name, plugins.digest, plugins.manifest FROM bot_plugins JOIN plugins ON plugins.name = bot_plugins.plugin_name
-WHERE bot_plugins.bot_id = ? AND plugins.enabled = 1 ORDER BY plugins.name;
-
--- name: ListHookPlugins :many
-SELECT name, digest, config, generation, hook_cursor, hook_failures, hook_error FROM plugins
-WHERE enabled = 1 AND hook_cursor IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'task.changed')
-ORDER BY name;
-
--- name: NextHookEntry :one
--- task_entries is append-only and SQLite has one writer, so the ID order is the commit order.
-SELECT sqlc.embed(task_entries), tasks.number AS task_number, tasks.title AS task_title,
-  tasks.status AS task_status, tasks.assignee_bot_id AS task_assignee_bot_id
-FROM task_entries JOIN tasks ON tasks.id = task_entries.task_id
-WHERE task_entries.id > ? ORDER BY task_entries.id LIMIT 1;
-
--- name: FinishHook :execrows
--- A change of the package, config, or enabled state after the call discards its result.
-UPDATE plugins SET hook_cursor = sqlc.arg(cursor), hook_failures = sqlc.arg(failures), hook_error = sqlc.arg(error)
-WHERE name = sqlc.arg(name) AND generation = sqlc.arg(generation) AND enabled = 1
-  AND hook_cursor = sqlc.arg(prev_cursor) AND hook_failures = sqlc.arg(prev_failures);
-
--- name: ListToolPolicies :many
--- The enabled toolBefore policies that decide calls of the tool, in name order.
-SELECT name, package, digest, config FROM plugins
-WHERE enabled = 1 AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'toolBefore')
-  AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.toolBefore.tools') WHERE value = CAST(sqlc.arg(tool) AS TEXT))
-ORDER BY name;
+SELECT p.name, p.digest, p.manifest, p.generation, g.tool_name
+FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+WHERE g.bot_id = ? AND p.tools_enabled = 1 ORDER BY p.name, g.tool_name;

@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,21 +10,28 @@ import (
 	"github.com/vaayne/dex/internal/api"
 )
 
+func seedHistoricalHold(t *testing.T, conn *sql.DB, id, eventType, objectType, objectKey, content string) {
+	t.Helper()
+	ctx := t.Context()
+	at := int64(1)
+	if _, err := conn.ExecContext(ctx, `INSERT INTO events
+		(id, namespace, event_type, objects, revision, content, source_url, occurred_at, received_at, disposition)
+		VALUES (?, 'legacy/account', ?, json_array(json_object('type', ?, 'key', ?)), '', ?, '', ?, ?, 'unmatched')`,
+		id, eventType, objectType, objectKey, content, at, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO event_holds (event_id, held_at) VALUES (?, ?)`, id, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUserAttachesAndDismissesHeldEvents(t *testing.T) {
 	t.Parallel()
-	d := startDex(t, t.TempDir(), "")
-	secret := strings.Repeat("h", 40)
-	// Given a Source that holds unmatched events and creates no Task.
-	source := webhookSource(t, d, api.PluginSourceSettings{Name: "Reviews", HoldUnmatched: true}, secret)
-	review := func(id, pull int) webhookEvent {
-		return webhookEvent{Type: "review.submitted", ChangeKey: fmt.Sprintf("review:%d", id), Objects: []webhookObject{{Type: "pull_request", Key: fmt.Sprint(pull)}},
-			Content: fmt.Sprintf("Review %d", id), SourceURL: fmt.Sprintf("https://github.com/o/r/pull/%d", pull)}
-	}
-
-	// When a review of an unlinked PR and an Issue arrive, and the review arrives again.
-	deliverWebhook(t, d, source, secret, "review-1", review(1, 7))
-	deliverWebhook(t, d, source, secret, "issue-1", webhookEvent{Type: "issue.opened", ChangeKey: "issue:17", Objects: []webhookObject{{Type: "issue", Key: "1"}}, Title: "Fix login"})
-	deliverWebhook(t, d, source, secret, "review-1-again", review(1, 7))
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	conn := controlWriteDB(t, dir)
+	seedHistoricalHold(t, conn, "review-1", "review.submitted", "pull_request", "7", "Review 1")
+	seedHistoricalHold(t, conn, "issue-1", "issue.opened", "issue", "1", "Fix login")
 
 	// Then Board holds the two events once each, and no Task exists yet.
 	var held api.ListHeldEvents200JSONResponse
@@ -54,24 +62,23 @@ func TestUserAttachesAndDismissesHeldEvents(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/events/held/"+issue.Id+"/dismiss", nil, nil, http.StatusNoContent)
 	d.must(t, http.MethodPost, "/api/events/held/"+issue.Id+"/dismiss", nil, nil, http.StatusNotFound)
 
-	// Then no holds remain, the Task shows the review, and the PR now routes to the Task.
+	// Then no holds remain and the Task shows the review and the object link.
 	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 0 || held.Total != 0 {
 		t.Fatalf("decided events stay on Board: %+v", held)
 	}
-	deliverWebhook(t, d, source, secret, "review-3", review(3, 7))
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, "/api/tasks/"+task.Id, nil, &detail)
 	t.Logf("artifact: task entries=%+v links=%+v", detail.Entries, detail.Links)
-	if len(detail.Entries) != 3 || !strings.Contains(detail.Entries[2].Content, "Review 3") || !strings.Contains(detail.Entries[1].Content, "Review 1") {
-		t.Fatalf("the Task must show the attached review and the next one: %+v", detail.Entries)
+	if len(detail.Entries) != 2 || !strings.Contains(detail.Entries[1].Content, "Review 1") {
+		t.Fatalf("the Task must show the attached review: %+v", detail.Entries)
 	}
 	if len(detail.Links) != 1 || detail.Links[0].Type != "pull_request" || detail.Links[0].Key != "7" {
 		t.Fatalf("the attach must link the PR: %+v", detail.Links)
 	}
 	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 0 {
-		t.Fatalf("a routed review must not be held: %+v", held.Events)
+		t.Fatalf("a decided review must not be held: %+v", held.Events)
 	}
 	// An Owner decision is not an alert rule.
 	if got := pendingTaskWakes(t, d.dataDir(t)); len(got) != 0 {
@@ -80,7 +87,7 @@ func TestUserAttachesAndDismissesHeldEvents(t *testing.T) {
 
 	// The badge can count all open holds even when Board shows only the newest page.
 	for id := 10; id < 111; id++ {
-		deliverWebhook(t, d, source, secret, fmt.Sprintf("review-%d", id), review(id, id))
+		seedHistoricalHold(t, conn, fmt.Sprintf("review-%d", id), "review.submitted", "pull_request", fmt.Sprint(id), "Review")
 	}
 	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 100 || held.Total != 101 {

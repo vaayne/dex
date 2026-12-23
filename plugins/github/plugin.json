@@ -1,53 +1,48 @@
 {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "name": "github",
-  "version": "1.0.0",
-  "config": {
-    "schema": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["repository"],
-      "properties": {
-        "repository": {
-          "type": "string",
-          "description": "The repository as owner/name.",
-          "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$"
-        },
-        "pulls": {
-          "type": "array",
-          "description": "PR numbers to poll for reviews.",
-          "items": { "type": "integer", "minimum": 1 },
-          "maxItems": 50,
-          "uniqueItems": true
-        }
-      }
-    },
-    "secrets": ["webhookSecret", "token"]
-  },
-  "fetch": { "origins": ["https://api.github.com"] },
-  "trigger": {
-    "webhook": { "maxBody": 1048576 },
-    "poll": { "intervalSeconds": 60 },
-    "objects": ["pull_request"],
-    "events": {
-      "review.submitted": { "may": ["resolveWait"] },
-      "check_suite.completed": { "may": [] }
-    }
-  },
-  "tools": [
-    {
-      "name": "comment",
-      "description": "Post a comment on a pull request of the Source repository with the Source token. Give taskId to link the PR to that Task.",
-      "parameters": {
+  "version": "2.0.0",
+  "sources": {
+    "config": {
+      "schema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["pull", "body"],
+        "required": [
+          "repository"
+        ],
         "properties": {
-          "pull": { "type": "integer", "minimum": 1, "description": "The PR number." },
-          "body": { "type": "string", "minLength": 1, "maxLength": 65536, "description": "The comment in Markdown." },
-          "taskId": { "type": "string", "description": "A Task ID or key, such as T-12." }
+          "repository": {
+            "type": "string",
+            "description": "The repository as owner/name.",
+            "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$"
+          },
+          "pulls": {
+            "type": "array",
+            "description": "PR numbers to poll for reviews.",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxItems": 50,
+            "uniqueItems": true
+          }
         }
-      }
+      },
+      "secrets": [
+        "webhookSecret",
+        "token"
+      ]
+    },
+    "fetch": {
+      "origins": [
+        "https://api.github.com"
+      ]
+    },
+    "webhook": {
+      "maxBody": 1048576
+    },
+    "poll": {
+      "intervalSeconds": 60
     }
-  ]
+  }
 }

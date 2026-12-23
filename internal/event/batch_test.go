@@ -7,12 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
-	"github.com/vaayne/dex/internal/task"
 )
 
 func TestUserBatchRejectsInvalidSecondEventBeforeAnyWrite(t *testing.T) {
@@ -62,7 +59,7 @@ func TestUserBatchSavesCallerStateForDuplicateDeliveries(t *testing.T) {
 		t.Fatalf("duplicate batch: receipts = %+v, callbacks = %d, err = %v", got, calls, err)
 	}
 	for _, receipt := range got {
-		if !receipt.Duplicate || receipt.EventID != saved.EventID || receipt.Alerted || receipt.Held {
+		if !receipt.Duplicate || receipt.EventID != saved.EventID {
 			t.Fatalf("unexpected duplicate receipt: %+v", receipt)
 		}
 	}
@@ -74,44 +71,23 @@ func TestUserBatchSavesCallerStateForDuplicateDeliveries(t *testing.T) {
 	}
 }
 
-func TestUserBatchCommitsBeforeDeliveringOnlyTheExistingTaskDecision(t *testing.T) {
+func TestUserBatchCommitsEventsAndCallerCursorTogether(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, tasks, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
+	s, _, conn, _ := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	seedBatchBot(t, conn)
-	target, err := tasks.CreateTask(ctx, task.Owner, db.SourceUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Existing Task", Status: task.StatusInProgress})
-	if err != nil {
-		t.Fatal(err)
-	}
-	*woken = nil
-	attach, create := batchEvent("attach"), batchEvent("create")
-	attach.Revision = "v1"
-	link := task.Object(attach.Objects[0])
-	linkTestObject(ctx, t, conn, "bot", target.ID, attach.Namespace, link)
-	deadline := time.Now().Add(time.Hour).UnixMilli()
-	monID := addTestEventMonitor(ctx, t, conn, "bot", target.ResponsibleSessionID.Int64, attach.Namespace, link, attach.Type, "v1", deadline)
-	create.TaskBotID, create.Title = "bot", "New Task"
-	q := sqlc.New(conn)
-	var notified []int64
-	tasks.SetOnEntry(func(id int64) {
-		assertRowCount(ctx, t, conn, "events", 2)
-		assertUpdateChannel(ctx, t, q, "prerelease")
-		notified = append(notified, id)
-	})
+	batch := []event.Event{batchEvent("first"), batchEvent("second")}
 	save := func(ctx context.Context, txq *sqlc.Queries) error {
 		assertRowCount(ctx, t, conn, "events", 0)
-		if len(*woken) != 0 || len(notified) != 0 {
-			t.Fatalf("notification before commit: Main %v, Timeline %v", *woken, notified)
-		}
-		for _, e := range []event.Event{attach, create} {
-			row, err := txq.GetEventByReceipt(ctx, sqlc.GetEventByReceiptParams{Namespace: e.Namespace, ReceiptKey: e.ReceiptKey})
-			if err != nil || !row.TaskID.Valid {
-				t.Fatalf("caller transaction cannot see routed event %s: %+v, %v", e.ReceiptKey, row, err)
+		for _, e := range batch {
+			row, err := txq.GetEventByReceipt(ctx, sqlc.GetEventByReceiptParams{Namespace: "source:" + e.SourceID, ReceiptKey: e.ReceiptKey})
+			if err != nil || row.ID == "" {
+				t.Fatalf("caller transaction cannot see event %s: %+v, %v", e.ReceiptKey, row, err)
 			}
 		}
 		return txq.SetUpdateChannel(ctx, "prerelease")
 	}
-	batch := []event.Event{attach, create}
+
 	failure := errors.New("caller state rejected")
 	if got, err := s.AcceptBatch(ctx, batch, func(ctx context.Context, q *sqlc.Queries) error {
 		if err := save(ctx, q); err != nil {
@@ -123,41 +99,14 @@ func TestUserBatchCommitsBeforeDeliveringOnlyTheExistingTaskDecision(t *testing.
 	}
 	assertRowCount(ctx, t, conn, "events", 0)
 	assertRowCount(ctx, t, conn, "event_receipts", 0)
-	assertRowCount(ctx, t, conn, "tasks", 1)
 	assertUpdateChannel(ctx, t, sqlc.New(conn), "stable")
-	assertRowCount(ctx, t, conn, "submissions", 1)
 
-	got, err := s.AcceptBatch(ctx, batch, save)
-	if err != nil || len(got) != 2 || got[0].TaskID != target.ID || got[0].Alerted ||
-		got[1].TaskID == "" || got[1].TaskID == target.ID || got[1].Alerted || got[1].Duplicate {
-		t.Fatalf("batch routing: %+v, %v", got, err)
+	if got, err := s.AcceptBatch(ctx, batch, save); err != nil || len(got) != 2 || got[0].Duplicate || got[1].Duplicate {
+		t.Fatalf("batch receipts: %+v, %v", got, err)
 	}
-	if due := monitorDueAt(ctx, t, conn, monID); due >= deadline {
-		t.Fatalf("batch event did not match event monitor: due=%d deadline=%d", due, deadline)
-	}
-	newTask, err := q.GetTask(ctx, got[1].TaskID)
-	if err != nil || newTask.Title != create.Title || newTask.Status != task.StatusReady || newTask.ResponsibleSessionID.Valid || len(*woken) != 0 || len(notified) != 2 {
-		t.Fatalf("committed Task = %+v, delivery notifications = %v, Timeline notifications = %v, err = %v", newTask, *woken, notified, err)
-	}
-}
-
-func TestUserBatchDoesNotCreateTaskForSeveralObjects(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	s, _, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
-	seedBatchBot(t, conn)
-	entry := batchEvent("multi")
-	entry.Objects = append(entry.Objects, event.Object{Type: "issue", Key: "other"})
-	entry.TaskBotID, entry.Title, entry.HoldUnmatched = "bot", "Must not create a Task", true
-	got, err := s.AcceptBatch(ctx, []event.Event{entry}, nil)
-	if err != nil || len(got) != 1 || got[0].TaskID != "" || got[0].Disposition != "unmatched" || !got[0].Held {
-		t.Fatalf("multi-object batch: %+v, %v", got, err)
-	}
+	assertRowCount(ctx, t, conn, "events", 2)
 	assertRowCount(ctx, t, conn, "tasks", 0)
-	assertRowCount(ctx, t, conn, "event_holds", 1)
-	if len(*woken) != 0 {
-		t.Fatalf("unmatched event woke a Session: %v", *woken)
-	}
+	assertUpdateChannel(ctx, t, sqlc.New(conn), "prerelease")
 }
 
 func TestUserBatchRejectsMoreThanOneHundredEvents(t *testing.T) {
@@ -178,8 +127,8 @@ func TestUserBatchRejectsMoreThanOneHundredEvents(t *testing.T) {
 }
 
 func batchEvent(key string) event.Event {
-	return event.Event{Namespace: "batch/test", ReceiptKey: key, ChangeKey: key, Type: "review", OccurredAt: 2, Content: key,
-		Objects: []event.Object{{Type: "issue", Key: key}}, CreateTask: true, ResolveWait: true}
+	return event.Event{SourceID: "batch-test", BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: "review", OccurredAt: 2, Summary: key,
+		Objects: []event.Object{{Type: "issue", Key: key}}}
 }
 
 func seedBatchBot(t *testing.T, conn *sql.DB) {
@@ -203,4 +152,44 @@ func assertUpdateChannel(ctx context.Context, t *testing.T, q *sqlc.Queries, wan
 	if err != nil || settings.UpdateChannel != want {
 		t.Fatalf("update channel = %q, %v; want %q", settings.UpdateChannel, err, want)
 	}
+}
+
+func TestUserSourceIntakeEnforcesStructuredFieldLimits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _, conn, _ := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
+
+	// Given an event at the title, summary and URL limits.
+	entry := batchEvent("valid")
+	entry.Title = strings.Repeat("审", 200)
+	entry.Summary = strings.Repeat("阅", 2000)
+	const prefix = "https://example.test/"
+	entry.URL = prefix + strings.Repeat("x", 2048-len(prefix))
+
+	// When an adapter gives a field over its limit or a URL that cannot be displayed safely.
+	for _, tc := range []struct {
+		name string
+		edit func(*event.Event)
+	}{
+		{"title-limit", func(e *event.Event) { e.Title += "审" }},
+		{"summary-limit", func(e *event.Event) { e.Summary += "阅" }},
+		{"url-limit", func(e *event.Event) { e.URL += "x" }},
+		{"url-scheme", func(e *event.Event) { e.URL = "http://example.test/" }},
+		{"url-host", func(e *event.Event) { e.URL = "https:///path" }},
+		{"url-credentials", func(e *event.Event) { e.URL = "https://user:pass@example.test/" }},
+	} {
+		invalid := entry
+		invalid.ReceiptKey, invalid.ChangeKey = tc.name, tc.name
+		tc.edit(&invalid)
+		if got, err := s.Accept(ctx, invalid); !errors.Is(err, event.ErrInvalid) || got.EventID != "" {
+			t.Fatalf("%s: %+v, %v; want invalid event", tc.name, got, err)
+		}
+	}
+
+	// Then intake accepts the bounded event and stores only that row.
+	if got, err := s.Accept(ctx, entry); err != nil || got.EventID == "" {
+		t.Fatalf("bounded event: %+v, %v", got, err)
+	}
+	assertRowCount(ctx, t, conn, "events", 1)
+	assertRowCount(ctx, t, conn, "event_receipts", 1)
 }

@@ -49,41 +49,34 @@ skinparam stereotypeEBorderColor #5b6b8c
 skinparam stereotypeIBackgroundColor #d9e3f4
 skinparam stereotypeIBorderColor #5b6b8c
 skinparam BackgroundColor #ffffff
-title Dex plugin Triggers: how a delivery or a poll reaches Event storage
+title Dex Plugin Sources and Tools
 top to bottom direction
-rectangle "Signed webhook sender" as sender
-rectangle "Owner\nIntegrations → Plugins" as owner
-rectangle "Public HTTPS API\nOrigins the Owner confirmed" as upstream
-package "Dex: one Go process" as runtime {
-  rectangle "internal/pluginhost\nPackage, settings, and Source validation" as host
-  rectangle "Poll job\nOne due Source at a time" as poller
-  rectangle "PiG compiler\nFresh plugin VM per call" as vm
-  rectangle "internal/vmbudget\n4 slots shared with model code mode" as budget
-  rectangle "internal/event\nReceipts, Events, and holds" as eventstore
-  rectangle "Task Ledger\nLinks, waits, Timeline, and wakes" as ledger
+rectangle "Signed webhook / scheduled poll" as intake
+rectangle "Native / connected CLI tool catalog" as catalog
+rectangle "Code mode
+4 outer slots" as code
+package "Plugin host · 4 shared leaf slots (includes install checks)" {
+  rectangle "Sources
+Credentials per subscription" as sources
+  rectangle "Tools
+Shared package identity, per-Bot Tool grants" as tools
 }
-database "control.sqlite\nPackages, Sources, and Events" as db
-folder "Encrypted vault\nSource credentials" as vault
-sender --> host : POST /hooks/<sourceId>
-owner --> host : /api/settings/plugins
-poller --> host : Due Source
-host --> vm : Body or cursor + scoped Source data
-vm --> upstream : dex.fetch (poll and Tool; no webhook fetch)
-vm --> budget : Non-blocking admission
-host --> vault : Declared secrets only
-host --> db : Package and settings writes
-host --> eventstore : Validate the page; AcceptBatch with the cursor
-eventstore --> ledger : Route in the same transaction
-eventstore --> db : Store Event and receipt
-ledger --> db : Store Task changes
-note bottom of host
-  The VM cannot commit effects.
-  Success follows the Event commit.
-end note
-note right of vm
-  This figure shows the Trigger data flow only.
-  A plugin Tool call uses the same VM, slots,
-  and fetch rules, but the model starts it.
-  See docs/dev/plugins.md#tools.
-end note
+database "Events + receipts + poll cursor" as events
+rectangle "Trusted Monitor
+Wake the waiter" as monitor
+rectangle "Event Session
+Read frozen batch" as triage
+rectangle "Bot Main
+Decide under existing permissions" as main
+rectangle "Approved HTTPS operations" as upstream
+
+intake --> sources
+sources --> events : Commit
+events --> monitor : Exact trusted match
+events --> triage : Optional triage
+triage --> main : References after settlement
+catalog --> code
+catalog --> tools : Direct call
+code --> tools
+tools --> upstream : Host-managed credentials
 @enduml

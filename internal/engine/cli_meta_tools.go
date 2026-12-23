@@ -30,7 +30,6 @@ type cliMetaTools struct {
 	tools   map[string]cliMCPTool
 	source  TaskContext
 	secrets vault.Snapshot
-	gate    ToolGate
 	dataDir string
 }
 
@@ -53,7 +52,7 @@ func (a cliMetaTools) register(turnCtx context.Context, server *mcp.Server) {
 		if tool := a.tools[name]; tool.direct {
 			definition := tool.definition(name, a.secrets.Mask)
 			add(name, definition.Description, string(definition.InputSchema), tool.readOnly, func(ctx context.Context, raw jsontext.Value) (*mcp.CallToolResult, error) {
-				return a.execute(ctx, name, raw, false)
+				return a.execute(ctx, name, raw)
 			})
 		}
 	}
@@ -63,28 +62,6 @@ func (a cliMetaTools) register(turnCtx context.Context, server *mcp.Server) {
 	add("codemode", "Run JavaScript to call Dex tools. Use await tools[\"name\"](args), Promise.all, and return or text() for output. Use call_tool if a tool needs Owner approval or returns images.",
 		`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`,
 		false, a.code)
-}
-
-func (a cliMetaTools) checkGate(ctx context.Context, source TaskContext, name string, args map[string]any, nested bool) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if a.gate == nil {
-		return nil
-	}
-	digest, err := ArgumentsDigest(args)
-	if err != nil {
-		return err
-	}
-	block, err := a.gate(ctx, GateCall{Tool: name, Arguments: args, Digest: digest, Nested: nested, botID: source.BotID, executionID: source.ConversationID, secrets: a.secrets,
-		context: func(context.Context) (TaskContext, error) { return source, nil }})
-	if err != nil {
-		return err
-	}
-	if block != "" {
-		return errors.New(block)
-	}
-	return ctx.Err()
 }
 
 func (a cliMetaTools) callSource() TaskContext {
@@ -111,9 +88,6 @@ func (a cliMetaTools) search(ctx context.Context, raw jsontext.Value) (*mcp.Call
 			return nil, errors.New("tool_search limit must be an integer between 1 and 25")
 		}
 		args["limit"] = limit
-	}
-	if err := a.checkGate(ctx, a.callSource(), "tool_search", args, false); err != nil {
-		return nil, err
 	}
 	definitions := make(map[string]codemode.Tool, len(a.tools))
 	candidates := make([]*durable.ToolRegistration, 0, len(a.tools))
@@ -183,10 +157,10 @@ func (a cliMetaTools) call(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 	if jsonv2.Unmarshal(raw, &input) != nil || input.Name == "" {
 		return nil, errors.New("call_tool needs an exact tool name; use tool_search to find one")
 	}
-	return a.execute(ctx, input.Name, input.Arguments, false)
+	return a.execute(ctx, input.Name, input.Arguments)
 }
 
-func (a cliMetaTools) execute(ctx context.Context, name string, raw jsontext.Value, nested bool) (*mcp.CallToolResult, error) {
+func (a cliMetaTools) execute(ctx context.Context, name string, raw jsontext.Value) (*mcp.CallToolResult, error) {
 	tool, ok := a.tools[name]
 	if !ok {
 		return nil, errors.New("unknown tool; use tool_search to find its exact name")
@@ -200,10 +174,10 @@ func (a cliMetaTools) execute(ctx context.Context, name string, raw jsontext.Val
 		if valid, err := tool.validator.Check(args); err != nil || !valid {
 			return nil, errors.New("tool arguments do not match the tool schema")
 		}
-		if err := a.checkGate(ctx, source, name, args, nested); err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		result, err := tool.rich(ctx, args)
+		result, err := tool.rich(ctx, source, args)
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +191,7 @@ func (a cliMetaTools) execute(ctx context.Context, name string, raw jsontext.Val
 		if err != nil {
 			return nil, err
 		}
-		if err := a.checkGate(ctx, source, name, args, nested); err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		text, err := invoke(ctx, source)
@@ -234,7 +208,7 @@ func (a cliMetaTools) execute(ctx context.Context, name string, raw jsontext.Val
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 	}
-	if err := a.checkGate(ctx, source, name, args, nested); err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	result, err := tool.native.Execute(ctx, args, nil)
@@ -280,9 +254,6 @@ func (a cliMetaTools) code(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 	}
 	if jsonv2.Unmarshal(raw, &input) != nil || input.Code == nil {
 		return nil, errors.New("codemode needs a code string")
-	}
-	if err := a.checkGate(ctx, a.callSource(), "codemode", map[string]any{"code": *input.Code}, false); err != nil {
-		return nil, err
 	}
 	parsed, err := codemode.ParseCodemodeSource(*input.Code)
 	if err != nil {
@@ -345,7 +316,7 @@ func (a cliMetaTools) code(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 }
 
 func (a cliMetaTools) codeCall(ctx context.Context, name string, raw json.RawMessage) (json.RawMessage, error) {
-	result, err := a.execute(ctx, name, raw, true)
+	result, err := a.execute(ctx, name, raw)
 	if err != nil {
 		return nil, errors.New(maskJSONOrText(err.Error(), a.secrets.Mask))
 	}

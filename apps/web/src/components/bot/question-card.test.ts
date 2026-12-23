@@ -12,7 +12,6 @@ const base = { id: "q1", text: "Which color should the bot use?", options: ["Blu
 
 test.each([
   [undefined, "Needs you · Question"],
-  ["tool", "Needs you · Approve tool call"],
   ["delete", "Needs you · Delete bot"],
 ] as const)("an open %s question asks the user to choose", (action, title) => {
   const html = render({ ...base, status: "open", action });

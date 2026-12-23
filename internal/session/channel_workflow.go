@@ -29,6 +29,9 @@ func (s *Service) DirectChildren(ctx context.Context, botID string, target Sessi
 	}
 	out := make([]Ref, 0, len(children))
 	for _, child := range children {
+		if isolatedEventSession(child.ChannelKey) {
+			continue
+		}
 		ref, err := s.ref(ctx, s.q, child)
 		if err != nil {
 			return nil, err

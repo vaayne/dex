@@ -4,6 +4,10 @@ package db
 // The origin column is only the reply route, so a wake can inherit the Web or a
 // channel route and still never carry user authority.
 const (
+	// SourceEvent is an Event Session batch.
+	SourceEvent = "event"
+	// SourceEventReport is a Main input with Event references.
+	SourceEventReport = "event_report"
 	// SourceUser is a direct human message from Web or a paired channel.
 	SourceUser = "user"
 	// SourceParent is a turn that the parent Session delegated to its child.

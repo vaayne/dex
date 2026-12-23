@@ -20,10 +20,7 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
 	d := startDex(t, data, "")
-	// Given a webhook Source that holds unmatched events, set up before the stream so its
-	// setup frames cannot satisfy the Board check below.
-	secret := strings.Repeat("h", 40)
-	holdSource := webhookSource(t, d, api.PluginSourceSettings{Name: "Held", HoldUnmatched: true}, secret)
+	seedHistoricalHold(t, controlWriteDB(t, data), "held-issue", "issue.opened", "issue", "1", "Held issue")
 	// Given a connected UI stream.
 	stream, disconnect := openTestSSE(t, d, "/api/events/stream")
 	if frame := readTestSSE(t, stream); frame != "event: ready\ndata: {}" {
@@ -55,8 +52,6 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	session := d.newSession(t).ID
 	want("sessions")
 
-	deliverWebhook(t, d, holdSource, secret, "change-stream-hold", webhookEvent{Type: "issue.opened", ChangeKey: "issue:17", Objects: []webhookObject{{Type: "issue", Key: "1"}}, Title: "Held issue"})
-	want("board")
 	var held api.ListHeldEvents200JSONResponse
 	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 1 {

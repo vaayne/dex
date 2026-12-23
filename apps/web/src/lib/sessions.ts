@@ -11,8 +11,14 @@ import type {
 const STALLED_IDLE_MS = 5 * 60 * 1000;
 const STALLED_TOOL_MS = 30 * 60 * 1000;
 
+export function isEventSession(session: { channel: string } | undefined) {
+  return session?.channel === "event";
+}
+
 export function sessionKind(session: Pick<Session, "channel" | "main">) {
   if (session.main) return "Main";
+
+  if (isEventSession(session)) return "Event";
 
   if (session.channel === "web") return "Session";
 

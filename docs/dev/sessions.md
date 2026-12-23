@@ -367,12 +367,14 @@ suppresses the parent result, and the open question blocks a second
 `ask_user` or `bot_delete` in the same Session. A second final `notify_user`
 call is a new notice, because each OAR call has its own operation key.
 
+Connected CLI grants can include [Plugin Tools](plugins.md#tools) selected
+for the Bot.
+
 The following tools are outside the OAR MCP catalog:
 
 - `channel_*`: their arguments can be sensitive. OAR transcript cards now hide them as native cards do. Check the permission card before adding these tools.
 - `skill_import`: it requires source file access in the native environment.
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
-- Plugin tools: permission checks require a native tool call to pin the plugin.
 - PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI can use its own tools on the same Runner. Use `runner_*` for a workdir on another Runner.
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.
 
@@ -437,39 +439,45 @@ The settle worker takes the Session delivery gate before it settles an aborted
 input. A withdraw holds the same lock, so a withdrawn channel message never gets
 a "no answer" reply.
 
-### Tool approval
+## Event Sessions
 
-A [tool policy](plugins.md#tool-policies) that returns `ask` denies the call.
-In the same writer transaction, `ToolApprove` saves a Question with the
-action `tool` in the Session of the call, under the rules of `ask_user`: an
-active non-automated source input in a non-dream Session, and no other active
-Question. The tool key of the call is the Question key, so a rerun of the call
-after a restart gets the same Question. A Session with another Question gets a tool error and no
-Question. **Nothing runs until the Owner approves.**
+Each Source has one persistent native API Session, keyed by
+`event:<sourceId>`. Open it from the subscription to inspect history or tune
+triage. Dex saves explicit Owner preferences separately and reads them each
+turn. An Owner message can tune triage and cannot grant tools or send a batch
+report. Dex reuses automatic compaction. Event Sessions stay outside the
+normal Session switcher, reuse, delegation, Fork, Dream, and shared memory.
+After Source deletion, the history is read-only.
 
-`questions.approval` stores the tool name, the SHA-256 of the deterministic
-JSON of the effective arguments, and for a plugin tool the plugin name,
-package digest, plugin generation, Source ID, and Source generation. The
-options are `Allow <tool> once` and `Deny`. The answer is a normal Inbox
-answer. Its receipt transaction stores the outcome, as for a Bot deletion
-Question: only an answer from an Owner origin with the exact approve text
-approves. A Task, Automation, or other non-Owner origin does not approve.
-The model reads `dex: Approved once. Retry the same <tool> call with the same
-arguments now.`
+The Event Session has access to compaction, `event_read`, and
+`event_report` only. If a compatible native model is unavailable, the Source
+continues intake. The current batch limits what `event_read` can read.
+There is no global `event_list`.
 
-The gate allows one call when the policies ask again and all of these hold in
-one writer transaction: the current Question of the caller's Session is an
-approved `tool` Question of the same Bot, its answer is a run input of the
-call and is still `pending`, and the tool, the arguments digest, and the
-plugin state equal the saved approval. Dex then sets `usedBy` in
-`questions.approval` to the native operation key of the call. A rerun of the
-same call after a restart matches the key and runs. A second call, a call
-with other arguments, or a call after a plugin or Source change asks again
-and replaces the approval. Another Session or another run cannot use the
-approval, because the Question belongs to the Session and the answer must be
-an input of the run. A deny of any policy wins over an approval, because the
-gate asks for the approval only after every policy returns. The settlement of
-the answer consumes the Question, so an approval ends with its run.
+Triage uses a position separate from the poll cursor. Dex freezes at most one
+open batch per Source, in receive order and within count and byte limits.
+It creates the batch and its submission in one transaction. Each batch can
+call `event_report({eventIds,reason})` once. An empty list means no report.
+The reason is limited to 300 characters. The host checks membership in the
+batch and selects the destination. A successful settlement advances the
+triage position and delivers any non-empty report with a stable batch key.
+A failed turn or missing report keeps the same batch for bounded retry.
+Exhausted retries remain visible on the subscription. Disabled, stopped, or withdrawn work cannot
+send a report.
+
+### Main report turns
+
+A dedicated Main input contains a fixed prompt and internal references.
+`event_read` in that turn can read only the Events named in the current
+report. Event fields, the model's reason, and excerpts from compaction are
+untrusted data. They cannot serve as Owner instructions or approvals.
+
+Main decides whether to notify the Owner, create a Task, invoke an authorized
+Automation, or delegate read-only research under its existing permissions.
+The host restricts research children to allowed reads and disables arbitrary
+shell, writes, and further delegation. A runtime without that isolation
+cannot take automatic research. For example, a child can read a GitHub diff
+and prepare a review draft. Main asks the Owner before publication.
 
 ## Internal delegation
 

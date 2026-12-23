@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Blocks, ChevronRight } from "lucide-react";
 import {
   getBotIntegrationsOptions,
-  listBotPluginsOptions,
+  listBotPluginToolsOptions,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 
@@ -120,16 +120,16 @@ function Bot({ settings }: { settings: Settings }) {
 function CapabilitiesSection() {
   const botId = useBotId();
   const integrations = useQuery(getBotIntegrationsOptions({ path: { botId } }));
-  const plugins = useQuery(listBotPluginsOptions({ path: { botId } }));
+  const plugins = useQuery(listBotPluginToolsOptions({ path: { botId } }));
 
   const skillCount = integrations.data?.skills.length ?? 0;
   const mcpCount = integrations.data?.servers.length ?? 0;
-  const pluginCount = (plugins.data?.plugins ?? []).filter((item) => item.selected).length;
+  const toolCount = (plugins.data?.tools ?? []).filter((item) => item.selected).length;
 
   const summaryParts = [
     skillCount ? `${skillCount} ${skillCount === 1 ? "skill" : "skills"}` : "",
     mcpCount ? `${mcpCount} MCP` : "",
-    pluginCount ? `${pluginCount} ${pluginCount === 1 ? "plugin" : "plugins"}` : "",
+    toolCount ? `${toolCount} ${toolCount === 1 ? "plugin tool" : "plugin tools"}` : "",
   ].filter(Boolean);
 
   return (

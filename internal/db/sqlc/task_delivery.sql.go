@@ -235,7 +235,7 @@ func (q *Queries) ListDueTasks(ctx context.Context, at sql.NullInt64) ([]Task, e
 }
 
 const listTaskEventMonitors = `-- name: ListTaskEventMonitors :many
-SELECT m.id, m.operation_key, m.bot_id, m.session_id, m.root_request_id, m.source_submission_id, m.chain_depth, m.due_at, m.time_zone, m.prompt, m.state, m.fire_submission_id, m.created_at, m.updated_at, m.command, m.interval_seconds, m.max_runs, m.runs, m.expires_at, m.target_execution_id, m.target_runner_id, m.target_runner_revision, m.target_cwd, m.output_hash, m.outcome, m.running, m.check_env, m.check_vault, m.event_filter, m.kind, m.label, m.cwd, m.output_path, m.pid, m.pgid, m.process_started_at, m.timeout_ms, m.exit_status, m.reason, m.wake, m.ended_at FROM monitors m
+SELECT m.id, m.operation_key, m.bot_id, m.session_id, m.root_request_id, m.source_submission_id, m.chain_depth, m.due_at, m.time_zone, m.prompt, m.state, m.fire_submission_id, m.created_at, m.updated_at, m.command, m.interval_seconds, m.max_runs, m.runs, m.expires_at, m.target_execution_id, m.target_runner_id, m.target_runner_revision, m.target_cwd, m.output_hash, m.outcome, m.running, m.check_env, m.check_vault, m.event_filter, m.kind, m.label, m.cwd, m.output_path, m.pid, m.pgid, m.process_started_at, m.timeout_ms, m.exit_status, m.reason, m.wake, m.ended_at, m.matched_event_id FROM monitors m
 JOIN task_inputs i ON i.submission_id = m.source_submission_id
 WHERE i.task_id = ?1
   AND i.generation = (SELECT generation FROM tasks WHERE id = ?1)
@@ -294,6 +294,7 @@ func (q *Queries) ListTaskEventMonitors(ctx context.Context, taskID string) ([]M
 			&i.Reason,
 			&i.Wake,
 			&i.EndedAt,
+			&i.MatchedEventID,
 		); err != nil {
 			return nil, err
 		}

@@ -96,6 +96,9 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 	if err != nil {
 		return err
 	}
+	if isolatedEventSession(c.ChannelKey) {
+		return eventScopeError()
+	}
 	if sub, err := s.q.GetSubmission(ctx, requestID); err == nil {
 		if sub.SessionID != sessionID || sub.Source != db.SourceReset || sub.Content != handoff {
 			return ErrResetID
@@ -254,6 +257,9 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 	session, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
+	}
+	if isolatedEventSession(session.ChannelKey) {
+		return eventScopeError()
 	}
 	c := update(sessionSettings(session))
 	if err := s.validateSettings(ctx, c); err != nil {

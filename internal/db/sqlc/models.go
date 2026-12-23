@@ -86,9 +86,10 @@ type BotDeletion struct {
 	LastError        string `json:"last_error"`
 }
 
-type BotPlugin struct {
+type BotPluginTool struct {
 	BotID      string `json:"bot_id"`
 	PluginName string `json:"plugin_name"`
+	ToolName   string `json:"tool_name"`
 }
 
 type CancelUnpairedChannelWork struct {
@@ -174,6 +175,10 @@ type Event struct {
 	AuthorLogin       string         `json:"author_login"`
 	AuthorAssociation string         `json:"author_association"`
 	TrustedBotID      sql.NullString `json:"trusted_bot_id"`
+	SourceID          sql.NullString `json:"source_id"`
+	ReceivedSeq       sql.NullInt64  `json:"received_seq"`
+	Title             string         `json:"title"`
+	Summary           string         `json:"summary"`
 }
 
 type EventHold struct {
@@ -257,6 +262,12 @@ type Monitor struct {
 	Reason               string         `json:"reason"`
 	Wake                 string         `json:"wake"`
 	EndedAt              sql.NullInt64  `json:"ended_at"`
+	MatchedEventID       sql.NullString `json:"matched_event_id"`
+}
+
+type MonitorEventMatch struct {
+	MonitorID string `json:"monitor_id"`
+	EventID   string `json:"event_id"`
 }
 
 type NotificationSetting struct {
@@ -330,31 +341,14 @@ type OutboxMessage struct {
 }
 
 type Plugin struct {
-	Name         string        `json:"name"`
-	Package      []byte        `json:"package"`
-	Digest       string        `json:"digest"`
-	Manifest     string        `json:"manifest"`
-	Enabled      int64         `json:"enabled"`
-	Config       string        `json:"config"`
-	Generation   int64         `json:"generation"`
-	HookCursor   sql.NullInt64 `json:"hook_cursor"`
-	HookFailures int64         `json:"hook_failures"`
-	HookError    string        `json:"hook_error"`
-}
-
-type PluginSource struct {
-	ID            string         `json:"id"`
-	PluginName    string         `json:"plugin_name"`
-	Name          string         `json:"name"`
-	Enabled       int64          `json:"enabled"`
-	Config        string         `json:"config"`
-	Generation    int64          `json:"generation"`
-	TaskBotID     string         `json:"task_bot_id"`
-	HoldUnmatched int64          `json:"hold_unmatched"`
-	LastRun       sql.NullInt64  `json:"last_run"`
-	LastError     string         `json:"last_error"`
-	PollCursor    sql.NullString `json:"poll_cursor"`
-	PolledAt      sql.NullInt64  `json:"polled_at"`
+	Name           string `json:"name"`
+	Package        []byte `json:"package"`
+	Digest         string `json:"digest"`
+	Manifest       string `json:"manifest"`
+	SourcesEnabled int64  `json:"sources_enabled"`
+	ToolsEnabled   int64  `json:"tools_enabled"`
+	ToolsConfig    string `json:"tools_config"`
+	Generation     int64  `json:"generation"`
 }
 
 type Provider struct {
@@ -446,6 +440,39 @@ type SessionIDWatermark struct {
 	LastID int64 `json:"last_id"`
 }
 
+type Source struct {
+	ID              string         `json:"id"`
+	PluginName      string         `json:"plugin_name"`
+	Name            string         `json:"name"`
+	Enabled         int64          `json:"enabled"`
+	Config          string         `json:"config"`
+	Generation      int64          `json:"generation"`
+	BotID           string         `json:"bot_id"`
+	Mode            string         `json:"mode"`
+	IntervalSeconds int64          `json:"interval_seconds"`
+	Preferences     string         `json:"preferences"`
+	ConsumedSeq     int64          `json:"consumed_seq"`
+	LastRun         sql.NullInt64  `json:"last_run"`
+	LastError       string         `json:"last_error"`
+	PollCursor      sql.NullString `json:"poll_cursor"`
+	PolledAt        sql.NullInt64  `json:"polled_at"`
+}
+
+type SourceBatch struct {
+	ID                 string         `json:"id"`
+	SourceID           string         `json:"source_id"`
+	EventIds           string         `json:"event_ids"`
+	LastEventSeq       int64          `json:"last_event_seq"`
+	SubmissionID       sql.NullString `json:"submission_id"`
+	ReportSubmissionID sql.NullString `json:"report_submission_id"`
+	ReportEventIds     sql.NullString `json:"report_event_ids"`
+	ReportReason       string         `json:"report_reason"`
+	Attempts           int64          `json:"attempts"`
+	LastError          string         `json:"last_error"`
+	CreatedAt          int64          `json:"created_at"`
+	SettledAt          sql.NullInt64  `json:"settled_at"`
+}
+
 type Submission struct {
 	ID              string         `json:"id"`
 	SessionID       int64          `json:"session_id"`
@@ -469,8 +496,8 @@ type Submission struct {
 	StopRequested   int64          `json:"stop_requested"`
 	ExitAction      string         `json:"exit_action"`
 	ReceivedAt      int64          `json:"received_at"`
-	Source          string         `json:"source"`
 	ReportedFinal   int64          `json:"reported_final"`
+	Source          string         `json:"source"`
 }
 
 type SystemSetting struct {

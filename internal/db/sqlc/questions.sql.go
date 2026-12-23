@@ -356,23 +356,3 @@ func (q *Queries) ReopenQuestion(ctx context.Context, submissionID sql.NullStrin
 	}
 	return result.RowsAffected()
 }
-
-const useToolApproval = `-- name: UseToolApproval :execrows
-UPDATE questions SET approval = json_set(approval, '$.usedBy', CAST(?1 AS TEXT))
-WHERE id = ?2 AND status = 'answered' AND action = 'tool'
-  AND json_extract(approval, '$.usedBy') IN ('', CAST(?1 AS TEXT))
-`
-
-type UseToolApprovalParams struct {
-	Key string `json:"key"`
-	ID  string `json:"id"`
-}
-
-// One approval allows one call. The same call keeps its use when it runs again after a restart.
-func (q *Queries) UseToolApproval(ctx context.Context, arg UseToolApprovalParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, useToolApproval, arg.Key, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}

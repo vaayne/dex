@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -39,12 +38,7 @@ var (
 	secretName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	// A plugin name has no underscore, so <plugin>_<tool> names cannot collide between plugins.
 	toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-	// policyTool is an exact model tool name that a toolBefore policy decides.
-	policyTool = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
 )
-
-// maxPolicyTools bounds the tools of one toolBefore policy.
-const maxPolicyTools = 32
 
 // Builtin supplies one embedded package without an import from the host to the plugin.
 type Builtin struct {
@@ -89,12 +83,19 @@ func unpack(archive []byte) (bundle, error) {
 	if err != nil {
 		return bundle{}, err
 	}
-	if _, err := configSchema(m.Config.Schema); err != nil {
-		return bundle{}, fmt.Errorf("config.schema: %w", err)
+	if m.Sources != nil {
+		if _, err := configSchema(m.Sources.Config.Schema); err != nil {
+			return bundle{}, errors.New("cannot compile the Sources config schema")
+		}
 	}
-	for _, tool := range tools(m) {
-		if _, err := configSchema(tool.Parameters); err != nil {
-			return bundle{}, fmt.Errorf("tool %s parameters: %w", tool.Name, err)
+	if m.Tools != nil {
+		if _, err := configSchema(m.Tools.Config.Schema); err != nil {
+			return bundle{}, errors.New("cannot compile the Tools config schema")
+		}
+		for _, tool := range tools(m) {
+			if _, err := configSchema(tool.Parameters); err != nil {
+				return bundle{}, fmt.Errorf("cannot compile parameters for tool %s", tool.Name)
+			}
 		}
 	}
 	digest := sha256.Sum256(archive)
@@ -157,100 +158,104 @@ func decodeBase64(encoded string, limit int) ([]byte, error) {
 	return data, nil
 }
 
+// Use plain types to enforce unknown-member checks on manifests with OpenAPI unions.
+type sourceManifest api.PluginSourcesModule
+
 func parseManifest(data []byte) (api.PluginManifest, error) {
-	var m api.PluginManifest
-	if err := json.Unmarshal(data, &m, json.RejectUnknownMembers(true)); err != nil {
-		return m, fmt.Errorf("plugin.json: %w", err)
+	var raw struct {
+		APIVersion api.PluginManifestApiVersion `json:"apiVersion"`
+		Name       string                       `json:"name"`
+		Version    string                       `json:"version"`
+		Sources    *sourceManifest              `json:"sources"`
+		Tools      *api.PluginToolsModule       `json:"tools"`
 	}
-	// The removed Email adapter left Events in email/<sourceId> namespaces, so a JS plugin cannot take its name.
-	if m.ApiVersion != 1 || !pluginName.MatchString(m.Name) || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 {
-		return m, errors.New("use apiVersion 1, an available lowercase name, and a version")
+	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
+		return api.PluginManifest{}, errors.New("plugin.json has an invalid or unknown field")
 	}
-	if m.Config.Schema == nil || !validSet(m.Config.Secrets, secretName.MatchString) {
-		return m, errors.New("config requires an object schema and a list of distinct secret names")
+	m := api.PluginManifest{ApiVersion: raw.APIVersion, Name: raw.Name, Version: raw.Version, Sources: (*api.PluginSourcesModule)(raw.Sources), Tools: raw.Tools}
+	if m.ApiVersion != 2 || !pluginName.MatchString(m.Name) || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 || m.Sources == nil && m.Tools == nil {
+		return m, errors.New("use apiVersion 2, an available lowercase name, a version, and at least one module")
 	}
-	webhook, poll := m.Trigger.Webhook, m.Trigger.Poll
-	if webhook == nil && poll == nil || webhook != nil && (webhook.MaxBody < 1 || webhook.MaxBody > maxBody) ||
-		poll != nil && (poll.IntervalSeconds < minPollSeconds || poll.IntervalSeconds > maxPollSeconds) {
-		return m, errors.New("trigger requires a webhook with maxBody from 1 byte to 1 MiB, a poll every 60 to 86400 seconds, or both")
-	}
-	if m.Trigger.Events == nil || !validSet(m.Trigger.Objects, validType) || slices.Contains(m.Trigger.Objects, "*") && len(m.Trigger.Objects) != 1 {
-		return m, errors.New("trigger requires distinct object types and an events map")
-	}
-	if m.Fetch != nil && (len(m.Fetch.Origins) > 16 || !validSet(m.Fetch.Origins, validOrigin)) {
-		return m, errors.New("fetch requires up to 16 distinct origins in the form https://host or https://host:port")
-	}
-	for name, rule := range m.Trigger.Events {
-		if !validType(name) || !validSet(rule.May, validRight) {
-			return m, errors.New("each event type requires a list of distinct rights: createTask or resolveWait")
+	if sources := m.Sources; sources != nil {
+		if err := checkModuleConfig(sources.Config); err != nil {
+			return m, err
 		}
-	}
-	if !validSet(hooks(m), func(h api.PluginHook) bool { return h == api.TaskChanged || h == api.ToolBefore }) {
-		return m, errors.New("hooks can list task.changed and toolBefore")
-	}
-	if hasPolicy(m) != (m.ToolBefore != nil) || m.ToolBefore != nil && (len(m.ToolBefore.Tools) == 0 || len(m.ToolBefore.Tools) > maxPolicyTools || !validSet(m.ToolBefore.Tools, policyTool.MatchString)) {
-		return m, errors.New("the toolBefore Hook requires toolBefore.tools: 1 to 32 distinct exact tool names, and toolBefore requires the Hook")
+		webhook, poll := sources.Webhook, sources.Poll
+		if webhook == nil && poll == nil || webhook != nil && (webhook.MaxBody < 1 || webhook.MaxBody > maxBody) ||
+			poll != nil && (poll.IntervalSeconds < minPollSeconds || poll.IntervalSeconds > maxPollSeconds) {
+			return m, errors.New("the Sources module requires a webhook with maxBody from 1 byte to 1 MiB, a poll every 60 to 86400 seconds, or both")
+		}
+		if fetch := sources.Fetch; fetch != nil && (poll == nil || len(fetch.Origins) < 1 || len(fetch.Origins) > 16 || !validSet(fetch.Origins, validOrigin)) {
+			return m, errors.New("the Sources fetch configuration requires a poll and 1 to 16 distinct HTTPS origins")
+		}
 	}
 	return m, checkTools(m)
 }
 
-func hooks(m api.PluginManifest) []api.PluginHook {
-	if m.Hooks == nil {
-		return []api.PluginHook{}
+func checkModuleConfig(config api.PluginModuleConfig) error {
+	if !validSet(config.Secrets, secretName.MatchString) {
+		return errors.New("module requires a list of distinct secret names")
 	}
-	return *m.Hooks
+	return checkObjectSchema(config.Schema, false)
 }
 
-// hasHook reports whether the manifest declares the task.changed Hook.
-func hasHook(m api.PluginManifest) bool { return slices.Contains(hooks(m), api.TaskChanged) }
-
-// hasPolicy reports whether the manifest declares the toolBefore Hook.
-func hasPolicy(m api.PluginManifest) bool { return slices.Contains(hooks(m), api.ToolBefore) }
-
-// policyTools are the tool names that the toolBefore Hook decides.
-func policyTools(m api.PluginManifest) []string {
-	if m.ToolBefore == nil {
-		return []string{}
-	}
-	return m.ToolBefore.Tools
-}
-
-func tools(m api.PluginManifest) []api.PluginTool {
+func tools(m api.PluginManifest) []api.PluginToolDefinition {
 	if m.Tools == nil {
 		return nil
 	}
-	return *m.Tools
+	return m.Tools.Definitions
 }
 
-// checkTools accepts at most 16 tools with distinct names, a description, and an object schema.
-// Dex owns the sourceId argument, so a schema cannot declare it.
 func checkTools(m api.PluginManifest) error {
+	module := m.Tools
+	if module == nil {
+		return nil
+	}
+	if err := checkModuleConfig(module.Config); err != nil {
+		return err
+	}
+	if fetch := module.Fetch; fetch != nil {
+		origins := make([]string, 0, len(fetch.Origins))
+		for _, target := range fetch.Origins {
+			origins = append(origins, target.Origin)
+			if len(target.Methods) == 0 || !validSet(target.Methods, func(method api.PluginToolsFetchOriginsMethods) bool {
+				return slices.Contains(fetchMethods, string(method))
+			}) {
+				return errors.New("the Tools fetch configuration requires a distinct method allowlist for each origin")
+			}
+		}
+		if len(origins) < 1 || len(origins) > 16 || !validSet(origins, validOrigin) {
+			return errors.New("the Tools fetch configuration requires 1 to 16 distinct HTTPS origins")
+		}
+	}
 	list := tools(m)
 	names := make([]string, len(list))
 	for i, tool := range list {
 		names[i] = tool.Name
-		description := strings.TrimSpace(tool.Description)
-		if !toolName.MatchString(tool.Name) || len(m.Name)+1+len(tool.Name) > 64 || description == "" || len(tool.Description) > 1024 {
+		if !toolName.MatchString(tool.Name) || len(m.Name)+1+len(tool.Name) > 64 || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 1024 {
 			return errors.New("each tool requires a name like file_ticket (up to 32 characters, and up to 64 with the plugin name) and a description up to 1024 bytes")
 		}
-		properties, ok := tool.Parameters["properties"].(map[string]any)
-		_, hasSource := properties["sourceId"]
-		data, err := json.Marshal(tool.Parameters)
-		if tool.Parameters["type"] != "object" || tool.Parameters["properties"] != nil && !ok || hasSource || err != nil || len(data) > maxToolSchema {
-			return errors.New("tool parameters require an object schema up to 16 KiB without a sourceId property")
+		if err := checkObjectSchema(tool.Parameters, true); err != nil {
+			return fmt.Errorf("tool %s parameters: %w", tool.Name, err)
 		}
 	}
-	if len(list) > maxTools || !validSet(names, func(string) bool { return true }) {
-		return errors.New("a plugin can declare up to 16 tools with distinct names")
+	if len(list) == 0 || len(list) > maxTools || !validSet(names, func(string) bool { return true }) {
+		return errors.New("the Tools module requires 1 to 16 tools with distinct names")
+	}
+	return nil
+}
+
+func checkObjectSchema(schema api.PluginConfig, requireObjectType bool) error {
+	data, err := json.Marshal(schema)
+	if err != nil || len(data) > maxToolSchema || schema == nil || requireObjectType && schema["type"] != "object" {
+		return errors.New("use an object schema up to 16 KiB")
 	}
 	return nil
 }
 
 func validKey(s string) bool { return s != "" && len(s) <= 512 && strings.TrimSpace(s) == s }
 
-func validType(s string) bool { return validKey(s) && (s == "*" || !strings.ContainsAny(s, "*?[]")) }
-
-func validRight(r api.PluginEventRight) bool { return r == api.CreateTask || r == api.ResolveWait }
+func validType(s string) bool { return validKey(s) && !strings.ContainsAny(s, "*?[]") }
 
 func validSet[T comparable](set []T, valid func(T) bool) bool {
 	if set == nil {
@@ -269,7 +274,7 @@ func validSet[T comparable](set []T, valid func(T) bool) bool {
 // validOrigin accepts only the canonical form, so the confirmed text is the text that the host compares.
 func validOrigin(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" &&
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Path == "" && u.RawQuery == "" &&
 		!u.ForceQuery && u.Fragment == "" && origin(u) == s
 }
 
@@ -280,37 +285,83 @@ func origin(u *url.URL) string {
 }
 
 func permissions(m api.PluginManifest) api.PluginPermissions {
-	origins := []string{}
-	if m.Fetch != nil {
-		origins = m.Fetch.Origins
+	var out api.PluginPermissions
+	if m.Sources != nil {
+		out.Sources = &struct {
+			Fetch   *api.PluginSourcesFetch `json:"fetch,omitempty"`
+			Secrets []string                `json:"secrets"`
+		}{Fetch: m.Sources.Fetch, Secrets: m.Sources.Config.Secrets}
 	}
-	names := []string{}
-	for _, tool := range tools(m) {
-		names = append(names, tool.Name)
+	if m.Tools != nil {
+		names := make([]string, 0, len(m.Tools.Definitions))
+		for _, tool := range tools(m) {
+			names = append(names, tool.Name)
+		}
+		out.Tools = &api.PluginToolsPermissions{Fetch: m.Tools.Fetch, Secrets: m.Tools.Config.Secrets, Tools: names}
 	}
-	return api.PluginPermissions{Secrets: m.Config.Secrets, Origins: origins, Objects: m.Trigger.Objects, Events: m.Trigger.Events, Tools: names, Hooks: hooks(m), ToolPolicies: policyTools(m)}
-}
-
-func sameSet[T comparable](a, b []T) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	set := make(map[T]bool, len(a))
-	for _, x := range a {
-		set[x] = true
-	}
-	return validSet(b, func(x T) bool { return set[x] })
+	return out
 }
 
 func samePermissions(a, b api.PluginPermissions) bool {
-	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && sameSet(a.Origins, b.Origins) && sameSet(a.Tools, b.Tools) && sameSet(a.Hooks, b.Hooks) && sameSet(a.ToolPolicies, b.ToolPolicies) && b.Events != nil &&
-		maps.EqualFunc(a.Events, b.Events, func(a, b api.PluginEventPermission) bool { return sameSet(a.May, b.May) })
+	return subsetSources(a, b) && subsetSources(b, a) && subsetTools(a, b) && subsetTools(b, a)
+}
+
+func subsetSources(a, b api.PluginPermissions) bool {
+	if a.Sources == nil {
+		return true
+	}
+	if b.Sources == nil || !subset(a.Sources.Secrets, b.Sources.Secrets) {
+		return false
+	}
+	return a.Sources.Fetch == nil || b.Sources.Fetch != nil && subset(a.Sources.Fetch.Origins, b.Sources.Fetch.Origins)
+}
+
+func subsetTools(a, b api.PluginPermissions) bool {
+	if a.Tools == nil {
+		return true
+	}
+	if b.Tools == nil || !subset(a.Tools.Secrets, b.Tools.Secrets) || !subset(a.Tools.Tools, b.Tools.Tools) {
+		return false
+	}
+	if a.Tools.Fetch == nil {
+		return true
+	}
+	if b.Tools.Fetch == nil {
+		return false
+	}
+	for _, target := range a.Tools.Fetch.Origins {
+		index := slices.IndexFunc(b.Tools.Fetch.Origins, func(t struct {
+			Methods []api.PluginToolsFetchOriginsMethods `json:"methods"`
+			Origin  string                               `json:"origin"`
+		}) bool {
+			return t.Origin == target.Origin
+		})
+		if index < 0 || !subset(target.Methods, b.Tools.Fetch.Origins[index].Methods) {
+			return false
+		}
+	}
+	return true
+}
+
+func subset[T comparable](a, b []T) bool {
+	for _, item := range a {
+		if !slices.Contains(b, item) {
+			return false
+		}
+	}
+	return true
+}
+
+type localSchemaLoader struct{}
+
+func (localSchemaLoader) Load(string) (any, error) {
+	return nil, errors.New("external schema references are disabled")
 }
 
 func configSchema(config api.PluginConfig) (*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.DefaultDraft(jsonschema.Draft2020)
-	// No loader: a schema cannot read files or the network.
+	compiler.UseLoader(localSchemaLoader{})
 	const uri = "https://dex.invalid/plugin-config.json"
 	if err := compiler.AddResource(uri, map[string]any(config)); err != nil {
 		return nil, err

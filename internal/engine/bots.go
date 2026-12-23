@@ -500,8 +500,6 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
 		}),
 		{Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
-		// Last, so the saved order of the other extensions stays. It has no tools.
-		toolGateExtension(botID, a.config.ToolGate, loaded.Vault),
 		truncatedToolCallsExtension(),
 	}
 	var app ExtensionSet
@@ -547,7 +545,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		},
 		Env: func(envCtx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
 			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationId)
-			if err != nil || (hasCLIExtension(agent)) {
+			if err != nil || hasCLIExtension(agent) || storedEventExtension(agent) != "" {
 				return nil, err
 			}
 			s, err := envs.session(envCtx, int64(target.ConversationId))
@@ -911,7 +909,7 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	}
 	defer release()
 	// The user can choose another model after a model error; the continued run uses it.
-	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
+	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
 		return nil, err
 	}
 	native, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
@@ -942,7 +940,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	}
 	defer release()
 	// The summary uses the conversation model, so it must be the chat's current choice.
-	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
+	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
 		return err
 	}
 	h, err := a.harness(ctx, ref.BotID)

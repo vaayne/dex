@@ -48,15 +48,6 @@ func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv s
 	return peer, route, writeWeb, err
 }
 
-// CheckNotifySend returns the reason a caller cannot send, before a tool policy can ask for approval.
-func (s *Service) CheckNotifySend(ctx context.Context, r engine.TaskContext) (string, error) {
-	conv, source, err := ToolSource(ctx, s.q, r)
-	if err != nil {
-		return "", err
-	}
-	return notifySendDenial(ctx, s.q, conv, source)
-}
-
 func notifySendDenial(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) (string, error) {
 	o, err := q.GetSessionOwner(ctx, conv.ID)
 	if err != nil {

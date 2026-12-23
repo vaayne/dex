@@ -97,11 +97,14 @@ storage, and execution boundaries.
   method that the Add dialog fills in.
 - **MCP Registry**: The public directory of MCP servers. Dex lists current
   versions and can add compatible Streamable HTTP remotes from the directory.
-- **Plugin**: An optional JS package that translates webhook deliveries and
-  polled pages into Events. The Owner installs it in Integrations → Plugins.
-- **Source**: An inbound event feed. A JS Source has its own webhook URL,
-  settings, credentials, and Event namespace. Source switches take effect
-  immediately.
+- **Plugin**: An installable JS package with Sources, Tools, or both. The
+  Owner installs it in Integrations → Plugins.
+- **Source**: A subscription that collects external Events for one Bot.
+  It has its own configuration, credentials, and cursor.
+- **Event Session**: A persistent Session for one Source. It triages that
+  Source's batches and reports selected Events to the Bot's Main.
+- **Plugin Tool**: A callable operation from a Plugin's Tools module. The
+  Owner grants it per Bot. Granted Bots share the module's upstream identity.
 
 ## Internal terms
 
@@ -116,27 +119,26 @@ storage, and execution boundaries.
 
 ## Cross-layer mapping
 
-| Concept                         | Web or tool surface                                        | API, storage, or engine                                                                                                         |
-| ------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Bot                             | Bots; `bot_*`                                              | `/api/bots/*`, `bots`, `internal/bot`                                                                                           |
-| Session                         | Sessions; `session_*`                                      | `/api/bots/{id}/sessions/*`, `sessions`, `internal/session`                                                                     |
-| Child result                    | Result mark                                                | `child` submission, `dex.session_result` native entry                                                                           |
-| Monitor or Process wake         | Wake mark; `monitor_*`, `process_*`                        | `wake` submission, `dex.wake` native entry; `monitors` (kind `command`)                                                         |
-| Task wake                       | Task wake mark                                             | `task` submission, `dex.task_wake` native entry                                                                                 |
-| Automation                      | Automations; `automation_*`                                | `/api/bots/{id}/automations/*`, `automations`, `automation_runs`, `internal/automation`                                         |
-| Task                            | `/board/$taskKey`; `task_*`                                | `/api/tasks/*`, `tasks` and related tables, `internal/task`                                                                     |
-| Event                           | `/board`; held events                                      | `/api/events/held`, `events`, `event_receipts`, `event_holds`, `internal/event`                                                 |
-| Board attention                 | `/board`; Needs you and Updates                            | `/api/board/attention`, `/api/events/held`; `questions`, `event_holds`                                                          |
-| Automation result               | Board Updates; Automation Session `/b/$botId/s/$sessionId` | `/api/automations/results*`                                                                                                     |
-| Bot workdir                     | General and Bot settings                                   | `workdir.runnerId`, `workdir.path`, `bots.runner_id`, `bots.cwd`                                                                |
-| Runner                          | Runners; `runner_list`                                     | `/api/settings/runners`, `/api/bots/{id}/runners`, `runners`, `runner_id`, Outbound `runner_pairing`, `internal/runner`         |
-| Runner change in copied history | Runner boundary                                            | `dex.runner` entry; `boundary: "runner"` in the transcript                                                                      |
-| Secrets                         | Integrations → Secrets; `secret_list`                      | Vault APIs, `vault_entries`, `/api/settings/onepassword`, `internal/vault`                                                      |
-| Skills                          | Bot Skills; `skill_*`                                      | `/api/bots/{id}/integrations`, `internal/engine/skills.go`                                                                      |
-| Channel, MCP Server             | Integrations; `mcp_server_*` and Owner channel tools       | Channel APIs, `/api/bots/{id}/integrations*`, `mcp_servers`                                                                     |
-| Plugin, Source                  | Integrations → Plugins                                     | `/api/settings/plugins`, `/hooks/{sourceId}`, `plugins`, `plugin_sources`, `internal/pluginhost`                                |
-| Plugin Hook                     | Integrations → Plugins, Hooks                              | `task.changed`, `plugins.hook_cursor`, `internal/pluginhost/hooks.go`; not the `/hooks/{sourceId}` webhook route                |
-| Tool policy, tool approval      | Integrations → Plugins, Tool policies; Question card       | `toolBefore`, `tool-gate` extension, `questions.approval`, `internal/pluginhost/policy.go`, `internal/session/tool_approval.go` |
+| Concept                         | Web or tool surface                                        | API, storage, or engine                                                                                                 |
+| ------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Bot                             | Bots; `bot_*`                                              | `/api/bots/*`, `bots`, `internal/bot`                                                                                   |
+| Session                         | Sessions; `session_*`                                      | `/api/bots/{id}/sessions/*`, `sessions`, `internal/session`                                                             |
+| Child result                    | Result mark                                                | `child` submission, `dex.session_result` native entry                                                                   |
+| Monitor or Process wake         | Wake mark; `monitor_*`, `process_*`                        | `wake` submission, `dex.wake` native entry; `monitors` (kind `command`)                                                 |
+| Task wake                       | Task wake mark                                             | `task` submission, `dex.task_wake` native entry                                                                         |
+| Automation                      | Automations; `automation_*`                                | `/api/bots/{id}/automations/*`, `automations`, `automation_runs`, `internal/automation`                                 |
+| Task                            | `/board/$taskKey`; `task_*`                                | `/api/tasks/*`, `tasks` and related tables, `internal/task`                                                             |
+| Event                           | `/board`; held events                                      | `/api/events/held`, `events`, `event_receipts`, `event_holds`, `internal/event`                                         |
+| Board attention                 | `/board`; Needs you and Updates                            | `/api/board/attention`, `/api/events/held`; `questions`, `event_holds`                                                  |
+| Automation result               | Board Updates; Automation Session `/b/$botId/s/$sessionId` | `/api/automations/results*`                                                                                             |
+| Bot workdir                     | General and Bot settings                                   | `workdir.runnerId`, `workdir.path`, `bots.runner_id`, `bots.cwd`                                                        |
+| Runner                          | Runners; `runner_list`                                     | `/api/settings/runners`, `/api/bots/{id}/runners`, `runners`, `runner_id`, Outbound `runner_pairing`, `internal/runner` |
+| Runner change in copied history | Runner boundary                                            | `dex.runner` entry; `boundary: "runner"` in the transcript                                                              |
+| Secrets                         | Integrations → Secrets; `secret_list`                      | Vault APIs, `vault_entries`, `/api/settings/onepassword`, `internal/vault`                                              |
+| Skills                          | Bot Skills; `skill_*`                                      | `/api/bots/{id}/integrations`, `internal/engine/skills.go`                                                              |
+| Channel, MCP Server             | Integrations; `mcp_server_*` and Owner channel tools       | Channel APIs, `/api/bots/{id}/integrations*`, `mcp_servers`                                                             |
+| Plugin, Plugin Tool             | Integrations → Plugins, Bot Integrations                   | `/api/settings/plugins`, `plugins`, `bot_plugin_tools`, `internal/pluginhost`                                           |
+| Source, Event Session           | Plugin subscription settings                               | `/api/settings/sources`, `POST /hooks/sources/{id}`, `sources`, `source_batches`, `event:<sourceId>`                    |
 
 **Responsible Session**: The dedicated execution context for one Task generation.
 The Assignee Bot owns delivery. A historical Session link is not this binding.

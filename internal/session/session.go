@@ -268,6 +268,12 @@ var ErrMessageID = errors.New("the message ID belongs to another input")
 // Send accepts Web input only. A destination key never supplies an identity.
 // Non-chat keys (such as historical channel sessions) must already exist.
 func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message) (int64, error) {
+	if strings.HasPrefix(channelKey, eventSessionPrefix) {
+		return s.sendEventTuning(ctx, botID, channelKey, m)
+	}
+	if strings.HasPrefix(channelKey, eventResearchPrefix) {
+		return 0, eventScopeError()
+	}
 	if channelKey != MainKey && !strings.HasPrefix(channelKey, sessionPrefix) {
 		if _, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: botID, ChannelKey: channelKey}); errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
@@ -452,12 +458,20 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				}
 			}
 		}
+		if source == db.SourceEvent {
+			if err := checkSortingInput(ctx, q, conv, sqlc.Submission{ID: m.ID, Source: source}); err != nil {
+				return 0, err
+			}
+			if _, err := s.eventOptions(ctx, q, bot, conv); err != nil {
+				return 0, err
+			}
+		}
 		if source == db.SourceUser {
 			if dreaming, err := InDream(ctx, q, conv); err != nil || dreaming {
 				return 0, cmp.Or(err, ErrNotFound)
 			}
 		}
-		if !channelInput && bot.ModelID == "" && conv.ModelID == "" {
+		if !channelInput && source != db.SourceEvent && bot.ModelID == "" && conv.ModelID == "" {
 			return 0, ErrNoModel
 		}
 		if m.SpeechSource != "" || m.AlbumSource != "" {
@@ -778,23 +792,27 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			return nil, err
 		}
 	}
-	sessions := make([]Session, len(rows))
-	for i, r := range rows {
-		sessions[i] = Session{
+	sessions := make([]Session, 0, len(rows))
+	for _, r := range rows {
+		if isolatedEventSession(r.ChannelKey) {
+			continue
+		}
+		item := Session{
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
-		sessions[i].Ended, sessions[i].EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
+		item.Ended, item.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 		if r.BotID != botID {
-			sessions[i].BotID, sessions[i].BotName = r.BotID, r.BotName
+			item.BotID, item.BotName = r.BotID, r.BotName
 		}
-		sessions[i].ParentBotID, sessions[i].ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
+		item.ParentBotID, item.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
 		if r.TaskNumber.Valid {
-			sessions[i].TaskKey, sessions[i].TaskTitle = tasksvc.FormatKey(r.TaskNumber.Int64), r.TaskTitle.String
+			item.TaskKey, item.TaskTitle = tasksvc.FormatKey(r.TaskNumber.Int64), r.TaskTitle.String
 		}
+		sessions = append(sessions, item)
 	}
 	return sessions, nil
 }
@@ -828,6 +846,9 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 		ForkedFrom:        forkOrigin(r),
 		effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,
+	}
+	if isolatedEventSession(c.ChannelKey) {
+		c.RunnerEditable = false
 	}
 	c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 	c.ParentBotID, c.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
@@ -887,7 +908,26 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if conv.AbortPending != 0 {
 		return errStopPending
 	}
-	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	originReceipt := sqlc.Submission{ID: p.ID, Source: p.Source}
+	eventOrigin := eventInputOrigin(conv, originReceipt)
+	var options engine.Options
+	var eventModelErr error
+	if eventOrigin != "" {
+		if err := checkSortingInput(ctx, s.q, conv, originReceipt); err != nil {
+			return s.admissionError(ctx, p.ID, err)
+		}
+		options, err = s.eventOptions(ctx, s.q, bot, conv)
+		if errors.Is(err, ErrNoModel) || errors.Is(err, engine.ErrModelsPending) {
+			if !conv.ExecutionID.Valid {
+				return nil
+			}
+			// A saved native receipt still settles after a model is removed.
+			// BeforeAdmission keeps an input with no native receipt in the Inbox.
+			eventModelErr, err = err, nil
+		}
+	} else {
+		options, err = s.admissionOptions(ctx, s.q, bot, conv)
+	}
 	if err != nil {
 		return s.admissionError(ctx, p.ID, err)
 	}
@@ -937,6 +977,10 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	source := current.Source
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(source), nativeOrigin(current)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
+	if eventOrigin != "" {
+		input.Origin = eventOrigin
+		input.WhenBusy = "reject"
+	}
 	taskWake := source == db.SourceTask
 	delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, s.q, conv.ID)
 	if err != nil {
@@ -953,6 +997,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		input.WhenBusy = "followUp"
 	}
 	input.BeforeAdmission = func(ctx context.Context) error {
+		if eventModelErr != nil {
+			return eventModelErr
+		}
 		// Submit skips this hook for a saved native input. Never admit a new
 		// generation for a request that already has a CLI receipt.
 		if attempt, err := s.q.GetCliAttempt(ctx, p.ID); err == nil {
@@ -976,6 +1023,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		}
 	}
 	switch {
+	case eventOrigin == EventReportOrigin:
+		input.ModelSuffix = "\n\n[" + eventReportGuidance + "]"
+	case eventOrigin != "":
 	case !input.CLI && (taskWake || source == db.SourceChild || source == db.SourceWake):
 		input.ModelSuffix = systemTurnSuffix
 	case !input.CLI && source == db.SourceAutomation:
@@ -1036,14 +1086,14 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if err != nil {
 		admissionErr = err
-		if errors.Is(err, errInputSettled) {
+		if errors.Is(err, errInputSettled) || (eventModelErr != nil && errors.Is(err, eventModelErr)) {
 			return nil
 		}
 		if taskWake && errors.Is(err, ErrNoModel) {
 			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: tasksvc.DeliveryModelMissing})
 		}
 		// Other busy inputs stay pending for settlement or the delivery backoff.
-		if !taskWake && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
+		if eventOrigin == "" && !taskWake && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
 			// A rejected input is final. Retrying it would run it after the current run.
 			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: rejectedBusy})
 		}
@@ -1107,6 +1157,9 @@ func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
 	}
 	conv, err := q.GetSession(ctx, source.SessionID)
 	if err != nil {
+		return err
+	}
+	if err := checkSortingInput(ctx, q, conv, source); err != nil {
 		return err
 	}
 	if err := checkRunScope(ctx, q, conv, source); errors.Is(err, sql.ErrNoRows) {
@@ -1217,6 +1270,9 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 	result, err := s.settleInput(ctx, id, event)
 	if err != nil || result.sessionID == 0 {
 		return err
+	}
+	if result.eventBatch {
+		s.Changes.Publish(change.TopicSettings)
 	}
 	if result.automation {
 		s.Changes.Publish(change.TopicAutomations)

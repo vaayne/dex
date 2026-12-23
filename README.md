@@ -175,7 +175,8 @@ Main can accept the work or send feedback to the same Session. See
 Open **Integrations** to manage shared **MCP**, **Skills**, **Plugins**, and
 **Secrets** in one place. Open a Bot's **Integrations** to see the resources
 that Bot uses on the **MCP**, **Skills**, **Plugins**, and **Secrets** tabs. For
-file locations, reload, and OAuth, see
+Plugin packages and subscriptions, see [Plugins](docs/dev/plugins.md). A Bot's
+Plugins tab grants individual Tools. For file locations, reload, and OAuth, see
 [Skills and Integrations](docs/dev/skills-and-integrations.md).
 
 Add shared secrets on **Integrations → Secrets**. Add Bot secrets on the Bot's
@@ -184,6 +185,10 @@ Add shared secrets on **Integrations → Secrets**. Add Bot secrets on the Bot's
 `vault:GITHUB_TOKEN` instead of raw values in tool arguments.
 
 ## Updates
+
+If you use legacy Plugins, follow the
+[Plugin upgrade procedure](docs/dev/plugins.md#upgrade-from-legacy-plugins)
+before the first start with the new version.
 
 ```sh
 dex update --check

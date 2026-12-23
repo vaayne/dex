@@ -31,10 +31,10 @@ func Content(content string) (string, error) {
 
 // Service stores Tasks in the control database.
 type Service struct {
-	db      *sql.DB
-	q       *sqlc.Queries
-	wake    func(sessionID int64)
-	onEntry func(entryID int64)
+	db       *sql.DB
+	q        *sqlc.Queries
+	wake     func(sessionID int64)
+	onChange func()
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
@@ -42,19 +42,16 @@ func New(conn *sql.DB, wake func(sessionID int64)) *Service {
 	return &Service{db: conn, q: sqlc.New(conn), wake: wake}
 }
 
-// SetOnEntry sets the optional post-commit hook. Set it before serving requests.
-func (s *Service) SetOnEntry(onEntry func(entryID int64)) { s.onEntry = onEntry }
+// SetOnChange sets a Board invalidation callback. Set it before serving requests.
+func (s *Service) SetOnChange(onChange func()) { s.onChange = onChange }
 
-// Notify publishes entries and signals Sessions after the Ledger commits. Entries can
-// publish out of order; subscribers must read by the durable entry cursor.
+// Notify invalidates the Board and signals Sessions after the Ledger commits.
 func (s *Service) Notify(l *Ledger) {
 	if s == nil || l == nil {
 		return
 	}
-	if s.onEntry != nil {
-		for _, id := range l.entryIDs {
-			s.onEntry(id)
-		}
+	if l.lastEntryID != 0 && s.onChange != nil {
+		s.onChange()
 	}
 	if s.wake != nil {
 		for _, id := range l.wakeSessions {

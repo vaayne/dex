@@ -38,8 +38,6 @@ func TestUserSeesLegacyGitHubAndEmailHistoryAfterTheGoPluginsAreRemoved(t *testi
 		{http.MethodPost, "/hooks/email/mail"},
 		{http.MethodGet, "/api/plugins/github/webhooks/7"},
 		{http.MethodGet, "/api/plugins/email/sources/mail"},
-		{http.MethodGet, "/api/settings/sources"},
-		{http.MethodPut, "/api/settings/sources/github"},
 	} {
 		if status, body := d.call(t, c.method, c.path, map[string]bool{"enabled": true}); status != http.StatusNotFound {
 			t.Fatalf("%s %s: %d %s", c.method, c.path, status, body)

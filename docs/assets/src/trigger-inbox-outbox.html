@@ -30,7 +30,7 @@
       Trigger → Inbox → Execution → Outbox Pipeline
     </h1>
     <p class="dex-pipe-en-sub">
-      Six trigger sources converge into one durable Session Inbox, then fan out by origin and explicit tools at settlement
+      Inputs that need a Session turn enter the durable Inbox. Settlement follows the input origin and explicit tools.
     </p>
     <div class="dex-pipe-en-io">
       <div class="dex-pipe-en-src">
@@ -40,7 +40,7 @@
         Chat Channels<small>message → Main</small>
       </div>
       <div class="dex-pipe-en-src">
-        Event Sources<small>Event → Task / hold</small>
+        Event Sources<small>Intake → triage or trusted Monitor</small>
       </div>
       <div class="dex-pipe-en-src">
         Scheduler<small>Auto / Monitor / Dream</small>
@@ -61,13 +61,13 @@
           Channel Webhook Queue<small>Verifies pairing &amp; dedupes by source_key</small>
         </div>
         <div class="dex-pipe-en-item">
-          Event &amp; Task Ledger<small>Routes Event to Task &amp; coalesces task_wake</small>
+          Events &amp; Monitors<small>Freeze a triage batch or wake a trusted wait</small>
         </div>
         <div class="dex-pipe-en-item">
           Scheduler &amp; Preflight<small>Checks Automation / Monitor due rows &amp; Runner</small>
         </div>
         <div class="dex-pipe-en-item exit">
-          Exit: event_holds / skip<small>Unmatched Event → Board; bad Runner → skip</small>
+          Exit: intake only / skip<small>Keep collected Events; skip an invalid Runner</small>
         </div>
       </div>
       <div class="dex-pipe-en-arrow">→</div>

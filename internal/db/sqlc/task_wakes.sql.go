@@ -95,7 +95,7 @@ func (q *Queries) FreezeTaskWake(ctx context.Context, arg FreezeTaskWakeParams) 
 }
 
 const getUnadmittedTaskWake = `-- name: GetUnadmittedTaskWake :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, source, reported_final FROM submissions WHERE session_id = ? AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
+SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source FROM submissions WHERE session_id = ? AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
 `
 
 func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (Submission, error) {
@@ -124,8 +124,8 @@ func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (S
 		&i.StopRequested,
 		&i.ExitAction,
 		&i.ReceivedAt,
-		&i.Source,
 		&i.ReportedFinal,
+		&i.Source,
 	)
 	return i, err
 }

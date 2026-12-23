@@ -106,8 +106,6 @@ type Config struct {
 	PluginHTTPClient *http.Client
 	// PluginPollCheck is the time between two checks for due plugin polls; zero means 15 seconds.
 	PluginPollCheck time.Duration
-	// PluginHookRetry is the first retry delay of a failed plugin Hook call; zero means 1 second.
-	PluginHookRetry time.Duration
 	// System operations hooks (optional overrides for tests and cmd/dex re-exec).
 	Executable         string
 	ReleaseBase        string
@@ -211,15 +209,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	tasks := tasksvc.New(conn, wakeSession)
 	events := event.New(conn, tasks)
 	events.Changes = changes
-	// The plugin Hook worker reads Task changes by its durable cursor. A commit only wakes it.
-	hookChanges := make(chan struct{}, 1)
-	tasks.SetOnEntry(func(int64) {
-		changes.Publish(change.TopicBoard)
-		select {
-		case hookChanges <- struct{}{}:
-		default:
-		}
-	})
+	tasks.SetOnChange(func() { changes.Publish(change.TopicBoard) })
 	// These tools bind to services that exist only after the engine.
 	botTools := &bot.Tools{}
 	var channelTools pairing.ChannelTools
@@ -240,10 +230,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	// The plugin host starts after the engine. A Bot opens only after Start returns.
 	var pluginHost *pluginhost.Service
-	gate := toolGate(func() *pluginhost.Service { return pluginHost }, func() *session.Service { return sessions })
 	var cliMCP *engine.CLIMCP
 	if cfg.CLIMCPURL != "" {
-		cliMCP, err = engine.NewCLIMCP(runCtx, cfg.CLIMCPURL, gate)
+		cliMCP, err = engine.NewCLIMCP(runCtx, cfg.CLIMCPURL)
 		if err != nil {
 			cancel()
 			jobs.Close()
@@ -305,6 +294,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					return channelTools.Request(ctx, c, bot, op, target)
 				},
 			})...)
+			optional = append(optional, sessions.EventExtensions(id, pluginHost.ReadReviewDiff)...)
 			optional = append(optional, tasktools.TaskExtension(id, rt.CLITools, taskTools), engine.TaskDeliveryTools(), session.ChildExtension(rt.CLITools),
 				session.DreamMessageExtension(id, rt.CLITools, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
 				session.ArtifactExtension(id, rt.CLITools, artifactTools), session.GenUIExtension())
@@ -324,14 +314,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					"memory-context": {session.WorkLoopExtension(rt.CLITools)},
 				},
 				Optional: optional,
-				Plugins:  botPluginTools(ctx, pluginHost, id),
+				Plugins:  botPluginTools(ctx, pluginHost, rt),
 			}
 		},
 		InputExtensions: inputExtensions,
 		HideToolArguments: func(name string) bool {
 			return pairing.IsChannelTool(name) || name == "provider_create" || name == "provider_update"
 		},
-		ToolGate: gate,
 		ContextWindow: func(ctx context.Context, botID string) int {
 			window, err := q.EffectiveContextWindow(ctx, botID)
 			if err != nil {
@@ -414,6 +403,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 	pluginHost = a.pluginHost
+	pluginHost.EventSessionModelReady = sessions.EventSessionModelReady
+	events.OnSource = func(ctx context.Context, id string) {
+		if err := sessions.WakeEventSource(ctx, id); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "queue Source events", "source", id, "err", err)
+		}
+	}
 	a.pluginHost.ConfigureTools(taskToolService, func(botID string) { native.MarkStale(botID, "plugin tools changed") })
 	if err := jobs.Every("plugin-polls", cmp.Or(cfg.PluginPollCheck, pluginhost.PollCheck), a.pluginHost.PollDue); err != nil {
 		return nil, err
@@ -657,6 +652,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}{
 		{"task-due-checks", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) error { return tasks.ReconcileDue(ctx, time.Now()) }},
 		{"automations", cmp.Or(cfg.AutomationCheck, time.Minute), automations.Check},
+		{"event-sessions", cmp.Or(cfg.AutomationCheck, time.Minute), sessions.FireDueEventSessions},
+		{"event-retention", 24 * time.Hour, func(ctx context.Context) error {
+			_, err := events.ClearExpiredBodies(ctx, time.Now())
+			return err
+		}},
 		{"monitors", min(cmp.Or(cfg.AutomationCheck, 5*time.Second), 5*time.Second), sessions.FireDueMonitors},
 	} {
 		if err := jobs.Every(job.name, job.period, func(ctx context.Context) {
@@ -699,8 +699,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			setWechat(bot.ID, wx)
 		}
 	}
-	a.pluginHost.SetHookRetry(cfg.PluginHookRetry)
-	a.wg.Go(func() { a.pluginHost.RunHooks(runCtx, hookChanges) })
 	jobs.Start(runCtx)
 	a.dataLock = lock
 	return a, nil

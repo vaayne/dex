@@ -1,0 +1,67 @@
+package app_test
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"uuid"
+
+	"github.com/vaayne/dex/internal/api"
+)
+
+func TestUserTunesAnIsolatedEventSession(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "tool-names")
+	ctx := t.Context()
+	conn := controlWriteDB(t, dir)
+	source := uuid.NewV7().String()
+
+	// Given an enabled Source with a dedicated Event Session.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO plugins(name, package, digest, manifest, sources_enabled)
+		VALUES ('fixture', x'', '', '{}', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO sources(id, plugin_name, name, enabled, config, bot_id)
+		VALUES (?, 'fixture', 'Feed', 1, '{}', 'default')`, source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions(id, bot_id, channel_key, title, created_at)
+		VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), 'default', ?, 'Feed', 1)`, "event:"+source); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the Owner opens it and sends a tuning message through the normal API.
+	sourcePath := "/api/settings/sources/" + source
+	var view api.SourceSession
+	d.must(t, http.MethodGet, sourcePath+"/session", nil, &view)
+	id := d.send(t, view.SessionId, "Show tools for this tuning turn")
+
+	// Then the model sees the Event tools and the Session stays out of the switcher.
+	eventually(t, "the Event tuning turn settles", func() (bool, any) {
+		var status, answer string
+		err := conn.QueryRowContext(ctx, `SELECT status, coalesce(answer, '') FROM submissions WHERE id = ?`, id).Scan(&status, &answer)
+		names := strings.Split(answer, ",")
+		return err == nil && status == "done" && slices.Contains(names, "event_read") && slices.Contains(names, "event_report") &&
+				!slices.Contains(names, "bash") && !slices.Contains(names, "codemode") && !slices.Contains(names, "session_new"),
+			fmt.Sprintf("status=%s tools=%q error=%v", status, answer, err)
+	})
+	for _, item := range d.sessions(t) {
+		if item.ID == view.SessionId {
+			t.Fatal("Event Session appeared in the switcher")
+		}
+	}
+	if _, err := conn.ExecContext(ctx, `DELETE FROM sources WHERE id = ?`, source); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodGet, sourcePath+"/session", nil, &view)
+	if !view.ReadOnly {
+		t.Fatal("deleted Source history did not become read-only")
+	}
+	d.must(t, http.MethodPost, sessionPath(view.SessionId, "messages"),
+		map[string]string{"id": uuid.NewV7().String(), "text": "Try to change deleted history"}, nil, http.StatusBadRequest)
+
+}

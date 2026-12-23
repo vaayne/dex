@@ -73,6 +73,7 @@ type settlement struct {
 	sessionID, parent int64
 	outboxPeer        string
 	automation        bool
+	eventBatch        bool
 }
 
 func (s *Service) settleInput(ctx context.Context, id string, event engine.Outcome) (settlement, error) {
@@ -135,7 +136,19 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 	if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
 		return settlement{}, err
 	}
-	if conv.ParentID.Valid {
+	switch {
+	case sub.Source == db.SourceEvent:
+		result.eventBatch = true
+		result.parent, err = settleEventBatch(ctx, q, conv, sub, event, now)
+		if err != nil {
+			return settlement{}, err
+		}
+	case eventInputOrigin(conv, sub) == EventResearchOrigin:
+		result.parent, err = settleEventResearch(ctx, q, conv, sub, event, now)
+		if err != nil {
+			return settlement{}, err
+		}
+	case conv.ParentID.Valid:
 		if result.parent, err = sendResult(ctx, q, conv, sub, event, withdrawn); err != nil {
 			return settlement{}, err
 		}

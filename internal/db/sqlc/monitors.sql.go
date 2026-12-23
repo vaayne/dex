@@ -324,7 +324,7 @@ func (q *Queries) FinishMonitor(ctx context.Context, arg FinishMonitorParams) (i
 }
 
 const getMonitor = `-- name: GetMonitor :one
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors WHERE id = ?
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id FROM monitors WHERE id = ?
 `
 
 func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
@@ -372,12 +372,13 @@ func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
 		&i.Reason,
 		&i.Wake,
 		&i.EndedAt,
+		&i.MatchedEventID,
 	)
 	return i, err
 }
 
 const getMonitorByOperationKey = `-- name: GetMonitorByOperationKey :one
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors WHERE operation_key = ?
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id FROM monitors WHERE operation_key = ?
 `
 
 func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey string) (Monitor, error) {
@@ -425,6 +426,7 @@ func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey str
 		&i.Reason,
 		&i.Wake,
 		&i.EndedAt,
+		&i.MatchedEventID,
 	)
 	return i, err
 }
@@ -519,7 +521,7 @@ func (q *Queries) ListActiveMonitorSessions(ctx context.Context) ([]ListActiveMo
 }
 
 const listDueMonitors = `-- name: ListDueMonitors :many
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id FROM monitors
 WHERE state = 'scheduled' AND (running = 1 OR due_at <= ?1 OR (expires_at > 0 AND expires_at <= ?1))
 ORDER BY due_at ASC, rowid ASC
 `
@@ -575,6 +577,7 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now int64) ([]Monitor, er
 			&i.Reason,
 			&i.Wake,
 			&i.EndedAt,
+			&i.MatchedEventID,
 		); err != nil {
 			return nil, err
 		}
@@ -602,7 +605,7 @@ WITH scoped AS (
     SELECT id FROM scoped WHERE state = 'unknown'
     ORDER BY ended_sort DESC, id DESC LIMIT 3
 )
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors WHERE id IN (
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id FROM monitors WHERE id IN (
     SELECT id FROM active UNION ALL SELECT id FROM recent UNION ALL SELECT id FROM unknown
 )
 ORDER BY CASE WHEN state IN ('scheduled', 'starting', 'running') THEN 0 ELSE 1 END,
@@ -662,6 +665,7 @@ func (q *Queries) ListMonitorsBySession(ctx context.Context, sessionID int64) ([
 			&i.Reason,
 			&i.Wake,
 			&i.EndedAt,
+			&i.MatchedEventID,
 		); err != nil {
 			return nil, err
 		}
@@ -747,20 +751,11 @@ func (q *Queries) MarkCommandsUnknown(ctx context.Context) (int64, error) {
 }
 
 const matchSourceMonitors = `-- name: MatchSourceMonitors :exec
-UPDATE monitors SET due_at = CAST(?1 AS INTEGER)
-WHERE state = 'scheduled' AND event_filter <> '' AND bot_id = ?2
-AND due_at = expires_at AND expires_at > CAST(?1 AS INTEGER)
-AND EXISTS (
-    SELECT 1 FROM events e
-    WHERE e.trusted_bot_id = monitors.bot_id AND e.trusted_bot_id IS NOT NULL
-    AND e.namespace = (monitors.event_filter ->> 'namespace')
-    AND e.event_type = (monitors.event_filter ->> 'eventType')
-    AND e.revision = (monitors.event_filter ->> 'revision')
-    AND e.occurred_at > 0 AND max(e.occurred_at, e.received_at) <= monitors.expires_at
-    AND EXISTS (SELECT 1 FROM json_each(e.objects) o
-        WHERE (o.value ->> 'type') = (monitors.event_filter ->> 'objectType')
-          AND (o.value ->> 'key') = (monitors.event_filter ->> 'objectKey'))
-)
+UPDATE monitors SET due_at = CAST(?1 AS INTEGER),
+    matched_event_id = (SELECT event_id FROM monitor_event_matches WHERE monitor_id = monitors.id)
+WHERE state = 'scheduled' AND kind = 'event' AND event_filter <> '' AND bot_id = ?2
+  AND matched_event_id IS NULL AND due_at = expires_at AND expires_at > CAST(?1 AS INTEGER)
+  AND (SELECT event_id FROM monitor_event_matches WHERE monitor_id = monitors.id) IS NOT NULL
 `
 
 type MatchSourceMonitorsParams struct {
@@ -768,8 +763,8 @@ type MatchSourceMonitorsParams struct {
 	BotID string `json:"bot_id"`
 }
 
-// Run in the same writer transaction as either registration or trusted intake.
-// A match moves the existing schedule forward. Only the dispatcher can wake it.
+// Record the Event that moved the schedule. Run in the writer transaction
+// that registers the Monitor or accepts an Event. The dispatcher sends the wake.
 func (q *Queries) MatchSourceMonitors(ctx context.Context, arg MatchSourceMonitorsParams) error {
 	_, err := q.db.ExecContext(ctx, matchSourceMonitors, arg.Now, arg.BotID)
 	return err

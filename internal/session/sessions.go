@@ -196,8 +196,16 @@ func checkMessage(message string) error {
 }
 
 func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a NewArgs) (Ref, error) {
-	parent, err := s.sessionParent(ctx, r)
+	caller, source, err := ToolSource(ctx, s.q, r)
 	if err != nil {
+		return Ref{}, err
+	}
+	if eventInputOrigin(caller, source) == EventReportOrigin {
+		return s.newEventResearch(ctx, r, caller, source, a)
+	}
+
+	parent := caller
+	if err := s.checkSessionParent(ctx, parent, source, r); err != nil {
 		return Ref{}, err
 	}
 	if strings.TrimSpace(a.Title) == "" || len(a.Title) > maxTitleBytes {
@@ -293,7 +301,11 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 		return Ref{}, fmt.Errorf("%w: mode is queue or steer", errSessionInvalid)
 	}
 	return s.sendChildTurn(ctx, r, parent, a.Message, whenBusy, func(q *sqlc.Queries, _ int64) (sqlc.Session, error) {
-		return s.childOf(ctx, q, parent, a.ID)
+		child, err := s.childOf(ctx, q, parent, a.ID)
+		if err == nil && isolatedEventSession(child.ChannelKey) {
+			err = eventScopeError()
+		}
+		return child, err
 	})
 }
 
@@ -350,6 +362,9 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	if err != nil {
 		return Ref{}, err
 	}
+	if isolatedEventSession(child.ChannelKey) {
+		return Ref{}, eventScopeError()
+	}
 	if c, ok, err := repeatedTurn(ctx, s.q, r, parent); err != nil || ok {
 		if err != nil {
 			return Ref{}, err
@@ -403,9 +418,12 @@ func (s *Service) readable(ctx context.Context, id string) (sqlc.Session, error)
 }
 
 func (s *Service) ToolSessionList(ctx context.Context, r engine.TaskContext, a ListArgs) ([]Info, error) {
-	caller, _, err := ToolSource(ctx, s.q, r)
+	caller, source, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return nil, err
+	}
+	if eventInputOrigin(caller, source) != "" {
+		return nil, eventScopeError()
 	}
 	switch a.Scope {
 	case "", "children", "all":
@@ -420,8 +438,15 @@ func (s *Service) ToolSessionList(ctx context.Context, r engine.TaskContext, a L
 	if err != nil {
 		return nil, err
 	}
+	isolated, err := s.isolatedEventSessionIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Info, 0, len(rows))
 	for _, row := range rows {
+		if isolated[row.ID] {
+			continue
+		}
 		info := Info{
 			Ref:      sessionRef(sqlc.Session{ID: row.ID, Title: row.Title, BotID: row.BotID}, row.BotName, row.Pending),
 			Provider: row.ModelProvider, ModelID: row.ModelID,
@@ -443,12 +468,24 @@ func (s *Service) ToolSessionList(ctx context.Context, r engine.TaskContext, a L
 }
 
 func (s *Service) ToolSessionRead(ctx context.Context, r engine.TaskContext, a ReadArgs) (Page, error) {
-	if _, _, err := ToolSource(ctx, s.q, r); err != nil {
+	caller, source, err := ToolSource(ctx, s.q, r)
+	if err != nil {
 		return Page{}, err
 	}
 	conv, err := s.readable(ctx, a.ID)
 	if err != nil {
 		return Page{}, err
+	}
+	if isolatedEventSession(caller.ChannelKey) {
+		return Page{}, ErrNotFound
+	}
+	if isolatedEventSession(conv.ChannelKey) || eventInputOrigin(caller, source) == EventReportOrigin {
+		if !researchResultScope(ctx, s.q, caller, source, conv) {
+			return Page{}, ErrNotFound
+		}
+		if err := checkLiveToolInput(ctx, s.q, caller, source); err != nil {
+			return Page{}, err
+		}
 	}
 	return s.readSession(ctx, conv, a)
 }
@@ -580,9 +617,12 @@ func asciiLower(text string) string {
 }
 
 func (s *Service) ToolSessionSearch(ctx context.Context, r engine.TaskContext, a SearchArgs) ([]Match, error) {
-	caller, _, err := ToolSource(ctx, s.q, r)
+	caller, source, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return nil, err
+	}
+	if eventInputOrigin(caller, source) != "" {
+		return nil, eventScopeError()
 	}
 	words := strings.Fields(asciiLower(a.Query))
 	if len(words) == 0 || len(words) > maxSearchWords {
@@ -624,8 +664,15 @@ func (s *Service) ToolSessionSearch(ctx context.Context, r engine.TaskContext, a
 	if err != nil {
 		return nil, err
 	}
+	isolated, err := s.isolatedEventSessionIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	matches := make([]Match, 0, len(rows))
 	for _, row := range rows {
+		if isolated[row.SessionID] {
+			continue
+		}
 		match := Match{Session: strconv.FormatInt(row.SessionID, 10), Title: row.Title, Bot: row.BotName, BotID: row.BotID, Turn: row.ID, At: row.CreatedAt}
 		match.Field, match.Snippet = firstMatch(words, row.Content, row.Answer.String)
 		matches = append(matches, match)

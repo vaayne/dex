@@ -109,16 +109,16 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reader.Close() })
-	var published []int64
-	svc.SetOnEntry(func(id int64) {
-		published = append(published, id)
+	var published int
+	svc.SetOnChange(func() {
+		published++
 		readCtx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		var seq, nextSeq int64
 		err := reader.QueryRowContext(readCtx, `SELECT e.seq, t.next_entry_seq
-			FROM task_entries e JOIN tasks t ON t.id = e.task_id WHERE e.id = ?`, id).Scan(&seq, &nextSeq)
+			FROM task_entries e JOIN tasks t ON t.id = e.task_id ORDER BY e.id DESC LIMIT 1`).Scan(&seq, &nextSeq)
 		if err != nil || nextSeq != seq+1 {
-			t.Errorf("hook for entry %d sees seq=%d, next seq=%d, err=%v; want committed entry and projection", id, seq, nextSeq, err)
+			t.Errorf("Board callback sees seq=%d, next seq=%d, err=%v; want committed entry and projection", seq, nextSeq, err)
 		}
 	})
 
@@ -169,8 +169,8 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 	if sqliteErr, ok := errors.AsType[*sqlite.Error](err); !ok || sqliteErr.Code() != sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY {
 		t.Fatalf("status change error = %v; want deferred foreign key violation", err)
 	}
-	if want := []int64{firstEntry.ID, secondEntry.ID, note.ID}; !slices.Equal(published, want) {
-		t.Errorf("notifications after rejected writes = %v; want %v", published, want)
+	if published != 3 {
+		t.Errorf("notifications after rejected writes = %d; want 3", published)
 	}
 	assertBoardUnchanged(t, q, afterNote)
 	boardExec(t, conn, `DROP TRIGGER board_test_fail_commit`)
@@ -196,8 +196,8 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 	if err != nil || !slices.Equal(visible, []sqlc.TaskEntry{firstEntry, status}) {
 		t.Fatalf("visible ledger after retraction: %+v, %v", visible, err)
 	}
-	if want := []int64{firstEntry.ID, secondEntry.ID, note.ID, status.ID}; !slices.Equal(published, want) {
-		t.Errorf("notifications = %v; want %v", published, want)
+	if published != 4 {
+		t.Errorf("notifications = %d; want 4", published)
 	}
 }
 

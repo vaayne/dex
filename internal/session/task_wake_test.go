@@ -30,7 +30,7 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 		t.Fatal(err)
 	}
 	object := tasksvc.Object{Type: "issue", Key: "scope"}
-	if n, err := r.q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: "bot", TaskID: tsk.ID, Namespace: "test", ObjectType: object.Type, ObjectKey: object.Key}); err != nil || n != 1 {
+	if n, err := r.q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: "bot", TaskID: tsk.ID, Namespace: "source:test", ObjectType: object.Type, ObjectKey: object.Key}); err != nil || n != 1 {
 		t.Fatalf("link object: %d, %v", n, err)
 	}
 	conv, err := r.q.GetSession(ctx, tsk.ResponsibleSessionID.Int64)
@@ -53,15 +53,15 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 		info, err := r.service.ToolMonitorSet(ctx, engine.TaskContext{
 			BotID: "bot", ConversationID: ref.ID, SourceRequestID: wake.ID, Key: "op-" + key,
 		}, MonitorSetArgs{Event: &EventMonitorArgs{
-			Namespace: "test", ObjectType: object.Type, ObjectKey: object.Key, EventType: key, Revision: "r1",
+			Namespace: "source:test", ObjectType: object.Type, ObjectKey: object.Key, EventType: key, Revision: "r1",
 			DeadlineAt: now.Add(time.Hour).UnixMilli(),
 		}})
 		if err != nil {
 			t.Fatalf("create monitor %s: %v", key, err)
 		}
 		if _, err := events.Accept(ctx, event.Event{
-			Namespace: "test", ReceiptKey: key, Type: key, Objects: []event.Object{event.Object(object)},
-			Revision: "r1", Content: "untrusted body", OccurredAt: now.UnixMilli(), ResolveWait: true,
+			SourceID: "test", BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: key, Objects: []event.Object{event.Object(object)},
+			Revision: "r1", Summary: "untrusted body", OccurredAt: now.UnixMilli(), TrustedMonitor: true,
 		}); err != nil {
 			t.Fatalf("event %s: %v", key, err)
 		}

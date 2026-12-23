@@ -112,11 +112,15 @@ func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, 
 		return Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
+	current, err := s.nonDreamSession(ctx, botID, id)
+	if err != nil {
+		return Session{}, err
+	}
+	if isolatedEventSession(current.ChannelKey) {
+		return Session{}, eventScopeError()
+	}
 	var target ScheduledProject
 	if path != "" || machineID != nil {
-		if _, err := s.nonDreamSession(ctx, botID, id); err != nil {
-			return Session{}, err
-		}
 		runnerID, err = checkRunner(ctx, s.q, runnerID)
 		if err != nil {
 			return Session{}, err

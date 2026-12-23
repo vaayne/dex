@@ -16,8 +16,7 @@ func (s *Service) ListHeld(ctx context.Context) ([]sqlc.ListHeldEventsRow, error
 	return s.q.ListHeldEvents(ctx)
 }
 
-// AttachHeld adds a held event to the timeline of an open Task and links its free objects there,
-// so later events of those objects route to the Task. An object linked to another Task keeps its link.
+// AttachHeld adds a held event to the timeline of an open Task and links its free objects there. An object linked to another Task keeps its link.
 // The owner decision does not resolve a wait or wake a Session, because the event arrived before it.
 func (s *Service) AttachHeld(ctx context.Context, eventID, botID, taskID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -36,12 +35,12 @@ func (s *Service) AttachHeld(ctx context.Context, eventID, botID, taskID string)
 	if err != nil {
 		return err
 	}
-	var objects []Object
+	var objects []task.Object
 	if err := json.Unmarshal([]byte(event.Objects), &objects); err != nil {
 		return err
 	}
 	if err := ledger.AttachEvent(ctx, botID, taskID, task.EventEntry{
-		ID: eventID, Namespace: event.Namespace, Content: event.Content, Objects: taskObjects(objects),
+		ID: eventID, Namespace: event.Namespace, Content: event.Content, Objects: objects,
 	}, now); err != nil {
 		return err
 	}

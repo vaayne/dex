@@ -35,12 +35,6 @@ SELECT * FROM questions WHERE source_submission_id = ? ORDER BY rowid LIMIT 1;
 UPDATE questions SET status = 'answered', answer_submission_id = @submission_id, outcome = @outcome
 WHERE id = @id AND bot_id = @bot_id AND session_id = @session_id AND status = 'open';
 
--- name: UseToolApproval :execrows
--- One approval allows one call. The same call keeps its use when it runs again after a restart.
-UPDATE questions SET approval = json_set(approval, '$.usedBy', CAST(@key AS TEXT))
-WHERE id = @id AND status = 'answered' AND action = 'tool'
-  AND json_extract(approval, '$.usedBy') IN ('', CAST(@key AS TEXT));
-
 -- name: ConsumeQuestion :exec
 UPDATE questions SET status = 'consumed', settled_at = @now
 WHERE answer_submission_id = @submission_id AND status = 'answered';

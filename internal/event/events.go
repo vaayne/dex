@@ -1,4 +1,4 @@
-// Package event records external facts and routes them in the same transaction.
+// Package event records Source events and matches trusted Monitors.
 package event
 
 import (
@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,28 +27,22 @@ type Object struct {
 	Key  string `json:"key"`
 }
 
-// Event is one change normalized by a source adapter. Times are Unix milliseconds.
+// Event is one change normalized by a Source adapter. OccurredAt is in Unix milliseconds.
 type Event struct {
-	Namespace, ReceiptKey, ChangeKey, Type string
-	Objects                                []Object
-	Revision, Content, SourceURL           string
-	AuthorLogin, AuthorAssociation         string
-	OccurredAt                             int64
-	// TaskBotID and Title request a Task for an unmatched Event with one object.
-	TaskBotID, Title        string
-	CreateTask, ResolveWait bool
-	// Holds request an Owner decision. They never create a Task or resolve a wait.
-	HoldUnmatched, HoldConflicts bool
+	SourceID, BotID                string
+	ReceiptKey, ChangeKey, Type    string
+	Objects                        []Object
+	Revision, Title, URL, Summary  string
+	AuthorLogin, AuthorAssociation string
+	OccurredAt                     int64
+	// TrustedMonitor is set by the host after it verifies the upstream event.
+	TrustedMonitor bool
 }
 
-// Receipt identifies the committed Event and its routing result.
+// Receipt identifies the committed Event.
 type Receipt struct {
-	EventID, TaskID, Disposition string
-	Duplicate                    bool
-	// Alerted is true when the Event added a Task wake to the delivery Session.
-	Alerted bool
-	// Held is true when the Event waits for the Owner on Board.
-	Held bool
+	EventID   string
+	Duplicate bool
 }
 
 // Service owns intake and holds in the control database.
@@ -56,14 +51,15 @@ type Service struct {
 	q     *sqlc.Queries
 	tasks *task.Service
 
-	Changes *change.Broker // Set before use.
+	Changes  *change.Broker                // Set before use.
+	OnSource func(context.Context, string) // Runs after commit. A scheduled scan recovers missed wakes.
 }
 
 func New(conn *sql.DB, tasks *task.Service) *Service {
 	return &Service{db: conn, q: sqlc.New(conn), tasks: tasks}
 }
 
-// Accept commits one Event and its routing result. A successful return is safe to acknowledge.
+// Accept commits one Event. A successful return is safe to acknowledge.
 func (s *Service) Accept(ctx context.Context, event Event) (Receipt, error) {
 	receipts, err := s.AcceptBatch(ctx, []Event{event}, nil)
 	if err != nil {
@@ -75,9 +71,9 @@ func (s *Service) Accept(ctx context.Context, event Event) (Receipt, error) {
 const maxBatchSize = 100
 
 // AcceptBatch validates up to 100 Events before any write and returns receipts in input order.
-// If save is set, it runs after routing, inside the same transaction, even when all Events are
+// If save is set, it runs inside the same transaction, even when all Events are
 // duplicates or the batch is empty. Save may write caller state through q; it must not use q
-// after it returns or make external changes. Any error aborts the batch. Task notifications follow commit.
+// after it returns or make external changes. Any error aborts the batch.
 func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(context.Context, *sqlc.Queries) error) ([]Receipt, error) {
 	if len(events) > maxBatchSize {
 		return nil, fmt.Errorf("%w: batch limit is %d events", ErrInvalid, maxBatchSize)
@@ -96,10 +92,9 @@ func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(con
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	ledger := task.NewLedger(q)
 	receipts := make([]Receipt, len(events))
 	for i, event := range events {
-		receipt, err := accept(ctx, q, ledger, event, objects[i])
+		receipt, err := accept(ctx, q, event, objects[i])
 		if err != nil {
 			return nil, fmt.Errorf("event[%d]: %w", i, err)
 		}
@@ -113,26 +108,33 @@ func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(con
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	s.tasks.Notify(ledger)
-	for _, receipt := range receipts {
-		if receipt.Held {
-			s.Changes.Publish(change.TopicBoard)
-			break
+	if s.OnSource != nil {
+		seen := make(map[string]bool)
+		for i, item := range events {
+			id := item.SourceID
+			if !receipts[i].Duplicate && !seen[id] {
+				seen[id] = true
+				s.OnSource(ctx, id)
+			}
 		}
 	}
 	return receipts, nil
 }
 
 func prepare(event Event) (string, error) {
-	if !validKey(event.Namespace) || !validKey(event.ReceiptKey) || !validKey(event.Type) ||
-		event.ChangeKey != "" && !validKey(event.ChangeKey) || event.OccurredAt <= 0 ||
-		len(event.Objects) > 16 || len(event.Revision) > 512 || len(event.SourceURL) > 4096 ||
-		utf8.RuneCountInString(event.Content) > 32000 {
+	if !validKey(event.SourceID) || !validKey(event.BotID) || !validKey(event.ReceiptKey) ||
+		!validKey(event.Type) || !validKey(event.ChangeKey) || event.OccurredAt <= 0 ||
+		len(event.Objects) > 16 || len(event.Revision) > 512 ||
+		!validText(event.Title, 200) || !validText(event.Summary, 2000) ||
+		!validText(event.AuthorLogin, 128) || !validText(event.AuthorAssociation, 128) ||
+		event.TrustedMonitor && (event.Revision == "" || len(event.Objects) == 0) {
 		return "", ErrInvalid
 	}
-	// A multi-object Event cannot use the title. Keep accepting those deliveries without a title limit.
-	if event.CreateTask && event.TaskBotID != "" && len(event.Objects) == 1 && (event.Title == "" || utf8.RuneCountInString(event.Title) > 160) {
-		return "", ErrInvalid
+	if event.URL != "" {
+		u, err := url.Parse(event.URL)
+		if len(event.URL) > 2048 || err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+			return "", ErrInvalid
+		}
 	}
 	for _, object := range event.Objects {
 		if !validKey(object.Type) || !validKey(object.Key) {
@@ -144,80 +146,53 @@ func prepare(event Event) (string, error) {
 }
 
 func validKey(value string) bool {
-	return value != "" && len(value) <= 512 && strings.TrimSpace(value) == value
+	return value != "" && len(value) <= 512 && utf8.ValidString(value) && strings.TrimSpace(value) == value
 }
 
-func accept(ctx context.Context, q *sqlc.Queries, ledger *task.Ledger, event Event, refs string) (Receipt, error) {
+func validText(value string, limit int) bool {
+	return utf8.ValidString(value) && utf8.RuneCountInString(value) <= limit
+}
+
+func accept(ctx context.Context, q *sqlc.Queries, event Event, refs string) (Receipt, error) {
+	namespace := "source:" + event.SourceID
 	id := uuid.NewV7().String()
-	// Claim the receipt first to acquire the SQLite writer before reading the routing state.
-	n, err := q.ClaimEventReceipt(ctx, sqlc.ClaimEventReceiptParams{Namespace: event.Namespace, ReceiptKey: event.ReceiptKey, EventID: id})
+	// Claim the receipt first to acquire the SQLite writer before checking the change key.
+	n, err := q.ClaimEventReceipt(ctx, sqlc.ClaimEventReceiptParams{Namespace: namespace, ReceiptKey: event.ReceiptKey, EventID: id})
 	if err != nil {
 		return Receipt{}, err
 	}
 	if n == 0 {
-		saved, err := q.GetEventByReceipt(ctx, sqlc.GetEventByReceiptParams{Namespace: event.Namespace, ReceiptKey: event.ReceiptKey})
-		return duplicateReceipt(saved), err
+		saved, err := q.GetEventByReceipt(ctx, sqlc.GetEventByReceiptParams{Namespace: namespace, ReceiptKey: event.ReceiptKey})
+		return Receipt{EventID: saved.ID, Duplicate: true}, err
 	}
-	change := sql.NullString{String: event.ChangeKey, Valid: event.ChangeKey != ""}
-	if change.Valid {
-		saved, err := q.GetEventByChange(ctx, sqlc.GetEventByChangeParams{Namespace: event.Namespace, ChangeKey: change})
-		if err == nil {
-			err := q.SetEventReceiptTarget(ctx, sqlc.SetEventReceiptTargetParams{EventID: saved.ID, Namespace: event.Namespace, ReceiptKey: event.ReceiptKey})
-			return duplicateReceipt(saved), err
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return Receipt{}, err
-		}
+	change := sql.NullString{String: event.ChangeKey, Valid: true}
+	saved, err := q.GetEventByChange(ctx, sqlc.GetEventByChangeParams{Namespace: namespace, ChangeKey: change})
+	if err == nil {
+		err := q.SetEventReceiptTarget(ctx, sqlc.SetEventReceiptTargetParams{EventID: saved.ID, Namespace: namespace, ReceiptKey: event.ReceiptKey})
+		return Receipt{EventID: saved.ID, Duplicate: true}, err
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Receipt{}, err
 	}
 	now := time.Now().UnixMilli()
-	// The Timeline and wait foreign keys need the Event row before routing begins.
-	if err := q.StoreEvent(ctx, sqlc.StoreEventParams{
-		ID: id, Namespace: event.Namespace, ChangeKey: change, EventType: event.Type, Objects: refs,
-		Revision: event.Revision, Content: event.Content, SourceUrl: event.SourceURL, OccurredAt: event.OccurredAt, ReceivedAt: now,
+	if _, err := q.StoreEvent(ctx, sqlc.StoreEventParams{
+		ID: id, Namespace: namespace, ChangeKey: change, EventType: event.Type, Objects: refs,
+		Revision: event.Revision, Summary: event.Summary, SourceUrl: event.URL, OccurredAt: event.OccurredAt, ReceivedAt: now,
 		AuthorLogin: event.AuthorLogin, AuthorAssociation: event.AuthorAssociation,
+		SourceID: sql.NullString{String: event.SourceID, Valid: true}, Title: event.Title,
+		TrustedBotID: sql.NullString{String: event.BotID, Valid: event.TrustedMonitor},
 	}); err != nil {
 		return Receipt{}, err
 	}
-	route, err := ledger.RouteEvent(ctx, task.EventRoute{
-		ID: id, Namespace: event.Namespace, Content: event.Content, Objects: taskObjects(event.Objects),
-		Type: event.Type, Revision: event.Revision, BotID: event.TaskBotID, Title: event.Title, OccurredAt: event.OccurredAt, CreateTask: event.CreateTask, ResolveWait: event.ResolveWait,
-	}, now)
-	if err != nil {
-		return Receipt{}, err
-	}
-	receipt := Receipt{EventID: id, TaskID: route.TaskID, Alerted: route.Alerted}
-	switch {
-	case route.Conflict:
-		receipt.Disposition = "conflict"
-	case route.TaskID != "":
-		receipt.Disposition = "attached"
-	default:
-		receipt.Disposition = "unmatched"
-	}
-	if receipt.Disposition != "unmatched" {
-		if err := q.SetEventRoute(ctx, sqlc.SetEventRouteParams{
-			ID: id, TaskID: sql.NullString{String: route.TaskID, Valid: route.TaskID != ""}, Disposition: receipt.Disposition,
-		}); err != nil {
+	if event.TrustedMonitor {
+		if err := q.MatchSourceMonitors(ctx, sqlc.MatchSourceMonitorsParams{BotID: event.BotID, Now: now}); err != nil {
 			return Receipt{}, err
 		}
 	}
-	receipt.Held = route.Conflict && event.HoldConflicts || receipt.Disposition == "unmatched" && event.HoldUnmatched
-	if receipt.Held {
-		if err := q.HoldEvent(ctx, sqlc.HoldEventParams{EventID: id, HeldAt: now}); err != nil {
-			return Receipt{}, err
-		}
-	}
-	return receipt, nil
+	return Receipt{EventID: id}, nil
 }
 
-func taskObjects(objects []Object) []task.Object {
-	refs := make([]task.Object, len(objects))
-	for i, object := range objects {
-		refs[i] = task.Object(object)
-	}
-	return refs
-}
-
-func duplicateReceipt(event sqlc.Event) Receipt {
-	return Receipt{EventID: event.ID, TaskID: event.TaskID.String, Disposition: event.Disposition, Duplicate: true}
+// ClearExpiredBodies clears display fields of unreferenced Source events after 30 days.
+func (s *Service) ClearExpiredBodies(ctx context.Context, now time.Time) (int64, error) {
+	return s.q.ClearExpiredEventBodies(ctx, now.Add(-30*24*time.Hour).UnixMilli())
 }
