@@ -81,6 +81,14 @@ func shouldAlignVersion(selfVer, serverVer string, capInfo selfUpdateCapability)
 // selfUpdateTo downloads the matching dex-agent archive from the Dex server, verifies its SHA-256
 // digest and reported --version, atomically replaces executable, and re-execs in place.
 func selfUpdateTo(ctx context.Context, client *http.Client, cfg device, executable, targetVersion string) error {
+	stage, err := stageSelfUpdate(ctx, client, cfg, executable, targetVersion)
+	if err != nil {
+		return err
+	}
+	return installSelfUpdate(ctx, executable, stage, targetVersion)
+}
+
+func stageSelfUpdate(ctx context.Context, client *http.Client, cfg device, executable, targetVersion string) (string, error) {
 	if client == nil {
 		client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
@@ -89,28 +97,31 @@ func selfUpdateTo(ctx context.Context, client *http.Client, cfg device, executab
 	archiveName := fmt.Sprintf("dex-agent_%s_%s_%s.tar.gz", targetVersion, runtime.GOOS, runtime.GOARCH)
 	checksumURL, err := endpoint(cfg.Origin, cfg.RunnerID, "release", "checksums.txt")
 	if err != nil {
-		return err
+		return "", err
 	}
 	archiveURL, err := endpoint(cfg.Origin, cfg.RunnerID, "release", archiveName)
 	if err != nil {
-		return err
+		return "", err
 	}
 	checksums, err := fetchMachineAsset(ctx, client, checksumURL, cfg.Token, maxRunnerChecksums)
 	if err != nil {
-		return fmt.Errorf("download checksums: %w", err)
+		return "", fmt.Errorf("download checksums: %w", err)
 	}
 	archiveData, err := fetchMachineAsset(ctx, client, archiveURL, cfg.Token, maxRunnerArchiveBytes)
 	if err != nil {
-		return fmt.Errorf("download %s: %w", archiveName, err)
+		return "", fmt.Errorf("download %s: %w", archiveName, err)
 	}
 	if err := update.VerifyChecksum(checksums, bytes.NewReader(archiveData), archiveName); err != nil {
-		return err
+		return "", err
 	}
-	stage, err := update.StageExecutable(ctx, executable, "dex-agent", targetVersion, archiveData)
-	if err != nil {
-		return err
-	}
+	return update.StageExecutable(ctx, executable, "dex-agent", targetVersion, archiveData)
+}
+
+func installSelfUpdate(ctx context.Context, executable, stage, targetVersion string) error {
 	defer func() { _ = os.Remove(stage) }() //nolint:gosec // StageExecutable creates this temporary file.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := update.ReplaceExecutable(executable, stage); err != nil {
 		return err
 	}
@@ -150,9 +161,10 @@ func fetchMachineAsset(ctx context.Context, client *http.Client, target, token s
 }
 
 type updateBackoff struct {
-	version string
-	until   time.Time
-	delay   time.Duration
+	initialDelay time.Duration
+	version      string
+	until        time.Time
+	delay        time.Duration
 }
 
 func (b *updateBackoff) blocked(version string, now time.Time) bool {
@@ -162,13 +174,18 @@ func (b *updateBackoff) blocked(version string, now time.Time) bool {
 func (b *updateBackoff) recordFailure(version string, now time.Time) {
 	if b.version != version || b.delay == 0 {
 		b.version = version
-		b.delay = time.Minute
+		b.delay = b.initialDelay
 	} else {
-		b.delay = min(b.delay*2, 5*time.Minute)
+		b.delay = min(b.delay*2, 15*time.Minute)
 	}
 	b.until = now.Add(b.delay)
 }
 
+func (b *updateBackoff) failed(version string, err error) {
+	b.recordFailure(version, time.Now())
+	log.Printf("auto-update to %s failed: %v; next attempt at %s", version, err, b.until.Format(time.RFC3339))
+}
+
 func (b *updateBackoff) clear() {
-	*b = updateBackoff{}
+	*b = updateBackoff{initialDelay: b.initialDelay}
 }
