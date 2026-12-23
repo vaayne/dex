@@ -116,6 +116,38 @@ func TestUserCallsAnIndividuallyGrantedToolWithoutASource(t *testing.T) {
 	}
 }
 
+func TestUserEditsOtherGrantsWhileOneToolsModuleIsOff(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	notes := installPluginFixture(t, d, notesToolsManifest, notesToolsScript)
+	installPluginFixture(t, d, strings.Replace(notesToolsManifest, "notes", "books", 1), notesToolsScript)
+
+	// Given two grants, one of which is temporarily unavailable.
+	read := api.BotPluginToolRef{Plugin: "notes", Tool: "read"}
+	selectPluginTools(t, d, []api.BotPluginToolRef{read, {Plugin: "books", Tool: "read"}})
+	d.must(t, http.MethodPut, pluginSettings+"/notes/modules/tools/enabled", api.PluginModuleEnableInput{
+		Enabled: false, Digest: notes.Digest,
+	}, nil, http.StatusOK)
+
+	// The Owner can revoke the other grant without losing the disabled selection.
+	list := selectPluginTools(t, d, []api.BotPluginToolRef{read})
+	if len(list.Tools) != 4 {
+		t.Fatalf("expected four tool choices, got %d", len(list.Tools))
+	}
+	for _, item := range list.Tools {
+		want := item.Plugin == read.Plugin && item.Tool == read.Tool
+		if item.Selected != want || (want && item.Enabled) {
+			t.Fatalf("unexpected tool after revocation: %+v", item)
+		}
+	}
+
+	// Once removed, the grant cannot be restored while the module is off.
+	selectPluginTools(t, d, []api.BotPluginToolRef{})
+	d.must(t, http.MethodPut, pluginToolsPath, api.BotPluginToolSelection{
+		Tools: []api.BotPluginToolRef{read},
+	}, nil, http.StatusBadRequest)
+}
+
 func TestUserKeepsGrantedToolsWhenTogglingSources(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")

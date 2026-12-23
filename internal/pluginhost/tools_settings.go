@@ -45,6 +45,10 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err := db.RequireBotExists(ctx, q, req.BotId); err != nil {
 		return nil, err
 	}
+	selected, err := selectedTools(ctx, q, req.BotId)
+	if err != nil {
+		return nil, err
+	}
 	if err := q.ClearBotPluginTools(ctx, req.BotId); err != nil {
 		return nil, err
 	}
@@ -60,8 +64,8 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 		if err != nil {
 			return nil, err
 		}
-		if row.ToolsEnabled == 0 || findTool(m, ref.Tool) == nil {
-			return nil, invalid("select a tool in an enabled Tools module")
+		if findTool(m, ref.Tool) == nil || (row.ToolsEnabled == 0 && !selected[ref]) {
+			return nil, invalid("new grants require a tool in an enabled Tools module")
 		}
 		if err := q.AddBotPluginTool(ctx, sqlc.AddBotPluginToolParams{BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool}); err != nil {
 			return nil, err
@@ -75,15 +79,23 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	return api.SetBotPluginTools200JSONResponse(list), err
 }
 
-func (s *Service) botTools(ctx context.Context, botID string) (api.BotPluginToolList, error) {
-	out := api.BotPluginToolList{Tools: []api.BotPluginTool{}}
-	grants, err := s.q.ListBotPluginTools(ctx, botID)
+func selectedTools(ctx context.Context, q *sqlc.Queries, botID string) (map[api.BotPluginToolRef]bool, error) {
+	grants, err := q.ListBotPluginTools(ctx, botID)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	selected := make(map[api.BotPluginToolRef]bool, len(grants))
 	for _, grant := range grants {
 		selected[api.BotPluginToolRef{Plugin: grant.PluginName, Tool: grant.ToolName}] = true
+	}
+	return selected, nil
+}
+
+func (s *Service) botTools(ctx context.Context, botID string) (api.BotPluginToolList, error) {
+	out := api.BotPluginToolList{Tools: []api.BotPluginTool{}}
+	selected, err := selectedTools(ctx, s.q, botID)
+	if err != nil {
+		return out, err
 	}
 	rows, err := s.q.ListInstalledPlugins(ctx)
 	if err != nil {

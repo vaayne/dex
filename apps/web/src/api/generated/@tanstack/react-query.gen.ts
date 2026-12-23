@@ -2614,7 +2614,7 @@ export const listBotPluginToolsOptions = (options: Options<ListBotPluginToolsDat
 });
 
 /**
- * Replace the Bot's tool selection. Each entry identifies a distinct tool in an installed and enabled Tools module. An empty list clears all grants. Removed grants take effect before the next tool execution.
+ * Replace the Bot's selection with a list of distinct tools. New grants require an enabled Tools module. The Owner can keep or remove existing grants while a module is off. An empty list clears all grants. Removed grants take effect before the next tool execution.
  *
  */
 export const setBotPluginToolsMutation = (options?: Partial<Options<SetBotPluginToolsData>>): UseMutationOptions<SetBotPluginToolsResponse, SetBotPluginToolsError, Options<SetBotPluginToolsData>> => {
