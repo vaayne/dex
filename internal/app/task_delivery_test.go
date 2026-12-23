@@ -72,6 +72,49 @@ func TestUserStartsIndependentTaskSessions(t *testing.T) {
 	})
 }
 
+func TestUserTaskWithoutModelNeedsAttention(t *testing.T) {
+	t.Parallel()
+	// Given a new Bot with no model and a model override only on Main.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	main := d.mainSession(t)
+	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/settings", main),
+		map[string]string{"provider": "faux", "modelId": "echo"}, nil)
+
+	// When the Owner starts a new Task.
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Delivery without a model", "assigneeBotId": "default", "status": "in_progress",
+	}, &task, http.StatusCreated)
+	if task.ResponsibleSessionId == nil {
+		t.Fatal("Task has no delivery Session")
+	}
+
+	// Then the delivery stops, and the Owner can see the same reason in the Timeline and Main.
+	const reason = "the bot has no model; choose one in Settings"
+	conn := taskResultDB(t, dir)
+	eventually(t, "Task delivery to settle as needs_attention with a model error in the Timeline", func() (bool, any) {
+		var status string
+		err := conn.QueryRowContext(t.Context(), `SELECT status FROM submissions WHERE session_id = ? AND source = 'task'`,
+			*task.ResponsibleSessionId).Scan(&status)
+		var detail api.TaskDetail
+		d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
+		explicit := false
+		for _, entry := range detail.Entries {
+			if entry.ActorKind == "system" && strings.Contains(entry.Content, reason) {
+				explicit = true
+			}
+		}
+		state := ""
+		if detail.Task.WorkState != nil {
+			state = string(*detail.Task.WorkState)
+		}
+		return err == nil && status == "unanswered" && state == "needs_attention" && explicit,
+			fmt.Sprintf("delivery=%q workState=%q explicitTimeline=%t err=%v", status, state, explicit, err)
+	})
+	d.watch(t, main).until(t, "Main receives the missing model reason", answeredWith(reason))
+}
+
 func TestUserTaskProcessRunsUnattendedAndReturnsOneScopedDecision(t *testing.T) {
 	t.Parallel()
 	// Given a delivery Session and a local command that appends a harmless marker.

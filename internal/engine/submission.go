@@ -268,6 +268,11 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 		}
 		return inputDirectory, conversation.Configure(ctx, cliChange(input.Model))
 	}
+	// Submit has already checked for a saved native input. A new Task wake
+	// without a model cannot run when its Runner returns.
+	if input.Kind == "task_wake" && input.Model.ModelID == "" {
+		return "", ErrNoModel
+	}
 	envs := a.environments(ref.BotID)
 	if envs == nil {
 		return "", ErrClosed

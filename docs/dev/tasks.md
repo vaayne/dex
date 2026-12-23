@@ -43,6 +43,13 @@ values: **In progress** (`working`, `deciding`, `queued`), **Blocked**
    the goal and acceptance criteria. Main or the Owner can accept the work
    as `done` or post feedback on the Timeline.
 
+A delivery Session uses its own model selection or the Assignee Bot's model.
+It does not inherit a selection from Main or another Bot. If the
+delivery Session and its Bot have no model, Dex ends the start request
+as `unanswered`. With no blockers or other live work, the Board shows
+**Needs attention** and the Timeline explains the missing model. Set a model
+for the Assignee Bot and post to the Task to start a new decision.
+
 Feedback returns the Task to `in_progress` and clears the pending result.
 The same Session continues with its context and generation. Acceptance
 preserves the submitted result unless Main supplies a replacement. Main or
