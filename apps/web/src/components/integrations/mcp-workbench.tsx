@@ -1637,7 +1637,7 @@ function RegistryRow({ entry, onAdd }: { entry: McpCatalogEntry; onAdd: AddMcpPr
 
 export function ReloadMcpButton({ pending, onClick }: { pending: boolean; onClick: () => void }) {
   return (
-    <Button variant="secondary" size="sm" className="" disabled={pending} onClick={onClick}>
+    <Button variant="secondary" size="sm" disabled={pending} onClick={onClick}>
       <RefreshCw className={cn("size-3.5", pending && "dex-anim-spin-fast")} aria-hidden />
       <span>{pending ? "Reloading…" : "Reload"}</span>
     </Button>

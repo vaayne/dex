@@ -458,7 +458,7 @@ function TaskPropertyStrip({
           <Button
             variant="outline"
             size="xs"
-            className=""
+
             disabled={pending}
             onClick={() => onPatch({ deliveryAction: "stop" })}
           >
@@ -487,7 +487,7 @@ function TaskPropertyStrip({
             <Button
               size="xs"
               variant="destructive"
-              className=""
+
               disabled={pending}
               onClick={() => {
                 setConfirmForceClose(false);
@@ -496,7 +496,7 @@ function TaskPropertyStrip({
             >
               Force close
             </Button>
-            <Button size="xs" variant="ghost" className="" onClick={() => setConfirmForceClose(false)}>
+            <Button size="xs" variant="ghost" onClick={() => setConfirmForceClose(false)}>
               Cancel
             </Button>
           </div>
@@ -573,7 +573,7 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
               variant="ghost"
               size="xs"
               aria-expanded={expanded}
-              className="-ml-2 "
+              className="-ml-2"
               onClick={() => setExpanded(!expanded)}
             >
               {expanded ? "Collapse brief" : "Show full brief"}
@@ -658,7 +658,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
               <Button
                 variant="secondary"
                 size="sm"
-                className=""
+
                 disabled={stopWait.isPending}
                 onClick={() => stopWait.mutate({ botId: detail.task.assigneeBotId, sessionId, monitorId })}
               >
@@ -677,7 +677,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
                 key={text}
                 variant="secondary"
                 size="sm"
-                className=""
+
                 disabled={answer.isPending}
                 onClick={() => answer.mutate({ question, text })}
               >
@@ -1035,7 +1035,7 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
                 type="submit"
                 size="sm"
 
-                className=""
+
                 disabled={!text.trim() || busy}
               >
                 Send
@@ -1069,11 +1069,11 @@ function RenameDialog({
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" className="" disabled={pending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
           <Button
-            className=""
+
             disabled={!title.trim() || title.trim() === task.title || pending}
             onClick={() => void onSave(title.trim())}
           >

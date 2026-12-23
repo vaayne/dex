@@ -1018,7 +1018,7 @@ function Session({
               runnerBlock && !settingsPending ? (
                 <button
                   type="button"
-                  className="font-medium text-sidebar-accent-foreground underline "
+                  className="font-medium text-sidebar-accent-foreground underline"
                   onClick={() => setLocationOpen(true)}
                 >
                   Open Runner settings
@@ -1027,14 +1027,14 @@ function Session({
             ) : settings.providers.length ? (
               <ModelPicker
                 trigger={
-                  <button type="button" className="font-medium text-sidebar-accent-foreground underline ">
+                  <button type="button" className="font-medium text-sidebar-accent-foreground underline">
                     Choose a model
                   </button>
                 }
               />
             ) : (
               <Link
-                className="inline-flex items-center font-medium text-sidebar-accent-foreground underline "
+                className="inline-flex items-center font-medium text-sidebar-accent-foreground underline"
                 to="/settings/providers"
               >
                 Add a provider
@@ -1316,7 +1316,7 @@ function Session({
                               <Link
                                 to="/b/$botId/s/$sessionId"
                                 params={{ botId, sessionId: String(item.id) }}
-                                className="flex items-baseline gap-3 px-3 py-2 text-sm focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring "
+                                className="flex items-baseline gap-3 px-3 py-2 text-sm focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
                               >
                                 <span className="min-w-0 flex-1 truncate text-foreground">
                                   {item.title || "New session"}

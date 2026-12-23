@@ -65,7 +65,7 @@ export function QuestionCard({
               size="xs"
               disabled={stopPending}
               onClick={onStop}
-              className="shrink-0 text-muted-foreground hover:text-foreground "
+              className="shrink-0 text-muted-foreground hover:text-foreground"
             >
               Stop run
             </Button>
@@ -109,7 +109,7 @@ export function QuestionCard({
               maxLength={2000}
               onChange={(event) => setOther(event.target.value)}
             />
-            <Button type="submit" disabled={pending || !other.trim()} className="">
+            <Button type="submit" disabled={pending || !other.trim()}>
               Answer
             </Button>
           </form>
@@ -121,7 +121,7 @@ export function QuestionCard({
               variant="ghost"
               size="xs"
               onClick={onToggleComposer}
-              className="text-muted-foreground hover:text-foreground "
+              className="text-muted-foreground hover:text-foreground"
             >
               {composerRevealed ? "Hide composer" : `Message ${botName} instead`}
             </Button>

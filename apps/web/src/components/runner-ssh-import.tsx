@@ -35,7 +35,7 @@ export function SshConfigHosts({
             <Button
               size="sm"
               variant="outline"
-              className=""
+
               aria-label={`Import ${host.alias}`}
               disabled={pending}
               onClick={() => onImport(host.alias)}

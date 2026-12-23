@@ -227,7 +227,7 @@ function ReportText({ text }: { text: string }) {
           type="button"
           variant="ghost"
           size="xs"
-          className="mt-1 -ml-2 "
+          className="mt-1 -ml-2"
           aria-controls={id}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}

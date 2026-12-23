@@ -162,7 +162,7 @@ export function IntegrationsPage({
             <Button
               size="sm"
               aria-label="Add MCP server"
-              className="hidden sm:inline-flex "
+              className="hidden sm:inline-flex"
               onClick={(event) => openMcp(event.currentTarget)}
             >
               <Plus aria-hidden />
@@ -183,7 +183,7 @@ export function IntegrationsPage({
             <Button
               size="sm"
               aria-label="New skill"
-              className="hidden sm:inline-flex "
+              className="hidden sm:inline-flex"
               onClick={() => setCreateSkillOpen(true)}
             >
               <Plus aria-hidden />
@@ -204,7 +204,7 @@ export function IntegrationsPage({
             <Button
               size="sm"
               aria-label="Upload plugin ZIP"
-              className="hidden sm:inline-flex "
+              className="hidden sm:inline-flex"
               onClick={() => pluginUploadRef.current?.click()}
             >
               <Upload aria-hidden />
@@ -225,7 +225,7 @@ export function IntegrationsPage({
             <Button
               size="sm"
               aria-label="Add secret"
-              className="hidden sm:inline-flex "
+              className="hidden sm:inline-flex"
               onClick={() => setCreateSecretOpen(true)}
             >
               <Plus aria-hidden />

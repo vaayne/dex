@@ -199,7 +199,7 @@ function ProviderRow({
           <Button
             size="xs"
             variant="ghost"
-            className=""
+
             disabled={retry.isPending}
             onClick={() =>
               retry.mutate({
@@ -220,7 +220,7 @@ function ProviderRow({
             {retry.isPending ? <Spinner /> : null}
             {retry.isPending ? "Listing…" : "Retry"}
           </Button>
-          <Button size="xs" variant="ghost" className="" onClick={onEdit}>
+          <Button size="xs" variant="ghost" onClick={onEdit}>
             Edit
           </Button>
         </div>

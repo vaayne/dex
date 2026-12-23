@@ -186,7 +186,7 @@ export function BoardPage({
         </DropdownMenuContent>
       </DropdownMenu>
       {bot ? (
-        <Button variant="secondary" size="sm" className="" onClick={() => onBotChange(undefined)}>
+        <Button variant="secondary" size="sm" onClick={() => onBotChange(undefined)}>
           <span>{botOf(bot).name}</span>
           <X className="size-3.5" aria-hidden />
         </Button>
@@ -434,7 +434,7 @@ function BoardUpdates({
                   <Button
                     size="xs"
                     variant="ghost"
-                    className=""
+
                     disabled={pending}
                     onClick={(event) => {
                       returnKeyboardFocus(event);
@@ -448,7 +448,7 @@ function BoardUpdates({
                 <Button
                   size="sm"
                   variant="secondary"
-                  className=""
+
                   disabled={pending}
                   onClick={(event) => void apply("read", event)}
                 >
@@ -456,7 +456,7 @@ function BoardUpdates({
                 </Button>
                 <Button
                   size="sm"
-                  className=""
+
                   disabled={pending}
                   onClick={(event) => void apply("done", event)}
                 >
@@ -467,7 +467,7 @@ function BoardUpdates({
               <Button
                 variant="ghost"
                 size="xs"
-                className=""
+
                 disabled={pending}
                 onClick={(event) => {
                   returnKeyboardFocus(event);
