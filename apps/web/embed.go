@@ -75,25 +75,40 @@ func Handler() http.Handler {
 }
 
 // Vite puts its hashed output directly in assets/. Public assets must use other names.
-var hashedAsset = regexp.MustCompile(`^/assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|woff2)$`)
+var (
+	hashedAsset      = regexp.MustCompile(`^/assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|woff2)$`)
+	publicImageAsset = regexp.MustCompile(`^/assets/(?:bots/[a-z0-9-]+\.webp|dex-[a-z0-9-]+\.png)$`)
+)
 
 func assetHandler(assets fs.FS) http.Handler {
 	server := http.FileServerFS(assets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && hashedAsset.MatchString(r.URL.Path) {
-			if info, err := fs.Stat(assets, r.URL.Path[1:]); err == nil && info.Mode().IsRegular() {
-				w = assetResponse{ResponseWriter: w}
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			var cacheControl string
+			switch {
+			case hashedAsset.MatchString(r.URL.Path):
+				cacheControl = "public, max-age=31536000, immutable"
+			case publicImageAsset.MatchString(r.URL.Path):
+				cacheControl = "public, max-age=86400"
+			}
+			if cacheControl != "" {
+				if info, err := fs.Stat(assets, r.URL.Path[1:]); err == nil && info.Mode().IsRegular() {
+					w = assetResponse{ResponseWriter: w, cacheControl: cacheControl}
+				}
 			}
 		}
 		server.ServeHTTP(w, r)
 	})
 }
 
-type assetResponse struct{ http.ResponseWriter }
+type assetResponse struct {
+	http.ResponseWriter
+	cacheControl string
+}
 
 func (w assetResponse) WriteHeader(status int) {
 	if status == http.StatusOK || status == http.StatusPartialContent {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", w.cacheControl)
 	}
 	w.ResponseWriter.WriteHeader(status)
 }

@@ -24,6 +24,7 @@
   --dex-safe-left: var(--dex-native-safe-area-left, var(--dex-browser-left));
   --dex-traffic-light-width: 0px;
   --dex-titlebar-height: 0px;
+  --dex-shell-inset: 0px;
   --radius: 0.6875rem;
   color-scheme: light;
   --dex-chat-prose-max: 680px;
@@ -178,16 +179,20 @@ body,
 }
 
 @media (min-width: 1024px) and (pointer: fine) {
-  html:not(.dex-native):not(.dex-mobile):not(.dex-macos-vibrancy) .dex-shell {
+  html:not(.dex-mobile) {
+    --dex-shell-inset: 10px;
+  }
+
+  html:not(.dex-mobile) .dex-shell {
     @apply gap-2.5 p-2.5;
   }
 
-  html:not(.dex-native):not(.dex-mobile):not(.dex-macos-vibrancy) .dex-main-pane {
+  html:not(.dex-mobile) .dex-main-pane {
     border-radius: var(--radius-3xl);
     box-shadow: var(--dex-shadow-pane);
   }
 
-  html:not(.dex-native):not(.dex-mobile):not(.dex-macos-vibrancy) .dex-sidebar {
+  html:not(.dex-mobile) .dex-sidebar {
     border-right-width: 0;
   }
 }
@@ -358,15 +363,27 @@ html.dex-thin-shell.dex-mobile .dex-shell {
   }
 }
 
+:is(button, a, [role="button"], [role="tab"], [data-slot="button"]) {
+  touch-action: manipulation;
+}
+
+.dex-nav-row:active {
+  background-color: var(--accent);
+}
+
 @media (min-width: 40rem) {
   html.dex-thin-shell[data-host="macos"] .dex-sidebar {
-    padding-top: var(--dex-titlebar-height);
+    padding-top: max(0px, calc(var(--dex-titlebar-height) - var(--dex-shell-inset)));
+  }
+
+  html.dex-thin-shell[data-host="macos"] .dex-sidebar[data-compact] {
+    min-width: max(52px, var(--dex-traffic-light-width));
   }
 }
 
 @media (min-width: 64rem) {
   html.dex-thin-shell[data-host="macos"] .dex-shell[data-sidebar-open="false"] .dex-pane-titlebar {
-    padding-left: calc(var(--dex-traffic-light-width) + 12px);
+    padding-left: max(16px, calc(var(--dex-traffic-light-width) - var(--dex-shell-inset) + 12px));
   }
 }
 

@@ -1,60 +1,142 @@
 import { useBotId } from "./bot-scope";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getSessionOptions } from "../api/generated/@tanstack/react-query.gen";
-import type { SessionEvent, UserItem } from "../api/generated/types.gen";
-import { applySessionEvent, emptySessionState } from "./session-state";
+import { getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import type { Item, SessionEvent, UserItem } from "../api/generated/types.gen";
+import {
+  applyPendingAppends,
+  applySessionEvent,
+  emptySessionState,
+  type SessionState,
+} from "./session-state";
 import { refreshSessions } from "./queries";
 import { checkSession } from "./session";
 import { dexTool } from "./tools";
 import { documentInBackground, isNativeThinShell, isNativeWorkspace, postNativeHost } from "./native-host";
+import { sessionDetailOptions } from "./prefetch";
+import { deleteSessionPreview, getSessionPreview, setSessionPreview } from "./session-preview-cache";
+
+const eventTypes = ["snapshot", "item", "append", "run", "child", "notifications", "cli", "queue"];
+
+function liveWindowItems(state: SessionState): Item[] {
+  if (!state.history?.length) return state.items;
+  const archived = new Set(state.history.map((item) => item.id));
+
+  return state.items.filter((item) => !archived.has(item.id));
+}
 
 // A reconnect replaces live items with a snapshot and keeps the loaded history prefix.
 export function useSessionStream(sessionId: number, knownMain = false) {
   const botId = useBotId();
   const queryClient = useQueryClient();
-  const session = useQuery(getSessionOptions({ path: { botId, sessionId } }));
+  const session = useQuery(sessionDetailOptions(botId, sessionId, queryClient));
   const mainSession = useEffectEvent(() => knownMain || session.data?.main);
   const [state, setState] = useState(emptySessionState);
+
+  const [previewItems, setPreviewItems] = useState<readonly Item[] | undefined>(() =>
+    getSessionPreview(botId, sessionId),
+  );
+
   const [queued, setQueued] = useState<UserItem[]>([]);
   const [connection, setConnection] = useState<"connecting" | "ready" | "error">("connecting");
   const [streamError, setStreamError] = useState("");
   const reconnect = useRef<(() => void) | null>(null);
+  const latestState = useRef(state);
+  const hasSnapshot = useRef(false);
 
-  // Main already has an authorized session ID. Fetch remaining details while the stream opens.
-  const canConnect = knownMain || session.isSuccess;
+  useEffect(() => {
+    latestState.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    if (session.isError) deleteSessionPreview(botId, sessionId);
+  }, [session.isError, botId, sessionId]);
+
+  const activePreviewItems = session.isError ? undefined : previewItems;
+
+  // Main already has an authorized session ID. Non-main sessions must wait for confirmed detail
+  // (not list placeholderData) before opening SSE.
+  const canConnect = knownMain || (session.isSuccess && !session.isPlaceholderData);
 
   useEffect(() => {
     if (!canConnect) return;
     let source: EventSource;
     let snapshotSeen = false;
+    let firstSnapshotForConnection = true;
+    let pendingAppends = new Map<string, string>();
+    let rafId: number | null = null;
+
+    function flushAppends() {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+
+      if (pendingAppends.size === 0) return;
+
+      const batch = pendingAppends;
+      pendingAppends = new Map();
+      setState((previous) => applyPendingAppends(previous, batch));
+    }
+
+    function scheduleFlush() {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(flushAppends);
+    }
 
     function connect() {
+      flushAppends();
       source?.close();
       snapshotSeen = false;
+      firstSnapshotForConnection = true;
       setConnection("connecting");
       source = new EventSource(`/api/bots/${encodeURIComponent(botId)}/sessions/${sessionId}/events`);
       source.onopen = () => {
+        flushAppends();
+        snapshotSeen = false;
+        firstSnapshotForConnection = true;
         setConnection("connecting");
         setState((previous) => ({ ...previous, children: undefined }));
       };
-
-      const types = ["snapshot", "item", "append", "run", "child", "notifications", "cli", "queue"];
 
       const receive = (message: MessageEvent<string>) => {
         try {
           const event: SessionEvent = JSON.parse(message.data);
 
-          if (!types.includes(event.type)) throw new Error("Unknown session event.");
+          if (!eventTypes.includes(event.type)) throw new Error("Unknown session event.");
 
           if (!snapshotSeen && event.type !== "snapshot")
             throw new Error("The stream did not start with a snapshot.");
 
-          if (event.type === "snapshot") snapshotSeen = true;
+          if (event.type === "append") {
+            pendingAppends.set(event.id, (pendingAppends.get(event.id) ?? "") + event.text);
+            scheduleFlush();
+            setConnection("ready");
+            setStreamError("");
 
-          if (event.type === "snapshot" || (event.type === "run" && !event.running))
-            void queryClient.invalidateQueries({ queryKey: [{ _id: "listArtifacts", query: { botId } }] });
-          setState((previous) => applySessionEvent(previous, event));
+            return;
+          }
+
+          // Flush accumulated deltas before any structural/lifecycle event so order is exact,
+          // even in background tabs where rAF may be throttled.
+          flushAppends();
+
+          if (event.type === "snapshot") {
+            snapshotSeen = true;
+            hasSnapshot.current = true;
+            setPreviewItems(undefined);
+            setSessionPreview(botId, sessionId, event.items);
+          }
+
+          setState((previous) => {
+            const next = applySessionEvent(previous, event);
+
+            if (event.type === "run" && !event.running) {
+              setSessionPreview(botId, sessionId, liveWindowItems(next));
+            }
+
+            return next;
+          });
 
           if (event.type === "snapshot")
             setQueued((previous) =>
@@ -87,25 +169,34 @@ export function useSessionStream(sessionId: number, knownMain = false) {
           setConnection("ready");
           setStreamError("");
 
-          // The session read can precede a question that is already present at snapshot time.
-          if (
-            event.type === "snapshot" ||
+          // A question can appear between the initial session read and the first snapshot.
+          // Calibrate only this session's detail once per connection instead of invalidating the
+          // entire bot's session list and artifacts on every snapshot.
+          if (event.type === "snapshot" && firstSnapshotForConnection) {
+            firstSnapshotForConnection = false;
+            void queryClient.invalidateQueries({
+              queryKey: getSessionQueryKey({ path: { botId, sessionId } }),
+            });
+          } else if (
             (event.type === "run" && !event.running) ||
             (event.type === "item" &&
               event.item.kind === "tool" &&
               dexTool(event.item) === "session_update" &&
               event.item.status !== "running")
-          )
+          ) {
             void refreshSessions(botId);
+          }
         } catch {
+          flushAppends();
           source.close();
           setConnection("error");
           setStreamError("The session stream returned an invalid event. Reconnect to load a new snapshot.");
         }
       };
 
-      for (const type of types) source.addEventListener(type, receive);
+      for (const type of eventTypes) source.addEventListener(type, receive);
       source.onerror = () => {
+        flushAppends();
         setConnection("error");
         checkSession();
       };
@@ -115,10 +206,35 @@ export function useSessionStream(sessionId: number, knownMain = false) {
     connect();
 
     return () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+
+      if (hasSnapshot.current) {
+        const finalState =
+          pendingAppends.size > 0
+            ? applyPendingAppends(latestState.current, pendingAppends)
+            : latestState.current;
+
+        setSessionPreview(botId, sessionId, liveWindowItems(finalState));
+      }
+
+      pendingAppends.clear();
       reconnect.current = null;
       source.close();
     };
   }, [botId, sessionId, canConnect, queryClient]);
 
-  return { session, state, setState, queued, setQueued, connection, streamError, reconnect };
+  return {
+    session,
+    state,
+    setState,
+    previewItems: activePreviewItems,
+    queued,
+    setQueued,
+    connection,
+    streamError,
+    reconnect,
+  };
 }

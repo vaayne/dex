@@ -1,21 +1,20 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 
 import {
-  getSessionOptions,
   getMainSessionOptions,
   listBotsOptions,
   listRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
-import { ChatRunnerDesktop } from "./runner-desktop";
 import { ChatWidthButton } from "./bot-navigation";
 import { SessionSwitcherPopover, SessionSwitcherSheet } from "./session-switcher";
 import { SessionToolsMenu } from "./session-tools-menu";
+import { sessionDetailOptions } from "../lib/prefetch";
 import { readableSessionTitle } from "../lib/session-title";
 import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
@@ -24,6 +23,10 @@ import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } fro
 import { sessionKey, updateRecents } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
 import { useNativeBackOverlay } from "../lib/native-host";
+
+const ChatRunnerDesktop = lazy(() =>
+  import("./runner-desktop").then((module) => ({ default: module.ChatRunnerDesktop })),
+);
 
 const channelNames = new Map([
   ["telegram", "Telegram"],
@@ -108,6 +111,7 @@ function BotView() {
 function BotPane({ settings }: { settings: Settings }) {
   const { activity, phone, registerSwitcher } = useContext(ShellContext);
   const botId = useBotId();
+  const queryClient = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
   const onMain = segment === undefined;
@@ -121,12 +125,18 @@ function BotPane({ settings }: { settings: Settings }) {
 
   // The session page reads the same query, so this adds no request.
   const session = useQuery({
-    ...getSessionOptions({ path: { botId, sessionId: openSession } }),
+    ...sessionDetailOptions(botId, openSession, queryClient),
     enabled: openSession > 0,
   });
 
   const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain });
   const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
+
+  const confirmedShown = onMain
+    ? main.data
+    : openSession > 0 && !session.isPlaceholderData
+      ? session.data
+      : undefined;
 
   // The chat desktop follows the session's effective Runner, but only once
   // that binding is confirmed. While the session is loading there is no safe
@@ -137,9 +147,13 @@ function BotPane({ settings }: { settings: Settings }) {
   // is always an explicit click.
   const chatRoute = onMain || openSession > 0;
 
-  const effectiveRunnerId = shown ? effectiveSessionRunner(shown, settings.bot) : "";
+  const effectiveRunnerId = confirmedShown ? effectiveSessionRunner(confirmedShown, settings.bot) : "";
 
-  const runners = useQuery({ ...listRunnersOptions(), refetchInterval: 10000 });
+  const runners = useQuery({
+    ...listRunnersOptions(),
+    refetchInterval: ({ state }) =>
+      state.data?.runners.some((env) => env.kind === "runner") ? 10000 : false,
+  });
 
   // The local Runner is the workspace host itself; it is not a registered
   // environment, so synthesize its entry instead of looking it up.
@@ -149,7 +163,9 @@ function BotPane({ settings }: { settings: Settings }) {
       : runners.data?.runners.find((env) => env.id === effectiveRunnerId);
 
   const desktopAvailable =
-    Boolean(shown) && chatRoute && (effectiveRunnerId === "local" || desktopRunner?.kind === "runner");
+    Boolean(confirmedShown) &&
+    chatRoute &&
+    (effectiveRunnerId === "local" || desktopRunner?.kind === "runner");
 
   const [desktopOpen, setDesktopOpen] = useState(false);
 
@@ -165,7 +181,7 @@ function BotPane({ settings }: { settings: Settings }) {
   const mountMain = onMain || visitedMain;
   const visitedSession = useRef<string | undefined>(undefined);
   const loadedTitle = session.data?.title ?? "";
-  const recordVisit = !!openSession && session.isSuccess && !session.data.main;
+  const recordVisit = !!openSession && session.isSuccess && !session.isPlaceholderData && !session.data.main;
 
   useEffect(() => {
     if (!recordVisit) {
@@ -388,12 +404,14 @@ function BotPane({ settings }: { settings: Settings }) {
               aria-label={`Remote desktop of ${desktopRunner.name}`}
               className="desktop-aside"
             >
-              <ChatRunnerDesktop
-                runnerId={effectiveRunnerId}
-                runnerName={desktopRunner.name}
-                online={desktopRunner.runner?.online ?? false}
-                onClose={() => setDesktopOpen(false)}
-              />
+              <Suspense fallback={<Loading className="p-4" />}>
+                <ChatRunnerDesktop
+                  runnerId={effectiveRunnerId}
+                  runnerName={desktopRunner.name}
+                  online={desktopRunner.runner?.online ?? false}
+                  onClose={() => setDesktopOpen(false)}
+                />
+              </Suspense>
             </aside>
           ) : null}
         </div>

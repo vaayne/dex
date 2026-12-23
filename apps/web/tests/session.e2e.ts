@@ -796,3 +796,94 @@ test("Main shows process steps and deliverables on both routes", async ({ app, b
     await Promise.all(fixtures.map((file) => rm(join(workspace, file), { force: true })));
   }
 });
+
+test("reopening a visited session shows cached preview immediately while SSE reconnects and keeps lazy chunks off cold chat load", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const loadedJsChunks = () =>
+    browser.evaluate(() =>
+      performance
+        .getEntriesByType("resource")
+        .map((entry) => {
+          try {
+            return new URL(entry.name).pathname;
+          } catch {
+            return "";
+          }
+        })
+        .filter((pathname) => pathname.startsWith("/assets/") && pathname.endsWith(".js")),
+    );
+
+  await app.open("/b/default");
+  await expect(screen.getByRole("textbox", "Message Dex", { exact: true })).toBeVisible();
+
+  const coldChunks = await loadedJsChunks();
+
+  // Cold Chat load must not download Board, GenUI, SearchResults, or RunnerDesktop chunks.
+  expect(coldChunks.some((path) => /\/genui-view-/.test(path))).toBe(false);
+  expect(coldChunks.some((path) => /\/board-/.test(path))).toBe(false);
+  expect(coldChunks.some((path) => /\/search-results-/.test(path))).toBe(false);
+  expect(coldChunks.some((path) => /\/runner-desktop-/.test(path))).toBe(false);
+
+  // Create a fresh session via API and seed it with a unique message.
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: sessionA } = await createBotSession({
+    client,
+    path: { botId: "default" },
+    throwOnError: true,
+  });
+
+  const marker = `Preview cache marker ${randomUUID()}`;
+
+  await sendMessage({
+    client,
+    path: { botId: "default", sessionId: sessionA.id },
+    body: { id: randomUUID(), text: marker },
+    throwOnError: true,
+  });
+
+  const transcript = browser.locator("[data-transcript-scroll]:not([inert] *)");
+
+  // Visit session A so its confirmed window is cached, then switch away via New session.
+  await app.open(`/b/default/s/${sessionA.id}`);
+  await expect(transcript.getByText(marker, { exact: true })).toBeVisible();
+
+  await screen.getByRole("button", /^Switch session:/).click();
+  await screen.getByRole("button", "New session", { exact: true }).click();
+  await expect(browser).not.toHaveURL(`/b/default/s/${sessionA.id}`);
+  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+
+  // Delay session A's SSE stream to prove returning renders cached preview with zero Connecting flash.
+  const releaseSSE = Promise.withResolvers<void>();
+  const ssePattern = `**/api/bots/default/sessions/${sessionA.id}/events`;
+
+  await browser.route(ssePattern, async (route) => {
+    await releaseSSE.promise;
+    await route.continue();
+  });
+
+  try {
+    await screen.getByRole("button", /^Switch session:/).click();
+    await screen.getByRole("link", new RegExp(marker)).first().click();
+    await expect(browser).toHaveURL(`/b/default/s/${sessionA.id}`);
+
+    // Cached message renders immediately while SSE is still blocked, with no Connecting status.
+    await expect(transcript.getByText(marker, { exact: true })).toBeVisible();
+    await expect(screen.getByText("Connecting to the chat…")).toHaveCount(0);
+  } finally {
+    releaseSSE.resolve();
+    await browser.unroute(ssePattern);
+  }
+
+  // Opening Command+K search loads the lazy search-results chunk on demand.
+  await browser.keyboard.press("Control+k");
+  await expect(screen.getByRole("dialog", "Search bots and sessions")).toBeVisible();
+  await expect(screen.getByRole("combobox", "Search bots and sessions")).toBeVisible();
+  await expect
+    .poll(async () => (await loadedJsChunks()).some((path) => /\/search-results-/.test(path)))
+    .toBe(true);
+  await browser.keyboard.press("Escape");
+});

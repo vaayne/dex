@@ -2,7 +2,16 @@ import { useCurrentCLI } from "../components/provider-quota";
 import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useRef,
+} from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Check, Clock, GitBranch, Send } from "lucide-react";
@@ -65,7 +74,7 @@ import { Composer } from "../components/composer";
 import { automationResultsOptions, useDismissResults, useReadResultsOnOpen } from "../lib/automation-results";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
-import { GenUIActionContext } from "../components/bot/genui-view";
+import { GenUIActionContext } from "../components/bot/genui-context";
 import { ThreadContext } from "../components/bot/thread";
 import {
   RetryNotice,
@@ -302,26 +311,35 @@ function Session({
   const previewVisible = useContext(ArtifactPreviewVisibility) && visible;
   const chatWidth = useChatWidth();
 
-  const { session, state, setState, queued, setQueued, connection, streamError, reconnect } =
+  const { session, state, setState, previewItems, queued, setQueued, connection, streamError, reconnect } =
     useSessionStream(sessionId, main);
 
   useMarkSeen(botId, sessionId);
 
-  const hasSession = Boolean(session.data);
-  const isAutomation = session.data?.channel === "automation";
+  const hasSession = Boolean(session.data) && !session.isPlaceholderData;
+  const confirmedSession = hasSession ? session.data : undefined;
+  const isAutomation = confirmedSession?.channel === "automation";
 
   const refetchSession = session.refetch;
 
   // The live stream carries native events only. The question changes in the control store when its answer
-  // ends, so the page polls while an answer waits.
-  const answerWaiting = session.data?.question?.status === "answered";
+  // ends (pushed by change-stream), so keep a light 5s foreground fallback while an answer waits.
+  const answerWaiting = confirmedSession?.question?.status === "answered";
 
   useEffect(() => {
     if (!answerWaiting || !visible) return;
 
-    const timer = setInterval(() => void refetchSession({ cancelRefetch: false }), 2000);
+    const poll = () => {
+      if (!document.hidden) void refetchSession({ cancelRefetch: false });
+    };
 
-    return () => clearInterval(timer);
+    const timer = setInterval(poll, 5000);
+    document.addEventListener("visibilitychange", poll);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
   }, [answerWaiting, refetchSession, visible]);
 
   const sessions = useQuery({
@@ -330,7 +348,7 @@ function Session({
   });
 
   // Main stops only the run that it shows. Stop never reaches child sessions.
-  const isMain = main || session.data?.main === true;
+  const isMain = main || confirmedSession?.main === true;
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
@@ -382,7 +400,7 @@ function Session({
   }, [botId, sessionId, main, hasSession]);
 
   // A session with its own model sends with that model, not the bot's.
-  const own = session.data?.settings;
+  const own = confirmedSession?.settings;
 
   const model = own?.modelId
     ? findModel(own.provider ?? "", own.modelId, models.data?.models)
@@ -404,49 +422,52 @@ function Session({
   const canCompact = !isCli || Boolean(cliProvider?.cliCapabilities?.compact);
   const canSteer = !isCli || Boolean(cliProvider?.cliCapabilities?.steer);
 
-  const effectiveRunner = session.data
-    ? effectiveSessionRunner(session.data, settings.bot)
+  const effectiveRunner = confirmedSession
+    ? effectiveSessionRunner(confirmedSession, settings.bot)
     : settings.bot.workdir.runnerId || "local";
 
-  const effectiveCwd = session.data ? effectiveSessionCwd(session.data, settings.bot) : "";
+  const effectiveCwd = confirmedSession ? effectiveSessionCwd(confirmedSession, settings.bot) : "";
   const modelReady = model.ok || (!isCli && fallback.ok);
 
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
   const stopCliTask = useMutation(stopSessionCliTaskMutation());
 
+  const withdrawPending = withdraw.isPending;
+
+  const actionHandlersRef = useRef({
+    editQueued: (_id: string) => {},
+    removeQueued: (_id: string) => {},
+    steerQueuedNow: (_id: string) => {},
+    fork: (_entryId: number, _before: boolean, _text?: string, _runnerId?: string) => {},
+    retry: (_index: number) => {},
+  });
+
   // The native queue plus any unadmitted DB-pending user submissions can be withdrawn.
-  const queuedActions: QueuedActions = {
-    ids: new Set([
-      ...state.items.flatMap((item) => (item.kind === "user" && item.queued ? [item.id] : [])),
-      ...state.pendingQueue.map((item) => item.id),
-    ]),
-    pending: withdraw.isPending,
-    // Edit does not keep the queue position. The text returns to the box and sends again as a new message.
-    edit: (id) =>
-      withdraw.mutate(
-        { path: { botId, sessionId, messageId: id } },
-        {
-          onSuccess: (message) => {
-            setDraft((prior) => (prior.trim() ? `${message.text}\n\n${prior}` : message.text));
-            files.restore(message.attachments);
-          },
-        },
-      ),
-    remove: (id) => withdraw.mutate({ path: { botId, sessionId, messageId: id } }),
-    steerNow:
-      canSteer && state.running
-        ? (id) =>
-            withdraw.mutate(
-              { path: { botId, sessionId, messageId: id } },
-              {
-                onSuccess: (message) => {
-                  void sendText(message.text, message.attachments, undefined, "steer").catch(() => {});
-                },
-              },
-            )
-        : undefined,
-  };
+  const queuedIds = useMemo(() => {
+    const ids = new Set<string>();
+
+    for (const item of state.items) {
+      if (item.kind === "user" && item.queued) ids.add(item.id);
+    }
+
+    for (const item of state.pendingQueue) ids.add(item.id);
+
+    return ids;
+  }, [state.items, state.pendingQueue]);
+
+  const queuedActions = useMemo<QueuedActions | undefined>(() => {
+    if (queuedIds.size === 0) return undefined;
+
+    return {
+      ids: queuedIds,
+      pending: withdrawPending,
+      // Edit does not keep the queue position. The text returns to the box and sends again as a new message.
+      edit: (id) => actionHandlersRef.current.editQueued(id),
+      remove: (id) => actionHandlersRef.current.removeQueued(id),
+      steerNow: canSteer && state.running ? (id) => actionHandlersRef.current.steerQueuedNow(id) : undefined,
+    };
+  }, [queuedIds, withdrawPending, canSteer, state.running]);
 
   const abort = useMutation({
     ...abortSessionMutation(),
@@ -458,43 +479,47 @@ function Session({
   });
 
   // Announce the start and the end of a run once each, not each streamed token.
+  // Session detail/list refresh on run end is owned by useSessionStream so it runs once.
   useEffect(() => {
     if (state.running && !wasRunning.current) setAnnouncement("The bot is working.");
 
     if (!state.running && wasRunning.current) {
       setAnnouncement("The bot finished.");
-      // A finished run may have asked a question, consumed an answer, or created a monitor.
-      void refetchSession();
+      // A finished run may have created or ended a monitor.
       void queryClient.invalidateQueries({
         queryKey: listSessionMonitorsOptions({ path: { botId, sessionId } }).queryKey,
       });
     }
 
     wasRunning.current = state.running;
-  }, [state.running, refetchSession, queryClient, botId, sessionId]);
+  }, [state.running, queryClient, botId, sessionId]);
 
   const compact = useMutation(compactSessionMutation());
   const failedCompact = useRef<{ sessionId: number; instructions: string; id: string } | null>(null);
+  const cliCompactPending = isCli && compact.isPending;
 
-  const items = [
-    ...state.items,
-    ...state.pendingQueue.filter((item) => !state.items.some((remote) => remote.id === item.id)),
-    ...queued.filter(
-      (item) =>
-        !state.items.some((remote) => remote.id === item.id) &&
-        !state.pendingQueue.some((pendingItem) => pendingItem.id === item.id),
-    ),
-    ...(isCli && compact.isPending
-      ? [
-          {
-            kind: "boundary" as const,
-            id: "cli-compact-pending",
-            boundary: "compaction" as const,
-            status: "pending" as const,
-          },
-        ]
-      : []),
-  ];
+  const items = useMemo(
+    () => [
+      ...state.items,
+      ...state.pendingQueue.filter((item) => !state.items.some((remote) => remote.id === item.id)),
+      ...queued.filter(
+        (item) =>
+          !state.items.some((remote) => remote.id === item.id) &&
+          !state.pendingQueue.some((pendingItem) => pendingItem.id === item.id),
+      ),
+      ...(cliCompactPending
+        ? [
+            {
+              kind: "boundary" as const,
+              id: "cli-compact-pending",
+              boundary: "compaction" as const,
+              status: "pending" as const,
+            },
+          ]
+        : []),
+    ],
+    [state.items, state.pendingQueue, queued, cliCompactPending],
+  );
 
   const chatPane = useRef<HTMLDivElement>(null);
   const locationTriggerRef = useRef<HTMLButtonElement>(null);
@@ -531,7 +556,7 @@ function Session({
     return () => observer.disconnect();
   }, [scroll]);
 
-  const openQuestion = session.data?.question?.status === "open" ? session.data.question : undefined;
+  const openQuestion = confirmedSession?.question?.status === "open" ? confirmedSession.question : undefined;
   const openQuestionId = openQuestion?.id;
   const [previousOpenQuestionId, setPreviousOpenQuestionId] = useState(openQuestionId);
 
@@ -610,54 +635,27 @@ function Session({
   } | null>(null);
 
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
-  const runnerList = runners.data?.runners ?? [];
+  const runnerList = useMemo(() => runners.data?.runners ?? [], [runners.data?.runners]);
 
-  const runnerNames = useMemo(
-    () => new Map((runners.data?.runners ?? []).map((env) => [env.id, env.name])),
-    [runners.data?.runners],
-  );
+  const runnerNames = useMemo(() => new Map(runnerList.map((env) => [env.id, env.name])), [runnerList]);
 
-  const runsIn = session.data?.runnerId || runnerList.find((env) => env.default)?.id;
+  const runsIn = confirmedSession?.runnerId || runnerList.find((env) => env.default)?.id;
 
   const runnerName = (id: string) =>
     runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
 
+  const forkPending = fork.isPending;
+
   // A fork opens as its own Session. Edit in new session carries the message text, not its attachments.
-  const messageActions: MessageActions = {
-    pending: fork.isPending,
-    forkTargets: runnerList.filter((env) => env.id !== runsIn),
-    fork: (entryId, before, text, runnerId) => {
-      const prior = failedFork.current;
-
-      const id =
-        prior?.sessionId === sessionId &&
-        prior.entryId === entryId &&
-        prior.before === before &&
-        prior.runnerId === runnerId
-          ? prior.id
-          : newId();
-
-      const body = { id, entryId, before, runnerId };
-      failedFork.current = { ...body, sessionId };
-
-      fork.mutate(
-        { path: { botId, sessionId }, body },
-        {
-          onSuccess: async (created) => {
-            failedFork.current = null;
-
-            if (text) putSessionDraft(botId, created.sessionId, text);
-
-            await refreshSessions(botId);
-            await navigate({
-              to: "/b/$botId/s/$sessionId",
-              params: { botId, sessionId: String(created.sessionId) },
-            });
-          },
-        },
-      );
-    },
-  };
+  const messageActions = useMemo<MessageActions>(
+    () => ({
+      pending: forkPending,
+      forkTargets: runnerList.filter((env) => env.id !== runsIn),
+      fork: (entryId, before, text, runnerId) =>
+        actionHandlersRef.current.fork(entryId, before, text, runnerId),
+    }),
+    [forkPending, runnerList, runsIn],
+  );
 
   const error =
     send.error ?? abort.error ?? continueRun.error ?? compact.error ?? fork.error ?? stopCliTask.error;
@@ -789,10 +787,13 @@ function Session({
       failedMessage.current = null;
       setDraft((current) => (current.trim() === text ? "" : current));
       files.sent(ids);
-      await refreshSessions(botId);
 
-      // A plain message leaves the question as it was.
-      if (answersQuestionId) await Promise.all([refetchSession(), refreshBoardAttention()]);
+      // A plain message leaves the question as it was; refresh session lists in the background.
+      if (answersQuestionId) {
+        await Promise.all([refreshSessions(botId), refetchSession(), refreshBoardAttention()]);
+      } else {
+        void refreshSessions(botId);
+      }
     } catch (cause) {
       setQueued((previous) => previous.filter((item) => item.id !== body.id));
 
@@ -803,26 +804,97 @@ function Session({
     }
   }
 
-  function retryText(index: number) {
-    if (isCli) return;
+  async function sendFromComposer(text: string, mode: MessageInput["mode"] = "followUp") {
+    const previousDraft = draft;
+    setDraft("");
+    scroll.pinToBottom(scroller.current);
+    setJump(false);
 
-    const item = items[index];
-
-    // The run already holds the message, so native continue answers it without a second copy.
-    if (item?.kind === "error" && item.failure) {
-      abort.reset();
-      continueRun.mutate({ path: { botId, sessionId }, body: { id: newId() } });
-
-      return;
-    }
-
-    const previous = retryMessage(state.items, index);
-
-    if (previous?.kind === "user") {
-      failedMessage.current = null;
-      void sendText(previous.text, previous.attachments ?? []).catch(() => {});
+    try {
+      await sendText(text, files.ready, undefined, mode);
+    } catch (cause) {
+      setDraft((current) => (current ? current : previousDraft));
+      throw cause;
     }
   }
+
+  useLayoutEffect(() => {
+    actionHandlersRef.current = {
+      editQueued: (id) =>
+        withdraw.mutate(
+          { path: { botId, sessionId, messageId: id } },
+          {
+            onSuccess: (message) => {
+              setDraft((prior) => (prior.trim() ? `${message.text}\n\n${prior}` : message.text));
+              files.restore(message.attachments);
+            },
+          },
+        ),
+      removeQueued: (id) => withdraw.mutate({ path: { botId, sessionId, messageId: id } }),
+      steerQueuedNow: (id) =>
+        withdraw.mutate(
+          { path: { botId, sessionId, messageId: id } },
+          {
+            onSuccess: (message) => {
+              void sendText(message.text, message.attachments, undefined, "steer").catch(() => {});
+            },
+          },
+        ),
+      fork: (entryId, before, text, runnerId) => {
+        const prior = failedFork.current;
+
+        const id =
+          prior?.sessionId === sessionId &&
+          prior.entryId === entryId &&
+          prior.before === before &&
+          prior.runnerId === runnerId
+            ? prior.id
+            : newId();
+
+        const body = { id, entryId, before, runnerId };
+        failedFork.current = { ...body, sessionId };
+
+        fork.mutate(
+          { path: { botId, sessionId }, body },
+          {
+            onSuccess: async (created) => {
+              failedFork.current = null;
+
+              if (text) putSessionDraft(botId, created.sessionId, text);
+
+              await refreshSessions(botId);
+              await navigate({
+                to: "/b/$botId/s/$sessionId",
+                params: { botId, sessionId: String(created.sessionId) },
+              });
+            },
+          },
+        );
+      },
+      retry: (index) => {
+        if (isCli) return;
+
+        const item = items[index];
+
+        // The run already holds the message, so native continue answers it without a second copy.
+        if (item?.kind === "error" && item.failure) {
+          abort.reset();
+          continueRun.mutate({ path: { botId, sessionId }, body: { id: newId() } });
+
+          return;
+        }
+
+        const previous = retryMessage(state.items, index);
+
+        if (previous?.kind === "user") {
+          failedMessage.current = null;
+          void sendText(previous.text, previous.attachments ?? []).catch(() => {});
+        }
+      },
+    };
+  });
+
+  const retryText = useCallback((index: number) => actionHandlersRef.current.retry(index), []);
 
   const running = state.running;
   const pendingKey = openQuestion ? `q:${openQuestion.id}` : null;
@@ -837,7 +909,7 @@ function Session({
 
   const stoppable = isMain
     ? connection === "ready" && running && Boolean(state.runTarget)
-    : running || items.some((item) => item.kind === "user" && item.queued) || session.data?.busy === true;
+    : running || items.some((item) => item.kind === "user" && item.queued) || confirmedSession?.busy === true;
 
   function handleStop() {
     if (!sessionId) return;
@@ -903,7 +975,7 @@ function Session({
           </div>
         ) : null}
         {clear.error ? <Failure title="Could not clear context" error={clear.error} /> : null}
-        {isCli && session.data?.cliHandoff ? (
+        {isCli && confirmedSession?.cliHandoff ? (
           <p className="px-2 text-xs text-muted-foreground">
             The next message starts a new CLI session with this conversation as context.
           </p>
@@ -938,8 +1010,8 @@ function Session({
             ))}
           </div>
         ) : null}
-        {session.data ? (
-          <SessionMonitors sessionId={session.data.id} visible={visible} ready={connection === "ready"} />
+        {confirmedSession ? (
+          <SessionMonitors sessionId={confirmedSession.id} visible={visible} ready={connection === "ready"} />
         ) : null}
         {openQuestion ? (
           <QuestionCard
@@ -976,9 +1048,9 @@ function Session({
       {hideComposer ? null : (
         <Composer
           controls={
-            session.data ? (
+            confirmedSession ? (
               <>
-                <SessionModel session={session.data} settings={settings} />
+                <SessionModel session={confirmedSession} settings={settings} />
                 <SessionLocationTrigger
                   triggerRef={locationTriggerRef}
                   cwd={effectiveCwd}
@@ -1052,15 +1124,15 @@ function Session({
           disabledReason={reason}
           placeholder={`Message ${settings.bot.name}`}
           autoFocus
-          onSend={(text, mode) => sendText(text, files.ready, undefined, mode)}
+          onSend={(text, mode) => sendFromComposer(text, mode)}
           onStop={handleStop}
           text={draft}
           onTextChange={setDraft}
         />
       )}
-      {visible && locationOpen && (!hideComposer || locationPending) && session.data ? (
+      {visible && locationOpen && (!hideComposer || locationPending) && confirmedSession ? (
         <SessionLocationDialog
-          session={session.data}
+          session={confirmedSession}
           settings={settings}
           triggerRef={locationTriggerRef}
           onClose={() => setLocationOpen(false)}
@@ -1088,8 +1160,11 @@ function Session({
   const runningLabel =
     running && !state.retry ? runningStatusLabel(items, settings.bot.name, state.cli) : undefined;
 
+  const showingPreview = connection !== "ready" && items.length === 0 && Boolean(previewItems?.length);
+  const displayedItems = showingPreview && previewItems ? previewItems : items;
+
   const transcript =
-    sessionId && session.isPending ? (
+    sessionId && session.isPending && !showingPreview ? (
       <div className="flex h-60 items-center justify-center">
         <Loading />
       </div>
@@ -1110,7 +1185,7 @@ function Session({
       </div>
     ) : (
       <>
-        {connection === "connecting" ? (
+        {connection === "connecting" && !showingPreview ? (
           <p role="status" className="px-1 text-sm text-muted-foreground">
             Connecting to the chat…
           </p>
@@ -1130,7 +1205,7 @@ function Session({
             </div>
           </div>
         ) : null}
-        {session.data?.forkedFrom ? <ForkOrigin origin={session.data.forkedFrom} /> : null}
+        {confirmedSession?.forkedFrom ? <ForkOrigin origin={confirmedSession.forkedFrom} /> : null}
         <LoadEarlierButton
           sessionId={sessionId}
           before={state.historyBefore}
@@ -1143,15 +1218,15 @@ function Session({
           <GenUIActionContext.Provider value={genUIActions}>
             <Transcript
               sessionId={sessionId}
-              items={items}
-              notifications={state.notifications?.entries}
-              running={running}
+              items={displayedItems}
+              notifications={showingPreview ? undefined : state.notifications?.entries}
+              running={showingPreview ? false : running}
               retry={retryText}
-              canRetry={!isCli && hasSession && !reason && !pending}
+              canRetry={!showingPreview && !isCli && hasSession && !reason && !pending}
               memory={memory}
               runners={runnerNames}
-              queuedActions={hasSession ? queuedActions : undefined}
-              messageActions={hasSession ? messageActions : undefined}
+              queuedActions={!showingPreview && hasSession ? queuedActions : undefined}
+              messageActions={!showingPreview && hasSession ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
