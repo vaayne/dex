@@ -67,7 +67,9 @@ export function QuestionCard({
           ) : null}
         </div>
         <div className="flex flex-col gap-3 p-3.5">
-          <p className="text-sm leading-relaxed font-medium text-foreground">{question.text}</p>
+          <p className="text-sm leading-relaxed font-medium whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+            {question.text}
+          </p>
           <div className="flex flex-col gap-1.5">
             {question.options.map((option, index) => (
               <button
