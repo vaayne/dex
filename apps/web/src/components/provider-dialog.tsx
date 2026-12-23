@@ -28,7 +28,10 @@ const examples = new Map([
 ]);
 
 const notes = new Map([
-  ["openai-completions", "Session Completions. Works with local servers such as LM Studio or Ollama."],
+  [
+    "openai-completions",
+    "Session Completions. Works with local servers such as LM Studio or Ollama.",
+  ],
   ["openai-responses", "OpenAI Responses API."],
   ["anthropic-messages", "Anthropic Messages API."],
 ]);
@@ -82,13 +85,24 @@ export function ProviderDialog({
   const apis = Object.keys(settings.apis).filter((value) => value !== "oar");
   const reserved = [...settings.builtins, ...settings.providers].map((p) => p.id);
   // After a save with a listing error, the dialog stays open and edits the saved provider.
+
   const [saved, setSaved] = useState(initial);
   const existing = settings.providers.find((p) => p.id === saved?.id) ?? saved;
 
+
   const [choice, setChoice] = useState<ProviderChoice | "browse-cli" | null>(firstChoice ?? null);
   const picked = choice && choice !== "browse-cli" ? choice : null;
-  const kind = initial ? (initial.api === "oar" ? "oar" : initial.api ? "custom" : "builtin") : picked?.kind;
+
+  const kind = initial
+    ? initial.api === "oar"
+      ? "oar"
+      : initial.api
+        ? "custom"
+        : "builtin"
+    : picked?.kind;
+
   const builtin = initial?.id ?? (picked?.kind === "builtin" ? picked.id : "");
+
   const cli = firstChoice?.kind === "oar" ? firstChoice : null;
   const [name, setName] = useState(initial?.name ?? cli?.name ?? "");
 
@@ -104,15 +118,23 @@ export function ProviderDialog({
   const [args, setArgs] = useState(initial?.args ?? cli?.runtime ?? "");
 
   const [runnerId, setRunnerId] = useState(
-    (initial?.runnerId ?? cli?.runnerId) === "local" ? "" : (initial?.runnerId ?? cli?.runnerId ?? ""),
+    (initial?.runnerId ?? cli?.runnerId) === "local"
+      ? ""
+      : (initial?.runnerId ?? cli?.runnerId ?? ""),
   );
 
+
   const [key, setKey] = useState("");
+
   const [replace, setReplace] = useState(!initial?.keySet);
   // An empty saved list enables every model that the endpoint lists.
   const [allModels, setAllModels] = useState(!initial?.models.length);
   const [models, setModels] = useState<string[]>(initial?.models ?? []);
-  const [modelConfigs, setModelConfigs] = useState<Record<string, ModelConfig>>(initial?.modelConfigs ?? {});
+
+  const [modelConfigs, setModelConfigs] = useState<Record<string, ModelConfig>>(
+    initial?.modelConfigs ?? {},
+  );
+
   const [tried, setTried] = useState(false);
   const targetId = kind === "builtin" ? builtin : id;
   const isCli = kind === "oar";
@@ -158,7 +180,8 @@ export function ProviderDialog({
   } else if (kind) {
     if (!existing) {
       if (!providerId.test(id))
-        errors.id = "Use 1 to 40 lowercase letters, digits, or hyphens. Start with a letter or digit.";
+        errors.id =
+          "Use 1 to 40 lowercase letters, digits, or hyphens. Start with a letter or digit.";
       else if (settings.builtins.some((b) => b.id === id))
         errors.id = `${id} is a built-in provider; choose another ID.`;
       else if (settings.providers.some((p) => p.id === id))
@@ -175,7 +198,8 @@ export function ProviderDialog({
       if (problem) errors.url = problem;
     }
 
-    if (!allModels && !models.length) errors.models = "Choose at least one model, or enable all models.";
+    if (!allModels && !models.length)
+      errors.models = "Choose at least one model, or enable all models.";
 
     if (!isCli && !errors.models) {
       for (const [modelId, cfg] of Object.entries(modelConfigs)) {
@@ -219,7 +243,9 @@ export function ProviderDialog({
   function choose(next: ProviderChoice) {
     const runtime = next.kind === "oar" ? next : null;
     setName(runtime?.name ?? "");
-    setId(runtime?.runtime ? cliPresetProviderId(runtime.runtime, runtime.runnerName, reserved) : "");
+    setId(
+      runtime?.runtime ? cliPresetProviderId(runtime.runtime, runtime.runnerName, reserved) : "",
+    );
     setIdEdited(!!runtime?.runtime);
     setRunnerId(runtime && runtime.runnerId !== "local" ? runtime.runnerId : "");
     setArgs(runtime?.runtime ?? "");
@@ -306,7 +332,11 @@ export function ProviderDialog({
               {save.isPending ? (
                 <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />
               ) : null}
-              {save.isPending ? "Saving and listing models…" : existing ? "Save changes" : "Save provider"}
+              {save.isPending
+                ? "Saving and listing models…"
+                : existing
+                  ? "Save changes"
+                  : "Save provider"}
             </Button>
           </>
         ) : null
@@ -342,7 +372,10 @@ export function ProviderDialog({
           {existing && isCli ? <ProviderQuota providerId={existing.id} /> : null}
           {listingFailure ? (
             <Failure title="Listing failed" error={listingFailure}>
-              <p>The provider stays saved. {isCli ? cliSetupHint : "Check the connection and API key."}</p>
+              <p>
+                The provider stays saved.{" "}
+                {isCli ? cliSetupHint : "Check the connection and API key."}
+              </p>
               <Button
                 className="mt-2"
                 size="sm"
@@ -357,7 +390,11 @@ export function ProviderDialog({
           {failure ? (
             <Failure
               title={existing ? "Could not apply provider changes" : "Provider not saved"}
-              error={save.variables?.body.apiKey ? `${failure} Enter the API key again to retry.` : failure}
+              error={
+                save.variables?.body.apiKey
+                  ? `${failure} Enter the API key again to retry.`
+                  : failure
+              }
             />
           ) : null}
           <form
@@ -415,7 +452,11 @@ export function ProviderDialog({
                       {machines.map((machine) => (
                         <option key={machine.id} value={machine.id}>
                           {machine.name}
-                          {machine.runner ? (machine.runner.online ? " (Online)" : " (Offline)") : ""}
+                          {machine.runner
+                            ? machine.runner.online
+                              ? " (Online)"
+                              : " (Offline)"
+                            : ""}
                         </option>
                       ))}
                     </Select>
