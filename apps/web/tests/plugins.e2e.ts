@@ -34,7 +34,7 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
 
   if (sourceURL.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
   const sourceId = sourceURL.pathname.split("/").at(-1);
-  const eventTitle = "Build completed";
+  const eventTitle = "Build <b>completed</b>";
   const delivery = randomUUID();
 
   const body = JSON.stringify({
@@ -42,7 +42,7 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
     changeKey: delivery,
     objects: [{ type: "build", key: "42" }],
     occurredAt: new Date().toISOString(),
-    title: "Build <b>completed</b>",
+    title: eventTitle,
     summary: "Build log is ready.",
   });
 
@@ -57,7 +57,10 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
 
   expect(receiver.status).toBe(204);
   await screen.getByRole("button", "Refresh events", { exact: true }).tap();
-  await expect(screen.getByText(eventTitle, { exact: true })).toBeVisible();
+  const title = screen.getByText(eventTitle, { exact: true });
+  const bold = browser.locator("main li b").filter({ hasText: /^completed$/ });
+  await expect(title).toBeVisible();
+  await expect(bold).toHaveCount(0);
   await screen.getByRole("button", "Event preferences", { exact: true }).tap();
   await screen.getByLabel("Owner preferences").fill("Report build failures.");
   await screen.getByRole("button", "Save preferences", { exact: true }).tap();
@@ -85,7 +88,8 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
   await screen.getByRole("dialog").getByRole("button", "Delete Source", { exact: true }).tap();
   await expect(screen.getByText(/This subscription was deleted/)).toBeVisible();
   await app.open(sourceURL.pathname);
-  await expect(screen.getByText(eventTitle, { exact: true })).toBeVisible();
+  await expect(title).toBeVisible();
+  await expect(bold).toHaveCount(0);
   await expect(screen.getByRole("link", "Open Event Session", { exact: true })).toBeVisible();
 });
 
