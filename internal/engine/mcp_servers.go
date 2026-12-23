@@ -160,7 +160,7 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 	}
 	c.OAuthID = ""
 	if c.OAuth != nil {
-		if previous.OAuth != nil && *previous.OAuth == *c.OAuth && previous.URL == c.URL && previous.Disabled == c.Disabled {
+		if previous.OAuth != nil && *previous.OAuth == *c.OAuth && previous.URL == c.URL {
 			c.OAuthID = previous.OAuthID
 		}
 		if c.OAuthID == "" {

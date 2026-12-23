@@ -4,6 +4,8 @@ import (
 	"encoding/json/v2"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -261,4 +263,112 @@ func TestUserManagesSharedAndBotSkills(t *testing.T) {
 	// Deleting the shared skill removes it completely.
 	send(http.MethodDelete, "/api/integrations/skills/release-check", "", "", true, http.StatusOK)
 	send(http.MethodGet, "/api/integrations/skills/release-check", "", "", true, http.StatusNotFound)
+}
+
+func TestUserTogglesOAuthMcpWithoutLosingGrant(t *testing.T) {
+	t.Parallel()
+	// Given an authorized shared OAuth MCP server and an authorized Bot-level OAuth MCP server.
+	fixture := startMcpOAuthFixture(t)
+	data := t.TempDir()
+	const token = "local-dex-owner-oauth-toggle-token"
+	d := startDexWith(t, app.Config{DataDir: data, Token: token})
+	client := d.srv.Client()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Jar = jar
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	d.must(t, http.MethodPost, "/api/session", map[string]string{"token": token}, nil, http.StatusNoContent)
+	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{"scope": "dex", "name": "TOGGLE_OAUTH", "value": "private-client-secret"}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{"scope": "agent", "name": "TOGGLE_OAUTH", "value": "private-client-secret"}, nil)
+	d.must(t, http.MethodPost, "/api/integrations/mcp", map[string]any{
+		"name":  "shared-oauth",
+		"url":   fixture.origin + "/mcp",
+		"oauth": map[string]string{"clientId": "notes-client", "clientSecret": "vault:TOGGLE_OAUTH"},
+	}, nil, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/bots/default/integrations/mcp", map[string]any{
+		"name":  "bot-oauth",
+		"url":   fixture.origin + "/mcp",
+		"oauth": map[string]string{"clientId": "notes-client", "clientSecret": "vault:TOGGLE_OAUTH"},
+	}, nil, http.StatusCreated)
+
+	authorize := func(startPath, body string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+startPath, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.Header.Set("Origin", d.srv.URL)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			raw, _ := io.ReadAll(res.Body)
+			t.Fatalf("POST %s: %d %s", startPath, res.StatusCode, raw)
+		}
+		var out struct {
+			URL string `json:"authorizationUrl"`
+		}
+		if err := json.UnmarshalRead(res.Body, &out); err != nil {
+			t.Fatal(err)
+		}
+		auth, err := url.Parse(out.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := auth.Query()
+		fixture.challenge.Store(q.Get("code_challenge"))
+		cb := "/mcp/oauth/callback?" + url.Values{"state": {q.Get("state")}, "code": {"good"}, "iss": {fixture.origin + "/tenant"}}.Encode()
+		cbReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, d.srv.URL+cb, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cbRes, err := client.Do(cbReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cbRes.Body.Close()
+		if cbRes.StatusCode != http.StatusSeeOther {
+			t.Fatalf("callback %s: %d", startPath, cbRes.StatusCode)
+		}
+	}
+
+	authorize("/api/integrations/mcp/shared-oauth/oauth", "")
+	authorize("/api/bots/default/integrations/mcp/bot-oauth/oauth", `{"scope":"agent"}`)
+
+	// When the owner disables and re-enables the shared and Bot OAuth servers without changing URL or OAuth settings.
+	var detail api.McpServerDetail
+	d.must(t, http.MethodPut, "/api/integrations/mcp/shared-oauth/enabled", map[string]bool{"enabled": false}, &detail)
+	if !detail.Disabled || detail.State != "disabled" {
+		t.Fatalf("shared disable: %+v", detail)
+	}
+	d.must(t, http.MethodPut, "/api/integrations/mcp/shared-oauth/enabled", map[string]bool{"enabled": true}, &detail)
+	if detail.Disabled || detail.OauthStatus == nil || *detail.OauthStatus != "authorized" {
+		t.Fatalf("shared re-enable lost OAuth grant: %+v", detail)
+	}
+
+	d.must(t, http.MethodPut, "/api/bots/default/integrations/mcp/bot-oauth/enabled", map[string]bool{"enabled": false}, &detail)
+	if !detail.Disabled || detail.State != "disabled" {
+		t.Fatalf("bot disable: %+v", detail)
+	}
+	d.must(t, http.MethodPut, "/api/bots/default/integrations/mcp/bot-oauth/enabled", map[string]bool{"enabled": true}, &detail)
+	if detail.Disabled || detail.OauthStatus == nil || *detail.OauthStatus != "authorized" {
+		t.Fatalf("bot re-enable lost OAuth grant: %+v", detail)
+	}
+
+	// And when OAuth settings actually change, the old grant is invalidated and reauthorization is required.
+	d.must(t, http.MethodPut, "/api/integrations/mcp/shared-oauth", map[string]any{
+		"type":  "http",
+		"url":   fixture.origin + "/mcp",
+		"oauth": map[string]string{"clientId": "other-client", "clientSecret": "vault:TOGGLE_OAUTH"},
+	}, &detail)
+	if detail.OauthStatus == nil || *detail.OauthStatus != "authorize" {
+		t.Fatalf("changed OAuth client should invalidate old grant: %+v", detail)
+	}
 }
