@@ -2,16 +2,12 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"fmt"
 	"image"
 	_ "image/jpeg" // Register JPEG decoding.
 	"image/png"
-	"slices"
-	"strings"
 	"sync"
 
-	"github.com/vaayne/dex/apps/assets"
 	"github.com/vaayne/dex/internal/bot"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // Register WebP decoding.
@@ -28,44 +24,44 @@ type activityAvatarImages struct {
 	large, small []byte
 }
 
-var builtinActivityAvatars = func() map[string]func() activityAvatarImages {
-	load := func(path string) func() activityAvatarImages {
-		return sync.OnceValue(func() activityAvatarImages {
-			data, err := assets.BotAvatars.ReadFile(path)
-			if err != nil {
-				return activityAvatarImages{}
-			}
-			images, _ := makeActivityAvatars(data)
-			return images
-		})
+var (
+	bloubActivityAvatarMu    sync.RWMutex
+	bloubActivityAvatarCache = map[string]activityAvatarImages{}
+)
+
+func builtinBloubActivityAvatars(spec bot.BloubAvatar) activityAvatarImages {
+	bloubActivityAvatarMu.RLock()
+	if cached, ok := bloubActivityAvatarCache[spec.Canonical]; ok {
+		bloubActivityAvatarMu.RUnlock()
+		return cached
 	}
-	avatars := map[string]func() activityAvatarImages{"default": load("dex-avatar.png")}
-	for _, name := range bot.Mascots {
-		avatars[name] = load("bots/" + name + ".webp")
+	bloubActivityAvatarMu.RUnlock()
+
+	large, err := bot.RenderBloubPNG(spec, activityAvatarLarge)
+	if err != nil {
+		return activityAvatarImages{}
 	}
-	return avatars
-}()
+	small, err := bot.RenderBloubPNG(spec, activityAvatarSmall)
+	if err != nil {
+		return activityAvatarImages{}
+	}
+	images := activityAvatarImages{large: large, small: small}
+	bloubActivityAvatarMu.Lock()
+	if existing, ok := bloubActivityAvatarCache[spec.Canonical]; ok {
+		bloubActivityAvatarMu.Unlock()
+		return existing
+	}
+	bloubActivityAvatarCache[spec.Canonical] = images
+	bloubActivityAvatarMu.Unlock()
+	return images
+}
 
 func activityAvatar(in mainActivityInput) activityAvatarImages {
 	if in.Avatar == bot.AvatarUpload && len(in.AvatarImage.large) > 0 {
 		return in.AvatarImage.activityAvatarImages
 	}
-	mascot, hasMascot := strings.CutPrefix(in.Avatar, "mascot:")
-	var name string
-	switch {
-	case hasMascot && slices.Contains(bot.Mascots, mascot):
-		name = mascot
-	case in.BotID == "default":
-		name = "default"
-	default:
-		// Match the code-point hash in Web's bot-avatar.tsx.
-		hash := 0
-		for _, r := range cmp.Or(in.BotID, in.BotName) {
-			hash = (hash*31 + int(r)) % len(bot.Mascots)
-		}
-		name = bot.Mascots[hash]
-	}
-	return builtinActivityAvatars[name]()
+	spec := bot.ResolveBloubAvatar(in.BotID, in.BotName, in.Avatar)
+	return builtinBloubActivityAvatars(spec)
 }
 
 func makeActivityAvatars(data []byte) (activityAvatarImages, error) {

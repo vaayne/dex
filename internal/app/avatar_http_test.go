@@ -48,13 +48,14 @@ func TestUserSetsBotAvatarOverHTTP(t *testing.T) {
 	// No uploaded image yet.
 	d.must(t, http.MethodGet, "/api/bots/default/avatar-image", nil, nil, http.StatusNotFound)
 
-	// A mascot can be chosen at create and refused when unknown.
+	// A Bloub avatar can be chosen at create and refused when unknown or legacy.
 	var created apiBot
-	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "Writer", "provider": "faux", "modelId": "echo", "thinkingLevel": "off", "avatar": "mascot:owl"}, &created, http.StatusCreated)
-	if created.Avatar != "mascot:owl" {
+	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "Writer", "provider": "faux", "modelId": "echo", "thinkingLevel": "off", "avatar": "bloub:plush:malu"}, &created, http.StatusCreated)
+	if created.Avatar != "bloub:plush:malu" {
 		t.Fatalf("created avatar: %+v", created)
 	}
-	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "Bad", "avatar": "mascot:nope"}, nil, http.StatusBadRequest)
+	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "Bad", "avatar": "bloub:plush:nope"}, nil, http.StatusBadRequest)
+	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "BadLegacy", "avatar": "mascot:fox"}, nil, http.StatusBadRequest)
 	d.must(t, http.MethodPost, "/api/bots", map[string]any{"name": "Bad", "avatar": "upload"}, nil, http.StatusBadRequest)
 
 	base := "/api/bots/" + created.ID
@@ -87,23 +88,37 @@ func TestUserSetsBotAvatarOverHTTP(t *testing.T) {
 	}
 	t.Logf("artifact: bot %s avatar upload served as image/png (%d bytes)", created.ID, len(img))
 
-	// Choosing a mascot through PUT drops the upload; omitting avatar keeps the choice.
-	put := map[string]any{"name": "Writer", "provider": "faux", "modelId": "echo", "thinkingLevel": "off", "avatar": "mascot:cat"}
+	// Choosing a Bloub avatar through PUT drops the upload; omitting avatar keeps the choice.
+	put := map[string]any{"name": "Writer", "provider": "faux", "modelId": "echo", "thinkingLevel": "off", "avatar": "bloub:flat:ghost:purple"}
 	d.must(t, http.MethodPut, base, put, &saved)
-	if saved.Avatar != "mascot:cat" {
-		t.Fatalf("mascot put: %+v", saved)
+	if saved.Avatar != "bloub:flat:ghost:purple" {
+		t.Fatalf("bloub put: %+v", saved)
 	}
 	d.must(t, http.MethodGet, base+"/avatar-image", nil, nil, http.StatusNotFound)
 	omit := map[string]any{"name": "Writer2", "provider": "faux", "modelId": "echo", "thinkingLevel": "off"}
 	d.must(t, http.MethodPut, base, omit, &saved)
-	if saved.Avatar != "mascot:cat" || saved.Name != "Writer2" {
+	if saved.Avatar != "bloub:flat:ghost:purple" || saved.Name != "Writer2" {
 		t.Fatalf("omitted avatar: %+v", saved)
 	}
-	put["avatar"] = "mascot:nope"
+	put["avatar"] = "bloub:flat:nope:purple"
 	d.must(t, http.MethodPut, base, put, nil, http.StatusBadRequest)
 	put["avatar"] = ""
 	d.must(t, http.MethodPut, base, put, &saved)
 	if saved.Avatar != "" {
 		t.Fatalf("reset avatar: %+v", saved)
+	}
+
+	// Regression: an existing Bot storing a legacy mascot:fox in the database keeps its
+	// avatar when renamed over HTTP, whether avatar is omitted or echoed back unchanged.
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), `UPDATE bots SET avatar = 'mascot:fox' WHERE id = ?`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPut, base, map[string]any{"name": "Writer Legacy Omitted", "provider": "faux", "modelId": "echo", "thinkingLevel": "off"}, &saved)
+	if saved.Name != "Writer Legacy Omitted" || saved.Avatar != "mascot:fox" {
+		t.Fatalf("legacy mascot omitted-avatar rename: %+v", saved)
+	}
+	d.must(t, http.MethodPut, base, map[string]any{"name": "Writer Legacy Echoed", "provider": "faux", "modelId": "echo", "thinkingLevel": "off", "avatar": "mascot:fox"}, &saved)
+	if saved.Name != "Writer Legacy Echoed" || saved.Avatar != "mascot:fox" {
+		t.Fatalf("legacy mascot echoed-avatar rename: %+v", saved)
 	}
 }

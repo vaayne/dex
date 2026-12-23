@@ -89,8 +89,10 @@ type Bot struct {
 	FallbackProvider string    `json:"fallbackProvider"`
 	FallbackModelID  string    `json:"fallbackModelId"`
 	Instructions     string    `json:"instructions"`
-	// Avatar is empty for the default (hash-picked mascot, teapot for the default Bot),
-	// "mascot:<name>" for a built-in mascot, or "upload" for an uploaded image.
+	// Avatar is empty for the default Bloub avatar, "bloub:plush:<character>",
+	// "bloub:plush:<shape>:<color>", "bloub:flat:<shape>:<color>", or "upload"
+	// for an uploaded image. Existing legacy "mascot:<name>" values are preserved
+	// when unchanged and mapped deterministically to Bloub presets.
 	Avatar           string  `json:"avatar"`
 	MainInstructions string  `json:"mainInstructions"`
 	WorkInstructions string  `json:"workInstructions"`
@@ -320,7 +322,11 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 			return a, err
 		}
 	}
-	avatar, err := cleanAvatar(a.Avatar, hasUpload)
+	savedAvatar := ""
+	if old != nil {
+		savedAvatar = old.Avatar
+	}
+	avatar, err := cleanAvatar(a.Avatar, savedAvatar, hasUpload)
 	if err != nil {
 		return a, err
 	}

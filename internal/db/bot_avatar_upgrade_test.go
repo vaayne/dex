@@ -23,10 +23,10 @@ func TestUserKeepsBotAvatarAfterUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.UpTo(ctx, 20261218100000); err != nil {
+	if _, err = p.UpTo(ctx, 20261218110000); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = conn.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES ('a','A','p','m',1)`); err != nil {
+	if _, err = conn.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,avatar,created_at) VALUES ('a','A','p','m','mascot:fox',1)`); err != nil {
 		t.Fatal(err)
 	}
 	if err = conn.Close(); err != nil {
@@ -39,8 +39,15 @@ func TestUserKeepsBotAvatarAfterUpgrade(t *testing.T) {
 	defer upgraded.Close()
 	q := sqlc.New(upgraded)
 	a, err := q.GetBot(ctx, "a")
-	if err != nil || a.Avatar != "" {
+	if err != nil || a.Avatar != "mascot:fox" {
 		t.Fatalf("upgraded bot: %+v %v", a, err)
+	}
+	// Bloub avatars are accepted by the updated CHECK constraint; bogus values are rejected.
+	if _, err := upgraded.ExecContext(ctx, `UPDATE bots SET avatar = 'bloub:plush:nexo' WHERE id = 'a'`); err != nil {
+		t.Fatalf("bloub avatar rejected: %v", err)
+	}
+	if _, err := upgraded.ExecContext(ctx, `UPDATE bots SET avatar = 'bogus:value' WHERE id = 'a'`); err == nil {
+		t.Fatal("bogus avatar accepted")
 	}
 	if err := q.SetBotAvatarImage(ctx, sqlc.SetBotAvatarImageParams{BotID: "a", ContentType: "image/png", Data: []byte{0x89, 0x50}}); err != nil {
 		t.Fatal(err)

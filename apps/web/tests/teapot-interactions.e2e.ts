@@ -263,7 +263,7 @@ test("a long user message expands without tabbing into clipped content and opens
     "",
     "[Last link](/board)",
     "",
-    "![Cat](/assets/bots/cat.webp)",
+    "![Dex](/assets/dex-avatar.png)",
     "",
     "```js",
     code,
@@ -279,7 +279,7 @@ test("a long user message expands without tabbing into clipped content and opens
 
   const expand = message.getByRole("button", "Show more");
   const link = message.getByRole("link", "Last link");
-  const preview = message.getByRole("button", "Preview image: Cat");
+  const preview = message.getByRole("button", "Preview image: Dex");
 
   await expect(expand).toHaveAttribute("aria-expanded", "false");
   await expect(link).toHaveAttribute("tabindex", "-1");
@@ -304,15 +304,24 @@ test("a long user message expands without tabbing into clipped content and opens
     .toBe(true);
 
   await preview.press("Enter");
-  const dialog = screen.getByRole("dialog", "Cat", { exact: true });
+  const dialog = screen.getByRole("dialog", "Dex", { exact: true });
 
   await expect(dialog.getByRole("link", "Download")).toBeVisible();
-  await expect(dialog.getByRole("link", "Open image")).toHaveAttribute("href", "/assets/bots/cat.webp");
+  await expect(dialog.getByRole("link", "Open image")).toHaveAttribute("href", "/assets/dex-avatar.png");
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        const img = document.querySelector<HTMLImageElement>('[role="dialog"] img');
+
+        return !!img && img.complete && img.naturalWidth > 0;
+      }),
+    )
+    .toBe(true);
   await dialog.getByRole("button", "Close").press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect
     .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
-    .toBe("Preview image: Cat");
+    .toBe("Preview image: Dex");
   await message.getByRole("button", "Show less").press("Enter");
   await expect(link).toHaveAttribute("tabindex", "-1");
 });

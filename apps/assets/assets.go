@@ -2,7 +2,7 @@ package assets
 
 import "embed"
 
-// BotAvatars contains the built-in Bot avatar images.
+// BrandAssets contains the embedded Dex brand images.
 //
-//go:embed bots/*.webp dex-avatar.png
-var BotAvatars embed.FS
+//go:embed dex-avatar.png
+var BrandAssets embed.FS

@@ -55,9 +55,10 @@ Do not use palette colors such as `bg-blue-500` or raw colors such as
 `text-[#fff]` in product styles. The Web check enforces import, token, color,
 font size, and radius rules.
 
-`BotAvatar` shows a mascot from `apps/assets/bots/` that the Bot ID selects.
-The default Bot shows the teapot (`dex-avatar.png`). Read
-`apps/assets/bots/README.md` before you add a mascot.
+`BotAvatar` renders an animated Bloub SVG avatar (`PlushBot` or `BloubBot` from
+`@meowsora/bloub-react`) or an uploaded image (`upload`). Empty avatars resolve
+deterministically to Bloub presets (`bloub:plush:nexo` for the default Bot),
+and legacy `mascot:*` values map deterministically to Bloub presets.
 
 The design lint (`.mise/scripts/check-design-lint.mjs`, run by
 `mise run check web`) enforces the statically decidable rules from

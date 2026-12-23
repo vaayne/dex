@@ -26,7 +26,8 @@ function botActivitySummary(bot: Bot) {
 }
 
 export function BotsPage() {
-  const { openSearch } = useContext(ShellContext);
+  const { openSearch, phone } = useContext(ShellContext);
+  const avatarSize = phone || globalThis.document?.documentElement.classList.contains("dex-mobile") ? 40 : 32;
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
   const { bots, model } = useNavigation();
@@ -130,6 +131,8 @@ export function BotsPage() {
                       >
                         <BotAvatar
                           bot={bot}
+                          size={avatarSize}
+                          thinking={status === "working"}
                           className="size-8 shrink-0 text-xs max-sm:size-10 dex-touch:size-10"
                         />
                         <span className="min-w-0 flex-1">

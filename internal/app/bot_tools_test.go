@@ -174,8 +174,8 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	session := d.newSession(t).ID
 	// When the owner asks the bot to create and change a bot, then the changes follow the web checks.
-	got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Writer", "provider": "faux", "modelId": "echo", "instructions": "Write.\nBe short.", "mainInstructions": "FRONT", "workInstructions": "WORKER", "avatar": "mascot:fox"})
-	if !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":"mascot:fox"`) {
+	got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Writer", "provider": "faux", "modelId": "echo", "instructions": "Write.\nBe short.", "mainInstructions": "FRONT", "workInstructions": "WORKER", "avatar": "bloub:plush:yoshi"})
+	if !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":"bloub:plush:yoshi"`) {
 		t.Fatalf("create: %s", got)
 	}
 	var created struct {

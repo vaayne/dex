@@ -1565,7 +1565,7 @@ export type Bot = {
     fallbackModelId: string;
     instructions: string;
     /**
-     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     * Bot avatar. Empty uses the default Bloub avatar (nexo plush for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. Existing legacy mascot:<name> values remain readable and map deterministically to Bloub presets. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
     /**
@@ -1604,7 +1604,7 @@ export type BotInput = {
     fallbackModelId?: string;
     instructions?: string;
     /**
-     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     * Bot avatar. Empty uses the default Bloub avatar (nexo plush for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. Existing legacy mascot:<name> values remain readable and map deterministically to Bloub presets. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
     /**
@@ -1651,7 +1651,7 @@ export type CreateBotInput = {
      */
     workInstructions?: string;
     /**
-     * Bot avatar. Empty uses the default mascot. mascot:<name> selects a built-in mascot. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
+     * Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
      */
     avatar?: string;
 };
@@ -2455,7 +2455,7 @@ export type BotWritable = {
     fallbackModelId: string;
     instructions: string;
     /**
-     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     * Bot avatar. Empty uses the default Bloub avatar (nexo plush for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<character>, bloub:plush:<shape>:<color>, or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. Existing legacy mascot:<name> values remain readable and map deterministically to Bloub presets. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
     /**
