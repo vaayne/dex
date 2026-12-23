@@ -522,7 +522,7 @@ function SkillDetailDrawer({
   const [activeFile, setActiveFile] = useState("SKILL.md");
   const [viewMode, setViewMode] = useState<"rendered" | "source">("rendered");
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const detailQuery = useQuery({
@@ -552,6 +552,7 @@ function SkillDetailDrawer({
   });
 
   const detail = detailQuery.data;
+  const editorContent = draft ?? (detail?.activeFile === "SKILL.md" ? detail.content : undefined);
 
   const invalidate = async () => {
     await Promise.all([
@@ -590,6 +591,7 @@ function SkillDetailDrawer({
     },
     onSuccess: async (updated) => {
       await invalidate();
+      setDraft(undefined);
       setEditing(false);
       notify(`Saved ${updated.name}.`);
 
@@ -644,6 +646,7 @@ function SkillDetailDrawer({
         }
         pending={busy}
         onClose={() => {
+          setDraft(undefined);
           setEditing(false);
           onClose();
         }}
@@ -654,11 +657,20 @@ function SkillDetailDrawer({
                 variant="secondary"
                 size="sm"
                 disabled={save.isPending}
-                onClick={() => setEditing(false)}
+                onClick={() => {
+                  setDraft(undefined);
+                  setEditing(false);
+                }}
               >
                 Cancel
               </Button>
-              <Button size="sm" disabled={save.isPending || !draft.trim()} onClick={() => save.mutate(draft)}>
+              <Button
+                size="sm"
+                disabled={save.isPending || !editorContent?.trim()}
+                onClick={() => {
+                  if (editorContent !== undefined) save.mutate(editorContent);
+                }}
+              >
                 {save.isPending ? (
                   <>
                     <Spinner /> Saving…
@@ -703,7 +715,7 @@ function SkillDetailDrawer({
                     disabled={busy}
                     onClick={() => {
                       setActiveFile("SKILL.md");
-                      setDraft(detail.activeFile === "SKILL.md" ? detail.content : "");
+                      setDraft(undefined);
                       save.reset();
                       setEditing(true);
                     }}
@@ -751,25 +763,29 @@ function SkillDetailDrawer({
             </div>
 
             {editing ? (
-              <div className="space-y-3">
-                <Field
-                  label="SKILL.md"
-                  hint="Must start with YAML front matter containing a description (1–1024 characters)."
-                >
-                  {({ id, describedBy }) => (
-                    <Textarea
-                      id={id}
-                      aria-describedby={describedBy}
-                      rows={16}
-                      className="font-mono text-xs"
-                      value={draft}
-                      disabled={save.isPending}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-                {save.isError ? <Failure title="Could not save SKILL.md" error={save.error} /> : null}
-              </div>
+              editorContent === undefined ? (
+                <Loading rows={3} />
+              ) : (
+                <div className="space-y-3">
+                  <Field
+                    label="SKILL.md"
+                    hint="Must start with YAML front matter containing a description (1–1024 characters)."
+                  >
+                    {({ id, describedBy }) => (
+                      <Textarea
+                        id={id}
+                        aria-describedby={describedBy}
+                        rows={16}
+                        className="font-mono text-xs"
+                        value={editorContent}
+                        disabled={save.isPending}
+                        onChange={(event) => setDraft(event.target.value)}
+                      />
+                    )}
+                  </Field>
+                  {save.isError ? <Failure title="Could not save SKILL.md" error={save.error} /> : null}
+                </div>
+              )
             ) : (
               <>
                 {detail.files.length > 1 ? (

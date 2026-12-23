@@ -206,6 +206,7 @@ func (a *Bots) CreateSharedSkill(ctx context.Context, dirName, content string) (
 	if err != nil {
 		return SkillDetail{}, err
 	}
+	a.markExtensionChange("", "dex", "skill create")
 	return a.GetSharedSkill(ctx, name, "SKILL.md")
 }
 
@@ -214,11 +215,16 @@ func (a *Bots) UpdateSharedSkill(ctx context.Context, name, content string) (Ski
 	if err != nil {
 		return SkillDetail{}, err
 	}
+	a.markExtensionChange("", "dex", "skill update")
 	return a.GetSharedSkill(ctx, updatedName, "SKILL.md")
 }
 
 func (a *Bots) DeleteSharedSkill(ctx context.Context, name string) error {
-	return a.deleteManagedSkill(ctx, a.sharedSkillLevel(), name)
+	if err := a.deleteManagedSkill(ctx, a.sharedSkillLevel(), name); err != nil {
+		return err
+	}
+	a.markExtensionChange("", "dex", "skill delete")
+	return nil
 }
 
 func (a *Bots) GetBotSkill(ctx context.Context, botID, name, scopeFilter, file string) (SkillDetail, error) {
@@ -423,6 +429,7 @@ func (a *Bots) CreateBotSkill(ctx context.Context, botID, dirName, content strin
 	if err != nil {
 		return SkillDetail{}, err
 	}
+	a.markExtensionChange(botID, "agent", "skill create")
 	return a.GetBotSkill(ctx, botID, name, "agent", "SKILL.md")
 }
 
@@ -434,6 +441,7 @@ func (a *Bots) UpdateBotSkill(ctx context.Context, botID, name, content string) 
 	if err != nil {
 		return SkillDetail{}, err
 	}
+	a.markExtensionChange(botID, "agent", "skill update")
 	return a.GetBotSkill(ctx, botID, updatedName, "agent", "SKILL.md")
 }
 
@@ -441,7 +449,11 @@ func (a *Bots) DeleteBotSkill(ctx context.Context, botID, name string) error {
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput
 	}
-	return a.deleteManagedSkill(ctx, a.botSkillLevel(botID), name)
+	if err := a.deleteManagedSkill(ctx, a.botSkillLevel(botID), name); err != nil {
+		return err
+	}
+	a.markExtensionChange(botID, "agent", "skill delete")
+	return nil
 }
 
 func (a *Bots) createManagedSkill(ctx context.Context, level ExtensionLevel, dirName, content string) (string, error) {

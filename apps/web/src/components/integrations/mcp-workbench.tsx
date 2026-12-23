@@ -1150,6 +1150,10 @@ function McpEditForm({
 
           if (trimmedSecret) {
             oauth.clientSecret = trimmedSecret === "[hidden]" ? "[hidden]" : `vault:${trimmedSecret}`;
+
+            if (detail.oauth?.tokenEndpointAuthMethod) {
+              oauth.tokenEndpointAuthMethod = detail.oauth.tokenEndpointAuthMethod;
+            }
           }
 
           if (oauthScope.trim()) oauth.scope = oauthScope.trim();
