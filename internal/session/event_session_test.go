@@ -80,10 +80,9 @@ func storeFixtureEvent(t *testing.T, r *nativeTest, id, title, summary string) {
 
 func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"active Source", "revoked Source"} {
+	for _, name := range []string{"active Source", "revoked Source", "revoked Sources module"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			revoke := name == "revoked Source"
 			r := startNative(t, "echo")
 			ctx := t.Context()
 			seedEventSource(t, r)
@@ -117,10 +116,18 @@ func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 			if n := count(); n != 0 {
 				t.Fatalf("reports before settlement = %d", n)
 			}
-			if revoke {
+			switch name {
+			case "revoked Source":
 				// A disable and an enable update the Source generation twice.
 				if _, err := r.conn.ExecContext(ctx, `UPDATE sources SET generation = generation + 2 WHERE id = 'fixture'`); err != nil {
 					t.Fatal(err)
+				}
+			case "revoked Sources module":
+				for _, enabled := range []int64{0, 1} {
+					n, err := r.q.SetPluginSourcesEnabled(ctx, sqlc.SetPluginSourcesEnabledParams{Name: "fixture", Enabled: enabled})
+					if err != nil || n != 1 {
+						t.Fatalf("set Sources enabled to %d: changed %d modules, %v", enabled, n, err)
+					}
 				}
 			}
 			// Then replayed settlement still creates at most one report with references only.
@@ -129,9 +136,9 @@ func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if revoke {
+			if name != "active Source" {
 				if n := count(); n != 0 {
-					t.Fatalf("revoked Source delivered %d reports", n)
+					t.Fatalf("revoked batch delivered %d reports", n)
 				}
 				return
 			}

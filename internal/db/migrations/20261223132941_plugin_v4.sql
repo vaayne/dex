@@ -78,6 +78,17 @@ CREATE TABLE sources (
 ) STRICT;
 CREATE INDEX sources_by_plugin ON sources(plugin_name, name, id);
 CREATE INDEX sources_by_bot ON sources(bot_id);
+
+-- A batch admitted before revocation must stay revoked after the module is enabled again.
+-- Both package upgrades and manual settings writes update this column.
+-- +goose StatementBegin
+CREATE TRIGGER revoke_plugin_source_generations AFTER UPDATE OF sources_enabled ON plugins
+WHEN OLD.sources_enabled = 1 AND NEW.sources_enabled = 0
+BEGIN
+    UPDATE sources SET generation = generation + 1 WHERE plugin_name = NEW.name;
+END;
+-- +goose StatementEnd
+
 CREATE UNIQUE INDEX sessions_event_source ON sessions(channel_key) WHERE channel_key GLOB 'event:*';
 
 CREATE TABLE bot_plugin_tools (
@@ -157,6 +168,7 @@ ALTER TABLE events DROP COLUMN title;
 ALTER TABLE events DROP COLUMN received_seq;
 ALTER TABLE events DROP COLUMN source_id;
 DROP TABLE bot_plugin_tools;
+DROP TRIGGER revoke_plugin_source_generations;
 DROP TABLE sources;
 DROP TABLE plugins;
 
