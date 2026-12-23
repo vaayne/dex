@@ -208,6 +208,10 @@ func enroll(ctx context.Context, state, origin, id, code, mode string) error {
 }
 
 func run(ctx context.Context, state string, noAutoUpdate bool) error {
+	return runWithUpdateDelay(ctx, state, noAutoUpdate, time.Minute)
+}
+
+func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, initialUpdateDelay time.Duration) error {
 	if os.Geteuid() == 0 {
 		return errors.New("the machine service must not run as root; install it as the account that uses it")
 	}
@@ -269,7 +273,7 @@ func run(ctx context.Context, state string, noAutoUpdate bool) error {
 	header := http.Header{"Authorization": []string{"Bearer " + cfg.Token}}
 	execution := runnerExecutionOptions(ctx, workspace)
 	delay := time.Second
-	var backoff updateBackoff
+	backoff := updateBackoff{initialDelay: initialUpdateDelay}
 	for ctx.Err() == nil {
 		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
 		// websocket.Dial takes ownership of the response on a successful upgrade.
@@ -295,8 +299,7 @@ func run(ctx context.Context, state string, noAutoUpdate bool) error {
 				if errors.Is(err, errUpdateRollback) {
 					return err
 				}
-				log.Printf("auto-update to %s failed: %v", serverVer, err)
-				backoff.recordFailure(serverVer, time.Now())
+				backoff.failed(serverVer, err)
 			} else {
 				return nil
 			}
@@ -313,8 +316,38 @@ func run(ctx context.Context, state string, noAutoUpdate bool) error {
 			if serverVer == selfVer {
 				backoff.clear()
 			}
+			var stage string
+			var idle *outbound.IdleTask
+			if align {
+				idle = &outbound.IdleTask{
+					At:         backoff.until,
+					RetryDelay: initialUpdateDelay,
+					Attempt: func(attemptCtx context.Context) (time.Time, func()) {
+						path, err := stageSelfUpdate(attemptCtx, nil, cfg, capInfo.Executable, serverVer)
+						if err != nil {
+							if attemptCtx.Err() != nil {
+								return time.Time{}, nil
+							}
+							backoff.failed(serverVer, err)
+							return backoff.until, nil
+						}
+						stage = path
+						return time.Time{}, func() {
+							_ = os.Remove(path)
+							stage = ""
+						}
+					},
+				}
+			}
 			log.Print("connected to Dex")
-			_ = outbound.ServeWithInfo(ctx, c, node.NewNodeExecutionEnv(execution), readyMeta, execution.ShellEnv["PATH"])
+			_ = outbound.ServeWithIdleTask(ctx, c, node.NewNodeExecutionEnv(execution), readyMeta, execution.ShellEnv["PATH"], idle)
+			if stage != "" {
+				if err := installSelfUpdate(ctx, capInfo.Executable, stage, serverVer); err == nil || errors.Is(err, errUpdateRollback) {
+					return err
+				} else if ctx.Err() == nil {
+					backoff.failed(serverVer, err)
+				}
+			}
 			delay = time.Second
 		}
 		timer := time.NewTimer(delay)
