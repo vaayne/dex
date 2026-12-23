@@ -30,13 +30,13 @@
       Trigger → Inbox → 执行 → Outbox 全链路流水线
     </h1>
     <p class="dex-pipe-zh-sub">
-      6 类触发源全部收敛进统一的 Session Inbox，执行结算后按来源与工具规则精准分流
+      需要运行会话的输入进入 Session Inbox。结算时按输入来源和显式工具调用分流。
     </p>
     <div class="dex-pipe-zh-io">
       <div class="dex-pipe-zh-src">Web UI<small>message → 任意会话</small></div>
       <div class="dex-pipe-zh-src">Chat 渠道<small>message → Main</small></div>
       <div class="dex-pipe-zh-src">
-        外部事件源<small>Event → Task / 挂起</small>
+        外部事件源<small>收录 → 分拣或可信 Monitor</small>
       </div>
       <div class="dex-pipe-zh-src">
         Scheduler 调度<small>Auto / Monitor / Dream</small>
@@ -55,13 +55,13 @@
           渠道 Webhook 缓冲<small>校验配对权限，按 source_key 去重</small>
         </div>
         <div class="dex-pipe-zh-item">
-          Event 与 Task 账本<small>匹配任务并合并防抖 task_wake</small>
+          Events 与 Monitors<small>冻结分拣批次或唤醒可信等待</small>
         </div>
         <div class="dex-pipe-zh-item">
           定时与前置检查<small>扫描到期任务并检查 Runner 在线</small>
         </div>
         <div class="dex-pipe-zh-item exit">
-          分支出口：挂起 / 跳过<small>未匹配事件入 event_holds；异常跳过</small>
+          分支出口：仅收录 / 跳过<small>保留收录事件；跳过无效 Runner</small>
         </div>
       </div>
       <div class="dex-pipe-zh-arrow">→</div>

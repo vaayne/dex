@@ -350,12 +350,15 @@ async function seed() {
       digest: webhookBuiltin.digest,
       permissions: webhookBuiltin.permissions,
     });
-    await j("PUT", "/api/settings/plugins/webhook/enabled", { enabled: true });
-    await j("POST", "/api/settings/plugins/webhook/sources", {
+    await j("PUT", "/api/settings/plugins/webhook/modules/sources/enabled", {
+      enabled: true,
+      digest: webhookBuiltin.digest,
+    });
+    await j("POST", "/api/settings/sources", {
+      plugin: "webhook",
+      botId: "default",
       name: "CI release hooks",
       enabled: true,
-      taskBotId: "default",
-      holdUnmatched: false,
       config: {},
     });
   }

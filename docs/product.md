@@ -22,7 +22,8 @@ Bots can use external model providers and run commands on other machines.
   across Bots. Each Task has one responsible Bot. Its Task Session does the
   work and submits evidence. Main or the Owner reviews the result. Use the
   Timeline to send instructions and the question card to answer a question.
-  Optional [Sources](dev/plugins.md) add external events to Tasks.
+  Optional [Plugin Sources](dev/plugins.md#sources) collect external Events.
+  Enable triage to send selected Events to Main for a decision.
 - Run recurring prompts with [Automations](dev/automations.md). Use
   [Monitors](dev/execution.md#session-monitors) and [Processes](dev/execution.md#session-processes)
   for follow-up work in one Session.

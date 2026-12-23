@@ -52,17 +52,19 @@ Three hard boundaries keep the single process modular and recoverable:
 ## Data ownership
 
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
-pairings, Events, Tasks, and Questions. Core `plugins`, `plugin_sources`, and
-`bot_plugins` tables hold installed JS packages, their settings, and the
-plugins that each Bot selected for Tools. Each `plugins` row also keeps the
-Hook cursor, a `task_entries.id`. A `tool` Question keeps its one-call
-approval in `questions.approval`. Plugins cannot add tables. See
-[Removed Go plugins](plugins.md#removed-go-plugins) for the old adapter data.
+pairings, Events, Tasks, and Questions. `plugins` stores packages and Tools
+configuration, `sources` stores subscriptions, `source_batches` stores
+frozen triage batches, and `bot_plugin_tools` stores per-Tool Bot grants.
+Plugins cannot add tables.
 
-`internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
-the Task Ledger in the intake transaction. `internal/task` owns Task state,
-including links, waits, and the append-only `task_entries` Timeline. The
-Channel Webhook Queue is an internal intake buffer.
+`internal/event` owns Events and receipts. Source intake commits the Events
+with the poll cursor and matches trusted Monitors. Triage batches enter the
+Session Inbox through the business submission transaction. Main receives
+selected Event references after successful settlement. `internal/task`
+owns the Task projection, object links, and append-only Timeline. Legacy
+Events and Board holds remain available after the
+[Plugin upgrade](plugins.md#upgrade-from-legacy-plugins). The Channel
+Webhook Queue is a separate intake buffer.
 
 `<data dir>/artifacts/` holds the Artifacts of all Bots. Each
 `<data dir>/agents/<id>/` holds a workspace, `.agents/`, and
@@ -75,8 +77,9 @@ two runtimes from opening the same data directory.
 
 ## Message flow
 
-All six trigger sources converge into `submissions` and fan out at settlement
-according to input origin and explicit tools:
+Triggers that schedule a Session turn use `submissions`. Settlement follows
+the input origin and explicit tools. A Source can store Events without queuing
+a turn.
 
 ![Trigger to Inbox to Execution to Outbox pipeline](../assets/trigger-inbox-outbox.png)
 
@@ -128,7 +131,7 @@ See [Tasks](tasks.md) for Task access control and Event routing, and
 
 Around the core PiG Agent Loop sit Dex's extension and file pipelines:
 three-tier Skills (Global, Bot Git, and Project `cwd`), outbound MCP servers,
-inbound Event Source plugins, Vault and 1Password secrets, inbound uploads and
+Plugin Sources and Tools, Vault and 1Password secrets, inbound uploads and
 optional STT transcription, and Artifacts from `notify_user`.
 
 ![Agent loop and extensions](../assets/extensions-and-files.png)
@@ -143,13 +146,11 @@ and [Files](files.md) for detailed contracts and reload rules.
 `cmd/dex` and `apps/native/internal/inapp` supply the embedded `apps/web`
 handler and the embedded JS packages from `plugins/builtin` to
 `internal/app`. The app connects services without importing plugin
-implementations. `internal/pluginhost` starts a fresh PiG compiler VM for
-each JS webhook, poll, Tool, or Hook call and shares four process-wide slots
-with model code mode. Webhooks and polls write Events. A Tool is a model tool
-of a Bot that selected the plugin. A `task.changed` Hook reads committed Task
-entries after the commit and writes nothing to Dex. A `toolBefore` Hook is a
-tool policy. The engine `tool-gate` extension runs the policies before each
-tool call, and an `ask` becomes an Owner Question in the Session.
+implementations. `internal/pluginhost` validates packages and runs Source
+collectors and Tools in separate QuickJS invocations. Native and CLI code
+mode share four outer slots. Tools, webhooks, polls, and install checks
+share four leaf slots. The leaf VM has a scoped host interface. One package
+can provide either module independently. See [Plugins](plugins.md).
 The server mounts the supplied Web handler at `/`.
 
 The root `go.mod` serves both hosts. Core packages under `internal/` do not
@@ -256,8 +257,8 @@ route without revoking input that Dex already accepted.
 
 Dex creates its data directory with mode `0700`. Restrict access to the
 complete directory and its backups. `control.sqlite` can contain plaintext
-provider and channel credentials, legacy Source secrets, and message bodies.
-JS Source secrets, managed Telegram credentials, vault entries, and MCP OAuth
+provider and channel credentials and message bodies. Plugin Source and Tool
+credentials, managed Telegram credentials, vault entries, and MCP OAuth
 grants are age ciphertext in the `vault_entries` table. The key is
 `<data dir>/vault/identity.txt`, so a database backup alone grants nothing, and
 a restore needs the original identity. Treat shared memory as input data. A poisoned memory entry can reach
@@ -268,7 +269,7 @@ later Sessions; Git history records the edits.
 - [Bots](bots.md): settings, memory, and permanent deletion.
 - [Sessions](sessions.md): Main, child sessions, and Runners.
 - [Tasks](tasks.md): Board and Task access.
-- [Plugins](plugins.md): optional Event sources and plugin Tools.
+- [Plugins](plugins.md): installable packages with Sources and Tools.
 - [Execution](execution.md): engine, transcript, Monitors, and Processes.
 - [Files](files.md): Artifacts, uploads, and channel file delivery.
 - [Channels](channels.md): pairing, intake, and Outbox.

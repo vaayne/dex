@@ -15,7 +15,6 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
-	"github.com/vaayne/dex/internal/event"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -73,7 +72,6 @@ func TestUserReadsTaskAndPostsTrustedTimelineEntriesFromTaskTools(t *testing.T) 
 		t.Fatal(err)
 	}
 	child := toolCall("other", 4, "child-user", "child")
-	link := tasksvc.Link{Namespace: "fixture", Name: "PR", Object: tasksvc.Object{Type: "pull", Key: "9"}}
 	if got, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); err != nil || got.ID != task.ID {
 		t.Fatalf("cross-Bot child read: %+v, %v", got, err)
 	}
@@ -105,7 +103,7 @@ func TestUserReadsTaskAndPostsTrustedTimelineEntriesFromTaskTools(t *testing.T) 
 	if replay, err := s.Post(ctx, delivery("post"), TaskPostArgs{ID: task.Key, Content: "Retry"}); err != nil || !reflect.DeepEqual(replay, entry) {
 		t.Fatalf("replay: %+v, %v; want %+v", replay, err, entry)
 	}
-	if err := pluginLink(ctx, s, delivery("link-result"), task.Key, link); err != nil {
+	if _, err := sqlc.New(conn).LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: "assignee", TaskID: task.ID, Namespace: "fixture", ObjectType: "pull", ObjectKey: "9"}); err != nil {
 		t.Fatal(err)
 	}
 	deliveryCall := delivery("wait-monitor")
@@ -219,17 +217,18 @@ func TestUserTaskReadKeepsExternalTextOutOfModelContext(t *testing.T) {
 	s, conn := openTools(t)
 	ctx := t.Context()
 	const externalText = "Text from outside Dex"
-	receipt, err := event.New(conn, s.tasks).Accept(ctx, event.Event{
-		Namespace: "fixture", ReceiptKey: "delivery", ChangeKey: "change", Type: "created",
-		Content: externalText, AuthorAssociation: "SOURCE", SourceURL: "https://example.com/1", OccurredAt: 1,
-		Objects:   []event.Object{{Type: "item", Key: "1"}},
-		TaskBotID: "assignee", Title: externalText, CreateTask: true,
-	})
-	if err != nil || receipt.TaskID == "" {
-		t.Fatalf("add Source Task: %+v, %v", receipt, err)
+	// Existing source-created Tasks retain their original title and external entry.
+	if _, err := conn.ExecContext(ctx, `
+		INSERT INTO tasks (id, assignee_bot_id, title, number, created_at, updated_at, next_entry_seq, revision, creator_kind)
+		VALUES ('historical', 'assignee', @body, 1, 1, 1, 2, 1, 'source');
+		INSERT INTO events (id, namespace, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_association)
+		VALUES ('delivery', 'fixture', 'created', '[]', '', @body, 'https://example.com/1', 1, 1, 'historical', 'attached', 'SOURCE');
+		INSERT INTO task_entries (task_id, seq, kind, actor_kind, trust, content, created_at, event_id)
+		VALUES ('historical', 1, 'external', 'external', 'external', @body, 1, 'delivery');`, sql.Named("body", externalText)); err != nil {
+		t.Fatal(err)
 	}
 	call := toolCall("assignee", 1, "user", "read-source")
-	detail, err := s.Read(ctx, call, TaskReadArgs{ID: receipt.TaskID})
+	detail, err := s.Read(ctx, call, TaskReadArgs{ID: "T-1"})
 	if err != nil || len(detail.Entries) != 1 || detail.Title != "Source Task T-1" {
 		t.Fatalf("read Source Task: %+v, %v", detail, err)
 	}
@@ -273,10 +272,4 @@ func bindToolWorker(t *testing.T, conn *sql.DB, submissionID string) {
 	if err := tasksvc.BindInput(ctx, q, submissionID); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// pluginLink links an object to a Task as a plugin tool call does.
-func pluginLink(ctx context.Context, s *Service, c engine.TaskContext, taskID string, l tasksvc.Link) error {
-	_, err := s.RecordPlugin(ctx, c, "link-fixture", PluginResult{}, []PluginLink{{TaskID: taskID, Link: l}}, func(context.Context, *sqlc.Queries) error { return nil })
-	return err
 }

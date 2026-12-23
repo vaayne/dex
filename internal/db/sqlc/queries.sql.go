@@ -1081,7 +1081,7 @@ func (q *Queries) GetSessionOwner(ctx context.Context, id int64) (GetSessionOwne
 }
 
 const getSubmission = `-- name: GetSubmission :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, source, reported_final FROM submissions WHERE id = ?
+SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source FROM submissions WHERE id = ?
 `
 
 func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, error) {
@@ -1110,8 +1110,8 @@ func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, err
 		&i.StopRequested,
 		&i.ExitAction,
 		&i.ReceivedAt,
-		&i.Source,
 		&i.ReportedFinal,
+		&i.Source,
 	)
 	return i, err
 }
@@ -2265,7 +2265,7 @@ func (q *Queries) SetTelegramSettings(ctx context.Context, arg SetTelegramSettin
 const settleSubmission = `-- name: SettleSubmission :one
 UPDATE submissions SET status = ?, answer = ?, reason = ?, settled_at = ?
 WHERE id = ? AND status = 'pending'
-RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, source, reported_final
+RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source
 `
 
 type SettleSubmissionParams struct {
@@ -2308,8 +2308,8 @@ func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionPara
 		&i.StopRequested,
 		&i.ExitAction,
 		&i.ReceivedAt,
-		&i.Source,
 		&i.ReportedFinal,
+		&i.Source,
 	)
 	return i, err
 }

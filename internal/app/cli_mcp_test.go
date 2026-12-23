@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -184,60 +183,74 @@ func TestUserGetsASafeCLIErrorWhenMaskingBreaksPlatformJSON(t *testing.T) {
 	finishCLIMCP(t, release, d, turn)
 }
 
-func TestUserApprovesOneCLITaskWrite(t *testing.T) {
+func TestUserRevokesAPluginToolDuringAConnectedCLITurn(t *testing.T) {
 	t.Parallel()
-	// Given Main with a CLI Session whose Task policy asks the Owner.
 	d := startDex(t, t.TempDir(), "")
-	manifest := strings.Replace(guardManifest, `["notes_file","bash"]`, `["task_new"]`, 1)
-	installCLIPolicy(t, d, manifest, guardScript)
+	// Given an individually granted tool and an active CLI turn.
+	installToolOnlyPlugin(t, d)
+	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
+	waitToolReload(t, d)
 	registerCLIProvider(t, d)
 	project := t.TempDir()
 	release := holdCLIMCP(t, project)
-	id := d.mainSession(t)
-	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
-	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
-	const title = "Approval fixture"
-	args := map[string]any{"title": title}
-	assertCount := func(want int) {
-		var board api.TaskList
-		d.must(t, http.MethodGet, "/api/tasks", nil, &board)
-		count := 0
-		for _, task := range board.Tasks {
-			if task.Title == title {
-				count++
-			}
-		}
-		if count != want {
-			t.Fatalf("found %d Tasks titled %q, want %d", count, title, want)
-		}
+	id := newMachineCLISession(t, d, "", project)
+	turn := d.send(t, id, "Read notes")
+	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+	search := callCLIMeta(t, client, "tool_search", map[string]any{"query": "notes_read"})
+	hasTool := func(name string) bool {
+		return slices.ContainsFunc(search.Content, func(item mcp.Content) bool {
+			text, ok := item.(*mcp.TextContent)
+			return ok && strings.HasPrefix(text.Text, name+"\n")
+		})
+	}
+	if search.IsError || !hasTool("notes_read") || hasTool("notes_list") {
+		t.Fatalf("unexpected CLI catalog: %+v", search)
+	}
+	args := map[string]any{"id": "42"}
+	if text := requireCLIToolText(t, client, "notes_read", args); text != "note 42 shared" {
+		t.Fatalf("plugin call: %q", text)
+	}
+	invalid := callCLITool(t, client, "notes_read", map[string]any{"id": 42})
+	if !invalid.IsError || !strings.Contains(cliMCPText(t, invalid), "tool schema") {
+		t.Fatalf("invalid plugin arguments were accepted: %v", invalid)
+	}
+	code := map[string]any{"code": `return await tools.notes_read({id: "43"});`}
+	if result := callCLIMeta(t, client, "codemode", code); result.IsError || !strings.Contains(cliMCPText(t, result), "note 43 shared") {
+		t.Fatalf("CLI code mode plugin call: %v", result)
 	}
 
-	// When the CLI calls the tool, it gets an error and the Owner gets a Question.
-	first := d.send(t, id, "Create a Task")
-	active := awaitCLIMCP(t, project)
-	if result := callCLITool(t, connectCLIMCP(t, active), "task_new", args); !result.IsError || !strings.Contains(cliMCPText(t, result), "asked the Owner") {
-		t.Fatalf("expected a request for Owner approval: %v", result)
+	// When the Owner revokes the grant, the existing CLI turn keeps its old catalog.
+	selectPluginTools(t, d, []api.BotPluginToolRef{})
+	// Then both entry points check the new permission before they run the plugin.
+	for _, result := range []*mcp.CallToolResult{
+		callCLITool(t, client, "notes_read", args),
+		callCLIMeta(t, client, "codemode", code),
+	} {
+		if text := cliMCPText(t, result); !result.IsError || !strings.Contains(text, "Nothing ran.") {
+			t.Fatalf("an existing CLI grant bypassed revocation: %q", text)
+		}
 	}
-	assertCount(0)
-	finishCLIMCP(t, release, d, first)
-	q := d.awaitQuestion(t, id, "open")
+	finishCLIMCP(t, release, d, turn)
+
+	// A later CLI turn receives a new grant. It cannot run with a stale configuration either.
+	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
+	waitToolReload(t, d)
 	if err := os.Remove(filepath.Join(project, "cli-mcp")); err != nil {
 		t.Fatal(err)
 	}
-
-	// Then the Owner's answer allows exactly one matching call on the next turn.
-	second := d.answer(t, id, q.ID, "Allow task_new once", http.StatusAccepted)
-	next := awaitCLIMCP(t, project)
-	client := connectCLIMCP(t, next)
-	if result := callCLITool(t, client, "task_new", args); result.IsError {
-		t.Fatalf("approved call failed: %s", cliMCPText(t, result))
+	second := d.send(t, id, "Read notes again")
+	client = connectCLIMCP(t, awaitCLIMCP(t, project))
+	if text := requireCLIToolText(t, client, "notes_read", args); text != "note 42 shared" {
+		t.Fatalf("new grant failed: %q", text)
 	}
-	assertCount(1)
-	if duplicate := callCLITool(t, client, "task_new", args); !duplicate.IsError {
-		t.Fatal("a second call used the same approval")
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/config", api.PluginConfig{"label": "changed"}, nil, http.StatusOK)
+	if result := callCLITool(t, client, "notes_read", args); !result.IsError || !strings.Contains(cliMCPText(t, result), "Nothing ran.") {
+		t.Fatalf("a stale CLI configuration was used: %v", result)
 	}
-	assertCount(1)
 	finishCLIMCP(t, release, d, second)
+	if got := count(t, sessionDB(t, d), "SELECT count(*) FROM operations WHERE action = 'notes_read'"); got != 3 {
+		t.Fatalf("expected three calls and three refusals, got %d receipts", got)
+	}
 }
 
 func TestUserCallsTaskToolsDirectlyInCLIDelivery(t *testing.T) {
@@ -290,18 +303,6 @@ func TestUserCallsTaskToolsDirectlyInCLIDelivery(t *testing.T) {
 		t.Error("delivery MCP list includes a deferred Task tool")
 	}
 	finishCLIMCP(t, release, d, turn)
-}
-
-func installCLIPolicy(t *testing.T, d *dex, manifest, script string) {
-	t.Helper()
-	in := api.PluginPackageInput{Package: new(zipForPluginTest(t, manifest, script, false))}
-	var preview struct {
-		Digest      string         `json:"digest"`
-		Permissions jsontext.Value `json:"permissions"`
-	}
-	d.must(t, http.MethodPost, pluginSettings+"/inspect", in, &preview)
-	d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Package: in.Package, Digest: preview.Digest, Permissions: preview.Permissions}, nil)
-	d.must(t, http.MethodPut, pluginSettings+"/guard/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
 }
 
 func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {

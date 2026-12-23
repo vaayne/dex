@@ -8,6 +8,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/vaayne/dex/internal/api"
@@ -16,32 +20,31 @@ import (
 )
 
 const (
-	// maxPollPages bounds one run. The cursor of the last page lets the next run continue.
 	maxPollPages = 10
 	maxCursor    = 64 << 10
-	// PollCheck is the time between two checks for due polls. Each Source keeps its own interval.
+	// PollCheck is the interval for finding due polls. Each Source has its own poll interval.
 	PollCheck = 15 * time.Second
 )
 
 type pollRequest struct {
-	Config  api.PluginConfig  `json:"config"`
-	Secrets map[string]string `json:"secrets"`
-	Cursor  jsontext.Value    `json:"cursor"`
+	Config      api.PluginConfig  `json:"config"`
+	Credentials map[string]string `json:"credentials"`
+	Cursor      jsontext.Value    `json:"cursor"`
 }
 
 type pollEffect struct {
-	Events []triggerEvent `json:"events"`
-	// Cursor replaces the saved cursor. Omit it to keep the saved cursor. Null clears it.
-	Cursor jsontext.Value `json:"cursor"`
-	Again  bool           `json:"again"`
+	authorizedGitHubRead bool
+	Events               []triggerEvent `json:"events"`
+	Cursor               jsontext.Value `json:"cursor"`
+	Again                bool           `json:"again"`
 }
 
-// PollDue runs each due poll once. It polls one Source at a time, so a Source never has two
-// polls at once. A Source that changes during a poll keeps nothing from that poll.
+// PollDue runs due polls serially. A full leaf pool leaves a poll due.
 func (s *Service) PollDue(ctx context.Context) {
-	if !s.available() {
+	if !s.available() || !s.pollMu.TryLock() {
 		return
 	}
+	defer s.pollMu.Unlock()
 	ids, err := s.q.ListPollSources(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -68,86 +71,151 @@ func (s *Service) poll(ctx context.Context, id string) error {
 		return err
 	}
 	manifest, err := parseManifest([]byte(state.Manifest))
-	if err != nil || manifest.Trigger.Poll == nil {
+	if err != nil || manifest.Sources == nil || manifest.Sources.Poll == nil {
 		return err
-	}
-	// With a full budget the poll stays due for the next check.
-	if !vmbudget.Available() {
-		return nil
 	}
 	now := s.now()
-	interval := time.Duration(manifest.Trigger.Poll.IntervalSeconds) * time.Second
-	claimed, err := s.q.ClaimPluginPoll(ctx, sqlc.ClaimPluginPollParams{
-		Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}, ID: id, Generation: state.PluginSource.Generation,
-		DueBefore: sql.NullInt64{Int64: now.Add(-interval).UnixMilli(), Valid: true},
-	})
-	if err != nil || claimed == 0 {
-		return err
+	interval := time.Duration(manifest.Sources.Poll.IntervalSeconds) * time.Second
+	dueBefore := now.Add(-interval).UnixMilli()
+	if state.Source.PolledAt.Valid && state.Source.PolledAt.Int64 > dueBefore || !vmbudget.PluginAvailable() {
+		return nil
 	}
-	cursor := state.PluginSource.PollCursor
+
+	claim := &sqlc.ClaimPluginPollParams{
+		Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}, ID: id, SourceGeneration: state.Source.Generation,
+		PluginGeneration: state.PluginGeneration, DueBefore: dueBefore,
+	}
+	pollCtx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
+	cursor := state.Source.PollCursor
 	for range maxPollPages {
 		var again bool
-		cursor, again, err = s.pollPage(ctx, state, manifest, cursor)
+		cursor, again, err = s.pollPage(pollCtx, ctx, state, manifest, cursor, claim)
 		if err != nil || !again {
 			return err
 		}
+		claim = nil
 	}
 	return nil
 }
 
-// pollPage runs the handler once and commits its Events and next cursor in one transaction.
-func (s *Service) pollPage(ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest, cursor sql.NullString) (sql.NullString, bool, error) {
-	fail := func(message string, cause error) (sql.NullString, bool, error) {
+func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest, cursor sql.NullString) (pollEffect, error) {
+	in, err := s.prepare(ctx, state, manifest)
+	if err != nil {
+		if errors.Is(err, errStale) {
+			return pollEffect{}, err
+		}
+		return pollEffect{}, errors.New("cannot prepare Source input")
+	}
+	data, err := json.Marshal(pollRequest{
+		Config: in.config, Credentials: credentialHandles(in.secrets), Cursor: jsontext.Value(cmp.Or(cursor.String, "null")),
+	})
+	if err != nil {
+		return pollEffect{}, errors.New("cannot encode Source input")
+	}
+	targets := []fetchTarget{}
+	fetchCredentials := manifest.Sources.Config.Secrets
+	builtinGitHub := s.isBuiltin(state, "github")
+	var authorizedGitHubRead atomic.Bool
+	if builtinGitHub {
+		fetchCredentials = []string{"token"}
+	}
+	if manifest.Sources.Fetch != nil {
+		for _, approvedOrigin := range manifest.Sources.Fetch.Origins {
+			target := fetchTarget{
+				origin: approvedOrigin, methods: []string{http.MethodGet, http.MethodHead}, credentials: fetchCredentials,
+			}
+			if builtinGitHub && approvedOrigin == githubReviewOrigin {
+				repository, _ := in.config["repository"].(string)
+				target.onAuthorizedRead = func(u *url.URL) {
+					if repository != "" && strings.HasPrefix(u.Path, "/repos/"+repository+"/pulls/") && strings.HasSuffix(u.Path, "/reviews") {
+						authorizedGitHubRead.Store(true)
+					}
+				}
+			}
+			targets = append(targets, target)
+		}
+	}
+	if s.isBuiltin(state, "rss") {
+		feedURL, err := configuredFeedURL(in.config)
+		if err != nil {
+			return pollEffect{}, err
+		}
+		targets = append(targets, fetchTarget{
+			url: feedURL.String(), origin: origin(feedURL), methods: []string{http.MethodGet, http.MethodHead},
+		})
+	}
+	result, err := s.execute(callContext(ctx, manifest.Name, in.secrets, targets), in.script, callPoll, data, pollTimeout)
+	if err != nil {
+		return pollEffect{}, err
+	}
+	var effect pollEffect
+	if json.Unmarshal(result, &effect, json.RejectUnknownMembers(true)) != nil ||
+		effect.Events == nil || len(effect.Events) > maxEvents || len(effect.Cursor) > maxCursor {
+		return pollEffect{}, errors.New("invalid poll result")
+	}
+	effect.authorizedGitHubRead = authorizedGitHubRead.Load()
+	return effect, nil
+}
+
+// pollPage commits the poll attempt, Events, and next cursor in one transaction.
+func (s *Service) pollPage(vmCtx, ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest, cursor sql.NullString, claim *sqlc.ClaimPluginPollParams) (sql.NullString, bool, error) {
+	claimPoll := func(q *sqlc.Queries) error {
+		if claim == nil {
+			return nil
+		}
+		n, err := q.ClaimPluginPoll(ctx, *claim)
+		if err == nil && n == 0 {
+			return errStale
+		}
+		return err
+	}
+	fail := func(message string) (sql.NullString, bool, error) {
 		if ctx.Err() != nil {
 			return cursor, false, ctx.Err()
 		}
-		if err := s.finishDelivery(ctx, s.q, state, message); err != nil && !errors.Is(err, errStale) {
-			slog.Error("record plugin error", "source", state.PluginSource.ID, "error", err)
+		err := s.commitWithCredentials(ctx, nil, func(q *sqlc.Queries) error {
+			if err := claimPoll(q); err != nil {
+				return err
+			}
+			return s.finishDelivery(ctx, q, state, message)
+		})
+		if errors.Is(err, errStale) {
+			return cursor, false, nil
 		}
-		return cursor, false, cmp.Or(cause, errors.New(message))
+		if err != nil {
+			return cursor, false, err
+		}
+		return cursor, false, errors.New(message)
 	}
-	in, err := s.prepare(ctx, state, manifest)
-	if errors.Is(err, errStale) {
+	effect, err := s.runPoll(vmCtx, state, manifest, cursor)
+	if isBudgetError(err) || errors.Is(err, errStale) {
 		return cursor, false, nil
 	}
 	if err != nil {
-		return fail("Cannot prepare Source input", err)
-	}
-	data, err := json.Marshal(pollRequest{Config: in.config, Secrets: in.secrets, Cursor: jsontext.Value(cmp.Or(cursor.String, "null"))})
-	if err != nil {
-		return fail("Cannot encode Source input", err)
-	}
-	origins := []string{}
-	if manifest.Fetch != nil {
-		origins = manifest.Fetch.Origins
-	}
-	result, err := s.execute(callContext(ctx, manifest.Name, in.secrets, origins), in.script, callPoll, data, pollTimeout)
-	if isBudgetError(err) {
-		return cursor, false, nil
-	}
-	if err != nil {
-		return fail(err.Error(), nil)
-	}
-	var effect pollEffect
-	if len(result) > maxResult || json.Unmarshal(result, &effect, json.RejectUnknownMembers(true)) != nil ||
-		effect.Events == nil || len(effect.Events) > maxEvents || len(effect.Cursor) > maxCursor {
-		return fail("Invalid poll result", nil)
+		return fail(err.Error())
 	}
 	next := cursor
 	if len(effect.Cursor) != 0 {
 		if err := effect.Cursor.Compact(); err != nil {
-			return fail("Invalid poll cursor", nil)
+			return fail("Invalid poll cursor")
 		}
 		next = sql.NullString{String: string(effect.Cursor), Valid: string(effect.Cursor) != "null"}
 	}
-	entries, err := normalizeAll(effect.Events, state.PluginSource, manifest)
+	entries, err := normalizeAll(effect.Events, state.Source, "")
 	if err != nil {
-		return fail(err.Error(), nil)
+		return fail(err.Error())
+	}
+	if effect.authorizedGitHubRead {
+		s.trustGitHub(state, entries, githubReviewRead)
 	}
 	_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
+		if err := claimPoll(q); err != nil {
+			return err
+		}
 		n, err := q.FinishPluginPoll(ctx, sqlc.FinishPluginPollParams{
-			PollCursor: next, LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}, ID: state.PluginSource.ID,
-			SourceGeneration: state.PluginSource.Generation, PluginGeneration: state.PluginGeneration,
+			PollCursor: next, LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}, ID: state.Source.ID,
+			SourceGeneration: state.Source.Generation, PluginGeneration: state.PluginGeneration,
 		})
 		if err == nil && n == 0 {
 			return errStale
@@ -158,7 +226,7 @@ func (s *Service) pollPage(ctx context.Context, state sqlc.GetSourceStateRow, ma
 		return cursor, false, nil
 	}
 	if err != nil {
-		return fail("Cannot commit poll result", err)
+		return fail("Cannot commit poll result")
 	}
 	return next, effect.Again, nil
 }

@@ -35,6 +35,9 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	if err != nil {
 		return Session{}, err
 	}
+	if isolatedEventSession(conv.ChannelKey) {
+		return Session{}, eventScopeError()
+	}
 	if scoped, err := inDelivery(ctx, s.q, conv); err != nil || scoped {
 		return Session{}, cmp.Or(err, ErrTaskConflict)
 	}

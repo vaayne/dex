@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/event"
 )
 
 func TestUserMonitorScriptWakeOnlyOnChangeAndTerminal(t *testing.T) {
@@ -359,6 +360,87 @@ func TestUserMonitorDoesNotFollowAChangedProject(t *testing.T) {
 			got := listedMonitor(t, r, id, info.ID)
 			if got.State != "cancelled" || got.Outcome != "monitor target is no longer valid" || got.Runs != 0 {
 				t.Fatalf("monitor followed a project change: %+v", got)
+			}
+		})
+	}
+}
+
+func TestUserEventMonitorKeepsTimelyMatchAfterDeadline(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"late claim", "late settlement", "unmatched", "cancelled"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startNative(t, "echo")
+			ctx := t.Context()
+			seedEventSource(t, r)
+			sessionID, source := taskParent(t, r)
+			now := time.Now()
+			r.service.now = func() time.Time { return now }
+			deadline := now.Add(time.Hour)
+
+			// Given a Monitor with a deadline and, unless unmatched, a recorded Event.
+			info, err := r.service.ToolMonitorSet(ctx, source, MonitorSetArgs{Event: &EventMonitorArgs{
+				Namespace: "source:fixture", ObjectType: "pull", ObjectKey: "1",
+				EventType: "check_suite.passed", Revision: "head", DeadlineAt: deadline.UnixMilli(),
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := strings.TrimPrefix(info.ID, "schedule-")
+			wantState := "fired"
+			if name == "unmatched" {
+				wantState = "expired"
+			} else {
+				receipt, err := event.New(r.conn, nil).Accept(ctx, event.Event{
+					SourceID: "fixture", BotID: "bot", ReceiptKey: "pass", ChangeKey: "pass",
+					Type: "check_suite.passed", Revision: "head", Objects: []event.Object{{Type: "pull", Key: "1"}},
+					OccurredAt: now.UnixMilli(), TrustedMonitor: true,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				row, err := r.q.GetMonitor(ctx, id)
+				if err != nil || row.MatchedEventID.String != receipt.EventID {
+					t.Fatalf("Monitor did not record the match before the deadline: %+v, %v", row, err)
+				}
+				now = time.UnixMilli(row.DueAt)
+			}
+			if name == "cancelled" {
+				if _, err := r.service.ToolMonitorStop(ctx, source, info.ID); err != nil {
+					t.Fatal(err)
+				}
+				wantState = "cancelled"
+			}
+
+			// When dispatch starts late or crosses the deadline before settlement.
+			if name == "late settlement" {
+				row, _, err := r.service.claimMonitor(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				now = deadline.Add(time.Second)
+				if err := r.service.finishMonitor(ctx, row, monitorResult{}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				now = deadline.Add(time.Second)
+				if err := r.service.FireDueMonitors(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Then a timely match wakes the Session, while expiry and Stop stay quiet.
+			got := listedMonitor(t, r, sessionID, info.ID)
+			if got.State != wantState {
+				t.Errorf("Monitor state = %q, want %q (outcome %q)", got.State, wantState, got.Outcome)
+			}
+			wake, err := r.q.GetSubmission(ctx, "monitor:"+id+":1")
+			if wantState == "fired" {
+				if err != nil || !strings.Contains(wake.Content, "[Source event observed:") {
+					t.Errorf("missing Source event wake: %+v, %v", wake, err)
+				}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				t.Errorf("Monitor queued a wake in state %q: %+v, %v", wantState, wake, err)
 			}
 		})
 	}

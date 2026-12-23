@@ -59,7 +59,31 @@ func (a CLITools) Expose(native *durable.ToolRegistration, tool ContextJSONTool,
 // exposeRich adds a direct CLI tool whose executor returns the native result, with images.
 func (a CLITools) exposeRich(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool, rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)) {
 	if a.tools != nil {
-		a.tools[native] = cliMCPTool{tool: tool, readOnly: readOnly, direct: true, rich: rich}
+		a.tools[native] = cliMCPTool{tool: tool, readOnly: readOnly, direct: true, rich: func(ctx context.Context, _ TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
+			return rich(ctx, args)
+		}}
+	}
+}
+
+// RegisterContext binds the same context-aware handler to native and CLI calls.
+func (a CLITools) RegisterContext(botID string, registration *durable.ToolRegistration, readOnly bool, invoke func(context.Context, TaskContext, map[string]any) (durable.ToolExecutionResult, error)) {
+	registration.Execute = BindTool(botID, func(ctx context.Context, raw any, call ToolCall) (durable.ToolExecutionResult, error) {
+		args, err := durable.FromJsonValue[map[string]any](raw)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		source, err := call.Context(ctx)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		return invoke(ctx, source, args)
+	})
+	if a.tools != nil {
+		a.tools[registration] = cliMCPTool{
+			tool:     ContextJSONTool{description: registration.Description, schema: registration.Parameters},
+			readOnly: readOnly,
+			rich:     invoke,
+		}
 	}
 }
 
@@ -166,7 +190,7 @@ type cliMCPTool struct {
 	direct    bool
 	validator *schema.Validator
 	// rich runs a validated call and returns the native result.
-	rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)
+	rich func(context.Context, TaskContext, map[string]any) (durable.ToolExecutionResult, error)
 }
 
 type cliCatalog struct {
@@ -282,7 +306,6 @@ type cliMCPGrant struct {
 type CLIMCP struct {
 	lifetime        context.Context
 	url, executable string
-	gate            ToolGate
 	handler         *mcp.StreamableHTTPHandler
 	grants          sync.Map // SHA-256 of the bearer -> cliMCPGrant
 }
@@ -304,12 +327,12 @@ func CLIProjectForTool(ctx context.Context) (CLIToolProject, bool) {
 }
 
 // NewCLIMCP creates the shared CLI grant handler. The App lifetime bounds every grant.
-func NewCLIMCP(lifetime context.Context, endpoint string, gate ToolGate) (*CLIMCP, error) {
+func NewCLIMCP(lifetime context.Context, endpoint string) (*CLIMCP, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("resolve Dex MCP bridge: %w", err)
 	}
-	a := &CLIMCP{lifetime: lifetime, url: endpoint, executable: executable, gate: gate}
+	a := &CLIMCP{lifetime: lifetime, url: endpoint, executable: executable}
 	a.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return r.Context().Value(cliMCPGrantKey{}).(*mcp.Server) //nolint:forcetypeassert // ServeHTTP sets the authorized server.
 	}, &mcp.StreamableHTTPOptions{
@@ -322,6 +345,9 @@ func NewCLIMCP(lifetime context.Context, endpoint string, gate ToolGate) (*CLIMC
 
 // GrantCLIMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
 func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source TaskContext, pin *CLIBinding) (func(), error) {
+	if eventExtension(input.Origin) != "" {
+		return nil, nil
+	}
 	command, endpoint := a.executable, a.url
 	if pin.remote != nil {
 		info := pin.remote.Info()
@@ -336,7 +362,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	if resource == nil {
 		return nil, nil
 	}
-	extensions := resource.cli.selectExtensions(b.inputExtensionEdit(input, ""))
+	extensions := resource.cli.selectExtensions(b.inputExtensionEdit(input, resource.plugins))
 	tools := resource.cli.selectTools(extensions)
 	if input.TaskDelivery {
 		for _, name := range deliveryToolNames {
@@ -394,7 +420,7 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 		// because it relays one request at a time.
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
-	cliMetaTools{tools: tools, source: source, secrets: secrets, gate: a.gate, dataDir: dataDir}.register(ctx, server)
+	cliMetaTools{tools: tools, source: source, secrets: secrets, dataDir: dataDir}.register(ctx, server)
 	token := existingToken
 	if token == "" {
 		random := make([]byte, 32)

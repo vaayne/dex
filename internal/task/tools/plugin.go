@@ -5,41 +5,45 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"strings"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
-	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
-// PluginResult is the text that the model gets from one plugin tool call. Dex keeps it as the
-// receipt of the native call.
+// PluginResult is the bounded text and status of one plugin call.
 type PluginResult struct {
 	Text    string `json:"text"`
-	IsError bool   `json:"isError,omitempty"`
+	IsError bool   `json:"isError,omitzero"`
 }
 
-// PluginLink links an object in the namespace of a plugin Source to a Task.
-type PluginLink struct {
-	TaskID string
-	Link   tasksvc.Link
-}
-
-// PluginReceipt checks that the call can write in its conversation and returns the saved
-// result of the same native call, if there is one.
+// PluginReceipt checks that the initiating input can use Tools now and returns a saved result.
 func (s *Service) PluginReceipt(ctx context.Context, c engine.TaskContext, action string) (PluginResult, bool, error) {
-	if c.Key == "" || !strings.HasPrefix(c.Key, c.BotID+"/") {
+	if !strings.HasPrefix(c.Key, c.BotID+"/") {
 		return PluginResult{}, false, invalid("a durable tool key is required")
 	}
-	conv, source, err := caller(ctx, s.q, c)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return PluginResult{}, false, err
 	}
-	prior, err := s.q.GetOperation(ctx, c.Key)
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+	conv, source, err := caller(ctx, q, c)
+	if err != nil {
+		return PluginResult{}, false, err
+	}
+	if conv.AbortPending != 0 || source.Source == db.SourceEvent ||
+		source.Source == db.SourceEventReport || source.Source == db.SourceDream {
+		return PluginResult{}, false, invalid("this Session or input cannot use plugin tools")
+	}
+	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
+		return PluginResult{}, false, err
+	}
+	prior, err := q.GetOperation(ctx, c.Key)
 	if errors.Is(err, sql.ErrNoRows) {
-		return PluginResult{}, false, session.CheckToolWrite(ctx, s.q, conv, source)
+		return PluginResult{}, false, nil
 	}
 	if err != nil {
 		return PluginResult{}, false, err
@@ -52,21 +56,18 @@ func (s *Service) PluginReceipt(ctx context.Context, c engine.TaskContext, actio
 	return out, err == nil, err
 }
 
-// RecordPlugin commits the result of a plugin tool call, its links, and its receipt in one
-// transaction. check runs first in the transaction. An error from check or from a link
-// commits nothing.
-func (s *Service) RecordPlugin(ctx context.Context, c engine.TaskContext, action string, result PluginResult, links []PluginLink, check func(context.Context, *sqlc.Queries) error) (PluginResult, error) {
-	return mutate(ctx, s, c, action, func(q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (PluginResult, error) {
-		if err := check(ctx, q); err != nil {
-			return PluginResult{}, err
-		}
-		for _, l := range links {
-			task, err := linkObject(ctx, q, ledger, actor, source, now, l.TaskID, l.Link)
-			if err != nil {
-				return PluginResult{}, err
-			}
-			result.Text += fmt.Sprintf("\nLinked %s to Task %s.", l.Link.Name, tasksvc.FormatKey(task.Number))
-		}
-		return result, nil
+// RecordPlugin stores a receipt even if the initiating input stopped after dispatch.
+func (s *Service) RecordPlugin(ctx context.Context, c engine.TaskContext, action string, result PluginResult) error {
+	conv, source, err := session.ToolSource(ctx, s.q, c)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	_, err = s.q.CreateOperation(ctx, sqlc.CreateOperationParams{
+		Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data),
 	})
+	return err
 }

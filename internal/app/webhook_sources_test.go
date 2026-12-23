@@ -7,7 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json/jsontext"
+
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -23,7 +23,7 @@ import (
 
 const pluginSettings = "/api/settings/plugins"
 
-func TestUserTracksASignedSourceAndSharesTheModelVMBudget(t *testing.T) {
+func TestUserTracksASignedSourceAndHasAnIndependentVMBudget(t *testing.T) {
 	// This test exhausts a process-wide budget. Keep it separate from parallel tests.
 	const accessToken = "test-plugin-management-access-token"
 	const secret = "test-webhook-secret-for-calendar-deliveries"
@@ -34,35 +34,31 @@ func TestUserTracksASignedSourceAndSharesTheModelVMBudget(t *testing.T) {
 		t.Helper()
 		pluginRequest(t, d, method, path, accessToken, body, out, want)
 	}
-	// Given a protected workspace. The Owner must install the built-in and confirm its wildcard.
+	// Given a protected workspace. The Owner must install the built-in and confirm its credentials.
 	d.must(t, http.MethodGet, pluginSettings, nil, nil, http.StatusUnauthorized)
 	var list api.PluginList
 	admin(http.MethodGet, pluginSettings, nil, &list, http.StatusOK)
 	i := slices.IndexFunc(list.Builtins, func(p api.PluginPackageView) bool { return p.Manifest.Name == "webhook" })
-	if !list.Available || len(list.Installed) != 0 || i < 0 || len(list.Builtins[i].Permissions.Events["*"].May) != 2 {
-		t.Fatalf("built-in is not offered with its wildcard permissions: %+v", list)
+	if !list.Available || len(list.Installed) != 0 || i < 0 || list.Builtins[i].Permissions.Sources == nil || !slices.Equal(list.Builtins[i].Permissions.Sources.Secrets, []string{"webhookSecret"}) {
+		t.Fatalf("built-in is not offered with its credential names: %+v", list)
 	}
 	pkg := list.Builtins[i]
-	wrong := pkg.Permissions
-	wrong.Objects = []string{"event"}
-	request := api.InstallPluginJSONBody{Builtin: new("webhook"), Digest: pkg.Digest, Permissions: jsontext.Value(taskJSON(t, wrong))}
-	admin(http.MethodPost, pluginSettings, request, nil, http.StatusConflict)
-	request.Permissions = jsontext.Value(strings.Replace(taskJSON(t, pkg.Permissions), `{`, `{"unknownPermission":true,`, 1))
+	request := api.InstallPluginJSONBody{Builtin: new("webhook"), Digest: pkg.Digest}
 	admin(http.MethodPost, pluginSettings, request, nil, http.StatusConflict)
 	if n := count(t, conn, "SELECT count(*) FROM plugins"); n != 0 {
 		t.Fatalf("permission mismatch installed %d packages", n)
 	}
-	request.Permissions = jsontext.Value(taskJSON(t, pkg.Permissions))
+	request.Permissions = pkg.Permissions
 	var installed api.InstalledPlugin
 	admin(http.MethodPost, pluginSettings, request, &installed, http.StatusOK)
-	if installed.Enabled {
+	if installed.Sources == nil || installed.Sources.Enabled {
 		t.Fatal("a new install is already enabled")
 	}
-	admin(http.MethodPut, pluginSettings+"/webhook/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
-	sources := pluginSettings + "/webhook/sources"
-	var source api.PluginSource
-	admin(http.MethodPost, sources, api.PluginSourceSettings{Name: "Calendar", Enabled: true, Config: api.PluginConfig{}, TaskBotId: "default"}, &source, http.StatusCreated)
-	if source.Id == "" || source.HookPath != "/hooks/"+source.Id {
+	admin(http.MethodPut, pluginSettings+"/webhook/modules/sources/enabled", api.PluginModuleEnableInput{Enabled: true, Digest: pkg.Digest}, nil, http.StatusOK)
+	sources := "/api/settings/sources"
+	var source api.Source
+	admin(http.MethodPost, sources, api.CreateSourceInput{Name: "Calendar", Enabled: true, Config: api.PluginConfig{}, Plugin: "webhook", BotId: "default"}, &source, http.StatusCreated)
+	if source.Id == "" || source.SessionId == 0 || source.HookPath == nil || *source.HookPath != "/hooks/sources/"+source.Id {
 		t.Fatalf("Source has no generated hook path: %+v", source)
 	}
 	path := sources + "/" + source.Id
@@ -73,21 +69,21 @@ func TestUserTracksASignedSourceAndSharesTheModelVMBudget(t *testing.T) {
 	if strings.Contains(string(view), secret) {
 		t.Fatal("Source response included its secret")
 	}
-	// The public hook accepts the old wire format, including an arbitrary event and object type.
+	// The public hook accepts an arbitrary event and object type.
 	body := `{ "type":"calendar.meeting.created", "changeKey":"event-1:v1", "objects":[{"type":"custom meeting","key":"meet-1"}], "title":"Réunion", "occurredAt":"2026-11-21T03:00:00Z" }` + "\n"
-	signedPluginDelivery(t, d, source.HookPath, secret, "d1", body, http.StatusNoContent)
-	signedPluginDelivery(t, d, source.HookPath, secret, "d1", body, http.StatusNoContent)
-	signedPluginDelivery(t, d, source.HookPath, secret, "distinct-receipt", body, http.StatusNoContent)
-	signedPluginDelivery(t, d, source.HookPath, "wrong-key", "d2", body, http.StatusUnauthorized)
+	signedPluginDelivery(t, d, *source.HookPath, secret, "d1", body, http.StatusNoContent)
+	signedPluginDelivery(t, d, *source.HookPath, secret, "d1", body, http.StatusNoContent)
+	signedPluginDelivery(t, d, *source.HookPath, secret, "distinct-receipt", body, http.StatusNoContent)
+	signedPluginDelivery(t, d, *source.HookPath, "wrong-key", "d2", body, http.StatusUnauthorized)
 	if n := count(t, conn, "SELECT count(*) FROM events"); n != 1 {
 		t.Fatalf("want one committed Event, got %d", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM tasks WHERE title = 'Réunion'"); n != 1 {
-		t.Fatalf("want one routed Task, got %d", n)
+	if n := count(t, conn, "SELECT count(*) FROM tasks WHERE title = 'Réunion'"); n != 0 {
+		t.Fatalf("want no automatic Tasks, got %d", n)
 	}
-	admin(http.MethodPut, pluginSettings+"/webhook/enabled", map[string]bool{"enabled": false}, nil, http.StatusNoContent)
-	signedPluginDelivery(t, d, source.HookPath, secret, "d2", body, http.StatusNotFound)
-	admin(http.MethodPut, pluginSettings+"/webhook/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
+	admin(http.MethodPut, pluginSettings+"/webhook/modules/sources/enabled", api.PluginModuleEnableInput{Enabled: false, Digest: pkg.Digest}, nil, http.StatusOK)
+	signedPluginDelivery(t, d, *source.HookPath, secret, "d2", body, http.StatusNotFound)
+	admin(http.MethodPut, pluginSettings+"/webhook/modules/sources/enabled", api.PluginModuleEnableInput{Enabled: true, Digest: pkg.Digest}, nil, http.StatusOK)
 
 	// An authenticated model caller can use code mode before the shared budget is full.
 	var main sessionListItem
@@ -114,36 +110,44 @@ func TestUserTracksASignedSourceAndSharesTheModelVMBudget(t *testing.T) {
 			}
 			defer release()
 		}
+		signedPluginDelivery(t, d, *source.HookPath, secret, "still-available", body, http.StatusNoContent)
+		for range 4 {
+			release, err := vmbudget.PluginOptions(dataDir).AcquireWorker()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+		}
 		// The size check precedes VM admission, even under saturation.
-		signedPluginDelivery(t, d, source.HookPath, secret, "large", strings.Repeat("x", (1<<20)+1), http.StatusRequestEntityTooLarge)
-		signedPluginDelivery(t, d, source.HookPath, secret, "d2", body, http.StatusServiceUnavailable)
+		signedPluginDelivery(t, d, *source.HookPath, secret, "large", strings.Repeat("x", (1<<20)+1), http.StatusRequestEntityTooLarge)
+		signedPluginDelivery(t, d, *source.HookPath, secret, "d2", body, http.StatusServiceUnavailable)
 		callModel(`text("cannot start")`, vmbudget.ErrFull.Error())
 	}()
 	if n := count(t, conn, "SELECT count(*) FROM events"); n != 1 {
 		t.Fatalf("rejected deliveries wrote Events: %d", n)
 	}
 	admin(http.MethodDelete, pluginSettings+"/webhook", nil, nil, http.StatusNoContent)
-	signedPluginDelivery(t, d, source.HookPath, secret, "d2", body, http.StatusNotFound)
-	if n := count(t, conn, "SELECT count(*) FROM plugin_sources"); n != 0 {
+	signedPluginDelivery(t, d, *source.HookPath, secret, "d2", body, http.StatusNotFound)
+	if n := count(t, conn, "SELECT count(*) FROM sources"); n != 0 {
 		t.Fatalf("deleted plugin left %d Sources", n)
 	}
 	if n := count(t, conn, "SELECT count(*) FROM vault_entries WHERE kind = 'credential' AND name = 'plugin-source/"+source.Id+"'"); n != 0 {
 		t.Fatalf("deleted plugin left %d vault credentials", n)
 	}
-	t.Logf("artifact: webhook=%s, digest=%s, one Event and one Task", source.HookPath, pkg.Digest)
+	t.Logf("artifact: webhook=%s, digest=%s, one Event and no Tasks", *source.HookPath, pkg.Digest)
 }
 
-func TestUserInstallsOnlyValidPackagesAndGetsOnlyConfirmedEventRights(t *testing.T) {
-	t.Parallel()
+func TestUserInstallsOnlyValidPackagesAndConfirmsSourcePermissions(t *testing.T) {
+	// The timeout case holds a process-wide plugin slot.
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
 	conn := controlWriteDB(t, dir)
-	const manifest = `{"apiVersion":1,"name":"custom","version":"1","config":{"schema":{},"secrets":[]},"trigger":{"webhook":{"maxBody":4096},"objects":["issue"],"events":{"opened":{"may":[]},"*":{"may":["createTask"]}}}}`
+	const manifest = `{"apiVersion":2,"name":"custom","version":"1","sources":{"config":{"schema":{"type":"object"},"secrets":[]},"webhook":{"maxBody":4096}}}`
 	const script = `(()=>{ globalThis.dexPlugin = {webhook({body}) {
 const {type,count,status=204,objectType="issue"} = JSON.parse(body);
 if (type === "timeout") { for (;;) {} }
-const events = Array.from({length:count}, (_, i) => ({id:type+i,type,objects:[{type:objectType,key:type+i}],occurredAt:"2026-11-21T03:00:00Z"}));
-return {response:{status},events};
+const events = Array.from({length:count}, (_, i) => ({changeKey:type+i,type,objects:[{type:objectType,key:type+i}],occurredAt:"2026-11-21T03:00:00Z"}));
+return {response:{status},receiptKey:type,events};
 }}; })();`
 	prepare := func(m, js string, extra bool) api.PluginPackageInput {
 		return api.PluginPackageInput{Package: new(zipForPluginTest(t, m, js, extra))}
@@ -151,7 +155,7 @@ return {response:{status},events};
 	inspect := func(in api.PluginPackageInput) api.InstallPluginJSONBody {
 		var preview api.PluginPackageView
 		d.must(t, http.MethodPost, pluginSettings+"/inspect", in, &preview, http.StatusOK)
-		return api.InstallPluginJSONBody{Package: in.Package, Permissions: jsontext.Value(taskJSON(t, preview.Permissions)), Digest: preview.Digest}
+		return api.InstallPluginJSONBody{Package: in.Package, Permissions: preview.Permissions, Digest: preview.Digest}
 	}
 	// Given packages that cannot be installed.
 	for _, noHandler := range []string{`(()=>{ globalThis.dexPlugin = {}; })();`, `return true;`} {
@@ -161,7 +165,7 @@ return {response:{status},events};
 	for _, bad := range []api.PluginPackageInput{
 		prepare(manifest, script, true),
 		prepare(manifest, strings.Repeat(" ", (5<<20)+1), false),
-		prepare(strings.Replace(manifest, `"apiVersion":1`, `"apiVersion":1,"permissions":{}`, 1), script, false),
+		prepare(strings.Replace(manifest, `"apiVersion":2`, `"apiVersion":2,"permissions":{}`, 1), script, false),
 	} {
 		d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Package: bad.Package}, nil, http.StatusBadRequest)
 	}
@@ -170,58 +174,35 @@ return {response:{status},events};
 	}
 	valid := inspect(prepare(manifest, script, false))
 	d.must(t, http.MethodPost, pluginSettings, valid, nil, http.StatusOK)
-	nextManifest := strings.ReplaceAll(strings.Replace(manifest, `"version":"1"`, `"version":"2"`, 1), `"*"`, `"other"`)
+	nextManifest := strings.Replace(manifest, `"version":"1"`, `"version":"2"`, 1)
 	update := inspect(prepare(nextManifest, script, false))
 	badUpdate := update
-	badUpdate.Permissions = jsontext.Value(`{"secrets":[],"objects":["issue"],"events":{}}`)
+	badUpdate.Permissions = api.PluginPermissions{}
 	d.must(t, http.MethodPost, pluginSettings, badUpdate, nil, http.StatusConflict)
 	if n := count(t, conn, "SELECT count(*) FROM plugins WHERE digest = '"+valid.Digest+"'"); n != 1 {
 		t.Fatal("failed update changed the installed digest")
 	}
 
-	base := pluginSettings + "/custom"
-	d.must(t, http.MethodPut, base+"/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
-	settings := api.PluginSourceSettings{Name: "Routed", Enabled: true, Config: api.PluginConfig{}, TaskBotId: "default", HoldUnmatched: true}
-	var routed, unrouted api.PluginSource
-	d.must(t, http.MethodPost, base+"/sources", settings, &routed, http.StatusCreated)
-	settings.Name, settings.TaskBotId = "Unrouted", ""
-	d.must(t, http.MethodPost, base+"/sources", settings, &unrouted, http.StatusCreated)
-
-	// An exact record-only rule overrides the wildcard. A create right still needs a Bot.
-	for _, step := range []struct {
-		path, body string
-		status     int
-	}{
-		{routed.HookPath, `{"type":"opened","count":1}`, 204},
-		{unrouted.HookPath, `{"type":"other","count":1}`, 204},
-		{routed.HookPath, `{"type":"other","count":1,"objectType":"missing"}`, 500},
-		{routed.HookPath, `{"type":"other","count":101}`, 500},
-		{routed.HookPath, `{"type":"other","count":1,"status":400}`, 500},
-	} {
-		signedPluginDelivery(t, d, step.path, "", "ignored", step.body, step.status)
-	}
-	if n := count(t, conn, "SELECT count(*) FROM events"); n != 2 {
-		t.Fatalf("want two Events, got %d", n)
-	}
-	if n := count(t, conn, "SELECT count(*) FROM tasks"); n != 0 {
-		t.Fatalf("want no Tasks, got %d", n)
-	}
-	if n := count(t, conn, "SELECT count(*) FROM event_holds"); n != 1 {
-		t.Fatalf("only the event with a declared right may be held, got %d", n)
-	}
-	d.must(t, http.MethodGet, base+"/sources/"+routed.Id, nil, &routed)
-	if routed.LastError == "" {
+	d.must(t, http.MethodPut, pluginSettings+"/custom/modules/sources/enabled", api.PluginModuleEnableInput{Digest: valid.Digest, Enabled: true}, nil)
+	var routed api.Source
+	d.must(t, http.MethodPost, "/api/settings/sources", api.CreateSourceInput{Plugin: "custom", BotId: "default", Name: "Calendar", Enabled: true, Config: api.PluginConfig{}}, &routed, http.StatusCreated)
+	path := "/api/settings/sources/" + routed.Id
+	hook := *routed.HookPath
+	signedPluginDelivery(t, d, hook, "", "opened", `{"type":"opened","count":2}`, 204)
+	signedPluginDelivery(t, d, hook, "", "oversize", `{"type":"other","count":101}`, 500)
+	d.must(t, http.MethodGet, path, nil, &routed)
+	if routed.LastError == nil || *routed.LastError == "" {
 		t.Fatal("the invalid result is missing from Source diagnostics")
 	}
-	signedPluginDelivery(t, d, routed.HookPath, "", "time-limit", `{"type":"timeout","count":1}`, 500)
-	d.must(t, http.MethodGet, base+"/sources/"+routed.Id, nil, &routed)
-	if !strings.Contains(routed.LastError, "timeout") {
-		t.Fatalf("expected a timeout in Source diagnostics, got %q", routed.LastError)
+	signedPluginDelivery(t, d, hook, "", "time-limit", `{"type":"timeout","count":1}`, 500)
+	d.must(t, http.MethodGet, path, nil, &routed)
+	if routed.LastError == nil || !strings.Contains(*routed.LastError, "timeout") {
+		t.Fatalf("expected a timeout in Source diagnostics, got %v", routed.LastError)
 	}
-	// If the commit barrier fails after routing, the receipt, Event, and Task all roll back.
-	execSQL(t, conn, `CREATE TRIGGER fail_delivery_commit BEFORE UPDATE OF last_run ON plugin_sources
+	// If the commit barrier fails after intake, the receipt and Event all roll back.
+	execSQL(t, conn, `CREATE TRIGGER fail_delivery_commit BEFORE UPDATE OF last_run ON sources
 	WHEN new.last_error = '' BEGIN SELECT RAISE(ABORT, 'test delivery write failure'); END`)
-	signedPluginDelivery(t, d, routed.HookPath, "", "transaction-failure", `{"type":"other","count":1}`, 500)
+	signedPluginDelivery(t, d, hook, "", "transaction-failure", `{"type":"other","count":1}`, 500)
 	if n := count(t, conn, "SELECT count(*) FROM events"); n != 2 {
 		t.Fatalf("failed delivery left Events: %d", n)
 	}
@@ -229,22 +210,17 @@ return {response:{status},events};
 		t.Fatalf("failed delivery left Tasks: %d", n)
 	}
 	execSQL(t, conn, `DROP TRIGGER fail_delivery_commit`)
-	signedPluginDelivery(t, d, routed.HookPath, "", "transaction-retry", `{"type":"other","count":1}`, 204)
-	if n := count(t, conn, "SELECT count(*) FROM tasks"); n != 1 {
-		t.Fatalf("retry did not route the Event: %d Tasks", n)
+	signedPluginDelivery(t, d, hook, "", "transaction-retry", `{"type":"other","count":1}`, 204)
+	if n := count(t, conn, "SELECT count(*) FROM events"); n != 3 {
+		t.Fatalf("retry left %d events", n)
 	}
-
 	var updated api.InstalledPlugin
-	d.must(t, http.MethodPut, base+"/config", map[string]any{"mailbox": "alerts"}, nil, http.StatusNoContent)
 	d.must(t, http.MethodPost, pluginSettings, update, &updated, http.StatusOK)
-	if !updated.Enabled || updated.Manifest.Version != "2" || updated.Digest != update.Digest || updated.Config["mailbox"] != "alerts" {
-		t.Fatalf("update lost installed settings: %+v", updated)
+	if updated.Manifest.Version != "2" || updated.Digest != update.Digest {
+		t.Fatalf("update failed: %+v", updated)
 	}
-	d.must(t, http.MethodGet, base+"/sources/"+routed.Id, nil, &routed)
-	signedPluginDelivery(t, d, routed.HookPath, "", "no-type-rule", `{"type":"unknown","count":1}`, 500)
-	settings.Enabled = false
-	d.must(t, http.MethodPut, base+"/sources/"+routed.Id, settings, &routed)
-	signedPluginDelivery(t, d, routed.HookPath, "", "disabled-source", `{"type":"other","count":1}`, 404)
+	d.must(t, http.MethodPut, path, api.SourceSettings{Name: routed.Name, Config: routed.Config, Enabled: false}, &routed)
+	signedPluginDelivery(t, d, hook, "", "disabled-source", `{"type":"other","count":1}`, 404)
 }
 
 func zipForPluginTest(t *testing.T, manifest, script string, extra bool) string {

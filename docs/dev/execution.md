@@ -52,20 +52,11 @@ indexes. Project, Runner, and memory provenance sections follow the indexes.
 PiG keeps section positions from an existing baseline until it writes a new
 one. Interactive turns have one role section: Main, work, or Child.
 
-Each JS plugin that the Owner selects for a bot adds one optional extension,
-`plugin:<name>`. See [plugin tools](plugins.md#tools). A plugin tool cannot
-replace a tool of another extension. The engine leaves out a plugin tool with
-a name that is already in use and logs a warning.
-
-The last built-in extension is `tool-gate`. It holds the one native
-`beforeTool` hook, and it calls `Config.ToolGate` for each model and code mode
-call after PiG validates the arguments. An extension edit cannot remove it,
-and a Bot does not open with a `beforeTool` hook in another extension. A
-non-empty block reason or an error denies the call, and the gate never parks
-it. `GateCall.Pin` saves the allowed state in the task memo, and
-`ToolCall.Pinned` reads it when the tool starts. The app gate runs the
-[tool policies](plugins.md#tool-policies) and the
-[tool approval](sessions.md#tool-approval).
+Native Deferred registration supplies selected Plugin Tools to the model and
+code mode. Connected CLI tool descriptors bind to those same registrations.
+Each call checks current grants and the initiating turn before execution.
+Plugin Tools use `ReplayUnsafe`. See [Plugin Tools](plugins.md#tools) for
+discovery, eligible turns, and authorization.
 
 `engine.BindTool` gives a tool its execution session and operation key. The tool
 can resolve the initiating request and the other inputs in the run. The engine

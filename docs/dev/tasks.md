@@ -97,8 +97,7 @@ question open. Selecting an account on the card answers that question.
   `task_read` and passes it as `answersQuestionId` to `task_post`. The Board
   sends the same field to `POST /api/tasks/{taskKey}/entries`. Dex records
   the answer and closes only that open question in the current generation.
-- For a tool approval, the Owner answers in the original Session. A Timeline
-  post cannot approve an action or expand authorization.
+  A Timeline post cannot approve an external action or expand authorization.
 
 ## Session admission and access
 
@@ -125,7 +124,7 @@ it remains bound to its own delivery for input admission.
   of an `in_progress` Task can submit `in_review`. It must supply a nonempty
   `result`, resolve all blockers, and finish other live work first.
 
-The Owner retains HTTP control. Task access grants no tool approvals.
+The Owner retains HTTP control. Task access cannot authorize external actions.
 
 A reopen, cancel, close, stop, or reassignment fences the old generation: it
 clears the responsible Session, cancels its Monitors, and stops the old
@@ -168,10 +167,11 @@ Use `monitor_create`, `monitor_list`, and `monitor_stop` for reminders,
 checks, Processes, and trusted Source events. One Monitor is one `monitors`
 row; the arguments select the kind. A top-level Session (including a Task's
 responsible Session) can monitor an exact trusted Source event routed to its
-Bot by setting the namespace, object, event type, revision, and deadline; no
-prior `task_objects` link is required. A matching observation can predate
-registration, and a different revision does not satisfy the condition. Outside
-delivery, a match queues a normal Monitor wake, not a Board decision. In a
+Bot by specifying the Source, object, event type, revision, and deadline. Dex
+checks for a match during intake and again at Monitor registration. A matching
+observation can predate registration. The revision must match exactly. A
+trusted match wakes the waiter directly. Outside delivery it queues a normal
+Monitor wake. In a
 Task's delivery Session, scheduled event Monitors also appear as `wait`
 blockers on the Task, and a match queues a scoped `monitor_ended` decision.
 A scheduled timer counts as live work and does not block the Task.
@@ -212,13 +212,14 @@ uncertain command. A legacy active Task with ambiguous scope keeps
 
 ## Sources and held events
 
-An object link routes later Source events to the Task Timeline. An event
-Monitor waits for a matching event. A link alone does not block delivery.
+New Source Events enter intake and optional
+[triage](sessions.md#event-sessions). Main decides whether to act on a report
+under its existing permissions.
 
-A Source can hold unmatched or conflicting events for the Owner. The Owner
-can dismiss a held event or attach it to an open Task. Attaching it records
-the event and links free objects for future routing. It does not resolve a
-wait or wake a Session.
+The Board retains historical held Events and object links. The Owner can
+dismiss a held Event or attach it to an open Task. Attaching it records the
+Event and links available objects. An Event Monitor uses its own explicit
+match criteria and does not require an object link.
 
 ## Storage and HTTP contract
 

@@ -73,14 +73,14 @@ gen_plugins() {
     local work
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' RETURN
-    for name in webhook github; do
+    for name in webhook github rss; do
       bun build "plugins/$name/src/index.ts" --target=browser --format=iife --minify --outfile "$work/$name/index.js"
       diff -u "plugins/$name/dist/index.js" "$work/$name/index.js"
     done
     rm -rf "$work"
     trap - RETURN
   else
-    for name in webhook github; do
+    for name in webhook github rss; do
       out="plugins/$name/dist/index.js"
       bun build "plugins/$name/src/index.ts" --target=browser --format=iife --minify --outfile "$out"
     done

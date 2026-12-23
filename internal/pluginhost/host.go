@@ -1,4 +1,4 @@
-// Package pluginhost installs and runs JS plugins: Triggers, Tools, and the task.changed Hook.
+// Package pluginhost installs and runs JS plugins: Sources and Tools.
 // Only the host commits effects.
 package pluginhost
 
@@ -8,14 +8,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
-	"uuid"
 
 	"github.com/Pi-in-Go/PiG/codemode"
 	"github.com/vaayne/dex/internal/api"
@@ -33,22 +29,20 @@ var (
 
 // Service owns the installed packages, Sources, and their runtime.
 type Service struct {
-	db       *sql.DB
-	q        *sqlc.Queries
-	events   *event.Service
-	vault    *vault.Store
-	sandbox  *codemode.Sandbox
-	builtins map[string]bundle
+	EventSessionModelReady func(context.Context, string, int64) error
+	db                     *sql.DB
+	q                      *sqlc.Queries
+	events                 *event.Service
+	vault                  *vault.Store
+	sandbox                *codemode.Sandbox
+	builtins               map[string]bundle
 	// fetchClient sends dex.fetch requests after the origin check.
 	fetchClient *http.Client
 	now         func() time.Time
 	// receipts commits tool results with the Task tool receipts. toolsChanged reloads Bot tools.
 	receipts     *tasktools.Service
 	toolsChanged func(botID string)
-	// hookRetry is the first retry delay of a failed Hook call. Only the Hook worker uses hookDelays.
-	hookRetry  time.Duration
-	hookWake   chan struct{}
-	hookDelays map[string]hookDelay
+	pollMu       sync.Mutex
 	// Orders management writes and the short webhook snapshot that reads the vault.
 	// Never hold this lock while reading a request body or running a VM.
 	mu sync.RWMutex
@@ -59,7 +53,6 @@ type Service struct {
 func New(conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir string, builtins []Builtin, client *http.Client) (*Service, error) {
 	s := &Service{
 		db: conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now,
-		hookRetry: HookRetry, hookWake: make(chan struct{}, 1), hookDelays: map[string]hookDelay{},
 	}
 	if s.fetchClient == nil {
 		s.fetchClient = newFetchClient()
@@ -82,8 +75,8 @@ func New(conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir 
 	if runtime.GOOS != "ios" {
 		var err error
 		// The global reads s.fetchClient at call time, so a test can replace it after New.
-		s.sandbox, err = newSandbox(dataDir, func(ctx context.Context, origins []string, a fetchRequest) (fetchResponse, error) {
-			return fetch(ctx, s.fetchClient, origins, a)
+		s.sandbox, err = newSandbox(dataDir, func(ctx context.Context, info callInfo, a fetchRequest) (fetchResponse, error) {
+			return fetch(ctx, s.fetchClient, info, a)
 		})
 		if err != nil {
 			return nil, err
@@ -97,13 +90,6 @@ func (s *Service) Close() error {
 		return s.sandbox.Close()
 	}
 	return nil
-}
-
-// SetHookRetry sets the first retry delay of a failed Hook call. Call it before RunHooks.
-func (s *Service) SetHookRetry(d time.Duration) {
-	if s != nil && d > 0 {
-		s.hookRetry = d
-	}
 }
 
 func (s *Service) available() bool { return s != nil && s.sandbox != nil }
@@ -134,33 +120,39 @@ func (s *Service) loadPackage(input api.PluginPackageInput) (bundle, error) {
 	if err != nil {
 		return bundle{}, invalid(err.Error())
 	}
+	if _, reserved := s.builtins[pkg.view.Manifest.Name]; reserved {
+		return bundle{}, invalid("the package name belongs to a built-in plugin")
+	}
 	return pkg, nil
 }
 
-func installed(row sqlc.GetInstalledPluginRow) (api.InstalledPlugin, error) {
+func (s *Service) installed(ctx context.Context, row sqlc.GetInstalledPluginRow) (api.InstalledPlugin, error) {
 	m, err := parseManifest([]byte(row.Manifest))
 	if err != nil {
 		return api.InstalledPlugin{}, err
 	}
-	config, err := decodeConfig(row.Config)
-	out := api.InstalledPlugin{Digest: row.Digest, Manifest: m, Permissions: permissions(m), Enabled: row.Enabled != 0, Config: config}
-	// A Hook has state after its first enable.
-	if hasHook(m) && row.HookCursor.Valid {
-		out.Hook = &api.PluginHookState{EntryId: row.HookCursor.Int64, Failures: int(row.HookFailures), LastError: row.HookError}
+	out := api.InstalledPlugin{Digest: row.Digest, Manifest: m, Permissions: permissions(m)}
+	if m.Sources != nil {
+		out.Sources = &api.PluginModuleStatus{Enabled: row.SourcesEnabled != 0}
 	}
-	return out, err
-}
-
-func sourceView(row sqlc.PluginSource) (api.PluginSource, error) {
-	config, err := decodeConfig(row.Config)
-	p := api.PluginSource{
-		Id: row.ID, Name: row.Name, Enabled: row.Enabled != 0, Config: config, TaskBotId: row.TaskBotID, HoldUnmatched: row.HoldUnmatched != 0,
-		HookPath: "/hooks/" + row.ID, LastError: row.LastError,
+	if m.Tools != nil {
+		config, err := decodeConfig(row.ToolsConfig)
+		if err != nil {
+			return out, err
+		}
+		secrets, err := s.pluginCredentials(ctx, toolsCredentialName(row.Name))
+		if err != nil {
+			return out, err
+		}
+		out.Tools = &api.PluginToolsStatus{
+			Enabled: row.ToolsEnabled != 0, Config: config,
+			ConfiguredSecrets: configuredSecrets(m.Tools.Config.Secrets, secrets),
+		}
+		if identity, ok := config["identity"].(string); ok && identity != "" {
+			out.Tools.Identity = new(identity)
+		}
 	}
-	if row.LastRun.Valid {
-		p.LastRun = new(row.LastRun.Int64)
-	}
-	return p, err
+	return out, nil
 }
 
 func decodeConfig(data string) (cfg api.PluginConfig, err error) {
@@ -168,85 +160,28 @@ func decodeConfig(data string) (cfg api.PluginConfig, err error) {
 	return cfg, err
 }
 
-func mergeConfig(wide, narrow api.PluginConfig) api.PluginConfig {
-	merged := maps.Clone(wide)
-	maps.Copy(merged, narrow)
-	return merged
-}
-
-func checkConfig(m api.PluginManifest, config api.PluginConfig) error {
+func checkConfig(schemaConfig api.PluginConfig, config api.PluginConfig) error {
 	if config == nil {
 		return errors.New("config must be an object")
 	}
-	schema, err := configSchema(m.Config.Schema)
+	schema, err := configSchema(schemaConfig)
 	if err != nil {
-		return err
+		return errors.New("cannot compile the module configuration schema")
 	}
-	return schema.Validate(map[string]any(config))
+	if schema.Validate(map[string]any(config)) != nil {
+		return errors.New("config does not match the module schema")
+	}
+	return nil
 }
 
-func (s *Service) saveSource(ctx context.Context, name, id string, settings api.PluginSourceSettings) (api.PluginSource, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	row, err := s.q.GetInstalledPlugin(ctx, name)
-	if err != nil {
-		return api.PluginSource{}, err
-	}
-	plugin, err := installed(row)
-	if err != nil {
-		return api.PluginSource{}, err
-	}
-	settings.Name = strings.TrimSpace(settings.Name)
-	if settings.Name == "" || utf8.RuneCountInString(settings.Name) > 160 || settings.Config == nil {
-		return api.PluginSource{}, invalid("enter a Source name up to 160 characters and a config object")
-	}
-	if err := checkConfig(plugin.Manifest, mergeConfig(plugin.Config, settings.Config)); err != nil {
-		return api.PluginSource{}, invalid(err.Error())
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return api.PluginSource{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := s.q.WithTx(tx)
-	if settings.TaskBotId != "" {
-		if err := q.LockBotWriter(ctx); err != nil {
-			return api.PluginSource{}, err
-		}
-		exists, err := q.BotExists(ctx, settings.TaskBotId)
-		if err != nil {
-			return api.PluginSource{}, err
-		}
-		if !exists {
-			return api.PluginSource{}, invalid("select an existing Bot for new Tasks")
+func configuredSecrets(declared []string, secrets map[string]string) []string {
+	out := []string{}
+	for _, name := range declared {
+		if secrets[name] != "" {
+			out = append(out, name)
 		}
 	}
-
-	config, err := json.Marshal(settings.Config)
-	if err != nil {
-		return api.PluginSource{}, err
-	}
-	var source sqlc.PluginSource
-	if id == "" {
-		source, err = q.CreatePluginSource(ctx, sqlc.CreatePluginSourceParams{
-			ID: uuid.NewV4().String(), PluginName: name, Name: settings.Name, Enabled: flag(settings.Enabled), Config: string(config),
-			TaskBotID: settings.TaskBotId, HoldUnmatched: flag(settings.HoldUnmatched),
-		})
-	} else {
-		source, err = q.UpdatePluginSource(ctx, sqlc.UpdatePluginSourceParams{
-			ID: id, PluginName: name, Name: settings.Name, Enabled: flag(settings.Enabled), Config: string(config),
-			TaskBotID: settings.TaskBotId, HoldUnmatched: flag(settings.HoldUnmatched),
-		})
-	}
-	if err != nil {
-		return api.PluginSource{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return api.PluginSource{}, err
-	}
-	// The tool arguments list the enabled Sources.
-	s.notifyTools(ctx, name)
-	return sourceView(source)
+	return out
 }
 
 func invalid(message string) error { return fmt.Errorf("%w: %s", ErrInvalid, message) }
@@ -268,13 +203,17 @@ func affected(n int64, err error) error {
 func credentialName(id string) string { return "plugin-source/" + id }
 
 func (s *Service) sourceSecrets(ctx context.Context, id string) (map[string]string, error) {
-	value, err := s.vault.Credential(ctx, credentialName(id))
+	return s.pluginCredentials(ctx, credentialName(id))
+}
+
+func (s *Service) pluginCredentials(ctx context.Context, name string) (map[string]string, error) {
+	value, err := s.vault.Credential(ctx, name)
 	values := map[string]string{}
 	if err != nil || value == "" {
 		return values, err
 	}
 	if err := json.Unmarshal([]byte(value), &values); err != nil {
-		return nil, errors.New("invalid Source credentials in vault")
+		return nil, errors.New("invalid plugin credentials in vault")
 	}
 	return values, nil
 }
@@ -302,4 +241,9 @@ func (s *Service) commitWithCredentials(ctx context.Context, changes map[string]
 		}
 	}
 	return tx.Commit()
+}
+
+func (s *Service) isBuiltin(state sqlc.GetSourceStateRow, name string) bool {
+	pkg, ok := s.builtins[name]
+	return ok && state.Source.PluginName == name && pkg.view.Digest == state.Digest
 }

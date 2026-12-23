@@ -94,6 +94,17 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		// A settlement that raced with the withdrawal ran the input.
 		return WithdrawnMessage{}, ErrAlreadyStarted
 	}
+	if sub.Source == db.SourceEvent {
+		batch, err := q.GetSortingBatchByInput(ctx, sql.NullString{String: id, Valid: true})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return WithdrawnMessage{}, err
+		}
+		if err == nil {
+			if err := q.FailSortingBatch(ctx, sqlc.FailSortingBatchParams{ID: batch.ID, LastError: eventBatchStopped}); err != nil {
+				return WithdrawnMessage{}, err
+			}
+		}
+	}
 	if err := reopenQuestion(ctx, q, id); err != nil {
 		return WithdrawnMessage{}, err
 	}

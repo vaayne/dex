@@ -124,22 +124,13 @@ ORDER BY CASE WHEN state IN ('scheduled', 'starting', 'running') THEN 0 ELSE 1 E
     coalesce(ended_at, created_at) DESC, rowid DESC;
 
 -- name: MatchSourceMonitors :exec
--- Run in the same writer transaction as either registration or trusted intake.
--- A match moves the existing schedule forward. Only the dispatcher can wake it.
-UPDATE monitors SET due_at = CAST(@now AS INTEGER)
-WHERE state = 'scheduled' AND event_filter <> '' AND bot_id = @bot_id
-AND due_at = expires_at AND expires_at > CAST(@now AS INTEGER)
-AND EXISTS (
-    SELECT 1 FROM events e
-    WHERE e.trusted_bot_id = monitors.bot_id AND e.trusted_bot_id IS NOT NULL
-    AND e.namespace = (monitors.event_filter ->> 'namespace')
-    AND e.event_type = (monitors.event_filter ->> 'eventType')
-    AND e.revision = (monitors.event_filter ->> 'revision')
-    AND e.occurred_at > 0 AND max(e.occurred_at, e.received_at) <= monitors.expires_at
-    AND EXISTS (SELECT 1 FROM json_each(e.objects) o
-        WHERE (o.value ->> 'type') = (monitors.event_filter ->> 'objectType')
-          AND (o.value ->> 'key') = (monitors.event_filter ->> 'objectKey'))
-);
+-- Record the Event that moved the schedule. Run in the writer transaction
+-- that registers the Monitor or accepts an Event. The dispatcher sends the wake.
+UPDATE monitors SET due_at = CAST(@now AS INTEGER),
+    matched_event_id = (SELECT event_id FROM monitor_event_matches WHERE monitor_id = monitors.id)
+WHERE state = 'scheduled' AND kind = 'event' AND event_filter <> '' AND bot_id = @bot_id
+  AND matched_event_id IS NULL AND due_at = expires_at AND expires_at > CAST(@now AS INTEGER)
+  AND (SELECT event_id FROM monitor_event_matches WHERE monitor_id = monitors.id) IS NOT NULL;
 
 -- name: ListPendingMonitorEvents :many
 SELECT s.id FROM monitors m JOIN submissions s ON s.session_id = m.session_id

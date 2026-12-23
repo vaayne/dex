@@ -30,6 +30,19 @@ function session(id: number, extra: Partial<Session> = {}): Session {
   };
 }
 
+test("Event Sessions stay out of Switcher search and keyboard cycling", () => {
+  // SAFETY: Model the raw channel value if an Event Session reaches the ordinary list.
+  const events = session(2, { channel: "event" as Session["channel"], title: "Build events" });
+  const rows = [session(1), events];
+
+  expect(switcherTree("default", rows, "Build events")).toEqual([]);
+  expect(
+    switcherCycleTargets("default", "main", [{ botId: "default", id: 2, title: events.title, at: 1 }], rows, {
+      now: 0,
+    }),
+  ).toEqual(["main", 1]);
+});
+
 test("the Switcher nests parent/child Sessions and starts orphans as roots", () => {
   const sessions = [
     session(1, { title: "Parent", updatedAt: 300 }),

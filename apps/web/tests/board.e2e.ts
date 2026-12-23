@@ -1,4 +1,4 @@
-import { createHmac, randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
@@ -6,19 +6,13 @@ import type { TaskSummary } from "../src/api/generated/types.gen";
 import {
   createBot,
   createAutomation,
-  createPluginSource,
   createTask,
-  deletePlugin,
   getBoardAttention,
   getMainSession,
   getTask,
-  installPlugin,
   listHeldEvents,
-  listPlugins,
   runAutomation,
   sendMessage,
-  setPluginEnabled,
-  setPluginSourceSecret,
   updateBot,
   updateTask,
 } from "../src/api/generated/sdk.gen";
@@ -465,148 +459,6 @@ test("answers questions and resolves automation updates directly from Board", as
   // Unread results do not count in Needs you, so the count stays at the setup item.
   await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
   await expect(screen.getByText(changed.name, { exact: true })).toHaveCount(0);
-});
-
-type LocalWebhookEvent = {
-  type: string;
-  changeKey: string;
-  objects: { type: string; key: string }[];
-  title?: string;
-  content: string;
-};
-
-test("sees Source events on the Task and decides held events on Board", async ({ app, browser, screen }) => {
-  await app.open("/board");
-  const origin = new URL(await browser.url()).origin;
-
-  if (new URL(origin).hostname !== "127.0.0.1") throw new Error("Use the local test server");
-  const client = createClient({ baseUrl: origin });
-  const secret = "local browser test webhook secret only";
-  const { data: plugins } = await listPlugins({ client, throwOnError: true });
-
-  if (plugins.installed.some((plugin) => plugin.manifest.name === "webhook"))
-    throw new Error("Another test left the webhook plugin installed");
-  const builtin = plugins.builtins.find((plugin) => plugin.manifest.name === "webhook");
-
-  if (!builtin) throw new Error("The webhook plugin is not offered");
-  await installPlugin({
-    client,
-    body: { builtin: "webhook", digest: builtin.digest, permissions: builtin.permissions },
-    throwOnError: true,
-  });
-
-  try {
-    await setPluginEnabled({
-      client,
-      path: { name: "webhook" },
-      body: { enabled: true },
-      throwOnError: true,
-    });
-
-    async function source(name: string, taskBotId: string) {
-      const { data } = await createPluginSource({
-        client,
-        path: { name: "webhook" },
-        body: { name, enabled: true, config: {}, taskBotId, holdUnmatched: true },
-        throwOnError: true,
-      });
-
-      await setPluginSourceSecret({
-        client,
-        path: { name: "webhook", sourceId: data.id, secret: "webhookSecret" },
-        body: { value: secret },
-        throwOnError: true,
-      });
-
-      return data;
-    }
-
-    async function deliver(hookPath: string, delivery: string, event: LocalWebhookEvent) {
-      const body = JSON.stringify({ ...event, occurredAt: new Date().toISOString() });
-
-      const response = await fetch(`${origin}${hookPath}`, {
-        method: "POST",
-        headers: {
-          "X-Dex-Delivery": delivery,
-          "X-Dex-Signature": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`,
-        },
-        body,
-      });
-
-      if (response.status !== 204) throw new Error(`Local delivery: ${response.status}`);
-    }
-
-    // Given a Source that opens Tasks, and a Source that holds its events for the Owner.
-    const issues = await source("Board issues", "default");
-    const reviews = await source("Board reviews", "");
-    const key = String(randomInt(1_000_000, 1_000_000_000));
-    const issue = [{ type: "issue", key }];
-
-    // When an issue opens a Task and gets an update.
-    const title = `Board issue ${key}`;
-    await deliver(issues.hookPath, `issue-${key}`, {
-      type: "issue.opened",
-      changeKey: `issue:${key}`,
-      objects: issue,
-      title,
-      content: "Review login fix",
-    });
-    await screen.getByRole("link", new RegExp(title)).tap();
-    await expect(screen.getByRole("heading", title)).toBeVisible();
-    const taskPath = new URL(await browser.url()).pathname;
-
-    const { data: detail } = await getTask({
-      client,
-      path: { taskKey: taskPath.slice("/board/".length) },
-      throwOnError: true,
-    });
-
-    // Then the Task shows the link and the external entries.
-    await expect(screen.getByText(`issue ${key} · webhook/${issues.id}`)).toBeVisible();
-    await expect(screen.getByText("External", { exact: true }).first()).toBeVisible();
-    await deliver(issues.hookPath, `comment-${key}`, {
-      type: "issue.commented",
-      changeKey: `comment:${key}`,
-      objects: issue,
-      content: "Update on the same issue",
-    });
-    await expect(screen.getByText(/Update on the same issue/)).toBeVisible();
-
-    // When two events of unlinked PRs wait on Board, the Owner dismisses one and attaches the other.
-    const review = (n: string, text: string) =>
-      deliver(reviews.hookPath, `review-${key}-${n}`, {
-        type: "review.submitted",
-        changeKey: `review:${key}:${n}`,
-        objects: [{ type: "pull_request", key: n }],
-        content: text,
-      });
-
-    await review("43", "Review to dismiss from Board");
-    await review("44", "Review to attach from Board");
-    await app.open("/board");
-    await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-    const held = browser.locator("#activity li").filter({ hasText: "Review to dismiss from Board" });
-    await held.getByRole("button", /review.submitted/).click();
-    await expect(held.getByRole("button", "Dismiss", { exact: true })).toBeVisible();
-    const selector = held.getByRole("combobox", "Task", { exact: true });
-    await selector.press("ArrowDown");
-    await expect.poll(() => browser.evaluate(() => document.activeElement?.tagName)).toBe("SELECT");
-    await browser.keyboard.press("Control+.");
-    const dismiss = screen.getByRole("listitem").filter({ hasText: "Review to dismiss from Board" });
-    const attach = screen.getByRole("listitem").filter({ hasText: "Review to attach from Board" });
-    await dismiss.getByRole("button", "Dismiss", { exact: true }).tap();
-    await expect(dismiss).toHaveCount(0);
-    await attach.getByRole("combobox", "Task", { exact: true }).selectOption({ value: detail.task.id });
-    await attach.getByRole("button", "Attach", { exact: true }).tap();
-    await expect(attach).toHaveCount(0);
-
-    // Then the Task shows the attached event and its link.
-    await app.open(taskPath);
-    await expect(screen.getByText(/Review to attach from Board/)).toBeVisible();
-    await expect(screen.getByText(`pull_request 44 · webhook/${reviews.id}`)).toBeVisible();
-  } finally {
-    await deletePlugin({ client, path: { name: "webhook" }, throwOnError: true });
-  }
 });
 
 test("shows tasks while attention is still loading", async ({ app, browser, screen }) => {

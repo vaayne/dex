@@ -211,7 +211,6 @@ func detachBotSessions(ctx context.Context, tx *sql.Tx, id string) error {
 		`UPDATE sessions SET forked_from = NULL WHERE bot_id <> ?1 AND forked_from IN `+botSessions,
 		`UPDATE submissions SET result_child_id = NULL WHERE session_id NOT IN `+botSessions+` AND result_child_id IN `+botSessions,
 		`UPDATE submissions SET parent_request_id = NULL WHERE session_id NOT IN `+botSessions+` AND parent_request_id IN `+botSubmissions,
-		`UPDATE plugin_sources SET task_bot_id = '', generation = generation + 1 WHERE task_bot_id = ?1`,
 	)
 }
 
@@ -325,7 +324,8 @@ func removeBotRecords(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM dreams WHERE bot_id = ?1 OR id IN `+botSubmissions,
 		`DELETE FROM submissions WHERE session_id IN `+botSessions,
 		`DELETE FROM sessions WHERE bot_id = ?1`,
-		`DELETE FROM bot_plugins WHERE bot_id = ?1`,
+		`DELETE FROM vault_entries WHERE kind = 'credential' AND owner = ''
+			AND name IN (SELECT 'plugin-source/' || id FROM sources WHERE bot_id = ?1)`,
 		`DELETE FROM mcp_servers WHERE bot_id = ?1`,
 	); err != nil {
 		return err

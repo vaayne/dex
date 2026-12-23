@@ -8,8 +8,8 @@ import { boardAttentionOptions } from "./board-attention";
  * visible. This follows the Board, not the end of the stream, so a result that settles after the
  * stream reports the end does not stay unread while the Owner watches.
  */
-export function useMarkSeen(botId: string, sessionId: number) {
-  const attention = useQuery(boardAttentionOptions());
+export function useMarkSeen(botId: string, sessionId: number, enabled = true) {
+  const attention = useQuery({ ...boardAttentionOptions(), enabled });
   const { mutate } = useMutation(markSessionSeenMutation());
 
   const unread = (attention.data?.sessions ?? []).some(
@@ -20,7 +20,7 @@ export function useMarkSeen(botId: string, sessionId: number) {
   );
 
   useEffect(() => {
-    if (!unread) return;
+    if (!enabled || !unread) return;
 
     const mark = () => {
       if (document.visibilityState === "visible") mutate({ path: { botId, sessionId } });
@@ -30,5 +30,5 @@ export function useMarkSeen(botId: string, sessionId: number) {
     document.addEventListener("visibilitychange", mark);
 
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [unread, botId, sessionId, mutate]);
+  }, [enabled, unread, botId, sessionId, mutate]);
 }

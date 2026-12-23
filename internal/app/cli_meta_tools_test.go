@@ -7,7 +7,6 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -231,66 +230,5 @@ func authorizeCLIMcpFixture(t *testing.T, d *dex, fixture *mcpOAuthFixture) {
 	defer completed.Body.Close()
 	if completed.StatusCode != http.StatusSeeOther || completed.Header.Get("Location") != "/b/default/integrations" {
 		t.Fatalf("OAuth callback: status %d, location %q", completed.StatusCode, completed.Header.Get("Location"))
-	}
-}
-
-func TestUserApprovesCLIToolCallsOutsideCodemode(t *testing.T) {
-	t.Parallel()
-	// Given a policy for code scripts and a user MCP tool that writes a note.
-	data, notes := t.TempDir(), t.TempDir()
-	seedMCP(t, data, "default", map[string]any{"notes": stdioServer(t, notes)})
-	d := startDex(t, data, "")
-	manifest := strings.Replace(guardManifest, `["notes_file","bash"]`, `["codemode","tool_search","mcp__notes__append"]`, 1)
-	installCLIPolicy(t, d, manifest, `globalThis.dexPlugin = {
- webhook() { return { response: { status: 204 }, events: [] }; },
- hooks: { toolBefore(r) {
-  if (r.tool === "tool_search") return {decision: "deny", reason: "Search denied."};
-  if (r.tool === "codemode") {
-    if (r.caller !== "model" || r.arguments.code.includes("denyOuter")) return {decision: "deny", reason: "Script denied."};
-    return {decision: r.arguments.code.includes("askOuter") ? "ask" : "allow"};
-  }
-  return {decision: "ask", reason: "Check the note."};
-} } };`)
-	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
-	first := d.send(t, id, "Write a note")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
-	requireError := func(result *mcp.CallToolResult, want string) {
-		t.Helper()
-		if text := cliMCPText(t, result); !result.IsError || !strings.Contains(text, want) {
-			t.Fatalf("want error containing %q, got %q", want, text)
-		}
-	}
-
-	// The outer gate blocks the script. The nested gate blocks the write without a Question.
-	requireError(callCLIMeta(t, client, "tool_search", map[string]any{"query": "notes"}), "Search denied.")
-	requireError(callCLIMeta(t, client, "codemode", map[string]any{"code": `return "denyOuter";`}), "Script denied.")
-	requireError(callCLIMeta(t, client, "codemode", map[string]any{"code": `return await tools.mcp__notes__append({text: "note"});`}), "Use call_tool for mcp__notes__append")
-	if q := d.question(t, id); q != nil {
-		t.Fatalf("a nested call created a Question: %+v", q)
-	}
-	args := map[string]any{"text": "note"}
-	requireError(callCLITool(t, client, "mcp__notes__append", args), "asked the Owner")
-	if got := readNotes(t, notes); got != "" {
-		t.Fatalf("a blocked tool wrote notes: %q", got)
-	}
-	finishCLIMCP(t, release, d, first)
-
-	// The Owner approves the exact direct call. An outer Ask also stops the VM and asks the Owner.
-	q := d.awaitQuestion(t, id, "open")
-	if err := os.Remove(filepath.Join(project, "cli-mcp")); err != nil {
-		t.Fatal(err)
-	}
-	second := d.answer(t, id, q.ID, "Allow mcp__notes__append once", http.StatusAccepted)
-	client = connectCLIMCP(t, awaitCLIMCP(t, project))
-	if text := requireCLIToolText(t, client, "mcp__notes__append", args); text != "appended 1" {
-		t.Fatalf("approved note write: %q", text)
-	}
-	requireError(callCLIMeta(t, client, "codemode", map[string]any{"code": `return "askOuter";`}), "asked the Owner")
-	finishCLIMCP(t, release, d, second)
-	if q := d.awaitQuestion(t, id, "open"); !strings.Contains(q.Text, "codemode") {
-		t.Fatalf("outer Ask did not ask for codemode: %+v", q)
 	}
 }

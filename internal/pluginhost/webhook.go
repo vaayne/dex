@@ -1,10 +1,12 @@
 package pluginhost
 
 import (
-	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -29,16 +31,17 @@ var errStale = errors.New("source changed during delivery")
 func isBudgetError(err error) bool { return errors.Is(err, vmbudget.ErrFull) }
 
 type webhookRequest struct {
-	Method     string              `json:"method"`
-	Headers    map[string][]string `json:"headers"`
-	Body       *string             `json:"body"`
-	BodyBase64 string              `json:"bodyBase64"`
-	Config     api.PluginConfig    `json:"config"`
-	Secrets    map[string]string   `json:"secrets"`
+	Method      string              `json:"method"`
+	Headers     map[string][]string `json:"headers"`
+	Body        *string             `json:"body"`
+	BodyBase64  string              `json:"bodyBase64"`
+	Config      api.PluginConfig    `json:"config"`
+	Credentials map[string]string   `json:"credentials"`
 }
 
 type webhookEffect struct {
-	Response struct {
+	ReceiptKey string `json:"receiptKey"`
+	Response   struct {
 		Status int    `json:"status"`
 		Body   string `json:"body"`
 	} `json:"response"`
@@ -46,22 +49,19 @@ type webhookEffect struct {
 }
 
 type triggerEvent struct {
-	ID         string         `json:"id"`
 	Type       string         `json:"type"`
 	ChangeKey  string         `json:"changeKey"`
 	Objects    []event.Object `json:"objects"`
 	Revision   string         `json:"revision"`
 	Title      string         `json:"title"`
-	Content    string         `json:"content"`
-	SourceURL  string         `json:"sourceUrl"`
+	Summary    string         `json:"summary"`
+	URL        string         `json:"url"`
 	OccurredAt string         `json:"occurredAt"`
 	// Author is upstream data for the Timeline. It grants no right.
 	Author *struct {
 		Login       string `json:"login"`
 		Association string `json:"association"`
 	} `json:"author"`
-	// May narrows the rights of the event type for this Event, for example for an untrusted author.
-	May *[]api.PluginEventRight `json:"may"`
 }
 
 const (
@@ -80,7 +80,7 @@ type callInput struct {
 
 // ServeWebhook handles public deliveries. The plugin authenticates the sender.
 func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("sourceId")
+	id := r.PathValue("id")
 	if _, err := uuid.Parse(id); err != nil || !s.available() {
 		http.NotFound(w, r)
 		return
@@ -100,11 +100,11 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		s.failHook(w, r, state, "Cannot load plugin manifest", err)
 		return
 	}
-	if manifest.Trigger.Webhook == nil {
+	if manifest.Sources == nil || manifest.Sources.Webhook == nil {
 		http.NotFound(w, r)
 		return
 	}
-	limit := int64(manifest.Trigger.Webhook.MaxBody)
+	limit := int64(manifest.Sources.Webhook.MaxBody)
 	if r.ContentLength > limit {
 		http.Error(w, "delivery is too large", http.StatusRequestEntityTooLarge)
 		return
@@ -118,7 +118,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read delivery", status)
 		return
 	}
-	if !vmbudget.Available() {
+	if !vmbudget.PluginAvailable() {
 		http.Error(w, vmbudget.ErrFull.Error(), http.StatusServiceUnavailable)
 		return
 	}
@@ -153,10 +153,13 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if effect.Response.Status < 300 {
-		entries, err := normalizeAll(effect.Events, state.PluginSource, manifest)
+		entries, err := normalizeAll(effect.Events, state.Source, effect.ReceiptKey)
 		if err != nil {
 			s.failHook(w, r, state, err.Error(), nil)
 			return
+		}
+		if matchesHMAC(in.secrets["webhookSecret"], r.Header.Get("X-Hub-Signature-256"), body) {
+			s.trustGitHub(state, entries, githubSignedWebhook)
 		}
 		_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
 			return s.finishDelivery(ctx, q, state, "")
@@ -184,7 +187,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 func (s *Service) prepare(ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest) (callInput, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	row := state.PluginSource
+	row := state.Source
 	current, err := s.q.GetSourceState(ctx, row.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return callInput{}, errStale
@@ -192,7 +195,7 @@ func (s *Service) prepare(ctx context.Context, state sqlc.GetSourceStateRow, man
 	if err != nil {
 		return callInput{}, err
 	}
-	if current.PluginGeneration != state.PluginGeneration || current.PluginSource.Generation != row.Generation {
+	if current.PluginGeneration != state.PluginGeneration || current.Source.Generation != row.Generation {
 		return callInput{}, errStale
 	}
 	archive, err := s.q.GetPluginPackage(ctx, sqlc.GetPluginPackageParams{Name: row.PluginName, Digest: state.Digest})
@@ -203,25 +206,23 @@ func (s *Service) prepare(ctx context.Context, state sqlc.GetSourceStateRow, man
 	if err != nil {
 		return callInput{}, err
 	}
-	wide, err := decodeConfig(state.PluginConfig)
+	config, err := decodeConfig(row.Config)
 	if err != nil {
 		return callInput{}, err
 	}
-	narrow, err := decodeConfig(row.Config)
-	if err != nil {
-		return callInput{}, err
+	if manifest.Sources == nil {
+		return callInput{}, errStale
 	}
-	config := mergeConfig(wide, narrow)
-	if err := checkConfig(manifest, config); err != nil {
-		return callInput{}, err
+	if err := checkConfig(manifest.Sources.Config.Schema, config); err != nil {
+		return callInput{}, errors.New("invalid Source configuration")
 	}
 	in := callInput{script: script, config: config, secrets: map[string]string{}}
-	if len(manifest.Config.Secrets) != 0 {
+	if len(manifest.Sources.Config.Secrets) != 0 {
 		stored, err := s.sourceSecrets(ctx, row.ID)
 		if err != nil {
 			return callInput{}, err
 		}
-		for _, key := range manifest.Config.Secrets {
+		for _, key := range manifest.Sources.Config.Secrets {
 			if value, ok := stored[key]; ok {
 				in.secrets[key] = value
 			}
@@ -231,7 +232,7 @@ func (s *Service) prepare(ctx context.Context, state sqlc.GetSourceStateRow, man
 }
 
 func webhookInput(r *http.Request, body []byte, in callInput) webhookRequest {
-	input := webhookRequest{Method: r.Method, Headers: make(map[string][]string, len(r.Header)), BodyBase64: base64.StdEncoding.EncodeToString(body), Config: in.config, Secrets: in.secrets}
+	input := webhookRequest{Method: r.Method, Headers: make(map[string][]string, len(r.Header)), BodyBase64: base64.StdEncoding.EncodeToString(body), Config: in.config, Credentials: credentialHandles(in.secrets)}
 	if utf8.Valid(body) {
 		input.Body = new(string(body))
 	}
@@ -253,10 +254,13 @@ func (effect webhookEffect) valid() bool {
 }
 
 // normalizeAll checks every Event before any write, so one invalid Event rejects the whole result.
-func normalizeAll(events []triggerEvent, source sqlc.PluginSource, manifest api.PluginManifest) ([]event.Event, error) {
+func normalizeAll(events []triggerEvent, source sqlc.Source, deliveryKey string) ([]event.Event, error) {
+	if deliveryKey != "" && (!validKey(deliveryKey) || strings.ContainsRune(deliveryKey, 0)) {
+		return nil, errors.New("invalid delivery receipt key")
+	}
 	entries := make([]event.Event, len(events))
 	for i, e := range events {
-		entry, err := e.normalize(source, manifest)
+		entry, err := e.normalize(source, deliveryKey)
 		if err != nil {
 			return nil, fmt.Errorf("event %d: %w", i, err)
 		}
@@ -265,62 +269,102 @@ func normalizeAll(events []triggerEvent, source sqlc.PluginSource, manifest api.
 	return entries, nil
 }
 
-func (e triggerEvent) normalize(source sqlc.PluginSource, manifest api.PluginManifest) (event.Event, error) {
-	rule, ok := manifest.Trigger.Events[e.Type]
-	if !ok {
-		rule, ok = manifest.Trigger.Events["*"]
-	}
-	if !validKey(e.Type) || !ok {
-		return event.Event{}, errors.New("plugin result has an undeclared event type")
+func (e triggerEvent) normalize(source sqlc.Source, deliveryKey string) (event.Event, error) {
+	if !validType(e.Type) || e.Type == "*" || !validKey(e.ChangeKey) || strings.ContainsRune(e.ChangeKey, 0) {
+		return event.Event{}, errors.New("event requires a type and stable change key")
 	}
 	if len(e.Objects) == 0 || len(e.Objects) > 16 {
 		return event.Event{}, errors.New("plugin result must have 1 to 16 objects")
 	}
-	wildcard := slices.Equal(manifest.Trigger.Objects, []string{"*"})
 	for _, object := range e.Objects {
-		if !wildcard && !slices.Contains(manifest.Trigger.Objects, object.Type) {
-			return event.Event{}, errors.New("plugin result has an undeclared object type")
+		if !validKey(object.Type) || !validKey(object.Key) {
+			return event.Event{}, errors.New("plugin event contains an invalid object")
 		}
 	}
 	at, err := time.Parse(time.RFC3339, e.OccurredAt)
-	if err != nil {
+	if err != nil || at.UnixMilli() <= 0 {
 		return event.Event{}, errors.New("plugin event must give an RFC 3339 occurrence time")
 	}
-	if e.SourceURL != "" {
-		u, err := url.Parse(e.SourceURL)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" {
-			return event.Event{}, errors.New("plugin event must use an HTTPS Source URL")
+	if e.URL != "" {
+		u, err := url.Parse(e.URL)
+		if len(e.URL) > 2048 || err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+			return event.Event{}, errors.New("plugin event must use an HTTPS Source URL up to 2048 bytes")
 		}
 	}
-	may := rule.May
-	if e.May != nil {
-		if !validSet(*e.May, func(r api.PluginEventRight) bool { return slices.Contains(rule.May, r) }) {
-			return event.Event{}, errors.New("plugin event can only narrow the rights of its type")
-		}
-		may = *e.May
+	if len(e.Revision) > 512 {
+		return event.Event{}, errors.New("plugin event revision exceeds the size limit")
 	}
-	// The namespace comes from the Source. Author data is for the Timeline only.
-	login, association := "", "SOURCE"
+	title := strings.TrimSpace(e.Title)
+	if title == "" {
+		title = e.Type
+	}
+	summary := strings.TrimSpace(e.Summary)
+	if utf8.RuneCountInString(title) > 200 || utf8.RuneCountInString(summary) > 2000 {
+		return event.Event{}, errors.New("plugin event title or summary exceeds the size limit")
+	}
+	login, association := "", ""
 	if e.Author != nil {
-		if len(e.Author.Login) > 128 || !validKey(e.Author.Association) || len(e.Author.Association) > 64 {
-			return event.Event{}, errors.New("plugin event author needs a login up to 128 bytes and an association")
+		if utf8.RuneCountInString(e.Author.Login) > 128 || utf8.RuneCountInString(e.Author.Association) > 128 {
+			return event.Event{}, errors.New("plugin event author fields exceed the size limit")
 		}
 		login, association = e.Author.Login, e.Author.Association
 	}
-	create, resolve := slices.Contains(may, api.CreateTask), slices.Contains(may, api.ResolveWait)
+	key := e.ChangeKey
+	if deliveryKey != "" {
+		key = deliveryKey + "\x00" + key
+	}
+	digest := sha256.Sum256([]byte(key))
 	return event.Event{
-		Namespace: source.PluginName + "/" + source.ID, ReceiptKey: e.ID, ChangeKey: e.ChangeKey, Type: e.Type, Objects: e.Objects,
-		Revision: e.Revision, Title: cmp.Or(strings.TrimSpace(e.Title), e.Type), Content: e.Content, SourceURL: e.SourceURL,
-		OccurredAt: at.UnixMilli(), AuthorLogin: login, AuthorAssociation: association, TaskBotID: source.TaskBotID,
-		CreateTask: create && source.TaskBotID != "", ResolveWait: resolve,
-		// A record-only Event never goes to Board.
-		HoldUnmatched: (create || resolve) && source.HoldUnmatched != 0, HoldConflicts: create || resolve,
+		SourceID: source.ID, BotID: source.BotID, ReceiptKey: hex.EncodeToString(digest[:]),
+		ChangeKey: e.ChangeKey, Type: e.Type, Objects: e.Objects, Revision: e.Revision,
+		Title: title, Summary: summary, URL: e.URL, OccurredAt: at.UnixMilli(),
+		AuthorLogin: login, AuthorAssociation: association,
 	}, nil
+}
+
+func matchesHMAC(secret, signature string, body []byte) bool {
+	value, ok := strings.CutPrefix(signature, "sha256=")
+	if secret == "" || !ok || len(value) != sha256.Size*2 {
+		return false
+	}
+	expected, err := hex.DecodeString(value)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(body)
+	return hmac.Equal(expected, mac.Sum(nil))
+}
+
+type githubEvidence uint8
+
+const (
+	githubSignedWebhook githubEvidence = iota + 1
+	githubReviewRead
+)
+
+// Only an exact built-in package and host-verified upstream evidence can supply trusted Monitor events.
+func (s *Service) trustGitHub(state sqlc.GetSourceStateRow, entries []event.Event, evidence githubEvidence) {
+	if !s.isBuiltin(state, "github") {
+		return
+	}
+	for i := range entries {
+		e := &entries[i]
+		if e.Revision == "" {
+			continue
+		}
+		switch e.Type {
+		case "review.submitted":
+			e.TrustedMonitor = (evidence == githubSignedWebhook || evidence == githubReviewRead) && e.AuthorLogin != "" && slices.Contains([]string{"OWNER", "MEMBER", "COLLABORATOR"}, e.AuthorAssociation)
+		case "check_suite.completed", "check_suite.passed":
+			e.TrustedMonitor = evidence == githubSignedWebhook && e.AuthorLogin != "" && e.AuthorAssociation == "APP"
+		}
+	}
 }
 
 func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sqlc.GetSourceStateRow, lastError string) error {
 	n, err := q.FinishPluginDelivery(ctx, sqlc.FinishPluginDeliveryParams{
-		ID: state.PluginSource.ID, SourceGeneration: state.PluginSource.Generation, PluginGeneration: state.PluginGeneration,
+		ID: state.Source.ID, SourceGeneration: state.Source.Generation, PluginGeneration: state.PluginGeneration,
 		LastRun: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}, LastError: lastError,
 	})
 	if err == nil && n == 0 {
@@ -331,12 +375,12 @@ func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sql
 
 func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state sqlc.GetSourceStateRow, message string, cause error) {
 	if cause != nil {
-		slog.ErrorContext(r.Context(), "plugin host", "source", state.PluginSource.ID, "error", cause)
+		slog.ErrorContext(r.Context(), "plugin host", "source", state.Source.ID, "error", cause)
 	}
-	if state.PluginSource.ID != "" {
+	if state.Source.ID != "" {
 		// This diagnostic is outside the Event transaction. It contains no plugin text or delivery data.
 		if err := s.finishDelivery(r.Context(), s.q, state, message); err != nil && !errors.Is(err, errStale) && r.Context().Err() == nil {
-			slog.ErrorContext(r.Context(), "record plugin error", "source", state.PluginSource.ID, "error", err)
+			slog.ErrorContext(r.Context(), "record plugin error", "source", state.Source.ID, "error", err)
 		}
 	}
 	http.Error(w, "webhook failed", http.StatusInternalServerError)

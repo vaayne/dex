@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -37,9 +36,9 @@ const feedScript = `globalThis.dexPlugin = {
     const url = (req.config.url ?? req.config.origin) + "/page/" + page;
     let res;
     try {
-      res = await dex.fetch({ url, headers: { authorization: "Bearer " + req.secrets.token } });
+      res = await dex.fetch({ url, credential: req.credentials.token });
     } catch (e) {
-      return { events: [{ id: "fetch-error:" + (req.config.url ? "configured" : "origin"), type: "item.seen", objects: [{ type: "item", key: "error" }], content: String(e.message ?? e), occurredAt: "2026-11-21T03:00:00Z" }], cursor: req.cursor };
+      return { events: [{ changeKey: "fetch-error:" + (req.config.url ? "configured" : "origin"), type: "item.seen", objects: [{ type: "item", key: "error" }], summary: String(e.message ?? e), occurredAt: "2026-11-21T03:00:00Z" }], cursor: req.cursor };
     }
     if (res.status !== 200) throw new Error("upstream status " + res.status);
     return JSON.parse(res.body);
@@ -104,7 +103,7 @@ type pollHost struct {
 	conn   *sql.DB
 	feed   *feed
 	clock  time.Time
-	source api.PluginSource
+	source api.Source
 }
 
 // newPollHost installs and enables a poll plugin with one Source that has a Task Bot.
@@ -130,20 +129,26 @@ func newPollHost(t *testing.T) *pollHost {
 	h := &pollHost{Service: s, t: t, conn: conn, feed: f, clock: time.UnixMilli(1_800_000_000_000)}
 	s.now = func() time.Time { return h.clock }
 	s.fetchClient = f.srv.Client()
-	manifest := `{"apiVersion":1,"name":"feed","version":"1.0.0",
+	manifest := `{"apiVersion":2,"name":"feed","version":"1.0.0","sources":{
 		"config":{"schema":{"type":"object"},"secrets":["token"]},
 		"fetch":{"origins":["` + f.srv.URL + `"]},
-		"trigger":{"webhook":{"maxBody":1024},"poll":{"intervalSeconds":60},"objects":["item"],"events":` + itemRights + `}}`
+		"webhook":{"maxBody":1024},"poll":{"intervalSeconds":60}}}`
 	h.install(manifest, feedScript)
-	h.must(s.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{Name: "feed", Body: &api.SetPluginEnabledJSONRequestBody{Enabled: true}}))
-	created, err := s.CreatePluginSource(ctx, api.CreatePluginSourceRequestObject{Name: "feed", Body: &api.PluginSourceSettings{
-		Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": f.srv.URL}, TaskBotId: "default", HoldUnmatched: true,
+	row, err := s.q.GetInstalledPlugin(ctx, "feed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.must(s.SetPluginModuleEnabled(ctx, api.SetPluginModuleEnabledRequestObject{
+		Name: "feed", Module: "sources", Body: &api.PluginModuleEnableInput{Enabled: true, Digest: row.Digest},
+	}))
+	created, err := s.CreateSource(ctx, api.CreateSourceRequestObject{Body: &api.CreateSourceInput{Plugin: "feed", BotId: "default",
+		Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": f.srv.URL},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.source = api.PluginSource(created.(api.CreatePluginSource201JSONResponse))
-	h.must(s.SetPluginSourceSecret(ctx, api.SetPluginSourceSecretRequestObject{Name: "feed", SourceId: h.source.Id, Secret: "token", Body: &api.SetPluginSourceSecretJSONRequestBody{Value: new("synthetic-feed-token")}}))
+	h.source = api.Source(created.(api.CreateSource201JSONResponse))
+	h.must(s.SetSourceSecret(ctx, api.SetSourceSecretRequestObject{SourceId: h.source.Id, Secret: "token", Body: &api.PluginSecretInput{Value: new("synthetic-feed-token")}}))
 	return h
 }
 
@@ -177,11 +182,7 @@ func (h *pollHost) inspect(manifest, script string) (api.InstallPluginRequestObj
 		return api.InstallPluginRequestObject{}, err
 	}
 	pkg := view.(api.InspectPlugin200JSONResponse)
-	permissions, err := json.Marshal(pkg.Permissions)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{Package: &encoded, Digest: pkg.Digest, Permissions: permissions}}, nil
+	return api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{Package: &encoded, Digest: pkg.Digest, Permissions: pkg.Permissions}}, nil
 }
 
 func (h *pollHost) must(_ any, err error) {
@@ -203,7 +204,7 @@ func (h *pollHost) count(query string) int {
 func (h *pollHost) cursor() string {
 	h.t.Helper()
 	var cursor sql.NullString
-	if err := h.conn.QueryRowContext(h.t.Context(), "SELECT poll_cursor FROM plugin_sources WHERE id = ?", h.source.Id).Scan(&cursor); err != nil {
+	if err := h.conn.QueryRowContext(h.t.Context(), "SELECT poll_cursor FROM sources WHERE id = ?", h.source.Id).Scan(&cursor); err != nil {
 		h.t.Fatal(err)
 	}
 	return cursor.String
@@ -212,7 +213,7 @@ func (h *pollHost) cursor() string {
 func (h *pollHost) lastError() string {
 	h.t.Helper()
 	var last string
-	if err := h.conn.QueryRowContext(h.t.Context(), "SELECT last_error FROM plugin_sources WHERE id = ?", h.source.Id).Scan(&last); err != nil {
+	if err := h.conn.QueryRowContext(h.t.Context(), "SELECT last_error FROM sources WHERE id = ?", h.source.Id).Scan(&last); err != nil {
 		h.t.Fatal(err)
 	}
 	return last
@@ -222,17 +223,15 @@ func (h *pollHost) events() int { return h.count("SELECT count(*) FROM events") 
 
 // item is an item.changed Event, which has both rights.
 func item(id, key string) string {
-	return `{"id":"` + id + `","type":"item.changed","changeKey":"change:` + id + `","objects":[{"type":"item","key":"` + key + `"}],"title":"Item ` + key + `","occurredAt":"2026-11-21T03:00:00Z"}`
+	return `{"type":"item.changed","changeKey":"change:` + id + `","objects":[{"type":"item","key":"` + key + `"}],"title":"Item ` + key + `","occurredAt":"2026-11-21T03:00:00Z"}`
 }
-
-const itemRights = `{"item.changed":{"may":["createTask","resolveWait"]},"item.seen":{"may":[]}}`
 
 func TestUserPollsAPageThatCommitsWholeOrNotAtAll(t *testing.T) {
 	h := newPollHost(t)
 	ctx := t.Context()
 
 	// Given a page whose second Event has no object.
-	bad := `{"id":"b","type":"item.changed","objects":[],"occurredAt":"2026-11-21T03:00:00Z"}`
+	bad := `{"changeKey":"b","type":"item.changed","objects":[],"occurredAt":"2026-11-21T03:00:00Z"}`
 	h.feed.set(1, `{"events":[`+item("a", "1")+`,`+bad+`],"cursor":{"page":2}}`)
 	h.PollDue(ctx)
 	// Then the poll writes no Event and keeps its cursor.
@@ -250,8 +249,8 @@ func TestUserPollsAPageThatCommitsWholeOrNotAtAll(t *testing.T) {
 	if n := h.events(); n != 2 || h.cursor() != `{"page":2}` || h.lastError() != "" {
 		t.Fatalf("the valid page did not commit with its cursor: %d Events, cursor %q, error %q", n, h.cursor(), h.lastError())
 	}
-	if n := h.count("SELECT count(*) FROM tasks"); n != 2 {
-		t.Fatalf("each new item must create one Task, got %d", n)
+	if n := h.count("SELECT count(*) FROM tasks"); n != 0 {
+		t.Fatalf("Source collection created %d Tasks", n)
 	}
 
 	// When the next page repeats both Events.
@@ -268,28 +267,6 @@ func TestUserPollsAPageThatCommitsWholeOrNotAtAll(t *testing.T) {
 		t.Fatalf("a duplicate page: %d Events, cursor %q", n, h.cursor())
 	}
 
-	// When record-only Events name objects of two Tasks. One has a record-only type, and one
-	// narrows its rights to none, as the GitHub plugin does for an untrusted author.
-	both := `"objects":[{"type":"item","key":"1"},{"type":"item","key":"2"}],"occurredAt":"2026-11-21T04:00:00Z"`
-	h.feed.set(3, `{"events":[{"id":"c","type":"item.seen",`+both+`},{"id":"d","type":"item.changed","may":[],`+both+`}],"cursor":{"page":4}}`)
-	h.clock = h.clock.Add(time.Minute)
-	h.PollDue(ctx)
-	// Then Dex records them and does not put them on Board.
-	held := "SELECT count(*) FROM event_holds JOIN event_receipts r ON r.event_id = event_holds.event_id WHERE r.receipt_key IN ('c', 'd', 'e')"
-	if n := h.events(); n != 4 || h.cursor() != `{"page":4}` {
-		t.Fatalf("record-only Events must commit: %d Events, cursor %q", n, h.cursor())
-	}
-	if n := h.count(held); n != 0 {
-		t.Fatalf("a record-only Event must not go to Board, got %d holds", n)
-	}
-
-	// When an Event with rights names objects of two Tasks, Dex holds the conflict for the Owner.
-	h.feed.set(4, `{"events":[{"id":"e","type":"item.changed",`+both+`}],"cursor":{"page":5}}`)
-	h.clock = h.clock.Add(time.Minute)
-	h.PollDue(ctx)
-	if n := h.count(held); n != 1 {
-		t.Fatalf("want the conflict with rights on Board, got %d holds", n)
-	}
 }
 
 func TestUserPollReadsAtMostTenPagesInOneRun(t *testing.T) {
@@ -316,8 +293,8 @@ func TestUserPollResultIsDiscardedWhenTheSourceChanges(t *testing.T) {
 	// When the Owner edits the Source while the plugin waits for the upstream response.
 	h.feed.before = func(*http.Request) {
 		h.feed.before = nil
-		settings := api.PluginSourceSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "edited": true}, TaskBotId: "default"}
-		h.must(h.UpdatePluginSource(ctx, api.UpdatePluginSourceRequestObject{Name: "feed", SourceId: h.source.Id, Body: &settings}))
+		settings := api.SourceSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "edited": true}}
+		h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{SourceId: h.source.Id, Body: &settings}))
 	}
 	h.PollDue(ctx)
 	// Then the result of the old configuration commits nothing.
@@ -326,8 +303,8 @@ func TestUserPollResultIsDiscardedWhenTheSourceChanges(t *testing.T) {
 	}
 
 	// When the Owner disables the Source, the poll does not run.
-	settings := api.PluginSourceSettings{Name: "Feed", Enabled: false, Config: api.PluginConfig{"origin": h.feed.srv.URL}}
-	h.must(h.UpdatePluginSource(ctx, api.UpdatePluginSourceRequestObject{Name: "feed", SourceId: h.source.Id, Body: &settings}))
+	settings := api.SourceSettings{Name: "Feed", Enabled: false, Config: api.PluginConfig{"origin": h.feed.srv.URL}}
+	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{SourceId: h.source.Id, Body: &settings}))
 	h.clock = h.clock.Add(time.Hour)
 	before := len(h.feed.seen())
 	h.PollDue(ctx)
@@ -364,11 +341,11 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 	ctx := t.Context()
 
 	// Given a Source config that points the plugin at an origin that the Owner did not approve.
-	settings := api.PluginSourceSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "url": "https://unapproved.example"}}
-	h.must(h.UpdatePluginSource(ctx, api.UpdatePluginSourceRequestObject{Name: "feed", SourceId: h.source.Id, Body: &settings}))
+	settings := api.SourceSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "url": "https://unapproved.example"}}
+	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{SourceId: h.source.Id, Body: &settings}))
 	h.PollDue(ctx)
 	var content string
-	if err := h.conn.QueryRowContext(ctx, "SELECT content FROM events WHERE event_type = 'item.seen'").Scan(&content); err != nil {
+	if err := h.conn.QueryRowContext(ctx, "SELECT summary FROM events WHERE event_type = 'item.seen'").Scan(&content); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(content, "not approved") || len(h.feed.seen()) != 0 {
@@ -377,11 +354,11 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 
 	// Given an approved origin with a response above the limit.
 	settings.Config = api.PluginConfig{"origin": h.feed.srv.URL}
-	h.must(h.UpdatePluginSource(ctx, api.UpdatePluginSourceRequestObject{Name: "feed", SourceId: h.source.Id, Body: &settings}))
+	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{SourceId: h.source.Id, Body: &settings}))
 	h.feed.set(1, strings.Repeat("x", maxFetchResponse+1))
 	h.clock = h.clock.Add(time.Minute)
 	h.PollDue(ctx)
-	if err := h.conn.QueryRowContext(ctx, "SELECT content FROM events WHERE event_type = 'item.seen' ORDER BY rowid DESC LIMIT 1").Scan(&content); err != nil {
+	if err := h.conn.QueryRowContext(ctx, "SELECT summary FROM events WHERE event_type = 'item.seen' ORDER BY rowid DESC LIMIT 1").Scan(&content); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(content, "exceeds") {
@@ -391,8 +368,8 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 	// A webhook handler has no network access.
 	body := "{}"
 	w := httptest.NewRecorder()
-	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/hooks/"+h.source.Id, strings.NewReader(body))
-	r.SetPathValue("sourceId", h.source.Id)
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/hooks/sources/"+h.source.Id, strings.NewReader(body))
+	r.SetPathValue("id", h.source.Id)
 	h.ServeWebhook(w, r)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "not available") || len(h.feed.seen()) != 1 {
 		t.Fatalf("a webhook reached the network: %d %q", w.Code, w.Body.String())
@@ -402,8 +379,8 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 func TestUserCannotInstallAPollThatBreaksTheContract(t *testing.T) {
 	h := newPollHost(t)
 	base := func(trigger, fetch string) string {
-		return `{"apiVersion":1,"name":"other","version":"1.0.0","config":{"schema":{"type":"object"},"secrets":[]},` + fetch +
-			`"trigger":{` + trigger + `"objects":["item"],"events":{"item.seen":{"may":[]}}}}`
+		return `{"apiVersion":2,"name":"other","version":"1.0.0","sources":{"config":{"schema":{"type":"object"},"secrets":[]},` + fetch +
+			trigger + `"webhook":null}}`
 	}
 	for name, tc := range map[string]struct{ manifest, script string }{
 		"poll faster than one minute": {base(`"poll":{"intervalSeconds":59},`, ""), feedScript},
@@ -429,7 +406,7 @@ func TestUserPollWaitsWhenTheVMBudgetIsFull(t *testing.T) {
 	h := newPollHost(t)
 	h.feed.set(1, `{"events":[`+item("a", "1")+`]}`)
 	for range 4 {
-		release, err := vmbudget.AcquireWorker()
+		release, err := vmbudget.PluginOptions(t.TempDir()).AcquireWorker()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -439,7 +416,7 @@ func TestUserPollWaitsWhenTheVMBudgetIsFull(t *testing.T) {
 	if got := h.feed.seen(); len(got) != 0 || h.events() != 0 || h.lastError() != "" {
 		t.Fatalf("a poll ran without a VM slot: %v", got)
 	}
-	if n := h.count("SELECT count(*) FROM plugin_sources WHERE polled_at IS NULL"); n != 1 {
+	if n := h.count("SELECT count(*) FROM sources WHERE polled_at IS NULL"); n != 1 {
 		t.Fatal("a skipped poll must stay due")
 	}
 }

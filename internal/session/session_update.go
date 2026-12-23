@@ -31,6 +31,9 @@ type UpdateResult struct {
 }
 
 func (s *Service) updateTarget(ctx context.Context, q *sqlc.Queries, caller sqlc.Session, source sqlc.Submission, id string) (sqlc.Session, error) {
+	if eventInputOrigin(caller, source) != "" {
+		return sqlc.Session{}, eventScopeError()
+	}
 	if selfTarget(caller, id) {
 		return caller, nil
 	}
@@ -88,6 +91,9 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 	target, err = s.nonDreamSession(ctx, target.BotID, target.ID)
 	if err != nil {
 		return UpdateResult{}, err
+	}
+	if isolatedEventSession(target.ChannelKey) {
+		return UpdateResult{}, eventScopeError()
 	}
 	config := a.apply(sessionSettings(target))
 	if updateModel {

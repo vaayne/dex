@@ -419,8 +419,8 @@ func TestUserDreamSessionRemainsIsolated(t *testing.T) {
 	if _, err := r.service.ToolAskUser(ctx, dreamCtx, AskUserArgs{Question: "q?", Options: []string{"a", "b"}}); err == nil {
 		t.Fatal("ToolAskUser allowed dream")
 	}
-	if denial, err := r.service.CheckNotifySend(ctx, dreamCtx); err != nil || denial == "" {
-		t.Fatalf("CheckNotifySend on dream = (%q, %v), want denial", denial, err)
+	if _, err := r.service.ToolNotify(ctx, dreamCtx, NotifyUserArgs{Content: "notice"}); err == nil {
+		t.Fatal("ToolNotify allowed dream")
 	}
 	if ok, err := AutomationTargetEligible(ctx, r.q, conv, "bot"); err != nil || ok {
 		t.Fatalf("AutomationTargetEligible on dream = (%v, %v), want false", ok, err)

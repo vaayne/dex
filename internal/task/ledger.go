@@ -20,7 +20,7 @@ import (
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
 	q            *sqlc.Queries
-	entryIDs     []int64
+	lastEntryID  int64
 	wakeSessions []int64
 }
 
@@ -55,7 +55,7 @@ func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status
 	if err != nil {
 		return sqlc.Task{}, sqlc.TaskEntry{}, err
 	}
-	l.entryIDs = append(l.entryIDs, row.ID)
+	l.lastEntryID = row.ID
 	return updated, row, nil
 }
 
@@ -132,7 +132,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 }
 
 func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) (sqlc.Task, error) {
-	// Check the Assignee before the allocation; Source rules can fall back to an unmatched event.
+	// Check the Assignee before allocating a Task number.
 	if _, err := l.q.GetActiveTaskAssignee(ctx, p.BotID); err != nil {
 		return sqlc.Task{}, err
 	}
@@ -313,14 +313,6 @@ func (l *Ledger) Rename(ctx context.Context, actor Actor, source string, task sq
 		return TouchProgress(ctx, l.q, updated, now)
 	}
 	return updated, nil
-}
-
-// RecordAssociation records a link already authorized by the caller.
-func (l *Ledger) RecordAssociation(ctx context.Context, actor Actor, task sqlc.Task, content string, now int64) error {
-	_, err := l.record(ctx, actor, task, sqlc.InsertTaskEntryParams{
-		Kind: KindArtifact, Content: content, CreatedAt: now,
-	})
-	return err
 }
 
 func (l *Ledger) recordExternal(ctx context.Context, task sqlc.Task, content, eventID string, now int64) (sqlc.Task, error) {

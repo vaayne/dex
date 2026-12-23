@@ -5,7 +5,7 @@ info:
   description: >
     The HTTP API of dex control. The web UI and local CLI use it. On a loopback
     host without DEX_TOKEN the API has no authentication. Otherwise every
-    operation except POST /api/session needs the access token, as a Bearer
+    operation except POST /api/session and public Source webhook intake needs the access token, as a Bearer
     token or as the session cookie. The API refuses cross-site writes.
     Times are Unix milliseconds.
     Bot resources require /api/bots/{botId}, including the default bot.
@@ -457,7 +457,11 @@ paths:
     post:
       tags: [plugin-host]
       operationId: installPlugin
-      description: Install or update a package. Confirm the digest and permissions from inspection.
+      description: >-
+        Install or update a package. Confirm the digest and permissions from
+        inspection. An update that widens a module's permissions pauses that
+        module until the Owner enables it. Newly declared tools require separate
+        Bot grants.
       requestBody:
         required: true
         content:
@@ -469,12 +473,9 @@ paths:
                   required: [digest, permissions]
                   properties:
                     digest: { type: string }
-                    permissions:
-                      allOf:
-                        - $ref: "#/components/schemas/PluginPermissions"
-                      x-go-type: jsontext.Value
-                      x-go-type-import:
-                        path: encoding/json/jsontext
+                    permissions: {
+                      $ref: "#/components/schemas/PluginPermissions",
+                    }
       responses:
         "200":
           description: The installed plugin.
@@ -505,131 +506,276 @@ paths:
     delete:
       tags: [plugin-host]
       operationId: deletePlugin
-      description: Delete a plugin, its Sources, and their credentials. Recorded Events stay.
+      description: Delete a plugin, its subscriptions, credentials, and tool grants. Recorded events and Event Session history stay.
       responses:
         "204": { description: Plugin deleted. }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/{name}/enabled:
+  /api/settings/plugins/{name}/modules/{module}/enabled:
     parameters:
       - $ref: "#/components/parameters/PluginName"
+      - $ref: "#/components/parameters/PluginModuleName"
     put:
       tags: [plugin-host]
-      operationId: setPluginEnabled
+      operationId: setPluginModuleEnabled
+      description: Enable or disable one module. Enabling confirms the inspected package digest.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [enabled]
-              properties:
-                enabled: { type: boolean }
+            schema: { $ref: "#/components/schemas/PluginModuleEnableInput" }
       responses:
-        "204": { description: Choice saved. }
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstalledPlugin" }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/{name}/config:
+  /api/settings/plugins/{name}/tools/config:
     parameters:
       - $ref: "#/components/parameters/PluginName"
     put:
       tags: [plugin-host]
-      operationId: setPluginConfig
+      operationId: setPluginToolsConfig
+      description: Replace the non-secret Tools config for the shared upstream identity.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/PluginConfig" }
       responses:
-        "204": { description: Config saved. }
-        default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/{name}/sources:
-    parameters:
-      - $ref: "#/components/parameters/PluginName"
-    get:
-      tags: [plugin-host]
-      operationId: listPluginSources
-      responses:
         "200":
-          description: The plugin's Sources, without secrets.
+          description: The result.
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/PluginSource" }
+              schema: { $ref: "#/components/schemas/InstalledPlugin" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/{name}/tools/secrets/{secret}:
+    parameters:
+      - $ref: "#/components/parameters/PluginName"
+      - $ref: "#/components/parameters/PluginSecretName"
+    put:
+      tags: [plugin-host]
+      operationId: setPluginToolsSecret
+      description: Replace a declared Tools secret. An empty value clears it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginSecretInput" }
+      responses:
+        "204": { description: Change saved. }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/sources:
+    get:
+      tags: [plugin-host]
+      operationId: listSources
+      description: List active subscriptions across installed packages.
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourceList" }
         default: { $ref: "#/components/responses/Error" }
     post:
       tags: [plugin-host]
-      operationId: createPluginSource
+      operationId: createSource
+      description: Create a subscription with an Event Session for the selected Bot.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PluginSourceSettings" }
+            schema: { $ref: "#/components/schemas/CreateSourceInput" }
       responses:
         "201":
-          description: The Source and its webhook path.
+          description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PluginSource" }
+              schema: { $ref: "#/components/schemas/Source" }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/{name}/sources/{sourceId}:
+  /api/settings/sources/{sourceId}:
     parameters:
-      - $ref: "#/components/parameters/PluginName"
-      - $ref: "#/components/parameters/PluginSourceId"
+      - $ref: "#/components/parameters/SourceId"
     get:
       tags: [plugin-host]
-      operationId: getPluginSource
+      operationId: getSource
+      description: Read a subscription and its Event Session address.
       responses:
         "200":
-          description: The Source without secrets.
+          description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PluginSource" }
+              schema: { $ref: "#/components/schemas/Source" }
         default: { $ref: "#/components/responses/Error" }
     put:
       tags: [plugin-host]
-      operationId: updatePluginSource
+      operationId: updateSource
+      description: Replace the subscription settings. Changing its Bot or upstream identity requires a new subscription.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PluginSourceSettings" }
+            schema: { $ref: "#/components/schemas/SourceSettings" }
       responses:
         "200":
-          description: The updated Source.
+          description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PluginSource" }
+              schema: { $ref: "#/components/schemas/Source" }
         default: { $ref: "#/components/responses/Error" }
     delete:
       tags: [plugin-host]
-      operationId: deletePluginSource
+      operationId: deleteSource
+      description: Delete the subscription and its credentials. Its event and Session history stay readable.
       responses:
-        "204": { description: Source deleted. }
+        "204": { description: Change saved. }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret}:
+  /api/settings/sources/{sourceId}/secrets/{secret}:
     parameters:
-      - $ref: "#/components/parameters/PluginName"
-      - $ref: "#/components/parameters/PluginSourceId"
-      - in: path
-        name: secret
-        required: true
-        schema: { type: string }
+      - $ref: "#/components/parameters/SourceId"
+      - $ref: "#/components/parameters/PluginSecretName"
     put:
       tags: [plugin-host]
-      operationId: setPluginSourceSecret
-      description: Replace a declared secret. Use an empty value to clear it.
+      operationId: setSourceSecret
+      description: Replace a declared secret for this subscription. An empty value clears it.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [value]
-              properties:
-                value: { type: string, writeOnly: true }
+            schema: { $ref: "#/components/schemas/PluginSecretInput" }
       responses:
-        "204": { description: Secret saved. }
+        "204": { description: Change saved. }
         default: { $ref: "#/components/responses/Error" }
+  /api/settings/sources/{sourceId}/preview:
+    parameters:
+      - $ref: "#/components/parameters/SourceId"
+    post:
+      tags: [plugin-host]
+      operationId: previewSource
+      description: Read one poll page without storing events, moving the cursor, or triggering processing.
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourcePreview" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/sources/{sourceId}/events:
+    parameters:
+      - $ref: "#/components/parameters/SourceId"
+    get:
+      tags: [plugin-host]
+      operationId: listSourceEvents
+      description: Read a Source's recorded history, newest first. Available after deletion.
+      parameters:
+        - in: query
+          name: beforeSeq
+          description: Return events received before this sequence.
+          schema: { type: integer, format: int64, minimum: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: One page of recorded events.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourceEventPage" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/sources/{sourceId}/session:
+    parameters:
+      - $ref: "#/components/parameters/SourceId"
+    get:
+      tags: [plugin-host]
+      operationId: getSourceSession
+      description: Open the Event Session for this Source. The Session stays readable after deletion.
+      responses:
+        "200":
+          description: The address and access mode of the Event Session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourceSession" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/sources/{sourceId}/preferences:
+    parameters:
+      - $ref: "#/components/parameters/SourceId"
+    get:
+      tags: [plugin-host]
+      operationId: getSourcePreferences
+      description: Read the Owner preferences for the Event Session.
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourcePreferences" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [plugin-host]
+      operationId: setSourcePreferences
+      description: Save Owner preferences for future turns of the Event Session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourcePreferences" }
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourcePreferences" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/sources/{sourceId}/retry:
+    parameters:
+      - $ref: "#/components/parameters/SourceId"
+    post:
+      tags: [plugin-host]
+      operationId: retrySourceBatch
+      description: Retry the failed batch with the same event IDs.
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        default: { $ref: "#/components/responses/Error" }
+  /hooks/sources/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    post:
+      tags: [source-webhook]
+      operationId: receiveSourceWebhook
+      security: []
+      description: >-
+        Public intake for a webhook subscription. The host checks the
+        subscription's signature before it passes the request to the module.
+        Only acknowledge valid deliveries after durable intake.
+      requestBody:
+        required: true
+        content:
+          "*/*":
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Delivery accepted. The webhook module may supply a response body.
+          content:
+            text/plain:
+              schema: { type: string }
+        "204": {
+          description: Delivery accepted or already recorded with no response body.,
+        }
+        "400": { description: Invalid delivery. }
+        "401": { description: Invalid or missing signature. }
+        "404": { description: No active webhook subscription at this address. }
+        "413": { description: Request exceeds the subscription body limit. }
+        "503": { description: Intake is busy. The sender can retry. }
+        default: {
+          description: The status and optional response body from webhook intake.,
+        }
   /api/settings:
     get:
       operationId: getSettings
@@ -2784,40 +2930,41 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/integrations/plugins:
+  /api/bots/{botId}/integrations/plugin-tools:
     parameters:
       - in: path
         name: botId
         required: true
         schema: { type: string }
     get:
-      operationId: listBotPlugins
-      description: The installed JS plugins with tools, and the ones that this Bot selected.
+      operationId: listBotPluginTools
+      description: The installed Tools modules and this Bot's selection for each tool.
       responses:
         "200":
-          description: The plugins.
+          description: The tool choices.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/BotPluginList" }
+              schema: { $ref: "#/components/schemas/BotPluginToolList" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
     put:
-      operationId: setBotPlugins
+      operationId: setBotPluginTools
       description: >
-        Replaces the plugin selection of this Bot. Each name must be a
-        distinct installed and enabled plugin with tools. The Bot reloads its
-        tools when it is idle.
+        Replace the Bot's selection with a list of distinct tools. New grants
+        require an enabled Tools module. The Owner can keep or remove existing
+        grants while a module is off. An empty list clears all grants. Removed
+        grants take effect before the next tool execution.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/BotPluginSelection" }
+            schema: { $ref: "#/components/schemas/BotPluginToolSelection" }
       responses:
         "200":
-          description: The plugins after the change.
+          description: The tool choices after the change.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/BotPluginList" }
+              schema: { $ref: "#/components/schemas/BotPluginToolList" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
@@ -3322,7 +3469,17 @@ components:
       in: path
       required: true
       schema: { type: string }
-    PluginSourceId:
+    PluginModuleName:
+      name: module
+      in: path
+      required: true
+      schema: { type: string, enum: [sources, tools] }
+    PluginSecretName:
+      name: secret
+      in: path
+      required: true
+      schema: { type: string }
+    SourceId:
       name: sourceId
       in: path
       required: true
@@ -3406,147 +3563,139 @@ components:
       properties:
         builtin: { type: string }
         package: { type: string, description: Base64-encoded ZIP data. }
-    PluginEventRight:
-      type: string
-      enum: [createTask, resolveWait]
-    PluginEventPermission:
+    PluginModuleConfig:
       type: object
-      required: [may]
+      additionalProperties: false
+      required: [schema, secrets]
       properties:
-        may:
-          type: array
-          items: { $ref: "#/components/schemas/PluginEventRight" }
-    PluginPermissions:
-      type: object
-      required: [secrets, origins, objects, events, tools, hooks, toolPolicies]
-      properties:
+        schema:
+          allOf:
+            - $ref: "#/components/schemas/PluginConfig"
+          description: The JSON Schema for this module's config. The encoded schema is at most 16 KiB.
         secrets:
           type: array
+          uniqueItems: true
+          description: Secret names owned by this module. The host gives scripts handles for these secrets.
           items: { type: string }
+    PluginSourcesFetch:
+      type: object
+      additionalProperties: false
+      required: [origins]
+      properties:
         origins:
           type: array
-          description: HTTPS origins that dex.fetch can reach. Empty means no network access.
-          items: { type: string }
-        objects:
-          type: array
-          description: A single asterisk permits any object type in this Source namespace.
-          items: { type: string }
-        events:
-          type: object
-          description: An asterisk key applies only to event types without an exact key.
-          additionalProperties: {
-            $ref: "#/components/schemas/PluginEventPermission",
-          }
-        tools:
-          type: array
-          description: >
-            Tool names. A Bot that selects the plugin gets each tool as
-            <plugin>_<tool>.
-          items: { type: string }
-        hooks:
-          type: array
-          description: >
-            Hooks of the plugin. task.changed gets each Task change of every
-            Bot after commit. toolBefore decides the calls of the tools in
-            toolPolicies for every Bot before they run.
-          items: { $ref: "#/components/schemas/PluginHook" }
-        toolPolicies:
-          type: array
-          description: >
-            Model tool names that the toolBefore policy decides: allow, deny,
-            or ask the Owner. Empty without the policy.
-          items: { type: string }
-    PluginHook:
-      type: string
-      enum: [task.changed, toolBefore]
-    PluginHookState:
+          uniqueItems: true
+          description: Allowed HTTPS origins. Polling permits GET and HEAD.
+          items: { type: string, pattern: "^https://[^/?#]+$" }
+    PluginToolsFetch:
       type: object
-      description: >
-        The task.changed Hook state, present after the Hook starts at its
-        first enable. entryId is the last Task change that the Hook got or
-        skipped. failures counts the failed calls for the next change. A
-        disabled plugin keeps this place, and an enable continues from it.
-      required: [entryId, failures, lastError]
+      additionalProperties: false
+      required: [origins]
       properties:
-        entryId: { type: integer, format: int64 }
-        failures: { type: integer }
-        lastError: { type: string }
-    PluginTool:
+        origins:
+          type: array
+          description: One method allowlist per HTTPS origin.
+          items:
+            type: object
+            additionalProperties: false
+            required: [origin, methods]
+            properties:
+              origin: { type: string, pattern: "^https://[^/?#]+$" }
+              methods:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: {
+                  type: string,
+                  enum: [GET, HEAD, POST, PUT, PATCH, DELETE],
+                }
+    PluginSourcesModule:
       type: object
+      additionalProperties: false
+      description: One Source type from which the Owner can create multiple subscriptions.
+      required: [config]
+      not:
+        description: Reject a Sources module that has neither a webhook nor a poll.
+        allOf:
+          - not: { required: [webhook] }
+          - not: { required: [poll] }
+      properties:
+        config: { $ref: "#/components/schemas/PluginModuleConfig" }
+        fetch: { $ref: "#/components/schemas/PluginSourcesFetch" }
+        webhook:
+          type: object
+          additionalProperties: false
+          required: [maxBody]
+          properties:
+            maxBody: { type: integer, minimum: 1, maximum: 1048576 }
+        poll:
+          type: object
+          additionalProperties: false
+          required: [intervalSeconds]
+          properties:
+            intervalSeconds: { type: integer, minimum: 60, maximum: 86400 }
+    PluginToolDefinition:
+      type: object
+      additionalProperties: false
       required: [name, description, parameters]
       properties:
         name: { type: string, pattern: "^[a-z][a-z0-9_]{0,31}$" }
         description: { type: string, maxLength: 1024 }
         parameters:
-          $ref: "#/components/schemas/PluginConfig"
-          description: >
-            A JSON Schema object for the arguments. Dex adds the required
-            sourceId argument.
+          allOf:
+            - $ref: "#/components/schemas/PluginConfig"
+          description: The JSON Schema for tool arguments. The encoded schema is at most 16 KiB.
+    PluginToolsModule:
+      type: object
+      additionalProperties: false
+      required: [config, definitions]
+      properties:
+        config: { $ref: "#/components/schemas/PluginModuleConfig" }
+        fetch: { $ref: "#/components/schemas/PluginToolsFetch" }
+        definitions:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items: { $ref: "#/components/schemas/PluginToolDefinition" }
     PluginManifest:
       type: object
-      required: [apiVersion, name, version, config, trigger]
+      additionalProperties: false
+      required: [apiVersion, name, version]
+      minProperties: 4
+      description: Declare at least one of Sources and Tools.
       properties:
-        apiVersion: { type: integer }
-        name: { type: string }
-        version: { type: string }
-        config:
+        apiVersion: { type: integer, enum: [2] }
+        name: { type: string, pattern: "^[a-z][a-z0-9-]{0,63}$" }
+        version: { type: string, minLength: 1, maxLength: 64 }
+        sources: { $ref: "#/components/schemas/PluginSourcesModule" }
+        tools: { $ref: "#/components/schemas/PluginToolsModule" }
+    PluginPermissions:
+      type: object
+      additionalProperties: false
+      description: The module permissions to confirm for this package digest.
+      properties:
+        sources:
           type: object
-          required: [schema, secrets]
+          additionalProperties: false
+          required: [secrets]
           properties:
-            schema: { $ref: "#/components/schemas/PluginConfig" }
             secrets:
               type: array
               items: { type: string }
-        fetch:
-          type: object
-          required: [origins]
-          properties:
-            origins:
-              type: array
-              items: { type: string }
-        trigger:
-          type: object
-          description: Declare a webhook, a poll, or both.
-          required: [objects, events]
-          properties:
-            webhook:
-              type: object
-              required: [maxBody]
-              properties:
-                maxBody: { type: integer, minimum: 1, maximum: 1048576 }
-            poll:
-              type: object
-              required: [intervalSeconds]
-              properties:
-                intervalSeconds: { type: integer, minimum: 60, maximum: 86400 }
-            objects:
-              type: array
-              items: { type: string }
-            events:
-              type: object
-              additionalProperties: {
-                $ref: "#/components/schemas/PluginEventPermission",
-              }
+            fetch: { $ref: "#/components/schemas/PluginSourcesFetch" }
+        tools: { $ref: "#/components/schemas/PluginToolsPermissions" }
+    PluginToolsPermissions:
+      type: object
+      additionalProperties: false
+      required: [secrets, tools]
+      properties:
+        secrets:
+          type: array
+          items: { type: string }
+        fetch: { $ref: "#/components/schemas/PluginToolsFetch" }
         tools:
           type: array
-          maxItems: 16
-          items: { $ref: "#/components/schemas/PluginTool" }
-        hooks:
-          type: array
-          maxItems: 2
-          items: { $ref: "#/components/schemas/PluginHook" }
-        toolBefore:
-          type: object
-          description: >
-            The tools that the toolBefore Hook decides. Required with the Hook.
-          required: [tools]
-          properties:
-            tools:
-              type: array
-              minItems: 1
-              maxItems: 32
-              description: Exact model tool names, such as bash or github_comment.
-              items: { type: string }
+          items: { type: string }
     PluginPackageView:
       type: object
       required: [manifest, digest, permissions]
@@ -3554,61 +3703,243 @@ components:
         manifest: { $ref: "#/components/schemas/PluginManifest" }
         digest: { type: string }
         permissions: { $ref: "#/components/schemas/PluginPermissions" }
-    PluginSourceSettings:
+    PluginModuleEnableInput:
       type: object
-      required: [name, enabled, config, taskBotId, holdUnmatched]
+      required: [enabled, digest]
       properties:
-        name: { type: string }
         enabled: { type: boolean }
-        config: { $ref: "#/components/schemas/PluginConfig" }
-        taskBotId: { type: string, description: Empty disables Task creation. }
-        holdUnmatched: { type: boolean }
-    PluginSource:
+        digest: {
+          type: string,
+          description: The digest from the package inspection.,
+        }
+    PluginSecretInput:
+      type: object
+      required: [value]
+      properties:
+        value: { type: string, writeOnly: true }
+    PluginModuleStatus:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+    PluginToolsStatus:
       allOf:
-        - $ref: "#/components/schemas/PluginSourceSettings"
+        - $ref: "#/components/schemas/PluginModuleStatus"
         - type: object
-          required: [id, hookPath, lastError]
+          required: [config, configuredSecrets]
           properties:
-            id: { type: string }
-            hookPath: { type: string }
-            lastRun: { type: integer, format: int64 }
-            lastError: { type: string }
+            config: { $ref: "#/components/schemas/PluginConfig" }
+            configuredSecrets:
+              type: array
+              items: { type: string }
+            identity:
+              type: string
+              description: Display label for the shared upstream identity, when known. Contains no credentials.
     InstalledPlugin:
       allOf:
         - $ref: "#/components/schemas/PluginPackageView"
         - type: object
-          required: [enabled, config]
           properties:
-            enabled: { type: boolean }
-            config: { $ref: "#/components/schemas/PluginConfig" }
-            hook: { $ref: "#/components/schemas/PluginHookState" }
-    BotPlugin:
+            sources: { $ref: "#/components/schemas/PluginModuleStatus" }
+            tools: { $ref: "#/components/schemas/PluginToolsStatus" }
+    BotPluginToolRef:
       type: object
-      description: An installed plugin with tools, and the choice of one Bot.
-      required: [name, version, enabled, selected, tools]
+      additionalProperties: false
+      required: [plugin, tool]
       properties:
-        name: { type: string }
-        version: { type: string }
-        enabled: { type: boolean }
-        selected: { type: boolean }
+        plugin: { type: string }
+        tool: {
+          type: string,
+          description: The definition name in the manifest.,
+        }
+    BotPluginTool:
+      type: object
+      required: [plugin, tool, description, enabled, selected, permissions]
+      properties:
+        plugin: { type: string }
+        tool: {
+          type: string,
+          description: The definition name in the manifest.,
+        }
+        description: { type: string }
+        enabled: { type: boolean, description: The Tools module is active. }
+        selected: {
+          type: boolean,
+          description: This Bot has a grant for this tool.,
+        }
+        permissions: { $ref: "#/components/schemas/PluginToolsPermissions" }
+        identity:
+          type: string
+          description: Display label for the shared upstream identity, when known. Contains no credentials.
+    BotPluginToolList:
+      type: object
+      required: [tools]
+      properties:
         tools:
           type: array
-          description: The tool names that the model sees, as <plugin>_<tool>.
-          items: { type: string }
-    BotPluginList:
+          items: { $ref: "#/components/schemas/BotPluginTool" }
+    BotPluginToolSelection:
       type: object
-      required: [plugins]
+      additionalProperties: false
+      required: [tools]
       properties:
-        plugins:
+        tools:
           type: array
-          items: { $ref: "#/components/schemas/BotPlugin" }
-    BotPluginSelection:
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/BotPluginToolRef" }
+    SourceProcessing:
       type: object
-      required: [plugins]
+      required: [mode]
       properties:
-        plugins:
+        mode: { type: string, enum: [collect, scheduled, realtime] }
+        intervalSeconds:
+          type: integer
+          minimum: 1
+          description: Interval between scheduled processing attempts. Required for scheduled mode.
+    SourceSettings:
+      type: object
+      required: [name, enabled, config]
+      properties:
+        name: { type: string }
+        enabled: { type: boolean }
+        config: { $ref: "#/components/schemas/PluginConfig" }
+        processing:
+          allOf:
+            - $ref: "#/components/schemas/SourceProcessing"
+          description: Omit to use collect mode.
+    CreateSourceInput:
+      allOf:
+        - $ref: "#/components/schemas/SourceSettings"
+        - type: object
+          required: [plugin, botId]
+          properties:
+            plugin: {
+              type: string,
+              description: The installed package with a Sources module.,
+            }
+            botId: { type: string }
+    Source:
+      type: object
+      required: [
+        id,
+        plugin,
+        botId,
+        name,
+        enabled,
+        config,
+        processing,
+        sessionId,
+        configuredSecrets,
+      ]
+      properties:
+        id: { type: string }
+        plugin: { type: string }
+        botId: { type: string }
+        name: { type: string }
+        enabled: { type: boolean }
+        config: { $ref: "#/components/schemas/PluginConfig" }
+        processing: { $ref: "#/components/schemas/SourceProcessing" }
+        sessionId:
+          type: integer
+          format: int64
+          description: Use this ID and botId with the Bot Session endpoints to open the Event Session.
+        hookPath: {
+          type: string,
+          description: The public webhook path when the Source has a webhook.,
+        }
+        configuredSecrets:
           type: array
           items: { type: string }
+        lastRun: { type: integer, format: int64 }
+        lastError: {
+          type: string,
+          description: A safe diagnostic about the last intake attempt.,
+        }
+        processingStatus: { type: string, enum: [paused, failed] }
+        processingReason: {
+          type: string,
+          description: A safe diagnostic such as no suitable native model or a batch that exhausted its retries.,
+        }
+    SourceSession:
+      type: object
+      required: [botId, sessionId, readOnly]
+      properties:
+        botId: { type: string }
+        sessionId: { type: integer, format: int64 }
+        readOnly: { type: boolean, description: The subscription was deleted. }
+    SourceList:
+      type: object
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items: { $ref: "#/components/schemas/Source" }
+    SourcePreferences:
+      type: object
+      required: [text]
+      properties:
+        text: {
+          type: string,
+          description: Owner preferences stored separately from the Event Session transcript.,
+        }
+    SourceEventData:
+      type: object
+      description: Untrusted data from the Source. Render title and summary as plain text.
+      required: [type, changeKey, objects, occurredAt]
+      properties:
+        type: { type: string }
+        changeKey: { type: string }
+        objects:
+          type: array
+          items:
+            type: object
+            required: [type, key]
+            properties:
+              type: { type: string }
+              key: { type: string }
+        revision: { type: string }
+        occurredAt: { type: integer, format: int64 }
+        title: { type: string, maxLength: 200 }
+        url: {
+          type: string,
+          pattern: "^https://",
+          maxLength: 2048,
+          description: At most 2048 bytes.,
+        }
+        summary: { type: string, maxLength: 2000 }
+        author:
+          type: object
+          properties:
+            login: { type: string }
+            association: { type: string }
+    SourceEvent:
+      allOf:
+        - $ref: "#/components/schemas/SourceEventData"
+        - type: object
+          required: [id, namespace, receiveSeq, receivedAt]
+          properties:
+            id: { type: string }
+            namespace: { type: string }
+            receiveSeq: { type: integer, format: int64 }
+            receivedAt: { type: integer, format: int64 }
+    SourceEventPage:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/SourceEvent" }
+        nextBeforeSeq:
+          type: integer
+          format: int64
+          description: Pass this value as beforeSeq to read the next page, when present.
+    SourcePreview:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/SourceEventData" }
     PluginList:
       type: object
       required: [available, installed, builtins]
@@ -4078,6 +4409,12 @@ components:
           enum: [web, telegram, wechat, feishu, automation]
           description: The channel or origin of this session.
         main: { type: boolean, description: This is the bot's main timeline. }
+        sourceId:
+          type: string
+          description: The subscription for an Event Session. Present on Event Sessions.
+        readOnly:
+          type: boolean
+          description: True when a deleted subscription's Event Session is open for history only.
         automationId:
           type: string
           description: The automation that created the session.
@@ -4251,11 +4588,8 @@ components:
           description: The text of the answer. Present when the status is answered.
         action:
           type: string
-          enum: [delete, tool]
-          description: >
-            Present when control acts on the answer. The question asks the owner
-            to approve this action, and only the first option approves. tool
-            approves one tool call that a toolBefore policy asked about.
+          enum: [delete]
+          description: Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
         outcome:
           type: string
           description: What control decided for the answer. Present for an answered action question.

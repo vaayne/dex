@@ -87,7 +87,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					return nil, err
 				}
 				if entry != nil {
-					input.CLI = metadata(entry.Data).CLI != nil
+					saved := metadata(entry.Data)
+					input.CLI = saved.CLI != nil
+					input.Origin = saved.Origin
 				}
 			}
 		}
@@ -113,24 +115,16 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			}
 		}
 
-		keepCLIConfig := false
-		if input.CLI || hasCLIExtension(agent) {
-			err := a.checkIdle(ctx, conversation)
-			if errors.Is(err, ErrBusy) {
-				if !input.CLI || !hasCLIExtension(agent) || agent.Model == nil || agent.Model.Provider != input.Model.Provider {
-					return nil, ErrCLITargetBusy
-				}
-				keepCLIConfig = true
-			} else if err != nil {
-				return nil, err
-			}
+		if input.CLI && eventExtension(input.Origin) != "" {
+			return nil, fmt.Errorf("%w: event inputs require a native model", ErrInvalidInput)
 		}
-		inputDirectory, err := a.prepareInput(ctx, ref, conversation, input, keepCLIConfig)
+		inputDirectory, err := a.prepareInput(ctx, ref, &input)
 		if err != nil {
 			return nil, err
 		}
 		kind := inputEntryKind(input)
 		whenBusy := durable.WhenBusy(cmp.Or(input.WhenBusy, string(durable.WhenBusyFollowUp)))
+		edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
 		var id durable.SubmissionId
 		_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 			if input.BeforeAdmission != nil {
@@ -171,6 +165,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 						return nil, ErrOriginBusy
 					}
 				}
+			}
+			if err := a.configureAdmission(tx, conversation.Id(), input, edit); err != nil {
+				return nil, err
 			}
 			if input.ValidateAdmission != nil {
 				if err := input.ValidateAdmission(ctx, ref); err != nil {
@@ -228,7 +225,16 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	return a.settleSubmission(ctx, ref, conversation, input, native), nil
 }
 
-func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, keepCLIConfig bool) (string, error) {
+func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string, error) {
+	if eventExtension(input.Origin) != "" {
+		if len(input.Attachments) != 0 {
+			return "", fmt.Errorf("%w: event inputs do not accept workspace attachments", ErrInvalidInput)
+		}
+		if input.Model.ModelID == "" {
+			return "", ErrNoModel
+		}
+		return "", a.Catalog.ModelReady(input.Model.Provider)
+	}
 	if input.CLI {
 		switch input.Kind {
 		case "message", "wake", "task_wake", "session_result":
@@ -263,10 +269,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 				return "", err
 			}
 		}
-		if keepCLIConfig {
-			return inputDirectory, nil
-		}
-		return inputDirectory, conversation.Configure(ctx, cliChange(input.Model))
+		return inputDirectory, nil
 	}
 	// Submit has already checked for a saved native input. A new Task wake
 	// without a model cannot run when its Runner returns.
@@ -301,9 +304,6 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 	if target.Files != nil {
 		input.Instructions = target.Files.instructionsContext(ctx, input.Cwd, input.Instructions)
 	}
-	if err := a.configureAPI(ctx, ref, conversation, input, true); err != nil {
-		return "", err
-	}
 	h := target.Handle
 	if h == nil {
 		return "", nil
@@ -334,21 +334,67 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 	return nil
 }
 
-// configureAPI applies the API configuration. An action keeps the saved tool
-// selection unless it switches from CLI, which has no API tool selection.
-func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, admitting bool) error {
+// configureAdmission commits tool selection with the input it authorizes.
+func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationId, input Input, edit ExtensionEdit) error {
+	doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
+	if err != nil {
+		return err
+	}
+	state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+	if err != nil {
+		return err
+	}
+	role := eventExtension(input.Origin)
+	previousRole := storedEventExtension(state)
+	wasCLI := hasCLIExtension(state)
+	if previousRole != role || wasCLI || input.CLI {
+		if err := checkIdleIn(tx, id); err != nil {
+			if !errors.Is(err, ErrBusy) {
+				return err
+			}
+			if previousRole != role {
+				return errors.Join(ErrOriginBusy, err)
+			}
+			if input.CLI && wasCLI && state.Model != nil && state.Model.Provider == input.Model.Provider {
+				return nil // A queued CLI input keeps the current CLI configuration.
+			}
+			return ErrCLITargetBusy
+		}
+	}
+	if input.CLI {
+		return harness.Configure(tx, id, cliChange(input.Model))
+	}
+	a.clearMissingThinking(&input)
+	change := botChange(input.Options)
+	if previousRole == EventReportToolsExtension {
+		change.Tools = harness.Cleared[harness.ToolChange]()
+	}
+	switch role {
+	case EventReportToolsExtension:
+		report := eventReportTools()
+		change.Extensions, change.Tools = report.Extensions, report.Tools
+	case EventToolsExtension, EventResearchToolsExtension:
+		change.Extensions = harness.SetTo(harness.ExtensionChange{List: extensionNames([]string{"local-compaction", role})})
+	default:
+		if previousRole != "" || wasCLI || len(edit.Add) > 0 || len(edit.Remove) > 0 {
+			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
+		}
+	}
+	return harness.Configure(tx, id, change)
+}
+
+func (a *Bots) clearMissingThinking(input *Input) {
 	// A missing model resolves directly to the fallback before streaming.
 	if input.ThinkingLevel != "" && a.Catalog.Models.GetModel(input.Model.Provider, input.Model.ModelID) == nil {
 		input.ThinkingLevel = ""
 	}
-	var change harness.AgentChange
-	var edit ExtensionEdit
-	if admitting {
-		change = botChange(input.Options)
-		edit = a.inputExtensionEdit(input, ref.BotID)
-	} else {
-		change = a.botChange(ctx, ref, input.Options)
-	}
+}
+
+// An action keeps the saved selection unless it switches from CLI.
+func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) error {
+	a.clearMissingThinking(&input)
+	change := a.botChange(ctx, ref, input.Options)
+	edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
 	id := conversation.Id()
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
@@ -360,16 +406,10 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 			return nil, err
 		}
 		if hasCLIExtension(state) {
+			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
 			if err := checkIdleIn(tx, id); err != nil {
 				return nil, err
 			}
-			change.Extensions = harness.Cleared[harness.ExtensionChange]()
-			if !admitting {
-				edit = a.inputExtensionEdit(input, ref.BotID)
-			}
-		}
-		if len(edit.Add) != 0 || len(edit.Remove) != 0 {
-			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
 		}
 		return nil, harness.Configure(tx, id, change)
 	})
@@ -426,6 +466,9 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 					result.outcome.RunInputIDs = runInputs
 				}
 			}
+		}
+		if eventExtension(input.Origin) != "" {
+			return
 		}
 		// A failed or aborted execution may have changed host files too.
 		if _, err := a.memory.Commit(settlementCtx, "Update memory from "+input.Source); err != nil {

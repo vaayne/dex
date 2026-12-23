@@ -198,29 +198,3 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		return taskInfo(ctx, q, task)
 	})
 }
-
-// linkObject links one external object to a Task under the link authorization and returns the changed Task.
-func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
-	task, err := lookupTask(ctx, q, taskID)
-	if err != nil {
-		return task, err
-	}
-	role, err := tasksvc.CanAct(ctx, q, actor, source, task)
-	if err != nil {
-		return task, err
-	}
-	if role == tasksvc.RoleNone {
-		return task, tasksvc.ErrForbidden
-	}
-	n, err := q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: task.AssigneeBotID, TaskID: task.ID, Namespace: l.Namespace, ObjectType: l.Object.Type, ObjectKey: l.Object.Key})
-	if err != nil {
-		return task, err
-	}
-	if n == 0 {
-		return task, invalid("%s is linked to another Task", l.Name)
-	}
-	if err := ledger.RecordAssociation(ctx, actor, task, "Linked "+l.Name, now); err != nil {
-		return task, err
-	}
-	return q.GetTask(ctx, task.ID)
-}

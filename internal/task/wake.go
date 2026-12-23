@@ -90,10 +90,7 @@ func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task
 	}
 
 	item.TaskKey = FormatKey(task.Number)
-	var entryID int64
-	if n := len(l.entryIDs); n > 0 {
-		entryID = l.entryIDs[n-1]
-	}
+	entryID := l.lastEntryID
 	pending, err := q.GetUnadmittedTaskWake(ctx, target)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

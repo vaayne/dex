@@ -74,6 +74,14 @@ func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) 
 // CheckToolWrite checks the pair read by ToolSource in the caller's transaction.
 // The caller still owns its operation-specific policy (e.g. Owner or Task ACL).
 func CheckToolWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
+	if isolatedEventSession(conv.ChannelKey) {
+		return eventScopeError()
+	}
+	return checkLiveToolInput(ctx, q, conv, source)
+}
+
+// checkLiveToolInput checks the receipt shared by regular and scoped Event tools.
+func checkLiveToolInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
 	if source.SessionID != conv.ID || source.Status != "pending" || source.StopRequested != 0 {
 		return fmt.Errorf("%w: the source run is no longer active", errSessionInvalid)
 	}
@@ -105,15 +113,22 @@ func checkRunScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sour
 
 // sessionParent returns the caller that owns its direct child sessions. Dreams cannot delegate.
 func (s *Service) sessionParent(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
-	conv, _, err := ToolSource(ctx, s.q, r)
+	conv, source, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return conv, err
 	}
+	return conv, s.checkSessionParent(ctx, conv, source, r)
+}
+
+func (s *Service) checkSessionParent(ctx context.Context, conv sqlc.Session, source sqlc.Submission, r engine.TaskContext) error {
+	if isolatedEventSession(conv.ChannelKey) || eventInputOrigin(conv, source) == EventReportOrigin {
+		return eventScopeError()
+	}
 	if !strings.HasPrefix(r.Key, r.BotID+"/") {
-		return conv, fmt.Errorf("%w: a durable tool key is required", errSessionInvalid)
+		return fmt.Errorf("%w: a durable tool key is required", errSessionInvalid)
 	}
 	if dreaming, err := InDream(ctx, s.q, conv); err != nil || dreaming {
-		return conv, cmp.Or(err, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid))
+		return cmp.Or(err, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid))
 	}
-	return conv, nil
+	return nil
 }

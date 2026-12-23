@@ -45,12 +45,7 @@ export function QuestionCard({
     card.focus({ preventScroll: true });
   }, [autoFocus]);
 
-  const title =
-    action === "delete"
-      ? "Needs you · Delete bot"
-      : action === "tool"
-        ? "Needs you · Approve tool call"
-        : "Needs you · Question";
+  const title = action === "delete" ? "Needs you · Delete bot" : "Needs you · Question";
 
   return (
     <section ref={cardRef} tabIndex={-1} aria-label="Question from the bot" className="shrink-0 outline-none">

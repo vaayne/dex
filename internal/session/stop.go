@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/vaayne/dex/internal/change"
@@ -90,6 +91,11 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 	}
 	if err := q.InsertStoppedOutboxForSession(ctx, sqlc.InsertStoppedOutboxForSessionParams{BotID: c.BotID, SessionID: c.ID, Now: now.Int64}); err != nil {
 		return "", err
+	}
+	if sourceID, ok := strings.CutPrefix(c.ChannelKey, eventSessionPrefix); ok {
+		if err := q.StopSortingBatch(ctx, sqlc.StopSortingBatchParams{SourceID: sourceID, LastError: eventBatchStopped}); err != nil {
+			return "", err
+		}
 	}
 	if _, err := q.StopSessionSubmissions(ctx, sqlc.StopSessionSubmissionsParams{SessionID: c.ID, Now: now}); err != nil {
 		return "", err

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/event"
@@ -24,25 +23,21 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {
 			db := controlWriteDB(t, dir)
 			intake := event.New(db, nil)
 			when := time.Now().Add(-time.Minute).UnixMilli()
-			accept := func(key, kind, head string, at int64, trusted, create bool) event.Receipt {
+			accept := func(key, kind, head string, at int64, trusted bool) {
 				t.Helper()
-				r, err := intake.Accept(t.Context(), event.Event{Namespace: "ci/local", Type: kind, ReceiptKey: key, ChangeKey: key,
-					Objects: []event.Object{{Type: "pull", Key: "8"}}, Revision: head, OccurredAt: at, Content: key,
-					CreateTask: create, ResolveWait: trusted, TaskBotID: "default", Title: "CI monitor"})
-				if err != nil {
+				if _, err := intake.Accept(t.Context(), event.Event{SourceID: "ci-local", BotID: "default",
+					Type: kind, ReceiptKey: key, ChangeKey: key, Objects: []event.Object{{Type: "pull", Key: "8"}},
+					Revision: head, OccurredAt: at, Summary: key, TrustedMonitor: trusted}); err != nil {
 					t.Fatal(err)
 				}
-				return r
 			}
-			seed := accept("initial", "pull.opened", "h1", when, false, true)
-			accept("prior-success", "check.success", "h1", when+1, true, false)
-			accept("old-success", "lint.success", "old-head", when+2, true, false)
-			accept("fake-success", "lint.success", "h1", when+3, false, false)
-			if seed.TaskID == "" {
-				t.Fatal("expected a linked Task")
-			}
+			accept("prior-success", "check.success", "h1", when+1, true)
+			accept("old-success", "lint.success", "old-head", when+2, true)
+			accept("fake-success", "lint.success", "h1", when+3, false)
 			var target api.TaskSummary
-			d.must(t, http.MethodPatch, "/api/tasks/"+seed.TaskID, map[string]string{"status": "in_progress"}, &target)
+			d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+				"title": "CI monitor", "assigneeBotId": "default", "status": "in_progress",
+			}, &target, http.StatusCreated)
 			waitQuiet(t, sessionDB(t, d))
 			id := *target.ResponsibleSessionId
 			call := func(name string, args map[string]any) string {
@@ -62,7 +57,7 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {
 				}
 			}
 			deadline := time.Now().Add(time.Hour).UnixMilli()
-			args := map[string]any{"namespace": "ci/local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}
+			args := map[string]any{"namespace": "source:ci-local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}
 			create := func() api.Monitor {
 				t.Helper()
 				var got api.Monitor
@@ -109,7 +104,7 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {
 			if got := call("monitor_stop", map[string]any{"id": pending.Id}); !strings.Contains(got, "cancelled") {
 				t.Fatalf("stop: %s", got)
 			}
-			accept("late-after-stop", "lint.success", "h1", when+4, true, false)
+			accept("late-after-stop", "lint.success", "h1", when+4, true)
 			var state string
 			if err := db.QueryRowContext(t.Context(), `SELECT state FROM monitors WHERE id = ?`, strings.TrimPrefix(pending.Id, "schedule-")).Scan(&state); err != nil || state != "cancelled" {
 				t.Fatalf("cancelled monitor changed after late event: state=%q err=%v", state, err)
@@ -132,24 +127,25 @@ func TestUserMonitorsSourceWithoutTask(t *testing.T) {
 	intake := event.New(db, nil)
 	deadline := time.Now().Add(time.Hour).UnixMilli()
 	var m api.Monitor
-	taskToolJSON(t, d, main.ID, "monitor_create", map[string]any{"namespace": "ci/local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}, &m)
+	taskToolJSON(t, d, main.ID, "monitor_create", map[string]any{"namespace": "source:ci-local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}, &m)
 	id := strings.TrimPrefix(m.Id, "schedule-")
-	observe := func(key, bot, head string, trusted bool) {
+	observe := func(key, kind, bot, head string, trusted bool) {
 		t.Helper()
-		receipt, err := intake.Accept(t.Context(), event.Event{Namespace: "ci/local", Type: "check.success", ReceiptKey: key, ChangeKey: key, Objects: []event.Object{{Type: "pull", Key: "8"}}, Revision: head, OccurredAt: time.Now().UnixMilli(), Content: key, ResolveWait: trusted, TaskBotID: bot})
-		if err != nil || receipt.TaskID != "" {
-			t.Fatalf("unexpected routing: %+v, %v", receipt, err)
+		_, err := intake.Accept(t.Context(), event.Event{SourceID: "ci-local", Type: kind, ReceiptKey: key, ChangeKey: key, Objects: []event.Object{{Type: "pull", Key: "8"}}, Revision: head, OccurredAt: time.Now().UnixMilli(), Summary: key, TrustedMonitor: trusted, BotID: bot})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
-	observe("untrusted", "default", "h1", false)
-	observe("other", "other", "h1", true)
-	observe("stale", "default", "h0", true)
+	observe("untrusted", "check.success", "default", "h1", false)
+	observe("other", "check.success", "other", "h1", true)
+	observe("stale", "check.success", "default", "h0", true)
+	observe("completed", "check.completed", "default", "h1", true)
 	var due int64
 	if err := db.QueryRowContext(t.Context(), `SELECT due_at FROM monitors WHERE id=?`, id).Scan(&due); err != nil || due != deadline {
 		t.Fatalf("unmatched event moved deadline: %d, %v", due, err)
 	}
 	d.setModel(t, "echo")
-	observe("match", "default", "h1", true)
+	observe("match", "check.success", "default", "h1", true)
 	eventually(t, "one event wake in the original Session", func() (bool, any) {
 		var n int
 		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM monitors m JOIN submissions s ON s.id=m.fire_submission_id WHERE m.id=? AND m.state='fired' AND s.session_id=? AND s.source = 'wake'`, id, main.ID).Scan(&n)
@@ -175,7 +171,7 @@ func TestUserTaskWaitClearsWhenEventArrives(t *testing.T) {
 	deadline := time.Now().Add(time.Hour).UnixMilli()
 	var m api.Monitor
 	taskToolJSON(t, d, sid, "monitor_create", map[string]any{
-		"namespace": "ci/local", "objectType": "pull", "objectKey": "42",
+		"namespace": "source:ci-local", "objectType": "pull", "objectKey": "42",
 		"eventType": "check.success", "revision": "sha-1", "deadlineAt": deadline,
 	}, &m)
 	monID := strings.TrimPrefix(m.Id, "schedule-")
@@ -184,7 +180,7 @@ func TestUserTaskWaitClearsWhenEventArrives(t *testing.T) {
 	d.must(t, http.MethodGet, "/api/tasks/"+target.Key, nil, &detail)
 	if !detail.Task.Blocked || len(detail.Blockers) != 1 || string(detail.Blockers[0].Kind) != "wait" ||
 		detail.Blockers[0].MonitorId == nil || *detail.Blockers[0].MonitorId != m.Id ||
-		detail.Blockers[0].Namespace == nil || *detail.Blockers[0].Namespace != "ci/local" ||
+		detail.Blockers[0].Namespace == nil || *detail.Blockers[0].Namespace != "source:ci-local" ||
 		detail.Blockers[0].ObjectType == nil || *detail.Blockers[0].ObjectType != "pull" ||
 		detail.Blockers[0].ObjectKey == nil || *detail.Blockers[0].ObjectKey != "42" ||
 		detail.Blockers[0].EventType == nil || *detail.Blockers[0].EventType != "check.success" {
@@ -194,9 +190,9 @@ func TestUserTaskWaitClearsWhenEventArrives(t *testing.T) {
 	// When a matching trusted event arrives for the Bot.
 	d.setModel(t, "echo")
 	if _, err := intake.Accept(t.Context(), event.Event{
-		Namespace: "ci/local", Type: "check.success", ReceiptKey: "ci-pass", ChangeKey: "ci-pass",
+		SourceID: "ci-local", Type: "check.success", ReceiptKey: "ci-pass", ChangeKey: "ci-pass",
 		Objects: []event.Object{{Type: "pull", Key: "42"}}, Revision: "sha-1",
-		OccurredAt: time.Now().UnixMilli(), Content: "CI passed", ResolveWait: true, TaskBotID: "default",
+		OccurredAt: time.Now().UnixMilli(), Summary: "CI passed", TrustedMonitor: true, BotID: "default",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +227,7 @@ func TestUserFenceCancelsTaskEventMonitor(t *testing.T) {
 	deadline := time.Now().Add(time.Hour).UnixMilli()
 	var m api.Monitor
 	taskToolJSON(t, d, sid, "monitor_create", map[string]any{
-		"namespace": "ci/local", "objectType": "pull", "objectKey": "99",
+		"namespace": "source:ci-local", "objectType": "pull", "objectKey": "99",
 		"eventType": "check.success", "revision": "sha-99", "deadlineAt": deadline,
 	}, &m)
 	monID := strings.TrimPrefix(m.Id, "schedule-")
@@ -252,130 +248,6 @@ func TestUserFenceCancelsTaskEventMonitor(t *testing.T) {
 	}
 }
 
-func TestUserTaskWaitMatchesSharedPluginEvent(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	d := startDex(t, dir, "")
-	d.setModel(t, "echo")
-	db := controlWriteDB(t, dir)
-	intake := event.New(db, nil)
-
-	// Given an in_progress Task linked to a Source object and waiting on an event Monitor.
-	var target api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
-		"title": "Shared plugin wait", "assigneeBotId": "default", "status": "in_progress",
-	}, &target, http.StatusCreated)
-	waitQuiet(t, sessionDB(t, d))
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO task_objects (namespace, object_type, object_key, task_id) VALUES ('github/shared', 'pull', '17', ?)`, target.Id); err != nil {
-		t.Fatal(err)
-	}
-	sid := *target.ResponsibleSessionId
-	deadline := time.Now().Add(time.Hour).UnixMilli()
-	var m api.Monitor
-	taskToolJSON(t, d, sid, "monitor_create", map[string]any{
-		"namespace": "github/shared", "objectType": "pull", "objectKey": "17",
-		"eventType": "review.approved", "revision": "rev-17", "deadlineAt": deadline,
-	}, &m)
-	monID := strings.TrimPrefix(m.Id, "schedule-")
-
-	// When a shared Plugin Source emits a trusted event with TaskBotID == "".
-	d.setModel(t, "echo")
-	receipt, err := intake.Accept(t.Context(), event.Event{
-		Namespace: "github/shared", Type: "review.approved", ReceiptKey: "shared-17", ChangeKey: "shared-17",
-		Objects: []event.Object{{Type: "pull", Key: "17"}}, Revision: "rev-17",
-		OccurredAt: time.Now().UnixMilli(), Content: "Approved", ResolveWait: true, TaskBotID: "",
-	})
-	if err != nil || receipt.TaskID != target.Id {
-		t.Fatalf("shared event routing = %+v, %v; want task %s", receipt, err, target.Id)
-	}
-
-	// Then RouteEvent trusts the event for target.AssigneeBotID, fires the Monitor, and clears the blocker.
-	eventually(t, "shared plugin event fires Task monitor", func() (bool, any) {
-		var state string
-		err := db.QueryRowContext(t.Context(), `SELECT state FROM monitors WHERE id = ?`, monID).Scan(&state)
-		var detail api.TaskDetail
-		d.must(t, http.MethodGet, "/api/tasks/"+target.Key, nil, &detail)
-		return err == nil && state == "fired" && len(detail.Blockers) == 0,
-			fmt.Sprintf("state=%q blockers=%+v err=%v", state, detail.Blockers, err)
-	})
-}
-
-func TestUserReassignedTaskWaitMatchesEvent(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	d := startDex(t, dir, "")
-	d.setModel(t, "echo")
-	db := controlWriteDB(t, dir)
-	intake := event.New(db, nil)
-
-	// Given a second Bot and a Task initially created for "default" with a linked Source object.
-	var beta struct {
-		ID string `json:"id"`
-	}
-	d.must(t, http.MethodPost, "/api/bots", map[string]string{
-		"name": "Beta", "provider": "faux", "modelId": "tool", "thinkingLevel": "off",
-	}, &beta, http.StatusCreated)
-	seed, err := intake.Accept(t.Context(), event.Event{
-		Namespace: "github/repo", Type: "pull.opened", ReceiptKey: "open-21", ChangeKey: "open-21",
-		Objects: []event.Object{{Type: "pull", Key: "21"}}, Revision: "rev-21",
-		OccurredAt: time.Now().Add(-time.Minute).UnixMilli(), Content: "PR opened",
-		CreateTask: true, TaskBotID: "default", Title: "Reassigned PR",
-	})
-	if err != nil || seed.TaskID == "" {
-		t.Fatalf("seed task: %+v, %v", seed, err)
-	}
-
-	// When the Owner reassigns the Task to Beta and starts delivery, and Beta creates an event Monitor.
-	var reassigned api.TaskSummary
-	d.must(t, http.MethodPatch, "/api/tasks/"+seed.TaskID, map[string]string{
-		"assigneeBotId": beta.ID, "status": "in_progress",
-	}, &reassigned)
-	sid := *reassigned.ResponsibleSessionId
-	eventually(t, "Beta delivery session has an execution", func() (bool, any) {
-		var execID int64
-		err := db.QueryRowContext(t.Context(), `SELECT coalesce(execution_id, 0) FROM sessions WHERE id = ?`, sid).Scan(&execID)
-		return err == nil && execID > 0, fmt.Sprintf("execID=%d err=%v", execID, err)
-	})
-	deadline := time.Now().Add(time.Hour).UnixMilli()
-	args := map[string]any{
-		"namespace": "github/repo", "objectType": "pull", "objectKey": "21",
-		"eventType": "check.success", "revision": "rev-21", "deadlineAt": deadline,
-	}
-	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/messages", beta.ID, sid), map[string]string{
-		"id": uuid.NewV7().String(), "text": "monitor_create " + taskJSON(t, args),
-	}, nil, http.StatusAccepted)
-	var monID string
-	eventually(t, "Beta created the event Monitor", func() (bool, any) {
-		var detail api.TaskDetail
-		d.must(t, http.MethodGet, "/api/tasks/"+reassigned.Key, nil, &detail)
-		if len(detail.Blockers) == 1 && detail.Blockers[0].MonitorId != nil {
-			monID = strings.TrimPrefix(*detail.Blockers[0].MonitorId, "schedule-")
-			return true, detail.Blockers
-		}
-		return false, detail.Blockers
-	})
-
-	// And a trusted event arrives with the Source's original TaskBotID ("default").
-	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/%s/sessions/%d/settings", beta.ID, sid), map[string]string{"provider": "faux", "modelId": "echo"}, nil)
-	if _, err := intake.Accept(t.Context(), event.Event{
-		Namespace: "github/repo", Type: "check.success", ReceiptKey: "ci-21", ChangeKey: "ci-21",
-		Objects: []event.Object{{Type: "pull", Key: "21"}}, Revision: "rev-21",
-		OccurredAt: time.Now().UnixMilli(), Content: "CI passed", ResolveWait: true, TaskBotID: "default",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// Then Beta's event Monitor fires and clears the wait blocker.
-	eventually(t, "reassigned Task monitor fires on event", func() (bool, any) {
-		var state string
-		err := db.QueryRowContext(t.Context(), `SELECT state FROM monitors WHERE id = ?`, monID).Scan(&state)
-		var detail api.TaskDetail
-		d.must(t, http.MethodGet, "/api/tasks/"+reassigned.Key, nil, &detail)
-		return err == nil && state == "fired" && len(detail.Blockers) == 0,
-			fmt.Sprintf("state=%q blockers=%+v err=%v", state, detail.Blockers, err)
-	})
-}
-
 func TestUserCancelledTaskMonitorReconcilesPromptly(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -394,7 +266,7 @@ func TestUserCancelledTaskMonitorReconcilesPromptly(t *testing.T) {
 	deadline := time.Now().Add(time.Hour).UnixMilli()
 	var m api.Monitor
 	taskToolJSON(t, d, sid, "monitor_create", map[string]any{
-		"namespace": "ci/local", "objectType": "pull", "objectKey": "55",
+		"namespace": "source:ci-local", "objectType": "pull", "objectKey": "55",
 		"eventType": "check.success", "revision": "sha-55", "deadlineAt": deadline,
 	}, &m)
 	d.setModel(t, "echo")

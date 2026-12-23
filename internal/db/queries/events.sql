@@ -12,11 +12,6 @@ SELECT * FROM events WHERE namespace = ? AND change_key = ?;
 -- name: SetEventReceiptTarget :exec
 UPDATE event_receipts SET event_id = ? WHERE namespace = ? AND receipt_key = ?;
 
--- name: StoreEvent :exec
-INSERT INTO events (id, namespace, change_key, event_type, objects, revision, content,
-  source_url, occurred_at, received_at, disposition, author_login, author_association)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unmatched', ?, ?);
-
 -- name: HoldEvent :exec
 INSERT INTO event_holds (event_id, held_at) VALUES (?, ?);
 
@@ -37,5 +32,31 @@ WHERE event_id = @event_id AND decision IS NULL;
 -- name: SetEventTask :exec
 UPDATE events SET task_id = ? WHERE id = ?;
 
--- name: SetEventRoute :exec
-UPDATE events SET task_id = ?, disposition = ? WHERE id = ?;
+-- name: StoreEvent :one
+-- SQLite serializes writers. Event rows stay after their display fields expire.
+INSERT INTO events (
+    id, source_id, namespace, change_key, event_type, objects, revision, content,
+    source_url, occurred_at, received_at, disposition, author_login, author_association,
+    trusted_bot_id, title, summary, received_seq
+)
+VALUES (
+    @id, @source_id, @namespace, @change_key, @event_type, @objects, @revision, '',
+    @source_url, @occurred_at, @received_at, 'unmatched', @author_login, @author_association,
+    @trusted_bot_id, @title, @summary, (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL)
+) RETURNING *;
+
+-- name: ListSourceEventHistory :many
+SELECT * FROM events WHERE source_id = @source_id AND received_seq < coalesce(nullif(CAST(@before_seq AS INTEGER), 0), 9223372036854775807)
+ORDER BY received_seq DESC LIMIT @max_rows;
+
+-- name: ClearExpiredEventBodies :execrows
+-- Pass the 30-day cutoff. Keep old events and rows held by intake, batches or Tasks.
+UPDATE events SET title = '', summary = '', source_url = '', author_login = '', author_association = ''
+WHERE source_id IS NOT NULL AND received_at <= CAST(@cutoff AS INTEGER)
+  AND (title <> '' OR summary <> '' OR source_url <> '' OR author_login <> '' OR author_association <> '')
+  AND task_id IS NULL AND NOT EXISTS (SELECT 1 FROM event_holds h WHERE h.event_id = events.id)
+  AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.matched_event_id = events.id)
+  AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.id = events.source_id AND events.received_seq > s.consumed_seq
+    AND s.mode <> 'collect')
+  AND NOT EXISTS (SELECT 1 FROM source_batches b, json_each(b.event_ids) item
+    WHERE b.source_id = events.source_id AND item.value = events.id);

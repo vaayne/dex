@@ -40,7 +40,7 @@ type Question struct {
 	Status string
 	// Answer is the text of an answered question.
 	Answer string
-	// Action is what control does when the owner approves ("delete" or "tool"), or empty for a plain question.
+	// Action is what control does when the owner approves ("delete"), or empty for a plain question.
 	Action string
 	// Outcome is the decision of control on an answered action question.
 	Outcome string
@@ -168,7 +168,7 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	case err != nil:
 		return QuestionInfo{}, 0, err
 	case current.Status == "answered" && current.AnswerSubmissionID.String == source.ID:
-		// The turn that runs the answer may ask the next question. This also ends an unused tool approval.
+		// The turn that runs the answer may ask the next question.
 		if err := q.ConsumeQuestion(ctx, sqlc.ConsumeQuestionParams{SubmissionID: sql.NullString{String: source.ID, Valid: true}, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
 			return QuestionInfo{}, 0, err
 		}

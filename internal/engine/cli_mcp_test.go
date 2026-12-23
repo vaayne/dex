@@ -29,7 +29,7 @@ func checkCLIToolCancellation(t *testing.T, code bool) {
 	// Keep the turn and the HTTP request alive when the workspace stops.
 	workspace, stop := context.WithCancel(t.Context())
 	defer stop()
-	bridge, err := NewCLIMCP(workspace, "", func(context.Context, GateCall) (string, error) { return "", nil })
+	bridge, err := NewCLIMCP(workspace, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func checkCLIToolCancellation(t *testing.T, code bool) {
 
 func TestCLIGrantServesModernAndLegacyMCPClients(t *testing.T) {
 	t.Parallel()
-	bridge, err := NewCLIMCP(t.Context(), "", func(context.Context, GateCall) (string, error) { return "", nil })
+	bridge, err := NewCLIMCP(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

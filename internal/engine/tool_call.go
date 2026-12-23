@@ -55,8 +55,6 @@ func (c ToolCall) Context(ctx context.Context) (TaskContext, error) {
 	return toolCall(ctx, c.api, c.botID)
 }
 
-// Pinned is what the tool gate pinned for this call, if it pinned anything.
-func (c ToolCall) Pinned(ctx context.Context) (string, bool, error) { return pinned(ctx, c.api) }
 func (c ToolCall) TurnEnding(ctx context.Context, name string) (TaskContext, error) {
 	return turnEndingCall(ctx, c.api, c.botID, name)
 }
@@ -177,8 +175,7 @@ func turnEndingCall(ctx context.Context, api durable.ToolExecutionApi, botID, to
 	return toolCall(ctx, api, botID)
 }
 
-// callAPI is the part of a tool call API that names the call. The execution API of a tool and the
-// runtime of a beforeTool hook both have it.
+// callAPI is the part of a tool call API that names the call.
 type callAPI interface {
 	TaskId() durable.TaskId
 	ConversationId() durable.ConversationId

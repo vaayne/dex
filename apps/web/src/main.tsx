@@ -90,6 +90,23 @@ function SessionRoute() {
   );
 }
 
+const eventSession = createRoute({
+  getParentRoute: () => botPages,
+  path: "/event/$sessionId",
+  validateSearch: z.object({ sourceId: z.string().optional().catch(undefined) }),
+  component: EventSessionRoute,
+});
+
+function EventSessionRoute() {
+  const id = Number(eventSession.useParams().sessionId);
+
+  return Number.isSafeInteger(id) && id > 0 ? (
+    <SessionPage sessionId={id} readOnly />
+  ) : (
+    <Missing title="Event Session not found" description="The session ID in the address is not valid." />
+  );
+}
+
 const page = <P extends string>(path: P, component: RouteComponent) =>
   createRoute({ getParentRoute: () => root, path, component });
 
@@ -253,6 +270,15 @@ function IntegrationsRoute() {
       onClose={() => void navigate({ search: { section }, replace: true })}
     />
   );
+}
+
+const SourcePage = lazyRouteComponent(() => import("./routes/source"), "SourcePage");
+const sourceDetail = page("/integrations/sources/$sourceId", withPagePreload(SourceRoute, SourcePage));
+
+function SourceRoute() {
+  const { sourceId } = sourceDetail.useParams();
+
+  return <SourcePage sourceId={sourceId} />;
 }
 
 const taskDetail = page("/board/$taskKey", withPagePreload(TaskDetailRoute, TaskDetailPage));
@@ -525,6 +551,7 @@ const router = createRouter({
     botPages.addChildren([
       home,
       session,
+      eventSession,
       legacySessions,
       legacyArtifacts,
       channel,
@@ -543,6 +570,7 @@ const router = createRouter({
     globalAutomations,
     artifacts,
     integrations,
+    sourceDetail,
     taskDetail,
     generalSettings,
     providers,

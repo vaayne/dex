@@ -2,7 +2,9 @@ package pluginhost
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -16,6 +18,8 @@ func (s *Service) ListPlugins(ctx context.Context, _ api.ListPluginsRequestObjec
 	if s == nil {
 		return out, nil
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	for _, name := range slices.Sorted(maps.Keys(s.builtins)) {
 		out.Builtins = append(out.Builtins, s.builtins[name].view)
 	}
@@ -24,7 +28,7 @@ func (s *Service) ListPlugins(ctx context.Context, _ api.ListPluginsRequestObjec
 		return nil, err
 	}
 	for _, row := range rows {
-		item, err := installed(sqlc.GetInstalledPluginRow(row))
+		item, err := s.installed(ctx, sqlc.GetInstalledPluginRow(row))
 		if err != nil {
 			return nil, err
 		}
@@ -55,11 +59,11 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	if err != nil {
 		return nil, err
 	}
-	var confirmed api.PluginPermissions
-	if pkg.view.Digest != req.Body.Digest || json.Unmarshal(req.Body.Permissions, &confirmed, json.RejectUnknownMembers(true)) != nil || !samePermissions(pkg.view.Permissions, confirmed) {
+	if pkg.view.Digest != req.Body.Digest || !samePermissions(pkg.view.Permissions, req.Body.Permissions) {
 		return nil, ErrConflict
 	}
-	got, err := s.execute(callContext(ctx, pkg.view.Manifest.Name, nil, nil), pkg.script, checkHandlers, nil, webhookTimeout)
+	m := pkg.view.Manifest
+	got, err := s.execute(callContext(ctx, m.Name, nil, nil), pkg.script, checkHandlers, nil, webhookTimeout)
 	if err != nil {
 		if isBudgetError(err) {
 			return nil, err
@@ -67,60 +71,159 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 		return nil, invalid(err.Error())
 	}
 	var handlers struct {
-		Webhook bool     `json:"webhook"`
-		Poll    bool     `json:"poll"`
-		Tools   []string `json:"tools"`
-		Hooks   []string `json:"hooks"`
+		Webhook     bool     `json:"webhook"`
+		Poll        bool     `json:"poll"`
+		Tools       []string `json:"tools"`
+		LegacyHooks bool     `json:"legacyHooks"`
 	}
-	trigger := pkg.view.Manifest.Trigger
-	if json.Unmarshal(got, &handlers) != nil || trigger.Webhook != nil && !handlers.Webhook || trigger.Poll != nil && !handlers.Poll {
-		return nil, invalid("index.js must export a dexPlugin function for each declared trigger: webhook, poll, or both")
+	if json.Unmarshal(got, &handlers) != nil || m.Sources != nil &&
+		(m.Sources.Webhook != nil && !handlers.Webhook || m.Sources.Poll != nil && !handlers.Poll) {
+		return nil, invalid("index.js must export a dexPlugin function for each declared Source handler")
 	}
-	for _, tool := range tools(pkg.view.Manifest) {
+	if handlers.LegacyHooks {
+		return nil, invalid("index.js contains a retired Hook")
+	}
+	for _, tool := range tools(m) {
 		if !slices.Contains(handlers.Tools, tool.Name) {
 			return nil, invalid("index.js must export a dexPlugin.tools function for each declared tool")
 		}
 	}
-	if hasHook(pkg.view.Manifest) && !slices.Contains(handlers.Hooks, string(api.TaskChanged)) {
-		return nil, invalid(`index.js must export dexPlugin.hooks["task.changed"] for the declared Hook`)
-	}
-	if hasPolicy(pkg.view.Manifest) && !slices.Contains(handlers.Hooks, string(api.ToolBefore)) {
-		return nil, invalid("index.js must export dexPlugin.hooks.toolBefore for the declared Hook")
-	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	name := pkg.view.Manifest.Name
-	if err := s.q.SavePluginPackage(ctx, sqlc.SavePluginPackageParams{Name: name, Package: pkg.archive, Digest: pkg.view.Digest, Manifest: string(pkg.manifest)}); err != nil {
+	previous, err := s.q.GetInstalledPlugin(ctx, m.Name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	row, err := s.q.GetInstalledPlugin(ctx, name)
+	update := sqlc.SavePluginPackageParams{Name: m.Name, Package: pkg.archive, Digest: pkg.view.Digest, Manifest: string(pkg.manifest)}
+	var old api.PluginManifest
+	if err == nil {
+		old, err = parseManifest([]byte(previous.Manifest))
+		if err != nil {
+			return nil, err
+		}
+	}
+	oldPermissions := permissions(old)
+	if m.Sources != nil && subsetSources(pkg.view.Permissions, oldPermissions) &&
+		(m.Sources.Webhook == nil || old.Sources.Webhook != nil) &&
+		(m.Sources.Poll == nil || old.Sources.Poll != nil) {
+		update.SourcesEnabled = previous.SourcesEnabled
+	}
+	if m.Tools != nil && subsetTools(pkg.view.Permissions, oldPermissions) {
+		update.ToolsEnabled = previous.ToolsEnabled
+	}
+	grants, err := s.q.ListPluginToolGrants(ctx, m.Name)
 	if err != nil {
 		return nil, err
 	}
-	s.notifyTools(ctx, name)
-	s.wakeHooks()
-	view, err := installed(row)
+	changes := map[string]*string{}
+	if old.Tools != nil {
+		var keep []string
+		if m.Tools != nil {
+			keep = m.Tools.Config.Secrets
+		}
+		if err := s.pruneCredentials(ctx, changes, toolsCredentialName(m.Name), old.Tools.Config.Secrets, keep); err != nil {
+			return nil, err
+		}
+	}
+	if old.Sources != nil {
+		var keep []string
+		if m.Sources != nil {
+			keep = m.Sources.Config.Secrets
+		}
+		if !subset(old.Sources.Config.Secrets, keep) {
+			sources, err := s.q.ListPluginSources(ctx, m.Name)
+			if err != nil {
+				return nil, err
+			}
+			for _, source := range sources {
+				if err := s.pruneCredentials(ctx, changes, credentialName(source.ID), old.Sources.Config.Secrets, keep); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	err = s.commitWithCredentials(ctx, changes, func(q *sqlc.Queries) error {
+		if err := q.SavePluginPackage(ctx, update); err != nil {
+			return err
+		}
+		for _, grant := range grants {
+			if pkg.view.Permissions.Tools == nil || !slices.Contains(pkg.view.Permissions.Tools.Tools, grant.ToolName) {
+				if _, err := q.DeletePluginToolGrant(ctx, sqlc.DeletePluginToolGrantParams{
+					PluginName: m.Name, ToolName: grant.ToolName, BotID: grant.BotID,
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var bots []string
+	for _, grant := range grants {
+		bots = append(bots, grant.BotID)
+	}
+	s.notifyBots(slices.Compact(bots))
+	view, err := s.installedByName(ctx, m.Name)
 	return api.InstallPlugin200JSONResponse(view), err
 }
 
-func (s *Service) SetPluginEnabled(ctx context.Context, req api.SetPluginEnabledRequestObject) (api.SetPluginEnabledResponseObject, error) {
+func (s *Service) installedByName(ctx context.Context, name string) (api.InstalledPlugin, error) {
+	row, err := s.q.GetInstalledPlugin(ctx, name)
+	if err != nil {
+		return api.InstalledPlugin{}, err
+	}
+	return s.installed(ctx, row)
+}
+
+func (s *Service) SetPluginModuleEnabled(ctx context.Context, req api.SetPluginModuleEnabledRequestObject) (api.SetPluginModuleEnabledResponseObject, error) {
 	if err := s.require(); err != nil {
 		return nil, err
 	}
 	if req.Body == nil {
-		return nil, invalid("enabled is required")
+		return nil, invalid("enabled status and digest are required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := affected(s.q.SetPluginEnabled(ctx, sqlc.SetPluginEnabledParams{Name: req.Name, Enabled: flag(req.Body.Enabled)})); err != nil {
+	row, err := s.q.GetInstalledPlugin(ctx, req.Name)
+	if err != nil {
 		return nil, err
 	}
-	s.notifyTools(ctx, req.Name)
-	s.wakeHooks()
-	return api.SetPluginEnabled204Response{}, nil
+	if row.Digest != req.Body.Digest {
+		return nil, ErrConflict
+	}
+	m, err := parseManifest([]byte(row.Manifest))
+	if err != nil {
+		return nil, err
+	}
+	switch string(req.Module) {
+	case "sources":
+		if m.Sources == nil {
+			return nil, invalid("plugin has no Sources module")
+		}
+		err = affected(s.q.SetPluginSourcesEnabled(ctx, sqlc.SetPluginSourcesEnabledParams{Name: req.Name, Enabled: flag(req.Body.Enabled)}))
+	case "tools":
+		if m.Tools == nil {
+			return nil, invalid("plugin has no Tools module")
+		}
+		err = affected(s.q.SetPluginToolsEnabled(ctx, sqlc.SetPluginToolsEnabledParams{Name: req.Name, Enabled: flag(req.Body.Enabled)}))
+	default:
+		return nil, invalid("module must be sources or tools")
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Changes to either module advance the generation in Tool grants.
+	if m.Tools != nil {
+		s.notifyTools(ctx, req.Name)
+	}
+	view, err := s.installedByName(ctx, req.Name)
+	return api.SetPluginModuleEnabled200JSONResponse(view), err
 }
 
-func (s *Service) SetPluginConfig(ctx context.Context, req api.SetPluginConfigRequestObject) (api.SetPluginConfigResponseObject, error) {
+func (s *Service) SetPluginToolsConfig(ctx context.Context, req api.SetPluginToolsConfigRequestObject) (api.SetPluginToolsConfigResponseObject, error) {
 	if err := s.require(); err != nil {
 		return nil, err
 	}
@@ -129,38 +232,26 @@ func (s *Service) SetPluginConfig(ctx context.Context, req api.SetPluginConfigRe
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.q.GetInstalledPlugin(ctx, req.Name)
+	view, err := s.installedByName(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
-	m, err := parseManifest([]byte(row.Manifest))
-	if err != nil {
-		return nil, err
+	if view.Manifest.Tools == nil {
+		return nil, invalid("plugin has no Tools module")
 	}
-	if err := checkConfig(m, *req.Body); err != nil {
+	if err := checkConfig(view.Manifest.Tools.Config.Schema, *req.Body); err != nil {
 		return nil, invalid(err.Error())
 	}
 	data, err := json.Marshal(*req.Body)
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+	if err := affected(s.q.SetPluginToolsConfig(ctx, sqlc.SetPluginToolsConfigParams{Name: req.Name, Config: string(data)})); err != nil {
 		return nil, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	q := s.q.WithTx(tx)
-	if err := affected(q.SetPluginConfig(ctx, sqlc.SetPluginConfigParams{Name: req.Name, Config: string(data)})); err != nil {
-		return nil, err
-	}
-	if err := q.BumpAllPluginSources(ctx, req.Name); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	s.wakeHooks()
-	return api.SetPluginConfig204Response{}, nil
+	s.notifyTools(ctx, req.Name)
+	view, err = s.installedByName(ctx, req.Name)
+	return api.SetPluginToolsConfig200JSONResponse(view), err
 }
 
 func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestObject) (api.DeletePluginResponseObject, error) {
@@ -169,108 +260,34 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.q.ListPluginSources(ctx, req.Name)
+	sources, err := s.q.ListPluginSources(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
-	// The delete also removes the Bot choices, so read them first.
-	bots, err := s.q.ListPluginBots(ctx, req.Name)
+	grants, err := s.q.ListPluginToolGrants(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
-	changes := make(map[string]*string, len(rows))
-	for _, row := range rows {
-		changes[credentialName(row.ID)] = nil
+	changes := map[string]*string{toolsCredentialName(req.Name): nil}
+	for _, source := range sources {
+		changes[credentialName(source.ID)] = nil
 	}
 	if err := s.commitWithCredentials(ctx, changes, func(q *sqlc.Queries) error {
 		return affected(q.DeleteInstalledPlugin(ctx, req.Name))
 	}); err != nil {
 		return nil, err
 	}
-	s.notifyBots(bots)
+	var bots []string
+	for _, grant := range grants {
+		bots = append(bots, grant.BotID)
+	}
+	s.notifyBots(slices.Compact(bots))
 	return api.DeletePlugin204Response{}, nil
 }
 
-func (s *Service) ListPluginSources(ctx context.Context, req api.ListPluginSourcesRequestObject) (api.ListPluginSourcesResponseObject, error) {
+func (s *Service) SetPluginToolsSecret(ctx context.Context, req api.SetPluginToolsSecretRequestObject) (api.SetPluginToolsSecretResponseObject, error) {
 	if err := s.require(); err != nil {
 		return nil, err
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if _, err := s.q.GetInstalledPlugin(ctx, req.Name); err != nil {
-		return nil, err
-	}
-	rows, err := s.q.ListPluginSources(ctx, req.Name)
-	if err != nil {
-		return nil, err
-	}
-	out := make(api.ListPluginSources200JSONResponse, 0, len(rows))
-	for _, row := range rows {
-		view, err := sourceView(row)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, view)
-	}
-	return out, nil
-}
-
-func (s *Service) GetPluginSource(ctx context.Context, req api.GetPluginSourceRequestObject) (api.GetPluginSourceResponseObject, error) {
-	if err := s.require(); err != nil {
-		return nil, err
-	}
-	row, err := s.q.GetPluginSource(ctx, sqlc.GetPluginSourceParams{PluginName: req.Name, ID: req.SourceId})
-	if err != nil {
-		return nil, err
-	}
-	view, err := sourceView(row)
-	return api.GetPluginSource200JSONResponse(view), err
-}
-
-func (s *Service) CreatePluginSource(ctx context.Context, req api.CreatePluginSourceRequestObject) (api.CreatePluginSourceResponseObject, error) {
-	if err := s.require(); err != nil {
-		return nil, err
-	}
-	if req.Body == nil {
-		return nil, invalid("Source settings are required")
-	}
-	view, err := s.saveSource(ctx, req.Name, "", *req.Body)
-	return api.CreatePluginSource201JSONResponse(view), err
-}
-
-func (s *Service) UpdatePluginSource(ctx context.Context, req api.UpdatePluginSourceRequestObject) (api.UpdatePluginSourceResponseObject, error) {
-	if err := s.require(); err != nil {
-		return nil, err
-	}
-	if req.Body == nil {
-		return nil, invalid("Source settings are required")
-	}
-	view, err := s.saveSource(ctx, req.Name, req.SourceId, *req.Body)
-	return api.UpdatePluginSource200JSONResponse(view), err
-}
-
-func (s *Service) DeletePluginSource(ctx context.Context, req api.DeletePluginSourceRequestObject) (api.DeletePluginSourceResponseObject, error) {
-	if err := s.require(); err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	err := s.commitWithCredentials(ctx, map[string]*string{credentialName(req.SourceId): nil}, func(q *sqlc.Queries) error {
-		return affected(q.DeletePluginSource(ctx, sqlc.DeletePluginSourceParams{PluginName: req.Name, ID: req.SourceId}))
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.notifyTools(ctx, req.Name)
-	return api.DeletePluginSource204Response{}, nil
-}
-
-func (s *Service) SetPluginSourceSecret(ctx context.Context, req api.SetPluginSourceSecretRequestObject) (api.SetPluginSourceSecretResponseObject, error) {
-	if err := s.require(); err != nil {
-		return nil, err
-	}
-	if req.Body == nil || req.Body.Value == nil || len(*req.Body.Value) > 4096 || strings.ContainsRune(*req.Body.Value, 0) {
-		return nil, invalid("enter a secret up to 4096 bytes or leave it empty to clear it")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -282,31 +299,58 @@ func (s *Service) SetPluginSourceSecret(ctx context.Context, req api.SetPluginSo
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(m.Config.Secrets, req.Secret) {
-		return nil, invalid("the manifest does not declare this secret")
+	if m.Tools == nil {
+		return nil, invalid("plugin has no Tools module")
 	}
-	if _, err := s.q.GetPluginSource(ctx, sqlc.GetPluginSourceParams{PluginName: req.Name, ID: req.SourceId}); err != nil {
-		return nil, err
-	}
-	values, err := s.sourceSecrets(ctx, req.SourceId)
-	if err != nil {
-		return nil, err
-	}
-	var value *string
-	if *req.Body.Value == "" {
-		delete(values, req.Secret)
-	} else {
-		values[req.Secret] = *req.Body.Value
-	}
-	if len(values) != 0 {
-		data, err := json.Marshal(values)
-		if err != nil {
-			return nil, err
-		}
-		value = new(string(data))
-	}
-	err = s.commitWithCredentials(ctx, map[string]*string{credentialName(req.SourceId): value}, func(q *sqlc.Queries) error {
-		return q.BumpPluginSource(ctx, sqlc.BumpPluginSourceParams{PluginName: req.Name, ID: req.SourceId})
+	err = s.setCredential(ctx, toolsCredentialName(req.Name), m.Tools.Config.Secrets, req.Secret, req.Body, func(q *sqlc.Queries) error {
+		return affected(q.SetPluginToolsConfig(ctx, sqlc.SetPluginToolsConfigParams{Name: req.Name, Config: row.ToolsConfig}))
 	})
-	return api.SetPluginSourceSecret204Response{}, err
+	if err == nil {
+		s.notifyTools(ctx, req.Name)
+	}
+	return api.SetPluginToolsSecret204Response{}, err
+}
+
+func (s *Service) setCredential(ctx context.Context, vaultKey string, declared []string, name string, body *api.PluginSecretInput, bump func(*sqlc.Queries) error) error {
+	if body == nil || body.Value == nil || len(*body.Value) > 4096 || strings.ContainsAny(*body.Value, "\x00\r\n") {
+		return invalid("enter a secret up to 4096 bytes or leave it empty to clear it")
+	}
+	if !slices.Contains(declared, name) {
+		return invalid("the module does not declare this secret")
+	}
+	values, err := s.pluginCredentials(ctx, vaultKey)
+	if err != nil {
+		return err
+	}
+	if *body.Value == "" {
+		delete(values, name)
+	} else {
+		values[name] = *body.Value
+	}
+	encoded, err := encodeCredentials(values)
+	if err != nil {
+		return err
+	}
+	return s.commitWithCredentials(ctx, map[string]*string{vaultKey: encoded}, bump)
+}
+
+func encodeCredentials(values map[string]string) (*string, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	data, err := json.Marshal(values)
+	return new(string(data)), err
+}
+
+func (s *Service) pruneCredentials(ctx context.Context, changes map[string]*string, key string, old, keep []string) error {
+	if subset(old, keep) {
+		return nil
+	}
+	values, err := s.pluginCredentials(ctx, key)
+	if err != nil {
+		return err
+	}
+	maps.DeleteFunc(values, func(name, _ string) bool { return !slices.Contains(keep, name) })
+	changes[key], err = encodeCredentials(values)
+	return err
 }

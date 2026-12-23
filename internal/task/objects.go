@@ -39,14 +39,6 @@ func linkObject(ctx context.Context, q *sqlc.Queries, botID, taskID, namespace s
 	return err
 }
 
-// Link is an object that a bot tool links to a Task.
-type Link struct {
-	Namespace string
-	Object    Object
-	// Name names the object in error messages, for example "PR 7 of repository 10".
-	Name string
-}
-
 // ValidMonitor checks the exact condition shared by Session and Task monitors.
 func (w Wait) ValidMonitor(now int64) bool {
 	return eventKey(w.Namespace) && eventKey(w.Type) && validObject(w.Object) && eventKey(w.Revision) &&

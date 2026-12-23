@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
@@ -44,13 +45,6 @@ type ExtensionSet struct {
 
 // install returns the default extensions and the names of the installed plugin extensions.
 func (set ExtensionSet) install(registry harness.Registry, builtins []*Extension) ([]*Extension, []string, error) {
-	all := slices.Concat(builtins, set.Optional, set.Plugins)
-	for _, before := range set.Before {
-		all = append(all, before...)
-	}
-	if err := checkToolHooks(all); err != nil {
-		return nil, nil, err
-	}
 	defaults, err := set.installCore(registry, builtins)
 	if err != nil {
 		return nil, nil, err
@@ -116,7 +110,7 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 // built-in tools with tool_search or codemode.
 var eagerTools = []string{
 	"read", "write", "edit", "bash", "codemode", "tool_search", "skill_read", "notify_user", "ask_user",
-	"session_report", "memory_source_read", "automation_report",
+	"session_report", "memory_source_read", "automation_report", "event_read", "event_report", "event_review_diff",
 }
 
 const TaskDeliveryToolsExtension = "task-delivery-tools"
@@ -181,33 +175,80 @@ type ExtensionEdit struct {
 	Plugins     bool
 }
 
-func (edit ExtensionEdit) native() *harness.ExtensionEdit {
-	names := func(list []string) []*Extension {
-		if len(list) == 0 {
-			return nil
-		}
-		out := make([]*Extension, 0, len(list))
-		for _, name := range list {
-			out = append(out, &Extension{Name: name})
-		}
-		return out
+const (
+	EventToolsExtension         = "event-tools"
+	EventReportToolsExtension   = "event-report-tools"
+	EventResearchToolsExtension = "event-research-tools"
+)
+
+func eventExtension(origin string) string {
+	switch {
+	case strings.HasPrefix(origin, "event-research"):
+		return EventResearchToolsExtension
+	case strings.HasPrefix(origin, "event-report"):
+		return EventReportToolsExtension
+	case strings.HasPrefix(origin, "event"):
+		return EventToolsExtension
+	default:
+		return ""
 	}
-	// No input removes the tool gate, regardless of the application selection.
-	remove := slices.DeleteFunc(slices.Clone(edit.Remove), func(name string) bool { return name == ToolGateExtension })
-	return &harness.ExtensionEdit{Add: names(edit.Add), Remove: names(remove)}
 }
 
-// Both runtimes select the same Dex extensions. CLI passes no plugin source: only
-// native calls can pin a plugin, and CLI still requires an explicit descriptor.
-func (a *Bots) inputExtensionEdit(input Input, pluginBot string) ExtensionEdit {
-	if a.config.InputExtensions == nil {
-		return ExtensionEdit{}
+func extensionNames(list []string) []*Extension {
+	out := make([]*Extension, 0, len(list))
+	for _, name := range list {
+		out = append(out, &Extension{Name: name})
 	}
-	edit := a.config.InputExtensions(input)
-	if edit.Plugins && pluginBot != "" {
-		edit.Add = append(edit.Add, a.pluginExtensions(pluginBot)...)
+	return out
+}
+
+func (edit ExtensionEdit) native() *harness.ExtensionEdit {
+	return &harness.ExtensionEdit{Add: extensionNames(edit.Add), Remove: extensionNames(edit.Remove)}
+}
+
+// Both runtimes select the same Dex extensions from the same Bot snapshot.
+func (a *Bots) inputExtensionEdit(input Input, plugins []string) ExtensionEdit {
+	var edit ExtensionEdit
+	if a.config.InputExtensions != nil {
+		edit = a.config.InputExtensions(input)
+	}
+	if eventExtension(input.Origin) == "" && input.Origin != "dream" &&
+		!strings.Contains(input.Source, "/dream/") && edit.Plugins {
+		edit.Add = append(edit.Add, plugins...)
 	}
 	return edit
+}
+
+// A Main report may use the business tools whose handlers enforce its input scope.
+func eventReportTools() harness.AgentChange {
+	extensions := extensionNames([]string{
+		"local-compaction", "tool-search", EventReportToolsExtension,
+		"sessions", "session-reading", "outbox", "tasks", "automations", "ask-user",
+	})
+	names := []string{
+		"tool_search", "event_read", "session_new", "session_read", "notify_user", "ask_user",
+		"task_read", "task_list", "task_new", "automation_list", "automation_get", "automation_run",
+	}
+	tools := make([]*durable.ToolRegistration, 0, len(names))
+	for _, name := range names {
+		tools = append(tools, &durable.ToolRegistration{Name: name})
+	}
+	return harness.AgentChange{
+		Extensions: harness.SetTo(harness.ExtensionChange{List: extensions}),
+		Tools:      harness.SetTo(harness.ToolChange{List: tools}),
+	}
+}
+
+func storedEventExtension(state *harness.AgentState) string {
+	if state == nil || state.Extensions == nil {
+		return ""
+	}
+	for _, role := range []string{EventToolsExtension, EventReportToolsExtension, EventResearchToolsExtension} {
+		if slices.Contains(state.Extensions.Names, role) || slices.Contains(state.Extensions.Add, role) {
+			return role
+		}
+	}
+	return ""
 }
 
 // pluginExtensions returns the plugin extension names of the open Bot. An input after a reload

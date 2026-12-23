@@ -11,15 +11,15 @@ import (
 )
 
 // botPluginTools reads the plugin tools of a Bot when it opens. An error gives no plugin tools.
-func botPluginTools(ctx context.Context, host *pluginhost.Service, botID string) []*engine.Extension {
+func botPluginTools(ctx context.Context, host *pluginhost.Service, rt engine.ExtensionRuntime) []*engine.Extension {
 	if host == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	extensions, err := host.ToolExtensions(ctx, botID)
+	extensions, err := host.ToolExtensions(ctx, rt)
 	if err != nil {
-		slog.ErrorContext(ctx, "load plugin tools", "agent", botID, "error", err)
+		slog.ErrorContext(ctx, "load plugin tools", "agent", rt.BotID, "error", err)
 		return nil
 	}
 	return extensions
@@ -28,6 +28,8 @@ func botPluginTools(ctx context.Context, host *pluginhost.Service, botID string)
 func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	var edit engine.ExtensionEdit
 	switch {
+	case strings.HasPrefix(input.Origin, "event"):
+		return edit // The engine selects the Event extensions and scopes.
 	case input.Origin == "dream" || strings.Contains(input.Source, "/dream/"):
 		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox", "tasks", engine.TaskDeliveryToolsExtension}
 		edit.Add = []string{"dream-message"}

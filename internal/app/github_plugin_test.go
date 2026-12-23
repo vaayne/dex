@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json/jsontext"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -68,7 +67,7 @@ func githubAPIClient(t *testing.T, srv *httptest.Server) *http.Client {
 }
 
 func TestUserTracksAGitHubReviewOnceByWebhookAndPoll(t *testing.T) {
-	t.Parallel()
+	// Poll and webhook run concurrently in the shared four-slot plugin pool.
 	const accessToken = "test-github-plugin-access-token"
 	const hookSecret = "synthetic-github-hook-secret-000000000"
 	const apiToken = "synthetic-github-api-token"
@@ -93,40 +92,47 @@ func TestUserTracksAGitHubReviewOnceByWebhookAndPoll(t *testing.T) {
 		t.Fatalf("the GitHub plugin is not offered: %+v", list.Builtins)
 	}
 	pkg := list.Builtins[i]
-	if !slices.Equal(pkg.Permissions.Origins, []string{"https://api.github.com"}) || len(pkg.Permissions.Events["review.submitted"].May) != 1 || len(pkg.Permissions.Events["check_suite.completed"].May) != 0 {
-		t.Fatalf("the Owner must see the network origin and the event rights: %+v", pkg.Permissions)
+	if pkg.Permissions.Sources == nil || pkg.Permissions.Sources.Fetch == nil || !slices.Equal(pkg.Permissions.Sources.Fetch.Origins, []string{"https://api.github.com"}) {
+		t.Fatalf("the Owner must see the network origin for polling: %+v", pkg.Permissions)
 	}
 
 	// When the Owner confirms the permissions and adds a Source for one repository and PR.
-	admin(http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Builtin: new("github"), Digest: pkg.Digest, Permissions: jsontext.Value(taskJSON(t, pkg.Permissions))}, nil, http.StatusOK)
-	admin(http.MethodPut, pluginSettings+"/github/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
-	sources := pluginSettings + "/github/sources"
-	settings := api.PluginSourceSettings{Name: "Widgets", Config: api.PluginConfig{"repository": "acme/widgets", "pulls": []int{7}}, HoldUnmatched: true}
-	var source api.PluginSource
-	admin(http.MethodPost, sources, settings, &source, http.StatusCreated)
+	admin(http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Builtin: new("github"), Digest: pkg.Digest, Permissions: pkg.Permissions}, nil, http.StatusOK)
+	admin(http.MethodPut, pluginSettings+"/github/modules/sources/enabled", api.PluginModuleEnableInput{Enabled: true, Digest: pkg.Digest}, nil, http.StatusOK)
+	sources := "/api/settings/sources"
+	settings := api.SourceSettings{Name: "Widgets", Config: api.PluginConfig{"repository": "acme/widgets", "pulls": []int{7}}}
+	var source api.Source
+	admin(http.MethodPost, sources, api.CreateSourceInput{Plugin: "github", BotId: "default", Name: settings.Name, Config: settings.Config}, &source, http.StatusCreated)
+	if source.HookPath == nil {
+		t.Fatal("missing GitHub webhook path")
+	}
 	path := sources + "/" + source.Id
 	admin(http.MethodPut, path+"/secrets/webhookSecret", map[string]string{"value": hookSecret}, nil, http.StatusNoContent)
 	admin(http.MethodPut, path+"/secrets/token", map[string]string{"value": apiToken}, nil, http.StatusNoContent)
 	settings.Enabled = true
-	admin(http.MethodPut, path, settings, nil, http.StatusOK)
+	settings.Processing = &api.SourceProcessing{Mode: "realtime"}
+	admin(http.MethodPut, path, settings, &source, http.StatusOK)
+	if source.ProcessingStatus == nil || *source.ProcessingStatus != "paused" || source.ProcessingReason == nil {
+		t.Fatal("expected a visible sorting pause while no native model is available")
+	}
 
 	// And GitHub sends the same review by webhook while Dex also polls it.
 	reviewHook := `{"action":"submitted","repository":{"id":10,"full_name":"acme/widgets"},"pull_request":{"number":7},"review":` + review + `}`
-	githubPluginDelivery(t, d, source.HookPath, hookSecret, "delivery-1", "pull_request_review", reviewHook, http.StatusNoContent)
-	githubPluginDelivery(t, d, source.HookPath, hookSecret, "delivery-1", "pull_request_review", reviewHook, http.StatusNoContent)
-	githubPluginDelivery(t, d, source.HookPath, "wrong-secret", "delivery-2", "pull_request_review", reviewHook, http.StatusUnauthorized)
+	githubPluginDelivery(t, d, *source.HookPath, hookSecret, "delivery-1", "pull_request_review", reviewHook, http.StatusNoContent)
+	githubPluginDelivery(t, d, *source.HookPath, hookSecret, "delivery-1", "pull_request_review", reviewHook, http.StatusNoContent)
+	githubPluginDelivery(t, d, *source.HookPath, "wrong-secret", "delivery-2", "pull_request_review", reviewHook, http.StatusUnauthorized)
 	suite := `{"action":"completed","repository":{"id":10,"full_name":"acme/widgets","html_url":"https://github.com/acme/widgets"},"check_suite":{"id":900,"head_sha":"abc123","conclusion":"success","updated_at":"2026-11-21T04:00:00Z","app":{"slug":"ci"},"pull_requests":[{"number":7,"base":{"repo":{"id":10}}}]}}`
-	githubPluginDelivery(t, d, source.HookPath, hookSecret, "delivery-3", "check_suite", suite, http.StatusNoContent)
-	githubPluginDelivery(t, d, source.HookPath, hookSecret, "delivery-4", "ping", `{"zen":"Keep it simple."}`, http.StatusNoContent)
+	githubPluginDelivery(t, d, *source.HookPath, hookSecret, "delivery-3", "check_suite", suite, http.StatusNoContent)
+	githubPluginDelivery(t, d, *source.HookPath, hookSecret, "delivery-4", "ping", `{"zen":"Keep it simple."}`, http.StatusNoContent)
 
 	// Then Dex records the review once, with its upstream author, and keeps the CI result as record-only.
-	namespace := "github/" + source.Id
+	namespace := "source:" + source.Id
 	deadline := time.Now().Add(20 * time.Second)
-	for count(t, conn, "SELECT count(*) FROM event_receipts WHERE namespace = ? AND receipt_key = 'pull:review:501'", namespace) == 0 {
+	for count(t, conn, "SELECT count(*) FROM event_receipts r JOIN events e ON e.id = r.event_id WHERE r.namespace = ? AND e.change_key = 'review:501'", namespace) < 2 {
 		if time.Now().After(deadline) {
 			requests, _ := fake.seen()
 			var last string
-			_ = conn.QueryRowContext(t.Context(), "SELECT last_error FROM plugin_sources WHERE id = ?", source.Id).Scan(&last)
+			_ = conn.QueryRowContext(t.Context(), "SELECT last_error FROM sources WHERE id = ?", source.Id).Scan(&last)
 			t.Fatalf("the poll did not commit the review page: %d API requests, last error %q", requests, last)
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -137,45 +143,35 @@ func TestUserTracksAGitHubReviewOnceByWebhookAndPoll(t *testing.T) {
 	if n := count(t, conn, "SELECT count(*) FROM events WHERE namespace = ? AND event_type = 'review.submitted' AND author_login = 'octo' AND author_association = 'MEMBER' AND change_key = 'review:501'", namespace); n != 1 {
 		t.Fatal("the review lost its author or change key")
 	}
-	if n := count(t, conn, "SELECT count(*) FROM events WHERE namespace = ? AND event_type = 'check_suite.completed'", namespace); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM events WHERE namespace = ? AND event_type = 'check_suite.passed'", namespace); n != 1 {
 		t.Fatalf("want one check suite Event, got %d", n)
 	}
 	if n := count(t, conn, "SELECT count(*) FROM events WHERE namespace = ?", namespace); n != 2 {
 		t.Fatalf("a pending review, a ping, or a bad signature wrote an Event: %d Events", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM event_holds JOIN events ON events.id = event_holds.event_id WHERE events.namespace = ?", namespace); n != 1 {
-		t.Fatalf("only the trusted review may wait on Board, got %d holds", n)
+	if n := count(t, conn, "SELECT count(*) FROM event_holds JOIN events ON events.id = event_holds.event_id WHERE events.namespace = ?", namespace); n != 0 {
+		t.Fatalf("new events must stay off Board, got %d holds", n)
 	}
 	if _, auth := fake.seen(); len(auth) == 0 || auth[0] != "Bearer "+apiToken {
-		t.Fatalf("the poll did not use the Source token: %q", auth)
+		t.Fatal("the poll did not use the Source token")
 	}
 
-	// When the Owner attaches the held review of PR 7 to one Task and a later review of PR 8 to another.
-	attach := func(title string) {
-		t.Helper()
-		var held api.ListHeldEvents200JSONResponse
-		admin(http.MethodGet, "/api/events/held", nil, &held, http.StatusOK)
-		if len(held.Events) != 1 || held.Events[0].EventType != "review.submitted" {
-			t.Fatalf("want one held review, got %+v", held.Events)
-		}
-		var task api.TaskSummary
-		admin(http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": title}, &task, http.StatusCreated)
-		admin(http.MethodPost, "/api/events/held/"+held.Events[0].Id+"/attach", map[string]string{"botId": "default", "taskId": task.Id}, nil, http.StatusNoContent)
-	}
-	attach("Ship PR 7")
+	// Further reviews and suites must not create Tasks or holds.
 	pr8 := strings.NewReplacer(`"id":501`, `"id":601`, "pull/7", "pull/8").Replace(review)
-	githubPluginDelivery(t, d, source.HookPath, hookSecret, "delivery-5", "pull_request_review", `{"action":"submitted","repository":{"id":10,"full_name":"acme/widgets"},"pull_request":{"number":8},"review":`+pr8+`}`, http.StatusNoContent)
-	attach("Ship PR 8")
+	githubPluginDelivery(t, d, *source.HookPath, hookSecret, "delivery-5", "pull_request_review", `{"action":"submitted","repository":{"id":10,"full_name":"acme/widgets"},"pull_request":{"number":8},"review":`+pr8+`}`, http.StatusNoContent)
 
 	// And CI finishes for both PRs, and an outside author reviews PR 9.
 	both := strings.NewReplacer(`"id":900`, `"id":901`, `{"number":7,"base":{"repo":{"id":10}}}`, `{"number":7,"base":{"repo":{"id":10}}},{"number":8,"base":{"repo":{"id":10}}}`).Replace(suite)
-	githubPluginDelivery(t, d, source.HookPath, hookSecret, "delivery-6", "check_suite", both, http.StatusNoContent)
+	githubPluginDelivery(t, d, *source.HookPath, hookSecret, "delivery-6", "check_suite", both, http.StatusNoContent)
 	outside := strings.NewReplacer(`"id":501`, `"id":701`, `"MEMBER"`, `"NONE"`, "pull/7", "pull/9").Replace(review)
-	githubPluginDelivery(t, d, source.HookPath, hookSecret, "delivery-7", "pull_request_review", `{"action":"submitted","repository":{"id":10,"full_name":"acme/widgets"},"pull_request":{"number":9},"review":`+outside+`}`, http.StatusNoContent)
+	githubPluginDelivery(t, d, *source.HookPath, hookSecret, "delivery-7", "pull_request_review", `{"action":"submitted","repository":{"id":10,"full_name":"acme/widgets"},"pull_request":{"number":9},"review":`+outside+`}`, http.StatusNoContent)
 
 	// Then Dex records both, and neither the CI conflict nor the outside review goes to Board.
 	if n := count(t, conn, "SELECT count(*) FROM events WHERE namespace = ? AND (change_key LIKE 'check_suite:901:%' OR change_key = 'review:701')", namespace); n != 2 {
 		t.Fatalf("want the CI result and the outside review recorded, got %d", n)
+	}
+	if n := count(t, conn, "SELECT count(*) FROM events WHERE namespace = ? AND change_key = 'review:701' AND trusted_bot_id IS NOT NULL", namespace); n != 0 {
+		t.Fatal("outside reviewer gained Monitor rights")
 	}
 	var held api.ListHeldEvents200JSONResponse
 	admin(http.MethodGet, "/api/events/held", nil, &held, http.StatusOK)
