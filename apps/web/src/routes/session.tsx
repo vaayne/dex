@@ -720,10 +720,10 @@ function Session({
       (item) => item.kind === "boundary" && item.boundary === "compaction" && item.status === "pending",
     );
 
-  const compactOutcome = items.findLast(
+  const lastBoundary = items.findLast(
     (item): item is BoundaryItem & { kind: "boundary" } =>
       item.kind === "boundary" &&
-      item.boundary === "compaction" &&
+      (item.boundary === "compaction" || item.boundary === "reset") &&
       item.status !== "pending" &&
       item.status !== "queued",
   );
@@ -1075,7 +1075,7 @@ function Session({
                       : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
                   )}
                   compacting={compacting}
-                  compactOutcome={compactOutcome}
+                  compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
                   onCompact={
                     canCompact && !empty && !running && !pending && !compacting
                       ? async () => {

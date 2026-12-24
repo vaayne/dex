@@ -304,13 +304,22 @@ func TestCLIProjectionThroughBots(t *testing.T) {
 		report.SessionTotals.Turns != 2 || report.SessionTotals.CacheRead != 22 {
 		t.Fatalf("CLI compacted context: %+v, err: %v", report, err)
 	}
+	if err := a.Reset(ctx, ref, "reset", ""); err != nil {
+		t.Fatal(err)
+	}
+	report, err = a.SessionContext(ctx, ref, options, &CLIUsage{Used: 200, Size: 1000})
+	if err != nil || report.Tokens != 0 || report.ContextWindow != 1000 ||
+		report.SessionTotals.Turns != 2 || report.SessionTotals.Compactions != 1 || report.SessionTotals.CacheRead != 22 {
+		t.Errorf("CLI reset with saved usage: %+v, err: %v", report, err)
+	}
 	outputOnly, err := submit("output-only")
 	if err != nil {
 		t.Fatal(err)
 	}
 	coreWait(t, outputOnly)
-	report, err = a.SessionContext(ctx, ref, options, nil)
-	if err != nil || report.LatestTurn == nil || report.LatestTurn.Output != 3 || report.LatestTurn.CacheHitRate != nil ||
+	report, err = a.SessionContext(ctx, ref, options, &CLIUsage{Used: 50, Size: 1000})
+	if err != nil || report.Tokens != 50 || report.ContextWindow != 1000 ||
+		report.LatestTurn == nil || report.LatestTurn.Output != 3 || report.LatestTurn.CacheHitRate != nil ||
 		report.SessionTotals.Turns != 3 || report.SessionTotals.CacheHitRate == nil || *report.SessionTotals.CacheHitRate != 0.55 {
 		t.Fatalf("output-only turn: %+v, latest: %+v, err: %v", report, report.LatestTurn, err)
 	}

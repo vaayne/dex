@@ -4,6 +4,7 @@ import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import {
   sendMessage,
+  clearContext,
   getMainSession,
   getSession,
   updateBot,
@@ -90,6 +91,20 @@ test("inspect context usage on desktop and phone", async ({ app, browser, screen
       if (width === 390) await expect(trigger).toHaveAttribute("aria-label", "Context usage: 28%");
     }
     /* eslint-enable no-await-in-loop */
+
+    const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+    const trigger = screen.getByRole("button", /^Context usage/);
+    await trigger.click();
+    const panel = screen.getByRole("dialog", "Context window");
+    await expect(panel.getByText("MCP tools", { exact: true })).toBeVisible();
+    await clearContext({
+      client,
+      path: { botId: bot.id, sessionId: main.id },
+      body: { id: crypto.randomUUID(), handoff: "Next project" },
+      throwOnError: true,
+    });
+    await expect(panel.getByText("User messages", { exact: true })).toBeVisible();
+    await expect(panel.getByText("MCP tools", { exact: true })).toHaveCount(0);
   } finally {
     await deleteProvider({ client, path: { providerId }, throwOnError: true });
   }

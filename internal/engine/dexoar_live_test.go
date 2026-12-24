@@ -612,6 +612,14 @@ rl.on("close", () => process.exit(0));
 		t.Fatalf("ForkDexOAR = (%q, %v)", forkID, err)
 	}
 
+	if err := a.Reset(t.Context(), ref, "reset", ""); err != nil {
+		t.Fatal(err)
+	}
+	report, err = a.SessionContext(t.Context(), ref, opts, nil)
+	if err != nil || !report.Estimated || report.Tokens != 0 || report.Resources != nil {
+		t.Errorf("CLI reset with old warm handle: %+v, err: %v", report, err)
+	}
+
 	bNoFork := b
 	bNoFork.Runtime = "nofork"
 	if _, err := a.ForkDexOAR(t.Context(), bNoFork, "dexoar-nofork", ""); !errors.Is(err, ErrDexOARUnsupportedControl) {

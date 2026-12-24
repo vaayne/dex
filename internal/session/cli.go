@@ -331,6 +331,9 @@ func (s *Service) CLIDetails(ctx context.Context, c Session, botID string) (repo
 		return report, false
 	}
 	_, resumable := history.Since(binding.SeenInput)
+	if !resumable {
+		report = nil
+	}
 	return report, (!sameTarget || c.Cwd != history.LastProject() || !c.Busy && !resumable) && history.HasContext()
 }
 

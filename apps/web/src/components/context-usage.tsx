@@ -188,7 +188,7 @@ export function ContextRing({
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <Title className="text-sm font-semibold">Context window</Title>
           <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">
-            {reading?.estimated && (
+            {(breakdown?.estimated ?? reading?.estimated) && (
               <span
                 className="rounded-full border border-dashed border-border px-1.5 text-xs text-muted-foreground"
                 title="Estimated context breakdown"
@@ -210,6 +210,17 @@ export function ContextRing({
         </div>
         {reading ? (
           <ContextMatrix usage={reading} categories={breakdown?.categories} drawer={drawer} busy={busy} />
+        ) : breakdown && breakdown.tokens > 0 ? (
+          <dl className="pt-3 text-xs tabular-nums">
+            {breakdown.categories.map((part) =>
+              part.tokens > 0 ? (
+                <div key={part.name} className="flex justify-between gap-2 py-1">
+                  <dt>{part.name}</dt>
+                  <dd>{count(part.tokens)} tokens</dd>
+                </div>
+              ) : null,
+            )}
+          </dl>
         ) : (
           <div className="pt-3 text-xs text-muted-foreground">
             <p>{context.isFetching ? "Loading context…" : "Context usage is unavailable."}</p>

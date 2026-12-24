@@ -51,6 +51,20 @@ func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report
 	}
 
 	if opts.CLI {
+		// Reports and warm handles can still belong to the context before Reset.
+		if active.Head != nil && active.Head.Kind == durable.ResetEntry.Kind &&
+			!slices.ContainsFunc(active.Messages, func(message ai.Message) bool {
+				m, ok := message.(ai.AssistantMessage)
+				return ok && cliMessage(m.API)
+			}) {
+			out.ContextBreakdown, out.Estimated = cliContext(active, nil, nil)
+			// A reset clears occupancy, but the model still has the same capacity.
+			out.ContextWindow = a.modelContextWindow(ctx, ref.BotID, opts.Model)
+			if report != nil && report.Size > 0 {
+				out.ContextWindow = report.Size
+			}
+			return out, nil
+		}
 		info, err := a.InspectDexOAR(ctx, ref)
 		if err != nil {
 			return out, err
