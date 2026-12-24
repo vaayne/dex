@@ -100,6 +100,20 @@ Session history has its own retention rules.
 
 ## Tools
 
+The Tools and Manage Plugin pages default to all current and future Bots.
+Choose one Bot before upload to restrict the new package. The install request
+sets `toolScope` to `{"shared":true}` or `{"shared":false,"botId":"default"}`.
+Dex saves the grants with the installation. If the request omits the scope
+(as on the Events page), a new package has no grants. Package updates ignore
+the install scope. Reloads cannot grant new Tools.
+
+Use **Change tool access** in Manage Plugin to replace all selections with
+`PUT /api/settings/plugins/{name}/tools/scope`. This does not change the
+Plugin switch or subscriptions. Use **Manage grants** to change individual
+Tools for one Bot. The catalog and each call read `effective_plugin_tools`.
+The view combines explicit grants with shared Tools except where the Bot
+has an exclusion. Migration leaves the shared list empty.
+
 A Tools-only package works with zero Event subscriptions. Each call receives
 its arguments, public module configuration, and a call identifier. The
 script returns a bounded result. Tools have no subscription selector or automatic

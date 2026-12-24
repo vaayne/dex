@@ -116,7 +116,11 @@ test("installs the GitHub plugin directly from the plugin list", async ({ app, s
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).not.toBeChecked();
 });
 
-test("uploads a tools-only source file and grants one tool to a Bot", async ({ app, browser, screen }) => {
+test("shares a tools-only plugin and lets a Bot opt out of individual tools", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await app.open("/integrations?section=plugins");
   await browser.locator('input[aria-label="Upload a plugin file"]').setInputFiles({
     name: "browsertools.ts",
@@ -143,11 +147,13 @@ test("uploads a tools-only source file and grants one tool to a Bot", async ({ a
   await expect(screen.getByText("Identity: Shared browsertools Tools credentials").first()).toBeVisible();
   const lookup = screen.getByRole("switch", "Use browsertools_lookup", { exact: true });
   const check = screen.getByRole("switch", "Use browsertools_check", { exact: true });
-  await lookup.tap();
   await expect(lookup).toBeChecked();
+  await expect(check).toBeChecked();
+  await check.tap();
   await expect(check).not.toBeChecked();
   await app.open("/b/default/integrations?section=plugins");
   await expect(lookup).toBeChecked();
+  await expect(check).not.toBeChecked();
   await lookup.tap();
   await expect(lookup).not.toBeChecked();
 });
@@ -362,6 +368,7 @@ test("one external installation supplies Tools and Events", async ({ app, browse
     buffer: await readFile(new URL("./fixtures/browserdual.ts", import.meta.url)),
   });
   await expect(screen.getByRole("link", "Manage browserdual")).toBeVisible();
+  await expect(screen.getByText(/· All current and future Bots/).first()).toBeVisible();
   await expect(screen.getByRole("link", "Manage grants")).toBeVisible();
   await button("Events").tap();
   await button("Add Event").tap();
@@ -371,6 +378,12 @@ test("one external installation supplies Tools and Events", async ({ app, browse
   await expect(screen.getByRole("link", "View Event for Combined service")).toBeVisible();
   await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable browserdual")).toHaveCount(1);
+  await screen.getByLabel("Search plugins").fill("browserdual");
+  await button("Change tool access").tap();
+  await screen.getByLabel("Replace tool access for browserdual").selectOption({ value: "default" });
+  await button("Replace tool access").tap();
+  await expect(button("Change tool access")).toBeVisible();
+  await expect(screen.getByText(/lookup · All current and future Bots/)).toHaveCount(0);
 });
 
 test("Event upload explains an incompatible plugin and links to Tools", async ({ app, browser, screen }) => {

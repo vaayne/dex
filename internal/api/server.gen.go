@@ -2751,7 +2751,8 @@ type PluginPackageInput struct {
 	Entry *string `json:"entry,omitempty"`
 
 	// Files A virtual source tree. Keys are relative paths.
-	Files *map[string]string `json:"files,omitempty"`
+	Files     *map[string]string `json:"files,omitempty"`
+	ToolScope *PluginToolScope   `json:"toolScope,omitempty"`
 }
 
 // PluginPackageView defines model for PluginPackageView.
@@ -2783,6 +2784,14 @@ type PluginSourceFile struct {
 	ReadOnly bool   `json:"readOnly"`
 }
 
+// PluginToolAccess defines model for PluginToolAccess.
+type PluginToolAccess struct {
+	// BotIds Bots with access. Shared tools also apply to future Bots.
+	BotIds []string `json:"botIds"`
+	Shared bool     `json:"shared"`
+	Tool   string   `json:"tool"`
+}
+
 // PluginToolDefinition defines model for PluginToolDefinition.
 type PluginToolDefinition struct {
 	Description string `json:"description"`
@@ -2790,6 +2799,12 @@ type PluginToolDefinition struct {
 
 	// Parameters The JSON Schema for tool arguments. The encoded schema is at most 16 KiB.
 	Parameters PluginConfig `json:"parameters"`
+}
+
+// PluginToolScope defines model for PluginToolScope.
+type PluginToolScope struct {
+	BotId  *string `json:"botId,omitempty"`
+	Shared bool    `json:"shared"`
 }
 
 // PluginToolsFetch defines model for PluginToolsFetch.
@@ -2822,8 +2837,9 @@ type PluginToolsPermissions struct {
 
 // PluginToolsStatus defines model for PluginToolsStatus.
 type PluginToolsStatus struct {
-	Config            PluginConfig `json:"config"`
-	ConfiguredSecrets []string     `json:"configuredSecrets"`
+	Access            []PluginToolAccess `json:"access"`
+	Config            PluginConfig       `json:"config"`
+	ConfiguredSecrets []string           `json:"configuredSecrets"`
 
 	// Identity Display label for the shared upstream identity, when known. Contains no credentials.
 	Identity *string `json:"identity,omitempty"`
@@ -4387,6 +4403,9 @@ type SetPluginEnabledJSONRequestBody = PluginEnableInput
 // SetPluginToolsConfigJSONRequestBody defines body for SetPluginToolsConfig for application/json ContentType.
 type SetPluginToolsConfigJSONRequestBody = PluginConfig
 
+// SetPluginToolScopeJSONRequestBody defines body for SetPluginToolScope for application/json ContentType.
+type SetPluginToolScopeJSONRequestBody = PluginToolScope
+
 // SetPluginToolsSecretJSONRequestBody defines body for SetPluginToolsSecret for application/json ContentType.
 type SetPluginToolsSecretJSONRequestBody = PluginSecretInput
 
@@ -5524,6 +5543,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/plugins/{name}/tools/config)
 	SetPluginToolsConfig(w http.ResponseWriter, r *http.Request, name PluginName)
+
+	// (PUT /api/settings/plugins/{name}/tools/scope)
+	SetPluginToolScope(w http.ResponseWriter, r *http.Request, name PluginName)
 
 	// (PUT /api/settings/plugins/{name}/tools/secrets/{secret})
 	SetPluginToolsSecret(w http.ResponseWriter, r *http.Request, name PluginName, secret PluginSecretName)
@@ -9783,6 +9805,32 @@ func (siw *ServerInterfaceWrapper) SetPluginToolsConfig(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// SetPluginToolScope operation middleware
+func (siw *ServerInterfaceWrapper) SetPluginToolScope(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPluginToolScope(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetPluginToolsSecret operation middleware
 func (siw *ServerInterfaceWrapper) SetPluginToolsSecret(w http.ResponseWriter, r *http.Request) {
 
@@ -10727,6 +10775,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins/{name}/logs", wrapper.ListPluginLogs)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/plugins/{name}", wrapper.DeletePlugin)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/enabled", wrapper.SetPluginEnabled)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/tools/scope", wrapper.SetPluginToolScope)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/tools/config", wrapper.SetPluginToolsConfig)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/tools/secrets/{secret}", wrapper.SetPluginToolsSecret)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/events", wrapper.ListEventSubscriptions)
@@ -18933,6 +18982,46 @@ func (response SetPluginToolsConfigdefaultJSONResponse) VisitSetPluginToolsConfi
 	return err
 }
 
+type SetPluginToolScopeRequestObject struct {
+	Name PluginName `json:"name"`
+	Body *SetPluginToolScopeJSONRequestBody
+}
+
+type SetPluginToolScopeResponseObject interface {
+	VisitSetPluginToolScopeResponse(w http.ResponseWriter) error
+}
+
+type SetPluginToolScope200JSONResponse InstalledPlugin
+
+func (response SetPluginToolScope200JSONResponse) VisitSetPluginToolScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPluginToolScopedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetPluginToolScopedefaultJSONResponse) VisitSetPluginToolScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetPluginToolsSecretRequestObject struct {
 	Name   PluginName       `json:"name"`
 	Secret PluginSecretName `json:"secret"`
@@ -20901,6 +20990,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/plugins/{name}/tools/config)
 	SetPluginToolsConfig(ctx context.Context, request SetPluginToolsConfigRequestObject) (SetPluginToolsConfigResponseObject, error)
+
+	// (PUT /api/settings/plugins/{name}/tools/scope)
+	SetPluginToolScope(ctx context.Context, request SetPluginToolScopeRequestObject) (SetPluginToolScopeResponseObject, error)
 
 	// (PUT /api/settings/plugins/{name}/tools/secrets/{secret})
 	SetPluginToolsSecret(ctx context.Context, request SetPluginToolsSecretRequestObject) (SetPluginToolsSecretResponseObject, error)
@@ -25070,6 +25162,39 @@ func (sh *strictHandler) SetPluginToolsConfig(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetPluginToolsConfigResponseObject); ok {
 		if err := validResponse.VisitSetPluginToolsConfigResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPluginToolScope operation middleware
+func (sh *strictHandler) SetPluginToolScope(w http.ResponseWriter, r *http.Request, name PluginName) {
+	var request SetPluginToolScopeRequestObject
+
+	request.Name = name
+
+	var body SetPluginToolScopeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetPluginToolScope(ctx, request.(SetPluginToolScopeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPluginToolScope")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPluginToolScopeResponseObject); ok {
+		if err := validResponse.VisitSetPluginToolScopeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

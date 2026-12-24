@@ -361,7 +361,7 @@ func (s *Service) reloadDraft(ctx context.Context, name string, watch func(strin
 		status.Status = "active"
 		old := s.compiled[name]
 		if old == nil || !bytes.Equal(old.script, pkg.script) || !bytes.Equal(old.manifest, pkg.manifest) {
-			if err := s.activatePackage(ctx, pkg); err != nil {
+			if err := s.activatePackage(ctx, pkg, nil); err != nil {
 				return status, err
 			}
 		}
@@ -509,7 +509,7 @@ func removeSourceRoots(root *os.Root, name string) error {
 }
 
 // installSources verifies the tree before activation. The caller holds draftMu and mu.
-func (s *Service) installSources(ctx context.Context, pkg bundle, entry string, files map[string]string) (api.PluginReloadStatus, error) {
+func (s *Service) installSources(ctx context.Context, pkg bundle, entry string, files map[string]string, scope *api.PluginToolScope) (api.PluginReloadStatus, error) {
 	name := pkg.view.Manifest.Name
 	status := api.PluginReloadStatus{}
 	if name == "builtin" {
@@ -577,7 +577,7 @@ func (s *Service) installSources(ctx context.Context, pkg bundle, entry string, 
 	}
 	err = root.Rename(path.Join(tmp, target), target)
 	if err == nil {
-		if err = s.activatePackage(ctx, pkg); err != nil {
+		if err = s.activatePackage(ctx, pkg, scope); err != nil {
 			err = errors.Join(err, root.RemoveAll(target))
 		}
 	}

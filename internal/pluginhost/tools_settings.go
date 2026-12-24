@@ -65,11 +65,21 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 		if pkg == nil || findTool(pkg.view.Manifest, ref.Tool) == nil || row.Enabled == 0 {
 			return nil, invalid("new grants require a tool in an enabled Tools module")
 		}
+		n, err := q.UnblockSharedPluginTool(ctx, sqlc.UnblockSharedPluginToolParams{BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool})
+		if err != nil {
+			return nil, err
+		}
+		if n != 0 {
+			continue
+		}
 		if err := q.AddBotPluginTool(ctx, sqlc.AddBotPluginToolParams{BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool}); err != nil {
 			return nil, err
 		}
 	}
 	for ref := range selected {
+		if err := q.BlockSharedPluginTool(ctx, sqlc.BlockSharedPluginToolParams{BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool}); err != nil {
+			return nil, err
+		}
 		if _, err := q.DeletePluginToolGrant(ctx, sqlc.DeletePluginToolGrantParams{
 			BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool,
 		}); err != nil {
@@ -130,4 +140,62 @@ func (s *Service) botTools(ctx context.Context, botID string) (api.BotPluginTool
 		}
 	}
 	return out, nil
+}
+
+func replaceScope(ctx context.Context, q *sqlc.Queries, m api.PluginManifest, scope api.PluginToolScope) error {
+	if scope.Shared == (scope.BotId != nil) {
+		return invalid("choose shared access or one Bot")
+	}
+	if scope.BotId != nil {
+		if err := db.RequireBotExists(ctx, q, *scope.BotId); err != nil {
+			return err
+		}
+	}
+	if err := q.ClearPluginGrants(ctx, m.Name); err != nil {
+		return err
+	}
+	if err := q.ClearSharedPluginTools(ctx, m.Name); err != nil {
+		return err
+	}
+	for _, tool := range m.Tools.Definitions {
+		if scope.Shared {
+			if err := q.SharePluginTool(ctx, sqlc.SharePluginToolParams{PluginName: m.Name, ToolName: tool.Name}); err != nil {
+				return err
+			}
+		} else if err := q.AddBotPluginTool(ctx, sqlc.AddBotPluginToolParams{PluginName: m.Name, ToolName: tool.Name, BotID: *scope.BotId}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) SetPluginToolScope(ctx context.Context, req api.SetPluginToolScopeRequestObject) (api.SetPluginToolScopeResponseObject, error) {
+	if err := s.require(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pkg := s.plugin(req.Name)
+	if pkg == nil {
+		return nil, sql.ErrNoRows
+	}
+	if req.Body == nil || pkg.view.Manifest.Tools == nil {
+		return nil, invalid("a Tools module and scope are required")
+	}
+	old, err := s.q.ListPluginToolGrants(ctx, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.commitWithCredentials(ctx, nil, func(q *sqlc.Queries) error {
+		if _, err := q.GetInstalledPlugin(ctx, req.Name); err != nil {
+			return err
+		}
+		return replaceScope(ctx, q, pkg.view.Manifest, *req.Body)
+	}); err != nil {
+		return nil, err
+	}
+	s.notifyGrants(old)
+	s.notifyTools(ctx, req.Name)
+	view, err := s.installedByName(ctx, req.Name)
+	return api.SetPluginToolScope200JSONResponse(view), err
 }

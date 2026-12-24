@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -224,6 +225,23 @@ func (s *Service) installed(ctx context.Context, row sqlc.Plugin, pkg *bundle) (
 		out.Tools = &api.PluginToolsStatus{
 			Config:            config,
 			ConfiguredSecrets: configuredSecrets(m.Tools.Config.Secrets, secrets),
+		}
+		shared, err := s.q.ListSharedPluginTools(ctx, row.Name)
+		if err != nil {
+			return out, err
+		}
+		grants, err := s.q.ListPluginToolGrants(ctx, row.Name)
+		if err != nil {
+			return out, err
+		}
+		for _, tool := range m.Tools.Definitions {
+			access := api.PluginToolAccess{Tool: tool.Name, Shared: slices.Contains(shared, tool.Name), BotIds: []string{}}
+			for _, grant := range grants {
+				if grant.ToolName == tool.Name {
+					access.BotIds = append(access.BotIds, grant.BotID)
+				}
+			}
+			out.Tools.Access = append(out.Tools.Access, access)
 		}
 		if identity, ok := config["identity"].(string); ok && identity != "" {
 			out.Tools.Identity = new(identity)

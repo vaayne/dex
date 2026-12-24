@@ -159,6 +159,11 @@ func TestUserTogglesEventsAndToolsTogetherAndKeepsGrants(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/settings/events", api.CreateEventSubscriptionInput{
 		Name: "Notes", Plugin: "notes", BotId: "default", Config: api.PluginConfig{}, Enabled: true,
 	}, &source, http.StatusCreated)
+	var initial api.BotPluginToolList
+	d.must(t, http.MethodGet, pluginToolsPath, nil, &initial)
+	if len(initial.Tools) != 2 || initial.Tools[0].Selected || initial.Tools[1].Selected {
+		t.Fatalf("Event granted tools: %+v", initial)
+	}
 	if source.HookPath == nil {
 		t.Fatal("missing webhook path")
 	}
@@ -183,6 +188,14 @@ func TestUserTogglesEventsAndToolsTogetherAndKeepsGrants(t *testing.T) {
 		if enabled && got != "tool: notes list" || !enabled && !strings.HasPrefix(got, "tool error:") {
 			t.Fatalf("tool with plugin enabled=%t: %q", enabled, got)
 		}
+	}
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScope{Shared: true}, nil)
+	pluginRequest(t, d, http.MethodPost, *source.HookPath, "", nil, nil, http.StatusNoContent)
+	d.must(t, http.MethodDelete, "/api/settings/events/"+source.Id, nil, nil, http.StatusNoContent)
+	pluginRequest(t, d, http.MethodPost, *source.HookPath, "", nil, nil, http.StatusNotFound)
+	waitToolReload(t, d)
+	if got := taskTurn(t, d, id, "notes_list {}"); got != "tool: notes list" {
+		t.Fatalf("tool after unsubscribe: %q", got)
 	}
 }
 
@@ -359,4 +372,56 @@ func TestUserCannotReceiveStaleToolOutputAfterReloadOrRevocation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUserSharesPluginToolsWithFutureBots(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	// Given a new package installed from global Tools.
+	files := pluginSourceFixture(notesToolsManifest, notesToolsScript)
+	body := api.PluginPackageInput{Entry: new("index.js"), Files: &files, ToolScope: &api.PluginToolScope{Shared: true}}
+	d.must(t, http.MethodPost, pluginSettings, body, nil)
+	// When a Bot joins after installation.
+	var second apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Other bot", "provider": "faux", "modelId": "tool"}, &second, http.StatusCreated)
+	// Then both Bots inherit access until the Owner restricts it.
+	check := func(id string, read, list bool) {
+		t.Helper()
+		var got api.BotPluginToolList
+		d.must(t, http.MethodGet, "/api/bots/"+id+"/integrations/plugin-tools", nil, &got)
+		if len(got.Tools) != 2 || got.Tools[0].Selected != read || got.Tools[1].Selected != list {
+			t.Fatalf("Bot %s expected read=%v list=%v, got %+v", id, read, list, got)
+		}
+	}
+	check("default", true, true)
+	waitToolReload(t, d)
+	session := d.mainSession(t)
+	if got := taskTool(t, d, session, "notes_list", map[string]any{}); got != "tool: notes list" {
+		t.Fatal(got)
+	}
+	check(second.ID, true, true)
+	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
+	d.stop()
+	d = startDex(t, dir, "")
+	check("default", true, false)
+	check(second.ID, true, true)
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScope{BotId: &second.ID}, nil)
+	d.must(t, http.MethodPost, pluginSettings, body, nil)
+	check("default", false, false)
+	check(second.ID, true, true)
+
+	waitToolReload(t, d)
+	if got := taskTool(t, d, session, "notes_read", map[string]string{"id": "42"}); !strings.HasPrefix(got, "tool error:") {
+		t.Fatal(got)
+	}
+	d.must(t, http.MethodDelete, pluginSettings+"/notes", nil, nil, http.StatusNoContent)
+	body.ToolScope = &api.PluginToolScope{Shared: true, BotId: &second.ID}
+	d.must(t, http.MethodPost, pluginSettings, body, nil, http.StatusBadRequest)
+	body.ToolScope = &api.PluginToolScope{BotId: &second.ID}
+	d.must(t, http.MethodPost, pluginSettings, body, nil)
+	check("default", false, false)
+	check(second.ID, true, true)
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScope{Shared: true}, nil)
+	check("default", true, true)
 }

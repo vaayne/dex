@@ -10,6 +10,20 @@ import (
 
 func TestUserRestoresPluginDeclarationsWithoutRestoringRevokedAccess(t *testing.T) {
 	t.Parallel()
+	for _, shared := range []bool{false, true} {
+		name := "individual"
+		if shared {
+			name = "shared"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			checkRestoredAccess(t, shared)
+		})
+	}
+}
+
+func checkRestoredAccess(t *testing.T, shared bool) {
+	t.Helper()
 	h := newPollHost(t)
 	ctx := t.Context()
 
@@ -34,10 +48,14 @@ func TestUserRestoresPluginDeclarationsWithoutRestoringRevokedAccess(t *testing.
 	  tools: {keep() { return {content: "keep"}; }, remove() { return {content: "remove"}; }}
 	};`
 	h.install(original, script)
-	h.must(h.SetBotPluginTools(ctx, api.SetBotPluginToolsRequestObject{
-		BotId: "default",
-		Body:  &api.BotPluginToolSelection{Tools: []api.BotPluginToolRef{{Plugin: "feed", Tool: "keep"}, {Plugin: "feed", Tool: "remove"}}},
-	}))
+	if shared {
+		h.must(h.SetPluginToolScope(ctx, api.SetPluginToolScopeRequestObject{Name: "feed", Body: &api.PluginToolScope{Shared: true}}))
+	} else {
+		h.must(h.SetBotPluginTools(ctx, api.SetBotPluginToolsRequestObject{
+			BotId: "default",
+			Body:  &api.BotPluginToolSelection{Tools: []api.BotPluginToolRef{{Plugin: "feed", Tool: "keep"}, {Plugin: "feed", Tool: "remove"}}},
+		}))
+	}
 	h.must(h.SetPluginToolsConfig(ctx, api.SetPluginToolsConfigRequestObject{
 		Name: "feed", Body: &api.PluginConfig{"identity": "keep-config"},
 	}))

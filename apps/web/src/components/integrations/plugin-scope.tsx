@@ -1,0 +1,131 @@
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { listBotsOptions } from "../../api/generated/@tanstack/react-query.gen";
+import { setPluginToolScope } from "../../api/generated/sdk.gen";
+import type { PluginToolsStatus } from "../../api/generated/types.gen";
+import { Select } from "../form";
+import { Button } from "../ui/button";
+import { Failure } from "../feedback";
+
+export function toolScope(botId: string) {
+  return botId ? { shared: false, botId } : { shared: true };
+}
+
+export function ScopePicker({
+  value,
+  change,
+  pending,
+  name,
+}: {
+  value: string;
+  change: (id: string) => void;
+  pending: boolean;
+  name?: string;
+}) {
+  const bots = useQuery(listBotsOptions());
+
+  return (
+    <div className="space-y-1 text-sm">
+      <label className="block space-y-1">
+        <span>{name ? "Replace tool access for " + name : "Tool access for new plugins"}</span>
+        <Select value={value} onChange={(e) => change(e.target.value)} disabled={pending}>
+          <option value="">All current and future Bots</option>
+          {bots.data?.bots
+            .filter((bot) => bot.id)
+            .map((bot) => (
+              <option key={bot.id} value={bot.id}>
+                Only {bot.name} ({bot.id})
+              </option>
+            ))}
+          {value && !bots.data?.bots.some((bot) => bot.id === value) ? (
+            <option value={value} disabled>
+              Unavailable Bot ({value})
+            </option>
+          ) : null}
+        </Select>
+      </label>
+      <p className="text-muted-foreground">
+        Bots share tool settings and credentials.{" "}
+        {name
+          ? "Applying this choice replaces all individual tool selections. Event subscriptions stay unchanged."
+          : "Updates keep existing access."}
+      </p>
+      {bots.isError ? <Failure title="Could not load Bots" error={bots.error} /> : null}
+    </div>
+  );
+}
+
+export function ToolAccess({ tools }: { tools: PluginToolsStatus }) {
+  const bots = useQuery(listBotsOptions());
+
+  return (
+    <ul className="break-words text-sm text-muted-foreground">
+      {tools.access.map(({ tool, botIds, shared }) => {
+        const current = botIds
+          .map((id) => bots.data?.bots.find((bot) => bot.id === id)?.name ?? id)
+          .join(", ");
+
+        const all = shared && bots.data?.bots.every((bot) => bot.id && botIds.includes(bot.id));
+
+        return (
+          <li key={tool}>
+            {tool} ·{" "}
+            {all
+              ? "All current and future Bots"
+              : (current || "No current Bots") + (shared ? " + future Bots" : "")}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function ManageScope({
+  name,
+  tools,
+  refresh,
+}: {
+  name: string;
+  tools: PluginToolsStatus;
+  refresh: () => Promise<void[]>;
+}) {
+  const [choice, setChoice] = useState<string>();
+
+  const save = useMutation({
+    mutationFn: (botId: string) =>
+      setPluginToolScope({ path: { name }, body: toolScope(botId), throwOnError: true }),
+    onSuccess: async () => {
+      await refresh();
+      setChoice(undefined);
+    },
+  });
+
+  return (
+    <div className="space-y-2">
+      <ToolAccess tools={tools} />
+      {choice === undefined ? (
+        <Button size="sm" variant="outline" onClick={() => setChoice("")}>
+          Change tool access
+        </Button>
+      ) : (
+        <>
+          <ScopePicker name={name} value={choice} change={setChoice} pending={save.isPending} />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={save.isPending} onClick={() => save.mutate(choice)}>
+              Replace tool access
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={save.isPending}
+              onClick={() => setChoice(undefined)}
+            >
+              Cancel
+            </Button>
+          </div>
+          {save.isError ? <Failure title="Could not change tool access" error={save.error} /> : null}
+        </>
+      )}
+    </div>
+  );
+}

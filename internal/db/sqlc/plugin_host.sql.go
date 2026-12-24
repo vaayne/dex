@@ -25,6 +25,23 @@ func (q *Queries) AddBotPluginTool(ctx context.Context, arg AddBotPluginToolPara
 	return err
 }
 
+const blockSharedPluginTool = `-- name: BlockSharedPluginTool :exec
+INSERT INTO blocked_plugin_tools (bot_id, plugin_name, tool_name)
+SELECT ?1, plugin_name, tool_name FROM shared_plugin_tools s
+WHERE s.plugin_name = ?2 AND s.tool_name = ?3
+`
+
+type BlockSharedPluginToolParams struct {
+	BotID      string `json:"bot_id"`
+	PluginName string `json:"plugin_name"`
+	ToolName   string `json:"tool_name"`
+}
+
+func (q *Queries) BlockSharedPluginTool(ctx context.Context, arg BlockSharedPluginToolParams) error {
+	_, err := q.db.ExecContext(ctx, blockSharedPluginTool, arg.BotID, arg.PluginName, arg.ToolName)
+	return err
+}
+
 const bumpPluginEventSubscription = `-- name: BumpPluginEventSubscription :exec
 UPDATE event_subscriptions SET generation = generation + 1 WHERE id = ?1
 `
@@ -60,6 +77,24 @@ func (q *Queries) ClaimPluginPoll(ctx context.Context, arg ClaimPluginPollParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const clearPluginGrants = `-- name: ClearPluginGrants :exec
+DELETE FROM bot_plugin_tools WHERE plugin_name = ?
+`
+
+func (q *Queries) ClearPluginGrants(ctx context.Context, pluginName string) error {
+	_, err := q.db.ExecContext(ctx, clearPluginGrants, pluginName)
+	return err
+}
+
+const clearSharedPluginTools = `-- name: ClearSharedPluginTools :exec
+DELETE FROM shared_plugin_tools WHERE plugin_name = ?
+`
+
+func (q *Queries) ClearSharedPluginTools(ctx context.Context, pluginName string) error {
+	_, err := q.db.ExecContext(ctx, clearSharedPluginTools, pluginName)
+	return err
 }
 
 const createEventSubscription = `-- name: CreateEventSubscription :one
@@ -152,13 +187,16 @@ func (q *Queries) DeletePluginToolGrant(ctx context.Context, arg DeletePluginToo
 	return result.RowsAffected()
 }
 
-const ensureInstalledPlugin = `-- name: EnsureInstalledPlugin :exec
+const ensureInstalledPlugin = `-- name: EnsureInstalledPlugin :execrows
 INSERT INTO plugins (name, enabled) VALUES (?, 1) ON CONFLICT (name) DO NOTHING
 `
 
-func (q *Queries) EnsureInstalledPlugin(ctx context.Context, name string) error {
-	_, err := q.db.ExecContext(ctx, ensureInstalledPlugin, name)
-	return err
+func (q *Queries) EnsureInstalledPlugin(ctx context.Context, name string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, ensureInstalledPlugin, name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const finishPluginDelivery = `-- name: FinishPluginDelivery :execrows
@@ -313,7 +351,7 @@ func (q *Queries) GetInstalledPlugin(ctx context.Context, name string) (Plugin, 
 
 const getPluginToolState = `-- name: GetPluginToolState :one
 SELECT p.tools_config
-FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+FROM effective_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ?1 AND g.plugin_name = ?2 AND g.tool_name = ?3 AND p.enabled = 1
 `
 
@@ -331,7 +369,7 @@ func (q *Queries) GetPluginToolState(ctx context.Context, arg GetPluginToolState
 }
 
 const listBotPluginTools = `-- name: ListBotPluginTools :many
-SELECT plugin_name, tool_name FROM bot_plugin_tools WHERE bot_id = ? ORDER BY plugin_name, tool_name
+SELECT plugin_name, tool_name FROM effective_plugin_tools WHERE bot_id = ? ORDER BY plugin_name, tool_name
 `
 
 type ListBotPluginToolsRow struct {
@@ -364,7 +402,7 @@ func (q *Queries) ListBotPluginTools(ctx context.Context, botID string) ([]ListB
 
 const listBotToolPlugins = `-- name: ListBotToolPlugins :many
 SELECT p.name, g.tool_name
-FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+FROM effective_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ? AND p.enabled = 1 ORDER BY p.name, g.tool_name
 `
 
@@ -510,7 +548,7 @@ func (q *Queries) ListPluginEventSubscriptions(ctx context.Context, pluginName s
 }
 
 const listPluginToolGrants = `-- name: ListPluginToolGrants :many
-SELECT bot_id, tool_name FROM bot_plugin_tools WHERE plugin_name = ? ORDER BY bot_id, tool_name
+SELECT bot_id, tool_name FROM effective_plugin_tools WHERE plugin_name = ? ORDER BY bot_id, tool_name
 `
 
 type ListPluginToolGrantsRow struct {
@@ -570,6 +608,33 @@ func (q *Queries) ListPollEventSubscriptions(ctx context.Context) ([]string, err
 	return items, nil
 }
 
+const listSharedPluginTools = `-- name: ListSharedPluginTools :many
+SELECT tool_name FROM shared_plugin_tools WHERE plugin_name = ? ORDER BY tool_name
+`
+
+func (q *Queries) ListSharedPluginTools(ctx context.Context, pluginName string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSharedPluginTools, pluginName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var tool_name string
+		if err := rows.Scan(&tool_name); err != nil {
+			return nil, err
+		}
+		items = append(items, tool_name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setEventSubscriptionPreferences = `-- name: SetEventSubscriptionPreferences :execrows
 UPDATE event_subscriptions SET preferences = ?1 WHERE id = ?2
 `
@@ -619,6 +684,52 @@ func (q *Queries) SetPluginToolsConfig(ctx context.Context, arg SetPluginToolsCo
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sharePluginTool = `-- name: SharePluginTool :exec
+INSERT INTO shared_plugin_tools (plugin_name, tool_name) VALUES (?, ?)
+`
+
+type SharePluginToolParams struct {
+	PluginName string `json:"plugin_name"`
+	ToolName   string `json:"tool_name"`
+}
+
+func (q *Queries) SharePluginTool(ctx context.Context, arg SharePluginToolParams) error {
+	_, err := q.db.ExecContext(ctx, sharePluginTool, arg.PluginName, arg.ToolName)
+	return err
+}
+
+const unblockSharedPluginTool = `-- name: UnblockSharedPluginTool :execrows
+DELETE FROM blocked_plugin_tools WHERE bot_id = ? AND plugin_name = ? AND tool_name = ?
+`
+
+type UnblockSharedPluginToolParams struct {
+	BotID      string `json:"bot_id"`
+	PluginName string `json:"plugin_name"`
+	ToolName   string `json:"tool_name"`
+}
+
+func (q *Queries) UnblockSharedPluginTool(ctx context.Context, arg UnblockSharedPluginToolParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unblockSharedPluginTool, arg.BotID, arg.PluginName, arg.ToolName)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const unsharePluginTool = `-- name: UnsharePluginTool :exec
+DELETE FROM shared_plugin_tools WHERE plugin_name = ? AND tool_name = ?
+`
+
+type UnsharePluginToolParams struct {
+	PluginName string `json:"plugin_name"`
+	ToolName   string `json:"tool_name"`
+}
+
+func (q *Queries) UnsharePluginTool(ctx context.Context, arg UnsharePluginToolParams) error {
+	_, err := q.db.ExecContext(ctx, unsharePluginTool, arg.PluginName, arg.ToolName)
+	return err
 }
 
 const updateEventSubscription = `-- name: UpdateEventSubscription :one

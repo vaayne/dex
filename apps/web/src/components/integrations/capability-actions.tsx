@@ -1,3 +1,4 @@
+import { ScopePicker, toolScope } from "./plugin-scope";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -49,10 +50,19 @@ export function CapabilityActions({
 }) {
   const [step, setStep] = useState<"agent" | "install">();
   const refresh = useRefreshPlugins();
+  const [scope, setScope] = useState("");
 
   const install = useMutation({
     mutationFn: async (files: File[]) =>
-      (await installPlugin({ body: await readPluginUpload(files), throwOnError: true })).data,
+      (
+        await installPlugin({
+          body: {
+            ...(await readPluginUpload(files)),
+            toolScope: kind === "Tool" ? toolScope(scope) : undefined,
+          },
+          throwOnError: true,
+        })
+      ).data,
     onSuccess: async (plugin) => {
       await refresh();
 
@@ -114,6 +124,11 @@ export function CapabilityActions({
               Choose a trusted file or directory. Uploading installs the plugin or updates the shared copy for
               all Bots.
             </p>
+            {kind === "Tool" ? (
+              <ScopePicker value={scope} change={setScope} pending={install.isPending} />
+            ) : (
+              <p className="text-sm">New plugins grant no tool access here.</p>
+            )}
             <UploadButtons pending={install.isPending} upload={(files) => install.mutate(files)} />
             {install.isPending ? <p role="status">Installing…</p> : null}
             {install.isError ? <Failure title="Could not install plugin" error={install.error} /> : null}

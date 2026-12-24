@@ -1,3 +1,4 @@
+import { ScopePicker, toolScope, ManageScope } from "./plugin-scope";
 import { useListKeyboard } from "../../lib/use-list-keyboard";
 import { useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -108,10 +109,15 @@ export function PluginsWorkbench({
   const inputRef = useRef<HTMLInputElement>(null);
   const list = useListKeyboard({ search: inputRef });
 
+  const [scope, setScope] = useState("");
+
   const install = useMutation({
     mutationFn: async (source: PluginPackageInput | File[]) =>
       installPlugin({
-        body: Array.isArray(source) ? await readPluginUpload(source) : source,
+        body: {
+          ...(Array.isArray(source) ? await readPluginUpload(source) : source),
+          toolScope: toolScope(scope),
+        },
         throwOnError: true,
       }),
     onSettled: refresh,
@@ -143,6 +149,7 @@ export function PluginsWorkbench({
       {query.data && !query.data.available ? <Note tone="warn">The plugin host is unavailable.</Note> : null}
       {query.data?.available ? (
         <>
+          <ScopePicker value={scope} change={setScope} pending={install.isPending} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <WorkbenchSearch
               id="plugins-search"
@@ -259,6 +266,7 @@ function PluginRow({
           ) : null}
         </div>
       </div>
+      {plugin?.tools ? <ManageScope name={name} tools={plugin.tools} refresh={refresh} /> : null}
       {reload?.error ? <Failure title="Could not reload the source" error={reload.error} /> : null}
       {toggle.isError ? <Failure title="Could not change plugin status" error={toggle.error} /> : null}
       <div className="flex flex-wrap gap-2">
