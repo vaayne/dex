@@ -45,12 +45,12 @@ func TestUserPollRequiresAnAuthorizedGitHubReadForMonitorTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.builtins["github"] = github
+	h.builtins["github"] = &github
 	h.must(h.InstallPlugin(ctx, api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{
-		Builtin: new("github"), Digest: github.view.Digest, Permissions: github.view.Permissions,
+		Builtin: new("github"),
 	}}))
-	h.must(h.SetPluginModuleEnabled(ctx, api.SetPluginModuleEnabledRequestObject{
-		Name: "github", Module: "sources", Body: &api.PluginModuleEnableInput{Enabled: true, Digest: github.view.Digest},
+	h.must(h.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{
+		Name: "github", Body: &api.PluginEnableInput{Enabled: true},
 	}))
 	created, err := h.CreateSource(ctx, api.CreateSourceRequestObject{Body: &api.CreateSourceInput{
 		Plugin: "github", BotId: "default", Name: "GitHub", Enabled: true, Config: api.PluginConfig{"repository": "acme/widgets"},

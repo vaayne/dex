@@ -1,40 +1,47 @@
 # Plugins
 
 A Plugin is TypeScript or JavaScript code with a Sources module, a Tools
-module, or both. **Integrations → Plugins** is where the Owner installs and
-inspects packages. A package's details show its declared modules. In a Bot's
-**Integrations**, the Owner selects individual Tools.
+module, or both. In **Integrations → Plugins**, the Owner can upload a package,
+toggle it, view source and logs, configure Tools credentials, or uninstall it.
+In a Bot's **Integrations**, the Owner selects individual Tools.
 
 ![Plugin Sources and Tools execution paths](../assets/plugins.png)
 
 [Diagram source](../assets/src/plugins.puml)
 
-## Package and permissions
+## Install and reload
 
 Write a single `.ts` or `.js` file, or a directory with `index.ts` or
 `index.js`. The default `definePlugin` export declares metadata, Sources,
 Tools, and their handlers. Dex compiles relative imports from the plugin
-source tree with Go esbuild. A separate QuickJS VM extracts metadata without
-network or credentials. Each invocation gets its permissions from the approved
-SQLite snapshot. A plugin can declare up to 16 Tools, and each schema can be up
-to 16 KiB.
+source tree with Go esbuild. A separate QuickJS VM reads the declaration
+with no network access or credentials. A plugin can declare up to 16 Tools.
+Each schema can use up to 16 KiB.
 
-The managed directory under the data directory is `plugins/`. Local edits,
-API saves, and startup scans share the same reload service. The file watcher
-waits for 250 ms of inactivity before it reloads changed Plugins. API saves
-return the reload result directly. Dex keeps reload status in memory and
-rebuilds it at startup from the source files and installed Plugins. Dex keeps the last
-approved manifest and script if compilation fails or a draft adds permissions.
-The Owner confirms the exact candidate digest to activate an expanded draft.
-New modules start disabled and new Tools require separate Bot grants. The
-built-in Sources ship with Dex in `plugins/` and use the same compiler.
+Upload the package or place it under `plugins/` in the data directory. Dex
+compiles these files and the built-in Plugins into memory. Successful reloads
+take effect directly. Each invocation uses the active declaration and the
+module's configuration. Use Plugin source from authors you trust.
+
+A failed reload reports `error` and keeps the last working build in memory.
+Removing the entry file reports `missing`. The last working build is lost
+when Dex restarts. If startup cannot load a valid build, the Plugin cannot
+run until Dex can load valid source. Use `reloads` in the Plugin list to
+check the latest status and source files.
+
+One Plugin switch controls both modules. Use
+`PUT /api/settings/plugins/{name}/enabled` with `{ "enabled": true }` to
+enable it. Bot Tool grants and Source subscription settings still apply.
+SQLite stores user settings, subscriptions, cursors, grants, and key-value
+data. Compiled code and manifests come from the source files.
 
 Each module declares its own configuration, credentials, and network targets.
 A Source has a separate cursor and credential set. All Bots granted a Tool in
 the same plugin share its Tools configuration and upstream identity.
 Hot reload keeps the Source identity, Event Session, and poll cursor.
-An in-flight invocation can settle after a same-permission reload. A call
-must pass new admission checks before it uses the next snapshot.
+If a successful reload removes a Tool or credential declaration, Dex deletes
+the corresponding Bot grants or stored credentials. Adding the declaration
+again requires a new grant or credential.
 
 See the [SDK types](../../plugins/sdk.d.ts) and
 [built-in source examples](../../plugins/).
@@ -99,30 +106,26 @@ Interactive Sessions, Tasks, ordinary Child Sessions, and Automations can use
 the Tools selected for their Bot, subject to their existing permissions.
 Event and Dream Sessions, dedicated Event report turns in Main, and read-only
 research children have no Plugin Tools. Dex checks the initiating Bot,
-Session, active input, stop state, applicable Task generation, Tool grant,
-package digest, and configuration version before execution. An earlier grant
-cannot override a revocation. Selecting a Tool grants availability. An
-external write requires Owner authorization for the action.
+Session, active input, stop state, applicable Task generation, and Tool grant
+before execution. A Bot grant lets the Bot call the Tool. An external write
+still requires Owner authorization for the action.
 
-A Tool with `approval: "always"` requires an Owner answer for each call.
-Dex binds the answer to the Session, call, arguments, approved snapshot,
-and grant. Dex checks the grant again before it consumes the answer.
-
-Dex records call receipts and marks Plugin Tools `ReplayUnsafe`. If a request
-has gone out and the call times out or is cancelled, the external outcome is
-unknown. Check the upstream state before retrying. Dex does not automatically
-replay these calls. Each CLI retry creates a new call ID.
+Dex marks Plugin Tools `ReplayUnsafe`. If a request has gone out and the
+call times out or is cancelled, the external outcome is unknown. Check the
+upstream state before retrying. Each CLI retry creates a new call ID.
 
 ## Plugin data and diagnostics
 
 The VM and the `plugin_data_*` tools use the same store. Dex takes the Plugin
 name from the invocation context. File operations stay under
-`plugin-data/<name>/` in the data directory. They reject symbolic links and
-parent paths. The default limits are 50 MiB and 4096 entries per Plugin.
+`plugin-data/<name>/` in the data directory. Go `os.Root` confines file access to that directory.
+File writes have a 10 MiB limit per file. SDK reads have a 1 MiB limit.
+Use `plugin_data_read` to read larger files in segments.
 SQLite stores JSON values in `plugin_kv`. The default limits are 10 MiB,
 4096 keys, and 256 KiB per value. Reads and lists exclude expired keys.
 The host removes expired rows on the next write.
-Uninstalling a Plugin removes its files and keys.
+Deleting a source file triggers a reload and keeps the stored data.
+Uninstalling a Plugin removes its managed source, files, and keys.
 
 The Sources and Tools modules of a Plugin share its files and keys. Do not
 use them to store credentials. The host resolves credential handles for
@@ -134,13 +137,13 @@ memory across all Plugins. The settings API filters them by Plugin name.
 
 `internal/pluginhost` validates packages and runs each invocation in a fresh
 QuickJS VM. Scripts get scoped credential handles. The host verifies signatures
-or injects credentials into requests to approved targets. Scripts cannot read
+or injects credentials into requests to declared targets. Scripts cannot read
 Vault directly or replace a managed authentication header. The host checks
-the target origin and method for each request. Redirects require an explicit
-request and a new check at each hop. Access to private addresses requires
-the Owner to approve the module's private network permission. The host
-filters sensitive response headers and redacts secrets at the response and
-output boundaries, including errors, logs, and persisted results.
+the target origin and method for each request. Fetch returns redirect responses
+without following them. It blocks private addresses unless the module declares
+`allowPrivateNetwork: true`.
+The host filters sensitive response headers and masks known plaintext
+credentials at response and output boundaries.
 
 Native and connected CLI code mode share four outer VM slots. Tools, webhooks,
 and polls share four leaf VM slots. A leaf VM cannot call into
@@ -156,11 +159,22 @@ Earlier cancellation takes precedence. For CLI calls, turn end, grant
 revocation, or app shutdown cancels the VM and its HTTP work. An HTTP
 disconnect can take time to stop execution.
 
+## Upgrade from separate module switches
+
+The migration replaces the Sources and Tools switches with one Plugin switch.
+If the old switches for a package with both modules disagree, the migration
+turns the Plugin off. Review the Source subscriptions and Bot Tool grants
+before you turn it on again.
+
+The migration removes cached packages from SQLite and retires outstanding
+per-call Plugin approval questions. Keep the source files in the backup.
+Dex must compile those files on its first start with the new version.
+
 ## Upgrade from v1 Plugins
 
 These steps apply only to installations that predate the Sources and Tools
 split. For an existing installation with both modules available, see
-[Package and permissions](#package-and-permissions).
+[Upgrade from separate module switches](#upgrade-from-separate-module-switches).
 
 Before the first start with the new version:
 

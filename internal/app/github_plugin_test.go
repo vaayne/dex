@@ -91,14 +91,14 @@ func TestUserTracksAGitHubReviewOnceByWebhookAndPoll(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("the GitHub plugin is not offered: %+v", list.Builtins)
 	}
-	pkg := list.Builtins[i]
-	if pkg.Permissions.Sources == nil || pkg.Permissions.Sources.Fetch == nil || !slices.Equal(pkg.Permissions.Sources.Fetch.Origins, []string{"https://api.github.com"}) {
-		t.Fatalf("the Owner must see the network origin for polling: %+v", pkg.Permissions)
+	manifest := list.Builtins[i].Manifest
+	if manifest.Sources == nil || manifest.Sources.Fetch == nil || !slices.Equal(manifest.Sources.Fetch.Origins, []string{"https://api.github.com"}) {
+		t.Fatalf("the Owner must see the network origin for polling: %+v", manifest)
 	}
 
-	// When the Owner confirms the permissions and adds a Source for one repository and PR.
-	admin(http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Builtin: new("github"), Digest: pkg.Digest, Permissions: pkg.Permissions}, nil, http.StatusOK)
-	admin(http.MethodPut, pluginSettings+"/github/modules/sources/enabled", api.PluginModuleEnableInput{Enabled: true, Digest: pkg.Digest}, nil, http.StatusOK)
+	// When the Owner installs the plugin and adds a Source for one repository and PR.
+	admin(http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("github")}, nil, http.StatusOK)
+	admin(http.MethodPut, pluginSettings+"/github/enabled", api.PluginEnableInput{Enabled: true}, nil, http.StatusOK)
 	sources := "/api/settings/sources"
 	settings := api.SourceSettings{Name: "Widgets", Config: api.PluginConfig{"repository": "acme/widgets", "pulls": []int{7}}}
 	var source api.Source

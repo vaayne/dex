@@ -1,12 +1,11 @@
 package pluginhost
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
-	json "encoding/json/v2"
 	"errors"
-	"html"
 	"io"
 	"net"
 	"net/http"
@@ -24,12 +23,12 @@ const (
 	maxFetchHeaders     = 64
 	maxFetchHeaderBytes = 64 << 10
 	maxFetchTimeout     = 30 * time.Second
-	maxFetchRedirects   = 5
 )
 
 var (
 	errFetchUnavailable = errors.New("dex.fetch is not available in this handler")
 	errFetchOrigin      = errors.New("dex.fetch: the URL origin is not approved for this plugin")
+	errFetchAuth        = errors.New("dex.fetch: invalid credential options")
 	fetchMethods        = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 )
 
@@ -43,17 +42,19 @@ type fetchTarget struct {
 }
 
 type fetchRequest struct {
-	Credential      string            `json:"credential"`
-	Auth            *fetchAuth        `json:"auth"`
-	URL             string            `json:"url"`
-	Method          string            `json:"method"`
-	Headers         map[string]string `json:"headers"`
-	Body            *string           `json:"body"`
-	JSON            jsontext.Value    `json:"json"`
-	Form            map[string]string `json:"form"`
-	BodyBase64      *string           `json:"bodyBase64"`
-	TimeoutMS       int               `json:"timeoutMs"`
-	FollowRedirects bool              `json:"followRedirects"`
+	Credential string            `json:"credential"`
+	Auth       *fetchAuth        `json:"auth"`
+	URL        string            `json:"url"`
+	Method     string            `json:"method"`
+	Headers    map[string]string `json:"headers"`
+	Body       *string           `json:"body"`
+	JSON       jsontext.Value    `json:"json"`
+	Form       map[string]string `json:"form"`
+	BodyBase64 *string           `json:"bodyBase64"`
+	TimeoutMS  int               `json:"timeoutMs"`
+
+	// Legacy option. Fetch always returns the first response.
+	FollowRedirects bool `json:"followRedirects"`
 }
 
 type fetchAuth struct {
@@ -145,17 +146,30 @@ func fetch(ctx context.Context, client *http.Client, info callInfo, a fetchReque
 	if err != nil {
 		return fetchResponse{}, errFetchOrigin
 	}
-	method := strings.ToUpper(a.Method)
-	if method == "" {
-		method = http.MethodGet
+	method := cmp.Or(strings.ToUpper(a.Method), http.MethodGet)
+	target, err := approvedFetchTarget(info.targets, u, method)
+	if err != nil {
+		return fetchResponse{}, err
 	}
 	body, contentType, err := a.requestBody()
 	if err != nil {
 		return fetchResponse{}, err
 	}
-	headers, err := a.requestHeaders(contentType)
+	req, err := http.NewRequestWithContext(context.WithValue(ctx, fetchNetworkKey{}, target.allowPrivateNetwork), method, u.String(), strings.NewReader(body))
 	if err != nil {
-		return fetchResponse{}, err
+		return fetchResponse{}, errors.New("dex.fetch: invalid request")
+	}
+	if len(a.Headers) > maxFetchHeaders {
+		return fetchResponse{}, errors.New("dex.fetch: use up to 64 headers")
+	}
+	for name, value := range a.Headers {
+		if sensitiveHeader(name) || reservedFetchHeader(name) {
+			return fetchResponse{}, errors.New("dex.fetch: authentication and request framing headers are reserved")
+		}
+		req.Header.Set(name, value)
+	}
+	if contentType != "" && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	auth := a.Auth
 	if a.Credential != "" {
@@ -164,73 +178,34 @@ func fetch(ctx context.Context, client *http.Client, info callInfo, a fetchReque
 		}
 		auth = &fetchAuth{Type: "bearer", Credential: a.Credential}
 	}
-	// The host follows each hop itself so the client never copies headers, cookies, or body.
+	wireCredential, err := auth.apply(req, target, info)
+	if err != nil {
+		return fetchResponse{}, err
+	}
+	if len(req.URL.String())+fetchHeaderSize(req.Header) > maxFetchHeaderBytes {
+		return fetchResponse{}, errors.New("dex.fetch: the URL and headers exceed 64 KiB")
+	}
+
 	requestClient := *client
 	requestClient.Jar = nil
 	requestClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	var filter fetchFilter
-	for hop := 0; ; hop++ {
-		target, err := approvedFetchTarget(info.targets, u, method)
-		if err != nil {
-			return fetchResponse{}, err
-		}
-		req, err := http.NewRequestWithContext(context.WithValue(ctx, fetchNetworkKey{}, target.allowPrivateNetwork), method, u.String(), strings.NewReader(body))
-		if err != nil {
-			return fetchResponse{}, errors.New("dex.fetch: invalid request")
-		}
-		req.Header = headers.Clone()
-		wireCredential, err := auth.apply(req, target, info)
-		if err != nil {
-			return fetchResponse{}, err
-		}
-		if hop == 0 {
-			filter = newFetchFilter(info, wireCredential)
-		}
-		if len(req.URL.String())+fetchHeaderSize(req.Header) > maxFetchHeaderBytes {
-			return fetchResponse{}, errors.New("dex.fetch: the URL and headers exceed 64 KiB")
-		}
-		resp, err := requestClient.Do(req)
-		if err != nil {
-			if ctx.Err() != nil {
-				return fetchResponse{}, ctx.Err()
-			}
-			return fetchResponse{}, errors.New("dex.fetch: upstream request failed")
-		}
-		location := resp.Header.Get("Location")
-		if !a.FollowRedirects || location == "" || !fetchRedirectStatus(resp.StatusCode) {
-			result, err := readFetchResponse(resp, filter)
-			if ctx.Err() != nil {
-				return fetchResponse{}, ctx.Err()
-			}
-			if err == nil && target.onAuthorizedRead != nil && method == http.MethodGet && auth != nil && resp.StatusCode == http.StatusOK {
-				target.onAuthorizedRead(u)
-			}
-			return result, err
-		}
-		_ = resp.Body.Close()
-		if hop == maxFetchRedirects {
-			return fetchResponse{}, errors.New("dex.fetch: too many redirects")
-		}
-		// Resolve against the URL before credential injection.
-		next, err := u.Parse(location)
-		if err != nil || filter.clean(location) != location || filter.clean(next.String()) != next.String() {
-			return fetchResponse{}, errors.New("dex.fetch: invalid redirect location")
-		}
-		if u.Scheme == "https" && next.Scheme == "http" {
-			return fetchResponse{}, errFetchOrigin
-		}
-		if fetchOrigin(u) != fetchOrigin(next) {
-			auth, body, headers = nil, "", nil
-		}
-		if resp.StatusCode != http.StatusTemporaryRedirect && resp.StatusCode != http.StatusPermanentRedirect {
-			if method != http.MethodHead {
-				method = http.MethodGet
-			}
-			body = ""
-			headers.Del("Content-Type")
-		}
-		u = next
+	resp, err := requestClient.Do(req)
+	if err != nil {
+		return fetchResponse{}, cmp.Or(ctx.Err(), errors.New("dex.fetch: upstream request failed"))
 	}
+	result, err := readFetchResponse(resp, func(value string) string {
+		if wireCredential != "" {
+			value = strings.ReplaceAll(value, wireCredential, "[secret]")
+		}
+		return strings.ToValidUTF8(info.redact(value), "�")
+	})
+	if ctx.Err() != nil {
+		return fetchResponse{}, ctx.Err()
+	}
+	if err == nil && target.onAuthorizedRead != nil && method == http.MethodGet && auth != nil && resp.StatusCode == http.StatusOK {
+		target.onAuthorizedRead(u)
+	}
+	return result, err
 }
 
 func fetchOrigin(u *url.URL) string {
@@ -294,23 +269,6 @@ func (a fetchRequest) requestBody() (string, string, error) {
 	return body, contentType, nil
 }
 
-func (a fetchRequest) requestHeaders(contentType string) (http.Header, error) {
-	if len(a.Headers) > maxFetchHeaders {
-		return nil, errors.New("dex.fetch: use up to 64 headers")
-	}
-	headers := make(http.Header, len(a.Headers)+1)
-	for name, value := range a.Headers {
-		if sensitiveHeader(name) || reservedFetchHeader(name) {
-			return nil, errors.New("dex.fetch: authentication and request framing headers are reserved")
-		}
-		headers.Set(name, value)
-	}
-	if contentType != "" && headers.Get("Content-Type") == "" {
-		headers.Set("Content-Type", contentType)
-	}
-	return headers, nil
-}
-
 func fetchHeaderSize(headers http.Header) int {
 	var size int
 	for key, values := range headers {
@@ -338,98 +296,42 @@ func (a *fetchAuth) apply(req *http.Request, target fetchTarget, info callInfo) 
 	if secret == "" || !slices.Contains(target.credentials, a.Credential) {
 		return "", errors.New("dex.fetch: the credential is not available for this origin")
 	}
+	header, value := a.Name, secret
 	switch a.Type {
 	case "bearer":
-		if strings.TrimSpace(secret) == secret && !strings.ContainsAny(secret, "\r\n") {
-			req.Header.Set("Authorization", "Bearer "+secret)
-			return "", nil
-		}
+		header, value = "Authorization", "Bearer "+secret
 	case "header":
-		// A custom credential can own its header, except for protocol control headers.
-		if a.Name != "" && (!sensitiveHeader(a.Name) || strings.EqualFold(a.Name, "X-API-Key")) &&
-			!reservedFetchHeader(a.Name) && strings.TrimSpace(secret) == secret && !strings.ContainsAny(secret, "\r\n") {
-			req.Header.Set(a.Name, secret)
-			return "", nil
+		if header == "" || sensitiveHeader(header) && !strings.EqualFold(header, "X-API-Key") || reservedFetchHeader(header) {
+			return "", errFetchAuth
 		}
 	case "basic":
-		if !strings.Contains(a.Username, ":") {
-			req.SetBasicAuth(a.Username, secret)
-			encoded, _ := strings.CutPrefix(req.Header.Get("Authorization"), "Basic ")
-			return encoded, nil
+		if strings.Contains(a.Username, ":") {
+			return "", errFetchAuth
 		}
+		req.SetBasicAuth(a.Username, secret)
+		return strings.TrimPrefix(req.Header.Get("Authorization"), "Basic "), nil
 	case "query":
-		if a.Name != "" {
-			query, err := url.ParseQuery(req.URL.RawQuery)
-			if err != nil {
-				return "", errors.New("dex.fetch: invalid credential query")
-			}
-			query.Set(a.Name, secret)
-			req.URL.RawQuery = query.Encode()
-			return "", nil
+		if a.Name == "" {
+			return "", errFetchAuth
 		}
-	}
-	return "", errors.New("dex.fetch: invalid credential options")
-}
-
-func fetchRedirectStatus(status int) bool {
-	switch status {
-	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
-		return true
+		query, err := url.ParseQuery(req.URL.RawQuery)
+		if err != nil {
+			return "", errors.New("dex.fetch: invalid credential query")
+		}
+		query.Set(a.Name, secret)
+		req.URL.RawQuery = query.Encode()
+		return url.QueryEscape(secret), nil
 	default:
-		return false
+		return "", errFetchAuth
 	}
+	if strings.TrimSpace(secret) != secret || strings.ContainsAny(secret, "\r\n") {
+		return "", errFetchAuth
+	}
+	req.Header.Set(header, value)
+	return "", nil
 }
 
-type fetchFilter struct {
-	info callInfo
-}
-
-func newFetchFilter(info callInfo, wireCredential string) fetchFilter {
-	var values []string
-	for _, secret := range info.credentials {
-		if secret != "" {
-			values = append(values, secret, url.QueryEscape(secret), url.PathEscape(secret), html.EscapeString(secret),
-				base64.StdEncoding.EncodeToString([]byte(secret)))
-		}
-	}
-	if wireCredential != "" {
-		raw := strings.TrimRight(wireCredential, "=")
-		values = append(values, wireCredential, raw, strings.NewReplacer("+", "-", "/", "_").Replace(raw))
-	}
-	for _, value := range values {
-		if encoded, err := json.Marshal(value); err == nil && string(encoded[1:len(encoded)-1]) != value {
-			values = append(values, string(encoded[1:len(encoded)-1]))
-		}
-	}
-	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
-	var pairs []string
-	for _, value := range values {
-		pairs = append(pairs, value, "[secret]")
-	}
-	info.redactor = strings.NewReplacer(pairs...)
-	return fetchFilter{info: info}
-}
-
-func (f fetchFilter) clean(value string) string {
-	clean := strings.ToValidUTF8(f.info.redact(value), "�")
-	if len(f.info.credentials) == 0 {
-		return clean
-	}
-	if f.info.containsCredential(clean) {
-		return "[secret]"
-	}
-	for _, decode := range []func(string) (string, error){url.QueryUnescape, url.PathUnescape} {
-		if decoded, err := decode(clean); err == nil && decoded != clean && f.info.containsCredential(decoded) {
-			return "[secret]"
-		}
-	}
-	if decoded := html.UnescapeString(clean); decoded != clean && f.info.containsCredential(decoded) {
-		return "[secret]"
-	}
-	return clean
-}
-
-func readFetchResponse(resp *http.Response, filter fetchFilter) (fetchResponse, error) {
+func readFetchResponse(resp *http.Response, redact func(string) string) (fetchResponse, error) {
 	defer resp.Body.Close()
 	for _, encoding := range resp.Header.Values("Content-Encoding") {
 		if !strings.EqualFold(encoding, "identity") {
@@ -445,16 +347,16 @@ func readFetchResponse(resp *http.Response, filter fetchFilter) (fetchResponse, 
 	}
 	headers := make(map[string][]string, len(resp.Header))
 	for name, values := range resp.Header {
-		if sensitiveHeader(name) || filter.clean(name) != name {
+		if sensitiveHeader(name) || redact(name) != name {
 			continue
 		}
 		clean := make([]string, len(values))
 		for i, value := range values {
-			clean[i] = filter.clean(value)
+			clean[i] = redact(value)
 		}
 		headers[strings.ToLower(name)] = clean
 	}
-	body := filter.clean(string(data))
+	body := redact(string(data))
 	if len(body) > maxFetchResponse {
 		return fetchResponse{}, errors.New("dex.fetch: the response exceeds 2 MiB")
 	}

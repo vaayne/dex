@@ -1,4 +1,36 @@
+import { useQuery } from "@tanstack/react-query";
+import { readPluginSourceOptions } from "../../api/generated/@tanstack/react-query.gen";
 import type { PluginPackageInput } from "../../api/generated/types.gen";
+import { AdaptiveOverlay } from "../dialog";
+import { Failure, Loading } from "../feedback";
+import { Button } from "../ui/button";
+
+export function PluginSourceViewer({ path, close }: { path: string; close: () => void }) {
+  const query = useQuery({
+    ...readPluginSourceOptions({ query: { path } }),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+  return (
+    <AdaptiveOverlay
+      title={`Source file: ${path}`}
+      onClose={close}
+      footer={<Button onClick={close}>Done</Button>}
+    >
+      {query.isError ? (
+        <Failure error={query.error} retry={() => void query.refetch()} />
+      ) : !query.data || (query.isFetching && !query.isFetchedAfterMount) ? (
+        <Loading />
+      ) : (
+        <pre className="max-h-96 overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-words">
+          {query.data.content}
+        </pre>
+      )}
+    </AdaptiveOverlay>
+  );
+}
 
 const sourceFile = /\.(ts|js)$/;
 

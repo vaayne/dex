@@ -118,8 +118,10 @@ func TestUserPluginDoesNotFollowRedirectsOrOverrideAuthentication(t *testing.T) 
 	ctx := callContext(t.Context(), "test", nil, []fetchTarget{{origin: upstream.URL, methods: []string{http.MethodGet}}})
 	result, err := s.execute(ctx, []byte(`globalThis.dexPlugin = {
 		async poll(origin) {
-			const res = await dex.fetch({url: origin + "/start"});
-			if (res.status !== 307) return false;
+			for (const options of [{}, {followRedirects: false}, {followRedirects: true}]) {
+				const res = await dex.fetch({url: origin + "/start", ...options});
+				if (res.status !== 307) return false;
+			}
 			try {
 				await dex.fetch({url: origin + "/override", headers: {authorization: "Bearer ignored"}});
 				return false;

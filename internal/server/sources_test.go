@@ -37,19 +37,12 @@ func TestUserSourceSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testin
 	t.Cleanup(func() { _ = host.Close() })
 
 	// Given an installed Source with a webhook, use the actual HTTP router.
-	pkg, err := host.InspectPlugin(ctx, api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Builtin: new("test")}})
+	_, err = host.InstallPlugin(ctx, api.InstallPluginRequestObject{Body: &api.PluginPackageInput{Builtin: new("test")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	view := pkg.(api.InspectPlugin200JSONResponse)
-	_, err = host.InstallPlugin(ctx, api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{
-		Builtin: new("test"), Digest: view.Digest, Permissions: view.Permissions,
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = host.SetPluginModuleEnabled(ctx, api.SetPluginModuleEnabledRequestObject{
-		Name: "test", Module: "sources", Body: &api.PluginModuleEnableInput{Enabled: true, Digest: view.Digest},
+	_, err = host.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{
+		Name: "test", Body: &api.PluginEnableInput{Enabled: true},
 	})
 	if err != nil {
 		t.Fatal(err)

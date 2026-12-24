@@ -66,7 +66,7 @@ func (a cliMetaTools) register(turnCtx context.Context, server *mcp.Server) {
 
 func (a cliMetaTools) callSource() TaskContext {
 	source := a.source
-	// A previous call must not count as the call that uses the Owner's approval.
+	// Each CLI invocation has its own operation key.
 	source.Key = source.BotID + "/cli:" + source.SourceRequestID + ":" + uuid.NewV4().String()
 	return source
 }

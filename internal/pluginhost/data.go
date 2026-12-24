@@ -14,25 +14,22 @@ import (
 )
 
 const (
-	DefaultDataFileBytes   = 50 << 20
-	DefaultDataFileEntries = 4096
-	DefaultDataKVBytes     = 10 << 20
-	DefaultDataKVEntries   = 4096
-	MaxDataChunkBytes      = 1 << 20
-	MaxDataKVValueBytes    = 256 << 10
-	defaultDataChunkBytes  = 64 << 10
-	maxDataKeyBytes        = 256
-	maxDataTTLSeconds      = 100 * 365 * 24 * 60 * 60
+	MaxDataFileBytes      = 10 << 20
+	DefaultDataKVBytes    = 10 << 20
+	DefaultDataKVEntries  = 4096
+	MaxDataChunkBytes     = 1 << 20
+	MaxDataKVValueBytes   = 256 << 10
+	defaultDataChunkBytes = 64 << 10
+	maxDataKeyBytes       = 256
+	maxDataTTLSeconds     = 100 * 365 * 24 * 60 * 60
 )
 
 var ErrDataQuota = errors.New("plugin data quota exceeded")
 
-// DataLimits sets the total bytes and entries for each plugin. Zero selects the default.
+// DataLimits sets the total KV bytes and entries for each plugin. Zero selects the default.
 type DataLimits struct {
-	FileBytes   int64
-	FileEntries int64
-	KVBytes     int64
-	KVEntries   int64
+	KVBytes   int64
+	KVEntries int64
 }
 
 // DataStore owns Plugin data. Share one instance across management tools and VM
@@ -48,12 +45,6 @@ type DataStore struct {
 
 // NewDataStore uses the host's data directory and control database.
 func NewDataStore(conn *sql.DB, dataDir string, limits DataLimits) *DataStore {
-	if limits.FileBytes <= 0 {
-		limits.FileBytes = DefaultDataFileBytes
-	}
-	if limits.FileEntries <= 0 {
-		limits.FileEntries = DefaultDataFileEntries
-	}
 	if limits.KVBytes <= 0 {
 		limits.KVBytes = DefaultDataKVBytes
 	}

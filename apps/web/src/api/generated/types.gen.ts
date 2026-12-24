@@ -83,7 +83,6 @@ export type PluginSourcesModule = {
 export type PluginToolDefinition = {
     name: string;
     description: string;
-    approval?: 'always';
     /**
      * The JSON Schema for tool arguments. The encoded schema is at most 16 KiB.
      */
@@ -107,47 +106,25 @@ export type PluginManifest = {
     tools?: PluginToolsModule;
 };
 
-/**
- * The module permissions to confirm for this package digest.
- */
-export type PluginPermissions = {
-    sources?: {
-        secrets: Array<string>;
-        fetch?: PluginSourcesFetch;
-    };
-    tools?: PluginToolsPermissions;
-};
-
 export type PluginToolsPermissions = {
     secrets: Array<string>;
     fetch?: PluginToolsFetch;
-    alwaysApprove?: Array<string>;
     tools: Array<string>;
 };
 
 export type PluginPackageView = {
     manifest: PluginManifest;
-    digest: string;
-    permissions: PluginPermissions;
 };
 
-export type PluginModuleEnableInput = {
+export type PluginEnableInput = {
     enabled: boolean;
-    /**
-     * The digest from the package inspection.
-     */
-    digest: string;
 };
 
 export type PluginSecretInput = {
     value: string;
 };
 
-export type PluginModuleStatus = {
-    enabled: boolean;
-};
-
-export type PluginToolsStatus = PluginModuleStatus & {
+export type PluginToolsStatus = {
     config: PluginConfig;
     configuredSecrets: Array<string>;
     /**
@@ -157,7 +134,7 @@ export type PluginToolsStatus = PluginModuleStatus & {
 };
 
 export type InstalledPlugin = PluginPackageView & {
-    sources?: PluginModuleStatus;
+    enabled: boolean;
     tools?: PluginToolsStatus;
 };
 
@@ -177,7 +154,7 @@ export type BotPluginTool = {
     tool: string;
     description: string;
     /**
-     * The Tools module is active.
+     * The plugin is enabled.
      */
     enabled: boolean;
     /**
@@ -325,12 +302,9 @@ export type PluginSourceFile = {
 
 export type PluginReloadStatus = {
     name: string;
-    status: 'active' | 'error' | 'pending' | 'missing';
+    status: 'active' | 'error' | 'missing';
     files: Array<string>;
-    activeDigest?: string;
-    candidate?: PluginPackageView;
     error?: string;
-    approvedPermissions?: PluginPermissions;
 };
 
 export type PluginLogEntry = {
@@ -341,7 +315,7 @@ export type PluginLogEntry = {
 
 export type PluginList = {
     available: boolean;
-    drafts: Array<PluginReloadStatus>;
+    reloads: Array<PluginReloadStatus>;
     installed: Array<InstalledPlugin>;
     builtins: Array<PluginPackageView>;
 };
@@ -2690,8 +2664,6 @@ export type FeishuInputWritable = {
 
 export type PluginName = string;
 
-export type PluginModuleName = 'sources' | 'tools';
-
 export type PluginSecretName = string;
 
 export type SourceId = string;
@@ -3479,10 +3451,7 @@ export type ListPluginsResponses = {
 export type ListPluginsResponse = ListPluginsResponses[keyof ListPluginsResponses];
 
 export type InstallPluginData = {
-    body: PluginPackageInput & {
-        digest: string;
-        permissions: PluginPermissions;
-    };
+    body: PluginPackageInput;
     path?: never;
     query?: never;
     url: '/api/settings/plugins';
@@ -3506,31 +3475,6 @@ export type InstallPluginResponses = {
 
 export type InstallPluginResponse = InstallPluginResponses[keyof InstallPluginResponses];
 
-export type InspectPluginData = {
-    body: PluginPackageInput;
-    path?: never;
-    query?: never;
-    url: '/api/settings/plugins/inspect';
-};
-
-export type InspectPluginErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type InspectPluginError = InspectPluginErrors[keyof InspectPluginErrors];
-
-export type InspectPluginResponses = {
-    /**
-     * The package to confirm.
-     */
-    200: PluginPackageView;
-};
-
-export type InspectPluginResponse = InspectPluginResponses[keyof InspectPluginResponses];
-
 export type DeletePluginSourceData = {
     body?: never;
     path?: never;
@@ -3551,7 +3495,7 @@ export type DeletePluginSourceError = DeletePluginSourceErrors[keyof DeletePlugi
 
 export type DeletePluginSourceResponses = {
     /**
-     * The draft reload result.
+     * The reload result.
      */
     200: PluginReloadStatus;
 };
@@ -3607,41 +3551,12 @@ export type WritePluginSourceError = WritePluginSourceErrors[keyof WritePluginSo
 
 export type WritePluginSourceResponses = {
     /**
-     * The draft reload result.
+     * The reload result.
      */
     200: PluginReloadStatus;
 };
 
 export type WritePluginSourceResponse = WritePluginSourceResponses[keyof WritePluginSourceResponses];
-
-export type ApprovePluginDraftData = {
-    body: {
-        digest: string;
-    };
-    path: {
-        name: string;
-    };
-    query?: never;
-    url: '/api/settings/plugins/{name}/approve';
-};
-
-export type ApprovePluginDraftErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ApprovePluginDraftError = ApprovePluginDraftErrors[keyof ApprovePluginDraftErrors];
-
-export type ApprovePluginDraftResponses = {
-    /**
-     * The draft reload result.
-     */
-    200: PluginReloadStatus;
-};
-
-export type ApprovePluginDraftResponse = ApprovePluginDraftResponses[keyof ApprovePluginDraftResponses];
 
 export type ListPluginLogsData = {
     body?: never;
@@ -3697,33 +3612,32 @@ export type DeletePluginResponses = {
 
 export type DeletePluginResponse = DeletePluginResponses[keyof DeletePluginResponses];
 
-export type SetPluginModuleEnabledData = {
-    body: PluginModuleEnableInput;
+export type SetPluginEnabledData = {
+    body: PluginEnableInput;
     path: {
         name: string;
-        module: 'sources' | 'tools';
     };
     query?: never;
-    url: '/api/settings/plugins/{name}/modules/{module}/enabled';
+    url: '/api/settings/plugins/{name}/enabled';
 };
 
-export type SetPluginModuleEnabledErrors = {
+export type SetPluginEnabledErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type SetPluginModuleEnabledError = SetPluginModuleEnabledErrors[keyof SetPluginModuleEnabledErrors];
+export type SetPluginEnabledError = SetPluginEnabledErrors[keyof SetPluginEnabledErrors];
 
-export type SetPluginModuleEnabledResponses = {
+export type SetPluginEnabledResponses = {
     /**
      * The result.
      */
     200: InstalledPlugin;
 };
 
-export type SetPluginModuleEnabledResponse = SetPluginModuleEnabledResponses[keyof SetPluginModuleEnabledResponses];
+export type SetPluginEnabledResponse = SetPluginEnabledResponses[keyof SetPluginEnabledResponses];
 
 export type SetPluginToolsConfigData = {
     body: PluginConfig;

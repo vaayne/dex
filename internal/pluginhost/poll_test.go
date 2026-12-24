@@ -131,12 +131,8 @@ func newPollHost(t *testing.T) *pollHost {
 		"fetch":{"origins":["` + f.srv.URL + `"]},
 		"webhook":{"maxBody":1024},"poll":{"intervalSeconds":60}}}`
 	h.install(manifest, feedScript)
-	row, err := s.q.GetInstalledPlugin(ctx, "feed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.must(s.SetPluginModuleEnabled(ctx, api.SetPluginModuleEnabledRequestObject{
-		Name: "feed", Module: "sources", Body: &api.PluginModuleEnableInput{Enabled: true, Digest: row.Digest},
+	h.must(s.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{
+		Name: "feed", Body: &api.PluginEnableInput{Enabled: true},
 	}))
 	created, err := s.CreateSource(ctx, api.CreateSourceRequestObject{Body: &api.CreateSourceInput{Plugin: "feed", BotId: "default",
 		Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": f.srv.URL},
@@ -151,24 +147,12 @@ func newPollHost(t *testing.T) *pollHost {
 
 func (h *pollHost) install(manifest, script string) {
 	h.t.Helper()
-	pkg, err := h.inspect(manifest, script)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	if _, err := h.InstallPlugin(h.t.Context(), pkg); err != nil {
-		h.t.Fatal(err)
-	}
+	h.must(h.InstallPlugin(h.t.Context(), pluginInstall(manifest, script)))
 }
 
-func (h *pollHost) inspect(manifest, script string) (api.InstallPluginRequestObject, error) {
-	entry := "index.js"
+func pluginInstall(manifest, script string) api.InstallPluginRequestObject {
 	files := sourceFixture(manifest, script)
-	view, err := h.InspectPlugin(h.t.Context(), api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Entry: &entry, Files: &files}})
-	if err != nil {
-		return api.InstallPluginRequestObject{}, err
-	}
-	pkg := view.(api.InspectPlugin200JSONResponse)
-	return api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{Entry: &entry, Files: &files, Digest: pkg.Digest, Permissions: pkg.Permissions}}, nil
+	return api.InstallPluginRequestObject{Body: &api.PluginPackageInput{Entry: new("index.js"), Files: &files}}
 }
 
 func (h *pollHost) must(_ any, err error) {
@@ -440,10 +424,7 @@ func TestUserCannotInstallAPollThatBreaksTheContract(t *testing.T) {
 		"no trigger":                  {base("", ""), feedScript},
 		"missing poll handler":        {base(`"poll":{"intervalSeconds":60},`, ""), `globalThis.dexPlugin = { webhook() {} };`},
 	} {
-		pkg, err := h.inspect(tc.manifest, tc.script)
-		if err == nil {
-			_, err = h.InstallPlugin(t.Context(), pkg)
-		}
+		_, err := h.InstallPlugin(t.Context(), pluginInstall(tc.manifest, tc.script))
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: want an invalid package, got %v", name, err)
 		}

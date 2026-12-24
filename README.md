@@ -186,8 +186,8 @@ Add shared secrets on **Integrations → Secrets**. Add Bot secrets on the Bot's
 
 ## Updates
 
-If you use legacy Plugins, follow the
-[Plugin upgrade procedure](docs/dev/plugins.md#upgrade-from-legacy-plugins)
+If you use Plugins, review the
+[Plugin upgrade procedure](docs/dev/plugins.md#upgrade-from-separate-module-switches)
 before the first start with the new version.
 
 ```sh

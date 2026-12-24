@@ -19,12 +19,12 @@ func TestUserPluginCallRechecksAnEventReportInput(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// When an existing registration tries to use this input, the receipt refuses it.
-	if _, _, err := s.PluginReceipt(ctx, toolCall("assignee", 1, "event-report", "event-read"), "notes_read"); !errors.Is(err, ErrInvalid) {
+	// When an existing registration tries to use this input, the call is rejected.
+	if err := s.CheckPluginCall(ctx, toolCall("assignee", 1, "event-report", "event-read")); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("the Event input entered the plugin execution path: %v", err)
 	}
 	// An ordinary active Main input still passes the same check.
-	if _, found, err := s.PluginReceipt(ctx, toolCall("assignee", 1, "user", "user-read"), "notes_read"); found || err != nil {
-		t.Fatalf("ordinary input failed the preflight: %t, %v", found, err)
+	if err := s.CheckPluginCall(ctx, toolCall("assignee", 1, "user", "user-read")); err != nil {
+		t.Fatalf("ordinary input failed the preflight: %v", err)
 	}
 }

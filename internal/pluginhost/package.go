@@ -1,9 +1,7 @@
 package pluginhost
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -20,7 +18,7 @@ import (
 
 const (
 	maxPackage = 5 << 20
-	// PackageRequestLimit includes JSON escaping, file paths, and confirmed permissions.
+	// PackageRequestLimit includes JSON escaping and file paths.
 	PackageRequestLimit = 6*maxPackage + 1<<20
 	maxBody             = 1 << 20
 	minPollSeconds      = 60
@@ -52,14 +50,10 @@ func (b Builtin) bundle() (bundle, error) {
 	if len(b.Manifest) == 0 || len(b.Script) == 0 || len(b.Manifest)+len(b.Script) > maxPackage {
 		return bundle{}, errors.New("package must contain non-empty manifest and script within 5 MiB")
 	}
-	h := sha256.New()
-	_, _ = h.Write(b.Manifest)
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write(b.Script)
-	return validatedBundle(b.Manifest, b.Script, hex.EncodeToString(h.Sum(nil)))
+	return validatedBundle(b.Manifest, b.Script)
 }
 
-func validatedBundle(manifest, script []byte, digest string) (bundle, error) {
+func validatedBundle(manifest, script []byte) (bundle, error) {
 	if !utf8.Valid(script) {
 		return bundle{}, errors.New("index.js must be UTF-8")
 	}
@@ -86,7 +80,7 @@ func validatedBundle(manifest, script []byte, digest string) (bundle, error) {
 			}
 		}
 	}
-	return bundle{view: api.PluginPackageView{Manifest: m, Digest: digest, Permissions: permissions(m)}, manifest: manifest, script: script}, nil
+	return bundle{view: api.PluginPackageView{Manifest: m}, manifest: manifest, script: script}, nil
 }
 
 func decodeBase64(encoded string, limit int) ([]byte, error) {
@@ -168,9 +162,7 @@ func checkTools(m api.PluginManifest) error {
 	names := make([]string, len(list))
 	for i, tool := range list {
 		names[i] = tool.Name
-		if tool.Approval != nil && string(*tool.Approval) != "always" {
-			return errors.New("tool approval must be always")
-		}
+
 		if !toolName.MatchString(tool.Name) || len(m.Name)+1+len(tool.Name) > 64 || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 1024 {
 			return errors.New("each tool requires a name like file_ticket (up to 32 characters, and up to 64 with the plugin name) and a description up to 1024 bytes")
 		}
@@ -240,53 +232,16 @@ func origin(u *url.URL) string {
 	return u.Scheme + "://" + host
 }
 
-func sourceHandlers(m api.PluginManifest) (handlers struct{ Webhook, Poll bool }) {
-	if m.Sources != nil {
-		handlers.Webhook = m.Sources.Webhook != nil
-		handlers.Poll = m.Sources.Poll != nil
-	}
-	return
-}
-
-func permissions(m api.PluginManifest) api.PluginPermissions {
-	var out api.PluginPermissions
-	if module := m.Sources; module != nil {
-		out.Sources = &struct {
-			Fetch   *api.PluginSourcesFetch `json:"fetch,omitempty"`
-			Secrets []string                `json:"secrets"`
-		}{Fetch: module.Fetch, Secrets: module.Config.Secrets}
-	}
-	if module := m.Tools; module != nil {
-		out.Tools = &api.PluginToolsPermissions{Fetch: module.Fetch, Secrets: module.Config.Secrets, Tools: []string{}}
-		var approvals []string
-		for _, tool := range tools(m) {
-			out.Tools.Tools = append(out.Tools.Tools, tool.Name)
-			if tool.Approval != nil {
-				approvals = append(approvals, tool.Name)
-			}
-		}
-		if len(approvals) > 0 {
-			out.Tools.AlwaysApprove = &approvals
-		}
+func toolPermissions(m api.PluginManifest) api.PluginToolsPermissions {
+	module := m.Tools
+	out := api.PluginToolsPermissions{Fetch: module.Fetch, Secrets: module.Config.Secrets, Tools: []string{}}
+	for _, tool := range module.Definitions {
+		out.Tools = append(out.Tools, tool.Name)
 	}
 	return out
 }
 
-func samePermissions(a, b api.PluginPermissions) bool {
-	return subsetSources(a, b) && subsetSources(b, a) && subsetTools(a, b) && subsetTools(b, a)
-}
-
 func privateNetwork(p *bool) bool { return p != nil && *p }
-
-func subsetSources(a, b api.PluginPermissions) bool {
-	if a.Sources == nil {
-		return true
-	}
-	if b.Sources == nil || !subset(a.Sources.Secrets, b.Sources.Secrets) {
-		return false
-	}
-	return subsetFetch(sourceFetch(a.Sources.Fetch), sourceFetch(b.Sources.Fetch))
-}
 
 func sourceFetch(fetch *api.PluginSourcesFetch) *api.PluginToolsFetch {
 	if fetch == nil {
@@ -303,53 +258,6 @@ func sourceFetch(fetch *api.PluginSourcesFetch) *api.PluginToolsFetch {
 		}{Methods: []api.PluginToolsFetchOriginsMethods{"GET", "HEAD"}, Origin: origin})
 	}
 	return out
-}
-
-func subsetTools(a, b api.PluginPermissions) bool {
-	if a.Tools == nil {
-		return true
-	}
-	if b.Tools == nil || !subset(a.Tools.Secrets, b.Tools.Secrets) || !subset(a.Tools.Tools, b.Tools.Tools) {
-		return false
-	}
-	if b.Tools.AlwaysApprove != nil {
-		for _, tool := range *b.Tools.AlwaysApprove {
-			if slices.Contains(a.Tools.Tools, tool) && (a.Tools.AlwaysApprove == nil || !slices.Contains(*a.Tools.AlwaysApprove, tool)) {
-				return false
-			}
-		}
-	}
-	return subsetFetch(a.Tools.Fetch, b.Tools.Fetch)
-}
-
-func subsetFetch(a, b *api.PluginToolsFetch) bool {
-	if a == nil {
-		return true
-	}
-	if b == nil || privateNetwork(a.AllowPrivateNetwork) && !privateNetwork(b.AllowPrivateNetwork) {
-		return false
-	}
-	for _, target := range a.Origins {
-		index := slices.IndexFunc(b.Origins, func(t struct {
-			Methods []api.PluginToolsFetchOriginsMethods `json:"methods"`
-			Origin  string                               `json:"origin"`
-		}) bool {
-			return t.Origin == target.Origin
-		})
-		if index < 0 || !subset(target.Methods, b.Origins[index].Methods) {
-			return false
-		}
-	}
-	return true
-}
-
-func subset[T comparable](a, b []T) bool {
-	for _, item := range a {
-		if !slices.Contains(b, item) {
-			return false
-		}
-	}
-	return true
 }
 
 type localSchemaLoader struct{}

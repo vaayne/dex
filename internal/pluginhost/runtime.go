@@ -162,19 +162,28 @@ func newCallInfo(name string, secrets map[string]string, targets []fetchTarget) 
 			continue
 		}
 		values = append(values, secret)
-		if escaped, err := json.Marshal(secret); err == nil && string(escaped[1:len(escaped)-1]) != secret {
-			values = append(values, string(escaped[1:len(escaped)-1]))
-		}
-	}
-	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
-	var replacements []string
-	for _, value := range values {
-		replacements = append(replacements, value, "[secret]")
 	}
 	return callInfo{
 		plugin: name, credentials: secrets, targets: targets, sign: targets == nil,
-		redactor: strings.NewReplacer(replacements...),
+		redactor: credentialRedactor(values),
 	}
+}
+
+func credentialRedactor(values []string) *strings.Replacer {
+	for _, value := range values {
+		if encoded, err := json.Marshal(value); err == nil {
+			escaped := string(encoded[1 : len(encoded)-1])
+			if escaped != value {
+				values = append(values, escaped)
+			}
+		}
+	}
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
+	pairs := make([]string, 0, 2*len(values))
+	for _, value := range values {
+		pairs = append(pairs, value, "[secret]")
+	}
+	return strings.NewReplacer(pairs...)
 }
 
 func (info callInfo) redact(value string) string {

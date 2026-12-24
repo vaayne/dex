@@ -63,16 +63,16 @@ func (s *Service) PollDue(ctx context.Context) {
 }
 
 func (s *Service) poll(ctx context.Context, id string) error {
-	state, err := s.q.GetSourceState(ctx, id)
+	state, err := s.readSourceState(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	manifest, err := parseManifest([]byte(state.Manifest))
-	if err != nil || manifest.Sources == nil || manifest.Sources.Poll == nil {
-		return err
+	manifest := state.pkg.view.Manifest
+	if manifest.Sources.Poll == nil {
+		return nil
 	}
 	now := s.now()
 	interval := time.Duration(manifest.Sources.Poll.IntervalSeconds) * time.Second
@@ -83,14 +83,14 @@ func (s *Service) poll(ctx context.Context, id string) error {
 
 	claim := &sqlc.ClaimPluginPollParams{
 		Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}, ID: id, SourceGeneration: state.Source.Generation,
-		PluginGeneration: state.PluginGeneration, DueBefore: dueBefore,
+		DueBefore: dueBefore,
 	}
 	pollCtx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
 	cursor := state.Source.PollCursor
 	for range maxPollPages {
 		var again bool
-		cursor, again, err = s.pollPage(pollCtx, ctx, state, manifest, cursor, claim)
+		cursor, again, err = s.pollPage(pollCtx, ctx, state, cursor, claim)
 		if err != nil || !again {
 			return err
 		}
@@ -99,8 +99,8 @@ func (s *Service) poll(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest, cursor sql.NullString, preview bool) (pollEffect, error) {
-	in, err := s.prepare(ctx, state, manifest)
+func (s *Service) runPoll(ctx context.Context, state sourceState, cursor sql.NullString, preview bool) (pollEffect, error) {
+	in, err := s.prepare(ctx, state)
 	if err != nil {
 		if errors.Is(err, errStale) {
 			return pollEffect{}, err
@@ -113,6 +113,7 @@ func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, man
 	if err != nil {
 		return pollEffect{}, errors.New("cannot encode Source input")
 	}
+	manifest := state.pkg.view.Manifest
 	targets := []fetchTarget{}
 	fetchCredentials := manifest.Sources.Config.Secrets
 	builtinGitHub := s.isBuiltin(state, "github")
@@ -167,8 +168,11 @@ func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, man
 }
 
 // pollPage commits the poll attempt, Events, and next cursor in one transaction.
-func (s *Service) pollPage(vmCtx, ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest, cursor sql.NullString, claim *sqlc.ClaimPluginPollParams) (sql.NullString, bool, error) {
+func (s *Service) pollPage(vmCtx, ctx context.Context, state sourceState, cursor sql.NullString, claim *sqlc.ClaimPluginPollParams) (sql.NullString, bool, error) {
 	claimPoll := func(q *sqlc.Queries) error {
+		if s.plugin(state.Source.PluginName) != state.pkg {
+			return errStale
+		}
 		if claim == nil {
 			return nil
 		}
@@ -182,12 +186,14 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state sqlc.GetSourceState
 		if ctx.Err() != nil {
 			return cursor, false, ctx.Err()
 		}
+		s.mu.RLock()
 		err := s.commitWithCredentials(ctx, nil, func(q *sqlc.Queries) error {
 			if err := claimPoll(q); err != nil {
 				return err
 			}
 			return s.finishDelivery(ctx, q, state, message)
 		})
+		s.mu.RUnlock()
 		if errors.Is(err, errStale) {
 			return cursor, false, nil
 		}
@@ -196,7 +202,7 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state sqlc.GetSourceState
 		}
 		return cursor, false, errors.New(message)
 	}
-	effect, err := s.runPoll(vmCtx, state, manifest, cursor, false)
+	effect, err := s.runPoll(vmCtx, state, cursor, false)
 	if isBudgetError(err) || errors.Is(err, errStale) {
 		return cursor, false, nil
 	}
@@ -217,19 +223,21 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state sqlc.GetSourceState
 	if effect.authorizedGitHubRead {
 		s.trustGitHub(state, entries, githubReviewRead)
 	}
+	s.mu.RLock()
 	_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
 		if err := claimPoll(q); err != nil {
 			return err
 		}
 		n, err := q.FinishPluginPoll(ctx, sqlc.FinishPluginPollParams{
 			PollCursor: next, LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}, ID: state.Source.ID,
-			SourceGeneration: state.Source.Generation, PluginGeneration: state.PluginGeneration,
+			SourceGeneration: state.Source.Generation,
 		})
 		if err == nil && n == 0 {
 			return errStale
 		}
 		return err
 	})
+	s.mu.RUnlock()
 	if errors.Is(err, errStale) {
 		return cursor, false, nil
 	}

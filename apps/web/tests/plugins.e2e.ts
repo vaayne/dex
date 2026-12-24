@@ -12,11 +12,12 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
   await screen.getByRole("button", "Plugins", { exact: true }).tap();
   await expect(browser).toHaveURL("/integrations?section=plugins");
   await screen.getByRole("button", "Install webhook", { exact: true }).tap();
-  await expect(screen.getByText("Sources", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "Confirm install", { exact: true }).tap();
-
-  await screen.getByRole("button", "Enable webhook Sources", { exact: true }).tap();
-  await screen.getByRole("button", "Approve and enable", { exact: true }).tap();
+  const plugin = screen.getByRole("switch", "Enable webhook", { exact: true });
+  await expect(plugin).toBeChecked();
+  await plugin.tap();
+  await expect(plugin).not.toBeChecked();
+  await plugin.tap();
+  await expect(plugin).toBeChecked();
   await screen.getByRole("button", "Create Source", { exact: true }).tap();
   await screen.getByLabel("Source name").fill("Build notifications");
   await screen.getByRole("button", "Save Source", { exact: true }).tap();
@@ -93,14 +94,17 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
   await expect(screen.getByRole("link", "Open Event Session", { exact: true })).toBeVisible();
 });
 
-test("shows GitHub as a Source module in the install review", async ({ app, screen }) => {
+test("installs the GitHub Source directly from the plugin list", async ({ app, screen }) => {
   await app.open("/integrations?section=plugins");
+  await screen.getByLabel("Search plugins").fill("github");
+  await screen.getByRole("button", "View builtin/github.ts", { exact: true }).tap();
+  const source = screen.getByRole("dialog", "Source file: builtin/github.ts");
+  await expect(source.getByText(/api\.github\.com/)).toBeVisible();
+  await source.getByRole("button", "Done", { exact: true }).tap();
   await screen.getByRole("button", "Install github", { exact: true }).tap();
-  const review = screen.getByRole("dialog", "Install github");
-  await expect(review.getByText("Sources", { exact: true })).toBeVisible();
-  await expect(review.getByText("GET https://api.github.com", { exact: true })).toBeVisible();
-  await expect(review.getByText("HEAD https://api.github.com", { exact: true })).toBeVisible();
-  await expect(review.getByText("Tools", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
+  await expect(screen.getByRole("button", "Create Source", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Tools config", { exact: true })).toHaveCount(0);
 });
 
 test("uploads a tools-only source file and grants one tool to a Bot", async ({ app, browser, screen }) => {
@@ -110,17 +114,10 @@ test("uploads a tools-only source file and grants one tool to a Bot", async ({ a
     mimeType: "text/plain",
     buffer: await readFile(new URL("./fixtures/browsertools.ts", import.meta.url)),
   });
-  const review = screen.getByRole("dialog", "Install browsertools");
-  await expect(review.getByText("Tools", { exact: true })).toBeVisible();
-  await expect(review.getByText("Sources", { exact: true })).toHaveCount(0);
-  await screen.getByRole("button", "Confirm install", { exact: true }).tap();
   await screen.getByLabel("Search plugins").fill("browsertools");
   await expect(screen.getByText("browsertools_lookup", { exact: true })).toBeVisible();
   await expect(screen.getByRole("button", "Create Source", { exact: true })).toHaveCount(0);
-  await screen.getByRole("button", "Enable browsertools Tools", { exact: true }).tap();
-  await screen.getByRole("button", "Approve and enable", { exact: true }).tap();
-
-  await expect(screen.getByRole("button", "Disable browsertools Tools", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("switch", "Enable browsertools", { exact: true })).toBeChecked();
   await app.open("/b/default/integrations?section=plugins");
   await expect(screen.getByText("Identity: Shared browsertools Tools credentials").first()).toBeVisible();
   const lookup = screen.getByRole("switch", "Use browsertools_lookup", { exact: true });
@@ -139,10 +136,7 @@ test("previews a poll without changing recorded history or the cursor", async ({
   await browser
     .locator('input[aria-label="Upload a plugin directory"]')
     .setInputFiles("tests/fixtures/browserfeed");
-  await expect(screen.getByRole("dialog", "Install browserfeed")).toBeVisible();
-  await screen.getByRole("button", "Confirm install", { exact: true }).tap();
-  await screen.getByRole("button", "Enable browserfeed Sources", { exact: true }).tap();
-  await screen.getByRole("button", "Approve and enable", { exact: true }).tap();
+  await expect(screen.getByRole("switch", "Enable browserfeed", { exact: true })).toBeChecked();
   await screen.getByLabel("Search plugins").fill("browserfeed");
   await screen.getByRole("button", "Create Source", { exact: true }).tap();
   await screen.getByLabel("Source name").fill("Preview feed");

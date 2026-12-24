@@ -57,7 +57,7 @@ func seedEventSource(t *testing.T, r *nativeTest) {
 	t.Helper()
 	ctx := t.Context()
 	for _, stmt := range []string{
-		`INSERT INTO plugins(name, package, digest, manifest, sources_enabled) VALUES ('fixture', x'', '', '{}', 1)`,
+		`INSERT INTO plugins(name, enabled) VALUES ('fixture', 1)`,
 		`INSERT INTO sources(id, plugin_name, name, enabled, config, bot_id, mode) VALUES ('fixture', 'fixture', 'Feed', 1, '{}', 'bot', 'realtime')`,
 	} {
 		if _, err := r.conn.ExecContext(ctx, stmt); err != nil {
@@ -80,7 +80,7 @@ func storeFixtureEvent(t *testing.T, r *nativeTest, id, title, summary string) {
 
 func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"active Source", "revoked Source", "revoked Sources module"} {
+	for _, name := range []string{"active Source", "revoked Source", "revoked Plugin"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := startNative(t, "echo")
@@ -122,11 +122,11 @@ func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 				if _, err := r.conn.ExecContext(ctx, `UPDATE sources SET generation = generation + 2 WHERE id = 'fixture'`); err != nil {
 					t.Fatal(err)
 				}
-			case "revoked Sources module":
+			case "revoked Plugin":
 				for _, enabled := range []int64{0, 1} {
-					n, err := r.q.SetPluginSourcesEnabled(ctx, sqlc.SetPluginSourcesEnabledParams{Name: "fixture", Enabled: enabled})
+					n, err := r.q.SetPluginEnabled(ctx, sqlc.SetPluginEnabledParams{Name: "fixture", Enabled: enabled})
 					if err != nil || n != 1 {
-						t.Fatalf("set Sources enabled to %d: changed %d modules, %v", enabled, n, err)
+						t.Fatalf("set Plugin enabled to %d: changed %d rows, %v", enabled, n, err)
 					}
 				}
 			}

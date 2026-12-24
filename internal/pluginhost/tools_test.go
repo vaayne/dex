@@ -34,13 +34,10 @@ func TestUserInstallsOnlyToolsWithAHandlerAndAValidSchema(t *testing.T) {
 	defer host.Close()
 
 	entry := "index.js"
-	inspect := func(definitions string) (api.PluginPackageView, map[string]string, error) {
+	install := func(definitions string) error {
 		files := sourceFixture(strings.Replace(toolManifest, "%s", definitions, 1), toolScript)
-		resp, err := host.InspectPlugin(t.Context(), api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Entry: &entry, Files: &files}})
-		if err != nil {
-			return api.PluginPackageView{}, files, err
-		}
-		return api.PluginPackageView(resp.(api.InspectPlugin200JSONResponse)), files, nil
+		_, err := host.InstallPlugin(t.Context(), api.InstallPluginRequestObject{Body: &api.PluginPackageInput{Entry: &entry, Files: &files}})
+		return err
 	}
 	tool := func(name, parameters string) string {
 		return `{"name":"` + name + `","description":"File a ticket.","parameters":` + parameters + `}`
@@ -51,7 +48,7 @@ func TestUserInstallsOnlyToolsWithAHandlerAndAValidSchema(t *testing.T) {
 		many = append(many, tool("t"+strconv.Itoa(i), object))
 	}
 
-	// Given invalid declarations, inspection rejects them before installation.
+	// Given invalid declarations, installation rejects them.
 	for _, bad := range []string{
 		`[]`,
 		`[` + tool("File", object) + `]`,
@@ -62,24 +59,18 @@ func TestUserInstallsOnlyToolsWithAHandlerAndAValidSchema(t *testing.T) {
 		`[` + tool("file", `{"type":"object","properties":{"title":{"type":"string","pattern":"(?i)^build"}}}`) + `]`,
 		`[` + strings.Join(many, ",") + `]`,
 	} {
-		if _, _, err := inspect(bad); !errors.Is(err, ErrInvalid) {
+		if err := install(bad); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("tools %s: want an invalid package, got %v", bad, err)
 		}
 	}
 
-	// When a package declares a function that the source does not implement, inspection fails.
-	if _, _, err := inspect(`[` + tool("file", object) + `,` + tool("close", object) + `]`); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("a missing tool handler must fail inspection: %v", err)
+	// When a package declares a function that the source does not implement, installation fails.
+	if err := install(`[` + tool("file", object) + `,` + tool("close", object) + `]`); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a missing tool handler must fail installation: %v", err)
 	}
 
-	// Then a pure Tools package installs after the Owner confirms its tool.
-	view, pkg, err := inspect(`[` + tool("file", object) + `]`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.InstallPlugin(t.Context(), api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{
-		Entry: &entry, Files: &pkg, Digest: view.Digest, Permissions: view.Permissions,
-	}}); err != nil {
+	// Then a Tools package with a valid declaration installs.
+	if err := install(`[` + tool("file", object) + `]`); err != nil {
 		t.Fatal(err)
 	}
 }

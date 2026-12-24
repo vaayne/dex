@@ -46,10 +46,8 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	}
 	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
-	state, err := s.q.GetSourceState(ctx, sourceID)
-	pkg, builtin := s.builtins["github"]
-	if err != nil || !builtin || state.Source.BotID != botID || state.Source.PluginName != "github" || state.Source.Mode == "collect" ||
-		state.Digest != pkg.view.Digest || pkg.view.Manifest.Sources == nil {
+	state, err := s.readSourceState(ctx, sourceID)
+	if err != nil || !s.isBuiltin(state, "github") || state.Source.BotID != botID || state.Source.Mode == "collect" {
 		return "", errReviewScope
 	}
 	row, err := s.q.GetEvent(ctx, eventID)
@@ -66,7 +64,7 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	if err != nil || number <= 0 || strconv.FormatInt(number, 10) != key {
 		return "", errReviewScope
 	}
-	in, err := s.prepare(ctx, state, pkg.view.Manifest)
+	in, err := s.prepare(ctx, state)
 	if err != nil {
 		return "", errReviewScope
 	}
@@ -82,6 +80,7 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	}
 
 	const token = "token"
+	repoURL := githubReviewOrigin + "/repos/" + repo
 	targets := []fetchTarget{{origin: githubReviewOrigin, methods: []string{http.MethodGet}, credentials: []string{token}}}
 	info := newCallInfo("github", in.secrets, targets)
 	var credential string
@@ -91,7 +90,7 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	get := func(path, accept string) (string, error) {
 		res, err := fetch(ctx, s.fetchClient, info, fetchRequest{
 			Credential: credential, Method: http.MethodGet,
-			URL:     githubReviewOrigin + "/repos/" + repo + path,
+			URL:     repoURL + path,
 			Headers: map[string]string{"Accept": accept, "Cache-Control": "no-cache"},
 		})
 		if err != nil || res.Status != http.StatusOK {
@@ -121,9 +120,8 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	if current, err := readBase(); err != nil || current != base {
 		return "", errReviewDiff
 	}
-	current, err := s.q.GetSourceState(ctx, sourceID)
-	if err != nil || current.Source.Generation != state.Source.Generation || current.PluginGeneration != state.PluginGeneration ||
-		current.Digest != state.Digest || current.Source.BotID != botID {
+	current, err := s.readSourceState(ctx, sourceID)
+	if err != nil || current.Source.Generation != state.Source.Generation || current.pkg != state.pkg || current.Source.BotID != botID {
 		return "", errReviewScope
 	}
 	return diff, nil

@@ -77,13 +77,13 @@ func TestUserKeepsEventHistoryWhenPluginPermissionsAreReset(t *testing.T) {
 
 	// Then a tool-only package works with zero subscriptions.
 	if _, err := conn.ExecContext(ctx, `
-		INSERT INTO plugins (name, package, digest, manifest, tools_enabled) VALUES ('feed', x'00', 'new', '{}', 1);
+		INSERT INTO plugins (name, enabled) VALUES ('feed', 1);
 		INSERT INTO bot_plugin_tools (bot_id, plugin_name, tool_name) VALUES ('bot', 'feed', 'read');
 	`); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT b.tool_name FROM bot_plugin_tools b JOIN plugins p ON p.name = b.plugin_name
-		WHERE p.tools_enabled = 1 AND NOT EXISTS (SELECT 1 FROM sources)`, "read")
+		WHERE p.enabled = 1 AND NOT EXISTS (SELECT 1 FROM sources)`, "read")
 	assertIntactSchema(t, conn)
 
 	// A schema rollback preserves history. The old permissions require a backup.
@@ -108,7 +108,7 @@ func TestUserKeepsFrozenEventsWhenLaterEventsArrive(t *testing.T) {
 	// Given an active source and its first Event.
 	if _, err := conn.ExecContext(ctx, `
 		INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
-		INSERT INTO plugins (name, package, digest, manifest, sources_enabled) VALUES ('feed', x'00', 'digest', '{}', 1);
+		INSERT INTO plugins (name, enabled) VALUES ('feed', 1);
 	`); err != nil {
 		t.Fatal(err)
 	}

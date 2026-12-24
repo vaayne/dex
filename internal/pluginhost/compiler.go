@@ -2,8 +2,6 @@ package pluginhost
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -146,11 +144,7 @@ func (s *Service) compileSource(ctx context.Context, entry string, files map[str
 	if err != nil {
 		return bundle{}, err
 	}
-	digest := sha256.New()
-	digest.Write(manifest)
-	digest.Write([]byte{0})
-	digest.Write(script)
-	pkg, err := validatedBundle(manifest, script, hex.EncodeToString(digest.Sum(nil)))
+	pkg, err := validatedBundle(manifest, script)
 	if err != nil {
 		return bundle{}, err
 	}
@@ -172,7 +166,7 @@ func validateHandlerList(m api.PluginManifest, h handlerList) error {
 	return nil
 }
 
-// normalizeSourceDeclaration maps the source notation to the stored permission format.
+// normalizeSourceDeclaration maps the source notation to the manifest format.
 func normalizeSourceDeclaration(data []byte) ([]byte, error) {
 	var declaration map[string]jsontext.Value
 	if err := json.Unmarshal(data, &declaration); err != nil {
@@ -186,6 +180,21 @@ func normalizeSourceDeclaration(data []byte) ([]byte, error) {
 		var module map[string]jsontext.Value
 		if err := json.Unmarshal(raw, &module); err != nil {
 			return nil, fmt.Errorf("invalid %s declaration", name)
+		}
+		// Existing source files can contain the retired approval field.
+		if name == "tools" && module["definitions"].Kind() == '[' {
+			var definitions []map[string]jsontext.Value
+			if err := json.Unmarshal(module["definitions"], &definitions); err != nil {
+				return nil, err
+			}
+			for _, tool := range definitions {
+				delete(tool, "approval")
+			}
+			defs, err := json.Marshal(definitions, json.Deterministic(true))
+			if err != nil {
+				return nil, err
+			}
+			module["definitions"] = defs
 		}
 		fetch := module["fetch"]
 		private := module["allowPrivateNetwork"]

@@ -244,13 +244,10 @@ func TestUserRevokesAPluginToolDuringAConnectedCLITurn(t *testing.T) {
 		t.Fatalf("new grant failed: %q", text)
 	}
 	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/config", api.PluginConfig{"label": "changed"}, nil, http.StatusOK)
-	if result := callCLITool(t, client, "notes_read", args); !result.IsError || !strings.Contains(cliMCPText(t, result), "Nothing ran.") {
-		t.Fatalf("a stale CLI configuration was used: %v", result)
+	if got := requireCLIToolText(t, client, "notes_read", args); got != "note 42 changed" {
+		t.Fatalf("a stale CLI configuration was used: %q", got)
 	}
 	finishCLIMCP(t, release, d, second)
-	if got := count(t, sessionDB(t, d), "SELECT count(*) FROM operations WHERE action = 'notes_read'"); got != 3 {
-		t.Fatalf("expected three calls and three refusals, got %d receipts", got)
-	}
 }
 
 func TestUserCallsTaskToolsDirectlyInCLIDelivery(t *testing.T) {

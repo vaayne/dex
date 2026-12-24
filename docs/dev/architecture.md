@@ -52,10 +52,10 @@ Three hard boundaries keep the single process modular and recoverable:
 ## Data ownership
 
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
-pairings, Events, Tasks, and Questions. `plugins` stores packages and Tools
-configuration, `sources` stores subscriptions, `source_batches` stores
-frozen triage batches, and `bot_plugin_tools` stores per-Tool Bot grants.
-Plugins cannot add tables.
+pairings, Events, Tasks, and Questions. `plugins` stores Plugin settings.
+`sources` stores subscriptions, `source_batches` stores frozen triage batches,
+and `bot_plugin_tools` stores per-Tool Bot grants.
+Dex compiles Plugin source files into memory. Plugins cannot add tables.
 
 `internal/event` owns Events and receipts. Source intake commits the Events
 with the poll cursor and matches trusted Monitors. Triage batches enter the
@@ -63,7 +63,7 @@ Session Inbox through the business submission transaction. Main receives
 selected Event references after successful settlement. `internal/task`
 owns the Task projection, object links, and append-only Timeline. Legacy
 Events and Board holds remain available after the
-[Plugin upgrade](plugins.md#upgrade-from-legacy-plugins). The Channel
+[Plugin upgrade](plugins.md#upgrade-from-v1-plugins). The Channel
 Webhook Queue is a separate intake buffer.
 
 `<data dir>/artifacts/` holds the Artifacts of all Bots. Each
@@ -148,9 +148,9 @@ handler and the embedded built-in plugins from `plugins/` to
 `internal/app`. The app connects services without importing plugin
 implementations. `internal/pluginhost` validates packages and runs Source
 collectors and Tools in separate QuickJS invocations. Native and CLI code
-mode share four outer slots. Tools, webhooks, polls, and install checks
-share four leaf slots. The leaf VM has a scoped host interface. One package
-can provide either module independently. See [Plugins](plugins.md).
+mode share four outer slots. Tools, webhooks, and polls share four leaf slots.
+The leaf VM has a scoped host interface. One package can provide either module
+independently. See [Plugins](plugins.md).
 The server mounts the supplied Web handler at `/`.
 
 The root `go.mod` serves both hosts. Core packages under `internal/` do not

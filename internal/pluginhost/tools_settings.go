@@ -26,7 +26,7 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err := s.require(); err != nil {
 		return nil, err
 	}
-	if req.Body == nil || req.Body.Tools == nil || !validSet(req.Body.Tools, func(ref api.BotPluginToolRef) bool {
+	if req.Body == nil || !validSet(req.Body.Tools, func(ref api.BotPluginToolRef) bool {
 		return pluginName.MatchString(ref.Plugin) && toolName.MatchString(ref.Tool)
 	}) {
 		return nil, invalid("list distinct plugin and tool names")
@@ -49,21 +49,9 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err != nil {
 		return nil, err
 	}
-	requested := make(map[api.BotPluginToolRef]bool, len(req.Body.Tools))
-	for _, ref := range req.Body.Tools {
-		requested[ref] = true
-	}
-	for ref := range selected {
-		if !requested[ref] {
-			if _, err := q.DeletePluginToolGrant(ctx, sqlc.DeletePluginToolGrantParams{
-				BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool,
-			}); err != nil {
-				return nil, err
-			}
-		}
-	}
 	for _, ref := range req.Body.Tools {
 		if selected[ref] {
+			delete(selected, ref)
 			continue
 		}
 		row, err := q.GetInstalledPlugin(ctx, ref.Plugin)
@@ -73,14 +61,18 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 		if err != nil {
 			return nil, err
 		}
-		m, err := parseManifest([]byte(row.Manifest))
-		if err != nil {
-			return nil, err
-		}
-		if findTool(m, ref.Tool) == nil || row.ToolsEnabled == 0 {
+		pkg := s.plugin(ref.Plugin)
+		if pkg == nil || findTool(pkg.view.Manifest, ref.Tool) == nil || row.Enabled == 0 {
 			return nil, invalid("new grants require a tool in an enabled Tools module")
 		}
 		if err := q.AddBotPluginTool(ctx, sqlc.AddBotPluginToolParams{BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool}); err != nil {
+			return nil, err
+		}
+	}
+	for ref := range selected {
+		if _, err := q.DeletePluginToolGrant(ctx, sqlc.DeletePluginToolGrantParams{
+			BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool,
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -115,14 +107,12 @@ func (s *Service) botTools(ctx context.Context, botID string) (api.BotPluginTool
 		return out, err
 	}
 	for _, row := range rows {
-		m, err := parseManifest([]byte(row.Manifest))
-		if err != nil {
-			return out, err
-		}
-		if m.Tools == nil {
+		pkg := s.plugin(row.Name)
+		if pkg == nil || pkg.view.Manifest.Tools == nil {
 			continue
 		}
-		claims := permissions(m)
+		m := pkg.view.Manifest
+		claims := toolPermissions(m)
 		cfg, err := decodeConfig(row.ToolsConfig)
 		if err != nil {
 			return out, err
@@ -135,7 +125,7 @@ func (s *Service) botTools(ctx context.Context, botID string) (api.BotPluginTool
 			ref := api.BotPluginToolRef{Plugin: row.Name, Tool: tool.Name}
 			out.Tools = append(out.Tools, api.BotPluginTool{
 				Plugin: ref.Plugin, Tool: ref.Tool, Description: tool.Description,
-				Enabled: row.ToolsEnabled != 0, Selected: selected[ref], Permissions: *claims.Tools, Identity: identity,
+				Enabled: row.Enabled != 0, Selected: selected[ref], Permissions: claims, Identity: identity,
 			})
 		}
 	}

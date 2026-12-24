@@ -155,7 +155,7 @@ function SourceDetails({ source }: { source: Source }) {
             <Button
               variant="outline"
               size="sm"
-              disabled={!source.enabled || !plugin?.sources?.enabled}
+              disabled={!source.enabled || !plugin?.enabled}
               onClick={() => setDialog("preview")}
             >
               Preview poll

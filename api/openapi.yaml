@@ -457,37 +457,7 @@ paths:
     post:
       tags: [plugin-host]
       operationId: installPlugin
-      description: >-
-        Install or update a package. Confirm the digest and permissions from
-        inspection. An update that widens a module's permissions pauses that
-        module until the Owner enables it. Newly declared tools require separate
-        Bot grants.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: "#/components/schemas/PluginPackageInput"
-                - type: object
-                  required: [digest, permissions]
-                  properties:
-                    digest: { type: string }
-                    permissions: {
-                      $ref: "#/components/schemas/PluginPermissions",
-                    }
-      responses:
-        "200":
-          description: The installed plugin.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/InstalledPlugin" }
-        default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/inspect:
-    post:
-      tags: [plugin-host]
-      operationId: inspectPlugin
-      description: Compile and inspect sources in a sandbox without host capabilities.
+      description: Install or update a plugin package.
       requestBody:
         required: true
         content:
@@ -495,10 +465,10 @@ paths:
             schema: { $ref: "#/components/schemas/PluginPackageInput" }
       responses:
         "200":
-          description: The package to confirm.
+          description: The installed plugin.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PluginPackageView" }
+              schema: { $ref: "#/components/schemas/InstalledPlugin" }
         default: { $ref: "#/components/responses/Error" }
   /api/settings/plugins/source/file:
     parameters:
@@ -530,7 +500,7 @@ paths:
                 content: { type: string }
       responses:
         "200":
-          description: The draft reload result.
+          description: The reload result.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PluginReloadStatus" }
@@ -540,29 +510,7 @@ paths:
       tags: [plugin-host]
       responses:
         "200":
-          description: The draft reload result.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/PluginReloadStatus" }
-        default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/{name}/approve:
-    parameters:
-      - $ref: "#/components/parameters/PluginName"
-    post:
-      operationId: approvePluginDraft
-      tags: [plugin-host]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [digest]
-              properties:
-                digest: { type: string }
-      responses:
-        "200":
-          description: The draft reload result.
+          description: The reload result.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PluginReloadStatus" }
@@ -592,19 +540,18 @@ paths:
       responses:
         "204": { description: Plugin deleted. }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/{name}/modules/{module}/enabled:
+  /api/settings/plugins/{name}/enabled:
     parameters:
       - $ref: "#/components/parameters/PluginName"
-      - $ref: "#/components/parameters/PluginModuleName"
     put:
       tags: [plugin-host]
-      operationId: setPluginModuleEnabled
-      description: Enable or disable one module. Enabling confirms the inspected package digest.
+      operationId: setPluginEnabled
+      description: Enable or disable a plugin.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PluginModuleEnableInput" }
+            schema: { $ref: "#/components/schemas/PluginEnableInput" }
       responses:
         "200":
           description: The result.
@@ -3551,11 +3498,6 @@ components:
       in: path
       required: true
       schema: { type: string }
-    PluginModuleName:
-      name: module
-      in: path
-      required: true
-      schema: { type: string, enum: [sources, tools] }
     PluginSecretName:
       name: secret
       in: path
@@ -3733,7 +3675,6 @@ components:
       properties:
         name: { type: string, pattern: "^[a-z][a-z0-9_]{0,31}$" }
         description: { type: string, maxLength: 1024 }
-        approval: { type: string, enum: [always] }
         parameters:
           allOf:
             - $ref: "#/components/schemas/PluginConfig"
@@ -3762,21 +3703,6 @@ components:
         version: { type: string, minLength: 1, maxLength: 64 }
         sources: { $ref: "#/components/schemas/PluginSourcesModule" }
         tools: { $ref: "#/components/schemas/PluginToolsModule" }
-    PluginPermissions:
-      type: object
-      additionalProperties: false
-      description: The module permissions to confirm for this package digest.
-      properties:
-        sources:
-          type: object
-          additionalProperties: false
-          required: [secrets]
-          properties:
-            secrets:
-              type: array
-              items: { type: string }
-            fetch: { $ref: "#/components/schemas/PluginSourcesFetch" }
-        tools: { $ref: "#/components/schemas/PluginToolsPermissions" }
     PluginToolsPermissions:
       type: object
       additionalProperties: false
@@ -3786,57 +3712,42 @@ components:
           type: array
           items: { type: string }
         fetch: { $ref: "#/components/schemas/PluginToolsFetch" }
-        alwaysApprove:
-          type: array
-          items: { type: string }
         tools:
           type: array
           items: { type: string }
     PluginPackageView:
       type: object
-      required: [manifest, digest, permissions]
+      required: [manifest]
       properties:
         manifest: { $ref: "#/components/schemas/PluginManifest" }
-        digest: { type: string }
-        permissions: { $ref: "#/components/schemas/PluginPermissions" }
-    PluginModuleEnableInput:
+    PluginEnableInput:
       type: object
-      required: [enabled, digest]
+      required: [enabled]
       properties:
         enabled: { type: boolean }
-        digest: {
-          type: string,
-          description: The digest from the package inspection.,
-        }
     PluginSecretInput:
       type: object
       required: [value]
       properties:
         value: { type: string, writeOnly: true }
-    PluginModuleStatus:
-      type: object
-      required: [enabled]
-      properties:
-        enabled: { type: boolean }
     PluginToolsStatus:
-      allOf:
-        - $ref: "#/components/schemas/PluginModuleStatus"
-        - type: object
-          required: [config, configuredSecrets]
-          properties:
-            config: { $ref: "#/components/schemas/PluginConfig" }
-            configuredSecrets:
-              type: array
-              items: { type: string }
-            identity:
-              type: string
-              description: Display label for the shared upstream identity, when known. Contains no credentials.
+      type: object
+      required: [config, configuredSecrets]
+      properties:
+        config: { $ref: "#/components/schemas/PluginConfig" }
+        configuredSecrets:
+          type: array
+          items: { type: string }
+        identity:
+          type: string
+          description: Display label for the shared upstream identity, when known. Contains no credentials.
     InstalledPlugin:
       allOf:
         - $ref: "#/components/schemas/PluginPackageView"
         - type: object
+          required: [enabled]
           properties:
-            sources: { $ref: "#/components/schemas/PluginModuleStatus" }
+            enabled: { type: boolean }
             tools: { $ref: "#/components/schemas/PluginToolsStatus" }
     BotPluginToolRef:
       type: object
@@ -3858,7 +3769,7 @@ components:
           description: The definition name in the manifest.,
         }
         description: { type: string }
-        enabled: { type: boolean, description: The Tools module is active. }
+        enabled: { type: boolean, description: The plugin is enabled. }
         selected: {
           type: boolean,
           description: This Bot has a grant for this tool.,
@@ -4048,14 +3959,11 @@ components:
       required: [name, status, files]
       properties:
         name: { type: string }
-        status: { type: string, enum: [active, error, pending, missing] }
+        status: { type: string, enum: [active, error, missing] }
         files:
           type: array
           items: { type: string }
-        activeDigest: { type: string }
-        candidate: { $ref: "#/components/schemas/PluginPackageView" }
         error: { type: string }
-        approvedPermissions: { $ref: "#/components/schemas/PluginPermissions" }
     PluginLogEntry:
       type: object
       required: [timestamp, level, message]
@@ -4065,10 +3973,10 @@ components:
         message: { type: string }
     PluginList:
       type: object
-      required: [available, installed, builtins, drafts]
+      required: [available, installed, builtins, reloads]
       properties:
         available: { type: boolean }
-        drafts:
+        reloads:
           type: array
           items: { $ref: "#/components/schemas/PluginReloadStatus" }
         installed:

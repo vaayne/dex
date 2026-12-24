@@ -2,16 +2,17 @@ package api
 
 import (
 	"encoding/json/v2"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-func TestUserManagesPluginModulesIndependently(t *testing.T) {
+func TestUserGrantsIndividualPluginToolsToABot(t *testing.T) {
 	t.Parallel()
 	doc := loadPluginContract(t)
 
-	// Given a package with only Tools, the Owner can inspect it without a subscription.
+	// Given a package, its manifest can declare Sources, Tools, or both.
 	tools := `{"config":{"schema":{"type":"object"},"secrets":["token"]},"fetch":{"origins":[{"origin":"https://api.example.com","methods":["GET"]}]},"definitions":[{"name":"lookup","description":"Look up an item.","parameters":{"type":"object"}}]}`
 	manifest := doc.Components.Schemas["PluginManifest"].Value
 	for _, scenario := range []struct {
@@ -19,6 +20,7 @@ func TestUserManagesPluginModulesIndependently(t *testing.T) {
 		valid      bool
 	}{
 		{"tools only", `{"apiVersion":2,"name":"lookup","version":"1.0.0","tools":` + tools + `}`, true},
+		{"old tool approval", `{"apiVersion":2,"name":"lookup","version":"1.0.0","tools":` + strings.Replace(tools, `"name":"lookup"`, `"name":"lookup","approval":"always"`, 1) + `}`, false},
 		{"sources only", `{"apiVersion":2,"name":"feed","version":"1.0.0","sources":{"config":{"schema":{"type":"object"},"secrets":[]},"poll":{"intervalSeconds":60}}}`, true},
 		{"source without intake", `{"apiVersion":2,"name":"feed","version":"1.0.0","sources":{"config":{"schema":{},"secrets":[]}}}`, false},
 		{"no modules", `{"apiVersion":2,"name":"empty","version":"1.0.0"}`, false},
@@ -44,6 +46,43 @@ func TestUserManagesPluginModulesIndependently(t *testing.T) {
 	checkPluginPayload(t, selection, `{"tools":[{"plugin":"lookup"}]}`, false)
 	catalog := path.Get.Responses.Status(200).Value.Content.Get("application/json").Schema.Value
 	checkPluginPayload(t, catalog, `{"tools":[{"plugin":"lookup","tool":"lookup","description":"Look up an item.","enabled":true,"selected":true,"identity":"Shared account","permissions":{"secrets":["token"],"tools":["lookup"]}}]}`, true)
+}
+
+func TestUserInstallsAndTogglesAPluginDirectly(t *testing.T) {
+	t.Parallel()
+	doc := loadPluginContract(t)
+
+	// When the Owner installs a package, the request only needs a package source.
+	plugins := doc.Paths.Find("/api/settings/plugins")
+	toggle := doc.Paths.Find("/api/settings/plugins/{name}/enabled")
+	if plugins == nil || plugins.Post == nil || plugins.Get == nil || toggle == nil || toggle.Put == nil {
+		t.Fatal("plugin install, list, or enable endpoint is missing")
+	}
+	install := plugins.Post.RequestBody.Value.Content.Get("application/json").Schema.Value
+	checkPluginPayload(t, install, `{"builtin":"feed"}`, true)
+	checkPluginPayload(t, install, `{"entry":"feed.ts","files":{"feed.ts":"export default {}"}}`, true)
+
+	// Then one flag controls the installed plugin and reload errors appear in the list.
+	enable := toggle.Put.RequestBody.Value.Content.Get("application/json").Schema.Value
+	checkPluginPayload(t, enable, `{"enabled":false}`, true)
+	checkPluginPayload(t, enable, `{}`, false)
+	manifest := `{"apiVersion":2,"name":"feed","version":"1.0.0","sources":{"config":{"schema":{},"secrets":[]},"poll":{"intervalSeconds":60}}}`
+	installed := toggle.Put.Responses.Status(200).Value.Content.Get("application/json").Schema.Value
+	checkPluginPayload(t, installed, `{"manifest":`+manifest+`,"enabled":false}`, true)
+	checkPluginPayload(t, installed, `{"manifest":`+manifest+`}`, false)
+	list := plugins.Get.Responses.Status(200).Value.Content.Get("application/json").Schema.Value
+	checkPluginPayload(t, list, `{"available":true,"builtins":[],"installed":[],"reloads":[{"name":"feed","status":"error","files":["feed.ts"],"error":"invalid source"}]}`, true)
+	reload := doc.Components.Schemas["PluginReloadStatus"].Value
+	checkPluginPayload(t, reload, `{"name":"feed","status":"pending","files":["feed.ts"]}`, false)
+	for _, path := range []string{
+		"/api/settings/plugins/inspect",
+		"/api/settings/plugins/{name}/approve",
+		"/api/settings/plugins/{name}/modules/{module}/enabled",
+	} {
+		if doc.Paths.Value(path) != nil {
+			t.Errorf("obsolete plugin endpoint still exists at %s", path)
+		}
+	}
 }
 
 func TestUserReadsSourceHistoryAndOpensEventSession(t *testing.T) {

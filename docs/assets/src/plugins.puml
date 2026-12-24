@@ -55,7 +55,7 @@ rectangle "Signed webhook / scheduled poll" as intake
 rectangle "Native / connected CLI tool catalog" as catalog
 rectangle "Code mode
 4 outer slots" as code
-package "Plugin host · 4 shared leaf slots (includes install checks)" {
+package "Plugin host" {
   rectangle "Sources
 Credentials per subscription" as sources
   rectangle "Tools
@@ -68,7 +68,7 @@ rectangle "Event Session
 Read frozen batch" as triage
 rectangle "Bot Main
 Decide under existing permissions" as main
-rectangle "Approved HTTPS operations" as upstream
+rectangle "Declared HTTPS operations" as upstream
 
 intake --> sources
 sources --> events : Commit

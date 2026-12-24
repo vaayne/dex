@@ -37,7 +37,7 @@ func DefaultBuiltins() []Builtin {
 
 var (
 	ErrInvalid     = errors.New("invalid plugin request")
-	ErrConflict    = errors.New("plugin package or permissions changed; review the package again")
+	ErrConflict    = errors.New("plugin configuration changed")
 	ErrUnavailable = errors.New("the plugin host is unavailable on this platform")
 )
 
@@ -52,7 +52,8 @@ type Service struct {
 	vault                  *vault.Store
 	sandbox                *codemode.Sandbox
 	inspectSandbox         *codemode.Sandbox
-	builtins               map[string]bundle
+	builtins               map[string]*bundle
+	compiled               map[string]*bundle
 	builtinSources         map[string]string
 	sourceDir              string
 	sourceRoot             *os.Root
@@ -60,12 +61,10 @@ type Service struct {
 	reloads                map[string]api.PluginReloadStatus // Protected by mu.
 	stopSources            func() error
 	// fetchClient sends dex.fetch requests after the origin check.
-	fetchClient *http.Client
-	now         func() time.Time
-	// receipts commits tool results with the Task tool receipts. toolsChanged reloads Bot tools.
-	receipts     *tasktools.Service
+	fetchClient  *http.Client
+	now          func() time.Time
+	taskTools    *tasktools.Service
 	toolsChanged func(botID string)
-	approveTool  toolApprover
 	pollMu       sync.Mutex
 	// Orders management writes and the short webhook snapshot that reads the vault.
 	// Never hold this lock while reading a request body or running a VM.
@@ -76,9 +75,9 @@ type Service struct {
 // addresses. Tests pass a client for a local upstream server.
 func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir string, builtins []Builtin, client *http.Client) (*Service, error) {
 	s := &Service{
-		reloads: make(map[string]api.PluginReloadStatus),
-		data:    NewDataStore(conn, dataDir, DataLimits{}),
-		db:      conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now,
+		reloads: make(map[string]api.PluginReloadStatus), compiled: make(map[string]*bundle),
+		data: NewDataStore(conn, dataDir, DataLimits{}),
+		db:   conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]*bundle, len(builtins)), fetchClient: client, now: time.Now,
 		builtinSources: make(map[string]string), sourceDir: filepath.Join(dataDir, "plugins"),
 	}
 	if s.fetchClient == nil {
@@ -137,7 +136,7 @@ func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *
 			_ = s.Close()
 			return nil, fmt.Errorf("duplicate built-in plugin %q", name)
 		}
-		s.builtins[name] = pkg
+		s.builtins[name] = &pkg
 	}
 	return s, nil
 }
@@ -171,7 +170,7 @@ func (s *Service) loadPackage(ctx context.Context, input api.PluginPackageInput)
 		if !ok {
 			return bundle{}, sql.ErrNoRows
 		}
-		return pkg, nil
+		return *pkg, nil
 	}
 	if input.Entry == nil || input.Files == nil {
 		return bundle{}, invalid("provide an entry and source files")
@@ -186,15 +185,18 @@ func (s *Service) loadPackage(ctx context.Context, input api.PluginPackageInput)
 	return pkg, nil
 }
 
-func (s *Service) installed(ctx context.Context, row sqlc.GetInstalledPluginRow) (api.InstalledPlugin, error) {
-	m, err := parseManifest([]byte(row.Manifest))
-	if err != nil {
-		return api.InstalledPlugin{}, err
+// plugin returns the available package. Callers hold mu for the managed map
+// and check the installation row before using the package.
+func (s *Service) plugin(name string) *bundle {
+	if pkg := s.builtins[name]; pkg != nil {
+		return pkg
 	}
-	out := api.InstalledPlugin{Digest: row.Digest, Manifest: m, Permissions: permissions(m)}
-	if m.Sources != nil {
-		out.Sources = &api.PluginModuleStatus{Enabled: row.SourcesEnabled != 0}
-	}
+	return s.compiled[name]
+}
+
+func (s *Service) installed(ctx context.Context, row sqlc.Plugin, pkg *bundle) (api.InstalledPlugin, error) {
+	m := pkg.view.Manifest
+	out := api.InstalledPlugin{Manifest: m, Enabled: row.Enabled != 0}
 	if m.Tools != nil {
 		config, err := decodeConfig(row.ToolsConfig)
 		if err != nil {
@@ -205,7 +207,7 @@ func (s *Service) installed(ctx context.Context, row sqlc.GetInstalledPluginRow)
 			return out, err
 		}
 		out.Tools = &api.PluginToolsStatus{
-			Enabled: row.ToolsEnabled != 0, Config: config,
+			Config:            config,
 			ConfiguredSecrets: configuredSecrets(m.Tools.Config.Secrets, secrets),
 		}
 		if identity, ok := config["identity"].(string); ok && identity != "" {
@@ -303,7 +305,29 @@ func (s *Service) commitWithCredentials(ctx context.Context, changes map[string]
 	return tx.Commit()
 }
 
-func (s *Service) isBuiltin(state sqlc.GetSourceStateRow, name string) bool {
-	pkg, ok := s.builtins[name]
-	return ok && state.Source.PluginName == name && pkg.view.Digest == state.Digest
+type sourceState struct {
+	Source sqlc.Source
+	pkg    *bundle
+}
+
+func (s *Service) readSourceState(ctx context.Context, id string) (sourceState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.sourceState(ctx, id)
+}
+
+func (s *Service) sourceState(ctx context.Context, id string) (sourceState, error) {
+	row, err := s.q.GetSourceState(ctx, id)
+	if err != nil {
+		return sourceState{}, err
+	}
+	pkg := s.plugin(row.PluginName)
+	if pkg == nil || pkg.view.Manifest.Sources == nil {
+		return sourceState{}, sql.ErrNoRows
+	}
+	return sourceState{Source: row, pkg: pkg}, nil
+}
+
+func (s *Service) isBuiltin(state sourceState, name string) bool {
+	return state.Source.PluginName == name && state.pkg == s.builtins[name]
 }

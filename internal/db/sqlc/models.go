@@ -90,7 +90,6 @@ type BotPluginTool struct {
 	BotID      string `json:"bot_id"`
 	PluginName string `json:"plugin_name"`
 	ToolName   string `json:"tool_name"`
-	GrantToken string `json:"grant_token"`
 }
 
 type CancelUnpairedChannelWork struct {
@@ -342,15 +341,9 @@ type OutboxMessage struct {
 }
 
 type Plugin struct {
-	Name           string `json:"name"`
-	Package        []byte `json:"package"`
-	Digest         string `json:"digest"`
-	Manifest       string `json:"manifest"`
-	SourcesEnabled int64  `json:"sources_enabled"`
-	ToolsEnabled   int64  `json:"tools_enabled"`
-	ToolsConfig    string `json:"tools_config"`
-	Generation     int64  `json:"generation"`
-	Script         []byte `json:"script"`
+	Name        string `json:"name"`
+	ToolsConfig string `json:"tools_config"`
+	Enabled     int64  `json:"enabled"`
 }
 
 type PluginKv struct {
