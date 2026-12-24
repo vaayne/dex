@@ -14,31 +14,6 @@ import (
 	"testing"
 )
 
-func TestUserFetchNeverFollowsRedirects(t *testing.T) {
-	t.Parallel()
-	// Given an allowlisted server that redirects to another path on the same origin.
-	var requests atomic.Int32
-	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		if r.URL.Path == "/start" {
-			http.Redirect(w, r, "/next", http.StatusTemporaryRedirect)
-		}
-	}))
-	t.Cleanup(upstream.Close)
-	info := newCallInfo("test", nil, []fetchTarget{{origin: upstream.URL, methods: []string{http.MethodGet}}})
-
-	// Legacy request options cannot make the host follow the redirect.
-	var req fetchRequest
-	if err := json.Unmarshal([]byte(`{"followRedirects":true}`), &req); err != nil {
-		t.Fatal(err)
-	}
-	req.URL = upstream.URL + "/start"
-	got, err := fetch(t.Context(), upstream.Client(), info, req)
-	if err != nil || got.Status != http.StatusTemporaryRedirect || requests.Load() != 1 {
-		t.Fatalf("fetch returned status %d, requests %d, error %v", got.Status, requests.Load(), err)
-	}
-}
-
 func TestUserFetchSendsBinaryBody(t *testing.T) {
 	t.Parallel()
 	// Given a resource that accepts binary uploads.

@@ -194,8 +194,7 @@ func sourceRoots(name string) [3]string {
 	return [3]string{name, name + ".ts", name + ".js"}
 }
 
-func gatherSource(root *os.Root, name string, watch func(string) error) (string, map[string]string, error) {
-	files := map[string]string{}
+func sourceRootName(root *os.Root, name string) (string, error) {
 	var entry string
 	for _, candidate := range sourceRoots(name) {
 		info, err := root.Lstat(candidate)
@@ -203,15 +202,24 @@ func gatherSource(root *os.Root, name string, watch func(string) error) (string,
 			continue
 		}
 		if err != nil {
-			return "", files, err
+			return "", err
 		}
 		if entry != "" {
-			return "", files, errors.New("multiple source roots use this plugin name")
+			return "", errors.New("multiple source roots use this plugin name")
 		}
 		if candidate == name && !info.IsDir() || candidate != name && !info.Mode().IsRegular() {
-			return "", files, errors.New("plugin sources must be regular files or directories")
+			return "", errors.New("plugin sources must be regular files or directories")
 		}
 		entry = candidate
+	}
+	return entry, nil
+}
+
+func gatherSource(root *os.Root, name string, watch func(string) error) (string, map[string]string, error) {
+	files := map[string]string{}
+	entry, err := sourceRootName(root, name)
+	if err != nil {
+		return "", files, err
 	}
 	if entry == "" {
 		return "", files, fs.ErrNotExist
@@ -225,7 +233,7 @@ func gatherSource(root *os.Root, name string, watch func(string) error) (string,
 	}
 	total := 0
 	visited := 0
-	err := fs.WalkDir(root.FS(), name, func(file string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), name, func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -500,8 +508,9 @@ func removeSourceRoots(root *os.Root, name string) error {
 	return nil
 }
 
-// installSources runs under draftMu and verifies the tree before activation.
-func (s *Service) installSources(name, entry string, files map[string]string) (api.PluginReloadStatus, error) {
+// installSources verifies the tree before activation. The caller holds draftMu and mu.
+func (s *Service) installSources(ctx context.Context, pkg bundle, entry string, files map[string]string) (api.PluginReloadStatus, error) {
+	name := pkg.view.Manifest.Name
 	status := api.PluginReloadStatus{}
 	if name == "builtin" {
 		return status, invalid("reserved plugin name")
@@ -522,19 +531,26 @@ func (s *Service) installSources(name, entry string, files map[string]string) (a
 		}
 		defer root.Close()
 	}
-	if err := removeSourceRoots(root, name); err != nil {
+	tmp := ".dex-" + uuid.New().String()
+	if err := root.Mkdir(tmp, 0700); err != nil {
 		return status, err
 	}
+	defer func() { _ = root.RemoveAll(tmp) }()
+	next, err := root.OpenRoot(tmp)
+	if err != nil {
+		return status, err
+	}
+	defer next.Close()
 	status = api.PluginReloadStatus{Name: name, Status: "active", Files: []string{}}
 	for _, file := range slices.Sorted(maps.Keys(files)) {
 		body := files[file]
 		if target == name {
 			file = path.Join(name, file)
 		}
-		if err := root.MkdirAll(path.Dir(file), 0700); err != nil {
+		if err := next.MkdirAll(path.Dir(file), 0700); err != nil {
 			return status, err
 		}
-		handle, err := root.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		handle, err := next.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			return status, err
 		}
@@ -544,9 +560,35 @@ func (s *Service) installSources(name, entry string, files map[string]string) (a
 		}
 		status.Files = append(status.Files, file)
 	}
-	actual, tree, err := gatherSource(root, name, nil)
+	actual, tree, err := gatherSource(next, name, nil)
 	if err != nil || actual != entry || !maps.Equal(tree, files) {
 		return status, errors.Join(invalid("invalid plugin source tree"), err)
+	}
+	// Keep the previous tree intact until the complete replacement passes validation.
+	old, err := sourceRootName(root, name)
+	if err != nil {
+		return status, err
+	}
+	backup := tmp + "-old"
+	if old != "" {
+		if err := root.Rename(old, backup); err != nil {
+			return status, err
+		}
+	}
+	err = root.Rename(path.Join(tmp, target), target)
+	if err == nil {
+		if err = s.activatePackage(ctx, pkg); err != nil {
+			err = errors.Join(err, root.RemoveAll(target))
+		}
+	}
+	if err != nil {
+		if old != "" {
+			err = errors.Join(err, root.Rename(backup, old))
+		}
+		return status, err
+	}
+	if old != "" {
+		_ = root.RemoveAll(backup)
 	}
 	return status, nil
 }

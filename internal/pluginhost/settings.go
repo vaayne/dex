@@ -62,20 +62,16 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 		return nil, err
 	}
 	name := pkg.view.Manifest.Name
-	var status api.PluginReloadStatus
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if req.Body.Files != nil {
-		status, err = s.installSources(name, *req.Body.Entry, *req.Body.Files)
+		status, err := s.installSources(ctx, pkg, *req.Body.Entry, *req.Body.Files)
 		if err != nil {
 			return nil, err
 		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.activatePackage(ctx, pkg); err != nil {
-		return nil, err
-	}
-	if status.Name != "" {
 		s.reloads[name] = status
+	} else if err := s.activatePackage(ctx, pkg); err != nil {
+		return nil, err
 	}
 	view, err := s.installedByName(ctx, name)
 	return api.InstallPlugin200JSONResponse(view), err
@@ -83,15 +79,69 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 
 // activatePackage publishes a validated package. The caller holds mu.
 func (s *Service) activatePackage(ctx context.Context, pkg bundle) error {
-	name := pkg.view.Manifest.Name
-	if err := s.q.EnsureInstalledPlugin(ctx, name); err != nil {
+	manifest := pkg.view.Manifest
+	name := manifest.Name
+	grants, err := s.q.ListPluginToolGrants(ctx, name)
+	if err != nil {
+		return err
+	}
+	sources, err := s.q.ListPluginSources(ctx, name)
+	if err != nil {
+		return err
+	}
+	var toolsSecrets, sourceSecrets []string
+	if manifest.Tools != nil {
+		toolsSecrets = manifest.Tools.Config.Secrets
+	}
+	if manifest.Sources != nil {
+		sourceSecrets = manifest.Sources.Config.Secrets
+	}
+	changes := map[string]*string{}
+	if err := s.pruneCredentials(ctx, changes, toolsCredentialName(name), toolsSecrets); err != nil {
+		return err
+	}
+	for _, source := range sources {
+		if err := s.pruneCredentials(ctx, changes, credentialName(source.ID), sourceSecrets); err != nil {
+			return err
+		}
+	}
+	if err := s.commitWithCredentials(ctx, changes, func(q *sqlc.Queries) error {
+		if err := q.EnsureInstalledPlugin(ctx, name); err != nil {
+			return err
+		}
+		for _, grant := range grants {
+			if findTool(manifest, grant.ToolName) != nil {
+				continue
+			}
+			if _, err := q.DeletePluginToolGrant(ctx, sqlc.DeletePluginToolGrantParams{
+				BotID: grant.BotID, PluginName: name, ToolName: grant.ToolName,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	if s.builtins[name] == nil {
 		s.compiled[name] = &pkg
 	}
-	s.notifyTools(ctx, name)
+	// Include Bots whose last grant was removed by this activation.
+	s.notifyGrants(grants)
 	return nil
+}
+
+func (s *Service) pruneCredentials(ctx context.Context, changes map[string]*string, key string, declared []string) error {
+	values, err := s.pluginCredentials(ctx, key)
+	if err != nil {
+		return err
+	}
+	before := len(values)
+	maps.DeleteFunc(values, func(name, _ string) bool { return !slices.Contains(declared, name) })
+	if len(values) < before {
+		changes[key], err = encodeCredentials(values)
+	}
+	return err
 }
 
 func (s *Service) installedByName(ctx context.Context, name string) (api.InstalledPlugin, error) {

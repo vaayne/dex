@@ -39,6 +39,9 @@ Each module declares its own configuration, credentials, and network targets.
 A Source has a separate cursor and credential set. All Bots granted a Tool in
 the same plugin share its Tools configuration and upstream identity.
 Hot reload keeps the Source identity, Event Session, and poll cursor.
+If a successful reload removes a Tool or credential declaration, Dex deletes
+the corresponding Bot grants or stored credentials. Adding the declaration
+again requires a new grant or credential.
 
 See the [SDK types](../../plugins/sdk.d.ts) and
 [built-in source examples](../../plugins/).

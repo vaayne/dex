@@ -52,6 +52,9 @@ type fetchRequest struct {
 	Form       map[string]string `json:"form"`
 	BodyBase64 *string           `json:"bodyBase64"`
 	TimeoutMS  int               `json:"timeoutMs"`
+
+	// Legacy option. Fetch always returns the first response.
+	FollowRedirects bool `json:"followRedirects"`
 }
 
 type fetchAuth struct {

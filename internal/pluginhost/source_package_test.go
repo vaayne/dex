@@ -2,6 +2,8 @@ package pluginhost
 
 import (
 	"encoding/json/v2"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,6 +36,16 @@ export default definePlugin({
 	}
 	if result.(api.InstallPlugin200JSONResponse).Manifest.Version != "1.0" {
 		t.Fatalf("install returned the wrong manifest: %#v", result)
+	}
+
+	// A valid relative path can exceed the limit after the plugin name is added.
+	(*input.Files)["index.ts"] = entry + "\n"
+	(*input.Files)[strings.Repeat("x", 235)+".ts"] = ""
+	if _, err := h.InstallPlugin(t.Context(), api.InstallPluginRequestObject{Body: &input}); err == nil {
+		t.Fatal("accepted oversized installed path")
+	}
+	if body, err := os.ReadFile(filepath.Join(h.sourceDir, "sample", "index.ts")); err != nil || string(body) != entry {
+		t.Fatalf("failed update lost installed source: %v", err)
 	}
 
 	for _, specifier := range []string{"../version", "node:fs", "/version.ts"} {

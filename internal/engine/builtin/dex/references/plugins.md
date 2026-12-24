@@ -73,6 +73,10 @@ Await each call. Check its result before you report success.
 
 ## Edit a Plugin
 
+A successful update removes grants for deleted Tools and stored credentials
+for deleted secrets. Restore the grants and credentials separately if you add
+these declarations again.
+
 1. Use `plugin_list` to check the installed version, Tools, and last reload
    result. Read the source and SDK with `plugin_read`. Built-in
    examples are read-only.
