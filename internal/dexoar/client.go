@@ -332,8 +332,34 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 	}
 
 	c.writeMu.Lock()
-	_, writeErr := c.stdin.Write(reqBytes)
+	if err := ctx.Err(); err != nil {
+		c.writeMu.Unlock()
+		removePending()
+		return err
+	}
+	// A stalled daemon must not hold the shared writer indefinitely.
+	deadline := time.Now().Add(30 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = c.stdin.SetWriteDeadline(deadline)
+	n, writeErr := c.stdin.Write(reqBytes)
+	partial := n > 0 && n < len(reqBytes)
+	if partial {
+		// A later request cannot follow a partial JSON line.
+		_ = c.stdin.Close()
+	}
+	if errors.Is(writeErr, os.ErrDeadlineExceeded) {
+		writeErr = errors.Join(context.DeadlineExceeded, writeErr)
+	}
 	c.writeMu.Unlock()
+	if partial {
+		go func() { _ = c.Close() }()
+	}
+	if errors.Is(writeErr, context.DeadlineExceeded) {
+		removePending()
+		return writeErr
+	}
 	if writeErr != nil {
 		removePending()
 		if c.closing.Load() {

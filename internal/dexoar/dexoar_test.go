@@ -714,3 +714,35 @@ rl.on("line", (line) => {
 		t.Fatalf("CloseSession: %v", err)
 	}
 }
+
+func TestUserStalledCLIInputWriteTimesOut(t *testing.T) {
+	t.Parallel()
+	// Given a daemon pipe whose reader has stopped consuming input.
+	script := writeHelperScript(t, "stalled.mjs", "setInterval(() => {}, 1000)")
+	client, err := Start(t.Context(), Config{ScriptPath: script, GracefulShutdown: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	// When a steer request fills the pipe.
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- client.Call(ctx, "session.input", InputParams{Text: strings.Repeat("x", 2<<20)}, nil)
+	}()
+	// Then the caller can stop waiting without a reply.
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("write: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("steer blocked writing to daemon after deadline")
+	}
+	select {
+	case <-client.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon with partial input remained available")
+	}
+}

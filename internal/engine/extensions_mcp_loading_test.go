@@ -160,7 +160,7 @@ func waitMCPLoadingFile(ctx context.Context, path string) error {
 func TestUserCancelledMCPReloadReleasesBot(t *testing.T) {
 	t.Parallel()
 	// Given an HTTP server that accepts initialize but never acknowledges the notification.
-	entered, release := make(chan struct{}), make(chan struct{})
+	entered, release := make(chan struct{}, 2), make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -179,7 +179,7 @@ func TestUserCancelledMCPReloadReleasesBot(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"slow","version":"1"}}}`, msg.ID)
 		case "notifications/initialized":
-			close(entered)
+			entered <- struct{}{}
 			select {
 			case <-release:
 			case <-r.Context().Done():
@@ -215,8 +215,17 @@ func TestUserCancelledMCPReloadReleasesBot(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("cancelled reload still owns the bot")
 	}
-	// Then a new input can reopen the same conversation.
-	testSetMCP(t, store, "alpha", "slow", serverConfig{Disabled: true})
+	// Then another reload can publish the Bot even with multiple stalled servers.
+	testSetMCP(t, store, "alpha", "slow2", serverConfig{Type: "http", URL: server.URL})
+	retry, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	if err := bots.Reload(retry, "alpha"); err != nil {
+		t.Fatalf("reload with slow servers: %v", err)
+	}
+	info, err := bots.Extensions(t.Context(), "alpha")
+	if err != nil || len(info.Servers) != 2 || info.Servers[0].State != "failed" || info.Servers[1].State != "failed" {
+		t.Fatalf("MCP status: %+v %v", info.Servers, err)
+	}
 	sub := coreSubmit(t, bots, ref, "after-reload", "hello", "echo")
 	if out, err := sub.Wait(t.Context()); err != nil || out.Status != "done" {
 		t.Fatalf("after reload: %+v %v", out, err)

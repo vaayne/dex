@@ -1087,15 +1087,25 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		}
 		stage.Store("steer")
 		outcome, steerErr := s.engine.SteerDexOARInput(ctx, ref, input)
-		if steerErr == nil && outcome.Kind == "accepted" {
+		accepted := steerErr == nil && outcome.Kind == "accepted"
+		if accepted {
 			if err := s.engine.RecordCLISteer(ctx, ref, input); err != nil {
-				slog.WarnContext(ctx, "record CLI steer", "session", conv.ID, "id", p.ID, "reason", err.Error())
+				slog.WarnContext(ctx, "record CLI steer", "session", conv.ID, "reason", err.Error())
 			}
-			if err := s.markAdmitted(ctx, p.ID); err != nil {
+		}
+		// A shutdown can cancel the attempt after the CLI receives the input.
+		receiptCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer finish()
+		if errors.Is(steerErr, engine.ErrSteerUnknown) {
+			admissionErr = steerErr
+			return s.settle(receiptCtx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.ErrSteerUnknown.Error()})
+		}
+		if accepted {
+			if err := s.markAdmitted(receiptCtx, p.ID); err != nil {
 				return err
 			}
 			s.activityChanged()
-			return s.settle(parent, p.ID, engine.Outcome{Status: "done"})
+			return s.settle(receiptCtx, p.ID, engine.Outcome{Status: "done"})
 		}
 		input.WhenBusy = "followUp"
 	}

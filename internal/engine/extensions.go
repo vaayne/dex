@@ -518,6 +518,13 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 		errs := []string{}
 		return skillsText(target.skillsContext(renderCtx, input.Env, cwd, &errs, synced)), nil
 	}}}
+	// Leave time for native recovery even if several servers stall in sequence.
+	budget := time.Minute
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)*2/3)
+	}
+	mcpCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	names := map[string]bool{}
 	for index, entry := range s.servers {
 		if ctx.Err() != nil {
@@ -527,7 +534,12 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 		if entry.config.Disabled {
 			continue
 		}
-		client, tools, err := a.connect(ctx, entry, s.env, secrets)
+		if mcpCtx.Err() != nil {
+			loaded.Servers[index].State = "failed"
+			loaded.Servers[index].Error = "MCP startup timed out; reload to connect again"
+			continue
+		}
+		client, tools, err := a.connect(mcpCtx, entry, s.env, secrets)
 		if err != nil {
 			loaded.Servers[index].State = "failed"
 			loaded.Servers[index].Error = mcpFailure(err)
@@ -630,13 +642,14 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 	}
 	// PiG sends notifications/initialized synchronously with a background
 	// context. Close the transport to interrupt that send during startup.
-	closed := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() { _ = transport.Close(); close(closed) })
+	// Stdio must finish starting its child before Close can reap it.
+	var stop func() bool
+	if httpTransport, ok := transport.(*mcp.StreamableHTTPTransport); ok {
+		stop = context.AfterFunc(ctx, func() { _ = httpTransport.Close() })
+	}
 	_, err := client.Connect(ctx, transport)
-	if !stop() {
-		<-closed
-		_ = client.Close()
-		return nil, nil, ctx.Err()
+	if stop != nil && !stop() {
+		err = ctx.Err()
 	}
 	if err != nil {
 		_ = client.Close()
