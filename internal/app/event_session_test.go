@@ -21,8 +21,7 @@ func TestUserTunesAnIsolatedEventSession(t *testing.T) {
 	source := uuid.NewV7().String()
 
 	// Given an enabled Source with a dedicated Event Session.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO plugins(name, package, digest, manifest, sources_enabled)
-		VALUES ('fixture', x'', '', '{}', 1)`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO plugins(name, enabled) VALUES ('fixture', 1)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO sources(id, plugin_name, name, enabled, config, bot_id)

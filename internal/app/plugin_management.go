@@ -42,7 +42,7 @@ func pluginManagementExtension(rt engine.ExtensionRuntime, host *pluginhost.Serv
 		NewText string `json:"newText"`
 	}
 	return &engine.Extension{Name: pluginManagement, Tools: append([]*durable.ToolRegistration{
-		pluginManagementTool(rt, scope, "plugin_list", "List built-in and installed Plugins, approved permissions, and draft reload status. Set logsFor to include recent logs for one Plugin.", true,
+		pluginManagementTool(rt, scope, "plugin_list", "List built-in Plugins and show installed Plugins and their reload status. Set logsFor to include recent logs for one Plugin.", true,
 			nil, map[string]any{"logsFor": str}, func(ctx context.Context, args struct {
 				LogsFor string `json:"logsFor"`
 			}) (any, error) {
@@ -63,7 +63,7 @@ func pluginManagementExtension(rt engine.ExtensionRuntime, host *pluginhost.Serv
 			[]string{"path"}, map[string]any{"path": path}, func(ctx context.Context, a sourceArgs) (api.PluginSourceFile, error) {
 				return host.ReadSourceFile(ctx, a.Path)
 			}),
-		pluginManagementTool(rt, scope, "plugin_write", "Write a managed Plugin source file and return the reload status and any required permission review.", false,
+		pluginManagementTool(rt, scope, "plugin_write", "Write a managed Plugin source file and return the reload status.", false,
 			[]string{"path", "content"}, map[string]any{"path": path, "content": str}, func(ctx context.Context, a sourceArgs) (api.PluginReloadStatus, error) {
 				return host.WriteSourceFile(ctx, a.Path, a.Content)
 			}),

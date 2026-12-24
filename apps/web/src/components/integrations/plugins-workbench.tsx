@@ -10,10 +10,9 @@ import {
 } from "../../api/generated/@tanstack/react-query.gen";
 import {
   deletePlugin,
-  inspectPlugin,
   installPlugin,
   setBotPluginTools,
-  setPluginModuleEnabled,
+  setPluginEnabled,
   setPluginToolsConfig,
   setPluginToolsSecret,
 } from "../../api/generated/sdk.gen";
@@ -22,7 +21,8 @@ import type {
   InstalledPlugin,
   PluginLogEntry,
   PluginPackageInput,
-  PluginPackageView,
+  PluginManifest,
+  PluginReloadStatus,
 } from "../../api/generated/types.gen";
 import { Confirm } from "../confirm";
 import { AdaptiveOverlay } from "../dialog";
@@ -32,82 +32,52 @@ import { Button } from "../ui/button";
 import { StatusBadge } from "../ui/status-badge";
 import { Switch } from "../ui/switch";
 import { ConfigField, ConfigSchema, parseConfig, PluginEditDialog, PluginSecretDialog } from "./plugin-form";
-import { ModulePermissions, PermissionChanges } from "./plugin-permissions";
-import { PluginDraft, PluginSourceViewer, readPluginUpload } from "./plugin-source";
+import { PluginSourceViewer, readPluginUpload } from "./plugin-source";
 import { SourceEditor, SourceRows } from "./sources-workbench";
 import { WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
-
-type Candidate = { input: PluginPackageInput; view: PluginPackageView };
-
-const modules = ["sources", "tools"] as const;
-
-type ModuleName = (typeof modules)[number];
-
-type WorkbenchDialog = { kind: "source"; path: string } | { kind: "install"; candidate: Candidate };
-
-type PluginDialog =
-  | { kind: "declaration" | "config" | "source" | "delete" | "logs" }
-  | { kind: "enable"; module: ModuleName }
-  | { kind: "secret"; name: string };
 
 function useRefreshPlugins() {
   const client = useQueryClient();
 
-  return async () => {
-    await Promise.all([
+  return () =>
+    Promise.all([
       client.invalidateQueries({ queryKey: listPluginsOptions().queryKey }),
       client.invalidateQueries({ queryKey: listSourcesOptions().queryKey }),
       client.invalidateQueries({ queryKey: [{ _id: "listBotPluginTools" }] }),
       client.invalidateQueries({ queryKey: [{ _id: "getSource" }] }),
       client.invalidateQueries({ queryKey: [{ _id: "getSourceSession" }] }),
     ]);
-  };
 }
 
 export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingElement | null> }) {
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const refresh = useRefreshPlugins();
-  const [dialog, setDialog] = useState<WorkbenchDialog>();
-  const candidate = dialog?.kind === "install" ? dialog.candidate : undefined;
-  const close = () => setDialog(undefined);
   const [search, setSearch] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const directoryInput = useRef<HTMLInputElement>(null);
 
-  const inspect = useMutation({
-    mutationFn: async (files: File[]) => {
-      const input = await readPluginUpload(files);
-      const { data: view } = await inspectPlugin({ body: input, throwOnError: true });
-
-      return { input, view };
-    },
-    onSuccess: (result) => setDialog({ kind: "install", candidate: result }),
-  });
-
   const install = useMutation({
-    mutationFn: ({ input, view }: Candidate) =>
+    mutationFn: async (source: PluginPackageInput | File[]) =>
       installPlugin({
-        body: { ...input, digest: view.digest, permissions: view.permissions },
+        body: Array.isArray(source) ? await readPluginUpload(source) : source,
         throwOnError: true,
       }),
-    onSuccess: async () => {
-      await refresh();
-      close();
-    },
+    onSettled: refresh,
   });
 
-  const installed = query.data?.installed ?? [];
-  const queryText = search.trim().toLowerCase();
-  const previous = installed.find((item) => item.manifest.name === candidate?.view.manifest.name);
-  const drafts = (query.data?.drafts ?? []).filter(({ name }) => name.toLowerCase().includes(queryText));
+  const installed = new Map(query.data?.installed.map((plugin) => [plugin.manifest.name, plugin]));
+  const builtins = new Map(query.data?.builtins.map(({ manifest }) => [manifest.name, manifest]));
+  const reloads = new Map(query.data?.reloads?.map((reload) => [reload.name, reload]));
+  const filter = search.trim().toLowerCase();
 
-  const matches = ({ manifest }: PluginPackageView) =>
-    [manifest.name, ...(manifest.tools?.definitions ?? []).map((tool) => tool.name)].some((value) =>
-      value.toLowerCase().includes(queryText),
-    );
-
-  const visibleInstalled = installed.filter(matches);
-  const visibleBuiltins = query.data?.builtins.filter(matches) ?? [];
+  const names = [...new Set([...installed.keys(), ...builtins.keys(), ...reloads.keys()])].filter((name) =>
+    [
+      name,
+      ...((installed.get(name)?.manifest ?? builtins.get(name))?.tools?.definitions ?? []).map(
+        (tool) => tool.name,
+      ),
+    ].some((value) => value.toLowerCase().includes(filter)),
+  );
 
   return (
     <div className="space-y-5 pb-20">
@@ -122,15 +92,14 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
       {query.data?.available ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="w-full max-w-72">
-              <WorkbenchSearch
-                id="plugins-search"
-                label="Search plugins"
-                placeholder="Filter plugins…"
-                value={search}
-                onChange={setSearch}
-              />
-            </div>
+            <WorkbenchSearch
+              id="plugins-search"
+              label="Search plugins"
+              placeholder="Filter plugins…"
+              value={search}
+              onChange={setSearch}
+              className="max-w-72"
+            />
             <div className="flex flex-wrap gap-2">
               {(
                 [
@@ -144,7 +113,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                     variant="outline"
                     size="sm"
                     className="rounded-lg max-sm:min-h-11"
-                    disabled={inspect.isPending || install.isPending}
+                    disabled={install.isPending}
                     onClick={() => ref.current?.click()}
                   >
                     <Icon aria-hidden />
@@ -156,180 +125,173 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                     type="file"
                     accept={label === "file" ? ".ts,.js" : undefined}
                     webkitdirectory={label === "directory" ? "" : undefined}
-                    disabled={inspect.isPending || install.isPending}
+                    disabled={install.isPending}
                     hidden
                     onChange={(event) => {
                       const files = Array.from(event.target.files ?? []);
                       event.target.value = "";
 
-                      if (files.length) {
-                        install.reset();
-                        inspect.mutate(files);
-                      }
+                      if (files.length) install.mutate(files);
                     }}
                   />
                 </div>
               ))}
             </div>
           </div>
-          {inspect.isPending ? <Loading label="Checking source" bare rows={1} /> : null}
-          {inspect.isError ? <Failure title="Could not inspect the source" error={inspect.error} /> : null}
-          {drafts.length ? (
-            <Section title="Managed source">
-              <div className="space-y-4">
-                {drafts.map((draft) => (
-                  <PluginDraft
-                    key={draft.name}
-                    draft={draft}
-                    active={installed.find((plugin) => plugin.manifest.name === draft.name)}
-                    refresh={refresh}
+          {install.isPending ? <Loading label="Installing plugin" bare rows={1} /> : null}
+          {install.isError ? <Failure title="Could not install plugin" error={install.error} /> : null}
+          {names.length ? (
+            <WorkbenchSurface>
+              <ul aria-label="Plugins" className="divide-y divide-border">
+                {names.map((name) => (
+                  <PluginRow
+                    key={name}
+                    name={name}
+                    plugin={installed.get(name)}
+                    builtin={builtins.get(name)}
+                    reload={reloads.get(name)}
+                    install={() => install.mutate({ builtin: name })}
+                    installing={install.isPending}
                   />
                 ))}
-              </div>
-            </Section>
-          ) : null}
-          <Section title="Installed plugins">
-            <div className="space-y-4">
-              {visibleInstalled.map((plugin) => (
-                <PluginCard key={plugin.manifest.name} plugin={plugin} />
-              ))}
-              {!visibleInstalled.length ? (
-                <WorkbenchEmpty
-                  icon={<Puzzle className="size-4" />}
-                  title={queryText ? "No matching plugins" : "No plugins installed"}
-                  description={
-                    queryText
-                      ? "Change your search to see more plugins."
-                      : "Create a plugin, upload source code, or install a built-in plugin."
-                  }
-                />
-              ) : null}
-            </div>
-          </Section>
-          <Section title="Available plugins">
-            {visibleBuiltins.length ? (
-              <WorkbenchSurface>
-                <ul className="divide-y divide-border">
-                  {visibleBuiltins.map((view) => {
-                    const { name, version, sources, tools } = view.manifest;
-                    const existing = installed.find((item) => item.manifest.name === name);
-
-                    return (
-                      <li key={name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                        <div className="min-w-0">
-                          <p className="break-words font-medium">{name}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {[version, sources && "Sources", tools && "Tools"].filter(Boolean).join(" · ")}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setDialog({ kind: "source", path: `builtin/${name}.ts` })}
-                          >
-                            View source
-                          </Button>
-                          {existing?.digest === view.digest ? (
-                            <span className="text-sm text-muted-foreground">Installed</span>
-                          ) : (
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              className="rounded-md px-2.5"
-                              disabled={inspect.isPending || install.isPending}
-                              onClick={() => {
-                                install.reset();
-                                setDialog({ kind: "install", candidate: { input: { builtin: name }, view } });
-                              }}
-                            >
-                              {existing ? "Update" : "Install"} {name}
-                            </Button>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </WorkbenchSurface>
-            ) : (
-              <p className="text-sm text-muted-foreground">No matching built-in plugins.</p>
-            )}
-          </Section>
-        </>
-      ) : null}
-      {dialog?.kind === "source" ? <PluginSourceViewer path={dialog.path} close={close} /> : null}
-      {candidate ? (
-        <PluginEditDialog
-          title={`${previous ? "Update" : "Install"} ${candidate.view.manifest.name}`}
-          label={previous ? "Confirm update" : "Confirm install"}
-          description={`Review the module permissions for version ${candidate.view.manifest.version}.`}
-          pending={install.isPending}
-          error={install.error}
-          onClose={close}
-          onSave={() => install.mutate(candidate)}
-        >
-          {previous ? (
-            <PermissionChanges before={previous} after={candidate.view} />
+              </ul>
+            </WorkbenchSurface>
           ) : (
-            <ModulePermissions view={candidate.view} />
+            <WorkbenchEmpty
+              icon={<Puzzle className="size-4" />}
+              title={filter ? "No matching plugins" : "No plugins"}
+              description={filter ? "Change your search to see more plugins." : "Upload plugin source code."}
+            />
           )}
-        </PluginEditDialog>
+        </>
       ) : null}
     </div>
   );
 }
 
-function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
-  const { manifest } = plugin;
-  const path = { name: manifest.name };
-  const refresh = useRefreshPlugins();
+type PluginDialog =
+  | { kind: "config" | "source" | "delete" | "logs" }
+  | { kind: "file"; path: string }
+  | { kind: "secret"; name: string };
 
+function PluginRow({
+  name,
+  plugin,
+  builtin,
+  reload,
+  install,
+  installing,
+}: {
+  name: string;
+  plugin?: InstalledPlugin;
+  builtin?: PluginManifest;
+  reload?: PluginReloadStatus;
+  install: () => void;
+  installing: boolean;
+}) {
   const [dialog, setDialog] = useState<PluginDialog>();
   const close = () => setDialog(undefined);
+  const refresh = useRefreshPlugins();
+  const path = { name };
+  const manifest = plugin?.manifest ?? builtin;
+  const files = reload?.files?.length ? reload.files : builtin ? [`builtin/${name}.ts`] : [];
 
   const toggle = useMutation({
-    mutationFn: ({ module, enabled }: { module: ModuleName; enabled: boolean }) =>
-      setPluginModuleEnabled({
-        path: { ...path, module },
-        body: { enabled, digest: plugin.digest },
-        throwOnError: true,
-      }),
-    onSuccess: async (_response, { enabled }) => {
-      await refresh();
-
-      if (enabled) close();
-    },
+    mutationFn: (enabled: boolean) => setPluginEnabled({ path, body: { enabled }, throwOnError: true }),
+    onSuccess: refresh,
   });
 
   const remove = useMutation({
     mutationFn: () => deletePlugin({ path, throwOnError: true }),
-    onSuccess: refresh,
+    onSuccess: async () => {
+      await refresh();
+      close();
+    },
   });
 
   return (
-    <WorkbenchSurface className="divide-y divide-border">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+    <li className="space-y-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="break-words font-semibold">{manifest.name}</h3>
-          <p className="text-sm text-muted-foreground">{manifest.version}</p>
+          <h3 className="break-words font-semibold">{name}</h3>
+          <p className="text-sm text-muted-foreground">
+            {[manifest?.version, manifest?.sources && "Sources", manifest?.tools && "Tools"]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {reload?.status === "error" ? <StatusBadge status="failed" label="Reload failed" /> : null}
+          {reload?.status === "missing" ? <StatusBadge status="blocked" label="Source missing" /> : null}
+          {plugin ? (
+            <>
+              <StatusBadge
+                status={plugin.enabled ? "done" : "idle"}
+                label={plugin.enabled ? "Enabled" : "Disabled"}
+              />
+              <Switch
+                aria-label={`Enable ${name}`}
+                checked={plugin.enabled}
+                disabled={toggle.isPending}
+                onCheckedChange={(enabled) => toggle.mutate(enabled)}
+              />
+            </>
+          ) : builtin ? (
+            <Button variant="outline" size="sm" disabled={installing} onClick={install}>
+              Install {name}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {reload?.error ? <Failure title="Could not reload the source" error={reload.error} /> : null}
+      {toggle.isError ? <Failure title="Could not change plugin status" error={toggle.error} /> : null}
+      <div className="flex flex-wrap gap-2">
+        {files.map((file) => (
           <Button
+            key={file}
+            variant="ghost"
             size="sm"
-            variant="outline"
-            className="rounded-lg px-3"
-            onClick={() => setDialog({ kind: "declaration" })}
+            aria-label={`View ${file}`}
+            className="h-auto min-h-8 max-w-full whitespace-normal break-all"
+            onClick={() => setDialog({ kind: "file", path: file })}
           >
-            Permissions
+            {files.length === 1 ? "View source" : file}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "logs" })}>
-            Logs
-          </Button>
+        ))}
+        {plugin ? (
+          <>
+            <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "logs" })}>
+              Logs
+            </Button>
+            {manifest?.sources ? (
+              <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "source" })}>
+                Create Source
+              </Button>
+            ) : null}
+            {manifest?.tools ? (
+              <>
+                <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "config" })}>
+                  Tools config
+                </Button>
+                {manifest.tools.config.secrets.map((secret) => (
+                  <Button
+                    key={secret}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDialog({ kind: "secret", name: secret })}
+                  >
+                    Set {secret}
+                    {plugin.tools?.configuredSecrets.includes(secret) ? " · Saved" : ""}
+                  </Button>
+                ))}
+              </>
+            ) : null}
+          </>
+        ) : null}
+        {plugin || (reload && !builtin) ? (
           <Button
             size="sm"
             variant="ghost"
-            className="rounded-lg px-3"
             onClick={() => {
               remove.reset();
               setDialog({ kind: "delete" });
@@ -337,117 +299,29 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           >
             Delete plugin
           </Button>
-        </div>
+        ) : null}
       </div>
-      {modules.map((module) => {
-        if (!manifest[module]) return null;
-        const label = module === "sources" ? "Sources" : "Tools";
-        const enabled = plugin[module]?.enabled;
-
-        return (
-          <div key={module} className="space-y-3 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h4 className="text-sm font-semibold">{label}</h4>
-              <Button
-                size="sm"
-                variant="outline"
-                className="rounded-lg px-3"
-                disabled={toggle.isPending}
-                onClick={() => {
-                  if (enabled) {
-                    toggle.mutate({ module, enabled: false });
-                  } else {
-                    toggle.reset();
-                    setDialog({ kind: "enable", module });
-                  }
-                }}
-              >
-                {enabled ? "Disable" : "Enable"} {manifest.name} {label}
-              </Button>
-            </div>
-            {module === "sources" && manifest.sources ? (
-              <>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="rounded-md"
-                  onClick={() => setDialog({ kind: "source" })}
-                >
-                  Create Source
-                </Button>
-                <SourceRows plugin={manifest.name} />
-              </>
-            ) : null}
-            {module === "tools" && manifest.tools ? (
-              <>
-                <ul className="space-y-2">
-                  {manifest.tools.definitions.map((tool) => (
-                    <li key={tool.name} className="break-words text-sm">
-                      <span className="font-mono">
-                        {manifest.name}_{tool.name}
-                      </span>
-                      <p className="text-muted-foreground">{tool.description}</p>
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    className="rounded-md px-2.5"
-                    onClick={() => setDialog({ kind: "config" })}
-                  >
-                    Tools config
-                  </Button>
-                  {manifest.tools.config.secrets.map((name) => (
-                    <Button
-                      key={name}
-                      size="xs"
-                      variant="outline"
-                      className="rounded-md px-2.5"
-                      onClick={() => setDialog({ kind: "secret", name })}
-                    >
-                      Set {name}
-                      {plugin.tools?.configuredSecrets.includes(name) ? " · Saved" : ""}
-                    </Button>
-                  ))}
-                </div>
-              </>
-            ) : null}
-          </div>
-        );
-      })}
-      {toggle.isError ? <Failure title="Could not change the module" error={toggle.error} /> : null}
-      {dialog?.kind === "logs" ? <PluginLogs name={manifest.name} close={close} /> : null}
-      {dialog?.kind === "source" ? <SourceEditor plugin={plugin} close={close} /> : null}
-      {dialog?.kind === "config" ? <ToolsConfig plugin={plugin} close={close} /> : null}
-      {dialog?.kind === "declaration" ? (
-        <PluginEditDialog
-          title={`${manifest.name} permissions`}
-          label="Done"
-          pending={false}
-          onClose={close}
-          onSave={close}
-        >
-          <ModulePermissions view={plugin} />
-        </PluginEditDialog>
+      {plugin && manifest?.sources ? <SourceRows plugin={name} /> : null}
+      {plugin && manifest?.tools ? (
+        <ul className="space-y-2 break-words text-sm">
+          {manifest.tools.definitions.map((tool) => (
+            <li key={tool.name}>
+              <span className="font-mono">
+                {name}_{tool.name}
+              </span>
+              <p className="text-muted-foreground">{tool.description}</p>
+            </li>
+          ))}
+        </ul>
       ) : null}
-      {dialog?.kind === "enable" ? (
-        <PluginEditDialog
-          title={`Review ${manifest.name} ${dialog.module} permissions`}
-          label="Approve and enable"
-          pending={toggle.isPending}
-          error={toggle.error}
-          onClose={close}
-          onSave={() => toggle.mutate({ module: dialog.module, enabled: true })}
-        >
-          <ModulePermissions view={plugin} only={dialog.module} />
-        </PluginEditDialog>
-      ) : null}
+      {dialog?.kind === "file" ? <PluginSourceViewer path={dialog.path} close={close} /> : null}
+      {dialog?.kind === "logs" ? <PluginLogs name={name} close={close} /> : null}
+      {dialog?.kind === "source" && plugin ? <SourceEditor plugin={plugin} close={close} /> : null}
+      {dialog?.kind === "config" && plugin ? <ToolsConfig plugin={plugin} close={close} /> : null}
       {dialog?.kind === "delete" ? (
         <Confirm
-          title={`Delete ${manifest.name}`}
-          description="Dex deletes the plugin, its subscriptions, tools, and credentials. Recorded events and Event Sessions stay available."
+          title={`Delete ${name}`}
+          description="Dex removes the plugin, its uploaded files, stored data, subscriptions, grants, and credentials. Recorded events and Event Sessions stay available."
           confirmLabel="Delete plugin"
           onCancel={close}
           pending={remove.isPending}
@@ -469,7 +343,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           }}
         />
       ) : null}
-    </WorkbenchSurface>
+    </li>
   );
 }
 
@@ -598,7 +472,7 @@ export function BotPluginsWorkbench({ botId }: { botId: string }) {
   const tools = query.data.tools;
 
   return (
-    <Section title="Plugin tools" caption="External writes require Owner approval.">
+    <Section title="Plugin tools">
       {tools.length ? (
         <WorkbenchSurface>
           <ul className="divide-y divide-border">
@@ -621,7 +495,7 @@ export function BotPluginsWorkbench({ botId }: { botId: string }) {
                   <p className="text-muted-foreground">
                     Credentials: {item.permissions.secrets.join(", ") || "None"}
                   </p>
-                  {!item.enabled ? <p className="text-muted-foreground">Tools module is off</p> : null}
+                  {!item.enabled ? <p className="text-muted-foreground">Plugin is disabled</p> : null}
                 </div>
                 <Switch
                   checked={item.selected}

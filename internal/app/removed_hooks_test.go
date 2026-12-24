@@ -13,11 +13,11 @@ func TestUserCannotInstallLegacyHookPackages(t *testing.T) {
 "trigger":{"webhook":{"maxBody":1024},"objects":["item"],"events":{}},"hooks":["task.changed"]}`
 	files := pluginSourceFixture(manifest, `globalThis.dexPlugin = { webhook() { return { response: { status: 204 }, events: [] }; }, hooks: { "task.changed"() {} } };`)
 
-	// When the Owner inspects it.
-	status, _ := d.call(t, http.MethodPost, "/api/settings/plugins/inspect", map[string]any{"entry": "index.js", "files": files})
+	// When the Owner tries to install it.
+	status, _ := d.call(t, http.MethodPost, pluginSettings, map[string]any{"entry": "index.js", "files": files})
 
 	// Then Dex rejects it before installation.
 	if status != http.StatusBadRequest {
-		t.Fatalf("inspect legacy package: got %d, want 400", status)
+		t.Fatalf("install legacy package: got %d, want 400", status)
 	}
 }

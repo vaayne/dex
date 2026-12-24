@@ -28,15 +28,12 @@ func dataFixture(t *testing.T) (*DataStore, *sql.DB, string) {
 	for _, name := range []string{"alpha", "beta"} {
 		installDataFixture(t, conn, name)
 	}
-	return NewDataStore(conn, dir, DataLimits{FileBytes: 150_000, FileEntries: 4, KVBytes: 12, KVEntries: 2}), conn, dir
+	return NewDataStore(conn, dir, DataLimits{KVBytes: 12, KVEntries: 2}), conn, dir
 }
 
 func installDataFixture(t *testing.T, conn *sql.DB, name string) {
 	t.Helper()
-	_, err := conn.ExecContext(t.Context(),
-		`INSERT INTO plugins (name, package, digest, manifest) VALUES (?, ?, ?, '{}')`,
-		name, []byte("fixture"), "fixture")
-	if err != nil {
+	if err := sqlc.New(conn).EnsureInstalledPlugin(t.Context(), name); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -76,7 +73,7 @@ func TestUserSharesPluginFilesWithManagement(t *testing.T) {
 	if _, err := store.ReadFile(ctx, "beta", entry.Path, 0, 0); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("cross-plugin read = %v", err)
 	}
-	if err := store.WriteBytes(ctx, "alpha", entry.Path, make([]byte, 150_001)); !errors.Is(err, ErrDataQuota) {
+	if err := store.WriteBytes(ctx, "alpha", entry.Path, make([]byte, (10<<20)+1)); !errors.Is(err, ErrDataQuota) {
 		t.Fatalf("quota error = %v", err)
 	}
 	all, err := store.ReadBytes(ctx, "alpha", entry.Path)
@@ -86,14 +83,14 @@ func TestUserSharesPluginFilesWithManagement(t *testing.T) {
 	if err := store.WriteText(ctx, "alpha", "readme", "中文"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.WriteBytes(ctx, "alpha", "readme", make([]byte, 70_001)); !errors.Is(err, ErrDataQuota) {
-		t.Fatalf("aggregate byte quota error = %v", err)
-	}
 	if value, err := store.ReadText(ctx, "alpha", "readme"); err != nil || value != "中文" {
 		t.Fatalf("text = %q, %v", value, err)
 	}
-	if err := store.Mkdir(ctx, "alpha", "too-many"); !errors.Is(err, ErrDataQuota) {
-		t.Fatalf("entry quota error = %v", err)
+	// Independent files can each reach the single-file limit.
+	for _, name := range []string{"first", "second"} {
+		if err := store.WriteBytes(ctx, "alpha", name, make([]byte, 10<<20)); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
 	}
 	if err := store.Remove(ctx, "alpha", "feed", true); err != nil {
 		t.Fatal(err)
@@ -105,27 +102,32 @@ func TestUserSharesPluginFilesWithManagement(t *testing.T) {
 
 func TestUserCannotReachFilesOutsidePluginData(t *testing.T) {
 	t.Parallel()
-	// Given an installed plugin and symlinks in, into, and outside its directory.
+	// Given an installed plugin and symlinks inside and outside its directory.
 	store, _, dir := dataFixture(t)
 	ctx := t.Context()
 	if err := store.WriteText(ctx, "alpha", "own", "local"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "private"), []byte("private"), 0o600); err != nil {
+	peer := filepath.Join(dir, "plugin-data", "peer")
+	if err := os.Mkdir(peer, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(peer, "private")
+	if err := os.WriteFile(outside, []byte("private"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	dataDir := filepath.Join(dir, "plugin-data", "alpha")
-	for name, target := range map[string]string{"link": filepath.Join(dir, "private"), "dirlink": dir, "local": "own"} {
+	for name, target := range map[string]string{"link": outside, "dirlink": "../peer", "local": "own"} {
 		if err := os.Symlink(target, filepath.Join(dataDir, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(dir, filepath.Join(dir, "plugin-data", "beta")); err != nil {
+	if err := os.Symlink("alpha", filepath.Join(dir, "plugin-data", "beta")); err != nil {
 		t.Fatal(err)
 	}
 
 	// When read, write, and delete use unsafe paths, each operation fails.
-	for _, path := range []string{".", "../private", "/private", "a/../own", `a\..\own`, "link", "dirlink/private", "local"} {
+	for _, path := range []string{".", "../private", "/private", "a/../own", `a\..\own`, "dirlink/private"} {
 		if _, err := store.ReadFile(ctx, "alpha", path, 0, 0); err == nil {
 			t.Errorf("read accepted %q", path)
 		}
@@ -136,14 +138,20 @@ func TestUserCannotReachFilesOutsidePluginData(t *testing.T) {
 			t.Errorf("remove accepted %q", path)
 		}
 	}
-	if _, err := store.Stat(ctx, "beta", "private"); err == nil {
-		t.Error("stat followed plugin root symlink")
+	if _, err := store.ReadText(ctx, "alpha", "link"); err == nil {
+		t.Error("read followed a link outside the plugin root")
+	}
+	if got, err := store.ReadText(ctx, "alpha", "local"); err != nil || got != "local" {
+		t.Fatalf("read via an in-root link = %q, %v", got, err)
+	}
+	if _, err := store.Stat(ctx, "beta", "own"); err == nil {
+		t.Error("stat followed a plugin root symlink to another plugin")
 	}
 	if err := store.WriteText(ctx, "absent", "new", "value"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("absent plugin write = %v", err)
 	}
 	// Then the outside file has its original content.
-	if got, err := os.ReadFile(filepath.Join(dir, "private")); err != nil || string(got) != "private" {
+	if got, err := os.ReadFile(outside); err != nil || string(got) != "private" {
 		t.Fatalf("outside file = %q, %v", got, err)
 	}
 }

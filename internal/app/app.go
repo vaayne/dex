@@ -413,7 +413,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	}
 	a.pluginHost.ConfigureTools(taskToolService, func(botID string) { native.MarkStale(botID, "plugin tools changed") })
-	a.pluginHost.ConfigureToolApproval(sessions.ApprovePluginTool)
 	if err := a.pluginHost.StartSources(runCtx); err != nil {
 		return nil, err
 	}

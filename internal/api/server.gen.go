@@ -729,7 +729,6 @@ const (
 	PluginReloadStatusStatusActive  PluginReloadStatusStatus = "active"
 	PluginReloadStatusStatusError   PluginReloadStatusStatus = "error"
 	PluginReloadStatusStatusMissing PluginReloadStatusStatus = "missing"
-	PluginReloadStatusStatusPending PluginReloadStatusStatus = "pending"
 )
 
 // Valid indicates whether the value is a known member of the PluginReloadStatusStatus enum.
@@ -740,23 +739,6 @@ func (e PluginReloadStatusStatus) Valid() bool {
 	case PluginReloadStatusStatusError:
 		return true
 	case PluginReloadStatusStatusMissing:
-		return true
-	case PluginReloadStatusStatusPending:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PluginToolDefinitionApproval.
-const (
-	Always PluginToolDefinitionApproval = "always"
-)
-
-// Valid indicates whether the value is a known member of the PluginToolDefinitionApproval enum.
-func (e PluginToolDefinitionApproval) Valid() bool {
-	switch e {
-	case Always:
 		return true
 	default:
 		return false
@@ -1543,24 +1525,6 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
-// Defines values for PluginModuleName.
-const (
-	Sources PluginModuleName = "sources"
-	Tools   PluginModuleName = "tools"
-)
-
-// Valid indicates whether the value is a known member of the PluginModuleName enum.
-func (e PluginModuleName) Valid() bool {
-	switch e {
-	case Sources:
-		return true
-	case Tools:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for SetupOarJSONBodyAction.
 const (
 	Install SetupOarJSONBodyAction = "install"
@@ -1903,7 +1867,7 @@ type BotIntegrations struct {
 type BotPluginTool struct {
 	Description string `json:"description"`
 
-	// Enabled The Tools module is active.
+	// Enabled The plugin is enabled.
 	Enabled bool `json:"enabled"`
 
 	// Identity Display label for the shared upstream identity, when known. Contains no credentials.
@@ -2240,15 +2204,11 @@ type HistoryPage struct {
 
 // InstalledPlugin defines model for InstalledPlugin.
 type InstalledPlugin struct {
-	Digest string `json:"digest"`
+	Enabled bool `json:"enabled"`
 
 	// Manifest Declare at least one of Sources and Tools.
-	Manifest PluginManifest `json:"manifest"`
-
-	// Permissions The module permissions to confirm for this package digest.
-	Permissions PluginPermissions   `json:"permissions"`
-	Sources     *PluginModuleStatus `json:"sources,omitempty"`
-	Tools       *PluginToolsStatus  `json:"tools,omitempty"`
+	Manifest PluginManifest     `json:"manifest"`
+	Tools    *PluginToolsStatus `json:"tools,omitempty"`
 }
 
 // IntegrationScope Shared across dex or scoped to one bot.
@@ -2586,12 +2546,17 @@ type OnePasswordMode string
 // PluginConfig defines model for PluginConfig.
 type PluginConfig map[string]any
 
+// PluginEnableInput defines model for PluginEnableInput.
+type PluginEnableInput struct {
+	Enabled bool `json:"enabled"`
+}
+
 // PluginList defines model for PluginList.
 type PluginList struct {
 	Available bool                 `json:"available"`
 	Builtins  []PluginPackageView  `json:"builtins"`
-	Drafts    []PluginReloadStatus `json:"drafts"`
 	Installed []InstalledPlugin    `json:"installed"`
+	Reloads   []PluginReloadStatus `json:"reloads"`
 }
 
 // PluginLogEntry defines model for PluginLogEntry.
@@ -2627,18 +2592,6 @@ type PluginModuleConfig struct {
 	Secrets []string `json:"secrets"`
 }
 
-// PluginModuleEnableInput defines model for PluginModuleEnableInput.
-type PluginModuleEnableInput struct {
-	// Digest The digest from the package inspection.
-	Digest  string `json:"digest"`
-	Enabled bool   `json:"enabled"`
-}
-
-// PluginModuleStatus defines model for PluginModuleStatus.
-type PluginModuleStatus struct {
-	Enabled bool `json:"enabled"`
-}
-
 // PluginPackageInput Select exactly one package source.
 type PluginPackageInput struct {
 	Builtin *string `json:"builtin,omitempty"`
@@ -2652,35 +2605,16 @@ type PluginPackageInput struct {
 
 // PluginPackageView defines model for PluginPackageView.
 type PluginPackageView struct {
-	Digest string `json:"digest"`
-
 	// Manifest Declare at least one of Sources and Tools.
 	Manifest PluginManifest `json:"manifest"`
-
-	// Permissions The module permissions to confirm for this package digest.
-	Permissions PluginPermissions `json:"permissions"`
-}
-
-// PluginPermissions The module permissions to confirm for this package digest.
-type PluginPermissions struct {
-	Sources *struct {
-		Fetch   *PluginSourcesFetch `json:"fetch,omitempty"`
-		Secrets []string            `json:"secrets"`
-	} `json:"sources,omitempty"`
-	Tools *PluginToolsPermissions `json:"tools,omitempty"`
 }
 
 // PluginReloadStatus defines model for PluginReloadStatus.
 type PluginReloadStatus struct {
-	ActiveDigest *string `json:"activeDigest,omitempty"`
-
-	// ApprovedPermissions The module permissions to confirm for this package digest.
-	ApprovedPermissions *PluginPermissions       `json:"approvedPermissions,omitempty"`
-	Candidate           *PluginPackageView       `json:"candidate,omitempty"`
-	Error               *string                  `json:"error,omitempty"`
-	Files               []string                 `json:"files"`
-	Name                string                   `json:"name"`
-	Status              PluginReloadStatusStatus `json:"status"`
+	Error  *string                  `json:"error,omitempty"`
+	Files  []string                 `json:"files"`
+	Name   string                   `json:"name"`
+	Status PluginReloadStatusStatus `json:"status"`
 }
 
 // PluginReloadStatusStatus defines model for PluginReloadStatus.Status.
@@ -2721,16 +2655,12 @@ type PluginSourcesModule struct {
 
 // PluginToolDefinition defines model for PluginToolDefinition.
 type PluginToolDefinition struct {
-	Approval    *PluginToolDefinitionApproval `json:"approval,omitempty"`
-	Description string                        `json:"description"`
-	Name        string                        `json:"name"`
+	Description string `json:"description"`
+	Name        string `json:"name"`
 
 	// Parameters The JSON Schema for tool arguments. The encoded schema is at most 16 KiB.
 	Parameters PluginConfig `json:"parameters"`
 }
-
-// PluginToolDefinitionApproval defines model for PluginToolDefinition.Approval.
-type PluginToolDefinitionApproval string
 
 // PluginToolsFetch defines model for PluginToolsFetch.
 type PluginToolsFetch struct {
@@ -2755,17 +2685,15 @@ type PluginToolsModule struct {
 
 // PluginToolsPermissions defines model for PluginToolsPermissions.
 type PluginToolsPermissions struct {
-	AlwaysApprove *[]string         `json:"alwaysApprove,omitempty"`
-	Fetch         *PluginToolsFetch `json:"fetch,omitempty"`
-	Secrets       []string          `json:"secrets"`
-	Tools         []string          `json:"tools"`
+	Fetch   *PluginToolsFetch `json:"fetch,omitempty"`
+	Secrets []string          `json:"secrets"`
+	Tools   []string          `json:"tools"`
 }
 
 // PluginToolsStatus defines model for PluginToolsStatus.
 type PluginToolsStatus struct {
 	Config            PluginConfig `json:"config"`
 	ConfiguredSecrets []string     `json:"configuredSecrets"`
-	Enabled           bool         `json:"enabled"`
 
 	// Identity Display label for the shared upstream identity, when known. Contains no credentials.
 	Identity *string `json:"identity,omitempty"`
@@ -3933,9 +3861,6 @@ type AutomationId = string
 // BotId defines model for BotId.
 type BotId = string
 
-// PluginModuleName defines model for PluginModuleName.
-type PluginModuleName string
-
 // PluginName defines model for PluginName.
 type PluginName = string
 
@@ -4183,21 +4108,6 @@ type SetupOarJSONBodyAction string
 // SetupOarJSONBodyLine defines model for SetupOarJSONBody.Line.
 type SetupOarJSONBodyLine string
 
-// InstallPluginJSONBody defines body for InstallPlugin for application/json ContentType.
-type InstallPluginJSONBody struct {
-	Builtin *string `json:"builtin,omitempty"`
-	Digest  string  `json:"digest"`
-
-	// Entry Relative path to the JavaScript or TypeScript entry.
-	Entry *string `json:"entry,omitempty"`
-
-	// Files A virtual source tree. Keys are relative paths.
-	Files *map[string]string `json:"files,omitempty"`
-
-	// Permissions The module permissions to confirm for this package digest.
-	Permissions PluginPermissions `json:"permissions"`
-}
-
 // DeletePluginSourceParams defines parameters for DeletePluginSource.
 type DeletePluginSourceParams struct {
 	Path string `form:"path" json:"path"`
@@ -4216,11 +4126,6 @@ type WritePluginSourceJSONBody struct {
 // WritePluginSourceParams defines parameters for WritePluginSource.
 type WritePluginSourceParams struct {
 	Path string `form:"path" json:"path"`
-}
-
-// ApprovePluginDraftJSONBody defines body for ApprovePluginDraft for application/json ContentType.
-type ApprovePluginDraftJSONBody struct {
-	Digest string `json:"digest"`
 }
 
 // GetProviderQuotaParams defines parameters for GetProviderQuota.
@@ -4419,19 +4324,13 @@ type SetupOarJSONRequestBody SetupOarJSONBody
 type SetOnePasswordJSONRequestBody = OnePasswordInput
 
 // InstallPluginJSONRequestBody defines body for InstallPlugin for application/json ContentType.
-type InstallPluginJSONRequestBody InstallPluginJSONBody
-
-// InspectPluginJSONRequestBody defines body for InspectPlugin for application/json ContentType.
-type InspectPluginJSONRequestBody = PluginPackageInput
+type InstallPluginJSONRequestBody = PluginPackageInput
 
 // WritePluginSourceJSONRequestBody defines body for WritePluginSource for application/json ContentType.
 type WritePluginSourceJSONRequestBody WritePluginSourceJSONBody
 
-// ApprovePluginDraftJSONRequestBody defines body for ApprovePluginDraft for application/json ContentType.
-type ApprovePluginDraftJSONRequestBody ApprovePluginDraftJSONBody
-
-// SetPluginModuleEnabledJSONRequestBody defines body for SetPluginModuleEnabled for application/json ContentType.
-type SetPluginModuleEnabledJSONRequestBody = PluginModuleEnableInput
+// SetPluginEnabledJSONRequestBody defines body for SetPluginEnabled for application/json ContentType.
+type SetPluginEnabledJSONRequestBody = PluginEnableInput
 
 // SetPluginToolsConfigJSONRequestBody defines body for SetPluginToolsConfig for application/json ContentType.
 type SetPluginToolsConfigJSONRequestBody = PluginConfig
@@ -5526,9 +5425,6 @@ type ServerInterface interface {
 	// (POST /api/settings/plugins)
 	InstallPlugin(w http.ResponseWriter, r *http.Request)
 
-	// (POST /api/settings/plugins/inspect)
-	InspectPlugin(w http.ResponseWriter, r *http.Request)
-
 	// (DELETE /api/settings/plugins/source/file)
 	DeletePluginSource(w http.ResponseWriter, r *http.Request, params DeletePluginSourceParams)
 
@@ -5541,14 +5437,11 @@ type ServerInterface interface {
 	// (DELETE /api/settings/plugins/{name})
 	DeletePlugin(w http.ResponseWriter, r *http.Request, name PluginName)
 
-	// (POST /api/settings/plugins/{name}/approve)
-	ApprovePluginDraft(w http.ResponseWriter, r *http.Request, name PluginName)
+	// (PUT /api/settings/plugins/{name}/enabled)
+	SetPluginEnabled(w http.ResponseWriter, r *http.Request, name PluginName)
 
 	// (GET /api/settings/plugins/{name}/logs)
 	ListPluginLogs(w http.ResponseWriter, r *http.Request, name PluginName)
-
-	// (PUT /api/settings/plugins/{name}/modules/{module}/enabled)
-	SetPluginModuleEnabled(w http.ResponseWriter, r *http.Request, name PluginName, module PluginModuleName)
 
 	// (PUT /api/settings/plugins/{name}/tools/config)
 	SetPluginToolsConfig(w http.ResponseWriter, r *http.Request, name PluginName)
@@ -9283,20 +9176,6 @@ func (siw *ServerInterfaceWrapper) InstallPlugin(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// InspectPlugin operation middleware
-func (siw *ServerInterfaceWrapper) InspectPlugin(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.InspectPlugin(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // DeletePluginSource operation middleware
 func (siw *ServerInterfaceWrapper) DeletePluginSource(w http.ResponseWriter, r *http.Request) {
 
@@ -9422,8 +9301,8 @@ func (siw *ServerInterfaceWrapper) DeletePlugin(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// ApprovePluginDraft operation middleware
-func (siw *ServerInterfaceWrapper) ApprovePluginDraft(w http.ResponseWriter, r *http.Request) {
+// SetPluginEnabled operation middleware
+func (siw *ServerInterfaceWrapper) SetPluginEnabled(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -9438,7 +9317,7 @@ func (siw *ServerInterfaceWrapper) ApprovePluginDraft(w http.ResponseWriter, r *
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ApprovePluginDraft(w, r, name)
+		siw.Handler.SetPluginEnabled(w, r, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9465,41 +9344,6 @@ func (siw *ServerInterfaceWrapper) ListPluginLogs(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListPluginLogs(w, r, name)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetPluginModuleEnabled operation middleware
-func (siw *ServerInterfaceWrapper) SetPluginModuleEnabled(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "name" -------------
-	var name PluginName
-
-	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "module" -------------
-	var module PluginModuleName
-
-	err = runtime.BindStyledParameterWithOptions("simple", "module", r.PathValue("module"), &module, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "module", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetPluginModuleEnabled(w, r, name, module)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10799,14 +10643,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/system/logs", wrapper.GetSystemLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins", wrapper.ListPlugins)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/plugins", wrapper.InstallPlugin)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/plugins/inspect", wrapper.InspectPlugin)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/plugins/source/file", wrapper.DeletePluginSource)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins/source/file", wrapper.ReadPluginSource)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/source/file", wrapper.WritePluginSource)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/plugins/{name}/approve", wrapper.ApprovePluginDraft)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins/{name}/logs", wrapper.ListPluginLogs)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/plugins/{name}", wrapper.DeletePlugin)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/modules/{module}/enabled", wrapper.SetPluginModuleEnabled)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/enabled", wrapper.SetPluginEnabled)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/tools/config", wrapper.SetPluginToolsConfig)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/tools/secrets/{secret}", wrapper.SetPluginToolsSecret)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources", wrapper.ListSources)
@@ -18228,45 +18070,6 @@ func (response InstallPlugindefaultJSONResponse) VisitInstallPluginResponse(w ht
 	return err
 }
 
-type InspectPluginRequestObject struct {
-	Body *InspectPluginJSONRequestBody
-}
-
-type InspectPluginResponseObject interface {
-	VisitInspectPluginResponse(w http.ResponseWriter) error
-}
-
-type InspectPlugin200JSONResponse PluginPackageView
-
-func (response InspectPlugin200JSONResponse) VisitInspectPluginResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type InspectPlugindefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response InspectPlugindefaultJSONResponse) VisitInspectPluginResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type DeletePluginSourceRequestObject struct {
 	Params DeletePluginSourceParams
 }
@@ -18418,18 +18221,18 @@ func (response DeletePlugindefaultJSONResponse) VisitDeletePluginResponse(w http
 	return err
 }
 
-type ApprovePluginDraftRequestObject struct {
+type SetPluginEnabledRequestObject struct {
 	Name PluginName `json:"name"`
-	Body *ApprovePluginDraftJSONRequestBody
+	Body *SetPluginEnabledJSONRequestBody
 }
 
-type ApprovePluginDraftResponseObject interface {
-	VisitApprovePluginDraftResponse(w http.ResponseWriter) error
+type SetPluginEnabledResponseObject interface {
+	VisitSetPluginEnabledResponse(w http.ResponseWriter) error
 }
 
-type ApprovePluginDraft200JSONResponse PluginReloadStatus
+type SetPluginEnabled200JSONResponse InstalledPlugin
 
-func (response ApprovePluginDraft200JSONResponse) VisitApprovePluginDraftResponse(w http.ResponseWriter) error {
+func (response SetPluginEnabled200JSONResponse) VisitSetPluginEnabledResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -18441,12 +18244,12 @@ func (response ApprovePluginDraft200JSONResponse) VisitApprovePluginDraftRespons
 	return err
 }
 
-type ApprovePluginDraftdefaultJSONResponse struct {
+type SetPluginEnableddefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
 }
 
-func (response ApprovePluginDraftdefaultJSONResponse) VisitApprovePluginDraftResponse(w http.ResponseWriter) error {
+func (response SetPluginEnableddefaultJSONResponse) VisitSetPluginEnabledResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -18486,47 +18289,6 @@ type ListPluginLogsdefaultJSONResponse struct {
 }
 
 func (response ListPluginLogsdefaultJSONResponse) VisitListPluginLogsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetPluginModuleEnabledRequestObject struct {
-	Name   PluginName       `json:"name"`
-	Module PluginModuleName `json:"module"`
-	Body   *SetPluginModuleEnabledJSONRequestBody
-}
-
-type SetPluginModuleEnabledResponseObject interface {
-	VisitSetPluginModuleEnabledResponse(w http.ResponseWriter) error
-}
-
-type SetPluginModuleEnabled200JSONResponse InstalledPlugin
-
-func (response SetPluginModuleEnabled200JSONResponse) VisitSetPluginModuleEnabledResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetPluginModuleEnableddefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response SetPluginModuleEnableddefaultJSONResponse) VisitSetPluginModuleEnabledResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -20947,9 +20709,6 @@ type StrictServerInterface interface {
 	// (POST /api/settings/plugins)
 	InstallPlugin(ctx context.Context, request InstallPluginRequestObject) (InstallPluginResponseObject, error)
 
-	// (POST /api/settings/plugins/inspect)
-	InspectPlugin(ctx context.Context, request InspectPluginRequestObject) (InspectPluginResponseObject, error)
-
 	// (DELETE /api/settings/plugins/source/file)
 	DeletePluginSource(ctx context.Context, request DeletePluginSourceRequestObject) (DeletePluginSourceResponseObject, error)
 
@@ -20962,14 +20721,11 @@ type StrictServerInterface interface {
 	// (DELETE /api/settings/plugins/{name})
 	DeletePlugin(ctx context.Context, request DeletePluginRequestObject) (DeletePluginResponseObject, error)
 
-	// (POST /api/settings/plugins/{name}/approve)
-	ApprovePluginDraft(ctx context.Context, request ApprovePluginDraftRequestObject) (ApprovePluginDraftResponseObject, error)
+	// (PUT /api/settings/plugins/{name}/enabled)
+	SetPluginEnabled(ctx context.Context, request SetPluginEnabledRequestObject) (SetPluginEnabledResponseObject, error)
 
 	// (GET /api/settings/plugins/{name}/logs)
 	ListPluginLogs(ctx context.Context, request ListPluginLogsRequestObject) (ListPluginLogsResponseObject, error)
-
-	// (PUT /api/settings/plugins/{name}/modules/{module}/enabled)
-	SetPluginModuleEnabled(ctx context.Context, request SetPluginModuleEnabledRequestObject) (SetPluginModuleEnabledResponseObject, error)
 
 	// (PUT /api/settings/plugins/{name}/tools/config)
 	SetPluginToolsConfig(ctx context.Context, request SetPluginToolsConfigRequestObject) (SetPluginToolsConfigResponseObject, error)
@@ -24617,37 +24373,6 @@ func (sh *strictHandler) InstallPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// InspectPlugin operation middleware
-func (sh *strictHandler) InspectPlugin(w http.ResponseWriter, r *http.Request) {
-	var request InspectPluginRequestObject
-
-	var body InspectPluginJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.InspectPlugin(ctx, request.(InspectPluginRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "InspectPlugin")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(InspectPluginResponseObject); ok {
-		if err := validResponse.VisitInspectPluginResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // DeletePluginSource operation middleware
 func (sh *strictHandler) DeletePluginSource(w http.ResponseWriter, r *http.Request, params DeletePluginSourceParams) {
 	var request DeletePluginSourceRequestObject
@@ -24759,13 +24484,13 @@ func (sh *strictHandler) DeletePlugin(w http.ResponseWriter, r *http.Request, na
 	}
 }
 
-// ApprovePluginDraft operation middleware
-func (sh *strictHandler) ApprovePluginDraft(w http.ResponseWriter, r *http.Request, name PluginName) {
-	var request ApprovePluginDraftRequestObject
+// SetPluginEnabled operation middleware
+func (sh *strictHandler) SetPluginEnabled(w http.ResponseWriter, r *http.Request, name PluginName) {
+	var request SetPluginEnabledRequestObject
 
 	request.Name = name
 
-	var body ApprovePluginDraftJSONRequestBody
+	var body SetPluginEnabledJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -24773,18 +24498,18 @@ func (sh *strictHandler) ApprovePluginDraft(w http.ResponseWriter, r *http.Reque
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ApprovePluginDraft(ctx, request.(ApprovePluginDraftRequestObject))
+		return sh.ssi.SetPluginEnabled(ctx, request.(SetPluginEnabledRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ApprovePluginDraft")
+		handler = middleware(handler, "SetPluginEnabled")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ApprovePluginDraftResponseObject); ok {
-		if err := validResponse.VisitApprovePluginDraftResponse(w); err != nil {
+	} else if validResponse, ok := response.(SetPluginEnabledResponseObject); ok {
+		if err := validResponse.VisitSetPluginEnabledResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -24811,40 +24536,6 @@ func (sh *strictHandler) ListPluginLogs(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPluginLogsResponseObject); ok {
 		if err := validResponse.VisitListPluginLogsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetPluginModuleEnabled operation middleware
-func (sh *strictHandler) SetPluginModuleEnabled(w http.ResponseWriter, r *http.Request, name PluginName, module PluginModuleName) {
-	var request SetPluginModuleEnabledRequestObject
-
-	request.Name = name
-	request.Module = module
-
-	var body SetPluginModuleEnabledJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetPluginModuleEnabled(ctx, request.(SetPluginModuleEnabledRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetPluginModuleEnabled")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetPluginModuleEnabledResponseObject); ok {
-		if err := validResponse.VisitSetPluginModuleEnabledResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -46,9 +46,8 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	}
 	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
-	state, err := s.q.GetSourceState(ctx, sourceID)
-	manifest := s.builtins["github"].view.Manifest
-	if err != nil || !s.isBuiltin(state, "github") || state.Source.BotID != botID || state.Source.Mode == "collect" || manifest.Sources == nil {
+	state, err := s.readSourceState(ctx, sourceID)
+	if err != nil || !s.isBuiltin(state, "github") || state.Source.BotID != botID || state.Source.Mode == "collect" {
 		return "", errReviewScope
 	}
 	row, err := s.q.GetEvent(ctx, eventID)
@@ -65,7 +64,7 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	if err != nil || number <= 0 || strconv.FormatInt(number, 10) != key {
 		return "", errReviewScope
 	}
-	in, err := s.prepare(ctx, state, manifest)
+	in, err := s.prepare(ctx, state)
 	if err != nil {
 		return "", errReviewScope
 	}
@@ -121,9 +120,8 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	if current, err := readBase(); err != nil || current != base {
 		return "", errReviewDiff
 	}
-	current, err := s.q.GetSourceState(ctx, sourceID)
-	if err != nil || current.Source.Generation != state.Source.Generation || current.PluginGeneration != state.PluginGeneration ||
-		current.Digest != state.Digest || current.Source.BotID != botID {
+	current, err := s.readSourceState(ctx, sourceID)
+	if err != nil || current.Source.Generation != state.Source.Generation || current.pkg != state.pkg || current.Source.BotID != botID {
 		return "", errReviewScope
 	}
 	return diff, nil

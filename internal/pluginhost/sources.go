@@ -80,13 +80,11 @@ func (s *Service) sourceView(ctx context.Context, row sqlc.Source) (api.Source, 
 	if err != nil {
 		return view, err
 	}
-	m, err := parseManifest([]byte(plugin.Manifest))
-	if err != nil {
-		return view, err
-	}
-	if m.Sources == nil {
+	pkg := s.plugin(row.PluginName)
+	if pkg == nil || pkg.view.Manifest.Sources == nil {
 		return view, nil
 	}
+	m := pkg.view.Manifest
 	if m.Sources.Webhook != nil {
 		view.HookPath = new("/hooks/sources/" + row.ID)
 	}
@@ -100,7 +98,7 @@ func (s *Service) sourceView(ctx context.Context, row sqlc.Source) (api.Source, 
 		return view, err
 	}
 	switch {
-	case row.Mode != "collect" && (row.Enabled == 0 || plugin.SourcesEnabled == 0):
+	case row.Mode != "collect" && (row.Enabled == 0 || plugin.Enabled == 0):
 		view.ProcessingStatus = new(api.SourceProcessingStatus("paused"))
 	case batch.LastError != "":
 		view.ProcessingStatus = new(api.SourceProcessingStatus("failed"))
@@ -165,17 +163,14 @@ func (s *Service) saveSource(ctx context.Context, plugin, botID, id string, sett
 		}
 		plugin, botID = row.PluginName, row.BotID
 	}
-	row, err := s.q.GetInstalledPlugin(ctx, plugin)
-	if err != nil {
+	if _, err := s.q.GetInstalledPlugin(ctx, plugin); err != nil {
 		return out, err
 	}
-	m, err := parseManifest([]byte(row.Manifest))
-	if err != nil {
-		return out, err
+	pkg := s.plugin(plugin)
+	if pkg == nil || pkg.view.Manifest.Sources == nil {
+		return out, invalid("plugin has no loaded Sources module")
 	}
-	if m.Sources == nil {
-		return out, invalid("plugin has no Sources module")
-	}
+	m := pkg.view.Manifest
 	settings.Name = strings.TrimSpace(settings.Name)
 	if settings.Name == "" || utf8.RuneCountInString(settings.Name) > 160 || botID == "" {
 		return out, invalid("enter a Source name up to 160 characters and select a Bot")
@@ -183,7 +178,7 @@ func (s *Service) saveSource(ctx context.Context, plugin, botID, id string, sett
 	if err := checkConfig(m.Sources.Config.Schema, settings.Config); err != nil {
 		return out, invalid(err.Error())
 	}
-	if pkg, ok := s.builtins["rss"]; ok && row.Name == "rss" && pkg.view.Digest == row.Digest {
+	if pkg == s.builtins["rss"] {
 		if _, err := configuredFeedURL(settings.Config); err != nil {
 			return out, invalid(err.Error())
 		}
@@ -264,17 +259,11 @@ func (s *Service) SetSourceSecret(ctx context.Context, req api.SetSourceSecretRe
 	if err != nil {
 		return nil, err
 	}
-	plugin, err := s.q.GetInstalledPlugin(ctx, row.PluginName)
-	if err != nil {
-		return nil, err
+	pkg := s.plugin(row.PluginName)
+	if pkg == nil || pkg.view.Manifest.Sources == nil {
+		return nil, invalid("plugin has no loaded Sources module")
 	}
-	m, err := parseManifest([]byte(plugin.Manifest))
-	if err != nil {
-		return nil, err
-	}
-	if m.Sources == nil {
-		return nil, invalid("plugin has no Sources module")
-	}
+	m := pkg.view.Manifest
 	err = s.setCredential(ctx, credentialName(row.ID), m.Sources.Config.Secrets, req.Secret, req.Body, func(q *sqlc.Queries) error {
 		return q.BumpPluginSource(ctx, row.ID)
 	})
@@ -379,18 +368,15 @@ func (s *Service) PreviewSource(ctx context.Context, req api.PreviewSourceReques
 	if err := s.require(); err != nil {
 		return nil, err
 	}
-	row, err := s.q.GetSourceState(ctx, req.SourceId)
+	row, err := s.readSourceState(ctx, req.SourceId)
 	if err != nil {
 		return nil, err
 	}
-	m, err := parseManifest([]byte(row.Manifest))
-	if err != nil {
-		return nil, err
-	}
+	m := row.pkg.view.Manifest
 	if m.Sources == nil || m.Sources.Poll == nil {
 		return nil, invalid("Source preview requires a poll handler")
 	}
-	effect, err := s.runPoll(ctx, row, m, row.Source.PollCursor, true)
+	effect, err := s.runPoll(ctx, row, row.Source.PollCursor, true)
 	if err != nil {
 		return nil, err
 	}

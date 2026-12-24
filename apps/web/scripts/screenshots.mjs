@@ -345,15 +345,8 @@ async function seed() {
   const webhookBuiltin = pluginsList?.builtins?.find((item) => item.manifest?.name === "webhook");
 
   if (webhookBuiltin) {
-    await j("POST", "/api/settings/plugins", {
-      builtin: "webhook",
-      digest: webhookBuiltin.digest,
-      permissions: webhookBuiltin.permissions,
-    });
-    await j("PUT", "/api/settings/plugins/webhook/modules/sources/enabled", {
-      enabled: true,
-      digest: webhookBuiltin.digest,
-    });
+    await j("POST", "/api/settings/plugins", { builtin: "webhook" });
+    await j("PUT", "/api/settings/plugins/webhook/enabled", { enabled: true });
     await j("POST", "/api/settings/sources", {
       plugin: "webhook",
       botId: "default",

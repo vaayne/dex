@@ -4,7 +4,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,36 +100,17 @@ func TestUserWebhookVerifiesSignatureUsingOnlyACredentialHandle(t *testing.T) {
 	}
 }
 
-func TestUserConfirmsAnExpandedModuleBeforeItResumes(t *testing.T) {
+func TestUserKeepsSourceCredentialsSeparateAfterReload(t *testing.T) {
 	h := newPollHost(t)
 	ctx := t.Context()
-	old, err := h.q.GetInstalledPlugin(ctx, "feed")
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	manifest := `{"apiVersion":2,"name":"feed","version":"2.0.0","sources":{
 		"config":{"schema":{"type":"object"},"secrets":["token","newToken"]},
 		"fetch":{"origins":["` + h.feed.srv.URL + `"]},"webhook":{"maxBody":1024},"poll":{"intervalSeconds":60}},
 		"tools":{"config":{"schema":{"type":"object"},"secrets":["token"]},
 		"definitions":[{"name":"read","description":"Read an item.","parameters":{"type":"object"}}]}}`
 	h.install(manifest, strings.Replace(feedScript, "async poll(req)", "tools: { read() { return {content: 'ok'}; } }, async poll(req)", 1))
-	row, err := h.q.GetInstalledPlugin(ctx, "feed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if row.SourcesEnabled != 0 || row.ToolsEnabled != 0 {
-		t.Fatal("expanded or newly installed module became enabled")
-	}
 
-	// A confirmation for the previous digest cannot reactivate the changed Source.
-	enable := api.SetPluginModuleEnabledRequestObject{
-		Name: "feed", Module: "sources", Body: &api.PluginModuleEnableInput{Enabled: true, Digest: old.Digest},
-	}
-	if _, err := h.SetPluginModuleEnabled(ctx, enable); !errors.Is(err, ErrConflict) {
-		t.Fatalf("want stale confirmation refused, got %v", err)
-	}
-	enable.Body.Digest = row.Digest
-	h.must(h.SetPluginModuleEnabled(ctx, enable))
 	h.must(h.SetPluginToolsSecret(ctx, api.SetPluginToolsSecretRequestObject{
 		Name: "feed", Secret: "token", Body: &api.PluginSecretInput{Value: new("synthetic-tools-credential")},
 	}))
@@ -144,7 +124,7 @@ func TestUserConfirmsAnExpandedModuleBeforeItResumes(t *testing.T) {
 	h.feed.set(1, `{"events":[`+item("a", "1")+`]}`)
 	h.PollDue(ctx)
 	if h.events() != 1 {
-		t.Fatalf("confirmed Source did not collect, got %d events", h.events())
+		t.Fatalf("reloaded Source did not collect, got %d events", h.events())
 	}
 }
 
@@ -155,17 +135,10 @@ func TestUserRSSSubscriptionRecordsOnlyItemsAfterTheBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.builtins["rss"] = compiled
-	confirmed, err := h.InspectPlugin(ctx, api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Builtin: new("rss")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	view := confirmed.(api.InspectPlugin200JSONResponse)
-	h.must(h.InstallPlugin(ctx, api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{
-		Builtin: new("rss"), Digest: view.Digest, Permissions: view.Permissions,
-	}}))
-	h.must(h.SetPluginModuleEnabled(ctx, api.SetPluginModuleEnabledRequestObject{
-		Name: "rss", Module: "sources", Body: &api.PluginModuleEnableInput{Enabled: true, Digest: view.Digest},
+	h.builtins["rss"] = &compiled
+	h.must(h.InstallPlugin(ctx, api.InstallPluginRequestObject{Body: &api.PluginPackageInput{Builtin: new("rss")}}))
+	h.must(h.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{
+		Name: "rss", Body: &api.PluginEnableInput{Enabled: true},
 	}))
 	created, err := h.CreateSource(ctx, api.CreateSourceRequestObject{Body: &api.CreateSourceInput{
 		Plugin: "rss", BotId: "default", Name: "RSS", Enabled: true, Config: api.PluginConfig{"url": h.feed.srv.URL + "/page/1"},

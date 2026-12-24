@@ -40,35 +40,34 @@ func TestUserManagesPluginFromNativeAndCodeMode(t *testing.T) {
 
 	// Given an ordinary Session, the list tool includes installed and built-in plugins.
 	call("plugin_list", map[string]any{}, "tool: ", `"builtins"`, `"installed"`)
-	// When the user saves a valid Plugin, the source becomes active with its Tools disabled.
+	// When the user saves a valid Plugin, the source becomes active and only granted tools are available.
 	path := "fixture.ts"
 	var first api.PluginReloadStatus
 	taskToolJSON(t, d, session, "plugin_write", map[string]any{"path": path, "content": managedPluginFixture}, &first)
-	if first.Status != "active" || first.Candidate == nil || first.ActiveDigest == nil {
+	if first.Status != "active" || first.Name != "fixture" {
 		t.Fatalf("new Plugin state = %s", taskJSON(t, first))
 	}
-	call("plugin_list", map[string]any{"logsFor": "fixture"}, `"name":"fixture"`, `"enabled":false`, `"logs":[]`)
+	call("plugin_list", map[string]any{"logsFor": "fixture"}, `"name":"fixture"`, `"logs":[]`)
 	call("fixture_hello", map[string]any{}, "tool error:")
-	d.must(t, http.MethodPut, pluginSettings+"/fixture/modules/tools/enabled", api.PluginModuleEnableInput{
-		Enabled: true, Digest: first.Candidate.Digest,
-	}, nil, http.StatusOK)
+	d.must(t, http.MethodPut, pluginSettings+"/fixture/enabled", api.PluginEnableInput{Enabled: true}, nil, http.StatusOK)
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "fixture", Tool: "hello"}})
 	waitToolReload(t, d)
 	call("plugin_read", map[string]any{"path": path}, `"readOnly":false`, "definePlugin")
-	// Then a declaration that requests more permissions and a broken draft both keep the active digest.
-	call("plugin_edit", map[string]any{"path": path, "oldText": `config: {schema: {type: "object"}, secrets: []}`,
-		"newText": `config: {schema: {type: "object"}, secrets: ["TOKEN"]}`},
-		`"status":"pending"`, `"activeDigest":"`+first.Candidate.Digest+`"`)
+	// A valid edit takes effect immediately, and a broken edit keeps the last working version.
+	call("plugin_edit", map[string]any{"path": path, "oldText": `content: "hello"`, "newText": `content: "hello again"`},
+		`"status":"active"`)
+	waitToolReload(t, d)
+	call("fixture_hello", map[string]any{}, "tool: hello again")
 	call("plugin_edit", map[string]any{"path": path, "oldText": "definePlugin({", "newText": "definePlugin(;"},
-		`"status":"error"`, `"activeDigest":"`+first.Candidate.Digest+`"`, "fixture.ts")
-	call("fixture_hello", map[string]any{}, "tool: hello")
+		`"status":"error"`, "fixture.ts")
+	call("fixture_hello", map[string]any{}, "tool: hello again")
 	call("plugin_list", map[string]any{"logsFor": "fixture"}, "hello fixture")
 	call("plugin_read", map[string]any{"path": "builtin/github.ts"}, `"readOnly":true`, "definePlugin")
 	call("plugin_read", map[string]any{"path": "builtin/sdk.d.ts"}, `"readOnly":true`, "definePlugin")
 	call("plugin_write", map[string]any{"path": "github.ts", "content": managedPluginFixture}, "tool error:", "read-only")
 	call("plugin_delete", map[string]any{"path": "github.ts"}, "tool error:", "read-only")
 	call("plugin_delete", map[string]any{"path": "github"}, "tool error:", "read-only")
-	// Code mode can repair the draft and read it back within one turn.
+	// Code mode can repair the file and read it back within one turn.
 	code := fmt.Sprintf(`const reload = JSON.parse(await tools.plugin_write({path:%q,content:%s}));
 const source = JSON.parse(await tools.plugin_read({path:%q}));
 await tools.plugin_data_write({plugin:"fixture",kind:"kv",key:"seen",value:true});
@@ -76,7 +75,7 @@ const seen = JSON.parse(await tools.plugin_data_read({plugin:"fixture",kind:"kv"
 return {status:reload.status, repaired:source.content.includes("definePlugin({"), seen};`, path, taskJSON(t, managedPluginFixture), path)
 	call("codemode", map[string]any{"code": code}, `"status":"active"`, `"repaired":true`, `"seen":true`)
 
-	call("plugin_delete", map[string]any{"path": path}, `"status":"missing"`, `"activeDigest":"`+first.Candidate.Digest+`"`)
+	call("plugin_delete", map[string]any{"path": path}, `"status":"missing"`)
 	call("plugin_write", map[string]any{"path": path, "content": managedPluginFixture}, `"status":"active"`)
 	call("plugin_delete", map[string]any{"path": "fixture"}, `"status":"deleted"`)
 	call("plugin_read", map[string]any{"path": path}, "tool error:")
@@ -85,8 +84,8 @@ return {status:reload.status, repaired:source.content.includes("definePlugin({")
 	var list api.PluginList
 	taskToolJSON(t, d, session, "plugin_list", map[string]any{}, &list)
 	if slices.ContainsFunc(list.Installed, func(p api.InstalledPlugin) bool { return p.Manifest.Name == "fixture" }) ||
-		slices.ContainsFunc(list.Drafts, func(p api.PluginReloadStatus) bool { return p.Name == "fixture" }) {
-		t.Fatalf("whole Plugin delete left an installed package or draft: %s", taskJSON(t, list))
+		slices.ContainsFunc(list.Reloads, func(p api.PluginReloadStatus) bool { return p.Name == "fixture" }) {
+		t.Fatalf("whole Plugin delete left an installed package or reload status: %s", taskJSON(t, list))
 	}
 }
 
@@ -112,7 +111,7 @@ func TestUserManagesPluginDataFromConnectedCLI(t *testing.T) {
 	call("plugin_list", nil, `"available":true`)
 	written := requireCLIToolText(t, client, "plugin_write", map[string]any{"path": "fixture.ts", "content": managedPluginFixture})
 	var first api.PluginReloadStatus
-	if err := json.Unmarshal([]byte(written), &first); err != nil || first.Status != "active" || first.Candidate == nil || first.ActiveDigest == nil {
+	if err := json.Unmarshal([]byte(written), &first); err != nil || first.Status != "active" || first.Name != "fixture" {
 		t.Fatalf("new Plugin state = %s, %v", written, err)
 	}
 

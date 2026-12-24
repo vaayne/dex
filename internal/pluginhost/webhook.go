@@ -86,7 +86,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	state, err := s.q.GetSourceState(ctx, id)
+	state, err := s.readSourceState(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -95,11 +95,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		s.failHook(w, r, state, "Cannot load Source", err)
 		return
 	}
-	manifest, err := parseManifest([]byte(state.Manifest))
-	if err != nil {
-		s.failHook(w, r, state, "Cannot load plugin manifest", err)
-		return
-	}
+	manifest := state.pkg.view.Manifest
 	if manifest.Sources == nil || manifest.Sources.Webhook == nil {
 		http.NotFound(w, r)
 		return
@@ -122,7 +118,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, vmbudget.ErrFull.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	in, err := s.prepare(ctx, state, manifest)
+	in, err := s.prepare(ctx, state)
 	if errors.Is(err, errStale) {
 		s.staleHook(w, r, id)
 		return
@@ -162,9 +158,11 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		if matchesHMAC(in.secrets["webhookSecret"], r.Header.Get("X-Hub-Signature-256"), body) {
 			s.trustGitHub(state, entries, githubSignedWebhook)
 		}
+		s.mu.RLock()
 		_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
 			return s.finishDelivery(ctx, q, state, "")
 		})
+		s.mu.RUnlock()
 		if errors.Is(err, errStale) {
 			s.staleHook(w, r, id)
 			return
@@ -185,24 +183,21 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 
 // prepare reads the package, the merged config, and the declared secrets of a Source. It
 // returns errStale if the Source or plugin changed after state was read.
-func (s *Service) prepare(ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest) (callInput, error) {
+func (s *Service) prepare(ctx context.Context, state sourceState) (callInput, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	row := state.Source
-	current, err := s.q.GetSourceState(ctx, row.ID)
+	current, err := s.sourceState(ctx, row.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return callInput{}, errStale
 	}
 	if err != nil {
 		return callInput{}, err
 	}
-	if current.Digest != state.Digest || current.PluginGeneration != state.PluginGeneration || current.Source.Generation != row.Generation {
+	if current.pkg != state.pkg || current.Source.Generation != row.Generation {
 		return callInput{}, errStale
 	}
-	script, err := s.q.GetPluginPackage(ctx, sqlc.GetPluginPackageParams{Name: row.PluginName, Digest: state.Digest})
-	if err != nil {
-		return callInput{}, err
-	}
+	manifest := state.pkg.view.Manifest
 	config, err := decodeConfig(row.Config)
 	if err != nil {
 		return callInput{}, err
@@ -213,7 +208,7 @@ func (s *Service) prepare(ctx context.Context, state sqlc.GetSourceStateRow, man
 	if err := checkConfig(manifest.Sources.Config.Schema, config); err != nil {
 		return callInput{}, errors.New("invalid Source configuration")
 	}
-	in := callInput{script: script, config: config, secrets: map[string]string{}}
+	in := callInput{script: state.pkg.script, config: config, secrets: map[string]string{}}
 	if len(manifest.Sources.Config.Secrets) != 0 {
 		stored, err := s.sourceSecrets(ctx, row.ID)
 		if err != nil {
@@ -341,7 +336,7 @@ const (
 )
 
 // Only an exact built-in package and host-verified upstream evidence can supply trusted Monitor events.
-func (s *Service) trustGitHub(state sqlc.GetSourceStateRow, entries []event.Event, evidence githubEvidence) {
+func (s *Service) trustGitHub(state sourceState, entries []event.Event, evidence githubEvidence) {
 	if !s.isBuiltin(state, "github") {
 		return
 	}
@@ -359,9 +354,12 @@ func (s *Service) trustGitHub(state sqlc.GetSourceStateRow, entries []event.Even
 	}
 }
 
-func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sqlc.GetSourceStateRow, lastError string) error {
+func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sourceState, lastError string) error {
+	if s.plugin(state.Source.PluginName) != state.pkg {
+		return errStale
+	}
 	n, err := q.FinishPluginDelivery(ctx, sqlc.FinishPluginDeliveryParams{
-		ID: state.Source.ID, SourceGeneration: state.Source.Generation, PluginGeneration: state.PluginGeneration,
+		ID: state.Source.ID, SourceGeneration: state.Source.Generation,
 		LastRun: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}, LastError: lastError,
 	})
 	if err == nil && n == 0 {
@@ -370,13 +368,16 @@ func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sql
 	return err
 }
 
-func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state sqlc.GetSourceStateRow, message string, cause error) {
+func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state sourceState, message string, cause error) {
 	if cause != nil {
 		slog.ErrorContext(r.Context(), "plugin host", "source", state.Source.ID, "error", cause)
 	}
 	if state.Source.ID != "" {
 		// This diagnostic is outside the Event transaction. It contains no plugin text or delivery data.
-		if err := s.finishDelivery(r.Context(), s.q, state, message); err != nil && !errors.Is(err, errStale) && r.Context().Err() == nil {
+		s.mu.RLock()
+		err := s.finishDelivery(r.Context(), s.q, state, message)
+		s.mu.RUnlock()
+		if err != nil && !errors.Is(err, errStale) && r.Context().Err() == nil {
 			slog.ErrorContext(r.Context(), "record plugin error", "source", state.Source.ID, "error", err)
 		}
 	}
@@ -384,7 +385,7 @@ func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state sqlc.Ge
 }
 
 func (s *Service) staleHook(w http.ResponseWriter, r *http.Request, id string) {
-	if _, err := s.q.GetSourceState(r.Context(), id); errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.readSourceState(r.Context(), id); errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}

@@ -37,7 +37,6 @@ export interface ToolDefinition {
   name: string;
   description: string;
   parameters: Config;
-  approval?: "always";
 }
 
 interface HandlerRequest {
@@ -115,7 +114,6 @@ export interface FetchRequest {
   form?: Record<string, string>;
   bodyBase64?: string;
   timeoutMs?: number;
-  followRedirects?: boolean;
 }
 
 export interface FetchResponse {
@@ -176,10 +174,13 @@ declare global {
   function definePlugin(declaration: PluginDeclaration): PluginDeclaration;
   const dex: {
     fs: {
+      /** Up to 1 MiB per read. */
       readText(path: string): Promise<string>;
+      /** Up to 10 MiB per file. */
       writeText(path: string, text: string): Promise<null>;
-      /** Binary file contents use standard Base64. */
+      /** Up to 1 MiB per read. The result uses standard Base64. */
       readBytes(path: string): Promise<string>;
+      /** Write standard Base64 with a decoded size of up to 10 MiB. */
       writeBytes(path: string, base64: string): Promise<null>;
       list(path?: string): Promise<FileEntry[]>;
       stat(path: string): Promise<FileEntry>;

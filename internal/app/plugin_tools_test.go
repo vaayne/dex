@@ -39,19 +39,12 @@ func installToolOnlyPlugin(t *testing.T, d *dex) {
 	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/config", api.PluginConfig{"label": "shared"}, nil, http.StatusOK)
 }
 
-func installPluginFixture(t *testing.T, d *dex, manifest, script string) api.PluginPackageView {
+func installPluginFixture(t *testing.T, d *dex, manifest, script string) {
 	t.Helper()
 	files := pluginSourceFixture(manifest, script)
-	entry := "index.js"
-	var preview api.PluginPackageView
-	d.must(t, http.MethodPost, pluginSettings+"/inspect", api.PluginPackageInput{Entry: &entry, Files: &files}, &preview)
-	d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{
-		Entry: &entry, Files: &files, Digest: preview.Digest, Permissions: preview.Permissions,
-	}, nil, http.StatusOK)
-	d.must(t, http.MethodPut, pluginSettings+"/"+preview.Manifest.Name+"/modules/tools/enabled", api.PluginModuleEnableInput{
-		Enabled: true, Digest: preview.Digest,
-	}, nil, http.StatusOK)
-	return preview
+	var installed api.InstalledPlugin
+	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Entry: new("index.js"), Files: &files}, &installed)
+	d.must(t, http.MethodPut, pluginSettings+"/"+installed.Manifest.Name+"/enabled", api.PluginEnableInput{Enabled: true}, nil)
 }
 
 func selectPluginTools(t *testing.T, d *dex, refs []api.BotPluginToolRef) api.BotPluginToolList {
@@ -112,23 +105,18 @@ func TestUserCallsAnIndividuallyGrantedToolWithoutASource(t *testing.T) {
 	if got := taskTool(t, d, session, "notes_list", map[string]any{}); !strings.HasPrefix(got, "tool error:") {
 		t.Fatalf("the other tool ran without a grant: %q", got)
 	}
-	if got := count(t, sessionDB(t, d), "SELECT count(*) FROM operations WHERE action = 'notes_read'"); got != 2 {
-		t.Fatalf("expected two saved native results, got %d", got)
-	}
 }
 
-func TestUserEditsOtherGrantsWhileOneToolsModuleIsOff(t *testing.T) {
+func TestUserEditsOtherGrantsWhileOnePluginIsOff(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
-	notes := installPluginFixture(t, d, notesToolsManifest, notesToolsScript)
+	installPluginFixture(t, d, notesToolsManifest, notesToolsScript)
 	installPluginFixture(t, d, strings.Replace(notesToolsManifest, "notes", "books", 1), notesToolsScript)
 
 	// Given two grants, one of which is temporarily unavailable.
 	read := api.BotPluginToolRef{Plugin: "notes", Tool: "read"}
 	selectPluginTools(t, d, []api.BotPluginToolRef{read, {Plugin: "books", Tool: "read"}})
-	d.must(t, http.MethodPut, pluginSettings+"/notes/modules/tools/enabled", api.PluginModuleEnableInput{
-		Enabled: false, Digest: notes.Digest,
-	}, nil, http.StatusOK)
+	d.must(t, http.MethodPut, pluginSettings+"/notes/enabled", api.PluginEnableInput{Enabled: false}, nil, http.StatusOK)
 
 	// The Owner can revoke the other grant without losing the disabled selection.
 	list := selectPluginTools(t, d, []api.BotPluginToolRef{read})
@@ -142,14 +130,14 @@ func TestUserEditsOtherGrantsWhileOneToolsModuleIsOff(t *testing.T) {
 		}
 	}
 
-	// Once removed, the grant cannot be restored while the module is off.
+	// Once removed, the grant cannot be restored while the plugin is off.
 	selectPluginTools(t, d, []api.BotPluginToolRef{})
 	d.must(t, http.MethodPut, pluginToolsPath, api.BotPluginToolSelection{
 		Tools: []api.BotPluginToolRef{read},
 	}, nil, http.StatusBadRequest)
 }
 
-func TestUserKeepsGrantedToolsWhenTogglingSources(t *testing.T) {
+func TestUserTogglesSourcesAndToolsTogetherAndKeepsGrants(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "tool")
@@ -162,14 +150,11 @@ func TestUserKeepsGrantedToolsWhenTogglingSources(t *testing.T) {
 		tools:`, 1)
 
 	// Given a dual-module package with an active Source and a granted tool.
-	pkg := installPluginFixture(t, d, manifest, script)
-	setSources := func(enabled bool) {
+	installPluginFixture(t, d, manifest, script)
+	setEnabled := func(enabled bool) {
 		t.Helper()
-		d.must(t, http.MethodPut, pluginSettings+"/notes/modules/sources/enabled", api.PluginModuleEnableInput{
-			Enabled: enabled, Digest: pkg.Digest,
-		}, nil, http.StatusOK)
+		d.must(t, http.MethodPut, pluginSettings+"/notes/enabled", api.PluginEnableInput{Enabled: enabled}, nil, http.StatusOK)
 	}
-	setSources(true)
 	var source api.Source
 	d.must(t, http.MethodPost, "/api/settings/sources", api.CreateSourceInput{
 		Name: "Notes", Plugin: "notes", BotId: "default", Config: api.PluginConfig{}, Enabled: true,
@@ -180,27 +165,28 @@ func TestUserKeepsGrantedToolsWhenTogglingSources(t *testing.T) {
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "list"}})
 	waitToolReload(t, d)
 	if got := taskTurn(t, d, id, `notes_list {}`); got != "tool: notes list" {
-		t.Fatalf("tool before toggling Sources: %q", got)
+		t.Fatalf("tool before toggling the plugin: %q", got)
 	}
 	pluginRequest(t, d, http.MethodPost, *source.HookPath, "", nil, nil, http.StatusNoContent)
 
-	// When the Owner disables and enables Sources, the delivery route follows that setting.
-	// Then the same Bot can still call the tool after each reload with its existing grant.
+	// When the Owner toggles the plugin, its webhook and tool follow the same setting.
+	// The Bot can call the tool again with its existing grant after re-enabling.
 	for _, enabled := range []bool{false, true} {
-		setSources(enabled)
+		setEnabled(enabled)
 		want := http.StatusNotFound
 		if enabled {
 			want = http.StatusNoContent
 		}
 		pluginRequest(t, d, http.MethodPost, *source.HookPath, "", nil, nil, want)
 		waitToolReload(t, d)
-		if got := taskTurn(t, d, id, `notes_list {}`); got != "tool: notes list" {
-			t.Fatalf("tool with Sources enabled=%t: %q", enabled, got)
+		got := taskTurn(t, d, id, `notes_list {}`)
+		if enabled && got != "tool: notes list" || !enabled && !strings.HasPrefix(got, "tool error:") {
+			t.Fatalf("tool with plugin enabled=%t: %q", enabled, got)
 		}
 	}
 }
 
-func TestUserToolSharesItsOwnCredentialAndCannotUseADeclaredWriteMethod(t *testing.T) {
+func TestUserToolUsesItsOwnCredentialForDeclaredMethods(t *testing.T) {
 	t.Parallel()
 	const toolSecret = "synthetic-tools-credential"
 	const sourceSecret = "synthetic-sources-credential"
@@ -211,7 +197,7 @@ func TestUserToolSharesItsOwnCredentialAndCannotUseADeclaredWriteMethod(t *testi
 	    "config":{"schema":{},"secrets":["token"]},
 	    "fetch":{"origins":[{"origin":"https://api.github.com","methods":["GET","POST"]}]},
 	    "definitions":[{"name":"fetch","description":"Read from the fixture.",
-	      "parameters":{"type":"object","properties":{"method":{"enum":["GET","POST"]}},"required":["method"],"additionalProperties":false}}]
+	      "parameters":{"type":"object","properties":{"method":{"enum":["GET","POST","DELETE"]}},"required":["method"],"additionalProperties":false}}]
 	  }
 	}`
 	const script = `globalThis.dexPlugin = {
@@ -225,7 +211,7 @@ func TestUserToolSharesItsOwnCredentialAndCannotUseADeclaredWriteMethod(t *testi
 	var requests atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+toolSecret {
+		if (r.Method != http.MethodGet && r.Method != http.MethodPost) || r.Header.Get("Authorization") != "Bearer "+toolSecret {
 			t.Error("unexpected upstream method or credential")
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -236,10 +222,7 @@ func TestUserToolSharesItsOwnCredentialAndCannotUseADeclaredWriteMethod(t *testi
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), PluginHTTPClient: githubAPIClient(t, upstream)})
 
 	// Given one package with independent Tools and Sources credentials of the same name.
-	pkg := installPluginFixture(t, d, manifest, script)
-	d.must(t, http.MethodPut, pluginSettings+"/fixture/modules/sources/enabled", api.PluginModuleEnableInput{
-		Enabled: true, Digest: pkg.Digest,
-	}, nil, http.StatusOK)
+	installPluginFixture(t, d, manifest, script)
 	var source api.Source
 	d.must(t, http.MethodPost, "/api/settings/sources", api.CreateSourceInput{
 		Name: "Fixture", Plugin: "fixture", BotId: "default", Config: api.PluginConfig{}, Enabled: true,
@@ -249,21 +232,23 @@ func TestUserToolSharesItsOwnCredentialAndCannotUseADeclaredWriteMethod(t *testi
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "fixture", Tool: "fetch"}})
 	waitToolReload(t, d)
 
-	// When the Bot calls the granted tool, the host injects the Tools credential and filters its reflection.
+	// The host injects the Tools credential and filters its reflection for each declared method.
 	id := d.mainSession(t)
-	if got := taskTool(t, d, id, "fixture_fetch", map[string]string{"method": "GET"}); got != "tool: reflected=[secret]" {
-		t.Fatalf("unexpected read result: %q", got)
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		if got := taskTool(t, d, id, "fixture_fetch", map[string]string{"method": method}); got != "tool: reflected=[secret]" {
+			t.Fatalf("%s: unexpected result %q", method, got)
+		}
 	}
-	// The same grant does not authorize an external write, even if the package declares POST.
-	if got := taskTool(t, d, id, "fixture_fetch", map[string]string{"method": "POST"}); !strings.HasPrefix(got, "tool error:") {
-		t.Fatalf("unexpected write result: %q", got)
+	// The grant limits requests to the declared methods.
+	if got := taskTool(t, d, id, "fixture_fetch", map[string]string{"method": http.MethodDelete}); !strings.HasPrefix(got, "tool error:") {
+		t.Fatalf("undeclared method: %q", got)
 	}
-	if got := requests.Load(); got != 1 {
-		t.Fatalf("expected one upstream read, got %d requests", got)
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("expected two upstream requests, got %d", got)
 	}
 }
 
-func TestUserStopsAnActivePluginCallAndGetsAnUncertainReceipt(t *testing.T) {
+func TestUserStopsAnActivePluginCall(t *testing.T) {
 	t.Parallel()
 	const manifest = `{
 	  "apiVersion":2,"name":"fixture","version":"1",
@@ -316,16 +301,9 @@ func TestUserStopsAnActivePluginCallAndGetsAnUncertainReceipt(t *testing.T) {
 		t.Fatal("the upstream request was not canceled")
 	}
 
-	// Then Dex records the uncertain outcome of the same call.
-	conn := sessionDB(t, d)
-	eventually(t, "the uncertain plugin receipt", func() (bool, any) {
-		var result string
-		err := conn.QueryRowContext(t.Context(), "SELECT result FROM operations WHERE source_request_id = ? AND action = 'fixture_fetch'", request).Scan(&result)
-		return err == nil && strings.Contains(result, "The action may have run."), fmt.Sprintf("%v %s", err, result)
-	})
 }
 
-func TestUserKeepsRunningToolResultAcrossReloadUnlessGrantIsRevoked(t *testing.T) {
+func TestUserCannotReceiveStaleToolOutputAfterReloadOrRevocation(t *testing.T) {
 	t.Parallel()
 	for _, revoke := range []bool{false, true} {
 		t.Run(fmt.Sprintf("revoke=%t", revoke), func(t *testing.T) {
@@ -353,7 +331,7 @@ func TestUserKeepsRunningToolResultAcrossReloadUnlessGrantIsRevoked(t *testing.T
 			t.Cleanup(upstream.Close)
 			defer close(release)
 			d := startDexWith(t, app.Config{DataDir: t.TempDir(), PluginHTTPClient: githubAPIClient(t, upstream)})
-			pkg := installPluginFixture(t, d, manifest, script)
+			installPluginFixture(t, d, manifest, script)
 			ref := []api.BotPluginToolRef{{Plugin: "fixture", Tool: "fetch"}}
 			selectPluginTools(t, d, ref)
 			waitToolReload(t, d)
@@ -366,34 +344,18 @@ func TestUserKeepsRunningToolResultAcrossReloadUnlessGrantIsRevoked(t *testing.T
 				t.Fatal("the old tool did not reach the upstream")
 			}
 
-			files := pluginSourceFixture(manifest, strings.Replace(script, "old code", "new code", 1))
-			var candidate api.PluginPackageView
-			d.must(t, http.MethodPost, pluginSettings+"/inspect",
-				api.PluginPackageInput{Entry: new("index.js"), Files: &files}, &candidate)
-			if candidate.Digest == pkg.Digest {
-				t.Fatal("editing the handler kept its old digest")
-			}
-			d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{
-				Entry: new("index.js"), Files: &files, Digest: candidate.Digest, Permissions: candidate.Permissions,
-			}, nil, http.StatusOK)
 			if revoke {
 				selectPluginTools(t, d, []api.BotPluginToolRef{})
-				selectPluginTools(t, d, ref)
+			} else {
+				files := pluginSourceFixture(manifest, strings.Replace(script, "old code", "new code", 1))
+				d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{
+					Entry: new("index.js"), Files: &files,
+				}, nil, http.StatusOK)
 			}
-			// Let the existing VM finish after the new code and any grant change are committed.
 			release <- struct{}{}
-			var result string
-			conn := sessionDB(t, d)
-			eventually(t, "the running plugin tool receipt", func() (bool, any) {
-				err := conn.QueryRowContext(t.Context(), "SELECT result FROM operations WHERE source_request_id = ? AND action = 'fixture_fetch'", request).Scan(&result)
-				return err == nil, fmt.Sprintf("%v %s", err, result)
-			})
-			if revoke {
-				if !strings.Contains(result, "changed during the call") || strings.Contains(result, "old code") {
-					t.Fatalf("the restored grant validated a revoked call: %s", result)
-				}
-			} else if !strings.Contains(result, "old code") || strings.Contains(result, "isError") {
-				t.Fatalf("same-permission reload discarded the running call: %s", result)
+			result := waitAnswer(t, d, request)
+			if !strings.Contains(result, "changed during the call") || strings.Contains(result, "old code") {
+				t.Fatalf("the running tool returned stale output: %s", result)
 			}
 		})
 	}

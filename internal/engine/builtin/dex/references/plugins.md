@@ -43,10 +43,6 @@ Read `builtin/sdk.d.ts` with `plugin_read` for the types. Read
 for Source examples. A Plugin can have both modules. Keep their configuration,
 network permissions, and credentials separate.
 
-For a Tool that needs confirmation on each call, set `approval: "always"`
-on its definition. Dex asks the Owner before execution. If the code, grant,
-or arguments change, the old answer cannot authorize the new call.
-
 ## Use host functions
 
 Await each call. Check its result before you report success.
@@ -55,8 +51,8 @@ Await each call. Check its result before you report success.
   `fetch: [{ origin: "https://example.com", methods: ["GET"] }]`.
   Use `dex.fetch({ url, method: "GET" })`. For a request body, supply one of
   `json`, `body`, `form`, or `bodyBase64`. Set `timeoutMs` up to 30000.
-  Redirects require `followRedirects: true`. Each destination must be approved.
-  Private addresses require explicit approval for `allowPrivateNetwork: true`.
+  Fetch returns redirect responses without following them. Private addresses
+  require the module to declare `allowPrivateNetwork: true`.
   Use a credential handle for Bearer, Basic, header, or query authentication.
 - Use `dex.crypto.hash("sha256", text)` or
   `dex.crypto.hmac("sha256", { credential: handle }, text)` for a hex digest.
@@ -69,15 +65,16 @@ Await each call. Check its result before you report success.
 - Use `dex.fs.mkdir("posts")` and `dex.fs.writeText("posts/a", text)` for an
   article. Use `readText`, `readBytes`, `writeBytes`, `list`, `stat`, and
   `remove` on the same store. Paths are relative to the Plugin. Binary calls
-  use Base64. The default file quota is 50 MiB.
+  use Base64. File writes have a 10 MiB limit per file. SDK reads have a
+  1 MiB limit.
 - Use `dex.kv.set("index", value, { ttlSeconds: 3600 })` for JSON data.
   Use `get`, `list`, and `delete` on `dex.kv`. A missing or expired key
   returns `null`. The default store limit is 10 MiB.
 
 ## Edit a Plugin
 
-1. Use `plugin_list` to check the active version, approved permissions, Tools,
-   and last reload result. Read the source and SDK with `plugin_read`. Built-in
+1. Use `plugin_list` to check the installed version, Tools, and last reload
+   result. Read the source and SDK with `plugin_read`. Built-in
    examples are read-only.
 2. Use `plugin_write` to create or replace a file. Use `plugin_edit` for an
    exact `oldText` replacement. Keep secrets in the Vault. Use credential
@@ -108,26 +105,20 @@ with permission to publish the file.
 ### Check the reload
 
 1. Read the result of `plugin_write` or `plugin_edit`. Run `plugin_list` and
-   find the draft by name. If the status is `error`, check the file and line
-   number in the error, if available. For `missing`, check the entry path.
-2. If the status is `pending`, compare `candidate.permissions` with
-   `approvedPermissions`. Show the Owner the new Tools, handlers, credentials,
-   network access, and changes to call approval. Wait for approval of that
-   candidate. Check the status again after approval.
-3. Require `active`. Check the installed version against the version in the
-   draft. Match `activeDigest` to the candidate digest from the save. Two
-   builds can have the same version. A failed or pending edit can leave the
-   previous build active. A call to that build cannot verify the edit.
+   find the Plugin in `reloads`. For `error`, check the file and line in the
+   error if available. For `missing`, check the entry path.
+2. Require `active` before testing the edit. A failed reload can leave a
+   previous build running until Dex restarts. After a restart, Dex needs
+   valid source before the Plugin can run.
 
 ### Test a Tool
 
-1. Check that the Owner enabled the Tools module, configured its credentials,
+1. Check that the Owner enabled the Plugin, configured its Tools credentials,
    and granted the Tool to the test Bot. In that Bot's Session, use
    `tool_search` to check the updated name, description, and parameters.
 2. Start with a read-only call and the smallest valid input. For example,
    call `greeting_hello` with `{}`. Expect `Hello` and no true `isError` flag.
-   Get Owner confirmation before any external effect. For
-   `approval: "always"`, wait for the Owner to approve each exact call.
+   Get Owner confirmation before any external effect.
 3. Use a unique test path or key. Use `plugin_data_list` and `plugin_data_read`
    with `kind: "fs"` or `kind: "kv"` to check the stored value. With permission,
    use `plugin_data_delete` to remove only the test data. List it again to

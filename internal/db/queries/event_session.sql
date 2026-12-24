@@ -1,11 +1,11 @@
 -- name: GetEventSessionSource :one
-SELECT s.*, p.sources_enabled AS module_enabled
+SELECT s.*, p.enabled AS module_enabled
 FROM sources s JOIN plugins p ON p.name = s.plugin_name
 WHERE s.id = ?;
 
 -- name: ListSortingSources :many
 SELECT s.id FROM sources s JOIN plugins p ON p.name = s.plugin_name
-WHERE s.enabled = 1 AND p.sources_enabled = 1 AND s.mode <> 'collect'
+WHERE s.enabled = 1 AND p.enabled = 1 AND s.mode <> 'collect'
 ORDER BY s.id;
 
 -- name: ListUnsortedSourceEvents :many

@@ -61,11 +61,8 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 		if err != nil {
 			return nil, err
 		}
-		m, err := parseManifest([]byte(row.Manifest))
-		if err != nil {
-			return nil, err
-		}
-		if findTool(m, ref.Tool) == nil || row.ToolsEnabled == 0 {
+		pkg := s.plugin(ref.Plugin)
+		if pkg == nil || findTool(pkg.view.Manifest, ref.Tool) == nil || row.Enabled == 0 {
 			return nil, invalid("new grants require a tool in an enabled Tools module")
 		}
 		if err := q.AddBotPluginTool(ctx, sqlc.AddBotPluginToolParams{BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool}); err != nil {
@@ -110,14 +107,12 @@ func (s *Service) botTools(ctx context.Context, botID string) (api.BotPluginTool
 		return out, err
 	}
 	for _, row := range rows {
-		m, err := parseManifest([]byte(row.Manifest))
-		if err != nil {
-			return out, err
-		}
-		if m.Tools == nil {
+		pkg := s.plugin(row.Name)
+		if pkg == nil || pkg.view.Manifest.Tools == nil {
 			continue
 		}
-		claims := permissions(m)
+		m := pkg.view.Manifest
+		claims := toolPermissions(m)
 		cfg, err := decodeConfig(row.ToolsConfig)
 		if err != nil {
 			return out, err
@@ -130,7 +125,7 @@ func (s *Service) botTools(ctx context.Context, botID string) (api.BotPluginTool
 			ref := api.BotPluginToolRef{Plugin: row.Name, Tool: tool.Name}
 			out.Tools = append(out.Tools, api.BotPluginTool{
 				Plugin: ref.Plugin, Tool: ref.Tool, Description: tool.Description,
-				Enabled: row.ToolsEnabled != 0, Selected: selected[ref], Permissions: *claims.Tools, Identity: identity,
+				Enabled: row.Enabled != 0, Selected: selected[ref], Permissions: claims, Identity: identity,
 			})
 		}
 	}

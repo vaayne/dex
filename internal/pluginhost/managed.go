@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -26,7 +27,7 @@ import (
 
 const sourceDebounce = 250 * time.Millisecond
 
-// StartSources scans existing drafts before starting the debounced watcher.
+// StartSources compiles the managed files before starting the debounced watcher.
 func (s *Service) StartSources(ctx context.Context) error {
 	if !s.available() {
 		return nil
@@ -36,24 +37,9 @@ func (s *Service) StartSources(ctx context.Context) error {
 	if s.sourceRoot != nil {
 		return nil
 	}
-	if err := os.MkdirAll(s.sourceDir, 0700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(s.sourceDir)
+	root, err := openSourceRoot(s.sourceDir)
 	if err != nil {
 		return err
-	}
-	if !info.IsDir() {
-		return errors.New("the plugin source root must be a directory")
-	}
-	root, err := os.OpenRoot(s.sourceDir)
-	if err != nil {
-		return err
-	}
-	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(info, opened) {
-		_ = root.Close()
-		return errors.New("the plugin source root changed during startup")
 	}
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -83,6 +69,29 @@ func (s *Service) StartSources(ctx context.Context) error {
 		s.watchSources(watchCtx, watcher)
 	}()
 	return nil
+}
+
+func openSourceRoot(dir string) (*os.Root, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("the plugin source root must be a directory")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, opened) {
+		_ = root.Close()
+		return nil, errors.New("the plugin source root changed during startup")
+	}
+	return root, nil
 }
 
 func (s *Service) watchSources(ctx context.Context, watcher *fsnotify.Watcher) {
@@ -158,7 +167,7 @@ func (s *Service) scanSources(ctx context.Context, watcher *fsnotify.Watcher, na
 	}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		_, err := s.reloadDraft(ctx, name, "", func(dir string) error {
+		_, err := s.reloadDraft(ctx, name, func(dir string) error {
 			return watcher.Add(filepath.Join(s.sourceDir, filepath.FromSlash(dir)))
 		})
 		if err != nil {
@@ -185,8 +194,7 @@ func sourceRoots(name string) [3]string {
 	return [3]string{name, name + ".ts", name + ".js"}
 }
 
-func (s *Service) gatherSource(name string, watch func(string) error) (string, map[string]string, error) {
-	root := s.sourceRoot
+func gatherSource(root *os.Root, name string, watch func(string) error) (string, map[string]string, error) {
 	files := map[string]string{}
 	var entry string
 	for _, candidate := range sourceRoots(name) {
@@ -308,9 +316,9 @@ func checkSourceAncestors(root *os.Root, file string) error {
 	return nil
 }
 
-func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch func(string) error) (api.PluginReloadStatus, error) {
+func (s *Service) reloadDraft(ctx context.Context, name string, watch func(string) error) (api.PluginReloadStatus, error) {
 	status := api.PluginReloadStatus{Name: name, Files: []string{}}
-	entry, files, buildErr := s.gatherSource(name, watch)
+	entry, files, buildErr := gatherSource(s.sourceRoot, name, watch)
 	for _, file := range slices.Sorted(maps.Keys(files)) {
 		if entry != name+".ts" && entry != name+".js" {
 			file = name + "/" + file
@@ -328,45 +336,23 @@ func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch 
 			buildErr = fmt.Errorf("the declaration name must match %q", name)
 		}
 	}
-	if approved != "" && (buildErr != nil || pkg.view.Digest != approved) {
-		return status, ErrConflict
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prior, err := s.q.GetInstalledPlugin(ctx, name)
-	var manifest api.PluginManifest
-	if err == nil {
-		status.ActiveDigest = new(prior.Digest)
-		manifest, err = parseManifest([]byte(prior.Manifest))
-		if err != nil {
-			return status, err
-		}
-		status.ApprovedPermissions = new(permissions(manifest))
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return status, err
-	}
 	switch {
 	case errors.Is(buildErr, fs.ErrNotExist):
 		status.Status = "missing"
-		if status.ActiveDigest == nil {
+		if _, err := s.q.GetInstalledPlugin(ctx, name); errors.Is(err, sql.ErrNoRows) {
 			delete(s.reloads, name)
 			return status, nil
+		} else if err != nil {
+			return status, err
 		}
 	case buildErr != nil:
 		status.Status, status.Error = "error", new(buildErr.Error())
 	default:
-		status.Candidate = &pkg.view
-		switch {
-		case status.ActiveDigest != nil && *status.ActiveDigest == pkg.view.Digest:
-			status.Status = "active"
-		case approved == "" && status.ApprovedPermissions != nil && (!subsetSources(pkg.view.Permissions, *status.ApprovedPermissions) ||
-			!subsetTools(pkg.view.Permissions, *status.ApprovedPermissions) ||
-			addsSourceHandler(pkg.view.Manifest, manifest)):
-			status.Status = "pending"
-		default:
-			status.Status = "active"
-			status.ActiveDigest = new(pkg.view.Digest)
-			status.ApprovedPermissions = &pkg.view.Permissions
+		status.Status = "active"
+		old := s.compiled[name]
+		if old == nil || !bytes.Equal(old.script, pkg.script) || !bytes.Equal(old.manifest, pkg.manifest) {
 			if err := s.activatePackage(ctx, pkg); err != nil {
 				return status, err
 			}
@@ -374,11 +360,6 @@ func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch 
 	}
 	s.reloads[name] = status
 	return status, nil
-}
-
-func addsSourceHandler(candidate, previous api.PluginManifest) bool {
-	before, after := sourceHandlers(previous), sourceHandlers(candidate)
-	return after.Webhook && !before.Webhook || after.Poll && !before.Poll
 }
 
 func (s *Service) ReadSourceFile(_ context.Context, file string) (api.PluginSourceFile, error) {
@@ -475,7 +456,7 @@ func (s *Service) changeSource(ctx context.Context, file string, change func(*os
 	if err := change(root); err != nil {
 		return zero, err
 	}
-	return s.reloadDraft(ctx, name, "", nil)
+	return s.reloadDraft(ctx, name, nil)
 }
 
 func saveSource(ctx context.Context, root *os.Root, file, content string) error {
@@ -489,118 +470,83 @@ func saveSource(ctx context.Context, root *os.Root, file, content string) error 
 	return replaceFile(ctx, root, file, path.Join(dir, ".dex-"+uuid.New().String()), []byte(content))
 }
 
-// stageSourceRemoval hides the draft from the watcher until the database change commits.
-func (s *Service) stageSourceRemoval(name string) (func(bool) error, error) {
-	if _, builtin := s.builtins[name]; builtin || s.sourceRoot == nil {
-		return func(bool) error { return nil }, nil
+// removeSourceFiles runs under draftMu. Built-ins have no writable files.
+func (s *Service) removeSourceFiles(name string) error {
+	if s.builtins[name] != nil {
+		return nil
 	}
-	return s.stageSourceSwap(name, "", nil)
+	if s.sourceRoot != nil {
+		return removeSourceRoots(s.sourceRoot, name)
+	}
+	if _, err := os.Lstat(s.sourceDir); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	root, err := openSourceRoot(s.sourceDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return removeSourceRoots(root, name)
 }
 
-// installSources replaces the complete tree under draftMu. The watcher must
-// never compile an upload with files left over from a previous version.
-func (s *Service) installSources(ctx context.Context, pkg bundle, entry string, files map[string]string) (api.InstalledPlugin, error) {
-	var zero api.InstalledPlugin
-	name := pkg.view.Manifest.Name
+func removeSourceRoots(root *os.Root, name string) error {
+	for _, file := range sourceRoots(name) {
+		if err := root.RemoveAll(file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// installSources runs under draftMu and verifies the tree before activation.
+func (s *Service) installSources(name, entry string, files map[string]string) (api.PluginReloadStatus, error) {
+	status := api.PluginReloadStatus{}
 	if name == "builtin" {
-		return zero, invalid("reserved plugin name")
+		return status, invalid("reserved plugin name")
 	}
 	target := name
 	if entry != "index.ts" && entry != "index.js" {
 		if len(files) != 1 || entry != name+path.Ext(entry) {
-			return zero, invalid("use the plugin name as the filename or provide index.ts or index.js")
+			return status, invalid("use the plugin name as the filename or provide index.ts or index.js")
 		}
 		target = entry
 	}
-	status := api.PluginReloadStatus{Name: name, Status: "active", ActiveDigest: &pkg.view.Digest, Candidate: &pkg.view, ApprovedPermissions: &pkg.view.Permissions}
+	root := s.sourceRoot
+	if root == nil {
+		var err error
+		root, err = openSourceRoot(s.sourceDir)
+		if err != nil {
+			return status, err
+		}
+		defer root.Close()
+	}
+	if err := removeSourceRoots(root, name); err != nil {
+		return status, err
+	}
+	status = api.PluginReloadStatus{Name: name, Status: "active", Files: []string{}}
 	for _, file := range slices.Sorted(maps.Keys(files)) {
+		body := files[file]
 		if target == name {
 			file = path.Join(name, file)
 		}
+		if err := root.MkdirAll(path.Dir(file), 0700); err != nil {
+			return status, err
+		}
+		handle, err := root.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return status, err
+		}
+		_, err = handle.WriteString(body)
+		if err := errors.Join(err, handle.Close()); err != nil {
+			return status, err
+		}
 		status.Files = append(status.Files, file)
 	}
-	finish, err := s.stageSourceSwap(name, target, files)
-	if err != nil {
-		return zero, err
-	}
-	actual, tree, err := s.gatherSource(name, nil)
+	actual, tree, err := gatherSource(root, name, nil)
 	if err != nil || actual != entry || !maps.Equal(tree, files) {
-		return zero, errors.Join(invalid("invalid plugin source tree"), err, finish(false))
+		return status, errors.Join(invalid("invalid plugin source tree"), err)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.activatePackage(ctx, pkg); err != nil {
-		return zero, errors.Join(err, finish(false))
-	}
-	s.reloads[name] = status
-	if err := finish(true); err != nil {
-		return zero, err
-	}
-	return s.installedByName(ctx, name)
-}
-
-// stageSourceSwap stages replacement files before moving the previous draft.
-// The caller holds draftMu until finish settles the swap.
-func (s *Service) stageSourceSwap(name, target string, files map[string]string) (func(bool) error, error) {
-	root := s.sourceRoot
-	stage := ".upload-" + uuid.New().String()
-	staged := path.Join(stage, ".new")
-	var moved []string
-	published := false
-	var old []string
-	for _, file := range sourceRoots(name) {
-		if _, err := root.Lstat(file); err == nil {
-			old = append(old, file)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-	}
-	if target == "" && len(old) == 0 {
-		return func(bool) error { return nil }, nil
-	}
-	if err := root.Mkdir(stage, 0700); err != nil {
-		return nil, err
-	}
-	finish := func(commit bool) error {
-		if !commit {
-			if published {
-				if err := root.Rename(target, staged); err != nil {
-					return err
-				}
-			}
-			var rollbackErr error
-			for _, file := range moved {
-				rollbackErr = errors.Join(rollbackErr, root.Rename(path.Join(stage, file), file))
-			}
-			if rollbackErr != nil {
-				return rollbackErr
-			}
-		}
-		return root.RemoveAll(stage)
-	}
-	for file, body := range files {
-		tmp := staged
-		if target == name {
-			tmp = path.Join(staged, file)
-			if err := root.MkdirAll(path.Dir(tmp), 0700); err != nil {
-				return nil, errors.Join(err, finish(false))
-			}
-		}
-		if err := root.WriteFile(tmp, []byte(body), 0600); err != nil {
-			return nil, errors.Join(err, finish(false))
-		}
-	}
-	for _, file := range old {
-		if err := root.Rename(file, path.Join(stage, file)); err != nil {
-			return nil, errors.Join(err, finish(false))
-		}
-		moved = append(moved, file)
-	}
-	if target != "" {
-		if err := root.Rename(staged, target); err != nil {
-			return nil, errors.Join(err, finish(false))
-		}
-		published = true
-	}
-	return finish, nil
+	return status, nil
 }

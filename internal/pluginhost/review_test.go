@@ -87,9 +87,7 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 	if err := sqlc.New(conn).CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "bot", Name: "Bot", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	pkg := s.builtins["github"]
-	exec(`INSERT INTO plugins(name, package, script, digest, manifest, sources_enabled) VALUES ('github', ?, ?, ?, ?, 1)`,
-		[]byte{}, pkg.script, pkg.view.Digest, string(pkg.manifest))
+	exec(`INSERT INTO plugins(name, enabled) VALUES ('github', 1)`)
 	exec(`INSERT INTO sources(id, plugin_name, name, enabled, config, bot_id, mode)
 		VALUES ('source', 'github', 'GitHub', 1, '{"repository":"owner/repo"}', 'bot', 'realtime')`)
 	exec(`INSERT INTO events(id, source_id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, disposition)
@@ -139,7 +137,7 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 		{"moved repository", "bot", "source", "event", `UPDATE events SET objects = '[{"type":"pull_request","key":"7"}]'; UPDATE sources SET config = '{"repository":"owner/other"}'`},
 		{"collect-only Source", "bot", "source", "event", `UPDATE sources SET config = '{"repository":"owner/repo"}', mode = 'collect'`},
 		{"disabled Source", "bot", "source", "event", `UPDATE sources SET mode = 'realtime', enabled = 0`},
-		{"other installed package", "bot", "source", "event", `UPDATE sources SET enabled = 1; UPDATE plugins SET digest = 'other'`},
+		{"other installed package", "bot", "source", "event", `INSERT INTO plugins(name, enabled) VALUES ('other', 1); UPDATE sources SET enabled = 1, plugin_name = 'other'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.change != "" {

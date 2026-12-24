@@ -1786,6 +1786,7 @@ test("Integrations pages use flat single-layer cards and aligned controls across
       };
 
       return {
+        surfaces: main.querySelectorAll("[data-workbench-surface]").length,
         nestedTrays: main.querySelectorAll('[data-slot="tray"]').length,
         nestedInsetCards: main.querySelectorAll("[data-workbench-surface] [data-dex-inset-card]").length,
         ctaInTitlebar: Boolean(visibleCta && titlebar.contains(visibleCta)),
@@ -1797,6 +1798,7 @@ test("Integrations pages use flat single-layer cards and aligned controls across
       };
     }, buttonLabel);
 
+    if (section === "plugins") expect(metrics.surfaces, "plugins share one list surface").toBe(1);
     expect(metrics.nestedTrays, `${section} has no nested Tray wrappers`).toBe(0);
     expect(metrics.nestedInsetCards, `${section} has no nested InsetCard inside WorkbenchSurface`).toBe(0);
     expect(metrics.ctaInTitlebar, `${section} desktop CTA sits in content header, not pane titlebar`).toBe(

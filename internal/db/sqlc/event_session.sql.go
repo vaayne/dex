@@ -56,7 +56,7 @@ func (q *Queries) FinishSortingBatch(ctx context.Context, arg FinishSortingBatch
 }
 
 const getEventSessionSource = `-- name: GetEventSessionSource :one
-SELECT s.id, s.plugin_name, s.name, s.enabled, s.config, s.generation, s.bot_id, s.mode, s.interval_seconds, s.preferences, s.consumed_seq, s.last_run, s.last_error, s.poll_cursor, s.polled_at, p.sources_enabled AS module_enabled
+SELECT s.id, s.plugin_name, s.name, s.enabled, s.config, s.generation, s.bot_id, s.mode, s.interval_seconds, s.preferences, s.consumed_seq, s.last_run, s.last_error, s.poll_cursor, s.polled_at, p.enabled AS module_enabled
 FROM sources s JOIN plugins p ON p.name = s.plugin_name
 WHERE s.id = ?
 `
@@ -242,7 +242,7 @@ func (q *Queries) ListIsolatedEventSessions(ctx context.Context) ([]int64, error
 
 const listSortingSources = `-- name: ListSortingSources :many
 SELECT s.id FROM sources s JOIN plugins p ON p.name = s.plugin_name
-WHERE s.enabled = 1 AND p.sources_enabled = 1 AND s.mode <> 'collect'
+WHERE s.enabled = 1 AND p.enabled = 1 AND s.mode <> 'collect'
 ORDER BY s.id
 `
 
