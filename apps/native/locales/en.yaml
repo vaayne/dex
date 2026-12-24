@@ -15,9 +15,8 @@ menuSwitchWorkspace: Switch Workspace…
 menuOpenBoard: Open Board
 menuSearch: Search…
 menuToggleSidebar: Toggle Sidebar
-connectionSubtitle: Use a workspace on this device or connect to a remote Dex server.
 localWorkspace: Local Workspace
-localHelp: Runs privately on this device. No server or token required.
+localHelp: Private to this device. No server or token needed.
 remoteServer: Remote Server
 currentWorkspace: Current
 openLocal: Open Local Workspace
@@ -47,7 +46,7 @@ remoteViewFailed: Could not load the workspace view. Try again.
 offline: Offline. Could not open the Dex server.
 authRequired: Enable authentication on the Dex server, then retry.
 localOffline: Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.
-remoteHelp: Enter the HTTPS address of an existing Dex server that this device can reach.
+remoteHelp: Use the HTTPS address of a Dex server this device can reach.
 macHelp: Use an HTTPS address or Dex on this Mac at 127.0.0.1.
 invalidAddress: Enter a server address with no sign-in details, path, query, or fragment.
 clearFailed: Could not clear the WebView sign-in. Try again.
@@ -64,11 +63,8 @@ quickAskTitle: Quick Ask
 quickAskOpenDex: Open in Dex
 quickAskMainWindow: Open Main Window
 quickAskOfflineTitle: Connect to a workspace
-quickAskOffline: Open the main window to connect before you use Quick Ask.
 quickAskAuthTitle: Sign in with Dex
-quickAskAuth: Sign in in the main window to use Quick Ask.
-quickAskEmptyTitle: Start with a question
-quickAskEmpty: Send a message to Main. You can continue the conversation in Dex.
+quickAskEmptyTitle: Message Main
 quickAskPrompt: Message this Bot…
 quickAskSend: Send
 quickAskStop: Stop
@@ -76,7 +72,6 @@ quickAskWorking: Working…
 quickAskConnecting: Connecting to Main…
 quickAskDisconnected: Connection lost
 quickAskReconnect: Reconnect
-quickAskReconnectDetail: Reconnect to load the latest messages.
 quickAskSendFailed: Could not send. Try again.
 quickAskStopFailed: Could not stop the run. Try again.
 quickAskRunChanged: That run has already changed.

@@ -14,7 +14,7 @@ import { Failure, Spinner } from "./feedback";
 import { Field, Input } from "./form";
 import { Facts, Mono, Note, Panel, Section } from "./page";
 import { Confirm } from "./confirm";
-import { HowToUse, Notifications, Steps, TurnOff } from "./channel-kit";
+import { ChannelState, HowToUse, Notifications, Steps, TurnOff } from "./channel-kit";
 
 const loginText: Record<WechatLogin["status"], string> = {
   wait: "Scan this QR code with WeChat on your phone.",
@@ -82,7 +82,15 @@ export function WechatChannel({ settings }: { settings: Settings }) {
 
   return (
     <>
-      <Section title="Connection" action={account.enabled ? scan : null}>
+      <Section
+        title="Connection"
+        action={
+          <div className="flex items-center gap-2">
+            <ChannelState channel="wechat" state={account.status.state} />
+            {account.enabled ? scan : null}
+          </div>
+        }
+      >
         {account.enabled ? (
           <Panel>
             <Facts rows={[["Bot", <Mono key="bot">{account.botId}</Mono>]]} />
@@ -90,7 +98,6 @@ export function WechatChannel({ settings }: { settings: Settings }) {
         ) : (
           <Panel className="px-4 py-3.5">
             <Steps>
-              <li>Select Connect WeChat. dex shows a QR code.</li>
               <li>Scan the code with WeChat on your phone and confirm.</li>
             </Steps>
             <div className="mt-4">{scan}</div>

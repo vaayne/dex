@@ -141,7 +141,7 @@ func TestUserHidesQuickAskWithoutKeepingLocalRequestsOpen(t *testing.T) {
 	if !view.Config().HideOnBlur {
 		t.Fatal("panel does not hide on blur")
 	}
-	view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+	view.WaitFor(`text:"Message Main"`, 10*time.Second)
 	if !view.Find("id:composer").Focused {
 		t.Fatal("composer did not get focus")
 	}
@@ -150,7 +150,7 @@ func TestUserHidesQuickAskWithoutKeepingLocalRequestsOpen(t *testing.T) {
 	waitQuickAsk(t, ended)
 
 	app.Post(panel.Toggle)
-	view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+	view.WaitFor(`text:"Message Main"`, 10*time.Second)
 	if nsgotest.Target() == "macos" {
 		if !view.WindowState().Focused {
 			t.Log("Did not test native blur: the panel is not a key window.")
@@ -211,7 +211,7 @@ func TestUserKeepsQuickAskDraftAcrossHideAndClearsOnWorkspaceChange(t *testing.T
 	view := app.Surface("index:1")
 	open := func() {
 		app.Post(panel.Toggle)
-		view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+		view.WaitFor(`text:"Message Main"`, 10*time.Second)
 	}
 	hide := func() {
 		view.Key("Escape")
@@ -290,7 +290,7 @@ func TestUserDoesNotRecoverAConfirmedQuickAskDraftAfterHide(t *testing.T) {
 	})
 	app.Post(panel.Toggle)
 	view := app.Surface("index:1")
-	view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+	view.WaitFor(`text:"Message Main"`, 10*time.Second)
 
 	// When the user hides the panel during a send, the local workspace still confirms it.
 	view.Type("id:composer", "Send before hiding")
@@ -302,7 +302,7 @@ func TestUserDoesNotRecoverAConfirmedQuickAskDraftAfterHide(t *testing.T) {
 
 	// Then reopening Quick Ask does not restore the sent draft.
 	app.Post(panel.Toggle)
-	view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+	view.WaitFor(`text:"Message Main"`, 10*time.Second)
 	view.WaitUntil(10*time.Second, func() bool { return view.Find("id:composer").Text == "" })
 }
 
@@ -387,7 +387,7 @@ func TestUserChatsInQuickAskOnASignedInHTTPSServer(t *testing.T) {
 	})
 	native.Post(panel.Toggle)
 	view := native.Surface("index:1")
-	view.WaitFor("text:Start with a question", 15*time.Second)
+	view.WaitFor("text:Message Main", 15*time.Second)
 	view.Type("id:composer", "Hello from HTTPS")
 	view.Key("Return")
 	view.WaitFor("text:echo: Hello from HTTPS", 15*time.Second)

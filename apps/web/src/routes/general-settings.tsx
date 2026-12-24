@@ -19,12 +19,6 @@ export function GeneralSettingsPage() {
       <Section title="Appearance">
         <Panel>
           <div className="flex flex-col gap-3 p-4">
-            <div>
-              <p className="text-sm font-medium text-foreground">Theme</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Follow the system, or always use light or dark.
-              </p>
-            </div>
             <AppearanceSegments />
           </div>
           <div className="hidden lg:block">
@@ -32,7 +26,7 @@ export function GeneralSettingsPage() {
               label="Wide reading width"
               htmlFor="wide-reading-width"
               hintId="wide-reading-width-hint"
-              hint="Expand the desktop chat column from 760px to 1280px."
+              hint="760px → 1280px"
             >
               <Switch
                 id="wide-reading-width"
@@ -57,10 +51,7 @@ export function GeneralSettingsPage() {
           retry={() => void settings.refetch()}
         />
       ) : (
-        <Section
-          title="Bot defaults"
-          caption="New bots copy the default bot’s models and workdir. Existing bots keep their own settings."
-        >
+        <Section title="Bot defaults" caption="Only new Bots inherit these models and workdir.">
           <Panel>
             <ModelSettings settings={settings.data} global />
           </Panel>

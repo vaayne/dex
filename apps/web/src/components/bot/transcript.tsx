@@ -20,7 +20,6 @@ import {
   Server,
   Terminal,
   Trash2,
-  Bell,
   Sparkles,
   SquarePen,
   Zap,
@@ -1669,11 +1668,7 @@ function notificationRow(notice: TimelineNotification) {
       className="dex-rail mt-5 min-w-0 space-y-1.5 py-2.5 pr-3 first:mt-0"
     >
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <Bell size={13} aria-hidden />
         <span className="font-medium text-foreground">Notification</span>
-        <span aria-hidden className="text-muted-foreground/50">
-          ·
-        </span>
         <time className="font-mono tabular-nums" dateTime={time.toISOString()}>
           {time.toLocaleString()}
         </time>

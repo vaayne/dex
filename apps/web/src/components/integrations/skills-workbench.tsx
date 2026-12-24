@@ -1,16 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  BookOpen,
-  ChevronRight,
-  ExternalLink,
-  FileCode2,
-  FileText,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ChevronRight, ExternalLink, FileCode2, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   getBotIntegrationsQueryKey,
   getBotSkillQueryKey,
@@ -51,7 +42,6 @@ import {
   WorkbenchFilterPills,
   WorkbenchSearch,
   WorkbenchSurface,
-  workbenchIconTile,
 } from "./workbench";
 
 export type SkillsWorkbenchScope = { kind: "shared" } | { kind: "bot"; botId: string };
@@ -250,7 +240,7 @@ export function SkillsWorkbench({
               ? `${erroredSkills[0]!.name} has a SKILL.md error`
               : `${erroredSkills.length} skills have SKILL.md errors`
           }
-          description="Invalid skills are skipped from Bot prompts. Open a skill below to inspect or fix SKILL.md."
+          description="Invalid skills are skipped from Bot prompts. Check SKILL.md."
           action={
             <Button
               size="xs"
@@ -281,9 +271,6 @@ export function SkillsWorkbench({
                     className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => setSelected({ name: skill.name, scope: skill.scope })}
                   >
-                    <span className={workbenchIconTile} aria-hidden>
-                      <BookOpen className="size-4" />
-                    </span>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm font-medium text-foreground">{skill.name}</span>
@@ -324,7 +311,6 @@ export function SkillsWorkbench({
         </WorkbenchSurface>
       ) : skills ? (
         <WorkbenchEmpty
-          icon={<BookOpen className="size-4" />}
           title={
             terms
               ? "No matching installed skills"
@@ -419,9 +405,6 @@ export function SkillsWorkbench({
                       key={skill.id}
                       className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-start [overflow-wrap:anywhere]"
                     >
-                      <span className={workbenchIconTile} aria-hidden>
-                        <BookOpen className="size-4" />
-                      </span>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                           <h4 className="text-sm font-medium text-foreground">{skill.name}</h4>

@@ -830,7 +830,6 @@ func root(cx *core.Scope) core.Node {
 											}
 											return locales.Connection(cx)
 										}},
-										core.Text{ContentFunc: label(locales.ConnectionSubtitle), Style: ui.TypeBody, StyleFunc: muted},
 									}},
 									section(locales.LocalWorkspace, locales.LocalHelp, func() bool { return storeOwner.Get() == localWorkspaceTarget },
 										ui.Button{TextFunc: label(locales.OpenLocal), OnPress: func() {

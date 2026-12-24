@@ -56,11 +56,17 @@ export function HeaderBreadcrumb({
 }
 
 function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode }) {
-  const { activity } = useContext(ShellContext);
+  const { activity, sidebar } = useContext(ShellContext);
   const hasRight = Boolean(actions || activity);
+  const empty = title == null && !hasRight && (!sidebar || sidebar.open);
 
   return (
-    <header className="dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar pr-2 pl-3 sm:bg-card sm:px-4">
+    <header
+      className={cn(
+        empty && "sm:hidden",
+        "dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar pr-2 pl-3 sm:bg-card sm:px-4",
+      )}
+    >
       <MobileBackLink />
       <MenuButton />
       <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none max-sm:justify-center max-sm:text-base max-sm:tracking-tight">
@@ -164,8 +170,8 @@ export function MainPane({
 
 type PageProps = {
   headerTitle?: string;
-  /** Suppresses the title-bar echo of the page heading (Board keeps one visible title). */
-  hideHeaderTitle?: boolean;
+  titleInBotBreadcrumb?: boolean;
+
   /** Replaces the title bar text with a path to the parent page. The content keeps the heading. */
   breadcrumb?: ReactNode;
   title: string;
@@ -184,9 +190,7 @@ type PageProps = {
 };
 
 /**
- * A page outside the bot pane: one fluid column on the page ground, a title row, then sections
- * separated by a hairline. No frame around the column and no numbering: the heading names the
- * section, and a rule marks where the next one starts.
+ * Group sections by their headings and spacing.
  */
 export function FramedPage(props: PageProps) {
   const inPane = useContext(InPaneContext);
@@ -206,7 +210,6 @@ export function FramedPage(props: PageProps) {
     contentClassName,
     children,
     headerTitle = title,
-    hideHeaderTitle = false,
     breadcrumb,
   } = props;
 
@@ -214,46 +217,29 @@ export function FramedPage(props: PageProps) {
   const inTitleBar = !breadcrumb;
 
   const barTitle =
-    hideHeaderTitle && !phone ? (
-      ""
-    ) : inTitleBar ? (
-      <div className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold max-sm:text-base max-sm:tracking-tight">
-        {/* The area is visual context. The heading name stays the page title. */}
-        {headerTitle === title ? (
-          // On desktop the bar echoes the content heading as quieter chrome; on mobile it is the sole visible title.
-          <span className="truncate font-medium text-muted-foreground max-sm:font-semibold max-sm:text-foreground">
-            {title}
-          </span>
-        ) : (
-          <>
-            <span aria-hidden className="truncate max-sm:hidden">
-              {headerTitle}
-            </span>
-            <span aria-hidden className="font-normal text-muted-foreground max-sm:hidden">
-              /
-            </span>
-            <span className="truncate font-normal text-muted-foreground max-sm:font-semibold max-sm:text-foreground">
-              {title}
-            </span>
-          </>
-        )}
+    breadcrumb ??
+    (phone !== false || badge || headerTitle !== title ? (
+      <div className="flex min-w-0 items-center gap-2 truncate">
+        {phone !== false ? (
+          <span className={phone == null ? "sm:hidden" : "truncate"}>{title}</span>
+        ) : headerTitle !== title ? (
+          headerTitle
+        ) : null}
         {badge}
       </div>
-    ) : (
-      (breadcrumb ?? headerTitle)
-    );
+    ) : null);
 
   return (
     <MainPane
       headerTitle={barTitle}
-      headerActions={inTitleBar ? actions : undefined}
+      headerActions={inTitleBar && phone ? actions : undefined}
       sideNavigation={sideNavigation}
     >
       <div
         className={cn(
           "w-full px-4 py-5 sm:px-6",
           sideNavigation ? "mr-auto sm:px-8" : "mx-auto",
-          inTitleBar ? "sm:py-6 max-sm:pt-3" : "sm:py-8",
+          inTitleBar && "max-sm:pt-3",
           wide ? "max-w-[1120px]" : "max-w-[816px]",
           contentClassName,
         )}
@@ -261,7 +247,7 @@ export function FramedPage(props: PageProps) {
         {inTitleBar ? (
           <div
             className={cn(
-              "mb-6 flex items-start justify-between gap-4",
+              "mb-4 flex items-start justify-between gap-4",
               description ? "max-sm:mb-4" : "max-sm:sr-only max-sm:mb-0",
             )}
           >
@@ -279,12 +265,14 @@ export function FramedPage(props: PageProps) {
                 </p>
               ) : null}
             </div>
-            {contentActions ? (
-              <div className="hidden shrink-0 flex-wrap items-center gap-2 sm:flex">{contentActions}</div>
+            {contentActions || actions ? (
+              <div className="hidden shrink-0 flex-wrap items-center gap-2 sm:flex">
+                {contentActions ?? actions}
+              </div>
             ) : null}
           </div>
         ) : (
-          <header className="mb-6 flex items-start justify-between gap-4">
+          <header className="mb-4 flex items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1
@@ -305,7 +293,7 @@ export function FramedPage(props: PageProps) {
             {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
           </header>
         )}
-        {toolbar ? <div className="mb-6">{toolbar}</div> : null}
+        {toolbar ? <div className="mb-4">{toolbar}</div> : null}
         {children}
       </div>
     </MainPane>
@@ -313,11 +301,11 @@ export function FramedPage(props: PageProps) {
 }
 
 /**
- * A page inside the bot pane. The tab already names the group, so the title is smaller here; the
- * page still opens with its own heading and one line of description.
+ * On phones the Bot breadcrumb already shows the current page.
  */
 function PanePage({
   title,
+  titleInBotBreadcrumb,
   description,
   badge,
   actions,
@@ -336,13 +324,21 @@ function PanePage({
           contentClassName,
         )}
       >
-        <header className="dex-page-heading mb-6 flex items-start justify-between gap-4">
+        <header
+          className={cn(
+            "dex-page-heading mb-4 flex items-start justify-between gap-4",
+            titleInBotBreadcrumb && !badge && !actions && !description && "max-sm:sr-only",
+          )}
+        >
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="page-title"
                 tabIndex={-1}
-                className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title"
+                className={cn(
+                  "font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  titleInBotBreadcrumb && "max-sm:sr-only",
+                )}
               >
                 {title}
               </h1>
@@ -363,7 +359,7 @@ function PanePage({
   );
 }
 
-/** One section: a heading row, then its content, divided from the next by a hairline. */
+/** Spacing separates sections without an extra rule. */
 export function Section({
   title,
   headingRef,
@@ -380,10 +376,7 @@ export function Section({
   const id = useId();
 
   return (
-    <section
-      aria-labelledby={id}
-      className="dex-section dex-touch:border-0 dex-touch:py-4 border-t border-border py-6 first-of-type:border-t-0 first-of-type:pt-0 last:border-t-0"
-    >
+    <section aria-labelledby={id} className="dex-section pb-5 last:pb-0">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <h2
@@ -453,14 +446,13 @@ export function Facts({ rows, monoLabels = false }: { rows: [string, ReactNode][
   );
 }
 
-/** A panel with a centered title and text, for a list that has no entries. */
-export function Empty({ title, children }: { title: string; children: ReactNode }) {
+/** Keep empty lists close to their filters and actions. */
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <Panel className="px-5 py-8 text-center">
-      <img aria-hidden alt="" src="/assets/dex-avatar.png" className="mx-auto mb-3 size-14 rounded-2xl" />
-      <p className="text-sm font-medium text-foreground">{title}</p>
-      <div className="mx-auto mt-1 max-w-[380px] text-xs text-muted-foreground">{children}</div>
-    </Panel>
+    <div className="py-4 text-sm text-muted-foreground">
+      <p>{title}</p>
+      {children ? <div className="mt-1 text-xs">{children}</div> : null}
+    </div>
   );
 }
 
@@ -487,6 +479,7 @@ export function SettingRow({
   htmlFor,
   hint,
   hintId,
+  inline = false,
   first = false,
   children,
 }: {
@@ -494,13 +487,15 @@ export function SettingRow({
   htmlFor?: string;
   hint?: ReactNode;
   hintId?: string;
+  inline?: boolean;
   first?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
       className={cn(
-        "flex flex-col items-stretch gap-3 px-4 py-3 sm:min-h-14 sm:flex-row sm:items-center",
+        "flex gap-3 px-4 py-3 sm:min-h-14 sm:flex-row sm:items-center",
+        inline ? "items-center" : "flex-col items-stretch",
         !first && "border-t border-border",
       )}
     >
@@ -518,7 +513,9 @@ export function SettingRow({
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center sm:justify-end">{children}</div>
+      <div className={cn("flex shrink-0 items-center sm:justify-end", inline && "max-sm:w-1/2")}>
+        {children}
+      </div>
     </div>
   );
 }

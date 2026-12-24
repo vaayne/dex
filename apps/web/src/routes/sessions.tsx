@@ -141,7 +141,6 @@ export function SessionsPage({
     <FramedPage
       headerTitle="All sessions"
       title="All sessions"
-      description="Find and manage sessions across your Bots."
       toolbar={
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -217,11 +216,7 @@ export function SessionsPage({
           <Loading />
         ) : (
           !filtered.length &&
-          bots.isSuccess && (
-            <Empty title="No matching sessions">
-              Open a session for work that needs a clean context, or change the filters.
-            </Empty>
-          )
+          bots.isSuccess && <Empty title="No matching sessions">Try different filters.</Empty>
         )}
       </div>
     </FramedPage>

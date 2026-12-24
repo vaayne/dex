@@ -91,7 +91,9 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
       page="/settings/runners"
       title="Runners"
       description={
-        query.isSuccess ? `${envs.length + 1} available · ${attentionCount} need attention` : undefined
+        query.isSuccess && attentionCount
+          ? `${attentionCount} ${attentionCount === 1 ? "Runner needs" : "Runners need"} attention`
+          : undefined
       }
       actions={
         <Button size="sm" onClick={() => select({ kind: null })}>
@@ -107,12 +109,11 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         <>
           <Panel className="divide-y divide-border">
             <div className="flex min-h-13 flex-wrap items-center gap-x-3 px-3 py-1.5">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg">
                 <Monitor className="size-4" aria-hidden />
               </span>
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-medium">Local</h3>
-                <p className="text-xs text-muted-foreground">Built-in · This device</p>
               </div>
               <BotAvatarStack bots={usersByEnv.get("local") ?? []} />
               <Button size="sm" variant="outline" onClick={() => select({ id: "local", action: "desktop" })}>
@@ -147,7 +148,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                       className="h-auto min-h-11 min-w-0 flex-1 justify-start gap-3 rounded-lg px-0 text-left"
                       onClick={() => select({ id: env.id })}
                     >
-                      <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg border border-border">
+                      <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg">
                         <Icon className="size-4" aria-hidden />
                         {env.runner?.online ? (
                           <span
@@ -219,7 +220,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
             <p className="mt-3 text-sm text-muted-foreground">No Runner with that ID.</p>
           ) : null}
 
-          <section aria-labelledby={quickId} className="mt-6 space-y-2 border-t border-border pt-3">
+          <section aria-labelledby={quickId} className="mt-4 space-y-2">
             <h2 id={quickId} className="text-xs font-medium text-muted-foreground">
               Quick Connect
             </h2>

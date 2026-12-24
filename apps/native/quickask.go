@@ -59,9 +59,9 @@ func openQuickAsk(cx *core.Scope, workspace func() quickAskWorkspace, showWindow
 			return core.Show{When: w.Visible, Then: func(view *core.Scope) core.Node {
 				switch {
 				case state.needsAuth:
-					return quickAskNotice(view, locales.QuickAskAuthTitle, locales.QuickAskAuth, openMain)
+					return quickAskNotice(view, locales.QuickAskAuthTitle, openMain)
 				case state.client == nil:
-					return quickAskNotice(view, locales.QuickAskOfflineTitle, locales.QuickAskOffline, openMain)
+					return quickAskNotice(view, locales.QuickAskOfflineTitle, openMain)
 				default:
 					return quickAskChat(view, panelCX, state, &saved, openMain, openRoute)
 				}
@@ -70,11 +70,11 @@ func openQuickAsk(cx *core.Scope, workspace func() quickAskWorkspace, showWindow
 	})
 }
 
-func quickAskNotice(cx *core.Scope, title, detail func(*core.Scope) string, openMain func()) core.Node {
+func quickAskNotice(cx *core.Scope, title func(*core.Scope) string, openMain func()) core.Node {
 	return core.View{Style: ui.FillRest, Children: []core.Node{
 		quickAskHeader(cx, nil, nil),
 		core.View{Style: quickAskCenter, Children: []core.Node{
-			quickAskIntro(cx, title, detail),
+			quickAskIntro(cx, title),
 			ui.Button{Text: locales.QuickAskMainWindow(cx), OnPress: openMain},
 		}},
 	}}
@@ -82,12 +82,8 @@ func quickAskNotice(cx *core.Scope, title, detail func(*core.Scope) string, open
 
 var quickAskCenter = core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24), Gap: 16}
 
-func quickAskIntro(cx *core.Scope, title, detail func(*core.Scope) string) core.Node {
-	muted := ui.Colored(ui.ColorsOf(cx).Muted)
-	return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 6, MaxWidth: core.Pt(340)}, Children: []core.Node{
-		core.Text{Content: title(cx), Role: core.RoleHeader, Style: core.Style{FontSize: shellSizes(cx).Title, FontWeight: ui.Semibold, TextAlign: core.TextAlignCenter}},
-		core.Text{Content: detail(cx), Style: core.Style{FontSize: shellSizes(cx).Detail, TextAlign: core.TextAlignCenter}, StyleFunc: muted},
-	}}
+func quickAskIntro(cx *core.Scope, title func(*core.Scope) string) core.Node {
+	return core.Text{Content: title(cx), Role: core.RoleHeader, Style: core.Style{FontSize: shellSizes(cx).Title, FontWeight: ui.Semibold, TextAlign: core.TextAlignCenter}}
 }
 
 func quickAskLine(cx *core.Scope) core.Node {
@@ -98,7 +94,6 @@ func quickAskHeader(cx *core.Scope, bot, open core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} }, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 16), Gap: 8}, Children: []core.Node{
-			ui.Icon(lucide.Zap, 16, colors.Accent),
 			core.Text{Content: locales.QuickAskTitle(cx), Role: core.RoleHeader, Style: core.Style{FontSize: shellSizes(cx).Body, FontWeight: ui.Semibold}},
 			bot,
 			core.View{Style: core.Style{FlexGrow: 1}},
@@ -300,7 +295,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 	}
 
 	return core.Show{When: func() bool { return connection.Get() == quickAskAuth }, Then: func(view *core.Scope) core.Node {
-		return quickAskNotice(view, locales.QuickAskAuthTitle, locales.QuickAskAuth, openMain)
+		return quickAskNotice(view, locales.QuickAskAuthTitle, openMain)
 	}, Else: func(view *core.Scope) core.Node {
 		cycle := func() {
 			list := bots.GetUntracked()
@@ -489,9 +484,10 @@ func quickAskConversation(cx *core.Scope, transcript func() quickAskTranscript, 
 			core.Dynamic(func(view *core.Scope) core.Node {
 				switch connection() {
 				case quickAskReady:
-					return quickAskIntro(view, locales.QuickAskEmptyTitle, locales.QuickAskEmpty)
+					return quickAskIntro(view, locales.QuickAskEmptyTitle)
 				case quickAskDisconnected:
-					return quickAskIntro(view, locales.QuickAskDisconnected, locales.QuickAskReconnectDetail)
+					// The reconnect button already shows the connection state.
+					return nil
 				case quickAskConnecting:
 					return core.Text{Content: locales.QuickAskConnecting(view), Style: ui.TypeBody, StyleFunc: ui.Colored(ui.ColorsOf(view).Muted)}
 				case quickAskAuth:

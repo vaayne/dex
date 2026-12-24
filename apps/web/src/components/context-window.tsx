@@ -44,11 +44,11 @@ export function ContextWindowRow({
         <p className="text-sm font-medium text-foreground">API context window</p>
         <div
           id={id}
-          className="col-span-2 mt-0.5 space-y-0.5 sm:col-span-1 sm:row-start-2 text-xs text-muted-foreground"
+          className="col-span-2 mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 sm:col-span-1 sm:row-start-2 text-xs text-muted-foreground"
           aria-live="polite"
         >
           <p>{limit === undefined ? "Model default" : source + " · " + tokens(limit)}</p>
-          {global ? <p>Applies to bots without an override.</p> : null}
+          {global ? <p>Unless overridden by a Bot.</p> : null}
           {cli ? (
             <p>The primary CLI manages its own context. This limit still applies to API models.</p>
           ) : effective ? (

@@ -2,7 +2,7 @@ import { useListKeyboard } from "../../lib/use-list-keyboard";
 import { useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FolderOpen, Puzzle, Upload } from "lucide-react";
+import { FolderOpen, Upload } from "lucide-react";
 import {
   listBotPluginToolsOptions,
   listPluginLogsOptions,
@@ -163,9 +163,8 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
             </WorkbenchSurface>
           ) : (
             <WorkbenchEmpty
-              icon={<Puzzle className="size-4" />}
               title={filter ? "No matching plugins" : "No plugins"}
-              description={filter ? "Change your search to see more plugins." : "Upload plugin source code."}
+              description={filter ? "Change your search to see more plugins." : null}
             />
           )}
         </>

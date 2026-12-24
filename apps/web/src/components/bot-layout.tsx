@@ -444,6 +444,11 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
               )
             ) : (
               <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
+                {phone && !eventSession ? (
+                  <span className="max-w-28 truncate border-r border-border pr-2 mr-1 text-muted-foreground">
+                    {settings.bot.name}
+                  </span>
+                ) : null}
                 <Link
                   to="/b/$botId"
                   params={{ botId }}

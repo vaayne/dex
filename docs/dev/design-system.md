@@ -122,7 +122,7 @@ For the Atelier review, compare Light and Dark at the same viewport and
 with the same data. Check the floating canvas on desktop browsers and macOS
 desktop hosts, and the full-bleed canvas on Mobile and touch hosts. Capture
 the Chat welcome state, transcript, composer, question receipt at
-390 × 450px, Board KPI cards and trays, and the Settings Switch.
+390 × 450px, Board counts and groups, and the Settings Switch.
 Measure contrast across primary gradients in every state. Check that the
 Switch keeps a 44 × 44px touch target and that ScrollFade clears visible
 keyboard focus. Check reduced motion and forced colors in the browser.

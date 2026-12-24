@@ -7,12 +7,8 @@ import { Failure, Spinner } from "./feedback";
 
 const fields = [
   ["instructions", "Shared", "All sessions. Dreams use only privacy and language preferences."],
-  ["mainInstructions", "Main", "Added to Shared in Main, including scheduled runs in Main."],
-  [
-    "workInstructions",
-    "Work",
-    "Added to Shared in other sessions, including children, Tasks and separate Automation sessions.",
-  ],
+  ["mainInstructions", "Main", "Includes scheduled runs in Main."],
+  ["workInstructions", "Work", "Other sessions, including children, Tasks and separate Automation sessions."],
 ] as const;
 
 export function InstructionsEditor({ saved }: { saved: InstructionDraft }) {

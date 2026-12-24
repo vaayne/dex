@@ -13,7 +13,7 @@ import { WorkdirRow } from "./workdir";
 
 // Pickers open a popover, but they look like the Selects in the same form.
 const pickerClass =
-  "flex h-9 w-full items-center justify-between gap-2 rounded-dex-field border border-input bg-background px-3 text-left text-sm text-foreground outline-none transition-[border-color,background-color] hover:border-ring/50 hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 sm:w-[220px]";
+  "flex min-h-9 max-sm:min-h-11 py-1 w-full items-center justify-between gap-2 rounded-dex-field border border-input bg-background px-3 text-left text-sm text-foreground outline-none transition-[border-color,background-color] hover:border-ring/50 hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 sm:w-[220px]";
 
 function Chevron() {
   return (
@@ -51,8 +51,7 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
         value={bot.modelId ? model : undefined}
         detail={
           bot.provider +
-          "/" +
-          bot.modelId +
+          (model.label === bot.modelId ? "" : "/" + bot.modelId) +
           (model.model?.reasoning ? " · " + thinkingNames[bot.thinkingLevel] : "")
         }
       >
@@ -91,9 +90,12 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
             <button
               type="button"
               className={pickerClass}
+              aria-description={bot.modelId || undefined}
               aria-label={bot.modelId ? "Change model" : "Choose model"}
             >
-              <span className="truncate">{bot.modelId ? model.label : "Choose model"}</span>
+              <span className="min-w-0 whitespace-normal wrap-anywhere">
+                {bot.modelId ? model.label : "Choose model"}
+              </span>
               <Chevron />
             </button>
           }
@@ -125,7 +127,11 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
       <ModelRow
         title="Fallback model"
         value={bot.fallbackModelId ? fallback : undefined}
-        detail={bot.fallbackProvider + "/" + bot.fallbackModelId}
+        detail={
+          fallback.label === bot.fallbackModelId
+            ? bot.fallbackProvider
+            : bot.fallbackProvider + "/" + bot.fallbackModelId
+        }
       >
         {bot.modelId ? (
           <ModelPicker
@@ -153,9 +159,12 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
               <button
                 type="button"
                 className={pickerClass}
+                aria-description={bot.fallbackModelId || undefined}
                 aria-label={bot.fallbackModelId ? "Change fallback" : "Choose fallback"}
               >
-                <span className="truncate">{bot.fallbackModelId ? fallback.label : "Choose fallback"}</span>
+                <span className="min-w-0 whitespace-normal wrap-anywhere">
+                  {bot.fallbackModelId ? fallback.label : "Choose fallback"}
+                </span>
                 <Chevron />
               </button>
             }
@@ -196,6 +205,7 @@ function ModelRow({
 }) {
   return (
     <SettingRow
+      inline
       first={first}
       label={title}
       hint={
@@ -204,9 +214,7 @@ function ModelRow({
             {detail}
             {value.ok ? "" : " · Unavailable"}
           </span>
-        ) : (
-          "None selected"
-        )
+        ) : null
       }
     >
       {children}

@@ -267,14 +267,7 @@ function TaskWorkspace({
       <div className="mx-auto w-full max-w-[760px] space-y-5">
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="font-mono text-xs font-normal">
-                {task.key}
-              </Badge>
-              <span className="text-xs text-muted-foreground">
-                Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
-              </span>
-            </div>
+            <span className="font-mono text-xs text-muted-foreground">{task.key}</span>
             <h2 className="text-2xl leading-tight font-dex-display tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">
               {task.title}
             </h2>
@@ -302,11 +295,7 @@ function TaskWorkspace({
       wide={hasContext}
       breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
       title={task.title}
-      badge={
-        <Badge variant="outline" className="font-mono text-xs font-normal">
-          {task.key}
-        </Badge>
-      }
+
       actions={actionsMenu}
     >
       {body}
@@ -826,7 +815,6 @@ function TaskTimeline({
       <div className="flex items-center gap-2 border-b border-border pb-2">
         <h2 className="text-xs font-medium text-muted-foreground">Timeline</h2>
         <span className="font-mono text-xs text-muted-foreground tabular-nums">{entries.length}</span>
-        <span className="ml-auto text-xs text-muted-foreground">Newest first</span>
       </div>
 
       <ThreadComposer key={task.key} task={task} assigneeName={assigneeName} />
@@ -834,7 +822,7 @@ function TaskTimeline({
       {ordered.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No activity yet.</p>
       ) : (
-        <ol className="relative space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-2 before:w-px before:bg-border">
+        <ol className="divide-y divide-border">
           {ordered.map((entry) => {
             const at = formatDistanceToNow(entry.createdAt, { addSuffix: true });
             const exactTime = new Date(entry.createdAt).toLocaleString();
@@ -848,10 +836,6 @@ function TaskTimeline({
                   key={entry.id}
                   className="relative flex items-baseline justify-between gap-3 py-1 text-xs text-muted-foreground"
                 >
-                  <span
-                    aria-hidden
-                    className="absolute top-2.5 -left-5 size-2 rounded-full border border-muted-foreground/50 bg-background"
-                  />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {compactEntrySummary(entry, botOf)}
                   </span>
@@ -880,60 +864,50 @@ function TaskTimeline({
                     : "You";
 
             return (
-              <li key={entry.id} className="relative">
-                <span
-                  aria-hidden
-                  className={
-                    isExternal
-                      ? "absolute top-3.5 -left-5 size-2 rounded-full bg-muted-foreground/70"
-                      : "absolute top-3.5 -left-5 size-2 rounded-full bg-foreground/75"
-                  }
-                />
-                <Panel>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3.5 py-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
-                      {isExternal ? (
-                        <Badge variant="outline" className="text-xs">
-                          External
-                        </Badge>
-                      ) : (
-                        <span className="font-medium text-foreground">{authorLabel}</span>
-                      )}
-                      {entry.kind !== "external" ? (
-                        <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                          {entryKindLabel[entry.kind]}
-                        </span>
-                      ) : null}
-                      {entry.decision ? (
-                        <span
-                          className={
-                            entry.decision === "approve"
-                              ? "rounded-sm bg-green-tint px-1.5 py-0.5 text-xs font-medium text-green"
-                              : "rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
-                          }
-                        >
-                          {entry.decision === "approve" ? "Approved" : "Requested changes"}
-                        </span>
-                      ) : null}
-                    </div>
-                    <time
-                      dateTime={new Date(entry.createdAt).toISOString()}
-                      title={exactTime}
-                      className="shrink-0 text-xs text-muted-foreground tabular-nums"
-                    >
-                      {at}
-                    </time>
+              <li key={entry.id} className="py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
+                    {isExternal ? (
+                      <Badge variant="outline" className="text-xs">
+                        External
+                      </Badge>
+                    ) : (
+                      <span className="font-medium text-foreground">{authorLabel}</span>
+                    )}
+                    {entry.kind !== "external" && entry.kind !== "note" && !entry.decision ? (
+                      <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                        {entryKindLabel[entry.kind]}
+                      </span>
+                    ) : null}
+                    {entry.decision ? (
+                      <span
+                        className={
+                          entry.decision === "approve"
+                            ? "rounded-sm bg-green-tint px-1.5 py-0.5 text-xs font-medium text-green"
+                            : "rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
+                        }
+                      >
+                        {entry.decision === "approve" ? "Approved" : "Requested changes"}
+                      </span>
+                    ) : null}
                   </div>
-                  {entry.content || attachments?.length ? (
-                    <div className="min-w-0 space-y-3 px-3.5 py-3">
-                      {entry.content ? <MarkdownBody content={entry.content} /> : null}
-                      {attachments?.length && attachmentBotId ? (
-                        <MessageAttachments files={attachments} botId={attachmentBotId} />
-                      ) : null}
-                    </div>
-                  ) : null}
-                </Panel>
+                  <time
+                    dateTime={new Date(entry.createdAt).toISOString()}
+                    title={exactTime}
+                    className="shrink-0 text-xs text-muted-foreground tabular-nums"
+                  >
+                    {at}
+                  </time>
+                </div>
+                {entry.content || attachments?.length ? (
+                  <div className="min-w-0 space-y-3 pt-2">
+                    {entry.content ? <MarkdownBody content={entry.content} /> : null}
+                    {attachments?.length && attachmentBotId ? (
+                      <MessageAttachments files={attachments} botId={attachmentBotId} />
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             );
           })}
@@ -1082,6 +1056,7 @@ function TaskNoteForm({
         >
           <Textarea
             aria-label="Task note"
+            aria-keyshortcuts="Meta+Enter Control+Enter"
             placeholder={active ? `Message ${assigneeName}…` : "Add a note…"}
             value={text}
             maxLength={32000}
@@ -1147,7 +1122,6 @@ function TaskNoteForm({
                   event.target.value = "";
                 }}
               />
-              <span className="text-xs text-muted-foreground pointer-coarse:hidden">⌘↵ to send</span>
             </div>
             <Button
               type="submit"

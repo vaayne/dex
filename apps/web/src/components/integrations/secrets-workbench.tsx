@@ -2,7 +2,7 @@ import { useListKeyboard } from "../../lib/use-list-keyboard";
 import { useMemo, useRef, useState, type Ref } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { KeyRound, Plus, Shield, Trash2 } from "lucide-react";
+import { Plus, Shield, Trash2 } from "lucide-react";
 import {
   deleteVaultMutation,
   getOnePasswordOptions,
@@ -14,7 +14,6 @@ import {
 import type { IntegrationScope, OnePassword, OnePasswordMode } from "../../api/generated/types.gen";
 import { useApp } from "../../lib/app-state";
 import { errorText, queryClient } from "../../lib/queries";
-import { cn } from "../../lib/utils";
 import { Confirm } from "../confirm";
 import { AdaptiveOverlay } from "../dialog";
 import { Failure, Loading, Spinner } from "../feedback";
@@ -29,7 +28,6 @@ import {
   WorkbenchEmpty,
   WorkbenchSearch,
   WorkbenchSurface,
-  workbenchIconTile,
 } from "./workbench";
 
 export type SecretsWorkbenchScope = { kind: "shared" } | { kind: "bot"; botId: string };
@@ -218,9 +216,6 @@ export function SecretsWorkbench({
                       className="flex items-center justify-between gap-2 px-4 py-3 sm:gap-3 [overflow-wrap:anywhere]"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <span className={cn(workbenchIconTile, "hidden sm:flex")} aria-hidden>
-                          <KeyRound className="size-4" />
-                        </span>
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <CopyChip value={`vault:${entry.name}`} ariaLabel={`vault:${entry.name}`} />
@@ -267,12 +262,11 @@ export function SecretsWorkbench({
             </WorkbenchSurface>
           ) : (
             <WorkbenchEmpty
-              icon={<KeyRound className="size-4" />}
               title={terms ? "No matching secrets" : "No secrets at this level."}
               description={
                 terms
                   ? "Try another vault name or clear the search filter."
-                  : "Add a secret to reference it safely via vault:NAME without pasting raw tokens."
+                  : "Reference secrets as vault:NAME."
               }
               action={
                 terms ? (
@@ -318,9 +312,6 @@ export function SecretsWorkbench({
                       className="flex items-center justify-between gap-2 px-4 py-3 sm:gap-3 [overflow-wrap:anywhere]"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <span className={cn(workbenchIconTile, "hidden sm:flex")} aria-hidden>
-                          <KeyRound className="size-4" />
-                        </span>
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <CopyChip value={`vault:${entry.name}`} ariaLabel={`vault:${entry.name}`} />
@@ -463,7 +454,7 @@ function AddSecretDialog({
   return (
     <AdaptiveOverlay
       title={scope === "agent" ? "Add Bot secret" : "Add shared secret"}
-      description="Values are encrypted with age and strictly write-only. Dex never displays a saved secret again."
+      description="Encrypted with age. Saved values cannot be viewed."
       pending={save.isPending}
       onClose={onClose}
       footer={
@@ -522,7 +513,7 @@ function AddSecretDialog({
             />
           )}
         </Field>
-        <Field label="Secret value" hint="Encrypted on save. Cleared from memory immediately.">
+        <Field label="Secret value" hint="Cleared from memory after saving.">
           {({ id, describedBy }) => (
             <Input
               id={id}
@@ -648,7 +639,7 @@ function OnePasswordWorkbench({
   return (
     <Section
       title="1Password"
-      caption="Bots read 1Password references with the op CLI. Dex supplies credentials to tools and never reads secrets itself."
+      caption="Tools and providers use the op CLI to read 1Password references."
       action={
         status ? (
           <StatusBadge status={status.status} label={status.label} tone={status.tone} size="sm" />
@@ -703,17 +694,13 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
           });
         }}
       >
-        <SettingRow
-          first
-          label="Authentication mode"
-          hint="Choose how the op CLI authenticates inside tool runs."
-        >
+        <SettingRow first label="Authentication mode">
           <RadioSegments label="Mode" options={onePasswordModes} value={mode} onChange={setMode} />
         </SettingRow>
 
         {mode === "connect" ? (
           <div className="border-t border-border px-4 py-3.5">
-            <Field label="Connect host" hint="The URL of your 1Password Connect server.">
+            <Field label="Connect server URL">
               {({ id, describedBy }) => (
                 <Input
                   id={id}
@@ -736,7 +723,7 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
               <SavedSecret
                 label={tokenLabel}
                 text="Saved token ••••"
-                hint="Write-only. Dex never displays a saved token."
+                hint="Saved tokens cannot be viewed."
                 action="Replace token"
                 onReplace={() => setReplace(true)}
               />
