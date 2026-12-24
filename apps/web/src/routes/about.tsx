@@ -571,7 +571,7 @@ export function AboutPage() {
 
       <Section
         title="Database backups"
-        caption="Upgrades back up control.sqlite automatically before replacing the binary. You can also take a hot backup anytime."
+        caption="Upgrades back up control.sqlite before replacing the binary."
       >
         <div className="flex flex-col gap-3">
           {backup.isError ? <Failure title="Could not create backup" error={backup.error} /> : null}

@@ -229,25 +229,21 @@ export function BoardPage({
             Board
           </h1>
 
-          <div data-board-kpi-strip className="mb-4 grid grid-cols-3 gap-2.5">
+          <div
+            data-board-kpi-strip
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+          >
             <BoardKpi
               name="needs-you"
               label="Needs you"
               count={tasks.isSuccess && summary.isSuccess && held.isSuccess ? boardNeedsYouCount : "—"}
-              dotClass="bg-orange-solid"
             />
             <BoardKpi
               name="in-progress"
               label="In progress"
               count={tasks.isSuccess ? groups.inProgress.length : "—"}
-              dotClass="bg-green-solid"
             />
-            <BoardKpi
-              name="completed"
-              label="Completed"
-              count={tasks.isSuccess ? completedDoneCount : "—"}
-              dotClass="bg-muted-foreground/50"
-            />
+            <BoardKpi name="completed" label="Completed" count={tasks.isSuccess ? completedDoneCount : "—"} />
           </div>
 
           <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} selectionActive={selectionActive} />
@@ -516,27 +512,12 @@ function BoardUpdates({
 
 const openLaneGridClass = "grid grid-cols-1 gap-5";
 
-function BoardKpi({
-  name,
-  label,
-  count,
-  dotClass,
-}: {
-  name: string;
-  label: string;
-  count: number | "—";
-  dotClass: string;
-}) {
+function BoardKpi({ name, label, count }: { name: string; label: string; count: number | "—" }) {
   return (
-    <InsetCard data-board-kpi={name} className="flex flex-col gap-1 p-3">
-      <div className="flex flex-1 items-start justify-between gap-1 text-xs text-muted-foreground">
-        {label}
-        <span aria-hidden className={cn("mt-1 size-2 shrink-0 rounded-full", dotClass)} />
-      </div>
-      <span className="font-display text-2xl leading-tight font-semibold tracking-[-0.02em] text-foreground tabular-nums">
-        {count}
-      </span>
-    </InsetCard>
+    <div data-board-kpi={name} className="flex items-baseline gap-1">
+      <span>{label}</span>
+      <strong className="font-medium text-foreground tabular-nums">{count}</strong>
+    </div>
   );
 }
 

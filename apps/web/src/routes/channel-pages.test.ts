@@ -58,7 +58,7 @@ async function render(channel: ChannelId, channels = connected) {
   return html;
 }
 
-const sections = ["Connection", "Who can use it", "Notifications", "How to use", "Turn off"];
+const sections = ["Connection", "Who can use it", "Notifications", "Commands and limits", "Turn off"];
 
 test.each(["telegram", "wechat", "feishu"] as const)(
   "user sees the same sections on a connected %s page",

@@ -3,7 +3,7 @@ import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Blocks, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import {
   getBotIntegrationsOptions,
   listBotPluginToolsOptions,
@@ -48,8 +48,9 @@ export function BotPage() {
 
   return (
     <FramedPage
+      titleInBotBreadcrumb
       title="Bot settings"
-      description={saved.data?.bot.name}
+
       badge={
         model && !model.ok && !fallback?.ok ? (
           <Badge variant="secondary" className="h-5 bg-orange-tint px-2 text-xs text-orange">
@@ -68,14 +69,7 @@ function Bot({ settings }: { settings: Settings }) {
 
   return (
     <>
-      <Section
-        title="Profile"
-        caption={
-          botId === "default"
-            ? "General shares this bot’s models and workdir. Its context override applies only to this bot."
-            : "These settings apply to this bot from the next message."
-        }
-      >
+      <div className="pb-5">
         <Panel>
           <BotAvatarSettings bot={settings.bot} />
           <div className="border-t border-border">
@@ -85,12 +79,14 @@ function Bot({ settings }: { settings: Settings }) {
             <ModelSettings key={botId} settings={settings} />
           </div>
         </Panel>
-      </Section>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {botId === "default"
+            ? "Models and workdir also set defaults. Context applies only to this Bot."
+            : "Applies from the next message."}
+        </p>
+      </div>
       <div id="instructions">
-        <Section
-          title="Instructions"
-          caption="Changes apply from the next message. Leave Main or Work empty to use Shared alone."
-        >
+        <Section title="Instructions" caption="From the next message, Main and Work add to Shared.">
           <Panel className="p-1">
             <InstructionsEditor saved={settings.bot} />
           </Panel>
@@ -100,7 +96,11 @@ function Bot({ settings }: { settings: Settings }) {
       <CapabilitiesSection />
       <Section
         title="Delete"
-        caption="Deletion permanently removes this Bot and its private data. Shared Artifacts stay."
+        caption={
+          botId !== "default"
+            ? "Deletion permanently removes this Bot and its private data. Shared Artifacts stay."
+            : undefined
+        }
       >
         <p className="text-sm text-muted-foreground">
           {botId === "default"
@@ -133,29 +133,21 @@ function CapabilitiesSection() {
   ].filter(Boolean);
 
   return (
-    <Section title="Capabilities">
+    <div className="pb-5">
       <Panel>
         <Link
           to="/b/$botId/integrations"
           params={{ botId }}
-          className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-accent/50 dex-touch:min-h-dex-row"
+          className="flex min-h-[52px] flex-wrap items-center gap-3 px-4 py-3 hover:bg-accent/50 dex-touch:min-h-dex-row"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <Blocks size={16} aria-hidden />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium text-foreground">Integrations</span>
-            <span className="block text-xs text-muted-foreground">
-              MCP, Skills, Plugins, and Secrets for this Bot.
-            </span>
-          </span>
+          <span className="flex-1 text-sm font-medium">Integrations</span>
           {summaryParts.length ? (
             <span className="text-xs text-muted-foreground">{summaryParts.join(" · ")}</span>
           ) : null}
           <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
         </Link>
       </Panel>
-    </Section>
+    </div>
   );
 }
 
@@ -186,15 +178,12 @@ function NameRow({ name }: { name: string }) {
           <label htmlFor="bot-name" className="text-sm font-medium text-foreground">
             Name
           </label>
-          <p id="bot-name-hint" className="mt-0.5 text-xs text-muted-foreground">
-            Shown in the sidebar and the composer.
-          </p>
         </div>
         <Input
           id="bot-name"
-          aria-describedby="bot-name-hint"
+
           aria-invalid={save.isError}
-          className="w-full sm:w-[220px]"
+          className="w-1/2 max-sm:min-h-11 sm:w-[220px]"
           value={value}
           disabled={save.isPending}
           onChange={(event) => setDraft(event.target.value)}

@@ -359,13 +359,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
             <StatusLead status={status} beaconTone={meta.beaconTone} />
             <span>{meta.label}</span>
           </span>
-          <span aria-hidden className="text-muted-foreground/50">
-            ·
-          </span>
+
           <span className="shrink-0 font-mono font-semibold text-muted-foreground tabular-nums">{key}</span>
-          <span aria-hidden className="text-muted-foreground/50">
-            ·
-          </span>
+
           <span className="inline-flex min-w-0 items-center gap-1">
             <BotAvatar bot={assigneeBot} className="size-4 rounded-sm" />
             <span className="max-w-24 truncate sm:max-w-32">{assigneeBot.name}</span>

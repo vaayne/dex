@@ -142,11 +142,8 @@ const (
 	textQuickAskOpenDex
 	textQuickAskMainWindow
 	textQuickAskOfflineTitle
-	textQuickAskOffline
 	textQuickAskAuthTitle
-	textQuickAskAuth
 	textQuickAskEmptyTitle
-	textQuickAskEmpty
 	textQuickAskPrompt
 	textQuickAskSend
 	textQuickAskStop
@@ -154,7 +151,6 @@ const (
 	textQuickAskConnecting
 	textQuickAskDisconnected
 	textQuickAskReconnect
-	textQuickAskReconnectDetail
 	textQuickAskSendFailed
 	textQuickAskStopFailed
 	textQuickAskRunChanged
@@ -239,11 +235,8 @@ var keyOfText = [numTexts]string{
 	"quickAskOpenDex",
 	"quickAskMainWindow",
 	"quickAskOfflineTitle",
-	"quickAskOffline",
 	"quickAskAuthTitle",
-	"quickAskAuth",
 	"quickAskEmptyTitle",
-	"quickAskEmpty",
 	"quickAskPrompt",
 	"quickAskSend",
 	"quickAskStop",
@@ -251,7 +244,6 @@ var keyOfText = [numTexts]string{
 	"quickAskConnecting",
 	"quickAskDisconnected",
 	"quickAskReconnect",
-	"quickAskReconnectDetail",
 	"quickAskSendFailed",
 	"quickAskStopFailed",
 	"quickAskRunChanged",
@@ -270,14 +262,14 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarLocal WorkspaceRuns privately on this device. No server or token required.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Enter the HTTPS address of an existing Dex server that this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceOpen the main window to connect before you use Quick Ask.Sign in with DexSign in in the main window to use Quick Ask.Message MainYou can continue this conversation in Dex.Message this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectReconnect to load the latest messages.Could not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.",
+var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.",
 	[]uint16{
 		14, 16, 8, 16, 20, 8, 4, 4, 4, 9, 8, 12, 11, 19, 10, 9,
-		14, 15, 59, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12, 26,
-		54, 56, 64, 54, 63, 51, 21, 17, 5, 13, 13, 45, 39, 52, 117, 77,
-		53, 73, 47, 50, 19, 21, 12, 6, 18, 68, 12, 9, 11, 16, 22, 57,
-		16, 44, 12, 42, 19, 4, 4, 10, 21, 15, 9, 38, 26, 34, 29, 9,
-		4, 14, 10, 9, 23, 14, 13, 12, 11, 11, 45,
+		14, 15, 50, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12, 26,
+		54, 56, 64, 54, 63, 51, 21, 17, 5, 13, 13, 45, 39, 52, 117, 60,
+		53, 73, 47, 50, 19, 21, 12, 6, 18, 68, 12, 9, 11, 16, 22, 16,
+		12, 19, 4, 4, 10, 21, 15, 9, 26, 34, 29, 9, 4, 14, 10, 9,
+		23, 14, 13, 12, 11, 11, 45,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -529,7 +521,7 @@ func LocalWorkspace(cx *core.Scope) string { return textFor(cx, textLocalWorkspa
 // LocalWorkspace is the package's LocalWorkspace in the language of msgs.
 func (msgs Messages) LocalWorkspace() string { return msgs.text(textLocalWorkspace) }
 
-// LocalHelp says "Runs privately on this device. No server or token required."
+// LocalHelp says "Private to this device. No server or token needed."
 // in the language the app shows under cx.
 func LocalHelp(cx *core.Scope) string { return textFor(cx, textLocalHelp) }
 
@@ -773,7 +765,7 @@ func LocalOffline(cx *core.Scope) string { return textFor(cx, textLocalOffline) 
 // LocalOffline is the package's LocalOffline in the language of msgs.
 func (msgs Messages) LocalOffline() string { return msgs.text(textLocalOffline) }
 
-// RemoteHelp says "Enter the HTTPS address of an existing Dex server that this device can reach."
+// RemoteHelp says "Use the HTTPS address of a Dex server this device can reach."
 // in the language the app shows under cx.
 func RemoteHelp(cx *core.Scope) string { return textFor(cx, textRemoteHelp) }
 
@@ -926,13 +918,6 @@ func QuickAskOfflineTitle(cx *core.Scope) string { return textFor(cx, textQuickA
 // QuickAskOfflineTitle is the package's QuickAskOfflineTitle in the language of msgs.
 func (msgs Messages) QuickAskOfflineTitle() string { return msgs.text(textQuickAskOfflineTitle) }
 
-// QuickAskOffline says "Open the main window to connect before you use Quick Ask."
-// in the language the app shows under cx.
-func QuickAskOffline(cx *core.Scope) string { return textFor(cx, textQuickAskOffline) }
-
-// QuickAskOffline is the package's QuickAskOffline in the language of msgs.
-func (msgs Messages) QuickAskOffline() string { return msgs.text(textQuickAskOffline) }
-
 // QuickAskAuthTitle says "Sign in with Dex"
 // in the language the app shows under cx.
 func QuickAskAuthTitle(cx *core.Scope) string { return textFor(cx, textQuickAskAuthTitle) }
@@ -940,26 +925,12 @@ func QuickAskAuthTitle(cx *core.Scope) string { return textFor(cx, textQuickAskA
 // QuickAskAuthTitle is the package's QuickAskAuthTitle in the language of msgs.
 func (msgs Messages) QuickAskAuthTitle() string { return msgs.text(textQuickAskAuthTitle) }
 
-// QuickAskAuth says "Sign in in the main window to use Quick Ask."
-// in the language the app shows under cx.
-func QuickAskAuth(cx *core.Scope) string { return textFor(cx, textQuickAskAuth) }
-
-// QuickAskAuth is the package's QuickAskAuth in the language of msgs.
-func (msgs Messages) QuickAskAuth() string { return msgs.text(textQuickAskAuth) }
-
 // QuickAskEmptyTitle says "Message Main"
 // in the language the app shows under cx.
 func QuickAskEmptyTitle(cx *core.Scope) string { return textFor(cx, textQuickAskEmptyTitle) }
 
 // QuickAskEmptyTitle is the package's QuickAskEmptyTitle in the language of msgs.
 func (msgs Messages) QuickAskEmptyTitle() string { return msgs.text(textQuickAskEmptyTitle) }
-
-// QuickAskEmpty says "You can continue this conversation in Dex."
-// in the language the app shows under cx.
-func QuickAskEmpty(cx *core.Scope) string { return textFor(cx, textQuickAskEmpty) }
-
-// QuickAskEmpty is the package's QuickAskEmpty in the language of msgs.
-func (msgs Messages) QuickAskEmpty() string { return msgs.text(textQuickAskEmpty) }
 
 // QuickAskPrompt says "Message this Bot…"
 // in the language the app shows under cx.
@@ -1009,13 +980,6 @@ func QuickAskReconnect(cx *core.Scope) string { return textFor(cx, textQuickAskR
 
 // QuickAskReconnect is the package's QuickAskReconnect in the language of msgs.
 func (msgs Messages) QuickAskReconnect() string { return msgs.text(textQuickAskReconnect) }
-
-// QuickAskReconnectDetail says "Reconnect to load the latest messages."
-// in the language the app shows under cx.
-func QuickAskReconnectDetail(cx *core.Scope) string { return textFor(cx, textQuickAskReconnectDetail) }
-
-// QuickAskReconnectDetail is the package's QuickAskReconnectDetail in the language of msgs.
-func (msgs Messages) QuickAskReconnectDetail() string { return msgs.text(textQuickAskReconnectDetail) }
 
 // QuickAskSendFailed says "Could not send. Try again."
 // in the language the app shows under cx.

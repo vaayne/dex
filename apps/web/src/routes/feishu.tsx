@@ -12,7 +12,7 @@ import { Button } from "../components/ui/button";
 import { Failure } from "../components/feedback";
 import { Field, Input, Select } from "../components/form";
 import { Facts, Mono, Note, Panel, Section } from "../components/page";
-import { HowToUse, Notifications, Steps, TurnOff } from "../components/channel-kit";
+import { ChannelState, HowToUse, Notifications, Steps, TurnOff } from "../components/channel-kit";
 import { Confirm } from "../components/confirm";
 import type { FeishuSetup } from "../api/generated/types.gen";
 
@@ -192,7 +192,7 @@ export function FeishuChannel() {
               />
             )}
           </Field>
-          <Field label="Private chat status reactions" hint="Show the status on your incoming message.">
+          <Field label="Private chat status reactions">
             {({ id }) => (
               <Select
                 id={id}
@@ -221,7 +221,10 @@ export function FeishuChannel() {
 
   return (
     <>
-      <Section title="Connection">
+      <Section
+        title="Connection"
+        action={saved.data ? <ChannelState channel="feishu" state={saved.data.status} /> : null}
+      >
         {saved.isError ? <Failure title="Cannot read connection" error={saved.error} /> : null}
         {connected ? (
           <>

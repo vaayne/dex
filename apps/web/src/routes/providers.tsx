@@ -69,7 +69,11 @@ export function ProvidersPage() {
     <SettingsPage
       page="/settings/providers"
       title="Providers"
-      description={`${connected.length} connected · ${issues.length} ${issues.length === 1 ? "needs" : "need"} attention`}
+      description={
+        issues.length
+          ? `${issues.length} ${issues.length === 1 ? "provider needs" : "providers need"} attention`
+          : undefined
+      }
       actions={
         <Button onClick={() => setDialog({})} disabled={!settings.data || !bots.data}>
           <Plus aria-hidden /> Add provider

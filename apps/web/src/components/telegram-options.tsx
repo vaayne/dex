@@ -14,7 +14,7 @@ export function TelegramOptionsFields({
       <details>
         <summary className="cursor-pointer text-sm text-muted-foreground">Delivery and status</summary>
         <div className="mt-3 flex flex-col gap-4">
-          <Field label="Silent delivery" hint="Send new bot messages without notification sound.">
+          <Field label="Silent delivery">
             {({ id }) => (
               <Select
                 id={id}
@@ -26,7 +26,7 @@ export function TelegramOptionsFields({
               </Select>
             )}
           </Field>
-          <Field label="Typing status" hint="Show typing while a reply is pending.">
+          <Field label="Typing status">
             {({ id }) => (
               <Select
                 id={id}
@@ -38,7 +38,7 @@ export function TelegramOptionsFields({
               </Select>
             )}
           </Field>
-          <Field label="Private chat status reactions" hint="Show the status on your incoming message.">
+          <Field label="Private chat status reactions">
             {({ id }) => (
               <Select
                 id={id}
@@ -98,7 +98,7 @@ function TranscriptionFields({
         <>
           <Field
             label={`${title} provider ID`}
-            hint="Use a saved custom provider with an explicit base URL and OpenAI-compatible audio support. A chat model does not prove speech support."
+            hint="Requires a custom provider with a base URL and OpenAI-compatible audio."
           >
             {({ id, describedBy }) => (
               <Input

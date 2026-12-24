@@ -180,6 +180,8 @@ keyboard hint and bot filter actions, never a second heading. Needs you is the p
 high-attention group — a section dot plus the per-row reason tag carry it,
 with no left bar, so its card edge aligns with every other group's, and
 narrow screens wrap secondary fields first.
+Show one page title. On phones, put it in the header. On desktop, put
+primary actions beside the content heading. Remove empty header rows.
 Use the heading to name the object. Put its state and primary action next
 to it. Group controls by alignment and spacing. Omit taglines, repeated
 labels, decorative empty cards and instructions that repeat a button.
@@ -544,7 +546,7 @@ Web/native parity. See the scripts for the exact patterns.
 ## 5. Typography and density
 
 - Use `font-display` for large page titles, the Chat welcome heading,
-  Board group titles and KPI numbers, and Markdown h1–h3. The
+  Board group titles, and Markdown h1–h3. The
   `--font-display` stack starts with `Newsreader Variable`, then uses
   New York, Iowan Old Style, Georgia, Songti SC, STSong, Noto Serif CJK SC,
   and the system serif fallback.
@@ -738,8 +740,7 @@ sets the order of the shell and workspace changes.
   round-thumb Switch from the shared skin (E10). Keep four Global Settings areas (`General`,
   `Providers`, `Runners`, and `About`). On desktop Web, open Settings directly
   at General. Show horizontal Settings tabs at the top of the main pane.
-  Keep global navigation and Bots visible. Below 40 rem, open `/settings` as a grouped navigation list (`Preferences`,
-  `Infrastructure`, `About`), then push General, Providers, Runners, or About
+  Keep global navigation and Bots visible. Below 40 rem, open `/settings` as one list of four destinations, then push General, Providers, Runners, or About
   with a Settings back control. Render `AppearanceSegments` as a 3-column
   card selector (`System` / `Light` / `Dark`). Use 44px touch targets on
   Settings pages and 52px touch rows on the Bot Profile `CapabilitiesSection`.
@@ -761,16 +762,19 @@ sets the order of the shell and workspace changes.
   actions), placing the desktop primary action in the content header row
   aligned with the list right edge while keeping a 44 px icon-only button in
   the mobile header. Lead the MCP view with search, status pills (`All`,
-  `Attention`, `Off`), an attention banner when any server fails or needs
-  OAuth, and connected server cards; collapse official presets behind an
+  `Attention`, `Off`), and server rows. Show the issue count on the Attention filter.
+  Keep errors and recovery actions on the affected rows. Collapse official presets behind an
   explicit toggle unless searching or filtering by category.
 - **Bot Profile.** Render Bot settings (`/b/$botId/bot`) as a single-column
-  profile page with no top sub-navigation bar: Profile & Model, Instructions,
+  profile page with no top sub-navigation bar: avatar, name, model, Instructions,
   inline Channels (drilling into per-channel setup), one Capabilities row
   (drilling into Bot Integrations, which stays inside the Bot and shows
-  inherited shared entries alongside Bot overrides), and Delete. Show clickable
+  inherited shared entries alongside Bot overrides), and Delete. On phones,
+  show the Bot name and current page in the bar. Keep model selectors beside
+  their labels. In the Bots list, show activity and unread counts. Show model
+  IDs when filtering. Show clickable
   `Bot / Settings / Page` breadcrumbs on both Web and native shells.
-- **Board.** Use one large serif title and three KPI cards at the top.
+- **Board.** Use one large serif title and one line of counts without cards or dots.
   Compute Needs you, In progress, and Completed or In review counts from
   live Board data. Render each group with a flat section heading above a
   single-layer `InsetCard` (no outer `Tray` wrapper). Align the group edges.

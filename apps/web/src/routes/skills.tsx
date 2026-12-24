@@ -40,15 +40,14 @@ export function BotIntegrationsPage({
 
   return (
     <FramedPage
+      titleInBotBreadcrumb
       title="Integrations"
       description={
         mode === "mcp"
-          ? "Effective MCP servers for this Bot. Reload applies pending changes when the Bot is idle."
-          : mode === "skills"
-            ? "Effective skills for this Bot across Shared, Bot, and Project levels."
-            : mode === "plugins"
-              ? "Choose which plugin tools this Bot can use."
-              : "Bot-scoped write-only secrets override shared secrets with the same name."
+          ? "Reload takes effect when the Bot is idle."
+          : mode === "secrets"
+            ? "Bot secrets override shared secrets with the same name."
+            : undefined
       }
       wide
       toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}

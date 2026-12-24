@@ -1,39 +1,25 @@
 import type { ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Feather, MessageCircle, Send, type LucideIcon } from "lucide-react";
 import {
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
 import { Failure } from "./feedback";
-import { FramedPage, Mono, Note, Panel, Section } from "./page";
+import { Mono, Note, Panel, Section } from "./page";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
 // Every channel page uses this frame and the same sections in the same order: Connection, Who can
-// use it, Notifications, How to use, Turn off. The channel files own only the first two.
+// use it, Notifications, Commands and limits, Turn off. The channel files own only the first two.
 
 export type ChannelId = "telegram" | "wechat" | "feishu";
 
-export const channelInfo: Record<ChannelId, { name: string; icon: LucideIcon }> = {
-  telegram: { name: "Telegram", icon: Send },
-  wechat: { name: "WeChat", icon: MessageCircle },
-  feishu: { name: "Feishu / Lark", icon: Feather },
+export const channelInfo: Record<ChannelId, { name: string }> = {
+  telegram: { name: "Telegram" },
+  wechat: { name: "WeChat" },
+  feishu: { name: "Feishu / Lark" },
 };
-
-export function ChannelIcon({ channel }: { channel: ChannelId }) {
-  const Icon = channelInfo[channel].icon;
-
-  return (
-    <span
-      data-channel-icon={channel}
-      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-    >
-      <Icon size={16} aria-hidden />
-    </span>
-  );
-}
 
 // Feishu reports needs_login until an owner pairs. WeChat reports it when the saved login expires.
 function stateLabel(channel: ChannelId, state: string) {
@@ -50,28 +36,6 @@ export function ChannelState({ channel, state }: { channel: ChannelId; state: st
     >
       {stateLabel(channel, state)}
     </Badge>
-  );
-}
-
-export function ChannelFrame({
-  channel,
-  state,
-  description,
-  children,
-}: {
-  channel: ChannelId;
-  state: string | undefined;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <FramedPage
-      title={channelInfo[channel].name}
-      badge={state ? <ChannelState channel={channel} state={state} /> : null}
-      description={description}
-    >
-      {children}
-    </FramedPage>
   );
 }
 
@@ -148,7 +112,7 @@ export function HowToUse({ channel, children }: { channel: ChannelId; children?:
   const name = channelInfo[channel].name;
 
   return (
-    <Section title="How to use">
+    <div className="pb-5">
       <Panel className="px-4 py-3.5">
         <details>
           <summary className="cursor-pointer text-sm text-foreground">Commands and limits</summary>
@@ -182,7 +146,7 @@ export function HowToUse({ channel, children }: { channel: ChannelId; children?:
           bot can read and change files and run commands on this computer.
         </Note>
       </div>
-    </Section>
+    </div>
   );
 }
 

@@ -116,34 +116,11 @@ export function IntegrationsPage({
     onAdd();
   }
 
-  const sharedServers = query.data?.servers ?? [];
-  const sharedSkills = query.data?.skills ?? [];
-
-  const mcpAttention = sharedServers.filter(
-    (server) =>
-      server.state === "failed" ||
-      Boolean(server.error) ||
-      (server.state !== "disabled" && (server.oauth === "reauthorize" || server.oauth === "authorize")),
-  ).length;
-
-  const pageDescription =
-    mode === "mcp"
-      ? query.data
-        ? `${sharedServers.length} shared ${sharedServers.length === 1 ? "server" : "servers"}${mcpAttention ? ` · ${mcpAttention} ${mcpAttention === 1 ? "needs" : "need"} attention` : ""}`
-        : null
-      : mode === "skills"
-        ? query.data
-          ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"}`
-          : null
-        : mode === "plugins"
-          ? "Manage plugin source code, permissions, and Event subscriptions."
-          : "Shared encrypted vault secrets and 1Password CLI configuration.";
-
   return (
     <FramedPage
       headerTitle="Integrations"
       title="Integrations"
-      description={pageDescription}
+
       wide
       toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
       actions={
@@ -635,7 +612,7 @@ function AddMcpServerDialog({
     <AdaptiveOverlay
       title="Add MCP server"
       finalFocus={finalFocus}
-      description="Add a Streamable HTTP server for all Bots or for one Bot."
+
       pending={saving}
       onClose={onClose}
       footer={
@@ -674,7 +651,10 @@ function AddMcpServerDialog({
             />
           )}
         </Field>
-        <Field label="Server URL" hint="HTTPS, or HTTP on this computer. No user name, password, or query.">
+        <Field
+          label="Server URL"
+          hint="Streamable HTTP. HTTPS, or HTTP on this computer. No user name, password, or query."
+        >
           {({ id, describedBy }) => (
             <Input
               id={id}

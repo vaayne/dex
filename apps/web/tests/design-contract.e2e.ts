@@ -639,7 +639,7 @@ test.describe("design contracts", () => {
               inset: card.hasAttribute("data-dex-inset-card"),
               label: card.firstElementChild?.textContent?.trim(),
               count: Number(number.textContent),
-              font: getComputedStyle(number).fontFamily,
+              height: card.getBoundingClientRect().height,
             };
           },
         );
@@ -667,8 +667,8 @@ test.describe("design contracts", () => {
       ]);
 
       for (const card of board.cards) {
-        expect(card.inset).toBe(true);
-        expect(card.font).toContain("Newsreader");
+        expect(card.inset).toBe(false);
+        expect(card.height).toBeLessThanOrEqual(28);
       }
     } finally {
       await updateTask({
@@ -847,15 +847,16 @@ test.describe("design contracts", () => {
     );
   });
 
-  test("mobile /settings opens the grouped Settings index and desktop /board uses master-detail", async ({
+  test("mobile /settings opens one Settings list and desktop /board uses master-detail", async ({
     app,
     browser,
     screen,
   }) => {
     await browser.setViewport({ width: 390, height: 844 });
     await app.open("/settings");
-    await expect(screen.getByRole("heading", { name: "Preferences" })).toBeVisible();
-    await expect(screen.getByRole("heading", { name: "Infrastructure" })).toBeVisible();
+    await expect(screen.getByRole("link", "Providers", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", "Runners", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", "About", { exact: true })).toBeVisible();
     await expect(screen.getByRole("link", "General")).toBeVisible();
 
     await browser.setViewport({ width: 1280, height: 800 });
@@ -1521,7 +1522,7 @@ test("Board leaves KPI counts unknown until the task request succeeds", async ({
     await route.abort();
   });
 
-  const numbers = browser.locator("[data-board-kpi] > span");
+  const numbers = browser.locator("[data-board-kpi] > strong");
 
   let pending: string[];
 

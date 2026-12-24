@@ -266,7 +266,7 @@ export function SecretsWorkbench({
               description={
                 terms
                   ? "Try another vault name or clear the search filter."
-                  : "Add a secret to reference it safely via vault:NAME without pasting raw tokens."
+                  : "Reference secrets as vault:NAME."
               }
               action={
                 terms ? (
@@ -454,7 +454,7 @@ function AddSecretDialog({
   return (
     <AdaptiveOverlay
       title={scope === "agent" ? "Add Bot secret" : "Add shared secret"}
-      description="Values are encrypted with age and strictly write-only. Dex never displays a saved secret again."
+      description="Encrypted with age. Saved values cannot be viewed."
       pending={save.isPending}
       onClose={onClose}
       footer={
@@ -513,7 +513,7 @@ function AddSecretDialog({
             />
           )}
         </Field>
-        <Field label="Secret value" hint="Encrypted on save. Cleared from memory immediately.">
+        <Field label="Secret value" hint="Cleared from memory after saving.">
           {({ id, describedBy }) => (
             <Input
               id={id}
@@ -639,7 +639,7 @@ function OnePasswordWorkbench({
   return (
     <Section
       title="1Password"
-      caption="Bots read 1Password references with the op CLI. Dex supplies credentials to tools and never reads secrets itself."
+      caption="Tools and providers use the op CLI to read 1Password references."
       action={
         status ? (
           <StatusBadge status={status.status} label={status.label} tone={status.tone} size="sm" />
@@ -694,17 +694,13 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
           });
         }}
       >
-        <SettingRow
-          first
-          label="Authentication mode"
-          hint="Choose how the op CLI authenticates inside tool runs."
-        >
+        <SettingRow first label="Authentication mode">
           <RadioSegments label="Mode" options={onePasswordModes} value={mode} onChange={setMode} />
         </SettingRow>
 
         {mode === "connect" ? (
           <div className="border-t border-border px-4 py-3.5">
-            <Field label="Connect host" hint="The URL of your 1Password Connect server.">
+            <Field label="Connect server URL">
               {({ id, describedBy }) => (
                 <Input
                   id={id}
@@ -727,7 +723,7 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
               <SavedSecret
                 label={tokenLabel}
                 text="Saved token ••••"
-                hint="Write-only. Dex never displays a saved token."
+                hint="Saved tokens cannot be viewed."
                 action="Replace token"
                 onReplace={() => setReplace(true)}
               />
