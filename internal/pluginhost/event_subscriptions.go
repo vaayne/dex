@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
 )
@@ -83,6 +84,13 @@ func (s *Service) subscriptionView(ctx context.Context, row sqlc.EventSubscripti
 		return view, err
 	}
 	view.SessionId = conv.ID
+	if row.NotifyBotID.Valid {
+		view.Processing.NotifyBotId = new(row.NotifyBotID.String)
+		conv, err = s.deliverySession(ctx, row)
+		if err != nil {
+			return view, err
+		}
+	}
 	plugin, err := s.q.GetInstalledPlugin(ctx, row.PluginName)
 	if err != nil {
 		return view, err
@@ -110,7 +118,7 @@ func (s *Service) subscriptionView(ctx context.Context, row sqlc.EventSubscripti
 	case batch.LastError != "":
 		view.ProcessingStatus = new(api.EventSubscriptionProcessingStatus("failed"))
 		view.ProcessingReason = new(batch.LastError)
-	case row.Mode != "collect" && s.EventSessionModelReady != nil && s.EventSessionModelReady(ctx, row.BotID, conv.ID) != nil:
+	case row.Mode != "collect" && s.EventSessionModelReady != nil && s.EventSessionModelReady(ctx, conv.BotID, conv.ID) != nil:
 		view.ProcessingStatus = new(api.EventSubscriptionProcessingStatus("paused"))
 		view.ProcessingReason = new("Sorting requires an available native API model. Intake continues.")
 	}
@@ -183,12 +191,14 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out api.EventSubscription
+	var previous sqlc.EventSubscription
 	enableBuiltin := activateBuiltin && settings.Enabled
 	if id != "" {
 		row, err := s.q.GetEventSubscription(ctx, id)
 		if err != nil {
 			return out, err
 		}
+		previous = row
 		plugin, botID = row.PluginName, row.BotID
 		enableBuiltin = row.Enabled == 0 && settings.Enabled && s.builtins[plugin] != nil
 	}
@@ -241,6 +251,22 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	if err != nil {
 		return out, err
 	}
+	var target sql.NullString
+	if settings.Processing != nil && settings.Processing.NotifyBotId != nil {
+		dest := *settings.Processing.NotifyBotId
+		if pkg != s.builtins["rss"] || mode != "realtime" || dest == "" {
+			return out, invalid("select a Bot for immediate feed notifications")
+		}
+		if dest != botID {
+			target = sql.NullString{String: dest, Valid: true}
+		}
+	} else if mode == "realtime" {
+		if pkg == s.builtins["rss"] && previous.Mode == "collect" {
+			return out, invalid("select a Bot for immediate feed notifications")
+		}
+		// Older editors have no target field. Preserve their existing delivery route.
+		target = previous.NotifyBotID
+	}
 	config, err := json.Marshal(settings.Config)
 	if err != nil {
 		return out, err
@@ -251,6 +277,18 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	if target.Valid {
+		if err := q.LockBotWriter(ctx); err != nil {
+			return out, err
+		}
+		exists, err := q.BotExists(ctx, target.String)
+		if err != nil {
+			return out, err
+		}
+		if !exists {
+			return out, invalid("select an existing notification Bot")
+		}
+	}
 	var subscription sqlc.EventSubscription
 	if id == "" {
 		if err := q.LockBotWriter(ctx); err != nil {
@@ -281,7 +319,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		id = newID
 		subscription, err = q.CreateEventSubscription(ctx, sqlc.CreateEventSubscriptionParams{
 			ID: id, PluginName: plugin, Name: settings.Name, Enabled: flag(settings.Enabled),
-			Config: string(config), BotID: botID, Mode: mode, IntervalSeconds: interval,
+			Config: string(config), BotID: botID, Mode: mode, IntervalSeconds: interval, NotifyBotID: target,
 		})
 		if err != nil {
 			return out, err
@@ -312,16 +350,25 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 	} else {
-		if pkg == s.builtins["rss"] && mode == "realtime" {
+		if pkg == s.builtins["rss"] && (target != previous.NotifyBotID || previous.Mode == "collect" && mode == "realtime" || previous.Mode == "realtime" && mode == "collect") {
+			// Never retry a frozen batch under another Bot or replay a collection gap.
+			if err := q.RetireNotificationBatch(ctx, sqlc.RetireNotificationBatchParams{SubscriptionID: id, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
+				return out, err
+			}
 			if err := q.SkipCollectedHistory(ctx, sql.NullString{String: id, Valid: true}); err != nil {
 				return out, err
 			}
 		}
 		subscription, err = q.UpdateEventSubscription(ctx, sqlc.UpdateEventSubscriptionParams{
 			ID: id, BotID: botID, Name: settings.Name, Enabled: flag(settings.Enabled), Config: string(config),
-			Mode: mode, IntervalSeconds: interval,
+			Mode: mode, IntervalSeconds: interval, NotifyBotID: target,
 		})
 		if err != nil {
+			return out, err
+		}
+	}
+	if target.Valid {
+		if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: target.String, ChannelKey: db.EventChannel(id, botID, target.String), Title: settings.Name, CreatedAt: s.now().UnixMilli()}); err != nil {
 			return out, err
 		}
 	}
@@ -506,6 +553,14 @@ func (s *Service) EventSubscriptionSession(ctx context.Context, id string) (api.
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return api.EventSubscriptionSession{}, err
 	}
+	if row.NotifyBotID.Valid {
+		conv, err := s.deliverySession(ctx, row)
+		return api.EventSubscriptionSession{BotId: conv.BotID, SessionId: conv.ID}, err
+	}
 	conv, err := s.q.GetEventSubscriptionEventSession(ctx, id)
 	return api.EventSubscriptionSession{BotId: conv.BotID, SessionId: conv.ID, ReadOnly: row.ID == ""}, err
+}
+
+func (s *Service) deliverySession(ctx context.Context, row sqlc.EventSubscription) (sqlc.Session, error) {
+	return s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: row.NotifyBotID.String, ChannelKey: db.EventChannel(row.ID, row.BotID, row.NotifyBotID.String)})
 }

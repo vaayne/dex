@@ -853,12 +853,12 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	if isolatedEventSession(c.ChannelKey) {
 		c.RunnerEditable = false
 	}
-	if id, ok := strings.CutPrefix(c.ChannelKey, eventSessionPrefix); ok {
-		_, err := s.q.GetEventSubscription(ctx, id)
+	if id, ok := eventSubscriptionID(c.ChannelKey); ok {
+		src, err := s.q.GetEventSessionEventSubscription(ctx, id)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return Session{}, err
 		}
-		c.SubscriptionID, c.ReadOnly = id, errors.Is(err, sql.ErrNoRows)
+		c.SubscriptionID, c.ReadOnly = id, errors.Is(err, sql.ErrNoRows) || src.BotID != botID
 	}
 	c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 	c.ParentBotID, c.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)

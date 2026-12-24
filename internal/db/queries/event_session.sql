@@ -1,5 +1,8 @@
 -- name: GetEventSessionEventSubscription :one
-SELECT s.*, p.enabled AS module_enabled
+SELECT s.id, s.name, s.enabled, s.mode, s.generation, s.interval_seconds, s.consumed_seq,
+    s.bot_id AS owner_id, CAST(coalesce(s.notify_bot_id,s.bot_id) AS TEXT) AS bot_id,
+    CAST(CASE WHEN s.notify_bot_id IS NULL THEN s.preferences ELSE '' END AS TEXT) AS preferences,
+    p.enabled AS module_enabled
 FROM event_subscriptions s JOIN plugins p ON p.name = s.plugin_name
 WHERE s.id = ?;
 
@@ -49,7 +52,8 @@ WHERE id = @id AND settled_at IS NULL;
 
 -- name: StopSortingBatch :exec
 UPDATE event_batches SET last_error = @last_error, report_event_ids = NULL, report_reason = ''
-WHERE subscription_id = @subscription_id AND settled_at IS NULL;
+WHERE subscription_id = @subscription_id AND settled_at IS NULL
+  AND submission_id IN (SELECT id FROM submissions WHERE session_id = @session_id);
 
 -- name: FinishSortingBatch :exec
 UPDATE event_batches SET settled_at = @settled_at, report_submission_id = @report_submission_id

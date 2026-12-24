@@ -2278,6 +2278,9 @@ type EventSubscriptionProcessing struct {
 	// IntervalSeconds Interval between scheduled processing attempts. Required for scheduled mode.
 	IntervalSeconds *int                            `json:"intervalSeconds,omitempty"`
 	Mode            EventSubscriptionProcessingMode `json:"mode"`
+
+	// NotifyBotId RSS realtime destination. This does not grant archive access.
+	NotifyBotId *string `json:"notifyBotId,omitempty"`
 }
 
 // EventSubscriptionProcessingMode defines model for EventSubscriptionProcessing.Mode.

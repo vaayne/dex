@@ -24,9 +24,11 @@ Open **Integrations → Plugins → RSS** and enter a public HTTPS feed URL.
 Select a source to search all its saved titles. Open a title to read it.
 Use **Notifications** to change delivery for this source. Open **Plugin settings** to manage read access.
 Dex checks the feed and stores the visible articles and cursor together.
-The default Bot owns the subscription. To use a different Bot for immediate
-updates, open **Advanced** and select it before you subscribe. This starts
-an Event Session on new items. It does not send a direct message.
+The default Bot owns a new archive. To notify another Bot, select it in
+**Advanced** when you subscribe or open **Notifications** later. Select a
+Bot and confirm. Dex sends only new events to that Bot’s separate Event
+Session. The original Bot keeps the archive and its session history.
+The destination receives no new tool grants or direct messages.
 Turn off notifications to keep collecting. A change from collect to
 real time skips old entries. Scheduled subscriptions keep their schedule.
 

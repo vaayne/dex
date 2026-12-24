@@ -34,4 +34,9 @@ SELECT count(*) FROM subscription_articles WHERE subscription_id=?;
 -- name: SkipCollectedHistory :exec
 UPDATE event_subscriptions
 SET consumed_seq = max(consumed_seq, coalesce((SELECT max(received_seq) FROM events WHERE subscription_id = @id), 0))
-WHERE id = @id AND mode = 'collect' AND plugin_name = 'rss';
+WHERE id = @id AND plugin_name = 'rss';
+
+-- name: RetireNotificationBatch :exec
+UPDATE event_batches SET settled_at = @now, last_error = 'notification target changed',
+    report_event_ids = NULL, report_reason = ''
+WHERE subscription_id = @subscription_id AND settled_at IS NULL;

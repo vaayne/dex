@@ -3918,6 +3918,10 @@ components:
       required: [mode]
       properties:
         mode: { type: string, enum: [collect, scheduled, realtime] }
+        notifyBotId:
+          type: string
+          minLength: 1
+          description: RSS realtime destination. This does not grant archive access.
         intervalSeconds:
           type: integer
           minimum: 1

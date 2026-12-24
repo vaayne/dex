@@ -111,6 +111,22 @@ func (q *Queries) ReadArticle(ctx context.Context, arg ReadArticleParams) (ReadA
 	return i, err
 }
 
+const retireNotificationBatch = `-- name: RetireNotificationBatch :exec
+UPDATE event_batches SET settled_at = ?1, last_error = 'notification target changed',
+    report_event_ids = NULL, report_reason = ''
+WHERE subscription_id = ?2 AND settled_at IS NULL
+`
+
+type RetireNotificationBatchParams struct {
+	Now            sql.NullInt64 `json:"now"`
+	SubscriptionID string        `json:"subscription_id"`
+}
+
+func (q *Queries) RetireNotificationBatch(ctx context.Context, arg RetireNotificationBatchParams) error {
+	_, err := q.db.ExecContext(ctx, retireNotificationBatch, arg.Now, arg.SubscriptionID)
+	return err
+}
+
 const retryArticle = `-- name: RetryArticle :exec
 UPDATE subscription_articles SET body=?,status=? WHERE article_id=? AND subscription_id=? AND body=''
 `
@@ -229,7 +245,7 @@ func (q *Queries) SearchArchive(ctx context.Context, arg SearchArchiveParams) ([
 const skipCollectedHistory = `-- name: SkipCollectedHistory :exec
 UPDATE event_subscriptions
 SET consumed_seq = max(consumed_seq, coalesce((SELECT max(received_seq) FROM events WHERE subscription_id = ?1), 0))
-WHERE id = ?1 AND mode = 'collect' AND plugin_name = 'rss'
+WHERE id = ?1 AND plugin_name = 'rss'
 `
 
 func (q *Queries) SkipCollectedHistory(ctx context.Context, id sql.NullString) error {

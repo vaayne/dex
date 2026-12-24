@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import type { CreateBotInput, CreateEventSubscriptionInput } from "../src/api/generated/types.gen";
 
 test("shows the feed field before notification options and rejects private feeds", async ({
   app,
@@ -482,4 +483,65 @@ test("limits a new plugin to the selected Bot before installation", async ({ app
   await expect(read).not.toBeChecked();
   await pick.selectOption({ value: id });
   await expect(read).toBeChecked();
+});
+
+test("requires an explicit notification Bot for a collected feed", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+
+  await app.open("/integrations");
+  const origin = new URL(await browser.url());
+
+  if (origin.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
+
+  const create = async (path: string, data: CreateBotInput | CreateEventSubscriptionInput) => {
+    const res = await fetch(new URL(path, origin), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+
+    expect(res.ok).toBe(true);
+
+    const result: { id: string } = await res.json();
+
+    return result;
+  };
+
+  const bot = await create("/api/bots", {
+    name: "Anna fixture",
+    provider: "faux",
+    modelId: "echo",
+    thinkingLevel: "off",
+  });
+
+  const feed = await create("/api/settings/events", {
+    plugin: "rss",
+    name: "Notification fixture",
+    activateBuiltin: true,
+    enabled: true,
+    botId: "default",
+    config: { url: "https://127.0.0.1:1/notification" },
+    processing: { mode: "collect" },
+  });
+
+  await app.open("/integrations");
+  await screen.getByRole("link", "Open RSS", { exact: true }).tap();
+  await screen.getByLabel("Source", { exact: true }).selectOption({ value: feed.id });
+  const off = screen.getByText("Notifications · Off");
+  await off.tap();
+  const picker = screen.getByLabel("Event Session Bot", { exact: true });
+  const enable = screen.getByRole("button", "Enable notifications", { exact: true });
+  await expect(picker).toHaveValue("");
+  await expect(enable).toBeDisabled();
+  await picker.selectOption({ value: bot.id });
+  const path = "/api/settings/events/" + feed.id;
+  const before = await fetch(new URL(path, origin));
+  expect(await before.json()).toMatchObject({ botId: "default", processing: { mode: "collect" } });
+  await enable.tap();
+  await expect(screen.getByText("Notifications · On")).toBeVisible();
+  const session = await fetch(new URL(path + "/session", origin));
+  expect(await session.json()).toMatchObject({ botId: bot.id });
+  await screen.getByRole("button", "Turn off notifications").tap();
+  await expect(off).toBeVisible();
+  await expect(picker).toHaveValue("");
 });

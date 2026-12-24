@@ -31,12 +31,12 @@ FROM event_subscriptions JOIN plugins ON plugins.name = event_subscriptions.plug
 WHERE event_subscriptions.id = ? AND event_subscriptions.enabled = 1 AND plugins.enabled = 1;
 
 -- name: CreateEventSubscription :one
-INSERT INTO event_subscriptions (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds)
-VALUES (@id, @plugin_name, @name, @enabled, @config, @bot_id, @mode, @interval_seconds) RETURNING *;
+INSERT INTO event_subscriptions (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds, notify_bot_id)
+VALUES (@id, @plugin_name, @name, @enabled, @config, @bot_id, @mode, @interval_seconds, @notify_bot_id) RETURNING *;
 
 -- name: UpdateEventSubscription :one
 UPDATE event_subscriptions SET name = @name, enabled = @enabled, config = @config,
-    mode = @mode, interval_seconds = @interval_seconds, generation = generation + 1
+    mode = @mode, interval_seconds = @interval_seconds, notify_bot_id = @notify_bot_id, generation = generation + 1
 WHERE id = @id AND bot_id = @bot_id RETURNING *;
 
 -- name: GetEventSubscriptionEventSession :one

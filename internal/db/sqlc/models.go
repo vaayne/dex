@@ -237,6 +237,7 @@ type EventSubscription struct {
 	LastError       string         `json:"last_error"`
 	PollCursor      sql.NullString `json:"poll_cursor"`
 	PolledAt        sql.NullInt64  `json:"polled_at"`
+	NotifyBotID     sql.NullString `json:"notify_bot_id"`
 }
 
 type FeishuSetting struct {

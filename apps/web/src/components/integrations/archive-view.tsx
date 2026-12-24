@@ -127,7 +127,7 @@ function Subscribe({ name, primary, disabled, refresh, saved }: ViewProps & { sa
   const [notify, setNotify] = useState(false);
   const [target, setTarget] = useState("");
   const owner = bots.data?.bots.find((b) => b.id === "default") ?? bots.data?.bots[0];
-  const botId = notify ? target : owner?.id;
+  const botId = owner?.id;
 
   const add = useMutation({
     mutationFn: () =>
@@ -138,7 +138,7 @@ function Subscribe({ name, primary, disabled, refresh, saved }: ViewProps & { sa
           activateBuiltin: true,
           name: "",
           enabled: true,
-          processing: { mode: notify ? "realtime" : "collect" },
+          processing: notify ? { mode: "realtime", notifyBotId: target } : { mode: "collect" },
           config: { [primary]: url.trim() },
         },
         throwOnError: true,
@@ -171,7 +171,11 @@ function Subscribe({ name, primary, disabled, refresh, saved }: ViewProps & { sa
           value={url}
           onChange={(e) => setUrl(e.target.value)}
         />
-        <Button variant="accent" disabled={disabled || !botId || !url.trim() || add.isPending} type="submit">
+        <Button
+          variant="accent"
+          disabled={disabled || !botId || (notify && !target) || !url.trim() || add.isPending}
+          type="submit"
+        >
           {add.isPending ? "Checking…" : "Subscribe"}
         </Button>
       </div>
@@ -236,6 +240,9 @@ function Reader({
   disabled: boolean;
 }) {
   const bots = useQuery(listBotsOptions());
+  const realtime = s.processing.mode === "realtime";
+  const destination = s.processing.notifyBotId ?? s.botId;
+  const [target, choose] = useState("");
   const reader = useRef<HTMLDivElement>(null);
   const [article, pick] = useState("");
   const [position, page] = useState(0);
@@ -264,9 +271,17 @@ function Reader({
       else
         await updateEventSubscription({
           path,
-          body: { name: s.name, enabled: s.enabled, config: s.config, processing: { mode: action } },
+          body: {
+            name: s.name,
+            enabled: s.enabled,
+            config: s.config,
+            processing: action === "realtime" ? { mode: action, notifyBotId: target } : { mode: action },
+          },
           throwOnError: true,
         });
+    },
+    onSuccess: (_, action) => {
+      if (action === "collect" || action === "realtime") choose("");
     },
     onSettled: async () => {
       await refresh();
@@ -368,18 +383,54 @@ function Reader({
           Notifications ·{" "}
           {s.processing.mode === "scheduled" ? "Scheduled" : s.processing.mode === "realtime" ? "On" : "Off"}
         </summary>
-        {s.processing.mode !== "scheduled" ? (
-          <label className="flex items-center gap-2">
-            <Switch
-              disabled={busy}
-              checked={s.processing.mode === "realtime"}
-              onCheckedChange={(on) => change.mutate(on ? "realtime" : "collect")}
-            />
-            Notify on updates
-          </label>
-        ) : null}
+        {s.processing.mode === "scheduled" ? null : realtime ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>New articles go to {botLabel(bots.data?.bots, destination)}’s Event Session.</span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={change.isPending}
+              onClick={() => change.mutate("collect")}
+            >
+              Turn off notifications
+            </Button>
+          </div>
+        ) : (
+          <>
+            <label className="block font-medium" htmlFor="notify-target">
+              Event Session Bot
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Select
+                id="notify-target"
+                className="min-w-0 flex-1"
+                value={target}
+                disabled={busy}
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">Select a Bot</option>
+                {bots.data?.bots.map(
+                  (bot) =>
+                    bot.id && (
+                      <option key={bot.id} value={bot.id}>
+                        {botLabel(bots.data?.bots, bot.id)}
+                      </option>
+                    ),
+                )}
+              </Select>
+              <Button
+                disabled={busy || !s.enabled || !bots.data?.bots.some((b) => b.id === target)}
+                onClick={() => change.mutate("realtime")}
+              >
+                Enable notifications
+              </Button>
+            </div>
+            {bots.error ? <Failure title="Could not load Bots" error={bots.error} /> : null}
+          </>
+        )}
         <p className="text-muted-foreground">
-          Updates go to the Event Session for {botLabel(bots.data?.bots, s.botId)}. No direct message is sent.
+          {s.processing.mode === "collect" ? "Only new articles go to the selected Event Session. " : ""}No
+          direct messages. Archive access stays with {botLabel(bots.data?.bots, s.botId)}.
         </p>
         <Link
           className={buttonVariants({ variant: "outline", size: "sm" })}

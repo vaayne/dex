@@ -25,3 +25,13 @@ const (
 	// SourceReset is a context reset handoff.
 	SourceReset = "reset"
 )
+
+// EventChannel keeps the original session key for the owner. Each other
+// destination needs its own transcript, even after notifications stop.
+func EventChannel(id, owner, target string) string {
+	key := "event:" + id
+	if target != owner {
+		key += ":" + target
+	}
+	return key
+}

@@ -210,6 +210,10 @@ export type BotPluginToolSelection = {
 export type EventSubscriptionProcessing = {
     mode: 'collect' | 'scheduled' | 'realtime';
     /**
+     * RSS realtime destination. This does not grant archive access.
+     */
+    notifyBotId?: string;
+    /**
      * Interval between scheduled processing attempts. Required for scheduled mode.
      */
     intervalSeconds?: number;
