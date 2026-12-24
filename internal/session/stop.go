@@ -103,8 +103,8 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 	if err := q.InsertStoppedOutboxForSession(ctx, sqlc.InsertStoppedOutboxForSessionParams{BotID: c.BotID, SessionID: c.ID, Now: now.Int64}); err != nil {
 		return "", err
 	}
-	if sourceID, ok := strings.CutPrefix(c.ChannelKey, eventSessionPrefix); ok {
-		if err := q.StopSortingBatch(ctx, sqlc.StopSortingBatchParams{SourceID: sourceID, LastError: eventBatchStopped}); err != nil {
+	if subscriptionID, ok := strings.CutPrefix(c.ChannelKey, eventSessionPrefix); ok {
+		if err := q.StopSortingBatch(ctx, sqlc.StopSortingBatchParams{SubscriptionID: subscriptionID, LastError: eventBatchStopped}); err != nil {
 			return "", err
 		}
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
-func TestUserSourceSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testing.T) {
+func TestUserEventSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -27,7 +27,7 @@ func TestUserSourceSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testin
 		t.Fatal(err)
 	}
 	builtin := pluginhost.Builtin{
-		Manifest: []byte(`{"apiVersion":2,"name":"test","version":"2","sources":{"config":{"schema":{},"secrets":[]},"webhook":{"maxBody":1024}}}`),
+		Manifest: []byte(`{"apiVersion":2,"name":"test","version":"2","events":{"config":{"schema":{},"secrets":[]},"webhook":{"maxBody":1024}}}`),
 		Script:   []byte(`globalThis.dexPlugin = { webhook() { return {response: {status: 204}, events: []}; } };`),
 	}
 	host, err := pluginhost.New(t.Context(), conn, event.New(conn, nil), vaulttest.Open(t, conn, dir), dir, []pluginhost.Builtin{builtin}, nil)
@@ -47,13 +47,13 @@ func TestUserSourceSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := host.CreateSource(ctx, api.CreateSourceRequestObject{Body: &api.CreateSourceInput{
+	subscription, err := host.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: &api.CreateEventSubscriptionInput{
 		Plugin: "test", BotId: "test", Name: "Test Source", Enabled: true, Config: api.PluginConfig{},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := source.(api.CreateSource201JSONResponse).Id
+	id := subscription.(api.CreateEventSubscription201JSONResponse).Id
 	const owner = "synthetic-owner"
 	router := New(Config{PluginHost: host, Token: owner})
 
@@ -62,9 +62,9 @@ func TestUserSourceSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testin
 		method, path, token string
 		want                int
 	}{
-		{http.MethodGet, "/api/settings/sources/" + id, "", http.StatusUnauthorized},
-		{http.MethodGet, "/api/settings/sources/" + id, owner, http.StatusOK},
-		{http.MethodPost, "/hooks/sources/" + id, "", http.StatusNoContent},
+		{http.MethodGet, "/api/settings/events/" + id, "", http.StatusUnauthorized},
+		{http.MethodGet, "/api/settings/events/" + id, owner, http.StatusOK},
+		{http.MethodPost, "/hooks/events/" + id, "", http.StatusNoContent},
 		{http.MethodPost, "/hooks/" + id, "", http.StatusNotFound},
 	} {
 		r := httptest.NewRequestWithContext(ctx, route.method, route.path, nil)

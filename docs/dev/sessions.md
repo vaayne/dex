@@ -454,21 +454,21 @@ a "no answer" reply.
 
 ## Event Sessions
 
-Each Source has one persistent native API Session, keyed by
-`event:<sourceId>`. Open it from the subscription to inspect history or tune
+Each Event subscription has one persistent native API Session, keyed by
+`event:<subscriptionId>`. Open it from the subscription to inspect history or tune
 triage. Dex saves explicit Owner preferences separately and reads them each
 turn. An Owner message can tune triage and cannot grant tools or send a batch
 report. Dex reuses automatic compaction. Event Sessions stay outside the
 normal Session switcher, reuse, delegation, Fork, Dream, and shared memory.
-After Source deletion, the history is read-only.
+After Event subscription deletion, the history is read-only.
 
 The Event Session has access to compaction, `event_read`, and
-`event_report` only. If a compatible native model is unavailable, the Source
+`event_report` only. If a compatible native model is unavailable, the Event subscription
 continues intake. The current batch limits what `event_read` can read.
 There is no global `event_list`.
 
 Triage uses a position separate from the poll cursor. Dex freezes at most one
-open batch per Source, in receive order and within count and byte limits.
+open batch per Event subscription, in receive order and within count and byte limits.
 It creates the batch and its submission in one transaction. Each batch can
 call `event_report({eventIds,reason})` once. An empty list means no report.
 The reason is limited to 300 characters. The host checks membership in the

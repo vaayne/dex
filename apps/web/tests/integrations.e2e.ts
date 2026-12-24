@@ -190,7 +190,7 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
   await expect(screen.getByRole("heading", "MCP", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("combobox")).toHaveCount(0);
-  await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("heading", "Events", { exact: true })).toHaveCount(0);
 
   // A global page has no Bot actions.
   await expect(screen.getByRole("button", "More", { exact: true })).toHaveCount(0);

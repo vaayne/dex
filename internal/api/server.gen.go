@@ -259,6 +259,45 @@ func (e ErrorItemKind) Valid() bool {
 	}
 }
 
+// Defines values for EventSubscriptionProcessingStatus.
+const (
+	EventSubscriptionProcessingStatusFailed EventSubscriptionProcessingStatus = "failed"
+	EventSubscriptionProcessingStatusPaused EventSubscriptionProcessingStatus = "paused"
+)
+
+// Valid indicates whether the value is a known member of the EventSubscriptionProcessingStatus enum.
+func (e EventSubscriptionProcessingStatus) Valid() bool {
+	switch e {
+	case EventSubscriptionProcessingStatusFailed:
+		return true
+	case EventSubscriptionProcessingStatusPaused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EventSubscriptionProcessingMode.
+const (
+	EventSubscriptionProcessingModeCollect   EventSubscriptionProcessingMode = "collect"
+	EventSubscriptionProcessingModeRealtime  EventSubscriptionProcessingMode = "realtime"
+	EventSubscriptionProcessingModeScheduled EventSubscriptionProcessingMode = "scheduled"
+)
+
+// Valid indicates whether the value is a known member of the EventSubscriptionProcessingMode enum.
+func (e EventSubscriptionProcessingMode) Valid() bool {
+	switch e {
+	case EventSubscriptionProcessingModeCollect:
+		return true
+	case EventSubscriptionProcessingModeRealtime:
+		return true
+	case EventSubscriptionProcessingModeScheduled:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FeishuInputTransport.
 const (
 	FeishuInputTransportWebhook   FeishuInputTransport = "webhook"
@@ -982,45 +1021,6 @@ const (
 func (e SnapshotEventType) Valid() bool {
 	switch e {
 	case Snapshot:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SourceProcessingStatus.
-const (
-	SourceProcessingStatusFailed SourceProcessingStatus = "failed"
-	SourceProcessingStatusPaused SourceProcessingStatus = "paused"
-)
-
-// Valid indicates whether the value is a known member of the SourceProcessingStatus enum.
-func (e SourceProcessingStatus) Valid() bool {
-	switch e {
-	case SourceProcessingStatusFailed:
-		return true
-	case SourceProcessingStatusPaused:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SourceProcessingMode.
-const (
-	SourceProcessingModeCollect   SourceProcessingMode = "collect"
-	SourceProcessingModeRealtime  SourceProcessingMode = "realtime"
-	SourceProcessingModeScheduled SourceProcessingMode = "scheduled"
-)
-
-// Valid indicates whether the value is a known member of the SourceProcessingMode enum.
-func (e SourceProcessingMode) Valid() bool {
-	switch e {
-	case SourceProcessingModeCollect:
-		return true
-	case SourceProcessingModeRealtime:
-		return true
-	case SourceProcessingModeScheduled:
 		return true
 	default:
 		return false
@@ -2071,18 +2071,18 @@ type CreateBotInput struct {
 	WorkInstructions *string `json:"workInstructions,omitempty"`
 }
 
-// CreateSourceInput defines model for CreateSourceInput.
-type CreateSourceInput struct {
+// CreateEventSubscriptionInput defines model for CreateEventSubscriptionInput.
+type CreateEventSubscriptionInput struct {
 	BotId   string       `json:"botId"`
 	Config  PluginConfig `json:"config"`
 	Enabled bool         `json:"enabled"`
 	Name    string       `json:"name"`
 
-	// Plugin The installed package with a Sources module.
+	// Plugin The installed package with a Events module.
 	Plugin string `json:"plugin"`
 
 	// Processing Omit to use collect mode.
-	Processing *SourceProcessing `json:"processing,omitempty"`
+	Processing *EventSubscriptionProcessing `json:"processing,omitempty"`
 }
 
 // DesktopAddress defines model for DesktopAddress.
@@ -2118,6 +2118,134 @@ type ErrorItem struct {
 
 // ErrorItemKind defines model for ErrorItem.Kind.
 type ErrorItemKind string
+
+// EventDelivery defines model for EventDelivery.
+type EventDelivery struct {
+	Author *struct {
+		Association *string `json:"association,omitempty"`
+		Login       *string `json:"login,omitempty"`
+	} `json:"author,omitempty"`
+	ChangeKey string `json:"changeKey"`
+	Id        string `json:"id"`
+	Namespace string `json:"namespace"`
+	Objects   []struct {
+		Key  string `json:"key"`
+		Type string `json:"type"`
+	} `json:"objects"`
+	OccurredAt int64   `json:"occurredAt"`
+	ReceiveSeq int64   `json:"receiveSeq"`
+	ReceivedAt int64   `json:"receivedAt"`
+	Revision   *string `json:"revision,omitempty"`
+	Summary    *string `json:"summary,omitempty"`
+	Title      *string `json:"title,omitempty"`
+	Type       string  `json:"type"`
+
+	// Url At most 2048 bytes.
+	Url *string `json:"url,omitempty"`
+}
+
+// EventDeliveryData Untrusted data from the subscription. Render title and summary as plain text.
+type EventDeliveryData struct {
+	Author *struct {
+		Association *string `json:"association,omitempty"`
+		Login       *string `json:"login,omitempty"`
+	} `json:"author,omitempty"`
+	ChangeKey string `json:"changeKey"`
+	Objects   []struct {
+		Key  string `json:"key"`
+		Type string `json:"type"`
+	} `json:"objects"`
+	OccurredAt int64   `json:"occurredAt"`
+	Revision   *string `json:"revision,omitempty"`
+	Summary    *string `json:"summary,omitempty"`
+	Title      *string `json:"title,omitempty"`
+	Type       string  `json:"type"`
+
+	// Url At most 2048 bytes.
+	Url *string `json:"url,omitempty"`
+}
+
+// EventDeliveryPage defines model for EventDeliveryPage.
+type EventDeliveryPage struct {
+	Events []EventDelivery `json:"events"`
+
+	// NextBeforeSeq Pass this value as beforeSeq to read the next page, when present.
+	NextBeforeSeq *int64 `json:"nextBeforeSeq,omitempty"`
+}
+
+// EventSubscription defines model for EventSubscription.
+type EventSubscription struct {
+	BotId             string       `json:"botId"`
+	Config            PluginConfig `json:"config"`
+	ConfiguredSecrets []string     `json:"configuredSecrets"`
+	Enabled           bool         `json:"enabled"`
+
+	// HookPath The public webhook path when the subscription has a webhook.
+	HookPath *string `json:"hookPath,omitempty"`
+	Id       string  `json:"id"`
+
+	// LastError A safe diagnostic about the last intake attempt.
+	LastError  *string                     `json:"lastError,omitempty"`
+	LastRun    *int64                      `json:"lastRun,omitempty"`
+	Name       string                      `json:"name"`
+	Plugin     string                      `json:"plugin"`
+	Processing EventSubscriptionProcessing `json:"processing"`
+
+	// ProcessingReason A safe diagnostic such as no suitable native model or a batch that exhausted its retries.
+	ProcessingReason *string                            `json:"processingReason,omitempty"`
+	ProcessingStatus *EventSubscriptionProcessingStatus `json:"processingStatus,omitempty"`
+
+	// SessionId Use this ID and botId with the Bot Session endpoints to open the Event Session.
+	SessionId int64 `json:"sessionId"`
+}
+
+// EventSubscriptionProcessingStatus defines model for EventSubscription.ProcessingStatus.
+type EventSubscriptionProcessingStatus string
+
+// EventSubscriptionList defines model for EventSubscriptionList.
+type EventSubscriptionList struct {
+	Events []EventSubscription `json:"events"`
+}
+
+// EventSubscriptionPreferences defines model for EventSubscriptionPreferences.
+type EventSubscriptionPreferences struct {
+	// Text Owner preferences stored separately from the Event Session transcript.
+	Text string `json:"text"`
+}
+
+// EventSubscriptionPreview defines model for EventSubscriptionPreview.
+type EventSubscriptionPreview struct {
+	Events []EventDeliveryData `json:"events"`
+}
+
+// EventSubscriptionProcessing defines model for EventSubscriptionProcessing.
+type EventSubscriptionProcessing struct {
+	// IntervalSeconds Interval between scheduled processing attempts. Required for scheduled mode.
+	IntervalSeconds *int                            `json:"intervalSeconds,omitempty"`
+	Mode            EventSubscriptionProcessingMode `json:"mode"`
+}
+
+// EventSubscriptionProcessingMode defines model for EventSubscriptionProcessing.Mode.
+type EventSubscriptionProcessingMode string
+
+// EventSubscriptionSession defines model for EventSubscriptionSession.
+type EventSubscriptionSession struct {
+	BotId string `json:"botId"`
+
+	// ReadOnly The subscription was deleted.
+	ReadOnly  bool  `json:"readOnly"`
+	SessionId int64 `json:"sessionId"`
+}
+
+// EventSubscriptionSettings defines model for EventSubscriptionSettings.
+type EventSubscriptionSettings struct {
+	Config  PluginConfig `json:"config"`
+	Enabled bool         `json:"enabled"`
+	Name    string       `json:"name"`
+
+	// Processing Omit to use collect mode.
+	Processing *EventSubscriptionProcessing `json:"processing,omitempty"`
+}
 
 // Feishu defines model for Feishu.
 type Feishu = feishu.Feishu
@@ -2206,7 +2334,7 @@ type HistoryPage struct {
 type InstalledPlugin struct {
 	Enabled bool `json:"enabled"`
 
-	// Manifest Declare at least one of Sources and Tools.
+	// Manifest Declare at least one of Events and Tools.
 	Manifest PluginManifest     `json:"manifest"`
 	Tools    *PluginToolsStatus `json:"tools,omitempty"`
 }
@@ -2551,6 +2679,27 @@ type PluginEnableInput struct {
 	Enabled bool `json:"enabled"`
 }
 
+// PluginEventsFetch defines model for PluginEventsFetch.
+type PluginEventsFetch struct {
+	AllowPrivateNetwork *bool `json:"allowPrivateNetwork,omitempty"`
+
+	// Origins Allowed HTTPS origins. Polling permits GET and HEAD.
+	Origins []string          `json:"origins"`
+	Targets *PluginToolsFetch `json:"targets,omitempty"`
+}
+
+// PluginEventsModule The event type for which the Owner can create subscriptions.
+type PluginEventsModule struct {
+	Config PluginModuleConfig `json:"config"`
+	Fetch  *PluginEventsFetch `json:"fetch,omitempty"`
+	Poll   *struct {
+		IntervalSeconds int `json:"intervalSeconds"`
+	} `json:"poll,omitempty"`
+	Webhook *struct {
+		MaxBody int `json:"maxBody"`
+	} `json:"webhook,omitempty"`
+}
+
 // PluginList defines model for PluginList.
 type PluginList struct {
 	Available bool                 `json:"available"`
@@ -2569,15 +2718,15 @@ type PluginLogEntry struct {
 // PluginLogEntryLevel defines model for PluginLogEntry.Level.
 type PluginLogEntryLevel string
 
-// PluginManifest Declare at least one of Sources and Tools.
+// PluginManifest Declare at least one of Events and Tools.
 type PluginManifest struct {
 	ApiVersion PluginManifestApiVersion `json:"apiVersion"`
-	Name       string                   `json:"name"`
 
-	// Sources One Source type from which the Owner can create multiple subscriptions.
-	Sources *PluginSourcesModule `json:"sources,omitempty"`
-	Tools   *PluginToolsModule   `json:"tools,omitempty"`
-	Version string               `json:"version"`
+	// Events The event type for which the Owner can create subscriptions.
+	Events  *PluginEventsModule `json:"events,omitempty"`
+	Name    string              `json:"name"`
+	Tools   *PluginToolsModule  `json:"tools,omitempty"`
+	Version string              `json:"version"`
 }
 
 // PluginManifestApiVersion defines model for PluginManifest.ApiVersion.
@@ -2605,7 +2754,7 @@ type PluginPackageInput struct {
 
 // PluginPackageView defines model for PluginPackageView.
 type PluginPackageView struct {
-	// Manifest Declare at least one of Sources and Tools.
+	// Manifest Declare at least one of Events and Tools.
 	Manifest PluginManifest `json:"manifest"`
 }
 
@@ -2630,27 +2779,6 @@ type PluginSourceFile struct {
 	Content  string `json:"content"`
 	Path     string `json:"path"`
 	ReadOnly bool   `json:"readOnly"`
-}
-
-// PluginSourcesFetch defines model for PluginSourcesFetch.
-type PluginSourcesFetch struct {
-	AllowPrivateNetwork *bool `json:"allowPrivateNetwork,omitempty"`
-
-	// Origins Allowed HTTPS origins. Polling permits GET and HEAD.
-	Origins []string          `json:"origins"`
-	Targets *PluginToolsFetch `json:"targets,omitempty"`
-}
-
-// PluginSourcesModule One Source type from which the Owner can create multiple subscriptions.
-type PluginSourcesModule struct {
-	Config PluginModuleConfig  `json:"config"`
-	Fetch  *PluginSourcesFetch `json:"fetch,omitempty"`
-	Poll   *struct {
-		IntervalSeconds int `json:"intervalSeconds"`
-	} `json:"poll,omitempty"`
-	Webhook *struct {
-		MaxBody int `json:"maxBody"`
-	} `json:"webhook,omitempty"`
 }
 
 // PluginToolDefinition defines model for PluginToolDefinition.
@@ -3062,11 +3190,11 @@ type Session struct {
 	// Settings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
 	Settings SessionSettings `json:"settings"`
 
-	// SourceId The subscription for an Event Session. Present on Event Sessions.
-	SourceId  *string `json:"sourceId,omitempty"`
-	TaskKey   *string `json:"taskKey,omitempty"`
-	TaskTitle *string `json:"taskTitle,omitempty"`
-	Title     string  `json:"title"`
+	// SubscriptionId The subscription for an Event Session. Present on Event Sessions.
+	SubscriptionId *string `json:"subscriptionId,omitempty"`
+	TaskKey        *string `json:"taskKey,omitempty"`
+	TaskTitle      *string `json:"taskTitle,omitempty"`
+	Title          string  `json:"title"`
 
 	// ToolStartedAt Legacy start timestamp of the oldest running tool.
 	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
@@ -3305,134 +3433,6 @@ type SnapshotEvent struct {
 
 // SnapshotEventType defines model for SnapshotEvent.Type.
 type SnapshotEventType string
-
-// Source defines model for Source.
-type Source struct {
-	BotId             string       `json:"botId"`
-	Config            PluginConfig `json:"config"`
-	ConfiguredSecrets []string     `json:"configuredSecrets"`
-	Enabled           bool         `json:"enabled"`
-
-	// HookPath The public webhook path when the Source has a webhook.
-	HookPath *string `json:"hookPath,omitempty"`
-	Id       string  `json:"id"`
-
-	// LastError A safe diagnostic about the last intake attempt.
-	LastError  *string          `json:"lastError,omitempty"`
-	LastRun    *int64           `json:"lastRun,omitempty"`
-	Name       string           `json:"name"`
-	Plugin     string           `json:"plugin"`
-	Processing SourceProcessing `json:"processing"`
-
-	// ProcessingReason A safe diagnostic such as no suitable native model or a batch that exhausted its retries.
-	ProcessingReason *string                 `json:"processingReason,omitempty"`
-	ProcessingStatus *SourceProcessingStatus `json:"processingStatus,omitempty"`
-
-	// SessionId Use this ID and botId with the Bot Session endpoints to open the Event Session.
-	SessionId int64 `json:"sessionId"`
-}
-
-// SourceProcessingStatus defines model for Source.ProcessingStatus.
-type SourceProcessingStatus string
-
-// SourceEvent defines model for SourceEvent.
-type SourceEvent struct {
-	Author *struct {
-		Association *string `json:"association,omitempty"`
-		Login       *string `json:"login,omitempty"`
-	} `json:"author,omitempty"`
-	ChangeKey string `json:"changeKey"`
-	Id        string `json:"id"`
-	Namespace string `json:"namespace"`
-	Objects   []struct {
-		Key  string `json:"key"`
-		Type string `json:"type"`
-	} `json:"objects"`
-	OccurredAt int64   `json:"occurredAt"`
-	ReceiveSeq int64   `json:"receiveSeq"`
-	ReceivedAt int64   `json:"receivedAt"`
-	Revision   *string `json:"revision,omitempty"`
-	Summary    *string `json:"summary,omitempty"`
-	Title      *string `json:"title,omitempty"`
-	Type       string  `json:"type"`
-
-	// Url At most 2048 bytes.
-	Url *string `json:"url,omitempty"`
-}
-
-// SourceEventData Untrusted data from the Source. Render title and summary as plain text.
-type SourceEventData struct {
-	Author *struct {
-		Association *string `json:"association,omitempty"`
-		Login       *string `json:"login,omitempty"`
-	} `json:"author,omitempty"`
-	ChangeKey string `json:"changeKey"`
-	Objects   []struct {
-		Key  string `json:"key"`
-		Type string `json:"type"`
-	} `json:"objects"`
-	OccurredAt int64   `json:"occurredAt"`
-	Revision   *string `json:"revision,omitempty"`
-	Summary    *string `json:"summary,omitempty"`
-	Title      *string `json:"title,omitempty"`
-	Type       string  `json:"type"`
-
-	// Url At most 2048 bytes.
-	Url *string `json:"url,omitempty"`
-}
-
-// SourceEventPage defines model for SourceEventPage.
-type SourceEventPage struct {
-	Events []SourceEvent `json:"events"`
-
-	// NextBeforeSeq Pass this value as beforeSeq to read the next page, when present.
-	NextBeforeSeq *int64 `json:"nextBeforeSeq,omitempty"`
-}
-
-// SourceList defines model for SourceList.
-type SourceList struct {
-	Sources []Source `json:"sources"`
-}
-
-// SourcePreferences defines model for SourcePreferences.
-type SourcePreferences struct {
-	// Text Owner preferences stored separately from the Event Session transcript.
-	Text string `json:"text"`
-}
-
-// SourcePreview defines model for SourcePreview.
-type SourcePreview struct {
-	Events []SourceEventData `json:"events"`
-}
-
-// SourceProcessing defines model for SourceProcessing.
-type SourceProcessing struct {
-	// IntervalSeconds Interval between scheduled processing attempts. Required for scheduled mode.
-	IntervalSeconds *int                 `json:"intervalSeconds,omitempty"`
-	Mode            SourceProcessingMode `json:"mode"`
-}
-
-// SourceProcessingMode defines model for SourceProcessing.Mode.
-type SourceProcessingMode string
-
-// SourceSession defines model for SourceSession.
-type SourceSession struct {
-	BotId string `json:"botId"`
-
-	// ReadOnly The subscription was deleted.
-	ReadOnly  bool  `json:"readOnly"`
-	SessionId int64 `json:"sessionId"`
-}
-
-// SourceSettings defines model for SourceSettings.
-type SourceSettings struct {
-	Config  PluginConfig `json:"config"`
-	Enabled bool         `json:"enabled"`
-	Name    string       `json:"name"`
-
-	// Processing Omit to use collect mode.
-	Processing *SourceProcessing `json:"processing,omitempty"`
-}
 
 // SshConfigDiscovery defines model for SshConfigDiscovery.
 type SshConfigDiscovery struct {
@@ -3911,8 +3911,8 @@ type RunnerId = string
 // SessionId defines model for SessionId.
 type SessionId = int64
 
-// SourceId defines model for SourceId.
-type SourceId = string
+// SubscriptionId defines model for SubscriptionId.
+type SubscriptionId = string
 
 // TaskKey defines model for TaskKey.
 type TaskKey = string
@@ -4118,6 +4118,13 @@ type GetSharedSkillParams struct {
 	File *string `form:"file,omitempty" json:"file,omitempty"`
 }
 
+// ListEventDeliveriesParams defines parameters for ListEventDeliveries.
+type ListEventDeliveriesParams struct {
+	// BeforeSeq Return events received before this sequence.
+	BeforeSeq *int64 `form:"beforeSeq,omitempty" json:"beforeSeq,omitempty"`
+	Limit     *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // SearchModelTemplatesParams defines parameters for SearchModelTemplates.
 type SearchModelTemplatesParams struct {
 	Q     *string `form:"q,omitempty" json:"q,omitempty"`
@@ -4174,13 +4181,6 @@ type GetProviderQuotaParams struct {
 
 // GetProviderQuotaParamsMode defines parameters for GetProviderQuota.
 type GetProviderQuotaParamsMode string
-
-// ListSourceEventsParams defines parameters for ListSourceEvents.
-type ListSourceEventsParams struct {
-	// BeforeSeq Return events received before this sequence.
-	BeforeSeq *int64 `form:"beforeSeq,omitempty" json:"beforeSeq,omitempty"`
-	Limit     *int   `form:"limit,omitempty" json:"limit,omitempty"`
-}
 
 // GetSystemLogsParams defines parameters for GetSystemLogs.
 type GetSystemLogsParams struct {
@@ -4352,6 +4352,18 @@ type CreateSessionJSONRequestBody = NewSession
 // SetContextWindowJSONRequestBody defines body for SetContextWindow for application/json ContentType.
 type SetContextWindowJSONRequestBody = ContextWindowInput
 
+// CreateEventSubscriptionJSONRequestBody defines body for CreateEventSubscription for application/json ContentType.
+type CreateEventSubscriptionJSONRequestBody = CreateEventSubscriptionInput
+
+// UpdateEventSubscriptionJSONRequestBody defines body for UpdateEventSubscription for application/json ContentType.
+type UpdateEventSubscriptionJSONRequestBody = EventSubscriptionSettings
+
+// SetEventSubscriptionPreferencesJSONRequestBody defines body for SetEventSubscriptionPreferences for application/json ContentType.
+type SetEventSubscriptionPreferencesJSONRequestBody = EventSubscriptionPreferences
+
+// SetEventSubscriptionSecretJSONRequestBody defines body for SetEventSubscriptionSecret for application/json ContentType.
+type SetEventSubscriptionSecretJSONRequestBody = PluginSecretInput
+
 // ListOarRuntimesJSONRequestBody defines body for ListOarRuntimes for application/json ContentType.
 type ListOarRuntimesJSONRequestBody ListOarRuntimesJSONBody
 
@@ -4393,18 +4405,6 @@ type ProbeRunnerJSONRequestBody = RunnerProbeInput
 
 // UpdateRunnerJSONRequestBody defines body for UpdateRunner for application/json ContentType.
 type UpdateRunnerJSONRequestBody = RunnerInput
-
-// CreateSourceJSONRequestBody defines body for CreateSource for application/json ContentType.
-type CreateSourceJSONRequestBody = CreateSourceInput
-
-// UpdateSourceJSONRequestBody defines body for UpdateSource for application/json ContentType.
-type UpdateSourceJSONRequestBody = SourceSettings
-
-// SetSourcePreferencesJSONRequestBody defines body for SetSourcePreferences for application/json ContentType.
-type SetSourcePreferencesJSONRequestBody = SourcePreferences
-
-// SetSourceSecretJSONRequestBody defines body for SetSourceSecret for application/json ContentType.
-type SetSourceSecretJSONRequestBody = PluginSecretInput
 
 // RestartSystemJSONRequestBody defines body for RestartSystem for application/json ContentType.
 type RestartSystemJSONRequestBody RestartSystemJSONBody
@@ -5445,6 +5445,42 @@ type ServerInterface interface {
 	// (PUT /api/settings/context-window)
 	SetContextWindow(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/settings/events)
+	ListEventSubscriptions(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/settings/events)
+	CreateEventSubscription(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/settings/events/{subscriptionId})
+	DeleteEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
+	// (GET /api/settings/events/{subscriptionId})
+	GetEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
+	// (PUT /api/settings/events/{subscriptionId})
+	UpdateEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
+	// (GET /api/settings/events/{subscriptionId}/deliveries)
+	ListEventDeliveries(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId, params ListEventDeliveriesParams)
+
+	// (GET /api/settings/events/{subscriptionId}/preferences)
+	GetEventSubscriptionPreferences(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
+	// (PUT /api/settings/events/{subscriptionId}/preferences)
+	SetEventSubscriptionPreferences(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
+	// (POST /api/settings/events/{subscriptionId}/preview)
+	PreviewEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
+	// (POST /api/settings/events/{subscriptionId}/retry)
+	RetryEventSubscriptionBatch(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
+	// (PUT /api/settings/events/{subscriptionId}/secrets/{secret})
+	SetEventSubscriptionSecret(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId, secret PluginSecretName)
+
+	// (GET /api/settings/events/{subscriptionId}/session)
+	GetEventSubscriptionSession(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
 	// (GET /api/settings/model-templates)
 	SearchModelTemplates(w http.ResponseWriter, r *http.Request, params SearchModelTemplatesParams)
 
@@ -5537,42 +5573,6 @@ type ServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
-
-	// (GET /api/settings/sources)
-	ListSources(w http.ResponseWriter, r *http.Request)
-
-	// (POST /api/settings/sources)
-	CreateSource(w http.ResponseWriter, r *http.Request)
-
-	// (DELETE /api/settings/sources/{sourceId})
-	DeleteSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
-
-	// (GET /api/settings/sources/{sourceId})
-	GetSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
-
-	// (PUT /api/settings/sources/{sourceId})
-	UpdateSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
-
-	// (GET /api/settings/sources/{sourceId}/events)
-	ListSourceEvents(w http.ResponseWriter, r *http.Request, sourceId SourceId, params ListSourceEventsParams)
-
-	// (GET /api/settings/sources/{sourceId}/preferences)
-	GetSourcePreferences(w http.ResponseWriter, r *http.Request, sourceId SourceId)
-
-	// (PUT /api/settings/sources/{sourceId}/preferences)
-	SetSourcePreferences(w http.ResponseWriter, r *http.Request, sourceId SourceId)
-
-	// (POST /api/settings/sources/{sourceId}/preview)
-	PreviewSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
-
-	// (POST /api/settings/sources/{sourceId}/retry)
-	RetrySourceBatch(w http.ResponseWriter, r *http.Request, sourceId SourceId)
-
-	// (PUT /api/settings/sources/{sourceId}/secrets/{secret})
-	SetSourceSecret(w http.ResponseWriter, r *http.Request, sourceId SourceId, secret PluginSecretName)
-
-	// (GET /api/settings/sources/{sourceId}/session)
-	GetSourceSession(w http.ResponseWriter, r *http.Request, sourceId SourceId)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(w http.ResponseWriter, r *http.Request)
@@ -9122,6 +9122,332 @@ func (siw *ServerInterfaceWrapper) SetContextWindow(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListEventSubscriptions operation middleware
+func (siw *ServerInterfaceWrapper) ListEventSubscriptions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEventSubscriptions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) CreateEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEventSubscription(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) DeleteEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteEventSubscription(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) GetEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEventSubscription(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) UpdateEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateEventSubscription(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListEventDeliveries operation middleware
+func (siw *ServerInterfaceWrapper) ListEventDeliveries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListEventDeliveriesParams
+
+	// ------------- Optional query parameter "beforeSeq" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "beforeSeq", r.URL.Query(), &params.BeforeSeq, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "beforeSeq"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "beforeSeq", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEventDeliveries(w, r, subscriptionId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEventSubscriptionPreferences operation middleware
+func (siw *ServerInterfaceWrapper) GetEventSubscriptionPreferences(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEventSubscriptionPreferences(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetEventSubscriptionPreferences operation middleware
+func (siw *ServerInterfaceWrapper) SetEventSubscriptionPreferences(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetEventSubscriptionPreferences(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) PreviewEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewEventSubscription(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RetryEventSubscriptionBatch operation middleware
+func (siw *ServerInterfaceWrapper) RetryEventSubscriptionBatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RetryEventSubscriptionBatch(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetEventSubscriptionSecret operation middleware
+func (siw *ServerInterfaceWrapper) SetEventSubscriptionSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "secret" -------------
+	var secret PluginSecretName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "secret", r.PathValue("secret"), &secret, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "secret", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetEventSubscriptionSecret(w, r, subscriptionId, secret)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEventSubscriptionSession operation middleware
+func (siw *ServerInterfaceWrapper) GetEventSubscriptionSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEventSubscriptionSession(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchModelTemplates operation middleware
 func (siw *ServerInterfaceWrapper) SearchModelTemplates(w http.ResponseWriter, r *http.Request) {
 
@@ -9863,332 +10189,6 @@ func (siw *ServerInterfaceWrapper) TestRunner(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-// ListSources operation middleware
-func (siw *ServerInterfaceWrapper) ListSources(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSources(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateSource operation middleware
-func (siw *ServerInterfaceWrapper) CreateSource(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateSource(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteSource operation middleware
-func (siw *ServerInterfaceWrapper) DeleteSource(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteSource(w, r, sourceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetSource operation middleware
-func (siw *ServerInterfaceWrapper) GetSource(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetSource(w, r, sourceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UpdateSource operation middleware
-func (siw *ServerInterfaceWrapper) UpdateSource(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateSource(w, r, sourceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListSourceEvents operation middleware
-func (siw *ServerInterfaceWrapper) ListSourceEvents(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListSourceEventsParams
-
-	// ------------- Optional query parameter "beforeSeq" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "beforeSeq", r.URL.Query(), &params.BeforeSeq, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "beforeSeq"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "beforeSeq", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSourceEvents(w, r, sourceId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetSourcePreferences operation middleware
-func (siw *ServerInterfaceWrapper) GetSourcePreferences(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetSourcePreferences(w, r, sourceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetSourcePreferences operation middleware
-func (siw *ServerInterfaceWrapper) SetSourcePreferences(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetSourcePreferences(w, r, sourceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// PreviewSource operation middleware
-func (siw *ServerInterfaceWrapper) PreviewSource(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PreviewSource(w, r, sourceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RetrySourceBatch operation middleware
-func (siw *ServerInterfaceWrapper) RetrySourceBatch(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RetrySourceBatch(w, r, sourceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetSourceSecret operation middleware
-func (siw *ServerInterfaceWrapper) SetSourceSecret(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "secret" -------------
-	var secret PluginSecretName
-
-	err = runtime.BindStyledParameterWithOptions("simple", "secret", r.PathValue("secret"), &secret, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "secret", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetSourceSecret(w, r, sourceId, secret)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetSourceSession operation middleware
-func (siw *ServerInterfaceWrapper) GetSourceSession(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "sourceId" -------------
-	var sourceId SourceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetSourceSession(w, r, sourceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // BackupSystemDatabase operation middleware
 func (siw *ServerInterfaceWrapper) BackupSystemDatabase(w http.ResponseWriter, r *http.Request) {
 
@@ -10727,18 +10727,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/enabled", wrapper.SetPluginEnabled)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/tools/config", wrapper.SetPluginToolsConfig)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/tools/secrets/{secret}", wrapper.SetPluginToolsSecret)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources", wrapper.ListSources)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/sources", wrapper.CreateSource)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/sources/{sourceId}", wrapper.DeleteSource)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources/{sourceId}", wrapper.GetSource)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sources/{sourceId}", wrapper.UpdateSource)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sources/{sourceId}/secrets/{secret}", wrapper.SetSourceSecret)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/sources/{sourceId}/preview", wrapper.PreviewSource)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources/{sourceId}/events", wrapper.ListSourceEvents)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources/{sourceId}/session", wrapper.GetSourceSession)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources/{sourceId}/preferences", wrapper.GetSourcePreferences)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sources/{sourceId}/preferences", wrapper.SetSourcePreferences)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/sources/{sourceId}/retry", wrapper.RetrySourceBatch)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/events", wrapper.ListEventSubscriptions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/events", wrapper.CreateEventSubscription)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/events/{subscriptionId}", wrapper.DeleteEventSubscription)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/events/{subscriptionId}", wrapper.GetEventSubscription)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/events/{subscriptionId}", wrapper.UpdateEventSubscription)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/secrets/{secret}", wrapper.SetEventSubscriptionSecret)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/preview", wrapper.PreviewEventSubscription)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/deliveries", wrapper.ListEventDeliveries)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/session", wrapper.GetEventSubscriptionSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/preferences", wrapper.GetEventSubscriptionPreferences)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/preferences", wrapper.SetEventSubscriptionPreferences)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/retry", wrapper.RetryEventSubscriptionBatch)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/context-window", wrapper.SetContextWindow)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/quiet-hours", wrapper.SetQuietHours)
@@ -17871,6 +17871,466 @@ func (response SetContextWindowdefaultJSONResponse) VisitSetContextWindowRespons
 	return err
 }
 
+type ListEventSubscriptionsRequestObject struct {
+}
+
+type ListEventSubscriptionsResponseObject interface {
+	VisitListEventSubscriptionsResponse(w http.ResponseWriter) error
+}
+
+type ListEventSubscriptions200JSONResponse EventSubscriptionList
+
+func (response ListEventSubscriptions200JSONResponse) VisitListEventSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEventSubscriptionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListEventSubscriptionsdefaultJSONResponse) VisitListEventSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEventSubscriptionRequestObject struct {
+	Body *CreateEventSubscriptionJSONRequestBody
+}
+
+type CreateEventSubscriptionResponseObject interface {
+	VisitCreateEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type CreateEventSubscription201JSONResponse EventSubscription
+
+func (response CreateEventSubscription201JSONResponse) VisitCreateEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateEventSubscriptiondefaultJSONResponse) VisitCreateEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEventSubscriptionRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type DeleteEventSubscriptionResponseObject interface {
+	VisitDeleteEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type DeleteEventSubscription204Response struct {
+}
+
+func (response DeleteEventSubscription204Response) VisitDeleteEventSubscriptionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteEventSubscriptiondefaultJSONResponse) VisitDeleteEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventSubscriptionRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type GetEventSubscriptionResponseObject interface {
+	VisitGetEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type GetEventSubscription200JSONResponse EventSubscription
+
+func (response GetEventSubscription200JSONResponse) VisitGetEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetEventSubscriptiondefaultJSONResponse) VisitGetEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEventSubscriptionRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+	Body           *UpdateEventSubscriptionJSONRequestBody
+}
+
+type UpdateEventSubscriptionResponseObject interface {
+	VisitUpdateEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type UpdateEventSubscription200JSONResponse EventSubscription
+
+func (response UpdateEventSubscription200JSONResponse) VisitUpdateEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateEventSubscriptiondefaultJSONResponse) VisitUpdateEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEventDeliveriesRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+	Params         ListEventDeliveriesParams
+}
+
+type ListEventDeliveriesResponseObject interface {
+	VisitListEventDeliveriesResponse(w http.ResponseWriter) error
+}
+
+type ListEventDeliveries200JSONResponse EventDeliveryPage
+
+func (response ListEventDeliveries200JSONResponse) VisitListEventDeliveriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEventDeliveriesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListEventDeliveriesdefaultJSONResponse) VisitListEventDeliveriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventSubscriptionPreferencesRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type GetEventSubscriptionPreferencesResponseObject interface {
+	VisitGetEventSubscriptionPreferencesResponse(w http.ResponseWriter) error
+}
+
+type GetEventSubscriptionPreferences200JSONResponse EventSubscriptionPreferences
+
+func (response GetEventSubscriptionPreferences200JSONResponse) VisitGetEventSubscriptionPreferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventSubscriptionPreferencesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetEventSubscriptionPreferencesdefaultJSONResponse) VisitGetEventSubscriptionPreferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetEventSubscriptionPreferencesRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+	Body           *SetEventSubscriptionPreferencesJSONRequestBody
+}
+
+type SetEventSubscriptionPreferencesResponseObject interface {
+	VisitSetEventSubscriptionPreferencesResponse(w http.ResponseWriter) error
+}
+
+type SetEventSubscriptionPreferences200JSONResponse EventSubscriptionPreferences
+
+func (response SetEventSubscriptionPreferences200JSONResponse) VisitSetEventSubscriptionPreferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetEventSubscriptionPreferencesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetEventSubscriptionPreferencesdefaultJSONResponse) VisitSetEventSubscriptionPreferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewEventSubscriptionRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type PreviewEventSubscriptionResponseObject interface {
+	VisitPreviewEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type PreviewEventSubscription200JSONResponse EventSubscriptionPreview
+
+func (response PreviewEventSubscription200JSONResponse) VisitPreviewEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreviewEventSubscriptiondefaultJSONResponse) VisitPreviewEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryEventSubscriptionBatchRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type RetryEventSubscriptionBatchResponseObject interface {
+	VisitRetryEventSubscriptionBatchResponse(w http.ResponseWriter) error
+}
+
+type RetryEventSubscriptionBatch200JSONResponse EventSubscription
+
+func (response RetryEventSubscriptionBatch200JSONResponse) VisitRetryEventSubscriptionBatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryEventSubscriptionBatchdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RetryEventSubscriptionBatchdefaultJSONResponse) VisitRetryEventSubscriptionBatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetEventSubscriptionSecretRequestObject struct {
+	SubscriptionId SubscriptionId   `json:"subscriptionId"`
+	Secret         PluginSecretName `json:"secret"`
+	Body           *SetEventSubscriptionSecretJSONRequestBody
+}
+
+type SetEventSubscriptionSecretResponseObject interface {
+	VisitSetEventSubscriptionSecretResponse(w http.ResponseWriter) error
+}
+
+type SetEventSubscriptionSecret204Response struct {
+}
+
+func (response SetEventSubscriptionSecret204Response) VisitSetEventSubscriptionSecretResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetEventSubscriptionSecretdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetEventSubscriptionSecretdefaultJSONResponse) VisitSetEventSubscriptionSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventSubscriptionSessionRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type GetEventSubscriptionSessionResponseObject interface {
+	VisitGetEventSubscriptionSessionResponse(w http.ResponseWriter) error
+}
+
+type GetEventSubscriptionSession200JSONResponse EventSubscriptionSession
+
+func (response GetEventSubscriptionSession200JSONResponse) VisitGetEventSubscriptionSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventSubscriptionSessiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetEventSubscriptionSessiondefaultJSONResponse) VisitGetEventSubscriptionSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SearchModelTemplatesRequestObject struct {
 	Params SearchModelTemplatesParams
 }
@@ -19385,466 +19845,6 @@ func (response TestRunnerdefaultJSONResponse) VisitTestRunnerResponse(w http.Res
 	return err
 }
 
-type ListSourcesRequestObject struct {
-}
-
-type ListSourcesResponseObject interface {
-	VisitListSourcesResponse(w http.ResponseWriter) error
-}
-
-type ListSources200JSONResponse SourceList
-
-func (response ListSources200JSONResponse) VisitListSourcesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListSourcesdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListSourcesdefaultJSONResponse) VisitListSourcesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateSourceRequestObject struct {
-	Body *CreateSourceJSONRequestBody
-}
-
-type CreateSourceResponseObject interface {
-	VisitCreateSourceResponse(w http.ResponseWriter) error
-}
-
-type CreateSource201JSONResponse Source
-
-func (response CreateSource201JSONResponse) VisitCreateSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateSourcedefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response CreateSourcedefaultJSONResponse) VisitCreateSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteSourceRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-}
-
-type DeleteSourceResponseObject interface {
-	VisitDeleteSourceResponse(w http.ResponseWriter) error
-}
-
-type DeleteSource204Response struct {
-}
-
-func (response DeleteSource204Response) VisitDeleteSourceResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DeleteSourcedefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response DeleteSourcedefaultJSONResponse) VisitDeleteSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSourceRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-}
-
-type GetSourceResponseObject interface {
-	VisitGetSourceResponse(w http.ResponseWriter) error
-}
-
-type GetSource200JSONResponse Source
-
-func (response GetSource200JSONResponse) VisitGetSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSourcedefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetSourcedefaultJSONResponse) VisitGetSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateSourceRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-	Body     *UpdateSourceJSONRequestBody
-}
-
-type UpdateSourceResponseObject interface {
-	VisitUpdateSourceResponse(w http.ResponseWriter) error
-}
-
-type UpdateSource200JSONResponse Source
-
-func (response UpdateSource200JSONResponse) VisitUpdateSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateSourcedefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response UpdateSourcedefaultJSONResponse) VisitUpdateSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListSourceEventsRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-	Params   ListSourceEventsParams
-}
-
-type ListSourceEventsResponseObject interface {
-	VisitListSourceEventsResponse(w http.ResponseWriter) error
-}
-
-type ListSourceEvents200JSONResponse SourceEventPage
-
-func (response ListSourceEvents200JSONResponse) VisitListSourceEventsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListSourceEventsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListSourceEventsdefaultJSONResponse) VisitListSourceEventsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSourcePreferencesRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-}
-
-type GetSourcePreferencesResponseObject interface {
-	VisitGetSourcePreferencesResponse(w http.ResponseWriter) error
-}
-
-type GetSourcePreferences200JSONResponse SourcePreferences
-
-func (response GetSourcePreferences200JSONResponse) VisitGetSourcePreferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSourcePreferencesdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetSourcePreferencesdefaultJSONResponse) VisitGetSourcePreferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSourcePreferencesRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-	Body     *SetSourcePreferencesJSONRequestBody
-}
-
-type SetSourcePreferencesResponseObject interface {
-	VisitSetSourcePreferencesResponse(w http.ResponseWriter) error
-}
-
-type SetSourcePreferences200JSONResponse SourcePreferences
-
-func (response SetSourcePreferences200JSONResponse) VisitSetSourcePreferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSourcePreferencesdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response SetSourcePreferencesdefaultJSONResponse) VisitSetSourcePreferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PreviewSourceRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-}
-
-type PreviewSourceResponseObject interface {
-	VisitPreviewSourceResponse(w http.ResponseWriter) error
-}
-
-type PreviewSource200JSONResponse SourcePreview
-
-func (response PreviewSource200JSONResponse) VisitPreviewSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PreviewSourcedefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response PreviewSourcedefaultJSONResponse) VisitPreviewSourceResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RetrySourceBatchRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-}
-
-type RetrySourceBatchResponseObject interface {
-	VisitRetrySourceBatchResponse(w http.ResponseWriter) error
-}
-
-type RetrySourceBatch200JSONResponse Source
-
-func (response RetrySourceBatch200JSONResponse) VisitRetrySourceBatchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RetrySourceBatchdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response RetrySourceBatchdefaultJSONResponse) VisitRetrySourceBatchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSourceSecretRequestObject struct {
-	SourceId SourceId         `json:"sourceId"`
-	Secret   PluginSecretName `json:"secret"`
-	Body     *SetSourceSecretJSONRequestBody
-}
-
-type SetSourceSecretResponseObject interface {
-	VisitSetSourceSecretResponse(w http.ResponseWriter) error
-}
-
-type SetSourceSecret204Response struct {
-}
-
-func (response SetSourceSecret204Response) VisitSetSourceSecretResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type SetSourceSecretdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response SetSourceSecretdefaultJSONResponse) VisitSetSourceSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSourceSessionRequestObject struct {
-	SourceId SourceId `json:"sourceId"`
-}
-
-type GetSourceSessionResponseObject interface {
-	VisitGetSourceSessionResponse(w http.ResponseWriter) error
-}
-
-type GetSourceSession200JSONResponse SourceSession
-
-func (response GetSourceSession200JSONResponse) VisitGetSourceSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSourceSessiondefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetSourceSessiondefaultJSONResponse) VisitGetSourceSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type BackupSystemDatabaseRequestObject struct {
 }
 
@@ -20822,6 +20822,42 @@ type StrictServerInterface interface {
 	// (PUT /api/settings/context-window)
 	SetContextWindow(ctx context.Context, request SetContextWindowRequestObject) (SetContextWindowResponseObject, error)
 
+	// (GET /api/settings/events)
+	ListEventSubscriptions(ctx context.Context, request ListEventSubscriptionsRequestObject) (ListEventSubscriptionsResponseObject, error)
+
+	// (POST /api/settings/events)
+	CreateEventSubscription(ctx context.Context, request CreateEventSubscriptionRequestObject) (CreateEventSubscriptionResponseObject, error)
+
+	// (DELETE /api/settings/events/{subscriptionId})
+	DeleteEventSubscription(ctx context.Context, request DeleteEventSubscriptionRequestObject) (DeleteEventSubscriptionResponseObject, error)
+
+	// (GET /api/settings/events/{subscriptionId})
+	GetEventSubscription(ctx context.Context, request GetEventSubscriptionRequestObject) (GetEventSubscriptionResponseObject, error)
+
+	// (PUT /api/settings/events/{subscriptionId})
+	UpdateEventSubscription(ctx context.Context, request UpdateEventSubscriptionRequestObject) (UpdateEventSubscriptionResponseObject, error)
+
+	// (GET /api/settings/events/{subscriptionId}/deliveries)
+	ListEventDeliveries(ctx context.Context, request ListEventDeliveriesRequestObject) (ListEventDeliveriesResponseObject, error)
+
+	// (GET /api/settings/events/{subscriptionId}/preferences)
+	GetEventSubscriptionPreferences(ctx context.Context, request GetEventSubscriptionPreferencesRequestObject) (GetEventSubscriptionPreferencesResponseObject, error)
+
+	// (PUT /api/settings/events/{subscriptionId}/preferences)
+	SetEventSubscriptionPreferences(ctx context.Context, request SetEventSubscriptionPreferencesRequestObject) (SetEventSubscriptionPreferencesResponseObject, error)
+
+	// (POST /api/settings/events/{subscriptionId}/preview)
+	PreviewEventSubscription(ctx context.Context, request PreviewEventSubscriptionRequestObject) (PreviewEventSubscriptionResponseObject, error)
+
+	// (POST /api/settings/events/{subscriptionId}/retry)
+	RetryEventSubscriptionBatch(ctx context.Context, request RetryEventSubscriptionBatchRequestObject) (RetryEventSubscriptionBatchResponseObject, error)
+
+	// (PUT /api/settings/events/{subscriptionId}/secrets/{secret})
+	SetEventSubscriptionSecret(ctx context.Context, request SetEventSubscriptionSecretRequestObject) (SetEventSubscriptionSecretResponseObject, error)
+
+	// (GET /api/settings/events/{subscriptionId}/session)
+	GetEventSubscriptionSession(ctx context.Context, request GetEventSubscriptionSessionRequestObject) (GetEventSubscriptionSessionResponseObject, error)
+
 	// (GET /api/settings/model-templates)
 	SearchModelTemplates(ctx context.Context, request SearchModelTemplatesRequestObject) (SearchModelTemplatesResponseObject, error)
 
@@ -20914,42 +20950,6 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(ctx context.Context, request TestRunnerRequestObject) (TestRunnerResponseObject, error)
-
-	// (GET /api/settings/sources)
-	ListSources(ctx context.Context, request ListSourcesRequestObject) (ListSourcesResponseObject, error)
-
-	// (POST /api/settings/sources)
-	CreateSource(ctx context.Context, request CreateSourceRequestObject) (CreateSourceResponseObject, error)
-
-	// (DELETE /api/settings/sources/{sourceId})
-	DeleteSource(ctx context.Context, request DeleteSourceRequestObject) (DeleteSourceResponseObject, error)
-
-	// (GET /api/settings/sources/{sourceId})
-	GetSource(ctx context.Context, request GetSourceRequestObject) (GetSourceResponseObject, error)
-
-	// (PUT /api/settings/sources/{sourceId})
-	UpdateSource(ctx context.Context, request UpdateSourceRequestObject) (UpdateSourceResponseObject, error)
-
-	// (GET /api/settings/sources/{sourceId}/events)
-	ListSourceEvents(ctx context.Context, request ListSourceEventsRequestObject) (ListSourceEventsResponseObject, error)
-
-	// (GET /api/settings/sources/{sourceId}/preferences)
-	GetSourcePreferences(ctx context.Context, request GetSourcePreferencesRequestObject) (GetSourcePreferencesResponseObject, error)
-
-	// (PUT /api/settings/sources/{sourceId}/preferences)
-	SetSourcePreferences(ctx context.Context, request SetSourcePreferencesRequestObject) (SetSourcePreferencesResponseObject, error)
-
-	// (POST /api/settings/sources/{sourceId}/preview)
-	PreviewSource(ctx context.Context, request PreviewSourceRequestObject) (PreviewSourceResponseObject, error)
-
-	// (POST /api/settings/sources/{sourceId}/retry)
-	RetrySourceBatch(ctx context.Context, request RetrySourceBatchRequestObject) (RetrySourceBatchResponseObject, error)
-
-	// (PUT /api/settings/sources/{sourceId}/secrets/{secret})
-	SetSourceSecret(ctx context.Context, request SetSourceSecretRequestObject) (SetSourceSecretResponseObject, error)
-
-	// (GET /api/settings/sources/{sourceId}/session)
-	GetSourceSession(ctx context.Context, request GetSourceSessionRequestObject) (GetSourceSessionResponseObject, error)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(ctx context.Context, request BackupSystemDatabaseRequestObject) (BackupSystemDatabaseResponseObject, error)
@@ -24336,6 +24336,344 @@ func (sh *strictHandler) SetContextWindow(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ListEventSubscriptions operation middleware
+func (sh *strictHandler) ListEventSubscriptions(w http.ResponseWriter, r *http.Request) {
+	var request ListEventSubscriptionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListEventSubscriptions(ctx, request.(ListEventSubscriptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEventSubscriptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEventSubscriptionsResponseObject); ok {
+		if err := validResponse.VisitListEventSubscriptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateEventSubscription operation middleware
+func (sh *strictHandler) CreateEventSubscription(w http.ResponseWriter, r *http.Request) {
+	var request CreateEventSubscriptionRequestObject
+
+	var body CreateEventSubscriptionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEventSubscription(ctx, request.(CreateEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitCreateEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteEventSubscription operation middleware
+func (sh *strictHandler) DeleteEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request DeleteEventSubscriptionRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteEventSubscription(ctx, request.(DeleteEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitDeleteEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEventSubscription operation middleware
+func (sh *strictHandler) GetEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request GetEventSubscriptionRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEventSubscription(ctx, request.(GetEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitGetEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateEventSubscription operation middleware
+func (sh *strictHandler) UpdateEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request UpdateEventSubscriptionRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	var body UpdateEventSubscriptionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateEventSubscription(ctx, request.(UpdateEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitUpdateEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListEventDeliveries operation middleware
+func (sh *strictHandler) ListEventDeliveries(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId, params ListEventDeliveriesParams) {
+	var request ListEventDeliveriesRequestObject
+
+	request.SubscriptionId = subscriptionId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListEventDeliveries(ctx, request.(ListEventDeliveriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEventDeliveries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEventDeliveriesResponseObject); ok {
+		if err := validResponse.VisitListEventDeliveriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEventSubscriptionPreferences operation middleware
+func (sh *strictHandler) GetEventSubscriptionPreferences(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request GetEventSubscriptionPreferencesRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEventSubscriptionPreferences(ctx, request.(GetEventSubscriptionPreferencesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEventSubscriptionPreferences")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEventSubscriptionPreferencesResponseObject); ok {
+		if err := validResponse.VisitGetEventSubscriptionPreferencesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetEventSubscriptionPreferences operation middleware
+func (sh *strictHandler) SetEventSubscriptionPreferences(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request SetEventSubscriptionPreferencesRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	var body SetEventSubscriptionPreferencesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetEventSubscriptionPreferences(ctx, request.(SetEventSubscriptionPreferencesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetEventSubscriptionPreferences")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetEventSubscriptionPreferencesResponseObject); ok {
+		if err := validResponse.VisitSetEventSubscriptionPreferencesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewEventSubscription operation middleware
+func (sh *strictHandler) PreviewEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request PreviewEventSubscriptionRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreviewEventSubscription(ctx, request.(PreviewEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitPreviewEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RetryEventSubscriptionBatch operation middleware
+func (sh *strictHandler) RetryEventSubscriptionBatch(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request RetryEventSubscriptionBatchRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RetryEventSubscriptionBatch(ctx, request.(RetryEventSubscriptionBatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RetryEventSubscriptionBatch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RetryEventSubscriptionBatchResponseObject); ok {
+		if err := validResponse.VisitRetryEventSubscriptionBatchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetEventSubscriptionSecret operation middleware
+func (sh *strictHandler) SetEventSubscriptionSecret(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId, secret PluginSecretName) {
+	var request SetEventSubscriptionSecretRequestObject
+
+	request.SubscriptionId = subscriptionId
+	request.Secret = secret
+
+	var body SetEventSubscriptionSecretJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetEventSubscriptionSecret(ctx, request.(SetEventSubscriptionSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetEventSubscriptionSecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetEventSubscriptionSecretResponseObject); ok {
+		if err := validResponse.VisitSetEventSubscriptionSecretResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEventSubscriptionSession operation middleware
+func (sh *strictHandler) GetEventSubscriptionSession(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request GetEventSubscriptionSessionRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEventSubscriptionSession(ctx, request.(GetEventSubscriptionSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEventSubscriptionSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEventSubscriptionSessionResponseObject); ok {
+		if err := validResponse.VisitGetEventSubscriptionSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SearchModelTemplates operation middleware
 func (sh *strictHandler) SearchModelTemplates(w http.ResponseWriter, r *http.Request, params SearchModelTemplatesParams) {
 	var request SearchModelTemplatesRequestObject
@@ -25211,344 +25549,6 @@ func (sh *strictHandler) TestRunner(w http.ResponseWriter, r *http.Request, runn
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestRunnerResponseObject); ok {
 		if err := validResponse.VisitTestRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListSources operation middleware
-func (sh *strictHandler) ListSources(w http.ResponseWriter, r *http.Request) {
-	var request ListSourcesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListSources(ctx, request.(ListSourcesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSources")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSourcesResponseObject); ok {
-		if err := validResponse.VisitListSourcesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateSource operation middleware
-func (sh *strictHandler) CreateSource(w http.ResponseWriter, r *http.Request) {
-	var request CreateSourceRequestObject
-
-	var body CreateSourceJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateSource(ctx, request.(CreateSourceRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateSource")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateSourceResponseObject); ok {
-		if err := validResponse.VisitCreateSourceResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteSource operation middleware
-func (sh *strictHandler) DeleteSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
-	var request DeleteSourceRequestObject
-
-	request.SourceId = sourceId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DeleteSource(ctx, request.(DeleteSourceRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteSource")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteSourceResponseObject); ok {
-		if err := validResponse.VisitDeleteSourceResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetSource operation middleware
-func (sh *strictHandler) GetSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
-	var request GetSourceRequestObject
-
-	request.SourceId = sourceId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetSource(ctx, request.(GetSourceRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetSource")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetSourceResponseObject); ok {
-		if err := validResponse.VisitGetSourceResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UpdateSource operation middleware
-func (sh *strictHandler) UpdateSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
-	var request UpdateSourceRequestObject
-
-	request.SourceId = sourceId
-
-	var body UpdateSourceJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.UpdateSource(ctx, request.(UpdateSourceRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdateSource")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdateSourceResponseObject); ok {
-		if err := validResponse.VisitUpdateSourceResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListSourceEvents operation middleware
-func (sh *strictHandler) ListSourceEvents(w http.ResponseWriter, r *http.Request, sourceId SourceId, params ListSourceEventsParams) {
-	var request ListSourceEventsRequestObject
-
-	request.SourceId = sourceId
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListSourceEvents(ctx, request.(ListSourceEventsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSourceEvents")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSourceEventsResponseObject); ok {
-		if err := validResponse.VisitListSourceEventsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetSourcePreferences operation middleware
-func (sh *strictHandler) GetSourcePreferences(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
-	var request GetSourcePreferencesRequestObject
-
-	request.SourceId = sourceId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetSourcePreferences(ctx, request.(GetSourcePreferencesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetSourcePreferences")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetSourcePreferencesResponseObject); ok {
-		if err := validResponse.VisitGetSourcePreferencesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetSourcePreferences operation middleware
-func (sh *strictHandler) SetSourcePreferences(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
-	var request SetSourcePreferencesRequestObject
-
-	request.SourceId = sourceId
-
-	var body SetSourcePreferencesJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetSourcePreferences(ctx, request.(SetSourcePreferencesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetSourcePreferences")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetSourcePreferencesResponseObject); ok {
-		if err := validResponse.VisitSetSourcePreferencesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// PreviewSource operation middleware
-func (sh *strictHandler) PreviewSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
-	var request PreviewSourceRequestObject
-
-	request.SourceId = sourceId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.PreviewSource(ctx, request.(PreviewSourceRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PreviewSource")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PreviewSourceResponseObject); ok {
-		if err := validResponse.VisitPreviewSourceResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RetrySourceBatch operation middleware
-func (sh *strictHandler) RetrySourceBatch(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
-	var request RetrySourceBatchRequestObject
-
-	request.SourceId = sourceId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.RetrySourceBatch(ctx, request.(RetrySourceBatchRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RetrySourceBatch")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RetrySourceBatchResponseObject); ok {
-		if err := validResponse.VisitRetrySourceBatchResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetSourceSecret operation middleware
-func (sh *strictHandler) SetSourceSecret(w http.ResponseWriter, r *http.Request, sourceId SourceId, secret PluginSecretName) {
-	var request SetSourceSecretRequestObject
-
-	request.SourceId = sourceId
-	request.Secret = secret
-
-	var body SetSourceSecretJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetSourceSecret(ctx, request.(SetSourceSecretRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetSourceSecret")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetSourceSecretResponseObject); ok {
-		if err := validResponse.VisitSetSourceSecretResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetSourceSession operation middleware
-func (sh *strictHandler) GetSourceSession(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
-	var request GetSourceSessionRequestObject
-
-	request.SourceId = sourceId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetSourceSession(ctx, request.(GetSourceSessionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetSourceSession")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetSourceSessionResponseObject); ok {
-		if err := validResponse.VisitGetSourceSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -12,16 +12,16 @@ export interface Manifest {
   apiVersion: 2;
   name: string;
   version: string;
-  sources?: SourceModule;
+  events?: PluginEventsModule;
   tools?: ToolModule;
 }
 
-export interface SourceModule {
+export interface PluginEventsModule {
   config: ModuleConfig;
   fetch?: FetchPermission[] | { origins: string[]; allowPrivateNetwork?: boolean };
   allowPrivateNetwork?: boolean;
   webhook?: { maxBody: number };
-  /** Dex polls each Source at least 60 seconds apart. */
+  /** Dex polls each subscription at least 60 seconds apart. */
   poll?: { intervalSeconds: number };
 }
 
@@ -55,7 +55,7 @@ export interface WebhookRequest extends HandlerRequest {
   bodyBase64: string;
 }
 
-export interface SourceEvent {
+export interface EventDelivery {
   type: string;
   /** Stable across webhook and poll for the same upstream change. */
   changeKey: string;
@@ -77,7 +77,7 @@ export interface WebhookResult {
   /** Stable across retries of the same upstream delivery. */
   receiptKey?: string;
   /** Only a 2xx response can carry events, up to 100. */
-  events: SourceEvent[];
+  events: EventDelivery[];
 }
 
 export interface PollRequest<Cursor = unknown> extends HandlerRequest {
@@ -87,7 +87,7 @@ export interface PollRequest<Cursor = unknown> extends HandlerRequest {
 
 export interface PollResult<Cursor = unknown> {
   /** Up to 100 events. Dex commits the page and cursor together. */
-  events: SourceEvent[];
+  events: EventDelivery[];
   /** Omit to keep the cursor. */
   cursor?: Cursor | null;
   /** Ask Dex to run the next page without waiting for the poll interval. */

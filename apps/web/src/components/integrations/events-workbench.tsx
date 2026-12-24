@@ -2,12 +2,16 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
-  getSourceOptions,
+  getEventSubscriptionOptions,
   listBotsOptions,
-  listSourcesOptions,
+  listEventSubscriptionsOptions,
 } from "../../api/generated/@tanstack/react-query.gen";
-import { createSource, updateSource } from "../../api/generated/sdk.gen";
-import type { InstalledPlugin, Source, SourceProcessing } from "../../api/generated/types.gen";
+import { createEventSubscription, updateEventSubscription } from "../../api/generated/sdk.gen";
+import type {
+  InstalledPlugin,
+  EventSubscription,
+  EventSubscriptionProcessing,
+} from "../../api/generated/types.gen";
 import { Failure, Loading } from "../feedback";
 import { Field, Input, Select } from "../form";
 import { buttonVariants } from "../ui/button";
@@ -16,53 +20,58 @@ import { Switch } from "../ui/switch";
 import { PluginEditDialog } from "./plugin-form";
 import { useConfigEditor } from "./config-editor";
 
-export function SourceRows({ plugin }: { plugin: string }) {
-  const sources = useQuery({ ...listSourcesOptions(), refetchInterval: 10000 });
+export function EventRows({ plugin }: { plugin: string }) {
+  const subscriptions = useQuery({ ...listEventSubscriptionsOptions(), refetchInterval: 10000 });
 
-  if (sources.isError)
+  if (subscriptions.isError)
     return (
-      <Failure title="Could not load Sources" error={sources.error} retry={() => void sources.refetch()} />
+      <Failure
+        title="Could not load Events"
+        error={subscriptions.error}
+        retry={() => void subscriptions.refetch()}
+      />
     );
 
-  if (!sources.data) return <Loading bare rows={1} />;
+  if (!subscriptions.data) return <Loading bare rows={1} />;
 
-  const rows = sources.data.sources.filter((source) => source.plugin === plugin);
+  const rows = subscriptions.data.events.filter((subscription) => subscription.plugin === plugin);
 
   return rows.length ? (
     <ul className="divide-y divide-border">
-      {rows.map((source) => (
-        <li key={source.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-          <span className="min-w-0 break-words text-sm">{source.name}</span>
+      {rows.map((subscription) => (
+        <li key={subscription.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className="min-w-0 break-words text-sm">{subscription.name}</span>
           <div className="flex flex-wrap items-center gap-2">
-            <SourceStatus source={source} />
+            <EventStatus subscription={subscription} />
             <Link
-              to="/integrations/sources/$sourceId"
-              params={{ sourceId: source.id }}
-              aria-label={`View events for ${source.name}`}
+              to="/integrations/events/$subscriptionId"
+              params={{ subscriptionId: subscription.id }}
+              aria-label={`View Event for ${subscription.name}`}
               className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
-              View Source
+              View Event
             </Link>
           </div>
         </li>
       ))}
     </ul>
   ) : (
-    <p className="text-sm text-muted-foreground">No Sources yet.</p>
+    <p className="text-sm text-muted-foreground">No Events yet.</p>
   );
 }
 
-export function SourceStatus({ source }: { source: Source }) {
-  if (source.processingStatus === "failed")
+export function EventStatus({ subscription }: { subscription: EventSubscription }) {
+  if (subscription.processingStatus === "failed")
     return <StatusBadge status="failed" label="Batch failed" tone="negative" size="sm" />;
 
-  if (source.lastError) return <StatusBadge status="failed" label="Intake error" tone="negative" size="sm" />;
+  if (subscription.lastError)
+    return <StatusBadge status="failed" label="Intake error" tone="negative" size="sm" />;
 
-  if (!source.enabled || source.processingStatus === "paused")
+  if (!subscription.enabled || subscription.processingStatus === "paused")
     return (
       <StatusBadge
         status="idle"
-        label={source.enabled ? "Processing paused" : "Off"}
+        label={subscription.enabled ? "Processing paused" : "Off"}
         tone="neutral"
         size="sm"
       />
@@ -71,72 +80,79 @@ export function SourceStatus({ source }: { source: Source }) {
   return (
     <StatusBadge
       status="done"
-      label={source.processing.mode === "collect" ? "Collecting" : "Enabled"}
+      label={subscription.processing.mode === "collect" ? "Collecting" : "Enabled"}
       tone="positive"
       size="sm"
     />
   );
 }
 
-export function SourceEditor({
+export function EventEditor({
   plugin,
-  source,
+  subscription,
   close,
 }: {
   plugin: InstalledPlugin;
-  source?: Source;
+  subscription?: EventSubscription;
   close: () => void;
 }) {
-  const bots = useQuery({ ...listBotsOptions(), enabled: !source });
+  const bots = useQuery({ ...listBotsOptions(), enabled: !subscription });
   const [pickedBot, setPickedBot] = useState("");
 
   const botId =
-    source?.botId ??
+    subscription?.botId ??
     (pickedBot || bots.data?.bots.find((bot) => bot.id === "default")?.id || bots.data?.bots[0]?.id || "");
 
-  const [name, setName] = useState(source?.name ?? "");
-  const [enabled, setEnabled] = useState(source?.enabled ?? true);
-  const settings = plugin.manifest.sources?.config;
-  const { config, valid, editor } = useConfigEditor(settings?.schema, source?.config);
-  const [mode, setMode] = useState<SourceProcessing["mode"]>(source?.processing.mode ?? "collect");
-  const [seconds, setSeconds] = useState(source?.processing.intervalSeconds ?? 1800);
+  const [name, setName] = useState(subscription?.name ?? "");
+  const [enabled, setEnabled] = useState(subscription?.enabled ?? true);
+  const settings = plugin.manifest.events?.config;
+  const { config, valid, editor } = useConfigEditor(settings?.schema, subscription?.config);
+
+  const [mode, setMode] = useState<EventSubscriptionProcessing["mode"]>(
+    subscription?.processing.mode ?? "collect",
+  );
+
+  const [seconds, setSeconds] = useState(subscription?.processing.intervalSeconds ?? 1800);
   const client = useQueryClient();
   const validInterval = Number.isSafeInteger(seconds) && seconds >= 1;
 
   const save = useMutation({
     mutationFn: () => {
-      const processing: SourceProcessing =
+      const processing: EventSubscriptionProcessing =
         mode === "scheduled" ? { mode, intervalSeconds: seconds } : { mode };
 
       const body = { name: name.trim(), enabled, config, processing };
 
-      return source
-        ? updateSource({ path: { sourceId: source.id }, body, throwOnError: true })
-        : createSource({ body: { ...body, plugin: plugin.manifest.name, botId }, throwOnError: true });
+      return subscription
+        ? updateEventSubscription({ path: { subscriptionId: subscription.id }, body, throwOnError: true })
+        : createEventSubscription({
+            body: { ...body, plugin: plugin.manifest.name, botId },
+            throwOnError: true,
+          });
     },
     onSuccess: async ({ data }) => {
-      client.setQueryData(getSourceOptions({ path: { sourceId: data.id } }).queryKey, data);
-      await client.invalidateQueries({ queryKey: listSourcesOptions().queryKey });
+      client.setQueryData(getEventSubscriptionOptions({ path: { subscriptionId: data.id } }).queryKey, data);
+      await client.invalidateQueries({ queryKey: listEventSubscriptionsOptions().queryKey });
       close();
     },
   });
 
   return (
     <PluginEditDialog
-      title={source ? "Edit Source" : "Create Source"}
-      label="Save Source"
+      title={subscription ? "Edit Event" : "Create Event"}
+      label="Save Event"
       pending={save.isPending}
       error={save.error}
       disabled={!valid || !name.trim() || !botId || (mode === "scheduled" && !validInterval)}
       onClose={close}
       onSave={() => save.mutate()}
     >
-      <Field label="Source name">
+      <Field label="Event name">
         {({ id }) => (
           <Input id={id} maxLength={160} value={name} onChange={(event) => setName(event.target.value)} />
         )}
       </Field>
-      {!source ? (
+      {!subscription ? (
         <Field label="Bot">
           {({ id, describedBy }) => (
             <Select
@@ -161,8 +177,8 @@ export function SourceEditor({
       {editor}
       {settings?.secrets.length ? (
         <p className="break-words rounded-lg bg-muted p-3 text-sm">
-          {source ? "Close this editor" : "Save, then select View Source"} to set credentials separately (
-          {settings.secrets.join(", ")}).
+          {subscription ? "Close this editor" : "Save, then select View Event"} to set credentials separately
+          ({settings.secrets.join(", ")}).
         </p>
       ) : null}
       <label className="flex items-center gap-2 text-sm dex-touch-row">

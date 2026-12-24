@@ -5,7 +5,7 @@ info:
   description: >
     The HTTP API of dex control. The web UI and local CLI use it. On a loopback
     host without DEX_TOKEN the API has no authentication. Otherwise every
-    operation except POST /api/session and public Source webhook intake needs the access token, as a Bearer
+    operation except POST /api/session and public Event webhook intake needs the access token, as a Bearer
     token or as the session cookie. The API refuses cross-site writes.
     Times are Unix milliseconds.
     Bot resources require /api/bots/{botId}, including the default bot.
@@ -594,78 +594,78 @@ paths:
       responses:
         "204": { description: Change saved. }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/sources:
+  /api/settings/events:
     get:
       tags: [plugin-host]
-      operationId: listSources
+      operationId: listEventSubscriptions
       description: List active subscriptions across installed packages.
       responses:
         "200":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SourceList" }
+              schema: { $ref: "#/components/schemas/EventSubscriptionList" }
         default: { $ref: "#/components/responses/Error" }
     post:
       tags: [plugin-host]
-      operationId: createSource
+      operationId: createEventSubscription
       description: Create a subscription with an Event Session for the selected Bot.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CreateSourceInput" }
+            schema: { $ref: "#/components/schemas/CreateEventSubscriptionInput" }
       responses:
         "201":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Source" }
+              schema: { $ref: "#/components/schemas/EventSubscription" }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/sources/{sourceId}:
+  /api/settings/events/{subscriptionId}:
     parameters:
-      - $ref: "#/components/parameters/SourceId"
+      - $ref: "#/components/parameters/SubscriptionId"
     get:
       tags: [plugin-host]
-      operationId: getSource
+      operationId: getEventSubscription
       description: Read a subscription and its Event Session address.
       responses:
         "200":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Source" }
+              schema: { $ref: "#/components/schemas/EventSubscription" }
         default: { $ref: "#/components/responses/Error" }
     put:
       tags: [plugin-host]
-      operationId: updateSource
+      operationId: updateEventSubscription
       description: Replace the subscription settings. Changing its Bot or upstream identity requires a new subscription.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SourceSettings" }
+            schema: { $ref: "#/components/schemas/EventSubscriptionSettings" }
       responses:
         "200":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Source" }
+              schema: { $ref: "#/components/schemas/EventSubscription" }
         default: { $ref: "#/components/responses/Error" }
     delete:
       tags: [plugin-host]
-      operationId: deleteSource
+      operationId: deleteEventSubscription
       description: Delete the subscription and its credentials. Its event and Session history stay readable.
       responses:
         "204": { description: Change saved. }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/sources/{sourceId}/secrets/{secret}:
+  /api/settings/events/{subscriptionId}/secrets/{secret}:
     parameters:
-      - $ref: "#/components/parameters/SourceId"
+      - $ref: "#/components/parameters/SubscriptionId"
       - $ref: "#/components/parameters/PluginSecretName"
     put:
       tags: [plugin-host]
-      operationId: setSourceSecret
+      operationId: setEventSubscriptionSecret
       description: Replace a declared secret for this subscription. An empty value clears it.
       requestBody:
         required: true
@@ -675,27 +675,27 @@ paths:
       responses:
         "204": { description: Change saved. }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/sources/{sourceId}/preview:
+  /api/settings/events/{subscriptionId}/preview:
     parameters:
-      - $ref: "#/components/parameters/SourceId"
+      - $ref: "#/components/parameters/SubscriptionId"
     post:
       tags: [plugin-host]
-      operationId: previewSource
+      operationId: previewEventSubscription
       description: Read one poll page without storing events, moving the cursor, or triggering processing.
       responses:
         "200":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SourcePreview" }
+              schema: { $ref: "#/components/schemas/EventSubscriptionPreview" }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/sources/{sourceId}/events:
+  /api/settings/events/{subscriptionId}/deliveries:
     parameters:
-      - $ref: "#/components/parameters/SourceId"
+      - $ref: "#/components/parameters/SubscriptionId"
     get:
       tags: [plugin-host]
-      operationId: listSourceEvents
-      description: Read a Source's recorded history, newest first. Available after deletion.
+      operationId: listEventDeliveries
+      description: Read the subscription's delivery history, newest first. Available after deletion.
       parameters:
         - in: query
           name: beforeSeq
@@ -709,75 +709,75 @@ paths:
           description: One page of recorded events.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SourceEventPage" }
+              schema: { $ref: "#/components/schemas/EventDeliveryPage" }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/sources/{sourceId}/session:
+  /api/settings/events/{subscriptionId}/session:
     parameters:
-      - $ref: "#/components/parameters/SourceId"
+      - $ref: "#/components/parameters/SubscriptionId"
     get:
       tags: [plugin-host]
-      operationId: getSourceSession
-      description: Open the Event Session for this Source. The Session stays readable after deletion.
+      operationId: getEventSubscriptionSession
+      description: Open the Event Session for this subscription. The Session stays readable after deletion.
       responses:
         "200":
           description: The address and access mode of the Event Session.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SourceSession" }
+              schema: { $ref: "#/components/schemas/EventSubscriptionSession" }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/sources/{sourceId}/preferences:
+  /api/settings/events/{subscriptionId}/preferences:
     parameters:
-      - $ref: "#/components/parameters/SourceId"
+      - $ref: "#/components/parameters/SubscriptionId"
     get:
       tags: [plugin-host]
-      operationId: getSourcePreferences
+      operationId: getEventSubscriptionPreferences
       description: Read the Owner preferences for the Event Session.
       responses:
         "200":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SourcePreferences" }
+              schema: { $ref: "#/components/schemas/EventSubscriptionPreferences" }
         default: { $ref: "#/components/responses/Error" }
     put:
       tags: [plugin-host]
-      operationId: setSourcePreferences
+      operationId: setEventSubscriptionPreferences
       description: Save Owner preferences for future turns of the Event Session.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SourcePreferences" }
+            schema: { $ref: "#/components/schemas/EventSubscriptionPreferences" }
       responses:
         "200":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SourcePreferences" }
+              schema: { $ref: "#/components/schemas/EventSubscriptionPreferences" }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/sources/{sourceId}/retry:
+  /api/settings/events/{subscriptionId}/retry:
     parameters:
-      - $ref: "#/components/parameters/SourceId"
+      - $ref: "#/components/parameters/SubscriptionId"
     post:
       tags: [plugin-host]
-      operationId: retrySourceBatch
+      operationId: retryEventSubscriptionBatch
       description: Retry the failed batch with the same event IDs.
       responses:
         "200":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Source" }
+              schema: { $ref: "#/components/schemas/EventSubscription" }
         default: { $ref: "#/components/responses/Error" }
-  /hooks/sources/{id}:
+  /hooks/events/{id}:
     parameters:
       - in: path
         name: id
         required: true
         schema: { type: string }
     post:
-      tags: [source-webhook]
-      operationId: receiveSourceWebhook
+      tags: [event-webhook]
+      operationId: receiveEventSubscriptionWebhook
       security: []
       description: >-
         Public intake for a webhook subscription. The host checks the
@@ -3522,8 +3522,8 @@ components:
       in: path
       required: true
       schema: { type: string }
-    SourceId:
-      name: sourceId
+    SubscriptionId:
+      name: subscriptionId
       in: path
       required: true
       schema: { type: string }
@@ -3627,7 +3627,7 @@ components:
           uniqueItems: true
           description: Secret names owned by this module. The host gives scripts handles for these secrets.
           items: { type: string }
-    PluginSourcesFetch:
+    PluginEventsFetch:
       type: object
       additionalProperties: false
       required: [origins]
@@ -3662,19 +3662,19 @@ components:
                   type: string,
                   enum: [GET, HEAD, POST, PUT, PATCH, DELETE],
                 }
-    PluginSourcesModule:
+    PluginEventsModule:
       type: object
       additionalProperties: false
-      description: One Source type from which the Owner can create multiple subscriptions.
+      description: The event type for which the Owner can create subscriptions.
       required: [config]
       not:
-        description: Reject a Sources module that has neither a webhook nor a poll.
+        description: Reject an Events module that has neither a webhook nor a poll.
         allOf:
           - not: { required: [webhook] }
           - not: { required: [poll] }
       properties:
         config: { $ref: "#/components/schemas/PluginModuleConfig" }
-        fetch: { $ref: "#/components/schemas/PluginSourcesFetch" }
+        fetch: { $ref: "#/components/schemas/PluginEventsFetch" }
         webhook:
           type: object
           additionalProperties: false
@@ -3715,12 +3715,12 @@ components:
       additionalProperties: false
       required: [apiVersion, name, version]
       minProperties: 4
-      description: Declare at least one of Sources and Tools.
+      description: Declare at least one of Events and Tools.
       properties:
         apiVersion: { type: integer, enum: [2] }
         name: { type: string, pattern: "^[a-z][a-z0-9-]{0,63}$" }
         version: { type: string, minLength: 1, maxLength: 64 }
-        sources: { $ref: "#/components/schemas/PluginSourcesModule" }
+        events: { $ref: "#/components/schemas/PluginEventsModule" }
         tools: { $ref: "#/components/schemas/PluginToolsModule" }
     PluginToolsPermissions:
       type: object
@@ -3813,7 +3813,7 @@ components:
           type: array
           uniqueItems: true
           items: { $ref: "#/components/schemas/BotPluginToolRef" }
-    SourceProcessing:
+    EventSubscriptionProcessing:
       type: object
       required: [mode]
       properties:
@@ -3822,7 +3822,7 @@ components:
           type: integer
           minimum: 1
           description: Interval between scheduled processing attempts. Required for scheduled mode.
-    SourceSettings:
+    EventSubscriptionSettings:
       type: object
       required: [name, enabled, config]
       properties:
@@ -3831,20 +3831,20 @@ components:
         config: { $ref: "#/components/schemas/PluginConfig" }
         processing:
           allOf:
-            - $ref: "#/components/schemas/SourceProcessing"
+            - $ref: "#/components/schemas/EventSubscriptionProcessing"
           description: Omit to use collect mode.
-    CreateSourceInput:
+    CreateEventSubscriptionInput:
       allOf:
-        - $ref: "#/components/schemas/SourceSettings"
+        - $ref: "#/components/schemas/EventSubscriptionSettings"
         - type: object
           required: [plugin, botId]
           properties:
             plugin: {
               type: string,
-              description: The installed package with a Sources module.,
+              description: The installed package with an Events module.,
             }
             botId: { type: string }
-    Source:
+    EventSubscription:
       type: object
       required: [
         id,
@@ -3864,14 +3864,14 @@ components:
         name: { type: string }
         enabled: { type: boolean }
         config: { $ref: "#/components/schemas/PluginConfig" }
-        processing: { $ref: "#/components/schemas/SourceProcessing" }
+        processing: { $ref: "#/components/schemas/EventSubscriptionProcessing" }
         sessionId:
           type: integer
           format: int64
           description: Use this ID and botId with the Bot Session endpoints to open the Event Session.
         hookPath: {
           type: string,
-          description: The public webhook path when the Source has a webhook.,
+          description: The public webhook path when the subscription has a webhook.,
         }
         configuredSecrets:
           type: array
@@ -3886,21 +3886,21 @@ components:
           type: string,
           description: A safe diagnostic such as no suitable native model or a batch that exhausted its retries.,
         }
-    SourceSession:
+    EventSubscriptionSession:
       type: object
       required: [botId, sessionId, readOnly]
       properties:
         botId: { type: string }
         sessionId: { type: integer, format: int64 }
         readOnly: { type: boolean, description: The subscription was deleted. }
-    SourceList:
+    EventSubscriptionList:
       type: object
-      required: [sources]
+      required: [events]
       properties:
-        sources:
+        events:
           type: array
-          items: { $ref: "#/components/schemas/Source" }
-    SourcePreferences:
+          items: { $ref: "#/components/schemas/EventSubscription" }
+    EventSubscriptionPreferences:
       type: object
       required: [text]
       properties:
@@ -3908,9 +3908,9 @@ components:
           type: string,
           description: Owner preferences stored separately from the Event Session transcript.,
         }
-    SourceEventData:
+    EventDeliveryData:
       type: object
-      description: Untrusted data from the Source. Render title and summary as plain text.
+      description: Untrusted data from the subscription. Render title and summary as plain text.
       required: [type, changeKey, objects, occurredAt]
       properties:
         type: { type: string }
@@ -3938,9 +3938,9 @@ components:
           properties:
             login: { type: string }
             association: { type: string }
-    SourceEvent:
+    EventDelivery:
       allOf:
-        - $ref: "#/components/schemas/SourceEventData"
+        - $ref: "#/components/schemas/EventDeliveryData"
         - type: object
           required: [id, namespace, receiveSeq, receivedAt]
           properties:
@@ -3948,24 +3948,24 @@ components:
             namespace: { type: string }
             receiveSeq: { type: integer, format: int64 }
             receivedAt: { type: integer, format: int64 }
-    SourceEventPage:
+    EventDeliveryPage:
       type: object
       required: [events]
       properties:
         events:
           type: array
-          items: { $ref: "#/components/schemas/SourceEvent" }
+          items: { $ref: "#/components/schemas/EventDelivery" }
         nextBeforeSeq:
           type: integer
           format: int64
           description: Pass this value as beforeSeq to read the next page, when present.
-    SourcePreview:
+    EventSubscriptionPreview:
       type: object
       required: [events]
       properties:
         events:
           type: array
-          items: { $ref: "#/components/schemas/SourceEventData" }
+          items: { $ref: "#/components/schemas/EventDeliveryData" }
     PluginSourceFile:
       type: object
       required: [path, content, readOnly]
@@ -4462,7 +4462,7 @@ components:
           enum: [web, telegram, wechat, feishu, automation]
           description: The channel or origin of this session.
         main: { type: boolean, description: This is the bot's main timeline. }
-        sourceId:
+        subscriptionId:
           type: string
           description: The subscription for an Event Session. Present on Event Sessions.
         readOnly:

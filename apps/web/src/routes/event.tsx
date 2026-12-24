@@ -2,39 +2,50 @@ import { useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
-  getSourceOptions,
-  getSourcePreferencesOptions,
-  getSourceSessionOptions,
+  getEventSubscriptionOptions,
+  getEventSubscriptionPreferencesOptions,
+  getEventSubscriptionSessionOptions,
   listPluginsOptions,
-  listSourcesOptions,
+  listEventSubscriptionsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import {
-  deleteSource,
-  listSourceEvents,
-  previewSource,
-  retrySourceBatch,
-  setSourcePreferences,
-  setSourceSecret,
+  deleteEventSubscription,
+  listEventDeliveries,
+  previewEventSubscription,
+  retryEventSubscriptionBatch,
+  setEventSubscriptionPreferences,
+  setEventSubscriptionSecret,
 } from "../api/generated/sdk.gen";
-import type { Source, SourceEventData, SourceSession } from "../api/generated/types.gen";
+import type {
+  EventSubscription,
+  EventDeliveryData,
+  EventSubscriptionSession,
+} from "../api/generated/types.gen";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Textarea } from "../components/form";
 import { CopyChip } from "../components/integrations/workbench";
-import { SourceEditor, SourceStatus } from "../components/integrations/sources-workbench";
+import { EventEditor, EventStatus } from "../components/integrations/events-workbench";
 import { PluginEditDialog, PluginSecretDialog } from "../components/integrations/plugin-form";
 import { FramedPage, Note, Panel, Section } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
 import { sessionTime } from "../lib/sessions";
 
-export function SourcePage({ sourceId }: { sourceId: string }) {
-  const query = useQuery({ ...getSourceOptions({ path: { sourceId } }), refetchInterval: 10000 });
+export function EventPage({ subscriptionId }: { subscriptionId: string }) {
+  const query = useQuery({
+    ...getEventSubscriptionOptions({ path: { subscriptionId } }),
+    refetchInterval: 10000,
+  });
 
-  const session = useQuery({ ...getSourceSessionOptions({ path: { sourceId } }), refetchInterval: 10000 });
+  const session = useQuery({
+    ...getEventSubscriptionSessionOptions({ path: { subscriptionId } }),
+    refetchInterval: 10000,
+  });
+
   const archived = session.data?.readOnly;
 
   return (
-    <FramedPage headerTitle="Source" title={query.data?.name ?? "Source"} description={query.data?.plugin}>
+    <FramedPage headerTitle="Event" title={query.data?.name ?? "Event"} description={query.data?.plugin}>
       <Link
         to="/integrations"
         search={{ section: "plugins" }}
@@ -47,15 +58,15 @@ export function SourcePage({ sourceId }: { sourceId: string }) {
           <p className="text-sm text-muted-foreground">
             This subscription was deleted. Its recorded events and Event Session are read-only.
           </p>
-          <EventSessionLink sourceId={sourceId} session={session.data} />
+          <EventSessionLink subscriptionId={subscriptionId} session={session.data} />
         </Panel>
       ) : query.data && session.isSuccess ? (
-        <SourceDetails key={sourceId} source={query.data} />
+        <EventDetails key={subscriptionId} subscription={query.data} />
       ) : query.isPending || session.isPending ? (
         <Loading />
       ) : (
         <Failure
-          title="Could not load Source"
+          title="Could not load Event"
           error={query.error ?? session.error}
           retry={() => {
             void query.refetch();
@@ -63,17 +74,19 @@ export function SourcePage({ sourceId }: { sourceId: string }) {
           }}
         />
       )}
-      {archived || (query.data && session.isSuccess) ? <EventHistory sourceId={sourceId} /> : null}
+      {archived || (query.data && session.isSuccess) ? (
+        <EventHistory subscriptionId={subscriptionId} />
+      ) : null}
     </FramedPage>
   );
 }
 
 function EventSessionLink({
-  sourceId,
+  subscriptionId,
   session,
 }: {
-  sourceId: string;
-  session: Pick<SourceSession, "botId" | "sessionId"> | undefined;
+  subscriptionId: string;
+  session: Pick<EventSubscriptionSession, "botId" | "sessionId"> | undefined;
 }) {
   if (!session) return null;
 
@@ -81,7 +94,7 @@ function EventSessionLink({
     <Link
       to="/b/$botId/event/$sessionId"
       params={{ botId: session.botId, sessionId: String(session.sessionId) }}
-      search={{ sourceId }}
+      search={{ subscriptionId }}
       className={buttonVariants({ variant: "outline", size: "sm" })}
     >
       Open Event Session
@@ -89,11 +102,11 @@ function EventSessionLink({
   );
 }
 
-function SourceDetails({ source }: { source: Source }) {
-  const path = { sourceId: source.id };
+function EventDetails({ subscription }: { subscription: EventSubscription }) {
+  const path = { subscriptionId: subscription.id };
   const plugins = useQuery(listPluginsOptions());
-  const plugin = plugins.data?.installed.find((item) => item.manifest.name === source.plugin);
-  const module = plugin?.manifest.sources;
+  const plugin = plugins.data?.installed.find((item) => item.manifest.name === subscription.plugin);
+  const module = plugin?.manifest.events;
   const client = useQueryClient();
   const [dialog, setDialog] = useState<"settings" | "delete" | "preferences" | "preview">();
   const [secret, setSecret] = useState<string>();
@@ -101,14 +114,14 @@ function SourceDetails({ source }: { source: Source }) {
 
   const refresh = async () => {
     await Promise.all([
-      client.invalidateQueries({ queryKey: getSourceOptions({ path }).queryKey }),
-      client.invalidateQueries({ queryKey: listSourcesOptions().queryKey }),
-      client.invalidateQueries({ queryKey: getSourceSessionOptions({ path }).queryKey }),
+      client.invalidateQueries({ queryKey: getEventSubscriptionOptions({ path }).queryKey }),
+      client.invalidateQueries({ queryKey: listEventSubscriptionsOptions().queryKey }),
+      client.invalidateQueries({ queryKey: getEventSubscriptionSessionOptions({ path }).queryKey }),
     ]);
   };
 
   const remove = useMutation({
-    mutationFn: () => deleteSource({ path, throwOnError: true }),
+    mutationFn: () => deleteEventSubscription({ path, throwOnError: true }),
     onSuccess: async () => {
       await refresh();
       close();
@@ -116,7 +129,7 @@ function SourceDetails({ source }: { source: Source }) {
   });
 
   const retry = useMutation({
-    mutationFn: () => retrySourceBatch({ path, throwOnError: true }),
+    mutationFn: () => retryEventSubscriptionBatch({ path, throwOnError: true }),
     onSuccess: refresh,
   });
 
@@ -124,20 +137,20 @@ function SourceDetails({ source }: { source: Source }) {
     <>
       <Panel className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <SourceStatus source={source} />
-          <EventSessionLink sourceId={source.id} session={source} />
+          <EventStatus subscription={subscription} />
+          <EventSessionLink subscriptionId={subscription.id} session={subscription} />
         </div>
-        {source.lastError ? <Note tone="warn">{source.lastError}</Note> : null}
-        {source.processingReason ? <Note tone="warn">{source.processingReason}</Note> : null}
-        {source.lastRun !== undefined ? (
-          <p className="text-sm text-muted-foreground">Last intake {sessionTime(source.lastRun)}</p>
+        {subscription.lastError ? <Note tone="warn">{subscription.lastError}</Note> : null}
+        {subscription.processingReason ? <Note tone="warn">{subscription.processingReason}</Note> : null}
+        {subscription.lastRun !== undefined ? (
+          <p className="text-sm text-muted-foreground">Last intake {sessionTime(subscription.lastRun)}</p>
         ) : null}
-        {source.hookPath ? (
+        {subscription.hookPath ? (
           <CopyChip
             value={
               location.origin === "null" || location.hostname === "local.dex.internal"
-                ? source.hookPath
-                : location.origin + source.hookPath
+                ? subscription.hookPath
+                : location.origin + subscription.hookPath
             }
             ariaLabel="Webhook URL"
           />
@@ -145,7 +158,7 @@ function SourceDetails({ source }: { source: Source }) {
         <div className="flex flex-wrap gap-2">
           {plugin ? (
             <Button variant="outline" size="sm" onClick={() => setDialog("settings")}>
-              Edit Source
+              Edit Event
             </Button>
           ) : null}
           <Button variant="outline" size="sm" onClick={() => setDialog("preferences")}>
@@ -155,17 +168,17 @@ function SourceDetails({ source }: { source: Source }) {
             <Button
               variant="outline"
               size="sm"
-              disabled={!source.enabled || !plugin?.enabled}
+              disabled={!subscription.enabled || !plugin?.enabled}
               onClick={() => setDialog("preview")}
             >
               Preview poll
             </Button>
           ) : null}
-          {source.processingStatus === "failed" ? (
+          {subscription.processingStatus === "failed" ? (
             <Button
               variant="outline"
               size="sm"
-              disabled={retry.isPending || !source.enabled}
+              disabled={retry.isPending || !subscription.enabled}
               onClick={() => retry.mutate()}
             >
               Retry batch
@@ -174,7 +187,7 @@ function SourceDetails({ source }: { source: Source }) {
           {module?.config.secrets.map((name) => (
             <Button key={name} variant="outline" size="sm" onClick={() => setSecret(name)}>
               Set {name}
-              {source.configuredSecrets.includes(name) ? " · Saved" : ""}
+              {subscription.configuredSecrets.includes(name) ? " · Saved" : ""}
             </Button>
           ))}
           <Button
@@ -185,7 +198,7 @@ function SourceDetails({ source }: { source: Source }) {
               setDialog("delete");
             }}
           >
-            Delete Source
+            Delete Event
           </Button>
         </div>
         {retry.isError ? <Failure title="Could not retry the batch" error={retry.error} /> : null}
@@ -198,15 +211,17 @@ function SourceDetails({ source }: { source: Source }) {
         ) : null}
       </Panel>
       {dialog === "settings" && plugin ? (
-        <SourceEditor plugin={plugin} source={source} close={close} />
+        <EventEditor plugin={plugin} subscription={subscription} close={close} />
       ) : null}
-      {dialog === "preferences" ? <SourcePreferencesDialog sourceId={source.id} close={close} /> : null}
-      {dialog === "preview" ? <PreviewDialog sourceId={source.id} close={close} /> : null}
+      {dialog === "preferences" ? (
+        <EventPreferencesDialog subscriptionId={subscription.id} close={close} />
+      ) : null}
+      {dialog === "preview" ? <PreviewDialog subscriptionId={subscription.id} close={close} /> : null}
       {dialog === "delete" ? (
         <Confirm
-          title={`Delete ${source.name}`}
+          title={`Delete ${subscription.name}`}
           description="Dex stops intake and processing and deletes the credentials. Recorded events and the Event Session stay readable."
-          confirmLabel="Delete Source"
+          confirmLabel="Delete Event"
           onCancel={close}
           pending={remove.isPending}
           error={remove.error}
@@ -218,7 +233,11 @@ function SourceDetails({ source }: { source: Source }) {
           secret={secret}
           close={() => setSecret(undefined)}
           save={async (value) => {
-            await setSourceSecret({ path: { ...path, secret }, body: { value }, throwOnError: true });
+            await setEventSubscriptionSecret({
+              path: { ...path, secret },
+              body: { value },
+              throwOnError: true,
+            });
             await refresh();
           }}
         />
@@ -227,13 +246,13 @@ function SourceDetails({ source }: { source: Source }) {
   );
 }
 
-function EventHistory({ sourceId }: { sourceId: string }) {
+function EventHistory({ subscriptionId }: { subscriptionId: string }) {
   const history = useInfiniteQuery({
-    queryKey: ["source-event-history", sourceId],
+    queryKey: ["event-deliveries", subscriptionId],
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }) => {
-      const { data } = await listSourceEvents({
-        path: { sourceId },
+      const { data } = await listEventDeliveries({
+        path: { subscriptionId },
         query: { beforeSeq: pageParam || undefined },
         signal,
         throwOnError: true,
@@ -267,7 +286,7 @@ function EventHistory({ sourceId }: { sourceId: string }) {
         <Panel>
           <ul className="divide-y divide-border">
             {entries.map((event) => (
-              <SourceEventRow key={event.id} event={event} />
+              <EventDeliveryRow key={event.id} event={event} />
             ))}
           </ul>
         </Panel>
@@ -286,7 +305,7 @@ function EventHistory({ sourceId }: { sourceId: string }) {
   );
 }
 
-export function SourceEventRow({ event }: { event: SourceEventData }) {
+export function EventDeliveryRow({ event }: { event: EventDeliveryData }) {
   const url = event.url && URL.canParse(event.url) ? new URL(event.url) : undefined;
 
   return (
@@ -316,9 +335,9 @@ export function SourceEventRow({ event }: { event: SourceEventData }) {
   );
 }
 
-function PreviewDialog({ sourceId, close }: { sourceId: string; close: () => void }) {
+function PreviewDialog({ subscriptionId, close }: { subscriptionId: string; close: () => void }) {
   const preview = useMutation({
-    mutationFn: () => previewSource({ path: { sourceId }, throwOnError: true }),
+    mutationFn: () => previewEventSubscription({ path: { subscriptionId }, throwOnError: true }),
   });
 
   const events = preview.data?.data.events;
@@ -336,7 +355,7 @@ function PreviewDialog({ sourceId, close }: { sourceId: string; close: () => voi
       {events?.length ? (
         <ul className="divide-y divide-border">
           {events.map((event) => (
-            <SourceEventRow key={event.changeKey} event={event} />
+            <EventDeliveryRow key={event.changeKey} event={event} />
           ))}
         </ul>
       ) : events ? (
@@ -346,16 +365,16 @@ function PreviewDialog({ sourceId, close }: { sourceId: string; close: () => voi
   );
 }
 
-function SourcePreferencesDialog({ sourceId, close }: { sourceId: string; close: () => void }) {
-  const path = { sourceId };
-  const options = getSourcePreferencesOptions({ path });
+function EventPreferencesDialog({ subscriptionId, close }: { subscriptionId: string; close: () => void }) {
+  const path = { subscriptionId };
+  const options = getEventSubscriptionPreferencesOptions({ path });
   const preferences = useQuery(options);
   const [draft, setDraft] = useState<string>();
   const text = draft ?? preferences.data?.text ?? "";
   const client = useQueryClient();
 
   const save = useMutation({
-    mutationFn: () => setSourcePreferences({ path, body: { text }, throwOnError: true }),
+    mutationFn: () => setEventSubscriptionPreferences({ path, body: { text }, throwOnError: true }),
     onSuccess: ({ data }) => {
       client.setQueryData(options.queryKey, data);
       close();

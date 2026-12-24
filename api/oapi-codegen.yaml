@@ -5,5 +5,5 @@ generate:
   strict-server: true
   models: true
 output-options:
-  # Source webhooks are served by the raw HTTP intake.
-  exclude-tags: [source-webhook]
+  # Event webhooks are served by the raw HTTP intake.
+  exclude-tags: [event-webhook]

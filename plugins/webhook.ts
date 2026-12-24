@@ -1,6 +1,6 @@
-import type { SourceEvent, WebhookRequest, WebhookResult } from "./sdk";
+import type { EventDelivery, WebhookRequest, WebhookResult } from "./sdk";
 
-type Payload = Omit<SourceEvent, "author">;
+type Payload = Omit<EventDelivery, "author">;
 
 const reject = (status: number, body: string): WebhookResult => ({ response: { status, body }, events: [] });
 const validKey = (value: unknown): value is string =>
@@ -55,7 +55,7 @@ export default definePlugin({
   "apiVersion": 2,
   "name": "webhook",
   "version": "2.0.0",
-  "sources": {
+  "events": {
     "config": {
       "schema": {
         "type": "object",

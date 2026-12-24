@@ -1,4 +1,4 @@
-// Package event records Source events and matches trusted Monitors.
+// Package event records event deliveries and matches trusted Monitors.
 package event
 
 import (
@@ -27,9 +27,9 @@ type Object struct {
 	Key  string `json:"key"`
 }
 
-// Event is one change normalized by a Source adapter. OccurredAt is in Unix milliseconds.
+// Event is one change normalized by a plugin adapter. OccurredAt is in Unix milliseconds.
 type Event struct {
-	SourceID, BotID                string
+	SubscriptionID, BotID          string
 	ReceiptKey, ChangeKey, Type    string
 	Objects                        []Object
 	Revision, Title, URL, Summary  string
@@ -51,8 +51,8 @@ type Service struct {
 	q     *sqlc.Queries
 	tasks *task.Service
 
-	Changes  *change.Broker                // Set before use.
-	OnSource func(context.Context, string) // Runs after commit. A scheduled scan recovers missed wakes.
+	Changes             *change.Broker                // Set before use.
+	OnEventSubscription func(context.Context, string) // Runs after commit. A scheduled scan recovers missed wakes.
 }
 
 func New(conn *sql.DB, tasks *task.Service) *Service {
@@ -108,13 +108,13 @@ func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(con
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	if s.OnSource != nil {
+	if s.OnEventSubscription != nil {
 		seen := make(map[string]bool)
 		for i, item := range events {
-			id := item.SourceID
+			id := item.SubscriptionID
 			if !receipts[i].Duplicate && !seen[id] {
 				seen[id] = true
-				s.OnSource(ctx, id)
+				s.OnEventSubscription(ctx, id)
 			}
 		}
 	}
@@ -122,7 +122,7 @@ func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(con
 }
 
 func prepare(event Event) (string, error) {
-	if !validKey(event.SourceID) || !validKey(event.BotID) || !validKey(event.ReceiptKey) ||
+	if !validKey(event.SubscriptionID) || !validKey(event.BotID) || !validKey(event.ReceiptKey) ||
 		!validKey(event.Type) || !validKey(event.ChangeKey) || event.OccurredAt <= 0 ||
 		len(event.Objects) > 16 || len(event.Revision) > 512 ||
 		!validText(event.Title, 200) || !validText(event.Summary, 2000) ||
@@ -154,7 +154,7 @@ func validText(value string, limit int) bool {
 }
 
 func accept(ctx context.Context, q *sqlc.Queries, event Event, refs string) (Receipt, error) {
-	namespace := "source:" + event.SourceID
+	namespace := "source:" + event.SubscriptionID
 	id := uuid.NewV7().String()
 	// Claim the receipt first to acquire the SQLite writer before checking the change key.
 	n, err := q.ClaimEventReceipt(ctx, sqlc.ClaimEventReceiptParams{Namespace: namespace, ReceiptKey: event.ReceiptKey, EventID: id})
@@ -179,7 +179,7 @@ func accept(ctx context.Context, q *sqlc.Queries, event Event, refs string) (Rec
 		ID: id, Namespace: namespace, ChangeKey: change, EventType: event.Type, Objects: refs,
 		Revision: event.Revision, Summary: event.Summary, SourceUrl: event.URL, OccurredAt: event.OccurredAt, ReceivedAt: now,
 		AuthorLogin: event.AuthorLogin, AuthorAssociation: event.AuthorAssociation,
-		SourceID: sql.NullString{String: event.SourceID, Valid: true}, Title: event.Title,
+		SubscriptionID: sql.NullString{String: event.SubscriptionID, Valid: true}, Title: event.Title,
 		TrustedBotID: sql.NullString{String: event.BotID, Valid: event.TrustedMonitor},
 	}); err != nil {
 		return Receipt{}, err

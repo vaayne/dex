@@ -6,21 +6,21 @@ import (
 	"github.com/vaayne/dex/internal/api"
 )
 
-func (h *handler) GetSourceSession(ctx context.Context, req api.GetSourceSessionRequestObject) (api.GetSourceSessionResponseObject, error) {
-	view, err := h.PluginHost.SourceSession(ctx, req.SourceId)
-	return api.GetSourceSession200JSONResponse(view), err
+func (h *handler) GetEventSubscriptionSession(ctx context.Context, req api.GetEventSubscriptionSessionRequestObject) (api.GetEventSubscriptionSessionResponseObject, error) {
+	view, err := h.PluginHost.EventSubscriptionSession(ctx, req.SubscriptionId)
+	return api.GetEventSubscriptionSession200JSONResponse(view), err
 }
 
-func (h *handler) RetrySourceBatch(ctx context.Context, req api.RetrySourceBatchRequestObject) (api.RetrySourceBatchResponseObject, error) {
-	if _, err := h.PluginHost.Source(ctx, req.SourceId); err != nil {
+func (h *handler) RetryEventSubscriptionBatch(ctx context.Context, req api.RetryEventSubscriptionBatchRequestObject) (api.RetryEventSubscriptionBatchResponseObject, error) {
+	if _, err := h.PluginHost.EventSubscription(ctx, req.SubscriptionId); err != nil {
 		return nil, err
 	}
-	if err := h.Sessions.RetryEventSession(ctx, req.SourceId); err != nil {
+	if err := h.Sessions.RetryEventSession(ctx, req.SubscriptionId); err != nil {
 		return nil, err
 	}
-	source, err := h.PluginHost.Source(ctx, req.SourceId)
+	subscription, err := h.PluginHost.EventSubscription(ctx, req.SubscriptionId)
 	if err != nil {
 		return nil, err
 	}
-	return api.RetrySourceBatch200JSONResponse(source), nil
+	return api.RetryEventSubscriptionBatch200JSONResponse(subscription), nil
 }

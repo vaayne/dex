@@ -59,7 +59,7 @@ func TestUserTaskWakeTracksTheLatestTimelineEntry(t *testing.T) {
 func collectSourceEvent(t *testing.T, events *event.Service, key string) {
 	t.Helper()
 	r, err := events.Accept(t.Context(), event.Event{
-		SourceID: "source", BotID: "assignee", ReceiptKey: key, ChangeKey: key, Type: "opened", Objects: []event.Object{{Type: "issue", Key: key}},
+		SubscriptionID: "source", BotID: "assignee", ReceiptKey: key, ChangeKey: key, Type: "opened", Objects: []event.Object{{Type: "issue", Key: key}},
 		Summary: "Untrusted entry body", URL: "https://example.invalid/source", OccurredAt: 1,
 		Title: "Source task title",
 	})

@@ -1,4 +1,4 @@
-import type { FeedItem, PollRequest, PollResult, SourceEvent } from "./sdk";
+import type { FeedItem, PollRequest, PollResult, EventDelivery } from "./sdk";
 
 type Cursor = string[];
 
@@ -19,7 +19,7 @@ async function poll(request: PollRequest<Cursor>): Promise<PollResult<Cursor>> {
 
   const seen = new Set(request.cursor);
   const now = new Date().toISOString();
-  const events: SourceEvent[] = [];
+  const events: EventDelivery[] = [];
   let again = false;
   const cursor: Cursor = [];
   for (const [key, item] of items) {
@@ -47,7 +47,7 @@ export default definePlugin({
   "apiVersion": 2,
   "name": "rss",
   "version": "2.0.0",
-  "sources": {
+  "events": {
     "config": {
       "schema": {
         "type": "object",

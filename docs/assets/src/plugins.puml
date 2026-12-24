@@ -49,15 +49,15 @@ skinparam stereotypeEBorderColor #5b6b8c
 skinparam stereotypeIBackgroundColor #d9e3f4
 skinparam stereotypeIBorderColor #5b6b8c
 skinparam BackgroundColor #ffffff
-title Dex Plugin Sources and Tools
+title Dex Event and Tool Plugins
 top to bottom direction
 rectangle "Signed webhook / scheduled poll" as intake
 rectangle "Native / connected CLI tool catalog" as catalog
 rectangle "Code mode
 4 outer slots" as code
 package "Plugin host" {
-  rectangle "Sources
-Credentials per subscription" as sources
+  rectangle "Events
+Credentials per subscription" as subscriptions
   rectangle "Tools
 Shared package identity, per-Bot Tool grants" as tools
 }
@@ -70,8 +70,8 @@ rectangle "Bot Main
 Decide under existing permissions" as main
 rectangle "Declared HTTPS operations" as upstream
 
-intake --> sources
-sources --> events : Commit
+intake --> subscriptions
+subscriptions --> events : Commit
 events --> monitor : Exact trusted match
 events --> triage : Optional triage
 triage --> main : References after settlement

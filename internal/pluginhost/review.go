@@ -18,7 +18,7 @@ const (
 )
 
 var (
-	errReviewScope = errors.New("the review event does not match an active GitHub Source")
+	errReviewScope = errors.New("the review event does not match an active GitHub subscription")
 	errReviewDiff  = errors.New("GitHub did not return a verifiable diff for the reported PR revision")
 	reviewRepo     = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$`)
 	reviewSHA      = regexp.MustCompile(`^[0-9A-Fa-f]{40}$`)
@@ -40,18 +40,18 @@ type reviewPull struct {
 
 // ReadReviewDiff reads the event selected by the native Event Research tool.
 // The caller authorizes the Event ID against the initiating report.
-func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID string) (string, error) {
+func (s *Service) ReadReviewDiff(ctx context.Context, botID, subscriptionID, eventID string) (string, error) {
 	if s == nil {
 		return "", errReviewScope
 	}
 	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
-	state, err := s.readSourceState(ctx, sourceID)
-	if err != nil || !s.isBuiltin(state, "github") || state.Source.BotID != botID || state.Source.Mode == "collect" {
+	state, err := s.readSubscriptionState(ctx, subscriptionID)
+	if err != nil || !s.isBuiltin(state, "github") || state.Subscription.BotID != botID || state.Subscription.Mode == "collect" {
 		return "", errReviewScope
 	}
 	row, err := s.q.GetEvent(ctx, eventID)
-	if err != nil || !row.SourceID.Valid || row.SourceID.String != sourceID || row.Namespace != "source:"+sourceID ||
+	if err != nil || !row.SubscriptionID.Valid || row.SubscriptionID.String != subscriptionID || row.Namespace != "source:"+subscriptionID ||
 		row.EventType != "pull_request.review_requested" || !reviewSHA.MatchString(row.Revision) {
 		return "", errReviewScope
 	}
@@ -70,7 +70,7 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	}
 	repo, _ := in.config["repository"].(string)
 	_, repoName, _ := strings.Cut(repo, "/")
-	// The stored link binds the old Event to its repository if the Source config changes.
+	// The stored link binds the old Event to its repository if the subscription config changes.
 	// Use only the validated config to build the API path.
 	const webOrigin = "https://github.com/"
 	link, ok := strings.CutPrefix(row.SourceUrl, webOrigin)
@@ -120,8 +120,8 @@ func (s *Service) ReadReviewDiff(ctx context.Context, botID, sourceID, eventID s
 	if current, err := readBase(); err != nil || current != base {
 		return "", errReviewDiff
 	}
-	current, err := s.readSourceState(ctx, sourceID)
-	if err != nil || current.Source.Generation != state.Source.Generation || current.pkg != state.pkg || current.Source.BotID != botID {
+	current, err := s.readSubscriptionState(ctx, subscriptionID)
+	if err != nil || current.Subscription.Generation != state.Subscription.Generation || current.pkg != state.pkg || current.Subscription.BotID != botID {
 		return "", errReviewScope
 	}
 	return diff, nil

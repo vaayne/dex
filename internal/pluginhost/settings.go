@@ -85,23 +85,23 @@ func (s *Service) activatePackage(ctx context.Context, pkg bundle) error {
 	if err != nil {
 		return err
 	}
-	sources, err := s.q.ListPluginSources(ctx, name)
+	subscriptions, err := s.q.ListPluginEventSubscriptions(ctx, name)
 	if err != nil {
 		return err
 	}
-	var toolsSecrets, sourceSecrets []string
+	var toolsSecrets, subscriptionSecrets []string
 	if manifest.Tools != nil {
 		toolsSecrets = manifest.Tools.Config.Secrets
 	}
-	if manifest.Sources != nil {
-		sourceSecrets = manifest.Sources.Config.Secrets
+	if manifest.Events != nil {
+		subscriptionSecrets = manifest.Events.Config.Secrets
 	}
 	changes := map[string]*string{}
 	if err := s.pruneCredentials(ctx, changes, toolsCredentialName(name), toolsSecrets); err != nil {
 		return err
 	}
-	for _, source := range sources {
-		if err := s.pruneCredentials(ctx, changes, credentialName(source.ID), sourceSecrets); err != nil {
+	for _, subscription := range subscriptions {
+		if err := s.pruneCredentials(ctx, changes, credentialName(subscription.ID), subscriptionSecrets); err != nil {
 			return err
 		}
 	}
@@ -218,7 +218,7 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 	defer s.draftMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sources, err := s.q.ListPluginSources(ctx, req.Name)
+	subscriptions, err := s.q.ListPluginEventSubscriptions(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -227,8 +227,8 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 		return nil, err
 	}
 	changes := map[string]*string{toolsCredentialName(req.Name): nil}
-	for _, source := range sources {
-		changes[credentialName(source.ID)] = nil
+	for _, subscription := range subscriptions {
+		changes[credentialName(subscription.ID)] = nil
 	}
 	if _, err := s.q.GetInstalledPlugin(ctx, req.Name); err != nil {
 		if _, tracked := s.reloads[req.Name]; !errors.Is(err, sql.ErrNoRows) || !tracked {

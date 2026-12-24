@@ -16,7 +16,7 @@ func TestUserInstallsTypeScriptPluginWithRelativeImport(t *testing.T) {
 	const entry = `import { version } from "./version";
 export default definePlugin({
   apiVersion: 2, name: "sample", version,
-  sources: { config: { schema: {}, secrets: [] }, poll: { intervalSeconds: 60 } },
+  events: { config: { schema: {}, secrets: [] }, poll: { intervalSeconds: 60 } },
   handlers: { poll() { return { events: [] }; } },
 });`
 

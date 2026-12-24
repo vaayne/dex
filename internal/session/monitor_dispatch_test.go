@@ -372,7 +372,7 @@ func TestUserEventMonitorKeepsTimelyMatchAfterDeadline(t *testing.T) {
 			t.Parallel()
 			r := startNative(t, "echo")
 			ctx := t.Context()
-			seedEventSource(t, r)
+			seedEventSubscription(t, r)
 			sessionID, source := taskParent(t, r)
 			now := time.Now()
 			r.service.now = func() time.Time { return now }
@@ -392,7 +392,7 @@ func TestUserEventMonitorKeepsTimelyMatchAfterDeadline(t *testing.T) {
 				wantState = "expired"
 			} else {
 				receipt, err := event.New(r.conn, nil).Accept(ctx, event.Event{
-					SourceID: "fixture", BotID: "bot", ReceiptKey: "pass", ChangeKey: "pass",
+					SubscriptionID: "fixture", BotID: "bot", ReceiptKey: "pass", ChangeKey: "pass",
 					Type: "check_suite.passed", Revision: "head", Objects: []event.Object{{Type: "pull", Key: "1"}},
 					OccurredAt: now.UnixMilli(), TrustedMonitor: true,
 				})

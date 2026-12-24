@@ -93,7 +93,7 @@ function SessionRoute() {
 const eventSession = createRoute({
   getParentRoute: () => botPages,
   path: "/event/$sessionId",
-  validateSearch: z.object({ sourceId: z.string().optional().catch(undefined) }),
+  validateSearch: z.object({ subscriptionId: z.string().optional().catch(undefined) }),
   component: EventSessionRoute,
 });
 
@@ -272,13 +272,13 @@ function IntegrationsRoute() {
   );
 }
 
-const SourcePage = lazyRouteComponent(() => import("./routes/source"), "SourcePage");
-const sourceDetail = page("/integrations/sources/$sourceId", withPagePreload(SourceRoute, SourcePage));
+const EventPage = lazyRouteComponent(() => import("./routes/event"), "EventPage");
+const eventDetail = page("/integrations/events/$subscriptionId", withPagePreload(EventRoute, EventPage));
 
-function SourceRoute() {
-  const { sourceId } = sourceDetail.useParams();
+function EventRoute() {
+  const { subscriptionId } = eventDetail.useParams();
 
-  return <SourcePage sourceId={sourceId} />;
+  return <EventPage subscriptionId={subscriptionId} />;
 }
 
 const taskDetail = page("/board/$taskKey", withPagePreload(TaskDetailRoute, TaskDetailPage));
@@ -570,7 +570,7 @@ const router = createRouter({
     globalAutomations,
     artifacts,
     integrations,
-    sourceDetail,
+    eventDetail,
     taskDetail,
     generalSettings,
     providers,

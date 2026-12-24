@@ -13,8 +13,8 @@ test.each(["/bots", "/board", "/integrations", "/settings"])(
 test.each([
   ["/b/default", "", "/bots", "Back to Bots"],
   ["/b/default/s/42", "", "/bots", "Back to Bots"],
-  ["/b/default/event/42", "?sourceId=feed", "/integrations/sources/feed", "Back to Source"],
-  ["/integrations/sources/feed", "", "/integrations?section=plugins", "Back to Plugins"],
+  ["/b/default/event/42", "?subscriptionId=feed", "/integrations/events/feed", "Back to Event"],
+  ["/integrations/events/feed", "", "/integrations?section=plugins", "Back to Plugins"],
   ["/board/T-143", "", "/board", "Back to Board"],
   ["/settings/general", "", "/settings", "Back to Settings"],
   ["/b/default/bot", "", "/b/default", "Back"],

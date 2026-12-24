@@ -27,7 +27,7 @@ const notesToolsManifest = `{
 }`
 const notesToolsScript = `globalThis.dexPlugin = { tools: {
   read(r) {
-    if ("sourceId" in r || "links" in r || "secrets" in r) throw Error("unexpected request fields");
+    if ("subscriptionId" in r || "links" in r || "secrets" in r) throw Error("unexpected request fields");
     return {content: "note " + r.args.id + " " + r.config.label};
   },
   list() { return {content: "notes list"}; }
@@ -80,7 +80,7 @@ func TestUserCallsAnIndividuallyGrantedToolWithoutASource(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	session := d.mainSession(t)
-	// Given an installed Tools module with no Sources and two tools.
+	// Given an installed Tools module with no event subscriptions and two tools.
 	installToolOnlyPlugin(t, d)
 	args := map[string]string{"id": "42"}
 	if got := taskTool(t, d, session, "notes_read", args); !strings.HasPrefix(got, "tool error:") {
@@ -137,12 +137,12 @@ func TestUserEditsOtherGrantsWhileOnePluginIsOff(t *testing.T) {
 	}, nil, http.StatusBadRequest)
 }
 
-func TestUserTogglesSourcesAndToolsTogetherAndKeepsGrants(t *testing.T) {
+func TestUserTogglesEventsAndToolsTogetherAndKeepsGrants(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "tool")
 	id := d.mainSession(t)
-	manifest := strings.Replace(notesToolsManifest, `"tools":{`, `"sources":{
+	manifest := strings.Replace(notesToolsManifest, `"tools":{`, `"events":{
 		"config":{"schema":{"type":"object"},"secrets":[]},"webhook":{"maxBody":1024}
 	},"tools":{`, 1)
 	script := strings.Replace(notesToolsScript, `{ tools:`, `{
@@ -155,8 +155,8 @@ func TestUserTogglesSourcesAndToolsTogetherAndKeepsGrants(t *testing.T) {
 		t.Helper()
 		d.must(t, http.MethodPut, pluginSettings+"/notes/enabled", api.PluginEnableInput{Enabled: enabled}, nil, http.StatusOK)
 	}
-	var source api.Source
-	d.must(t, http.MethodPost, "/api/settings/sources", api.CreateSourceInput{
+	var source api.EventSubscription
+	d.must(t, http.MethodPost, "/api/settings/events", api.CreateEventSubscriptionInput{
 		Name: "Notes", Plugin: "notes", BotId: "default", Config: api.PluginConfig{}, Enabled: true,
 	}, &source, http.StatusCreated)
 	if source.HookPath == nil {
@@ -192,7 +192,7 @@ func TestUserToolUsesItsOwnCredentialForDeclaredMethods(t *testing.T) {
 	const sourceSecret = "synthetic-sources-credential"
 	const manifest = `{
 	  "apiVersion":2,"name":"fixture","version":"1",
-	  "sources":{"config":{"schema":{},"secrets":["token"]},"webhook":{"maxBody":1024}},
+	  "events":{"config":{"schema":{},"secrets":["token"]},"webhook":{"maxBody":1024}},
 	  "tools":{
 	    "config":{"schema":{},"secrets":["token"]},
 	    "fetch":{"origins":[{"origin":"https://api.github.com","methods":["GET","POST"]}]},
@@ -221,13 +221,13 @@ func TestUserToolUsesItsOwnCredentialForDeclaredMethods(t *testing.T) {
 	t.Cleanup(upstream.Close)
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), PluginHTTPClient: githubAPIClient(t, upstream)})
 
-	// Given one package with independent Tools and Sources credentials of the same name.
+	// Given one package with independent Tools and event subscriptions credentials of the same name.
 	installPluginFixture(t, d, manifest, script)
-	var source api.Source
-	d.must(t, http.MethodPost, "/api/settings/sources", api.CreateSourceInput{
+	var source api.EventSubscription
+	d.must(t, http.MethodPost, "/api/settings/events", api.CreateEventSubscriptionInput{
 		Name: "Fixture", Plugin: "fixture", BotId: "default", Config: api.PluginConfig{}, Enabled: true,
 	}, &source, http.StatusCreated)
-	d.must(t, http.MethodPut, "/api/settings/sources/"+source.Id+"/secrets/token", map[string]string{"value": sourceSecret}, nil, http.StatusNoContent)
+	d.must(t, http.MethodPut, "/api/settings/events/"+source.Id+"/secrets/token", map[string]string{"value": sourceSecret}, nil, http.StatusNoContent)
 	d.must(t, http.MethodPut, pluginSettings+"/fixture/tools/secrets/token", map[string]string{"value": toolSecret}, nil, http.StatusNoContent)
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "fixture", Tool: "fetch"}})
 	waitToolReload(t, d)

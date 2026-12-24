@@ -25,7 +25,7 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {
 			when := time.Now().Add(-time.Minute).UnixMilli()
 			accept := func(key, kind, head string, at int64, trusted bool) {
 				t.Helper()
-				if _, err := intake.Accept(t.Context(), event.Event{SourceID: "ci-local", BotID: "default",
+				if _, err := intake.Accept(t.Context(), event.Event{SubscriptionID: "ci-local", BotID: "default",
 					Type: kind, ReceiptKey: key, ChangeKey: key, Objects: []event.Object{{Type: "pull", Key: "8"}},
 					Revision: head, OccurredAt: at, Summary: key, TrustedMonitor: trusted}); err != nil {
 					t.Fatal(err)
@@ -131,7 +131,7 @@ func TestUserMonitorsSourceWithoutTask(t *testing.T) {
 	id := strings.TrimPrefix(m.Id, "schedule-")
 	observe := func(key, kind, bot, head string, trusted bool) {
 		t.Helper()
-		_, err := intake.Accept(t.Context(), event.Event{SourceID: "ci-local", Type: kind, ReceiptKey: key, ChangeKey: key, Objects: []event.Object{{Type: "pull", Key: "8"}}, Revision: head, OccurredAt: time.Now().UnixMilli(), Summary: key, TrustedMonitor: trusted, BotID: bot})
+		_, err := intake.Accept(t.Context(), event.Event{SubscriptionID: "ci-local", Type: kind, ReceiptKey: key, ChangeKey: key, Objects: []event.Object{{Type: "pull", Key: "8"}}, Revision: head, OccurredAt: time.Now().UnixMilli(), Summary: key, TrustedMonitor: trusted, BotID: bot})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +190,7 @@ func TestUserTaskWaitClearsWhenEventArrives(t *testing.T) {
 	// When a matching trusted event arrives for the Bot.
 	d.setModel(t, "echo")
 	if _, err := intake.Accept(t.Context(), event.Event{
-		SourceID: "ci-local", Type: "check.success", ReceiptKey: "ci-pass", ChangeKey: "ci-pass",
+		SubscriptionID: "ci-local", Type: "check.success", ReceiptKey: "ci-pass", ChangeKey: "ci-pass",
 		Objects: []event.Object{{Type: "pull", Key: "42"}}, Revision: "sha-1",
 		OccurredAt: time.Now().UnixMilli(), Summary: "CI passed", TrustedMonitor: true, BotID: "default",
 	}); err != nil {

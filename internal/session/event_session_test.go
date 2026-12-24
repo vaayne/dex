@@ -53,12 +53,12 @@ func TestUserEventReportHasItsOwnInputAuthority(t *testing.T) {
 	}
 }
 
-func seedEventSource(t *testing.T, r *nativeTest) {
+func seedEventSubscription(t *testing.T, r *nativeTest) {
 	t.Helper()
 	ctx := t.Context()
 	for _, stmt := range []string{
 		`INSERT INTO plugins(name, enabled) VALUES ('fixture', 1)`,
-		`INSERT INTO sources(id, plugin_name, name, enabled, config, bot_id, mode) VALUES ('fixture', 'fixture', 'Feed', 1, '{}', 'bot', 'realtime')`,
+		`INSERT INTO event_subscriptions(id, plugin_name, name, enabled, config, bot_id, mode) VALUES ('fixture', 'fixture', 'Feed', 1, '{}', 'bot', 'realtime')`,
 	} {
 		if _, err := r.conn.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
@@ -70,7 +70,7 @@ func seedEventSource(t *testing.T, r *nativeTest) {
 func storeFixtureEvent(t *testing.T, r *nativeTest, id, title, summary string) {
 	t.Helper()
 	if _, err := r.q.StoreEvent(t.Context(), sqlc.StoreEventParams{
-		ID: id, SourceID: sql.NullString{String: "fixture", Valid: true},
+		ID: id, SubscriptionID: sql.NullString{String: "fixture", Valid: true},
 		Namespace: "source:fixture", ChangeKey: sql.NullString{String: id, Valid: true},
 		EventType: "notice", Objects: "[]", OccurredAt: 1, ReceivedAt: 1, Title: title, Summary: summary,
 	}); err != nil {
@@ -85,8 +85,8 @@ func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 			t.Parallel()
 			r := startNative(t, "echo")
 			ctx := t.Context()
-			seedEventSource(t, r)
-			if err := r.service.WakeEventSource(ctx, "fixture"); err != nil {
+			seedEventSubscription(t, r)
+			if err := r.service.WakeEventSubscription(ctx, "fixture"); err != nil {
 				t.Fatal(err)
 			}
 			var id string
@@ -119,7 +119,7 @@ func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 			switch name {
 			case "revoked Source":
 				// A disable and an enable update the Source generation twice.
-				if _, err := r.conn.ExecContext(ctx, `UPDATE sources SET generation = generation + 2 WHERE id = 'fixture'`); err != nil {
+				if _, err := r.conn.ExecContext(ctx, `UPDATE event_subscriptions SET generation = generation + 2 WHERE id = 'fixture'`); err != nil {
 					t.Fatal(err)
 				}
 			case "revoked Plugin":
@@ -160,13 +160,13 @@ func TestUserEventRetryKeepsItsFrozenBatchAndStopSuppressesReports(t *testing.T)
 	t.Parallel()
 	r := startNative(t, "echo")
 	ctx := t.Context()
-	seedEventSource(t, r)
+	seedEventSubscription(t, r)
 	now := time.Now()
 	r.service.now = func() time.Time { return now }
-	if err := r.service.WakeEventSource(ctx, "fixture"); err != nil {
+	if err := r.service.WakeEventSubscription(ctx, "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	first, err := r.q.GetOpenSourceBatch(ctx, "fixture")
+	first, err := r.q.GetOpenEventSubscriptionBatch(ctx, "fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestUserEventRetryKeepsItsFrozenBatchAndStopSuppressesReports(t *testing.T)
 	if err := r.service.FireDueEventSessions(ctx); err != nil {
 		t.Fatal(err)
 	}
-	next, err := r.q.GetOpenSourceBatch(ctx, "fixture")
+	next, err := r.q.GetOpenEventSubscriptionBatch(ctx, "fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestUserEventRetryKeepsItsFrozenBatchAndStopSuppressesReports(t *testing.T)
 	if err := r.service.FireDueEventSessions(ctx); err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := r.q.GetOpenSourceBatch(ctx, "fixture")
+	stopped, err := r.q.GetOpenEventSubscriptionBatch(ctx, "fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,11 +211,11 @@ func TestUserEventReportCanDelegateOnlyReadOnlyResearch(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	ctx := t.Context()
-	seedEventSource(t, r)
-	if err := r.service.WakeEventSource(ctx, "fixture"); err != nil {
+	seedEventSubscription(t, r)
+	if err := r.service.WakeEventSubscription(ctx, "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	batch, err := r.q.GetOpenSourceBatch(ctx, "fixture")
+	batch, err := r.q.GetOpenEventSubscriptionBatch(ctx, "fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestUserEventCollectionWaitsForANativeModel(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	ctx := t.Context()
-	seedEventSource(t, r)
+	seedEventSubscription(t, r)
 	// Given a received Event with no suitable model.
 	setModel := func(id string) {
 		t.Helper()
@@ -279,10 +279,10 @@ func TestUserEventCollectionWaitsForANativeModel(t *testing.T) {
 		}
 	}
 	setModel("missing-event-model")
-	if err := r.service.WakeEventSource(ctx, "fixture"); err != nil {
+	if err := r.service.WakeEventSubscription(ctx, "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.GetOpenSourceBatch(ctx, "fixture"); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := r.q.GetOpenEventSubscriptionBatch(ctx, "fixture"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("no native model should leave the Event unbatched: %v", err)
 	}
 	// When an available API model is restored, the scheduler can use the original Event.
@@ -290,7 +290,7 @@ func TestUserEventCollectionWaitsForANativeModel(t *testing.T) {
 	if err := r.service.FireDueEventSessions(ctx); err != nil {
 		t.Fatal(err)
 	}
-	got, err := r.q.GetOpenSourceBatch(ctx, "fixture")
+	got, err := r.q.GetOpenEventSubscriptionBatch(ctx, "fixture")
 	if err != nil || got.EventIds != `["first"]` {
 		t.Fatalf("restored model did not receive the collected Event: %+v, %v", got, err)
 	}
@@ -338,7 +338,7 @@ func TestUserOnlyMatchedMonitorEventsSkipSorting(t *testing.T) {
 			t.Parallel()
 			r := startNative(t, "echo")
 			ctx := t.Context()
-			seedEventSource(t, r)
+			seedEventSubscription(t, r)
 			_, call := taskParent(t, r)
 
 			// Three Events can arrive from the same Source. The Monitor waits for one revision.
@@ -347,7 +347,7 @@ func TestUserOnlyMatchedMonitorEventsSkipSorting(t *testing.T) {
 			accept := func(revision string) string {
 				t.Helper()
 				receipt, err := intake.Accept(ctx, event.Event{
-					SourceID: "fixture", BotID: "bot", ReceiptKey: revision, ChangeKey: revision,
+					SubscriptionID: "fixture", BotID: "bot", ReceiptKey: revision, ChangeKey: revision,
 					Type: "check_suite.passed", Revision: revision, Objects: []event.Object{{Type: "pull", Key: "1"}},
 					OccurredAt: now.UnixMilli(), Title: "CI passed", Summary: "Trusted Source",
 					TrustedMonitor: true,
@@ -376,10 +376,10 @@ func TestUserOnlyMatchedMonitorEventsSkipSorting(t *testing.T) {
 			if err != nil || saved.MatchedEventID.String != matched {
 				t.Fatalf("Monitor did not record the expected match: %q, %v", saved.MatchedEventID.String, err)
 			}
-			if err := r.service.WakeEventSource(ctx, "fixture"); err != nil {
+			if err := r.service.WakeEventSubscription(ctx, "fixture"); err != nil {
 				t.Fatal(err)
 			}
-			batch, err := r.q.GetOpenSourceBatch(ctx, "fixture")
+			batch, err := r.q.GetOpenEventSubscriptionBatch(ctx, "fixture")
 			if err != nil {
 				t.Fatal(err)
 			}

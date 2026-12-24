@@ -11,7 +11,7 @@ import (
 )
 
 const advanceSortingPosition = `-- name: AdvanceSortingPosition :exec
-UPDATE sources SET consumed_seq = ?1 WHERE id = ?2
+UPDATE event_subscriptions SET consumed_seq = ?1 WHERE id = ?2
 `
 
 type AdvanceSortingPositionParams struct {
@@ -25,7 +25,7 @@ func (q *Queries) AdvanceSortingPosition(ctx context.Context, arg AdvanceSorting
 }
 
 const failSortingBatch = `-- name: FailSortingBatch :exec
-UPDATE source_batches SET last_error = ?1, report_event_ids = NULL, report_reason = ''
+UPDATE event_batches SET last_error = ?1, report_event_ids = NULL, report_reason = ''
 WHERE id = ?2 AND settled_at IS NULL
 `
 
@@ -40,7 +40,7 @@ func (q *Queries) FailSortingBatch(ctx context.Context, arg FailSortingBatchPara
 }
 
 const finishSortingBatch = `-- name: FinishSortingBatch :exec
-UPDATE source_batches SET settled_at = ?1, report_submission_id = ?2
+UPDATE event_batches SET settled_at = ?1, report_submission_id = ?2
 WHERE id = ?3 AND settled_at IS NULL
 `
 
@@ -55,13 +55,13 @@ func (q *Queries) FinishSortingBatch(ctx context.Context, arg FinishSortingBatch
 	return err
 }
 
-const getEventSessionSource = `-- name: GetEventSessionSource :one
+const getEventSessionEventSubscription = `-- name: GetEventSessionEventSubscription :one
 SELECT s.id, s.plugin_name, s.name, s.enabled, s.config, s.generation, s.bot_id, s.mode, s.interval_seconds, s.preferences, s.consumed_seq, s.last_run, s.last_error, s.poll_cursor, s.polled_at, p.enabled AS module_enabled
-FROM sources s JOIN plugins p ON p.name = s.plugin_name
+FROM event_subscriptions s JOIN plugins p ON p.name = s.plugin_name
 WHERE s.id = ?
 `
 
-type GetEventSessionSourceRow struct {
+type GetEventSessionEventSubscriptionRow struct {
 	ID              string         `json:"id"`
 	PluginName      string         `json:"plugin_name"`
 	Name            string         `json:"name"`
@@ -80,9 +80,9 @@ type GetEventSessionSourceRow struct {
 	ModuleEnabled   int64          `json:"module_enabled"`
 }
 
-func (q *Queries) GetEventSessionSource(ctx context.Context, id string) (GetEventSessionSourceRow, error) {
-	row := q.db.QueryRowContext(ctx, getEventSessionSource, id)
-	var i GetEventSessionSourceRow
+func (q *Queries) GetEventSessionEventSubscription(ctx context.Context, id string) (GetEventSessionEventSubscriptionRow, error) {
+	row := q.db.QueryRowContext(ctx, getEventSessionEventSubscription, id)
+	var i GetEventSessionEventSubscriptionRow
 	err := row.Scan(
 		&i.ID,
 		&i.PluginName,
@@ -104,16 +104,40 @@ func (q *Queries) GetEventSessionSource(ctx context.Context, id string) (GetEven
 	return i, err
 }
 
-const getOpenSourceBatch = `-- name: GetOpenSourceBatch :one
-SELECT id, source_id, event_ids, last_event_seq, submission_id, report_submission_id, report_event_ids, report_reason, attempts, last_error, created_at, settled_at FROM source_batches WHERE source_id = ? AND settled_at IS NULL
+const getEventSubscriptionBatchByReport = `-- name: GetEventSubscriptionBatchByReport :one
+SELECT id, subscription_id, event_ids, last_event_seq, submission_id, report_submission_id, report_event_ids, report_reason, attempts, last_error, created_at, settled_at FROM event_batches WHERE report_submission_id = ?
 `
 
-func (q *Queries) GetOpenSourceBatch(ctx context.Context, sourceID string) (SourceBatch, error) {
-	row := q.db.QueryRowContext(ctx, getOpenSourceBatch, sourceID)
-	var i SourceBatch
+func (q *Queries) GetEventSubscriptionBatchByReport(ctx context.Context, reportSubmissionID sql.NullString) (EventBatch, error) {
+	row := q.db.QueryRowContext(ctx, getEventSubscriptionBatchByReport, reportSubmissionID)
+	var i EventBatch
 	err := row.Scan(
 		&i.ID,
-		&i.SourceID,
+		&i.SubscriptionID,
+		&i.EventIds,
+		&i.LastEventSeq,
+		&i.SubmissionID,
+		&i.ReportSubmissionID,
+		&i.ReportEventIds,
+		&i.ReportReason,
+		&i.Attempts,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.SettledAt,
+	)
+	return i, err
+}
+
+const getOpenEventSubscriptionBatch = `-- name: GetOpenEventSubscriptionBatch :one
+SELECT id, subscription_id, event_ids, last_event_seq, submission_id, report_submission_id, report_event_ids, report_reason, attempts, last_error, created_at, settled_at FROM event_batches WHERE subscription_id = ? AND settled_at IS NULL
+`
+
+func (q *Queries) GetOpenEventSubscriptionBatch(ctx context.Context, subscriptionID string) (EventBatch, error) {
+	row := q.db.QueryRowContext(ctx, getOpenEventSubscriptionBatch, subscriptionID)
+	var i EventBatch
+	err := row.Scan(
+		&i.ID,
+		&i.SubscriptionID,
 		&i.EventIds,
 		&i.LastEventSeq,
 		&i.SubmissionID,
@@ -129,39 +153,15 @@ func (q *Queries) GetOpenSourceBatch(ctx context.Context, sourceID string) (Sour
 }
 
 const getSortingBatchByInput = `-- name: GetSortingBatchByInput :one
-SELECT id, source_id, event_ids, last_event_seq, submission_id, report_submission_id, report_event_ids, report_reason, attempts, last_error, created_at, settled_at FROM source_batches WHERE submission_id = ?
+SELECT id, subscription_id, event_ids, last_event_seq, submission_id, report_submission_id, report_event_ids, report_reason, attempts, last_error, created_at, settled_at FROM event_batches WHERE submission_id = ?
 `
 
-func (q *Queries) GetSortingBatchByInput(ctx context.Context, submissionID sql.NullString) (SourceBatch, error) {
+func (q *Queries) GetSortingBatchByInput(ctx context.Context, submissionID sql.NullString) (EventBatch, error) {
 	row := q.db.QueryRowContext(ctx, getSortingBatchByInput, submissionID)
-	var i SourceBatch
+	var i EventBatch
 	err := row.Scan(
 		&i.ID,
-		&i.SourceID,
-		&i.EventIds,
-		&i.LastEventSeq,
-		&i.SubmissionID,
-		&i.ReportSubmissionID,
-		&i.ReportEventIds,
-		&i.ReportReason,
-		&i.Attempts,
-		&i.LastError,
-		&i.CreatedAt,
-		&i.SettledAt,
-	)
-	return i, err
-}
-
-const getSourceBatchByReport = `-- name: GetSourceBatchByReport :one
-SELECT id, source_id, event_ids, last_event_seq, submission_id, report_submission_id, report_event_ids, report_reason, attempts, last_error, created_at, settled_at FROM source_batches WHERE report_submission_id = ?
-`
-
-func (q *Queries) GetSourceBatchByReport(ctx context.Context, reportSubmissionID sql.NullString) (SourceBatch, error) {
-	row := q.db.QueryRowContext(ctx, getSourceBatchByReport, reportSubmissionID)
-	var i SourceBatch
-	err := row.Scan(
-		&i.ID,
-		&i.SourceID,
+		&i.SubscriptionID,
 		&i.EventIds,
 		&i.LastEventSeq,
 		&i.SubmissionID,
@@ -177,23 +177,23 @@ func (q *Queries) GetSourceBatchByReport(ctx context.Context, reportSubmissionID
 }
 
 const insertSortingBatch = `-- name: InsertSortingBatch :exec
-INSERT INTO source_batches(id, source_id, event_ids, last_event_seq, submission_id, created_at)
+INSERT INTO event_batches(id, subscription_id, event_ids, last_event_seq, submission_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertSortingBatchParams struct {
-	ID           string         `json:"id"`
-	SourceID     string         `json:"source_id"`
-	EventIds     string         `json:"event_ids"`
-	LastEventSeq int64          `json:"last_event_seq"`
-	SubmissionID sql.NullString `json:"submission_id"`
-	CreatedAt    int64          `json:"created_at"`
+	ID             string         `json:"id"`
+	SubscriptionID string         `json:"subscription_id"`
+	EventIds       string         `json:"event_ids"`
+	LastEventSeq   int64          `json:"last_event_seq"`
+	SubmissionID   sql.NullString `json:"submission_id"`
+	CreatedAt      int64          `json:"created_at"`
 }
 
 func (q *Queries) InsertSortingBatch(ctx context.Context, arg InsertSortingBatchParams) error {
 	_, err := q.db.ExecContext(ctx, insertSortingBatch,
 		arg.ID,
-		arg.SourceID,
+		arg.SubscriptionID,
 		arg.EventIds,
 		arg.LastEventSeq,
 		arg.SubmissionID,
@@ -202,12 +202,12 @@ func (q *Queries) InsertSortingBatch(ctx context.Context, arg InsertSortingBatch
 	return err
 }
 
-const lastSourceBatchEnd = `-- name: LastSourceBatchEnd :one
-SELECT CAST(coalesce(max(settled_at), 0) AS INTEGER) FROM source_batches WHERE source_id = ?
+const lastEventSubscriptionBatchEnd = `-- name: LastEventSubscriptionBatchEnd :one
+SELECT CAST(coalesce(max(settled_at), 0) AS INTEGER) FROM event_batches WHERE subscription_id = ?
 `
 
-func (q *Queries) LastSourceBatchEnd(ctx context.Context, sourceID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, lastSourceBatchEnd, sourceID)
+func (q *Queries) LastEventSubscriptionBatchEnd(ctx context.Context, subscriptionID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lastEventSubscriptionBatchEnd, subscriptionID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -240,14 +240,14 @@ func (q *Queries) ListIsolatedEventSessions(ctx context.Context) ([]int64, error
 	return items, nil
 }
 
-const listSortingSources = `-- name: ListSortingSources :many
-SELECT s.id FROM sources s JOIN plugins p ON p.name = s.plugin_name
+const listSortingEventSubscriptions = `-- name: ListSortingEventSubscriptions :many
+SELECT s.id FROM event_subscriptions s JOIN plugins p ON p.name = s.plugin_name
 WHERE s.enabled = 1 AND p.enabled = 1 AND s.mode <> 'collect'
 ORDER BY s.id
 `
 
-func (q *Queries) ListSortingSources(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listSortingSources)
+func (q *Queries) ListSortingEventSubscriptions(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSortingEventSubscriptions)
 	if err != nil {
 		return nil, err
 	}
@@ -269,37 +269,37 @@ func (q *Queries) ListSortingSources(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
-const listUnsortedSourceEvents = `-- name: ListUnsortedSourceEvents :many
+const listUnsortedEventSubscriptionEvents = `-- name: ListUnsortedEventSubscriptionEvents :many
 SELECT id, CAST(received_seq AS INTEGER) AS seq,
     CAST(length(CAST(title AS BLOB)) + length(CAST(summary AS BLOB)) +
          length(CAST(source_url AS BLOB)) AS INTEGER) AS size
 FROM events
-WHERE source_id = ?1 AND received_seq > ?2
+WHERE subscription_id = ?1 AND received_seq > ?2
   AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.matched_event_id = events.id)
 ORDER BY received_seq
 LIMIT 50
 `
 
-type ListUnsortedSourceEventsParams struct {
-	SourceID    sql.NullString `json:"source_id"`
-	ConsumedSeq sql.NullInt64  `json:"consumed_seq"`
+type ListUnsortedEventSubscriptionEventsParams struct {
+	SubscriptionID sql.NullString `json:"subscription_id"`
+	ConsumedSeq    sql.NullInt64  `json:"consumed_seq"`
 }
 
-type ListUnsortedSourceEventsRow struct {
+type ListUnsortedEventSubscriptionEventsRow struct {
 	ID   string `json:"id"`
 	Seq  int64  `json:"seq"`
 	Size int64  `json:"size"`
 }
 
-func (q *Queries) ListUnsortedSourceEvents(ctx context.Context, arg ListUnsortedSourceEventsParams) ([]ListUnsortedSourceEventsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listUnsortedSourceEvents, arg.SourceID, arg.ConsumedSeq)
+func (q *Queries) ListUnsortedEventSubscriptionEvents(ctx context.Context, arg ListUnsortedEventSubscriptionEventsParams) ([]ListUnsortedEventSubscriptionEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsortedEventSubscriptionEvents, arg.SubscriptionID, arg.ConsumedSeq)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListUnsortedSourceEventsRow{}
+	items := []ListUnsortedEventSubscriptionEventsRow{}
 	for rows.Next() {
-		var i ListUnsortedSourceEventsRow
+		var i ListUnsortedEventSubscriptionEventsRow
 		if err := rows.Scan(&i.ID, &i.Seq, &i.Size); err != nil {
 			return nil, err
 		}
@@ -315,7 +315,7 @@ func (q *Queries) ListUnsortedSourceEvents(ctx context.Context, arg ListUnsorted
 }
 
 const restartSortingBatch = `-- name: RestartSortingBatch :exec
-UPDATE source_batches SET submission_id = ?1, attempts = ?2,
+UPDATE event_batches SET submission_id = ?1, attempts = ?2,
     report_event_ids = NULL, report_reason = '', last_error = ''
 WHERE id = ?3 AND settled_at IS NULL
 `
@@ -332,7 +332,7 @@ func (q *Queries) RestartSortingBatch(ctx context.Context, arg RestartSortingBat
 }
 
 const saveSortingReport = `-- name: SaveSortingReport :execrows
-UPDATE source_batches SET report_event_ids = ?1, report_reason = ?2
+UPDATE event_batches SET report_event_ids = ?1, report_reason = ?2
 WHERE id = ?3 AND settled_at IS NULL AND report_event_ids IS NULL
 `
 
@@ -351,16 +351,16 @@ func (q *Queries) SaveSortingReport(ctx context.Context, arg SaveSortingReportPa
 }
 
 const stopSortingBatch = `-- name: StopSortingBatch :exec
-UPDATE source_batches SET last_error = ?1, report_event_ids = NULL, report_reason = ''
-WHERE source_id = ?2 AND settled_at IS NULL
+UPDATE event_batches SET last_error = ?1, report_event_ids = NULL, report_reason = ''
+WHERE subscription_id = ?2 AND settled_at IS NULL
 `
 
 type StopSortingBatchParams struct {
-	LastError string `json:"last_error"`
-	SourceID  string `json:"source_id"`
+	LastError      string `json:"last_error"`
+	SubscriptionID string `json:"subscription_id"`
 }
 
 func (q *Queries) StopSortingBatch(ctx context.Context, arg StopSortingBatchParams) error {
-	_, err := q.db.ExecContext(ctx, stopSortingBatch, arg.LastError, arg.SourceID)
+	_, err := q.db.ExecContext(ctx, stopSortingBatch, arg.LastError, arg.SubscriptionID)
 	return err
 }
