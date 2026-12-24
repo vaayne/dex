@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Split Plugins into independent Event Sources (built-in signed Webhook, GitHub, and RSS/Atom with dedicated Event Sessions) and per-Bot granted Tools shared across native turns, `codemode`, and CLI MCP (#831).
 - Compile single-file `.ts`/`.js` and directory plugins in-process with Go `esbuild`, hot-reload managed sources with last-known-good fallback, and expose `dex.fetch`, `dex.fs`, `dex.kv`, `dex.crypto`, `dex.log`, `dex.parseFeed` full `content`, native `plugin_*` and `plugin_data_*` tools, and the built-in `builtin/dex/references/plugins.md` guide (#833, #834).
+- Show on-demand Session Context Window composition (system prompt, tools, user, assistant/reasoning, and tool results), latest and session-wide cache hit rates, and turn/compaction totals across native and OAR/CLI sessions (#837).
 
 ### Changed
 
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Retry `dex-agent` version alignment automatically when the runner becomes idle (#827).
+- Cache compiled built-in plugin bundles in memory to speed up repeated host startups (#838).
 
 ## [v0.33.0] - 2026-12-23
 
