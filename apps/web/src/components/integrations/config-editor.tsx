@@ -361,6 +361,7 @@ function ConfigFields({
                 {({ id, describedBy }) => (
                   <Button
                     id={id}
+                    aria-label={`Add ${name}`}
                     aria-describedby={describedBy}
                     type="button"
                     variant="outline"
@@ -447,6 +448,7 @@ function ConfigFields({
                       <Button
                         {...props}
                         className="self-start"
+                        aria-label={`Add item to ${name}`}
                         type="button"
                         variant="outline"
                         size="sm"
