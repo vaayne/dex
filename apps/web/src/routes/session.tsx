@@ -54,8 +54,7 @@ import { SessionMonitors } from "../components/session-monitors";
 import {
   ContextRing,
   resolveContextUsage,
-  SessionLocationDialog,
-  SessionLocationTrigger,
+  SessionLocation,
   SessionModel,
   sessionSettingsSaveKey,
 } from "../components/session-settings";
@@ -1056,13 +1055,15 @@ function Session({
             confirmedSession ? (
               <>
                 <SessionModel session={confirmedSession} settings={settings} />
-                <SessionLocationTrigger
+                <SessionLocation
+                  session={confirmedSession}
+                  settings={settings}
                   triggerRef={locationTriggerRef}
                   cwd={effectiveCwd}
                   runnerName={runnerName(effectiveRunner)}
                   quiet={effectiveRunner === "local" && !effectiveCwd && !isCli}
-                  open={locationOpen}
-                  onOpen={() => setLocationOpen(true)}
+                  open={visible && locationOpen}
+                  onOpenChange={setLocationOpen}
                 />
                 <ContextRing
                   usage={contextUsage}
@@ -1133,14 +1134,6 @@ function Session({
           onTextChange={setDraft}
         />
       )}
-      {visible && locationOpen && (!hideComposer || locationPending) && confirmedSession ? (
-        <SessionLocationDialog
-          session={confirmedSession}
-          settings={settings}
-          triggerRef={locationTriggerRef}
-          onClose={() => setLocationOpen(false)}
-        />
-      ) : null}
     </>
   );
 
