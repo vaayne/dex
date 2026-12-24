@@ -74,6 +74,59 @@ function processKey(first: Block, body: ContentBlock[]) {
   return `fold-${anchor.kind === "steps" ? anchor.key : anchor.item.id}`;
 }
 
+function isAssistantText(block: ContentBlock | undefined) {
+  return block?.kind === "item" && block.item.kind === "assistant" && !!block.item.text.trim();
+}
+
+function visibleProcessSteps(body: ContentBlock[], tail?: Item) {
+  return body.flatMap((block) =>
+    block.kind === "steps" ? block.steps.filter((step) => isVisibleProcessStep(step, tail)) : [],
+  );
+}
+
+function splitProcess(first: Block, body: ContentBlock[], running: false): (ContentBlock | TurnFold)[];
+function splitProcess(
+  first: Block,
+  body: ContentBlock[],
+  running: true,
+): (ContentBlock | TurnFold | ActiveProcess)[];
+function splitProcess(first: Block, body: ContentBlock[], running: boolean) {
+  const out: (ContentBlock | ActiveProcess | TurnFold)[] = [];
+  let key: string | undefined = processKey(first, body);
+  let start = 0;
+
+  const flush = (end: number) => {
+    const phase = body.slice(start, end);
+    const last = phase.at(-1);
+    const active = running && end === body.length;
+    const tail = active && last?.kind === "steps" ? last.steps.at(-1) : undefined;
+    const steps = visibleProcessSteps(phase, tail);
+    const firstStep = phase.find((block) => block.kind === "steps");
+
+    if (steps.length && firstStep) {
+      const segment = { key: key ?? `fold-${firstStep.key}`, blocks: phase, steps };
+
+      out.push(
+        active
+          ? { kind: "process", ...segment }
+          : { kind: "fold", ...segment, withoutAnswer: end === body.length },
+      );
+      key = undefined;
+    } else out.push(...phase);
+  };
+
+  body.forEach((block, index) => {
+    if (!isAssistantText(block)) return;
+
+    flush(index);
+    out.push(block);
+    start = index + 1;
+  });
+  flush(body.length);
+
+  return out;
+}
+
 /** Give the running turn the same key and position as its eventual fold. */
 export function groupActiveTurn(grouped: (Block | TurnFold)[], running: boolean) {
   if (!running) return grouped;
@@ -94,34 +147,13 @@ export function groupActiveTurn(grouped: (Block | TurnFold)[], running: boolean)
     .slice(start, end)
     .filter((block): block is ContentBlock => block.kind === "steps" || block.kind === "item");
 
-  const last = body.at(-1);
-
-  const answer =
-    last?.kind === "item" && last.item.kind === "assistant" && last.item.text.trim() ? last : undefined;
-
-  const work = answer ? body.slice(0, -1) : body;
-
-  if (work.some((block) => block.kind === "item" && block.item.kind !== "assistant")) return grouped;
-
-  const tail = last?.kind === "steps" ? last.steps.at(-1) : undefined;
-
-  const steps = work.flatMap((block) =>
-    block.kind === "steps" ? block.steps.filter((step) => isVisibleProcessStep(step, tail)) : [],
-  );
-
-  if (!steps.length) return grouped;
+  if (!body.length || body.some((block) => block.kind === "item" && block.item.kind !== "assistant"))
+    return grouped;
 
   const previous = grouped[start - 1];
-  const first = previous?.kind === "item" && isTurnStart(previous.item) ? previous : work[0];
+  const first = previous?.kind === "item" && isTurnStart(previous.item) ? previous : body[0];
 
-  const process: ActiveProcess | TurnFold = {
-    kind: answer ? "fold" : "process",
-    key: processKey(first, work),
-    blocks: work,
-    steps,
-  };
-
-  return [...grouped.slice(0, start), process, ...grouped.slice(answer ? end - 1 : end)];
+  return [...grouped.slice(0, start), ...splitProcess(first, body, true), ...grouped.slice(end)];
 }
 
 /** Group consecutive non-error read-only exploration runs (>= 2 steps) into a single summary entry. */
@@ -154,11 +186,9 @@ export function groupExploreRuns(steps: Step[]): TimelineEntry[] {
 }
 
 /**
- * Fold a turn's intermediate steps and narration into a single disclosure once the turn has a
- * non-empty final assistant answer, or once the turn has ended (followed by another turn or no
- * longer running). Fold two or more visible non-card steps, intermediate assistant narration,
- * or a single failed tool in a turn without an answer. Session calls with dedicated labels keep
- * their single rows. Pagination can omit the leading user message.
+ * Fold completed work between assistant messages. Without narration, fold two or more
+ * visible steps or a single failed tool in a turn without an answer. Session calls with
+ * dedicated labels keep their single rows. Pagination can omit the leading user message.
  */
 export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)[] {
   const out: (Block | TurnFold)[] = [];
@@ -183,36 +213,44 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
     }
 
     const hasTurnStart = first.kind === "item" && isTurnStart(first.item);
-    const body = grouped.slice(hasTurnStart ? start + 1 : start, end);
+
+    const body = grouped
+      .slice(hasTurnStart ? start + 1 : start, end)
+      .filter((block): block is ContentBlock => block.kind !== "system");
+
     const last = body.at(-1);
 
-    const hasFinalAnswer =
-      last?.kind === "item" && last.item.kind === "assistant" && last.item.text.trim().length > 0;
+    const hasFinalAnswer = isAssistantText(last);
 
     const hasNextTurn = grouped.slice(end).some((block) => block.kind !== "item" || !isQueued(block.item));
 
     const endedWithoutAnswer = !hasFinalAnswer && (hasNextTurn || !running);
 
-    const middle = (hasFinalAnswer ? body.slice(0, -1) : endedWithoutAnswer ? body : []).filter(
-      (block): block is ContentBlock => block.kind !== "system",
-    );
+    const middle = hasFinalAnswer ? body.slice(0, -1) : endedWithoutAnswer ? body : [];
+
+    const terminalError =
+      endedWithoutAnswer && last?.kind === "item" && last.item.kind === "error" ? last : undefined;
+
+    const work = terminalError ? middle.slice(0, -1) : middle;
 
     const allFoldable =
-      middle.length > 0 &&
-      middle.every((block) =>
+      work.length > 0 &&
+      work.every((block) =>
         block.kind === "steps"
           ? !block.steps.some((step) => step.kind === "tool" && step.status === "running")
           : block.item.kind === "assistant",
       );
 
-    const visibleSteps = middle.flatMap((block) =>
-      block.kind === "steps" ? block.steps.filter((step) => isVisibleProcessStep(step)) : [],
-    );
+    if (allFoldable && work.some(isAssistantText)) {
+      if (hasTurnStart) out.push(first);
+      out.push(...splitProcess(first, terminalError ? work : body, false));
 
-    const hasNarration = middle.some(
-      (block) =>
-        block.kind === "item" && block.item.kind === "assistant" && block.item.text.trim().length > 0,
-    );
+      if (terminalError) out.push(terminalError);
+      start = end;
+      continue;
+    }
+
+    const visibleSteps = visibleProcessSteps(middle);
 
     const singleTerminalFailure =
       endedWithoutAnswer &&
@@ -225,7 +263,8 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
     if (
       (hasFinalAnswer || endedWithoutAnswer) &&
       allFoldable &&
-      (visibleSteps.length >= 2 || hasNarration || singleTerminalFailure)
+      !terminalError &&
+      (visibleSteps.length >= 2 || singleTerminalFailure)
     ) {
       if (hasTurnStart) out.push(first);
       out.push({

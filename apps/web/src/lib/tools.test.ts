@@ -600,10 +600,12 @@ test("a turn after a context boundary keeps the process key when the reply start
   ]);
 });
 
-test("the Process Card keeps its key through progress text after one tool", () => {
+test("progress text separates single-step cards and keeps their keys after the turn ends", () => {
   const request: Item = { kind: "user", id: "u", text: "Check the build" };
   const progress: Item = { kind: "assistant", id: "progress", text: "Checking..." };
   const next = { ...base, id: "next", status: "running" as const };
+  const done = { ...next, status: "done" as const };
+  const answer: Item = { kind: "assistant", id: "answer", text: "Build passed." };
 
   const grouped = (items: Item[], running = true) =>
     groupActiveTurn(foldTurns(blocks(items), running), running);
@@ -614,14 +616,47 @@ test("the Process Card keeps its key through progress text after one tool", () =
     { kind: "fold", key: "fold-u", steps: [base] },
     { kind: "item", item: progress },
   ]);
-  expect(grouped([request, base, progress, next])).toMatchObject([
+
+  const phases = [
     { kind: "item" },
-    { kind: "process", key: "fold-u", steps: [base, next] },
+    { kind: "fold", key: "fold-u", steps: [base], withoutAnswer: false },
+    { kind: "item", item: progress },
+  ];
+
+  expect(grouped([request, base, progress, next])).toMatchObject([
+    ...phases,
+    { kind: "process", key: "fold-next", steps: [next] },
+  ]);
+
+  for (const running of [true, false]) {
+    expect(grouped([request, base, progress, done, answer], running)).toMatchObject([
+      ...phases,
+      { kind: "fold", key: "fold-next", steps: [done], withoutAnswer: false },
+      { kind: "item", item: answer },
+    ]);
+  }
+
+  expect(grouped([request, base, progress, done], false)).toMatchObject([
+    ...phases,
+    { kind: "fold", key: "fold-next", steps: [done], withoutAnswer: true },
   ]);
   expect(grouped([request, base, progress], false).map(({ kind }) => kind)).toEqual([
     "item",
     "steps",
     "item",
+  ]);
+});
+
+test("blank assistant messages do not split work around progress text", () => {
+  const next = { ...base, id: "next" };
+  const last = { ...base, id: "last" };
+  const blank: Item = { kind: "assistant", id: "blank", text: " \n " };
+  const progress: Item = { kind: "assistant", id: "progress", text: "Verifying..." };
+
+  expect(foldTurns(blocks([base, blank, next, progress, last]))).toMatchObject([
+    { kind: "fold", key: "fold-t", steps: [base, next] },
+    { kind: "item", item: progress },
+    { kind: "fold", key: "fold-last", steps: [last] },
   ]);
 });
 

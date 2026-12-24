@@ -496,6 +496,7 @@ function ExploreRunLine({
 }
 
 function ProcessCard({
+  items,
   steps,
   active,
   withoutAnswer,
@@ -506,6 +507,7 @@ function ProcessCard({
   thoughtDurations,
   children,
 }: {
+  items: Item[];
   steps: Step[];
   active: boolean;
   withoutAnswer?: boolean;
@@ -523,12 +525,18 @@ function ProcessCard({
 
   const failures = steps.filter((step): step is ToolItem => step.kind === "tool" && step.status === "error");
 
-  const unrecovered = failures.filter(
-    (failed) =>
-      !steps
-        .slice(steps.indexOf(failed) + 1)
-        .some((step) => step.kind === "tool" && step.status === "done" && toolRetryMatches(failed, step)),
-  );
+  // A retry can follow a progress message in the same turn.
+  const unrecovered = failures.filter((failed) => {
+    for (let i = items.indexOf(failed) + 1; i < items.length; i++) {
+      const item = items[i];
+
+      if (isTurnStart(item)) break;
+
+      if (item.kind === "tool" && item.status === "done" && toolRetryMatches(failed, item)) return false;
+    }
+
+    return true;
+  });
 
   const latestUnrecovered = unrecovered.at(-1);
   const recovered = failures.length - unrecovered.length;
@@ -820,6 +828,7 @@ export function Steps({
     return (
       <div className="flex w-full min-w-0 flex-col gap-2">
         <ProcessCard
+          items={steps}
           steps={steps.filter((step) => isVisibleProcessStep(step, tail))}
           active
           memory={memory}
@@ -1259,7 +1268,12 @@ const TranscriptItem = memo(function TranscriptItem({
       if (!live && !item.text.trim()) return null;
 
       return (
-        <article className="group relative min-w-0">
+        <article
+          className={cn(
+            "group relative min-w-0",
+            !ending && "[&>.dex-markdown]:text-muted-foreground [&_.dex-markdown_p]:my-1.5",
+          )}
+        >
           <Markdown text={item.text} streaming={live} />
           {ending ? (
             // With a mouse, the actions show on hover in the 32px gap below the turn, so they
@@ -1447,8 +1461,7 @@ export function Transcript({
 
     for (const block of grouped) {
       if (block.kind === "fold" || block.kind === "process") {
-        flushTurn();
-        assignTurnTaskCards(block.blocks, cards);
+        currentTurn.push(...block.blocks);
       } else if (block.kind === "system") {
         flushTurn();
         assignTurnTaskCards(block.blocks, cards);
@@ -1526,6 +1539,7 @@ export function Transcript({
     return (
       <div key={block.key} className={cn("flex w-full min-w-0 flex-col gap-2", spaced && "mt-4")}>
         <ProcessCard
+          items={itemArray}
           key={block.key}
           steps={block.steps}
           active={active}

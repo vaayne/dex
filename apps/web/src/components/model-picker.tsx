@@ -14,6 +14,11 @@ import { useBotId } from "../lib/bot-scope";
 import { instructionsDirty } from "../lib/instructions";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
+import {
+  composerPopoverContentClassName,
+  findComposerAnchor,
+  isComposerSheetViewport,
+} from "./composer-popover";
 import { BottomSheet } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { ProviderLogo, providerKind } from "./provider-logo";
@@ -227,7 +232,7 @@ export function ModelPicker({
         }
 
         if (next) {
-          const small = globalThis.matchMedia?.("(width < 40rem)").matches ?? false;
+          const small = isComposerSheetViewport();
           setSheet(small);
           save.reset();
           setPreviewModel(null);
@@ -236,7 +241,7 @@ export function ModelPicker({
           setAnchor(
             small && details.trigger instanceof HTMLElement
               ? details.trigger
-              : (details.trigger?.closest("form") ?? null),
+              : findComposerAnchor(details.trigger),
           );
         }
 
@@ -259,14 +264,18 @@ export function ModelPicker({
       ) : (
         <PopoverContent
           anchor={anchor ?? undefined}
-          align={anchor ? "end" : "start"}
-          side={side}
+          align={anchor ? "center" : "start"}
+          side={anchor ? "top" : side}
           sideOffset={6}
           aria-label={title}
           onMouseLeave={() => {
             if (!draggingThinkingRef.current) setPreviewModel(null);
           }}
-          className="z-[60] flex max-h-[min(460px,65dvh,var(--available-height))] w-[540px] max-w-[calc(100dvw-1rem)] flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={
+            anchor
+              ? composerPopoverContentClassName
+              : "z-[60] flex max-h-[min(460px,65dvh,var(--available-height))] w-[540px] max-w-[calc(100dvw-1rem)] flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 shadow-raised outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          }
         >
           {list}
         </PopoverContent>

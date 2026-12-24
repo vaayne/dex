@@ -101,7 +101,7 @@ test("thoughts and actions stand on the timeline in turn order", async () => {
   expect(truncated).toContain(">Thought<");
 });
 
-test("a running turn uses one process card across narration and shows the latest failure", async () => {
+test("a running turn separates process cards at narration and shows the latest failure", async () => {
   const command = "cd /workspace/dex && printf ready";
 
   const first = [
@@ -131,8 +131,8 @@ test("a running turn uses one process card across narration and shows the latest
     }),
   );
 
-  expect(html.match(/data-slot="process-card"/g)).toHaveLength(1);
-  expect(html).toContain("6 steps");
+  expect(html.match(/data-slot="process-card"/g)).toHaveLength(2);
+  expect(html).toContain("3 steps");
   expect(html).not.toContain("data-tool");
   expect(html).toContain("Running · cd /workspace/dex &amp;&amp; printf ready");
   expect(html).toContain('data-status="error"');
@@ -140,7 +140,7 @@ test("a running turn uses one process card across narration and shows the latest
   expect(html).toContain("1 failed");
   expect(html).not.toContain("diagnostic");
   expect(html).not.toContain("private stack");
-  expect(html).not.toContain("Next, verify the build.");
+  expect(html).toContain("Next, verify the build.");
   expect(html).not.toContain('aria-expanded="true"');
 });
 
@@ -785,22 +785,22 @@ const folds = (items: Item[]) => foldTurns(blocks(items)).flatMap((b) => (b.kind
 test("a finished turn folds the work before its answer", () => {
   const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
 
-  expect(folds(turn("1", work))).toEqual(["fold-u1"]);
+  expect(folds(turn("1", work))).toEqual(["fold-u1", "fold-c2"]);
   // One tool step without narration needs no extra layer.
   expect(folds(turn("1", [tool("c1", "done", "x")]))).toEqual([]);
   // Two tool steps before a final answer fold into one TurnFold.
   expect(folds(turn("1", [tool("c1", "done", "x"), tool("c2", "done", "y")]))).toEqual(["fold-u1"]);
   // A running step must not disappear in a historical turn fold.
   expect(folds(turn("1", [tool("c1", "running", "x"), narration]))).toEqual([]);
-  // A run-level error stays visible.
-  expect(folds(turn("1", [...work, { kind: "error", id: "e", reason: "boom" }]))).toEqual([]);
   // A queued message after a turn does not prevent folding the finished turn before it.
   const items = [...turn("1", work), queued];
-  expect(folds(items)).toEqual(["fold-u1"]);
-  expect(folds([...turn("1", work), ...turn("2", work)])).toEqual(["fold-u1", "fold-u2"]);
+  expect(folds(items)).toEqual(["fold-u1", "fold-c2"]);
+  expect(folds([...turn("1", work), ...turn("2", [tool("c3", "done", ""), tool("c4", "done", "")])])).toEqual(
+    ["fold-u1", "fold-c2", "fold-u2"],
+  );
 });
 
-test("a historical fold keeps failure status and the final answer visible without output or narration", async () => {
+test("a historical fold keeps failure status and the final answer visible alongside narration without output", async () => {
   const work = [tool("c1", "done", "x"), narration, { ...tool("c2", "error", "y"), output: "private stack" }];
 
   const html = await render(
@@ -818,7 +818,7 @@ test("a historical fold keeps failure status and the final answer visible withou
   expect(html).toContain('aria-expanded="false"');
   expect(html).not.toContain("private stack");
   expect(html).toContain("Answer 1");
-  expect(html).not.toContain("Narration");
+  expect(html).toContain("Narration");
   expect(html).not.toContain("data-tool");
 });
 
@@ -836,7 +836,7 @@ test.each([
   const html = await render(
     createElement(Transcript, {
       sessionId: 1,
-      items: turn("1", [call("fail", command, "error"), call("retry", retry, "done")]),
+      items: turn("1", [call("fail", command, "error"), narration, call("retry", retry, "done")]),
       running: false,
       retry: () => {},
       canRetry: false,
@@ -879,7 +879,7 @@ test("recovery requires a later successful tool for the same full path", async (
   expect(await transcript(4)).toContain("1 retried");
 });
 
-test("a streaming final answer folds completed steps into a single summary when nothing was manually opened", async () => {
+test("a streaming final answer keeps separate summaries when nothing was manually opened", async () => {
   const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
 
   const html = await render(
@@ -892,10 +892,10 @@ test("a streaming final answer folds completed steps into a single summary when 
     }),
   );
 
-  expect(html).toContain("Worked · 2 steps");
+  expect(html.match(/>Worked · 1 step</g)).toHaveLength(2);
   expect(html).toContain('aria-expanded="false"');
   expect(html).toContain("Answer 1");
-  expect(html).not.toContain("Narration");
+  expect(html).toContain("Narration");
 });
 
 test("ToolDetails renders web_search links safely and file lists as monospace badges", () => {
@@ -1100,15 +1100,17 @@ test("the transcript folds intermediate work and keeps the final reply outside t
   const work = [request, thought, progress, tool("tool-1", "done", "command detail")];
 
   const running = await renderTranscript(work, true);
-  expect(running.match(/data-slot="process-card"/g)).toHaveLength(1);
+  expect(running.match(/data-slot="process-card"/g)).toHaveLength(2);
+  expect(running).toContain("Checking build now");
   expect(running).toContain("Thinking next step…");
   expect(running).not.toContain("Build passed");
 
   const finished = await renderTranscript([...work, final], false);
-  expect(finished.match(/data-slot="process-card"/g)).toHaveLength(1);
-  expect(finished).toContain("Worked · 2 steps");
+  expect(finished.match(/data-slot="process-card"/g)).toHaveLength(2);
+  expect(finished).toContain("Worked · 1 step");
+  expect(finished).toContain("Checking build now");
   expect(finished).toContain('aria-expanded="false"');
-  expect(finished).not.toMatch(/data-tool=|Checking build now|Check the next step|command detail/);
+  expect(finished).not.toMatch(/data-tool=|Check the next step|command detail/);
   expect(finished).toContain("Build passed");
 });
 
@@ -1228,4 +1230,35 @@ test("a running Process Card keeps one failure chip and one thought preview", as
   expect(html).toContain("Check the next step.");
   expect(html).not.toContain("private stderr");
   expect(html).not.toContain('role="alert"');
+});
+
+test.each([true, false])("each phase shows its own duration in order (running %s)", async (running) => {
+  const work: Item[] = [
+    tool("a", "done", ""),
+    tool("b", "done", ""),
+    narration,
+    { ...tool("c", "done", ""), durationMs: 3700 },
+    { kind: "assistant", id: "n2", text: "Verifying" },
+    { ...tool("d", "done", ""), durationMs: 5100 },
+  ];
+
+  const html = await renderTranscript(running ? work : turn("1", work), running);
+
+  expect(html.match(/data-slot="process-card"/g)).toHaveLength(3);
+
+  const panels = Array.from(html.matchAll(/aria-expanded="false" aria-controls="([^"]+)"/g), (m) => m[1]);
+
+  expect(new Set(panels).size).toBe(3);
+  expect(html).toMatch(/2\.4 s.*Narration.*3\.7 s.*Verifying.*5\.1 s/s);
+});
+
+test("a terminal error remains visible after both progress disclosures", async () => {
+  const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
+  const stopped: Item[] = [...work, { kind: "error", id: "e", reason: "Build stopped" }];
+
+  expect(folds(stopped)).toEqual(["fold-c1", "fold-c2"]);
+
+  const html = await renderTranscript(stopped, false);
+
+  expect(html).toMatch(/Worked · 1 step.*Narration.*Worked · 1 step.*Show error details/s);
 });

@@ -1,17 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight } from "lucide-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ComponentProps,
-  type CSSProperties,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { getSessionContextOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { BoundaryItem, CliContextCategory, SessionContext } from "../api/generated/types.gen";
-import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
+import { ComposerPopover, findComposerAnchor } from "./composer-popover";
 import {
   allocateContextCells,
   clampPct,
@@ -22,8 +15,7 @@ import {
 import { ProviderLogo, type ProviderKind } from "./provider-logo";
 import { Button } from "./ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
-import { BottomSheet } from "./dialog";
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./ui/popover";
+import { PopoverTitle } from "./ui/popover";
 
 const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const cacheRate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
@@ -31,19 +23,6 @@ const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
 
 const touchTarget =
   "dex-touch-row max-sm:min-w-11 pointer-coarse:min-w-11 dex-touch:min-h-11 dex-touch:min-w-11";
-
-const mobileQuery = "(width < 40rem)";
-
-function subscribeToMobile(update: () => void) {
-  const media = window.matchMedia(mobileQuery);
-  media.addEventListener("change", update);
-
-  return () => media.removeEventListener("change", update);
-}
-
-function isMobile() {
-  return window.matchMedia(mobileQuery).matches;
-}
 
 export function ContextRingIcon({ pct }: { pct: number }) {
   return (
@@ -92,19 +71,20 @@ export function ContextRing({
   modelName?: string;
   provider?: ProviderKind;
 }) {
-  const mobile = useSyncExternalStore(subscribeToMobile, isMobile, () => false);
-  const [open, setOpen] = useState<"drawer" | "popover" | null>(null);
+  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const drawer = open ? open === "drawer" : mobile;
   const outcomeId = compactOutcome?.id;
   const outcomeStatus = compactOutcome?.status;
 
-  useNativeBackOverlay(open === "popover", () => setOpen(null));
+  useLayoutEffect(() => {
+    if (open) setAnchor(findComposerAnchor(triggerRef.current) ?? triggerRef.current);
+  }, [open]);
 
   const context = useQuery({
     ...getSessionContextOptions({ path: { botId, sessionId } }),
-    enabled: open !== null,
+    enabled: open,
     staleTime: 0,
     refetchOnWindowFocus: false,
     retry: false,
@@ -180,126 +160,109 @@ export function ContextRing({
     ),
   } satisfies ComponentProps<typeof Button>;
 
-  const Title = drawer ? "span" : PopoverTitle;
-
-  const content = (
-    <div className="min-h-0 overflow-y-auto overscroll-contain p-3">
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <Title className="text-sm font-semibold">Context window</Title>
-          <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">
-            {(breakdown?.estimated ?? reading?.estimated) && (
-              <span
-                className="rounded-full border border-dashed border-border px-1.5 text-xs text-muted-foreground"
-                title="Estimated context breakdown"
-              >
-                <span aria-hidden>Est.</span>
-                <span className="sr-only">Estimated context breakdown</span>
-              </span>
-            )}
-            {modelName && (
-              <span
-                className="flex min-w-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-xs"
-                title={modelName}
-              >
-                <ProviderLogo kind={provider} className="size-3 shrink-0" />
-                <span className="truncate">{modelName}</span>
-              </span>
-            )}
-          </div>
-        </div>
-        {reading ? (
-          <ContextMatrix usage={reading} categories={breakdown?.categories} drawer={drawer} busy={busy} />
-        ) : breakdown && breakdown.tokens > 0 ? (
-          <dl className="pt-3 text-xs tabular-nums">
-            {breakdown.categories.map((part) =>
-              part.tokens > 0 ? (
-                <div key={part.name} className="flex justify-between gap-2 py-1">
-                  <dt>{part.name}</dt>
-                  <dd>{count(part.tokens)} tokens</dd>
-                </div>
-              ) : null,
-            )}
-          </dl>
-        ) : (
-          <div className="pt-3 text-xs text-muted-foreground">
-            <p>{context.isFetching ? "Loading context…" : "Context usage is unavailable."}</p>
-          </div>
-        )}
-      </div>
-      {context.isError && (reading || breakdown) && (
-        <p role="status" className="pt-2 text-xs text-muted-foreground">
-          Context details could not refresh.
-        </p>
-      )}
-      {breakdown && <SessionUsageStats context={breakdown} />}
-      {(onCompact || busy || compacted) && (
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
-          <span role="status" className="tabular-nums text-muted-foreground">
-            {compacted && saved > 0 ? `${saved.toLocaleString("en-US")} tokens saved` : null}
-          </span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="xs"
-            aria-disabled={!onCompact || busy || compacted}
-            className={cn(
-              "ml-auto aria-disabled:cursor-default",
-              touchTarget,
-              compacted && "bg-green-tint text-green",
-            )}
-            onClick={() => void compact()}
-          >
-            {compacted && <Check aria-hidden className="size-4" />}
-            <span aria-live="polite">{compacted ? "Compacted" : busy ? "Compacting…" : "Compact"}</span>
-          </Button>
-        </div>
-      )}
-      {resources && (
-        <p className="pt-2 font-mono text-dex-context-footnote text-muted-foreground tabular-nums">
-          {(resources.rss / (1024 * 1024)).toFixed(1)} MB RSS · {resources.processes}{" "}
-          {resources.processes === 1 ? "process" : "processes"}
-          {resources.scope === "shared_process" ? " (shared)" : null}
-        </p>
-      )}
-    </div>
-  );
-
-  if (drawer) {
-    return (
-      <>
-        <Button
-          {...triggerProps}
-          aria-haspopup="dialog"
-          aria-expanded={open === "drawer"}
-          onClick={() => setOpen("drawer")}
-        />
-        <BottomSheet
-          title="Context window"
-          open={open === "drawer"}
-          onOpenChange={(next) => setOpen(next ? "drawer" : null)}
-          finalFocus={triggerRef}
-          className="motion-reduce:transition-none"
-        >
-          {content}
-        </BottomSheet>
-      </>
-    );
-  }
-
   return (
-    <Popover open={open === "popover"} onOpenChange={(next) => setOpen(next ? "popover" : null)}>
-      <PopoverTrigger render={<Button {...triggerProps} />} />
-      <PopoverContent
-        side="top"
-        align="end"
-        sideOffset={6}
-        finalFocus={triggerRef}
-        className="max-h-(--available-height) w-[344px] gap-0 overflow-hidden rounded-2xl p-0 shadow-raised motion-reduce:animate-none"
-      >
-        {content}
-      </PopoverContent>
-    </Popover>
+    <ComposerPopover
+      open={open}
+      onOpenChange={setOpen}
+      title="Context window"
+      trigger={<Button {...triggerProps} />}
+      anchor={anchor}
+      finalFocus={triggerRef}
+      sheetClassName="motion-reduce:transition-none"
+      contentClassName="motion-reduce:animate-none"
+    >
+      {({ sheet: drawer }) => {
+        const Title = drawer ? "span" : PopoverTitle;
+
+        return (
+          <div className="@container/context min-h-0 overflow-y-auto overscroll-contain p-3.5">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <Title className="text-sm font-semibold">Context window</Title>
+                <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">
+                  {(breakdown?.estimated ?? reading?.estimated) && (
+                    <span
+                      className="rounded-full border border-dashed border-border px-1.5 text-xs text-muted-foreground"
+                      title="Estimated context breakdown"
+                    >
+                      <span aria-hidden>Est.</span>
+                      <span className="sr-only">Estimated context breakdown</span>
+                    </span>
+                  )}
+                  {modelName && (
+                    <span
+                      className="flex min-w-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-xs"
+                      title={modelName}
+                    >
+                      <ProviderLogo kind={provider} className="size-3 shrink-0" />
+                      <span className="truncate">{modelName}</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+              {reading ? (
+                <ContextMatrix
+                  usage={reading}
+                  categories={breakdown?.categories}
+                  drawer={drawer}
+                  busy={busy}
+                />
+              ) : breakdown && breakdown.tokens > 0 ? (
+                <dl className="pt-3 text-xs tabular-nums">
+                  {breakdown.categories.map((part) =>
+                    part.tokens > 0 ? (
+                      <div key={part.name} className="flex justify-between gap-2 py-1">
+                        <dt>{part.name}</dt>
+                        <dd>{count(part.tokens)} tokens</dd>
+                      </div>
+                    ) : null,
+                  )}
+                </dl>
+              ) : (
+                <div className="pt-3 text-xs text-muted-foreground">
+                  <p>{context.isFetching ? "Loading context…" : "Context usage is unavailable."}</p>
+                </div>
+              )}
+            </div>
+            {context.isError && (reading || breakdown) && (
+              <p role="status" className="pt-2 text-xs text-muted-foreground">
+                Context details could not refresh.
+              </p>
+            )}
+            {breakdown && <SessionUsageStats context={breakdown} />}
+            {(onCompact || busy || compacted) && (
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
+                <span role="status" className="tabular-nums text-muted-foreground">
+                  {compacted && saved > 0 ? `${saved.toLocaleString("en-US")} tokens saved` : null}
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  aria-disabled={!onCompact || busy || compacted}
+                  className={cn(
+                    "ml-auto aria-disabled:cursor-default",
+                    touchTarget,
+                    compacted && "bg-green-tint text-green",
+                  )}
+                  onClick={() => void compact()}
+                >
+                  {compacted && <Check aria-hidden className="size-4" />}
+                  <span aria-live="polite">{compacted ? "Compacted" : busy ? "Compacting…" : "Compact"}</span>
+                </Button>
+              </div>
+            )}
+            {resources && (
+              <p className="pt-2 font-mono text-dex-context-footnote text-muted-foreground tabular-nums">
+                {(resources.rss / (1024 * 1024)).toFixed(1)} MB RSS · {resources.processes}{" "}
+                {resources.processes === 1 ? "process" : "processes"}
+                {resources.scope === "shared_process" ? " (shared)" : null}
+              </p>
+            )}
+          </div>
+        );
+      }}
+    </ComposerPopover>
   );
 }
 
@@ -340,7 +303,10 @@ export function SessionUsageStats({ context }: { context: SessionContext }) {
         </div>
       </div>
       {latestTurn && (
-        <dl aria-label="Last turn tokens" className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+        <dl
+          aria-label="Last turn tokens"
+          className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 @lg/context:grid-cols-4"
+        >
           {[
             { label: "Cache read", tokens: latestTurn.cacheRead },
             { label: "Cache write", tokens: latestTurn.cacheWrite },
@@ -404,41 +370,43 @@ function ContextMatrix({
   }
 
   return (
-    <>
-      <div className="flex min-h-11 items-center gap-2 tabular-nums">
-        {active && <span className={cn("size-2 shrink-0 rounded-sm", active.color)} aria-hidden />}
-        <span className="text-2xl font-semibold">{count(active?.tokens ?? usage.used)}</span>
-        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={active?.name}>
-          {active?.name ?? `/ ${count(usage.size)}`}
-        </span>
-        <Percent pct={pct} />
+    <div className="grid gap-2 @lg/context:mt-2 @lg/context:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @lg/context:items-start @lg/context:gap-4">
+      <div className="min-w-0">
+        <div className="flex min-h-11 items-center gap-2 tabular-nums">
+          {active && <span className={cn("size-2 shrink-0 rounded-sm", active.color)} aria-hidden />}
+          <span className="text-2xl font-semibold">{count(active?.tokens ?? usage.used)}</span>
+          <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={active?.name}>
+            {active?.name ?? `/ ${count(usage.size)}`}
+          </span>
+          <Percent pct={pct} />
+        </div>
+        <div
+          data-slot="context-matrix"
+          aria-hidden
+          className={cn("grid gap-0.5 pb-2 @lg/context:pb-0", drawer ? "grid-cols-20" : "grid-cols-30")}
+          onPointerLeave={() => setHovered(undefined)}
+        >
+          {cells.map((part, i) => (
+            <span
+              // oxlint-disable-next-line react/no-array-index-key -- Each cell represents a fixed grid position.
+              key={i}
+              className={cn(
+                "aspect-square rounded-xs transition duration-200 motion-reduce:transition-none",
+                part.color,
+                part.color === "bg-muted" && "inset-ring-1 inset-ring-border",
+                active && active.id !== part.id && "opacity-30",
+                busy && part.compactable && "motion-safe:dex-context-shimmer",
+              )}
+              style={cellStyle(i % columns)}
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") setHovered(part.id);
+              }}
+              onClick={() => select(part.id)}
+            />
+          ))}
+        </div>
       </div>
-      <div
-        data-slot="context-matrix"
-        aria-hidden
-        className={cn("grid gap-0.5 pb-2", drawer ? "grid-cols-20" : "grid-cols-30")}
-        onPointerLeave={() => setHovered(undefined)}
-      >
-        {cells.map((part, i) => (
-          <span
-            // oxlint-disable-next-line react/no-array-index-key -- Each cell represents a fixed grid position.
-            key={i}
-            className={cn(
-              "aspect-square rounded-xs transition duration-200 motion-reduce:transition-none",
-              part.color,
-              part.color === "bg-muted" && "inset-ring-1 inset-ring-border",
-              active && active.id !== part.id && "opacity-30",
-              busy && part.compactable && "motion-safe:dex-context-shimmer",
-            )}
-            style={cellStyle(i % columns)}
-            onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") setHovered(part.id);
-            }}
-            onClick={() => select(part.id)}
-          />
-        ))}
-      </div>
-      <div className="divide-y divide-border border-t border-border">
+      <div className="min-w-0 divide-y divide-border border-t border-border @lg/context:border-t-0">
         {parts.map((part) => {
           const hasItems = Boolean(part.items?.length);
 
@@ -505,6 +473,6 @@ function ContextMatrix({
           );
         })}
       </div>
-    </>
+    </div>
   );
 }

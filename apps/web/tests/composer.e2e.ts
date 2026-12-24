@@ -1058,3 +1058,93 @@ test("reopening Follow bot after a conflict shows the new machine", async ({ app
     await deleteRunner({ client: request.client, path: { runnerId: sandbox.id }, throwOnError: true });
   }
 });
+
+test("model, session location, and context popovers align above and match composer width", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 900 });
+  await browser.emulateMedia({ reducedMotion: "reduce" });
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Composer Popovers", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open(`/b/${bot.id}`);
+  await screen.getByRole("textbox", `Message ${bot.name}`, { exact: true }).fill("Hello");
+  await screen.getByRole("button", "Send message", { exact: true }).click();
+  await expect(screen.getByText("Hello", { exact: true })).toBeVisible();
+
+  const cases = [
+    {
+      name: "model",
+      trigger: () => screen.getByRole("button", "Set model", { exact: true }),
+      dialog: () => screen.getByRole("dialog", "Session model"),
+    },
+    {
+      name: "location",
+      trigger: () => screen.getByRole("button", "Session location", { exact: true }),
+      dialog: () => screen.getByRole("dialog", "Session location"),
+    },
+    {
+      name: "context",
+      trigger: () => screen.getByRole("button", /^Context usage/),
+      dialog: () => screen.getByRole("dialog", "Context window"),
+    },
+  ];
+
+  /* eslint-disable no-await-in-loop -- Each popover is verified and captured sequentially. */
+  for (const item of cases) {
+    await item.trigger().click();
+    const panel = item.dialog();
+    await expect(panel).toBeVisible();
+
+    const boxes = await browser.evaluate(() => {
+      const form = document.querySelector("[data-composer-form]")?.getBoundingClientRect();
+      const dialog = document.querySelector("[role=dialog]")?.getBoundingClientRect();
+
+      if (!form || !dialog) return null;
+
+      return {
+        formLeft: form.left,
+        formRight: form.right,
+        formTop: form.top,
+        formWidth: form.width,
+        dialogLeft: dialog.left,
+        dialogRight: dialog.right,
+        dialogBottom: dialog.bottom,
+        dialogWidth: dialog.width,
+      };
+    });
+
+    expect(boxes).not.toBeNull();
+    expect(boxes!.dialogBottom).toBeLessThanOrEqual(boxes!.formTop);
+    expect(Math.abs(boxes!.dialogWidth - boxes!.formWidth)).toBeLessThanOrEqual(2);
+    expect(Math.abs(boxes!.dialogLeft - boxes!.formLeft)).toBeLessThanOrEqual(2);
+    expect(Math.abs(boxes!.dialogRight - boxes!.formRight)).toBeLessThanOrEqual(2);
+
+    await app.screenshot(`composer-overlay-${item.name}-desktop`);
+    await browser.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
+
+  await browser.setViewport({ width: 390, height: 844 });
+  const toggle = screen.getByRole("button", "Session settings", { exact: true });
+
+  if (await toggle.isVisible()) await toggle.click();
+
+  for (const item of cases) {
+    await item.trigger().click();
+    const panel = item.dialog();
+    await expect(panel).toBeVisible();
+    await app.screenshot(`composer-overlay-${item.name}-mobile`);
+    await browser.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
+  /* eslint-enable no-await-in-loop */
+});
