@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -48,6 +48,7 @@ import {
 import { matchMcpPreset, type McpPreset, mcpPresetIcon, mcpPresets } from "../../lib/mcp-presets";
 import { playHaptic } from "../../lib/native-host";
 import { errorText } from "../../lib/queries";
+import { useListKeyboard } from "../../lib/use-list-keyboard";
 import { cn, newId } from "../../lib/utils";
 import { Confirm } from "../confirm";
 import { SettingsDrawer } from "../dialog";
@@ -196,6 +197,8 @@ export function McpWorkbench({
 }) {
   const botId = scope.kind === "bot" ? scope.botId : undefined;
   const search = useDebouncedSearch();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const list = useListKeyboard({ search: inputRef, enabled: scope.kind === "shared" });
   const [filter, setFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState<"all" | "ready" | "attention" | "off">("all");
   const [showPresets, setShowPresets] = useState(false);
@@ -292,7 +295,7 @@ export function McpWorkbench({
   const selectedServer = selectedName ? configured.find((item) => item.name === selectedName) : undefined;
 
   return (
-    <div className="space-y-5 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
+    <div ref={list} className="space-y-5 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
         MCP
       </h2>
@@ -301,6 +304,7 @@ export function McpWorkbench({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="sm:w-72 sm:shrink-0">
             <WorkbenchSearch
+              inputRef={inputRef}
               id="mcp-catalog-search"
               label={scope.kind === "shared" ? "Search MCP Registry" : "Search MCP servers"}
               placeholder={scope.kind === "shared" ? "Search servers & registry…" : "Filter Bot MCP servers…"}
@@ -602,6 +606,7 @@ function McpServerRow({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
         <button
           type="button"
+          data-list-row
           aria-label={`Inspect ${server.name}`}
           aria-haspopup="dialog"
           onClick={onInspect}

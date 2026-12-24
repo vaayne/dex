@@ -1,4 +1,5 @@
-import { useMemo, useState, type Ref } from "react";
+import { useListKeyboard } from "../../lib/use-list-keyboard";
+import { useMemo, useRef, useState, type Ref } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { KeyRound, Plus, Shield, Trash2 } from "lucide-react";
@@ -101,6 +102,8 @@ export function SecretsWorkbench({
   const onePasswordQuery = useQuery({ ...getOnePasswordOptions(), enabled: scope.kind === "shared" });
 
   const [search, setSearch] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const list = useListKeyboard({ search: inputRef, enabled: scope.kind === "shared" });
   const [internalCreateOpen, setInternalCreateOpen] = useState(false);
 
   const createOpen = controlledCreateOpen ?? internalCreateOpen;
@@ -151,7 +154,7 @@ export function SecretsWorkbench({
   const opStatus = onePasswordQuery.data ? onePasswordStatus(onePasswordQuery.data) : undefined;
 
   return (
-    <div className="space-y-6 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
+    <div ref={list} className="space-y-6 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
         Secrets
       </h2>
@@ -186,6 +189,7 @@ export function SecretsWorkbench({
         <div className="space-y-3">
           <div className="sm:w-72">
             <WorkbenchSearch
+              inputRef={inputRef}
               id="vault-secrets-search"
               label="Search secrets"
               placeholder="Filter by vault:NAME…"
@@ -232,6 +236,7 @@ export function SecretsWorkbench({
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         <Button
+                          data-list-row
                           variant="outline"
                           size="xs"
                           className="rounded-md px-2.5"

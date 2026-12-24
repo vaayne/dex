@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { defaultFilter } from "cmdk";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -21,12 +22,15 @@ import {
 import { markSessionSeen } from "../api/generated/sdk.gen";
 import { boardAttentionOptions, botStatus } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
+import { isCommandKey, isPlainKey } from "../lib/keyboard";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { cancelHoverPrefetch, prefetchSession, scheduleHoverPrefetch } from "../lib/prefetch";
 import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { refreshRunningSessions } from "../lib/sessions";
 import { sessionDisplayTitle } from "../lib/session-title";
 import {
+  matchesSession,
+  mergeSwitcherSessions,
   switcherGroups,
   switcherKey,
   switcherRowStatus,
@@ -41,10 +45,11 @@ import {
   type SwitcherNode,
   type SwitcherStatusMeta,
 } from "../lib/session-switcher";
+import { paletteKey, stepPaletteIndex } from "../lib/session-switcher-keyboard";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { useNewSession } from "./bot-navigation";
-import { BottomSheet } from "./dialog";
+import { WorkspaceResults, workspaceMatches } from "./search-results";
 import { Failure, Loading } from "./feedback";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { Button } from "./ui/button";
@@ -53,13 +58,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { StatusBadge } from "./ui/status-badge";
 
 const filters = { all: "All", chats: "Chats", tasks: "Tasks" } as const;
-const groupLabels = { active: "Active", today: "Today", earlier: "Earlier" } as const;
+const groupLabels = { active: "Active", recent: "Recent" } as const;
 
-const HOVER_OPEN_DELAY_MS = 150;
-const HOVER_CLOSE_DELAY_MS = 180;
+const recentLimit = 30;
 
 const linkClass =
-  "dex-switcher-row flex min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring";
+  "dex-switcher-row flex min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring data-[palette-active=true]:bg-accent data-[palette-active=true]:ring-2 data-[palette-active=true]:ring-ring";
 
 function StatusDot({ meta }: { meta: SwitcherStatusMeta }) {
   if (meta.beacon) {
@@ -70,30 +74,34 @@ function StatusDot({ meta }: { meta: SwitcherStatusMeta }) {
 }
 
 export function SessionSwitcherPanel({
+  inputRef,
+  initialBotId,
   routeBotId,
   currentSessionId,
   onMain,
-  onClose,
-  onLock,
+  onNavigate,
   mobile = false,
 }: {
-  routeBotId: string;
+  inputRef: RefObject<HTMLInputElement | null>;
+  initialBotId?: string;
+  routeBotId?: string;
   currentSessionId?: number;
   onMain: boolean;
-  onClose: () => void;
-  onLock?: () => void;
+  onNavigate: () => void;
   mobile?: boolean;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [selectedBotId, setSelectedBotId] = useState(routeBotId);
+  const [selectedBotId, setSelectedBotId] = useState(initialBotId);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SwitcherFilter>("all");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [pendingReadKeys, setPendingReadKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [botMenuOpen, setBotMenuOpen] = useState(false);
   const botTriggerRef = useRef<HTMLButtonElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<{ href: string; label: string }>();
+  const activeHref = active?.href ?? null;
   const scroller = useRef<HTMLDivElement>(null);
   const fade = useScrollFade(scroller, "bottom");
 
@@ -107,16 +115,18 @@ export function SessionSwitcherPanel({
   const botsQuery = useQuery(listBotsOptions());
   const bots = botsQuery.data?.bots ?? [];
 
-  const selectedBot = bots.find((bot) => bot.id === selectedBotId) ?? {
-    id: selectedBotId,
-    name: selectedBotId,
-  };
+  const selectedBot = selectedBotId
+    ? (bots.find((bot) => bot.id === selectedBotId) ?? { id: selectedBotId, name: selectedBotId })
+    : undefined;
 
-  const selectedIsRouteBot = selectedBotId === routeBotId;
+  const sourceIds = selectedBotId ? [selectedBotId] : bots.flatMap(({ id }) => (id ? [id] : []));
 
-  const sessionsQuery = useQuery({
-    ...listSessionsOptions({ path: { botId: selectedBotId } }),
-    refetchInterval: refreshRunningSessions,
+  const sessionLists = useQueries({
+    queries: sourceIds.map((botId) => ({
+      ...listSessionsOptions({ path: { botId } }),
+      ...(!selectedBotId && { staleTime: 30_000 }),
+      refetchInterval: refreshRunningSessions,
+    })),
   });
 
   const boardQuery = useQuery(boardAttentionOptions());
@@ -124,7 +134,7 @@ export function SessionSwitcherPanel({
   const now = useNow();
 
   const newSession = useNewSession((botId, id) => {
-    onClose();
+    onNavigate();
     void navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(id) } });
   });
 
@@ -138,9 +148,8 @@ export function SessionSwitcherPanel({
     [tasksQuery.data?.tasks, boardQuery.data?.taskAttention],
   );
 
-  const sessions = useMemo(
-    () => switcherSessions(selectedBotId, sessionsQuery.data?.sessions ?? []),
-    [selectedBotId, sessionsQuery.data?.sessions],
+  const sessions = mergeSwitcherSessions(
+    sessionLists.map((list, index) => ({ botId: sourceIds[index]!, sessions: list.data?.sessions ?? [] })),
   );
 
   const seen = useMutation({
@@ -153,7 +162,7 @@ export function SessionSwitcherPanel({
 
       await Promise.all([
         refreshBoardAttention(),
-        ...[...new Set([selectedBotId, ...rows.map((row) => row.botId)])].map(refreshSessions),
+        ...[...new Set([...sourceIds, ...rows.map((row) => row.botId)])].map(refreshSessions),
       ]);
       const failed = result.find((item) => item.status === "rejected");
 
@@ -181,13 +190,33 @@ export function SessionSwitcherPanel({
 
   const current = currentSessionId === undefined ? undefined : `${routeBotId}:${currentSessionId}`;
 
-  const view = switcherView(selectedBotId, sessions, {
+  const term = query.trim();
+  const searching = term.length > 0;
+  const names = new Map(bots.map((bot) => [bot.id, bot.name]));
+  const pages = selectedBotId ? [] : workspaceMatches(term);
+
+  const mainBots = selectedBot
+    ? searching
+      ? []
+      : [selectedBot]
+    : bots.filter((bot) => bot.id && (!term || defaultFilter(bot.name, term, ["Main"]) > 0));
+
+  function botName(session: (typeof sessions)[number]) {
+    return names.get(session.botId) ?? session.botName ?? session.botId;
+  }
+
+  const view = switcherView(sessions, {
     query,
     filter,
     now,
     recent,
     current,
     attentionTasks,
+    matches: selectedBotId
+      ? undefined
+      : (session, value) =>
+          matchesSession(session, value) ||
+          defaultFilter(sessionDisplayTitle(session), value, [botName(session)]) > 0,
   });
 
   const unreadRows = sessions.filter(
@@ -195,17 +224,70 @@ export function SessionSwitcherPanel({
       !pendingReadKeys.has(switcherKey(row)) && switcherUnread(row, switcherSessionState(row, now), recent),
   );
 
-  const mainStatus = botStatus(selectedBotId, boardQuery.data, now);
-  const searching = Boolean(query.trim());
+  const loading = sessionLists.some((list) => list.isPending) || (!selectedBot && botsQuery.isPending);
+  const totalBranches = view.groups.recent.length;
+  const limited = !selectedBot && !searching && totalBranches > recentLimit;
   const rowHeight = mobile ? "min-h-11" : "min-h-9";
 
   const hasRows = searching
     ? view.matches.length > 0
     : Object.values(view.groups).some((group) => group.length);
 
-  function followLink() {
+  function followLink(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
     playHaptic("selection");
-    onClose();
+    onNavigate();
+  }
+
+  function resetResults() {
+    setActive(undefined);
+    scroller.current?.scrollTo({ top: 0 });
+  }
+
+  function selectScope(id?: string) {
+    playHaptic("selection");
+    resetResults();
+    setSelectedBotId(id);
+    closeBotMenu();
+  }
+
+  function handleKeyboard(event: KeyboardEvent<HTMLInputElement>) {
+    if (routeBotId && event.ctrlKey && event.key === "j" && isCommandKey(event.nativeEvent)) {
+      event.preventDefault();
+      resetResults();
+      setSelectedBotId(selectedBotId ? undefined : routeBotId);
+
+      return;
+    }
+
+    const action = paletteKey(event.nativeEvent);
+
+    if (event.defaultPrevented || !action || botMenuOpen) return;
+
+    const links = Array.from(
+      panel.current?.querySelectorAll<HTMLAnchorElement>("[data-palette-result]") ?? [],
+    );
+
+    const index = links.findIndex((link) => link.pathname + link.search === activeHref);
+
+    event.preventDefault();
+
+    if (action === "open") {
+      (links[index] ?? links[0])?.click();
+
+      return;
+    }
+
+    const next = links[stepPaletteIndex(index, links.length, action)];
+
+    if (!next) return;
+
+    setActive({
+      href: next.pathname + next.search,
+      label: next.getAttribute("aria-label") ?? next.textContent?.trim() ?? "",
+    });
+    next.scrollIntoView({ block: "nearest" });
   }
 
   function renderRow(
@@ -224,6 +306,8 @@ export function SessionSwitcherPanel({
     const signal = unread || !!(branch && !branch.open && branch.unread);
     const statusMeta = switcherRowStatus(session, state, signal, attentionTasks);
     const title = sessionDisplayTitle(session);
+    const name = botName(session);
+    const href = `/b/${session.botId}/s/${session.id}`;
     const hoverKey = `switcher-session:${key}`;
     const taskKey = switcherTaskKey(node);
     const quiet = Boolean(options?.history && !isCurrent && !statusMeta);
@@ -233,8 +317,10 @@ export function SessionSwitcherPanel({
         <Link
           to="/b/$botId/s/$sessionId"
           params={{ botId: session.botId, sessionId: String(session.id) }}
+          data-palette-result=""
+          data-palette-active={activeHref === href || undefined}
           aria-current={isCurrent ? "page" : undefined}
-          aria-label={[title, statusMeta?.label, selectedBot.name].filter(Boolean).join(", ")}
+          aria-label={[title, statusMeta?.label, name].filter(Boolean).join(", ")}
           title={statusMeta ? `${title} · ${statusMeta.label}` : title}
           onClick={followLink}
           onPointerEnter={() =>
@@ -258,6 +344,9 @@ export function SessionSwitcherPanel({
               <span className="flex min-w-0 items-center gap-2">
                 <StatusDot meta={statusMeta} />
                 <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+                {!selectedBot || session.botId !== selectedBotId ? (
+                  <span className="max-w-24 truncate text-xs text-muted-foreground">{name}</span>
+                ) : null}
                 <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                   {switcherTime(session.updatedAt, now)}
                 </span>
@@ -283,6 +372,9 @@ export function SessionSwitcherPanel({
               {taskKey ? (
                 <span className="shrink-0 font-mono text-xs text-muted-foreground/80">{taskKey}</span>
               ) : null}
+              {!selectedBot || session.botId !== selectedBotId ? (
+                <span className="max-w-24 truncate text-xs text-muted-foreground">{name}</span>
+              ) : null}
               <span className="shrink-0 font-mono text-xs text-muted-foreground/75 tabular-nums">
                 {switcherTime(session.updatedAt, now)}
               </span>
@@ -299,7 +391,6 @@ export function SessionSwitcherPanel({
             title={`${branch.count} child ${branch.count === 1 ? "session" : "sessions"}`}
             onClick={(event) => {
               event.stopPropagation();
-              onLock?.();
               setExpanded((choices) => ({ ...choices, [key]: !branch.open }));
             }}
             className={cn(
@@ -328,7 +419,6 @@ export function SessionSwitcherPanel({
             disabled={seen.isPending}
             className={cn("shrink-0 text-muted-foreground", mobile && "size-11")}
             onClick={() => {
-              onLock?.();
               seen.mutate([session]);
             }}
           >
@@ -339,15 +429,65 @@ export function SessionSwitcherPanel({
     );
   }
 
+  function renderMain(bot: (typeof mainBots)[number]) {
+    const id = bot.id!;
+    const isRouteBot = routeBotId === id;
+    const mainStatus = botStatus(id, boardQuery.data, now);
+    const label = !selectedBot ? bot.name : isRouteBot ? "Main chat" : `Open ${bot.name}`;
+
+    return (
+      <Link
+        key={id}
+        to="/b/$botId"
+        params={{ botId: id }}
+        data-palette-result=""
+        data-palette-active={activeHref === `/b/${id}` || undefined}
+        aria-current={isRouteBot && onMain ? "page" : undefined}
+        aria-label={selectedBot && isRouteBot && !onMain ? `Main chat, return to ${bot.name}` : label}
+        onClick={followLink}
+        className={cn(
+          linkClass,
+          "dex-nav-row",
+          rowHeight,
+          isRouteBot && onMain
+            ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+            : "font-medium text-foreground",
+        )}
+      >
+        <BotAvatar bot={bot} className="size-5 shrink-0 rounded-full" />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {mainStatus ? (
+          <StatusBadge
+            size="sm"
+            status={mainStatus === "needs" ? "needs_attention" : "working"}
+            tone={mainStatus === "needs" ? "notice" : "accent"}
+            label={mainStatus === "needs" ? "Needs you" : "Running"}
+          />
+        ) : null}
+        {selectedBot && isRouteBot && onMain ? (
+          <span className="shrink-0 text-xs font-normal text-muted-foreground">Pinned</span>
+        ) : selectedBot && !isRouteBot ? (
+          <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        ) : (
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
+            {selectedBot ? <ArrowLeft className="size-3.5" aria-hidden /> : null}
+            Main
+          </span>
+        )}
+      </Link>
+    );
+  }
+
   return (
     <div
+      ref={panel}
       className={cn(
         "flex min-h-0 flex-1 flex-col",
         mobile && "pb-[env(safe-area-inset-bottom)] [&_button]:min-h-11",
       )}
       data-testid="session-switcher"
       onKeyDownCapture={(event) => {
-        if (event.key !== "Escape" || !botMenuOpen) return;
+        if (event.key !== "Escape" || !botMenuOpen || !isPlainKey(event.nativeEvent)) return;
 
         event.preventDefault();
         event.stopPropagation();
@@ -362,13 +502,14 @@ export function SessionSwitcherPanel({
               className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
             />
             <Input
-              ref={searchRef}
-              aria-label="Search sessions"
-              placeholder="Search sessions or T-xxx…"
+              ref={inputRef}
+              autoFocus
+              aria-label="Search bots and sessions"
+              placeholder={selectedBot ? "Search sessions or T-xxx…" : "Search bots, sessions, or pages…"}
               value={query}
-              onFocus={() => onLock?.()}
+              onKeyDown={handleKeyboard}
               onChange={(event) => {
-                onLock?.();
+                resetResults();
                 setQuery(event.target.value);
               }}
               className={cn("pl-8", query && (mobile ? "pr-12" : "pr-10"), rowHeight)}
@@ -381,25 +522,27 @@ export function SessionSwitcherPanel({
                 aria-label="Clear search"
                 className={cn("absolute top-1/2 right-0 -translate-y-1/2", mobile && "min-h-11 min-w-11")}
                 onClick={() => {
-                  onLock?.();
+                  resetResults();
                   setQuery("");
-                  searchRef.current?.focus();
+                  inputRef.current?.focus();
                 }}
               >
                 <X aria-hidden />
               </Button>
             ) : null}
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            aria-label="New session"
-            className={cn("shrink-0 whitespace-nowrap", mobile && "min-h-11")}
-            disabled={newSession.isPending}
-            onClick={() => newSession.mutate(selectedBotId)}
-          >
-            <Plus aria-hidden /> New
-          </Button>
+          {selectedBotId ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-label="New session"
+              className={cn("shrink-0 whitespace-nowrap", mobile && "min-h-11")}
+              disabled={newSession.isPending}
+              onClick={() => newSession.mutate(selectedBotId)}
+            >
+              <Plus aria-hidden /> New
+            </Button>
+          ) : null}
         </div>
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div role="group" aria-label="Filter sessions" className="flex shrink-0 items-center gap-0.5">
@@ -411,7 +554,7 @@ export function SessionSwitcherPanel({
                 size="sm"
                 aria-pressed={filter === id}
                 onClick={() => {
-                  onLock?.();
+                  resetResults();
                   setFilter(id);
                 }}
                 className={cn(
@@ -424,13 +567,7 @@ export function SessionSwitcherPanel({
             ))}
           </div>
           <div className="min-w-0">
-            <Popover
-              open={botMenuOpen}
-              onOpenChange={(next) => {
-                if (next) onLock?.();
-                setBotMenuOpen(next);
-              }}
-            >
+            <Popover open={botMenuOpen} onOpenChange={setBotMenuOpen}>
               <PopoverTrigger
                 render={
                   <Button
@@ -438,11 +575,13 @@ export function SessionSwitcherPanel({
                     variant="ghost"
                     size="sm"
                     type="button"
-                    aria-label={`Switch Bot: ${selectedBot.name}`}
+                    aria-label={`Switch Bot: ${selectedBot?.name ?? "All bots"}`}
                     className={cn("max-w-full gap-1.5 whitespace-nowrap", mobile && "min-h-11")}
                   >
-                    <BotAvatar bot={selectedBot} className="size-5 shrink-0 rounded-full" />
-                    <span className="min-w-0 truncate">{selectedBot.name}</span>
+                    {selectedBot ? (
+                      <BotAvatar bot={selectedBot} className="size-5 shrink-0 rounded-full" />
+                    ) : null}
+                    <span className="min-w-0 truncate">{selectedBot?.name ?? "All bots"}</span>
                     <ChevronDown aria-hidden />
                   </Button>
                 }
@@ -457,6 +596,18 @@ export function SessionSwitcherPanel({
                     Retry Bots
                   </Button>
                 ) : null}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Show all bots"
+                  aria-pressed={!selectedBotId}
+                  className={cn("w-full shrink-0 justify-start", mobile && "min-h-11")}
+                  onClick={() => selectScope()}
+                >
+                  <span className="flex-1 text-left">All bots</span>
+                  {!selectedBotId ? <Check aria-hidden /> : null}
+                </Button>
                 {bots.map((bot) => {
                   if (!bot.id) return null;
 
@@ -468,7 +619,7 @@ export function SessionSwitcherPanel({
                   )?.sessions;
 
                   const total =
-                    selected && sessionsQuery.data
+                    selected && sessionLists[0]?.data
                       ? sessions.length
                       : cached
                         ? switcherSessions(id, cached).length
@@ -485,12 +636,7 @@ export function SessionSwitcherPanel({
                       aria-label={`Show ${bot.name} sessions`}
                       aria-pressed={selected}
                       className={cn("w-full min-w-0 shrink-0 justify-start gap-2", mobile && "min-h-11")}
-                      onClick={() => {
-                        playHaptic("selection");
-                        onLock?.();
-                        setSelectedBotId(id);
-                        closeBotMenu();
-                      }}
+                      onClick={() => selectScope(id)}
                     >
                       <BotAvatar bot={bot} className="size-5 shrink-0 rounded-full" />
                       <span className="min-w-0 flex-1 truncate text-left" title={bot.name}>
@@ -520,81 +666,57 @@ export function SessionSwitcherPanel({
           </div>
         </div>
       </div>
-      {!searching ? (
+      <span className="sr-only" aria-live="polite">
+        {active?.label}
+      </span>
+      {selectedBot && mainBots.length ? (
         <div
           data-testid="switcher-pinned-main"
           className="shrink-0 border-b border-border/70 bg-popover px-1.5 py-1.5"
         >
-          <Link
-            to="/b/$botId"
-            params={{ botId: selectedBotId }}
-            aria-current={selectedIsRouteBot && onMain ? "page" : undefined}
-            aria-label={
-              selectedIsRouteBot
-                ? onMain
-                  ? "Main chat"
-                  : `Main chat, return to ${selectedBot.name}`
-                : `Open ${selectedBot.name}`
-            }
-            onClick={followLink}
-            className={cn(
-              linkClass,
-              "dex-nav-row",
-              rowHeight,
-              selectedIsRouteBot && onMain
-                ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-                : "font-medium text-foreground",
-            )}
-          >
-            <BotAvatar bot={selectedBot} className="size-5 shrink-0 rounded-full" />
-            <span className="min-w-0 flex-1 truncate">
-              {selectedIsRouteBot ? "Main chat" : `Open ${selectedBot.name}`}
-            </span>
-            {mainStatus ? (
-              <StatusBadge
-                size="sm"
-                status={mainStatus === "needs" ? "needs_attention" : "working"}
-                tone={mainStatus === "needs" ? "notice" : "accent"}
-                label={mainStatus === "needs" ? "Needs you" : "Running"}
-              />
-            ) : null}
-            {selectedIsRouteBot ? (
-              onMain ? (
-                <span className="shrink-0 text-xs font-normal text-sidebar-accent-foreground/80">Pinned</span>
-              ) : (
-                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
-                  <ArrowLeft className="size-3.5" aria-hidden />
-                  Main
-                </span>
-              )
-            ) : (
-              <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            )}
-          </Link>
+          {mainBots.map(renderMain)}
         </div>
       ) : null}
       <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
           <div>
-            {sessionsQuery.isPending ? (
-              <Loading bare rows={4} className="p-1" />
-            ) : sessionsQuery.isError ? (
+            {botsQuery.isError ? (
               <Failure
-                title="Could not load sessions"
-                error={sessionsQuery.error}
-                retry={() => void sessionsQuery.refetch()}
+                title="Could not load bots"
+                error={botsQuery.error}
+                retry={() => void botsQuery.refetch()}
               />
-            ) : !hasRows ? (
-              <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-                {searching ? "No matching sessions." : "No sessions yet."}
-              </p>
-            ) : (
+            ) : null}
+            {!selectedBot && mainBots.length ? (
+              <nav aria-label="Bots" className="flex flex-col gap-0.5">
+                <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Bots</h3>
+                {mainBots.map(renderMain)}
+              </nav>
+            ) : null}
+            {loading ? <Loading label="Loading sessions" bare rows={4} className="p-1" /> : null}
+            {sessionLists.map((list, index) =>
+              list.isError ? (
+                <Failure
+                  key={sourceIds[index]}
+                  title={
+                    selectedBot
+                      ? "Could not load sessions"
+                      : `Could not load sessions of ${names.get(sourceIds[index]!) ?? sourceIds[index]}`
+                  }
+                  error={list.error}
+                  retry={() => void list.refetch()}
+                />
+              ) : null,
+            )}
+            {hasRows ? (
               <nav aria-label="Sessions" className="flex flex-col gap-1">
                 {searching
                   ? view.matches.map((node) => renderRow(node))
                   : switcherGroups.map((id) => {
                       const label = groupLabels[id];
-                      const group = view.groups[id];
+
+                      const group =
+                        limited && id !== "active" ? view.groups[id].slice(0, recentLimit) : view.groups[id];
 
                       if (!group.length) return null;
 
@@ -622,7 +744,6 @@ export function SessionSwitcherPanel({
                                   mobile && "min-h-11",
                                 )}
                                 onClick={() => {
-                                  onLock?.();
                                   seen.mutate(unreadRows);
                                 }}
                               >
@@ -652,192 +773,56 @@ export function SessionSwitcherPanel({
                       );
                     })}
               </nav>
-            )}
+            ) : null}
+            <WorkspaceResults
+              pages={pages}
+              linkClass={cn(linkClass, rowHeight)}
+              activeHref={activeHref}
+              close={followLink}
+            />
+            {!hasRows &&
+            !pages.length &&
+            (selectedBot || !mainBots.length) &&
+            !loading &&
+            !sessionLists.some((list) => list.isError) &&
+            (!botsQuery.isError || selectedBot) ? (
+              <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+                {searching ? (selectedBot ? "No matching sessions." : "No matches.") : "No sessions yet."}
+              </p>
+            ) : null}
+            {limited ? (
+              <p className="px-2 py-1 text-xs text-muted-foreground">
+                Showing {recentLimit} of {totalBranches} recent sessions. Refine the search.
+              </p>
+            ) : null}
+            {newSession.isError ? (
+              <Failure title="Could not create session" error={newSession.error} />
+            ) : null}
             {seen.isError ? <Failure title="Could not mark as read" error={seen.error} /> : null}
           </div>
         </div>
         <ScrollFadeOverlay visible={fade} surface="popover" edge="bottom" />
       </div>
-      <div className="shrink-0 border-t border-border bg-popover px-2 py-1.5">
-        <Link
-          to="/sessions"
-          search={{ bot: selectedBotId }}
-          onClick={onClose}
-          className={cn(linkClass, "justify-between font-medium text-sidebar-accent-foreground", rowHeight)}
-        >
-          <span>
-            All sessions
-            {sessionsQuery.data ? <span className="font-mono tabular-nums"> · {sessions.length}</span> : null}
-          </span>
-          <ChevronRight className="size-4 shrink-0" aria-hidden />
-        </Link>
-      </div>
+      {selectedBotId ? (
+        <div className="shrink-0 border-t border-border bg-popover px-2 py-1.5">
+          <Link
+            to="/sessions"
+            search={{ bot: selectedBotId }}
+            data-palette-result={searching ? undefined : ""}
+            data-palette-active={activeHref === `/sessions?bot=${selectedBotId}` || undefined}
+            onClick={followLink}
+            className={cn(linkClass, "justify-between font-medium text-sidebar-accent-foreground", rowHeight)}
+          >
+            <span>
+              All sessions
+              {sessionLists[0]?.data ? (
+                <span className="font-mono tabular-nums"> · {sessions.length}</span>
+              ) : null}
+            </span>
+            <ChevronRight className="size-4 shrink-0" aria-hidden />
+          </Link>
+        </div>
+      ) : null}
     </div>
-  );
-}
-
-export function SessionSwitcherPopover({
-  open,
-  locked,
-  onOpenChange,
-  onLockedChange,
-  trigger,
-  ...panel
-}: {
-  open: boolean;
-  locked: boolean;
-  onOpenChange: (open: boolean) => void;
-  onLockedChange: (locked: boolean) => void;
-  trigger: ReactElement;
-  routeBotId: string;
-  currentSessionId?: number;
-  onMain: boolean;
-}) {
-  const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hoveredRef = useRef({ trigger: false, content: false });
-
-  const cancelTimers = useCallback(() => {
-    if (openTimerRef.current !== null) {
-      clearTimeout(openTimerRef.current);
-      openTimerRef.current = null;
-    }
-
-    if (closeTimerRef.current !== null) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!open || locked) cancelTimers();
-  }, [open, locked, cancelTimers]);
-
-  useEffect(() => cancelTimers, [cancelTimers]);
-
-  function scheduleOpen() {
-    if (closeTimerRef.current !== null) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-
-    if (open || openTimerRef.current !== null) return;
-
-    openTimerRef.current = setTimeout(() => {
-      openTimerRef.current = null;
-      onLockedChange(false);
-      onOpenChange(true);
-    }, HOVER_OPEN_DELAY_MS);
-  }
-
-  function scheduleClose() {
-    if (openTimerRef.current !== null) {
-      clearTimeout(openTimerRef.current);
-      openTimerRef.current = null;
-    }
-
-    if (!open || locked || closeTimerRef.current !== null) return;
-
-    closeTimerRef.current = setTimeout(() => {
-      closeTimerRef.current = null;
-
-      if (!hoveredRef.current.trigger && !hoveredRef.current.content) {
-        onLockedChange(false);
-        onOpenChange(false);
-      }
-    }, HOVER_CLOSE_DELAY_MS);
-  }
-
-  function closeNow() {
-    cancelTimers();
-    hoveredRef.current = { trigger: false, content: false };
-    onLockedChange(false);
-    onOpenChange(false);
-  }
-
-  function lockNow() {
-    cancelTimers();
-    onLockedChange(true);
-  }
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next, details) => {
-        cancelTimers();
-
-        if (next) {
-          onLockedChange(true);
-          onOpenChange(true);
-
-          return;
-        }
-
-        // Clicking the trigger while hover-open locks the panel instead of immediately closing it.
-        if (details?.reason === "trigger-press" && open && !locked) {
-          details.cancel();
-          onLockedChange(true);
-
-          return;
-        }
-
-        onLockedChange(false);
-        onOpenChange(false);
-      }}
-    >
-      <PopoverTrigger
-        render={trigger}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== "mouse") return;
-          hoveredRef.current.trigger = true;
-          scheduleOpen();
-        }}
-        onPointerLeave={(event) => {
-          if (event.pointerType !== "mouse") return;
-          hoveredRef.current.trigger = false;
-          scheduleClose();
-        }}
-      />
-      <PopoverContent
-        align="start"
-        initialFocus={locked ? undefined : false}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== "mouse") return;
-          hoveredRef.current.content = true;
-          cancelTimers();
-        }}
-        onPointerLeave={(event) => {
-          if (event.pointerType !== "mouse") return;
-          hoveredRef.current.content = false;
-          scheduleClose();
-        }}
-        className="dex-switcher-popover flex max-h-[min(72dvh,560px,var(--available-height))] w-[27.5rem] max-w-[calc(100dvw-1rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0"
-      >
-        {open ? <SessionSwitcherPanel {...panel} onLock={lockNow} onClose={closeNow} /> : null}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-export function SessionSwitcherSheet({
-  open,
-  onOpenChange,
-  ...panel
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  routeBotId: string;
-  currentSessionId?: number;
-  onMain: boolean;
-}) {
-  return (
-    <BottomSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Sessions"
-      className="h-[70dvh] max-h-[75dvh] [&>[data-drawer-content]]:flex-1"
-    >
-      <SessionSwitcherPanel {...panel} mobile onClose={() => onOpenChange(false)} />
-    </BottomSheet>
   );
 }

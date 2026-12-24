@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
 import { type Attachments } from "../lib/attachments";
+import { hasOpenOverlay, isComposing, isPlainKey } from "../lib/keyboard";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { DraftAttachment } from "./message-attachments";
 import { Button } from "./ui/button";
@@ -72,7 +73,7 @@ export function Composer({
   onTextChange,
   placeholder,
   commands,
-  autoFocus = false,
+  visible,
 }: {
   /** Actions inside the composer card. */
   controls?: ReactNode;
@@ -93,7 +94,7 @@ export function Composer({
   placeholder: string;
   /** Slash commands that Dex runs locally. */
   commands?: SlashCommand[];
-  autoFocus?: boolean;
+  visible: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -123,7 +124,10 @@ export function Composer({
   const menuCommands: SlashChoice[] = commands ?? [];
 
   const exact = command && findCommand(menuCommands, command.name);
-  const options = command?.typingName && !dismissed ? matchCommands(menuCommands, command.name) : [];
+
+  const options =
+    visible && command?.typingName && !dismissed ? matchCommands(menuCommands, command.name) : [];
+
   const highlighted = options[Math.min(active, options.length - 1)];
   const shownHint = hint?.for === text ? hint.text : undefined;
 
@@ -157,9 +161,25 @@ export function Composer({
 
   const inputLabel = running ? (queueOnly ? "Queue a message…" : "Add to this run…") : placeholder;
 
+  // A new Session can render before its stream enables the textarea. Focus once per visit.
+  const focusPending = useRef(true);
   useEffect(() => {
-    if (autoFocus) area.current?.focus();
-  }, [autoFocus]);
+    if (!visible) {
+      focusPending.current = true;
+
+      return;
+    }
+
+    if (!focusPending.current || disabledReason) return;
+
+    const frame = requestAnimationFrame(() => {
+      focusPending.current = false;
+
+      if (!hasOpenOverlay()) area.current?.focus({ preventScroll: true });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [visible, disabledReason]);
 
   useLayoutEffect(() => {
     const element = area.current;
@@ -324,6 +344,15 @@ export function Composer({
             composing.current = false;
           }}
           onKeyDown={(e) => {
+            if (e.defaultPrevented) return;
+
+            if (composing.current || isComposing(e.nativeEvent)) {
+              // Keep Escape with the IME even when WebKit has cleared its event flag.
+              if (e.key === "Escape") e.stopPropagation();
+
+              return;
+            }
+
             if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
               e.preventDefault();
               const step = e.key === "ArrowDown" ? 1 : options.length - 1;
@@ -332,7 +361,7 @@ export function Composer({
               return;
             }
 
-            if (options.length && e.key === "Escape") {
+            if (options.length && e.key === "Escape" && isPlainKey(e.nativeEvent)) {
               e.preventDefault();
               setDismissed(true);
 
@@ -346,13 +375,7 @@ export function Composer({
               return;
             }
 
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              !composing.current &&
-              e.nativeEvent.keyCode !== 229
-            ) {
+            if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
 
               const nextMode = resolveEnterSendMode(sendMode, {

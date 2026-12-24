@@ -68,6 +68,7 @@ import {
 } from "../lib/session-draft";
 import { ArtifactPreviewVisibility, playHaptic } from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
+import { hasOpenOverlay, isPlainKey } from "../lib/keyboard";
 import { usePinnedScroll } from "../lib/use-pinned-scroll";
 import { Composer } from "../components/composer";
 import { automationResultsOptions, useDismissResults, useReadResultsOnOpen } from "../lib/automation-results";
@@ -928,6 +929,25 @@ function Session({
     }
   }
 
+  const stopFromKeyboard = useEffectEvent((event: KeyboardEvent) => {
+    if (!visible || !hasSession || eventSession || !running || !stoppable || pending) return;
+
+    if (event.key !== "Escape" || event.repeat || !isPlainKey(event) || hasOpenOverlay()) return;
+
+    event.preventDefault();
+    handleStop();
+  });
+
+  useEffect(() => {
+    if (!visible || !hasSession || eventSession) return;
+
+    // Let the focused control consume Escape before the chat handles it.
+    const onKeyDown = (event: KeyboardEvent) => stopFromKeyboard(event);
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [visible, hasSession, eventSession]);
+
   function toggleComposer() {
     if (!pendingKey) return;
     setRevealedPendingKey((current) => (current === pendingKey ? null : pendingKey));
@@ -1126,7 +1146,7 @@ function Session({
           pending={pending}
           disabledReason={reason}
           placeholder={`Message ${settings.bot.name}`}
-          autoFocus
+          visible={visible}
           onSend={(text, mode) => sendFromComposer(text, mode)}
           onStop={handleStop}
           text={draft}

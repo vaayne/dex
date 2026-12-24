@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { linkOptions, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -26,6 +26,7 @@ import {
 import { artifactPreviewKind } from "../lib/artifact-preview";
 import { useHostFeatures, isNativeWorkspace, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
 import { putSessionDraft } from "../lib/session-draft";
+import { useListKeyboard } from "../lib/use-list-keyboard";
 import { sessionTime } from "../lib/sessions";
 import { cn } from "../lib/utils";
 import {
@@ -146,6 +147,9 @@ export function ArtifactsPage({
   );
 
   const [listOpen, setListOpen] = useState(true);
+  const [previewDismissed, setPreviewDismissed] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const returnToRow = useRef<HTMLElement | null>(null);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("All");
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -173,7 +177,7 @@ export function ArtifactsPage({
   const artifacts = byType.filter((item) => !botFilter || item.botId === botFilter);
   // Explicit deep links can name older versions from a different Bot than the list row.
   const explicit = artifactId ? all.find((item) => item.id === artifactId) : undefined;
-  const active = artifactId ? explicit : desktop ? artifacts[0] : undefined;
+  const active = artifactId ? explicit : desktop && !previewDismissed ? artifacts[0] : undefined;
   const mobileDetailOpen = !desktop && Boolean(artifactId);
 
   function reset() {
@@ -253,7 +257,36 @@ export function ArtifactsPage({
     },
   });
 
+  const listRef: RefObject<HTMLDivElement | null> = useListKeyboard({
+    search: searchRef,
+    onMove: desktop ? (row) => row.click() : undefined,
+    onEscape: () => {
+      if (!active && !artifactId) return false;
+
+      if (mobileDetailOpen) {
+        returnToRow.current =
+          listRef.current?.querySelector<HTMLElement>('[data-list-row][aria-current="true"]') ?? null;
+      }
+
+      setListOpen(true);
+
+      if (desktop) setPreviewDismissed(true);
+      selectItem();
+
+      return true;
+    },
+  });
+
+  useEffect(() => {
+    if (mobileDetailOpen) return;
+
+    returnToRow.current?.focus();
+    returnToRow.current = null;
+  }, [mobileDetailOpen]);
+
   function selectItem(id?: string) {
+    if (id) setPreviewDismissed(false);
+
     setVersionsOpen(false);
     continuation.reset();
     onSelectArtifact(id);
@@ -408,7 +441,7 @@ export function ArtifactsPage({
 
   return (
     <MainPane headerTitle="Artifacts">
-      <div className="flex h-full min-h-0">
+      <div ref={listRef} className="flex h-full min-h-0">
         <aside
           aria-label="Artifacts"
           className={cn(
@@ -418,6 +451,7 @@ export function ArtifactsPage({
         >
           <div className="space-y-2 border-b border-border p-3">
             <Input
+              ref={searchRef}
               type="search"
               aria-label="Search artifacts"
               placeholder="Search artifacts…"
@@ -481,6 +515,7 @@ export function ArtifactsPage({
                 <button
                   type="button"
                   key={item.id}
+                  data-list-row
                   aria-current={active?.id === item.id ? "true" : undefined}
                   onClick={() => selectItem(item.id)}
                   className={cn(

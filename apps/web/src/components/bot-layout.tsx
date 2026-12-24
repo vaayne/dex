@@ -14,7 +14,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
 import { ChatWidthButton } from "./bot-navigation";
-import { SessionSwitcherPopover, SessionSwitcherSheet } from "./session-switcher";
+import { hasOpenOverlay, isCommandKey } from "../lib/keyboard";
 import { SessionToolsMenu } from "./session-tools-menu";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
@@ -34,7 +34,6 @@ import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
-import { useNativeBackOverlay } from "../lib/native-host";
 
 const ChatRunnerDesktop = lazy(() =>
   import("./runner-desktop").then((module) => ({ default: module.ChatRunnerDesktop })),
@@ -121,12 +120,13 @@ function BotView() {
 }
 
 function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed: boolean }) {
-  const { activity, phone, registerSwitcher } = useContext(ShellContext);
+  const { activity, phone, openSwitcher, switcherOpen } = useContext(ShellContext);
   const { model: navModel } = useNavigation();
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const path = useRouterState({ select: (s) => s.location.pathname });
+  // Read the matched path with the Bot params. The pending location can already name another Bot.
+  const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
 
   const sourceId = useRouterState({
     select: (s) => new URLSearchParams(s.location.searchStr).get("sourceId"),
@@ -135,9 +135,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
   const onMain = segment === undefined;
   const [visitedMain, setVisitedMain] = useState(onMain);
-  const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [switcherLocked, setSwitcherLocked] = useState(false);
-  const [switcherPath, setSwitcherPath] = useState(path);
   const cycleRef = useRef<SwitcherCycleSnapshot | null>(null);
 
   if (onMain && !visitedMain) setVisitedMain(true);
@@ -262,15 +259,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
   const isChat = chatRoute;
 
-  useEffect(() => {
-    if (isChat)
-      return registerSwitcher?.(() => {
-        const next = !(switcherOpen && switcherLocked);
-        setSwitcherOpen(next);
-        setSwitcherLocked(next);
-      });
-  }, [isChat, registerSwitcher, switcherOpen, switcherLocked]);
-
   const isMain = onMain || Boolean(shown?.main);
   const currentCycleTarget: SwitcherCycleTarget = isMain ? "main" : openSession;
 
@@ -289,17 +277,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const desktopRunnerName = desktopRunner?.name ?? "";
   const desktopEntryAvailable = desktopAvailable && Boolean(desktopRunner);
 
-  if (switcherPath !== path) {
-    setSwitcherPath(path);
-    setSwitcherOpen(false);
-    setSwitcherLocked(false);
-  }
-
-  useNativeBackOverlay(switcherOpen && !phone, () => {
-    setSwitcherOpen(false);
-    setSwitcherLocked(false);
-  });
-
   const unreadKeys = useMemo(
     () => new Set((boardAttentionQuery.data?.recent ?? []).map((row) => `${row.botId}:${row.id}`)),
     [boardAttentionQuery.data?.recent],
@@ -314,19 +291,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     if (!isChat) return;
 
     const shortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
-        return;
-
-      const key = event.key.toLowerCase();
-
-      if (key === "j") {
-        event.preventDefault();
-        const next = !(switcherOpen && switcherLocked);
-        setSwitcherOpen(next);
-        setSwitcherLocked(next);
-
-        return;
-      }
+      if (!isCommandKey(event) || hasOpenOverlay()) return;
 
       if (event.key !== "[" && event.key !== "]") return;
 
@@ -344,8 +309,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
       event.preventDefault();
       cycleRef.current = stepped.next;
-      setSwitcherOpen(false);
-      setSwitcherLocked(false);
 
       if (stepped.target === "main") {
         void navigate({ to: "/b/$botId", params: { botId } });
@@ -362,8 +325,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     return () => window.removeEventListener("keydown", shortcut);
   }, [
     isChat,
-    switcherOpen,
-    switcherLocked,
     botId,
     currentCycleTarget,
     recents,
@@ -384,18 +345,13 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const botThinking =
     navModel.bots.find((entry) => entry.id === botId)?.status === "working" || Boolean(shown?.busy);
 
-  const switcherProps = {
-    routeBotId: botId,
-    currentSessionId: !isMain && shown ? shown.id : undefined,
-    onMain: isMain,
-  };
-
   const mobileTrigger = (
     <button
       type="button"
-      onClick={phone ? () => setSwitcherOpen(true) : undefined}
+      onClick={openSwitcher}
       aria-label={`Switch session: ${settings.bot.name}, ${sessionTitle}`}
-      aria-haspopup={phone ? "dialog" : undefined}
+      aria-haspopup="dialog"
+      aria-expanded={switcherOpen}
       className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
     >
       <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
@@ -404,7 +360,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
         {childSession ? <span className="shrink-0">· Child session</span> : null}
       </span>
       <span className="flex min-w-0 max-w-full items-center gap-1 text-sm font-semibold text-foreground">
-        <span id="page-title" tabIndex={-1} className="min-w-0 truncate outline-none">
+        <span id="page-title" className="min-w-0 truncate outline-none">
           {sessionTitle}
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -417,7 +373,8 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       type="button"
       aria-label={`Switch session: ${settings.bot.name}, ${sessionTitle}`}
       aria-expanded={switcherOpen}
-      data-locked={switcherLocked || undefined}
+      aria-haspopup="dialog"
+      onClick={openSwitcher}
       className={cn(
         "flex min-h-8 min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
         switcherOpen && "bg-accent/70",
@@ -426,7 +383,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       <span
         key={path}
         id="page-title"
-        tabIndex={-1}
         className="dex-title-swap min-w-0 truncate font-semibold text-foreground outline-none"
       >
         {sessionTitle}
@@ -483,14 +439,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   <span className="shrink-0 text-muted-foreground/70 select-none" aria-hidden>
                     /
                   </span>
-                  <SessionSwitcherPopover
-                    open={switcherOpen}
-                    locked={switcherLocked}
-                    onOpenChange={setSwitcherOpen}
-                    onLockedChange={setSwitcherLocked}
-                    trigger={desktopTrigger}
-                    {...switcherProps}
-                  />
+                  {desktopTrigger}
                 </div>
               )
             ) : (
@@ -589,9 +538,6 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
             {activity}
           </div>
         </header>
-        {phone && isChat ? (
-          <SessionSwitcherSheet open={switcherOpen} onOpenChange={setSwitcherOpen} {...switcherProps} />
-        ) : null}
         <div
           className={cn(
             "dex-pane-body flex min-h-0 flex-1 overflow-hidden",

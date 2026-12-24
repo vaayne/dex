@@ -418,7 +418,7 @@ async function stock() {
     }
 
     for (const theme of ["light", "dark"]) {
-      // Desktop 1280: slim sidebar + Header Session Switcher Popover with parent/child tree.
+      // Desktop 1280: slim sidebar and Session Switcher with parent/child tree.
       const desktopCtx = await browser.newContext({
         viewport: { width: 1280, height: 800 },
         deviceScaleFactor: 2,
@@ -538,7 +538,13 @@ async function stock() {
       const img = (dir, name) =>
         `<img src="data:image/png;base64,${fs.readFileSync(`${dir}/${name}.png`).toString("base64")}">`;
 
-      for (const [name] of shots) {
+      const comparisons = shots.map(([name]) => name);
+
+      for (const theme of ["light", "dark"]) {
+        comparisons.push(`t137-desktop-switcher-${theme}`, `t137-mobile-switcher-${theme}`);
+      }
+
+      for (const name of comparisons) {
         if (!fs.existsSync(`${before}/${name}.png`)) continue;
         await page.setContent(
           `<style>body{margin:0;display:flex;gap:8px;background:#ddd;font:600 18px sans-serif}figure{flex:1;margin:0}img{width:100%;border:1px solid #999}figcaption{padding:4px}</style>` +

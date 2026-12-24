@@ -1,3 +1,4 @@
+import { isCommandKey } from "../lib/keyboard";
 import { useRef, useState } from "react";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { formatDistanceToNow } from "date-fns";
@@ -1094,11 +1095,7 @@ function TaskNoteForm({
               files.add(pasted);
             }}
             onKeyDown={(event) => {
-              if (
-                !event.nativeEvent.isComposing &&
-                (event.metaKey || event.ctrlKey) &&
-                event.key === "Enter"
-              ) {
+              if (isCommandKey(event.nativeEvent) && event.key === "Enter") {
                 event.preventDefault();
                 submit();
               }

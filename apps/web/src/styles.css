@@ -1650,12 +1650,6 @@ p:has(+ .stream-caret) {
 
 /* ── Session Switcher & Thinking Slider motion ─────────── */
 
-.dex-switcher-popover {
-  transition:
-    opacity var(--dex-duration-150) var(--ease-out-strong),
-    transform var(--dex-duration-150) var(--ease-out-strong);
-}
-
 .dex-switcher-row {
   transition:
     transform var(--dex-duration-150) var(--ease-out-strong),
@@ -1720,7 +1714,6 @@ p:has(+ .stream-caret) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dex-switcher-popover,
   .dex-switcher-row,
   .dex-thinking-fill,
   .dex-thinking-knob-anchor,

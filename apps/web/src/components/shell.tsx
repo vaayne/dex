@@ -1,3 +1,5 @@
+import { workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
+import { KeyboardHelp } from "./keyboard-help";
 import { buttonVariants } from "./ui/button";
 import { QuotaScope } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
@@ -194,16 +196,17 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const statuses = new Map(model.bots.map((bot) => [bot.id, bot.status]));
 
   const [menu, setMenu] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState<{ botId?: string } | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const searchOpener = useRef<HTMLElement | null>(null);
 
-  const changeSearch = useCallback((open: boolean) => {
+  const changeSearch = useCallback((open: boolean, botId?: string) => {
     if (open) {
       searchOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setMenu(false);
     }
 
-    setSearchOpen(open);
+    setSearch(open ? { botId } : null);
   }, []);
 
   const desktop = useMedia(desktopSidebarQuery);
@@ -213,7 +216,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const keyboardOpen = useSoftKeyboardOpen(phone);
 
   useNativeBackOverlay(menu, () => setMenu(false));
-  useNativeBackOverlay(searchOpen, () => changeSearch(false));
+  useNativeBackOverlay(!!search, () => changeSearch(false));
   const overlays = useNativeOverlayCount();
 
   // Consume the same overlays as host Back, without adding a route for each popup.
@@ -246,7 +249,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const [menuPath, setMenuPath] = useState(path);
   const [lastBot, setLastBot] = useState<string>();
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
-  const switcher = useRef<() => void>(undefined);
   const watchedBot = routeBot ?? lastBot ?? "default";
 
   const { data: mainSession } = useQuery({
@@ -295,14 +297,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     return () => source.close();
   }, [thinShell, watchedBot, mainId]);
 
-  const registerSwitcher = useCallback((open: () => void) => {
-    switcher.current = open;
-
-    return () => {
-      if (switcher.current === open) switcher.current = undefined;
-    };
-  }, []);
-
   const create = useNewSession(
     (botId, id) => void router.navigate({ href: sessionRoute(botId, String(id)) }),
   );
@@ -310,10 +304,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const receiveCommand = useEffectEvent((command: NativeCommand) => {
     switch (command) {
       case "search":
-        changeSearch(true);
+        changeSearch(!search);
         break;
       case "switcher":
-        switcher.current?.();
+        changeSearch(!search, routeBot);
         break;
       case "toggle-sidebar":
         if (desktop) toggleSidebar();
@@ -331,6 +325,24 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         break;
     }
   });
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const command = workspaceCommand(event);
+
+      if (!command || hasOpenOverlay()) return;
+
+      if (command === "help" && isEditable(event.target)) return;
+      event.preventDefault();
+
+      if (command === "help") setHelpOpen(true);
+      else receiveCommand(command);
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const receiveBack = useEffectEvent(() => {
     if (closeTopNativeOverlay() || tabRoot) return;
@@ -396,7 +408,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
           ? { href: mobileParentRoute(path, searchStr), label: mobileBackLabel(path, searchStr) }
           : undefined,
       openSearch: () => changeSearch(true),
-      registerSwitcher: thinShell ? registerSwitcher : undefined,
+      openSwitcher: () => changeSearch(true, routeBot),
+      switcherOpen: !!search,
       sidebar: {
         open: sidebarOpen,
         toggle: toggleSidebar,
@@ -408,11 +421,11 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     changeSearch,
     path,
     phone,
-    registerSwitcher,
+    routeBot,
+    search,
     searchStr,
     sidebarOpen,
     tabRoot,
-    thinShell,
     toggleSidebar,
   ]);
 
@@ -432,8 +445,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     if (shown.current === path) return;
     shown.current = path;
 
-    // Integrations gives focus to its directory heading, search field, or dialog.
-    if (path === "/integrations") return;
+    // Chat and Integrations manage focus in their own controls.
+    if (path === "/integrations" || /^\/b\/[^/]+(?:\/s\/\d+)?$/.test(path)) return;
 
     // A redirected page can load its heading after the first frame. Stop waiting if the user
     // starts navigating, so a late heading cannot take focus away from their next action.
@@ -604,9 +617,12 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
           />
         </DialogContent>
       </Dialog>
+      {helpOpen ? <KeyboardHelp onClose={() => setHelpOpen(false)} /> : null}
       <SearchDialog
-        open={searchOpen}
-        onOpenChange={changeSearch}
+        open={!!search}
+        botId={search?.botId}
+        currentBotId={routeBot}
+        onOpenChange={(open) => changeSearch(open)}
         returnFocus={() => {
           const opener = searchOpener.current;
 

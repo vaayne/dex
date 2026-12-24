@@ -37,7 +37,7 @@ test("phone Chat keeps Bot settings in More for child Sessions", async ({ app, b
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/b/default");
   await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
-  const sheet = screen.getByRole("dialog", "Sessions");
+  const sheet = screen.getByRole("dialog", "Search bots and sessions");
   await sheet.getByRole("button", { name: "New session", exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   const session = await browser.url();
@@ -292,8 +292,8 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   await expect(switcher.getByRole("link", { name: "All sessions · 0" })).toBeVisible();
   const disclosure = switcher.getByRole("button", { name: /^Switch Bot:/ });
   await disclosure.click();
-  const options = screen.getByRole("button", { name: /^Show .+ sessions$/ });
-  await expect(screen.getByRole("button", { name: new RegExp(`^Show ${prefix}`) })).toHaveCount(8);
+  const options = screen.getByRole("button", { name: new RegExp(`^Show ${prefix}`) });
+  await expect(options).toHaveCount(8);
   const last = options.last();
   const name = (await last.getAttribute("aria-label"))!.slice(5, -" sessions".length);
   await last.click({ timeout: 5000 });
@@ -442,7 +442,7 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     expect(await browser.url()).toBe(urlBefore);
 
     // Search filters the same tree and returns every match, with a clear empty state.
-    const search = switcher.getByRole("textbox", "Search sessions");
+    const search = switcher.getByRole("textbox", "Search bots and sessions");
     await switcher.getByRole("button", "Tasks", { exact: true }).click();
     await expect(runningRow).toHaveCount(0);
     await search.fill(`Session #${running.id}`);
@@ -454,6 +454,8 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     await switcher.getByRole("button", "Chats", { exact: true }).click();
     await expect(runningRow).toBeVisible();
     await sendWork(unreadSession.id, 'bash {"command":"echo another-unread-result"}');
+    await awaitDone(unreadSession.id);
+    await expect(unreadRow).toHaveAttribute("aria-label", /Unread/, { timeout: 15_000 });
     await expect(switcher.getByRole("button", /Mark all read/)).toBeVisible({ timeout: 15_000 });
     await switcher.getByRole("button", /Mark all read/).click();
     await expect(switcher.getByRole("button", /Mark all read/)).toHaveCount(0);
@@ -478,7 +480,7 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
   }
 });
 
-test("Session Switcher supports hover open/close, click lock, Bot Main link, ⌘[/⌘] cycling, and mobile Main return", async ({
+test("Session Switcher opens from the title and supports the Bot Main link, ⌘[/⌘] cycling, and mobile Main return", async ({
   app,
   browser,
   screen,
@@ -539,22 +541,13 @@ test("Session Switcher supports hover open/close, click lock, Bot Main link, ⌘
   const trigger = screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, `) });
   const switcher = browser.locator('[data-testid="session-switcher"]');
 
-  // Desktop hover opens Popover after ~150ms and moving away auto-closes after ~180ms.
-  await trigger.hover();
-  await expect(switcher).toBeVisible({ timeout: 2_000 });
-  await expect(switcher.getByTestId("switcher-pinned-main")).toBeVisible();
-  await browser.mouse.move(900, 600);
-  await expect(switcher).toHaveCount(0, { timeout: 2_000 });
-
-  // Clicking trigger while hover-open locks Popover so moving away does not dismiss it.
-  await trigger.hover();
-  await expect(switcher).toBeVisible({ timeout: 2_000 });
+  // Clicking the title opens the focused palette. Escape restores the trigger.
   await trigger.click();
-  await browser.mouse.move(900, 600);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  await expect(switcher).toBeVisible();
+  await expect(switcher.getByTestId("switcher-pinned-main")).toBeVisible();
+  await expect(switcher.getByRole("textbox", "Search bots and sessions")).toBeFocused();
   await browser.keyboard.press("Escape");
   await expect(switcher).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 
   // Consecutive Ctrl+[ steps across 3 sessions of the same Bot (C -> B -> A) and Ctrl+] returns to B.
   await browser.keyboard.press("Control+[");
@@ -1020,7 +1013,11 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
   await children.click();
   await expect(children).toHaveAttribute("aria-expanded", "true");
   await expect(childLink).toHaveCount(1);
-  await childLink.click();
+  const input = switcher.getByRole("textbox", "Search bots and sessions");
+  await input.fill(title);
+  await expect(childLink).toHaveCount(1);
+  await input.press("ArrowDown");
+  await input.press("Enter");
   await expect(browser).toHaveURL(path);
   await browser.reload();
   await screen.getByRole("textbox", `Message ${owner.name}`).fill("Owner follow-up");
@@ -1073,8 +1070,8 @@ test("limits the recent picker without hiding older matches", async ({ app, brow
   await app.open("/board");
   await screen.getByRole("button", "Search bots and sessions").click();
   const dialog = screen.getByRole("dialog", "Search bots and sessions");
-  await expect(dialog.getByText(/Showing 30 of \d+ sessions/)).toBeVisible();
-  await expect(dialog.getByRole("option", /A singular earlier example/)).toBeHidden();
-  await dialog.getByRole("combobox").fill("singular earlier");
-  await expect(dialog.getByRole("option", /A singular earlier example/)).toBeVisible();
+  await expect(dialog.getByText(/Showing 30 of \d+ recent sessions/)).toBeVisible();
+  await expect(dialog.getByRole("link", /A singular earlier example/)).toBeHidden();
+  await dialog.getByRole("textbox", "Search bots and sessions").fill("singular earlier");
+  await expect(dialog.getByRole("link", /A singular earlier example/)).toBeVisible();
 });

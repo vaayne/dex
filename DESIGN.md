@@ -115,24 +115,18 @@ full name and single tightest window summary (hiding the period prefix below
 drawer rows at least 44px touch targets. Anchor the drawer footer below the
 scrolling Bots list. Keep Session navigation in the Chat header.
 
-**Session Switcher.** Use a 440px Header Popover on desktop (`⌘J` / `Ctrl+J`)
-and a Bottom Sheet on phones (no horizontal swipe gestures on mobile). On
-desktop, hovering the Session title trigger opens the popover after ~150ms and
-moving away closes it after ~180ms; clicking the trigger or interacting with
-search, filters, or the Bot dropdown locks the popover open until an outside
-click or Escape. Clicking the Bot avatar/name on the left returns to Main chat
-in one step. `⌘[` / `⌘]` (or `Ctrl+[` / `Ctrl+]`) steps through the current
-Bot's recent and active sessions without crossing Bots. The fixed header has
-two rows: search and secondary-weight `+ New` in the first row; All, Chats,
-Tasks, and a Bot dropdown in the second row. Directly below the header, pin a
-fixed Main chat row (showing `Open <Bot>` when another Bot is selected, hidden
-only during search) so Main chat is always one click or tap away.
+**Session Switcher.** Use one search dialog on desktop and phones. Open it
+from the sidebar or with `⌘K` to search all Bots, Sessions, and workspace
+pages. Click the Session title or press `⌘J` to start with the current Bot.
+Use All bots on pages outside a Bot. Keep the scope selector and search field
+visible. Focus the field on open. Move the highlight with the arrow keys or
+`Ctrl+N` and `Ctrl+P`. Scroll the highlighted row into view. Escape returns
+focus to the opener. Click the Bot avatar or name to return to Main chat.
+Use `⌘[` and `⌘]` to cycle through Sessions in the current Bot.
 
-Group complete Session trees as Active, Today, or Earlier. Prioritize Active
-rows (`Needs you`, `Running`, `In review`, `Stalled`, `Queued`, `Offline`,
-`Failed`, `Unread`) with a live status dot and a `StatusBadge`, keeping title
-lines wide for CJK text; visually quiet completed history rows in Today and
-Earlier. Chats includes active trees. Tasks shows trees with a Task key on any
+Show Main chat, active trees, and recent history. Give active rows a live
+status dot and a status label. Keep titles wide enough for CJK text.
+Chats includes active trees. Tasks shows trees with a Task key on any
 node. Open active trees and trees that contain the current Session by default.
 Collapse other trees with a clear branch count control. Indent child rows
 along one left rail. Show a Task key on root rows and flat search results.
@@ -581,7 +575,7 @@ sets the order of the shell and workspace changes.
   with `· Child session` for children, above the bold Session title or
   `Main chat` plus `⌄`), and at most two right controls: a compact Task key pill
   when linked and the `More (...)` menu. There is no `+` in the header or More
-  menu. Tapping the middle trigger opens the Session Switcher bottom sheet with
+  menu. Tapping the middle trigger opens the Session Switcher with
   its single `New session` action, search, Bot dropdown, grouped tree,
   and `All sessions` link. The unified More menu is identical on iOS, Android,
   and Mobile Web: `Artifacts`, `Remote desktop: <Runner>` when available,
@@ -605,7 +599,7 @@ sets the order of the shell and workspace changes.
   26 pt, and keeps the sidebar toggle button at the same leading coordinate
   used in the expanded state. Fullscreen clears host title bar geometry and
   restores the standard desktop inset and 52 px rail. The Chat header opens
-  the Session Switcher popover. On macOS, `⌘J` opens the same popover through
+  the Session Switcher dialog. On macOS, `⌘J` opens the same dialog through
   the View menu.
 - **Android phones and tablets:** Use the shared touch layout. Android owns
   system Back. The WebView reports whether it can close an overlay or open
@@ -648,9 +642,8 @@ sets the order of the shell and workspace changes.
   workspace switching in the footer using lightweight borderless navigation
   rows (`rounded-lg`). On a docked touch sidebar, that footer is an independent
   status area below a rule: Quota first, then workspace/settings controls.
-- **Session navigation.** Use the shared Session Switcher: a Header Popover on
-  desktop and native macOS/iPad, and a Bottom Sheet on phones (Mobile Web,
-  iOS, Android). Use the same Session Switcher header, groups, and footer on both surfaces.
+- **Session navigation.** Use the same Session Switcher dialog on Web and
+  native clients. Adapt its width and height to the viewport.
 - **Chat.** Show a teapot badge with a warm halo, a serif welcome heading,
   and a 2 × 2 grid of cards with live data or shortcuts in the empty state.
   Use warm oat user bubbles and warm paper code blocks with a header.
@@ -661,11 +654,9 @@ sets the order of the shell and workspace changes.
   Answer saved before the card closes. Keep the receipt fully visible at
   390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
   shows a direct `[BotAvatar + Bot name]` link to Main chat beside `/` and the
-  `[Session title + ⌄]` trigger, which opens the Session Switcher Popover on
-  hover or click (also `⌘J` / `Ctrl+J`, with `⌘[` / `⌘]` or `Ctrl+[` / `Ctrl+]`
-  for instant switching within the current Bot); phones use the centered
-  two-line `Bot name` / `Session title + ⌄` trigger to open the switcher sheet
-  with a pinned Main chat entry. The right side holds at most a compact `T-xxx` Task pill when
+  `[Session title + ⌄]` trigger. On phones, use the centered two-line
+  `Bot name` / `Session title + ⌄` trigger. Both open the Session Switcher
+  for the current Bot. The right side holds at most a compact `T-xxx` Task pill when
   linked, a phone-free `More (•••)` menu, and on desktop the Wide reading width
   toggle (`Maximize2` / `Minimize2`, synced with `dex-chat-width` and Settings →
   General under Appearance). The More menu is one order on every platform:

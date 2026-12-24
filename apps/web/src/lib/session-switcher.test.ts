@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 import type { Session } from "../api/generated/types.gen";
 import {
   flattenSwitcherTree,
+  mergeSwitcherSessions,
   stepSessionCycle,
   switcherCycleTargets,
   switcherRowStatus,
@@ -137,22 +138,17 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
     filter: "all" as const,
   };
 
-  const full = switcherView("default", rows, options);
+  const full = switcherView(rows, options);
 
   // Attention / needs_attention first, then running / in_review, then unread done.
   expect(full.groups.active.map(({ root }) => root.session.id)).toEqual([10, 9, 8, 1, 6]);
-  expect(full.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
-  expect(full.groups.earlier.map(({ root }) => root.session.id)).toEqual([5]);
+  expect(full.groups.recent.map(({ root }) => root.session.id)).toEqual([3, 5]);
   expect(full.groups.active.every(({ expanded }) => expanded)).toBe(true);
-  expect(full.groups.today[0].expanded).toBe(false);
-  expect(full.groups.earlier[0].expanded).toBe(false);
-  expect(full.groups.today[0].descendants.map(switcherTaskKey)).toEqual([undefined]);
-  expect(switcherView("default", rows, { ...options, current: "worker:7" }).groups.earlier[0].expanded).toBe(
-    true,
-  );
-  expect(switcherView("default", rows, { ...options, current: "default:7" }).groups.earlier[0].expanded).toBe(
-    false,
-  );
+  expect(full.groups.recent[0].expanded).toBe(false);
+  expect(full.groups.recent[1].expanded).toBe(false);
+  expect(full.groups.recent[0].descendants.map(switcherTaskKey)).toEqual([undefined]);
+  expect(switcherView(rows, { ...options, current: "worker:7" }).groups.recent[1].expanded).toBe(true);
+  expect(switcherView(rows, { ...options, current: "default:7" }).groups.recent[1].expanded).toBe(false);
 
   const reviewRow = rows.find((row) => row.id === 8)!;
   expect(switcherRowStatus(reviewRow, "idle", false, attentionTasks)).toMatchObject({
@@ -185,18 +181,17 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
     badgeStatus: "needs_attention",
   });
 
-  const chats = switcherView("default", rows, { ...options, filter: "chats" });
+  const chats = switcherView(rows, { ...options, filter: "chats" });
   expect(chats.groups.active.map(({ root }) => root.session.id)).toContain(1);
-  expect(chats.groups.today).toEqual([]);
-  const tasks = switcherView("default", rows, { ...options, filter: "tasks" });
+  expect(chats.groups.recent.map(({ root }) => root.session.id)).toEqual([5]);
+  const tasks = switcherView(rows, { ...options, filter: "tasks" });
   expect(tasks.groups.active.map(({ root }) => root.session.id)).toEqual([10, 8, 1]);
-  expect(tasks.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
-  expect(tasks.groups.earlier).toEqual([]);
+  expect(tasks.groups.recent.map(({ root }) => root.session.id)).toEqual([3]);
 
-  const results = switcherView("default", rows, { ...options, filter: "chats", query: "t-147" });
+  const results = switcherView(rows, { ...options, filter: "chats", query: "t-147" });
   expect(results.matches.map(switcherTaskKey)).toEqual(["T-147"]);
   expect(
-    switcherView("default", rows, { ...options, filter: "tasks", query: "Session 5" }).matches.map(
+    switcherView(rows, { ...options, filter: "tasks", query: "Session 5" }).matches.map(
       (row) => row.session.id,
     ),
   ).toEqual([5]);
@@ -256,4 +251,31 @@ test("formats short relative times and local calendar dates", () => {
   expect(switcherTime(now - 60 * 60_000, now)).toBe("1h");
   expect(switcherTime(new Date(2026, 11, 21, 8).getTime(), now)).toBe("Yesterday");
   expect(switcherTime(new Date(2026, 11, 20, 12).getTime(), now)).toBe("Dec 20");
+});
+
+test("All bots groups a cross-Bot child under its parent once, using the execution Bot's current state", () => {
+  const parent = session(1, { title: "Parent" });
+  const unrelated = session(1, { title: "Other Bot's root" });
+  const child = session(2, { title: "Latest title", parentId: 1, parentBotId: "parent" });
+
+  const rows = mergeSwitcherSessions([
+    { botId: "worker", sessions: [unrelated, child] },
+    {
+      botId: "parent",
+      sessions: [parent, { ...child, title: "Old title", botId: "worker" }],
+    },
+  ]);
+
+  const view = switcherView(rows, {
+    query: "",
+    filter: "all",
+    now: 0,
+    recent: new Set(),
+  });
+
+  const branch = view.groups.recent.find(({ root }) => root.session.botId === "parent");
+  expect(branch?.descendants.map(({ session: row }) => [row.botId, row.title])).toEqual([
+    ["worker", "Latest title"],
+  ]);
+  expect(view.groups.recent).toHaveLength(2);
 });

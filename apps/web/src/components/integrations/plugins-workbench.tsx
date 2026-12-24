@@ -1,3 +1,4 @@
+import { useListKeyboard } from "../../lib/use-list-keyboard";
 import { useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -53,6 +54,8 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const refresh = useRefreshPlugins();
   const [search, setSearch] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const list = useListKeyboard({ search: inputRef });
   const fileInput = useRef<HTMLInputElement>(null);
   const directoryInput = useRef<HTMLInputElement>(null);
 
@@ -80,7 +83,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
   );
 
   return (
-    <div className="space-y-5 pb-20">
+    <div ref={list} className="space-y-5 pb-20">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
         Plugins
       </h2>
@@ -94,6 +97,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
           <div className="flex flex-wrap items-center justify-between gap-3">
             <WorkbenchSearch
               id="plugins-search"
+              inputRef={inputRef}
               label="Search plugins"
               placeholder="Filter plugins…"
               value={search}
@@ -246,9 +250,10 @@ function PluginRow({
       {reload?.error ? <Failure title="Could not reload the source" error={reload.error} /> : null}
       {toggle.isError ? <Failure title="Could not change plugin status" error={toggle.error} /> : null}
       <div className="flex flex-wrap gap-2">
-        {files.map((file) => (
+        {files.map((file, index) => (
           <Button
             key={file}
+            data-list-row={!plugin && index === 0 ? "" : undefined}
             variant="ghost"
             size="sm"
             aria-label={`View ${file}`}
@@ -260,7 +265,7 @@ function PluginRow({
         ))}
         {plugin ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "logs" })}>
+            <Button data-list-row size="sm" variant="outline" onClick={() => setDialog({ kind: "logs" })}>
               Logs
             </Button>
             {manifest?.sources ? (

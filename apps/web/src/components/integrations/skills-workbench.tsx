@@ -31,6 +31,7 @@ import {
 import type { BotIntegrations, Skill, SkillCatalogEntry, SkillScope } from "../../api/generated/types.gen";
 import { useApp } from "../../lib/app-state";
 import { errorText } from "../../lib/queries";
+import { useListKeyboard } from "../../lib/use-list-keyboard";
 import { skillSource, stripSkillFrontmatter, validSkillDirectory } from "../../lib/skill-install";
 import { cn } from "../../lib/utils";
 import { Confirm } from "../confirm";
@@ -103,6 +104,7 @@ export function SkillsWorkbench({
   const botId = scope.kind === "bot" ? scope.botId : undefined;
   const search = useDebouncedSearch();
   const inputRef = useRef<HTMLInputElement>(null);
+  const list = useListKeyboard({ search: inputRef, enabled: scope.kind === "shared" });
   const [scopeFilter, setScopeFilter] = useState<"all" | SkillScope | "attention">("all");
   const [selected, setSelected] = useState<{ name: string; scope: SkillScope }>();
   const [internalCreateOpen, setInternalCreateOpen] = useState(false);
@@ -170,7 +172,7 @@ export function SkillsWorkbench({
   const catalogSkills = catalogQuery.data?.pages.flatMap((page) => page.skills) ?? [];
 
   return (
-    <div className="space-y-5 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
+    <div ref={list} className="space-y-5 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
         Skills
       </h2>
@@ -273,6 +275,7 @@ export function SkillsWorkbench({
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                   <button
                     type="button"
+                    data-list-row
                     aria-label={`Inspect ${skill.name}`}
                     aria-haspopup="dialog"
                     className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring"
