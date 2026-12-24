@@ -166,7 +166,7 @@ func TestUserRSSSubscriptionRecordsOnlyItemsAfterTheBaseline(t *testing.T) {
 	t.Cleanup(func() { _ = restarted.Close() })
 	h.must(nil, restarted.StartSources(ctx))
 	h.Service = restarted
-	h.Service.now = func() time.Time { return h.clock }
+	h.now = func() time.Time { return h.clock }
 	subscription, err := h.EventSubscription(ctx, h.source.Id)
 	if err != nil || subscription.SessionId != h.source.SessionId || !subscription.Enabled {
 		t.Fatalf("RSS subscription did not survive restart: %+v, %v", subscription, err)

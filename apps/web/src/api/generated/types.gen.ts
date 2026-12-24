@@ -196,7 +196,7 @@ export type EventSubscriptionSettings = {
 
 export type CreateEventSubscriptionInput = EventSubscriptionSettings & {
     /**
-     * The installed package with a Events module.
+     * The installed package with an Events module.
      */
     plugin: string;
     botId: string;

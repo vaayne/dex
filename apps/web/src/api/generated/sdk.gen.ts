@@ -590,7 +590,7 @@ export const previewEventSubscription = <ThrowOnError extends boolean = false>(o
 });
 
 /**
- * Read an Event Subscription's recorded history, newest first. Available after deletion.
+ * Read the subscription's delivery history, newest first. Available after deletion.
  */
 export const listEventDeliveries = <ThrowOnError extends boolean = false>(options: Options<ListEventDeliveriesData, ThrowOnError>): RequestResult<ListEventDeliveriesResponses, ListEventDeliveriesErrors, ThrowOnError> => (options.client ?? client).get<ListEventDeliveriesResponses, ListEventDeliveriesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

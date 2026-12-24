@@ -717,7 +717,7 @@ export const previewEventSubscriptionMutation = (options?: Partial<Options<Previ
 export const listEventDeliveriesQueryKey = (options: Options<ListEventDeliveriesData>) => createQueryKey('listEventDeliveries', options);
 
 /**
- * Read an Event Subscription's recorded history, newest first. Available after deletion.
+ * Read the subscription's delivery history, newest first. Available after deletion.
  */
 export const listEventDeliveriesOptions = (options: Options<ListEventDeliveriesData>) => queryOptions<ListEventDeliveriesResponse, ListEventDeliveriesError, ListEventDeliveriesResponse, ReturnType<typeof listEventDeliveriesQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

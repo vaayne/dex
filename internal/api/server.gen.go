@@ -2078,7 +2078,7 @@ type CreateEventSubscriptionInput struct {
 	Enabled bool         `json:"enabled"`
 	Name    string       `json:"name"`
 
-	// Plugin The installed package with a Events module.
+	// Plugin The installed package with an Events module.
 	Plugin string `json:"plugin"`
 
 	// Processing Omit to use collect mode.

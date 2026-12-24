@@ -614,7 +614,9 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CreateEventSubscriptionInput" }
+            schema: {
+              $ref: "#/components/schemas/CreateEventSubscriptionInput",
+            }
       responses:
         "201":
           description: The result.
@@ -737,7 +739,9 @@ paths:
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/EventSubscriptionPreferences" }
+              schema: {
+                $ref: "#/components/schemas/EventSubscriptionPreferences",
+              }
         default: { $ref: "#/components/responses/Error" }
     put:
       tags: [plugin-host]
@@ -747,13 +751,17 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/EventSubscriptionPreferences" }
+            schema: {
+              $ref: "#/components/schemas/EventSubscriptionPreferences",
+            }
       responses:
         "200":
           description: The result.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/EventSubscriptionPreferences" }
+              schema: {
+                $ref: "#/components/schemas/EventSubscriptionPreferences",
+              }
         default: { $ref: "#/components/responses/Error" }
   /api/settings/events/{subscriptionId}/retry:
     parameters:
