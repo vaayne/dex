@@ -188,8 +188,9 @@ func (s *DataStore) WriteText(ctx context.Context, plugin, name, value string) e
 	return s.WriteBytes(ctx, plugin, name, []byte(value))
 }
 
-func dataFileUsage(ctx context.Context, root *os.Root) (size, entries int64, err error) {
-	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+func dataFileUsage(ctx context.Context, root *os.Root, countBytes bool) (int64, int64, error) {
+	var size, entries int64
+	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -200,7 +201,7 @@ func dataFileUsage(ctx context.Context, root *os.Root) (size, entries int64, err
 			return nil
 		}
 		entries++
-		if d.Type().IsRegular() {
+		if countBytes && d.Type().IsRegular() {
 			info, err := d.Info()
 			if err != nil {
 				return err
@@ -225,16 +226,16 @@ func (s *DataStore) WriteBytes(ctx context.Context, plugin, name string, value [
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		used, entries, err := dataFileUsage(ctx, root)
+		used, entries, err := dataFileUsage(ctx, root, true)
 		if err != nil {
 			return err
 		}
-		switch {
-		case info == nil:
+		if info == nil {
 			entries++
-		case !info.Mode().IsRegular():
-			return invalid("plugin data path must be a file")
-		default:
+		} else {
+			if !info.Mode().IsRegular() {
+				return invalid("plugin data path must be a file")
+			}
 			used -= info.Size()
 		}
 		if used+int64(len(value)) > s.limits.FileBytes || entries > s.limits.FileEntries {
@@ -244,34 +245,40 @@ func (s *DataStore) WriteBytes(ctx context.Context, plugin, name string, value [
 		if err := root.Remove(dataTempFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		file, err := root.OpenFile(dataTempFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = root.Remove(dataTempFile) }()
-		_, writeErr := file.Write(value)
-		if err := errors.Join(writeErr, file.Close(), ctx.Err()); err != nil {
-			return err
-		}
-		return root.Rename(dataTempFile, name)
+		return replaceFile(ctx, root, name, dataTempFile, value)
 	})
+}
+
+func replaceFile(ctx context.Context, root *os.Root, name, tmp string, value []byte) error {
+	file, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Remove(tmp) }()
+	_, err = file.Write(value)
+	if err := errors.Join(err, file.Close(), ctx.Err()); err != nil {
+		return err
+	}
+	return root.Rename(tmp, name)
 }
 
 func (s *DataStore) Mkdir(ctx context.Context, plugin, name string) error {
 	return s.withFiles(ctx, plugin, name, false, func(root *os.Root) error {
-		_, entries, err := dataFileUsage(ctx, root)
+		_, entries, err := dataFileUsage(ctx, root, false)
 		if err != nil {
 			return err
 		}
 		full := ""
 		for part := range strings.SplitSeq(name, "/") {
 			full = path.Join(full, part)
-			info, err := checkDataPath(root, full)
+			info, err := root.Lstat(full)
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
 				entries++
 			case err != nil:
 				return err
+			case !dataFileType(info):
+				return invalid("plugin data paths require regular files or directories")
 			case !info.IsDir():
 				return invalid("plugin data path must be a directory")
 			}

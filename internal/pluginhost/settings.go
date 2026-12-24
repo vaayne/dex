@@ -14,6 +14,10 @@ import (
 )
 
 func (s *Service) ListPlugins(ctx context.Context, _ api.ListPluginsRequestObject) (api.ListPluginsResponseObject, error) {
+	return s.Catalog(ctx)
+}
+
+func (s *Service) Catalog(ctx context.Context) (api.ListPlugins200JSONResponse, error) {
 	out := api.ListPlugins200JSONResponse{Available: s.available(), Builtins: []api.PluginPackageView{}, Installed: []api.InstalledPlugin{}, Drafts: []api.PluginReloadStatus{}}
 	if s == nil {
 		return out, nil
@@ -25,12 +29,12 @@ func (s *Service) ListPlugins(ctx context.Context, _ api.ListPluginsRequestObjec
 	}
 	rows, err := s.q.ListInstalledPlugins(ctx)
 	if err != nil {
-		return nil, err
+		return api.ListPlugins200JSONResponse{}, err
 	}
 	for _, row := range rows {
 		item, err := s.installed(ctx, sqlc.GetInstalledPluginRow(row))
 		if err != nil {
-			return nil, err
+			return api.ListPlugins200JSONResponse{}, err
 		}
 		out.Installed = append(out.Installed, item)
 	}
@@ -162,11 +166,7 @@ func (s *Service) activatePackage(ctx context.Context, pkg bundle) error {
 	if err != nil {
 		return err
 	}
-	var bots []string
-	for _, grant := range grants {
-		bots = append(bots, grant.BotID)
-	}
-	s.notifyBots(slices.Compact(bots))
+	s.notifyGrants(grants)
 	return nil
 }
 
@@ -304,11 +304,7 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 	}
 	delete(s.reloads, req.Name)
 	committed = true
-	var bots []string
-	for _, grant := range grants {
-		bots = append(bots, grant.BotID)
-	}
-	s.notifyBots(slices.Compact(bots))
+	s.notifyGrants(grants)
 	return api.DeletePlugin204Response{}, nil
 }
 
@@ -379,5 +375,51 @@ func (s *Service) pruneCredentials(ctx context.Context, changes map[string]*stri
 	}
 	maps.DeleteFunc(values, func(name, _ string) bool { return !slices.Contains(keep, name) })
 	changes[key], err = encodeCredentials(values)
+	return err
+}
+
+func (s *Service) ReadPluginSource(ctx context.Context, req api.ReadPluginSourceRequestObject) (api.ReadPluginSourceResponseObject, error) {
+	file, err := s.ReadSourceFile(ctx, req.Params.Path)
+	return api.ReadPluginSource200JSONResponse(file), err
+}
+
+func (s *Service) WritePluginSource(ctx context.Context, req api.WritePluginSourceRequestObject) (api.WritePluginSourceResponseObject, error) {
+	if req.Body == nil {
+		return nil, invalid("source content is required")
+	}
+	state, err := s.WriteSourceFile(ctx, req.Params.Path, req.Body.Content)
+	return api.WritePluginSource200JSONResponse(state), err
+}
+
+func (s *Service) DeletePluginSource(ctx context.Context, req api.DeletePluginSourceRequestObject) (api.DeletePluginSourceResponseObject, error) {
+	state, err := s.DeleteSourceFile(ctx, req.Params.Path)
+	return api.DeletePluginSource200JSONResponse(state), err
+}
+
+func (s *Service) ApprovePluginDraft(ctx context.Context, req api.ApprovePluginDraftRequestObject) (api.ApprovePluginDraftResponseObject, error) {
+	if err := s.require(); err != nil {
+		return nil, err
+	}
+	if req.Body == nil || req.Body.Digest == "" || !pluginName.MatchString(req.Name) {
+		return nil, invalid("plugin name and candidate digest are required")
+	}
+	s.draftMu.Lock()
+	defer s.draftMu.Unlock()
+	if s.sourceRoot == nil {
+		return nil, ErrUnavailable
+	}
+	state, err := s.reloadDraft(ctx, req.Name, req.Body.Digest, nil)
+	return api.ApprovePluginDraft200JSONResponse(state), err
+}
+
+// DeleteManagedPlugin restricts plugin_delete to Owner-managed source.
+func (s *Service) DeleteManagedPlugin(ctx context.Context, name string) error {
+	if s == nil {
+		return ErrUnavailable
+	}
+	if _, builtin := s.builtins[name]; builtin {
+		return errors.New("built-in Plugins are read-only")
+	}
+	_, err := s.DeletePlugin(ctx, api.DeletePluginRequestObject{Name: name})
 	return err
 }

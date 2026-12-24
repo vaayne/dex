@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { FolderOpen, Puzzle, Upload } from "lucide-react";
 import {
   listBotPluginToolsOptions,
+  listPluginLogsOptions,
   listPluginsOptions,
   listSourcesOptions,
 } from "../../api/generated/@tanstack/react-query.gen";
@@ -19,25 +20,35 @@ import {
 import type {
   BotPluginToolRef,
   InstalledPlugin,
+  PluginLogEntry,
   PluginPackageInput,
   PluginPackageView,
 } from "../../api/generated/types.gen";
 import { Confirm } from "../confirm";
+import { AdaptiveOverlay } from "../dialog";
 import { Failure, Loading } from "../feedback";
-import { readPluginUpload } from "./plugin-source";
-import { PluginDraft, PluginSourceViewer } from "./plugin-draft";
-import { PluginLogs } from "./plugin-logs";
-import { ModulePermissions, PermissionChanges } from "./plugin-permissions";
 import { Note, Section } from "../page";
 import { Button } from "../ui/button";
+import { StatusBadge } from "../ui/status-badge";
 import { Switch } from "../ui/switch";
 import { ConfigField, ConfigSchema, parseConfig, PluginEditDialog, PluginSecretDialog } from "./plugin-form";
+import { ModulePermissions, PermissionChanges } from "./plugin-permissions";
+import { PluginDraft, PluginSourceViewer, readPluginUpload } from "./plugin-source";
 import { SourceEditor, SourceRows } from "./sources-workbench";
 import { WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
 
 type Candidate = { input: PluginPackageInput; view: PluginPackageView };
 
-type ModuleName = "sources" | "tools";
+const modules = ["sources", "tools"] as const;
+
+type ModuleName = (typeof modules)[number];
+
+type WorkbenchDialog = { kind: "source"; path: string } | { kind: "install"; candidate: Candidate };
+
+type PluginDialog =
+  | { kind: "declaration" | "config" | "source" | "delete" | "logs" }
+  | { kind: "enable"; module: ModuleName }
+  | { kind: "secret"; name: string };
 
 function useRefreshPlugins() {
   const client = useQueryClient();
@@ -56,20 +67,21 @@ function useRefreshPlugins() {
 export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingElement | null> }) {
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const refresh = useRefreshPlugins();
-  const [candidate, setCandidate] = useState<Candidate>();
-  const [builtinSource, setBuiltinSource] = useState<string>();
+  const [dialog, setDialog] = useState<WorkbenchDialog>();
+  const candidate = dialog?.kind === "install" ? dialog.candidate : undefined;
+  const close = () => setDialog(undefined);
   const [search, setSearch] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const directoryInput = useRef<HTMLInputElement>(null);
 
   const inspect = useMutation({
-    mutationFn: async (source: PluginPackageInput | File[]) => {
-      const input = Array.isArray(source) ? await readPluginUpload(source) : source;
+    mutationFn: async (files: File[]) => {
+      const input = await readPluginUpload(files);
       const { data: view } = await inspectPlugin({ body: input, throwOnError: true });
 
       return { input, view };
     },
-    onSuccess: setCandidate,
+    onSuccess: (result) => setDialog({ kind: "install", candidate: result }),
   });
 
   const install = useMutation({
@@ -80,7 +92,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
       }),
     onSuccess: async () => {
       await refresh();
-      setCandidate(undefined);
+      close();
     },
   });
 
@@ -93,6 +105,9 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
     [manifest.name, ...(manifest.tools?.definitions ?? []).map((tool) => tool.name)].some((value) =>
       value.toLowerCase().includes(queryText),
     );
+
+  const visibleInstalled = installed.filter(matches);
+  const visibleBuiltins = query.data?.builtins.filter(matches) ?? [];
 
   return (
     <div className="space-y-5 pb-20">
@@ -175,10 +190,10 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
           ) : null}
           <Section title="Installed plugins">
             <div className="space-y-4">
-              {installed.filter(matches).map((plugin) => (
+              {visibleInstalled.map((plugin) => (
                 <PluginCard key={plugin.manifest.name} plugin={plugin} />
               ))}
-              {!installed.filter(matches).length ? (
+              {!visibleInstalled.length ? (
                 <WorkbenchEmpty
                   icon={<Puzzle className="size-4" />}
                   title={queryText ? "No matching plugins" : "No plugins installed"}
@@ -192,10 +207,10 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
             </div>
           </Section>
           <Section title="Available plugins">
-            {query.data.builtins.some(matches) ? (
+            {visibleBuiltins.length ? (
               <WorkbenchSurface>
                 <ul className="divide-y divide-border">
-                  {query.data.builtins.filter(matches).map((view) => {
+                  {visibleBuiltins.map((view) => {
                     const { name, version, sources, tools } = view.manifest;
                     const existing = installed.find((item) => item.manifest.name === name);
 
@@ -211,7 +226,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => setBuiltinSource(`builtin/${name}.ts`)}
+                            onClick={() => setDialog({ kind: "source", path: `builtin/${name}.ts` })}
                           >
                             View source
                           </Button>
@@ -225,7 +240,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                               disabled={inspect.isPending || install.isPending}
                               onClick={() => {
                                 install.reset();
-                                setCandidate({ input: { builtin: name }, view });
+                                setDialog({ kind: "install", candidate: { input: { builtin: name }, view } });
                               }}
                             >
                               {existing ? "Update" : "Install"} {name}
@@ -243,9 +258,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
           </Section>
         </>
       ) : null}
-      {builtinSource ? (
-        <PluginSourceViewer path={builtinSource} close={() => setBuiltinSource(undefined)} />
-      ) : null}
+      {dialog?.kind === "source" ? <PluginSourceViewer path={dialog.path} close={close} /> : null}
       {candidate ? (
         <PluginEditDialog
           title={`${previous ? "Update" : "Install"} ${candidate.view.manifest.name}`}
@@ -253,7 +266,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
           description={`Review the module permissions for version ${candidate.view.manifest.version}.`}
           pending={install.isPending}
           error={install.error}
-          onClose={() => setCandidate(undefined)}
+          onClose={close}
           onSave={() => install.mutate(candidate)}
         >
           {previous ? (
@@ -272,11 +285,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
   const path = { name: manifest.name };
   const refresh = useRefreshPlugins();
 
-  const [dialog, setDialog] = useState<
-    "declaration" | "config" | "source" | "delete" | "logs" | ModuleName
-  >();
-
-  const [secret, setSecret] = useState<string>();
+  const [dialog, setDialog] = useState<PluginDialog>();
   const close = () => setDialog(undefined);
 
   const toggle = useMutation({
@@ -286,9 +295,10 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
         body: { enabled, digest: plugin.digest },
         throwOnError: true,
       }),
-    onSuccess: async () => {
+    onSuccess: async (_response, { enabled }) => {
       await refresh();
-      close();
+
+      if (enabled) close();
     },
   });
 
@@ -309,11 +319,11 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
             size="sm"
             variant="outline"
             className="rounded-lg px-3"
-            onClick={() => setDialog("declaration")}
+            onClick={() => setDialog({ kind: "declaration" })}
           >
             Permissions
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setDialog("logs")}>
+          <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "logs" })}>
             Logs
           </Button>
           <Button
@@ -322,49 +332,47 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
             className="rounded-lg px-3"
             onClick={() => {
               remove.reset();
-              setDialog("delete");
+              setDialog({ kind: "delete" });
             }}
           >
             Delete plugin
           </Button>
         </div>
       </div>
-      {(["sources", "tools"] as const).map((module) => {
+      {modules.map((module) => {
         if (!manifest[module]) return null;
         const label = module === "sources" ? "Sources" : "Tools";
-        const status = plugin[module];
+        const enabled = plugin[module]?.enabled;
 
         return (
           <div key={module} className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h4 className="text-sm font-semibold">{label}</h4>
-              {status?.enabled ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="rounded-lg px-3"
-                  disabled={toggle.isPending}
-                  onClick={() => toggle.mutate({ module, enabled: false })}
-                >
-                  Disable {manifest.name} {label}
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="rounded-lg px-3"
-                  onClick={() => {
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-lg px-3"
+                disabled={toggle.isPending}
+                onClick={() => {
+                  if (enabled) {
+                    toggle.mutate({ module, enabled: false });
+                  } else {
                     toggle.reset();
-                    setDialog(module);
-                  }}
-                >
-                  Enable {manifest.name} {label}
-                </Button>
-              )}
+                    setDialog({ kind: "enable", module });
+                  }
+                }}
+              >
+                {enabled ? "Disable" : "Enable"} {manifest.name} {label}
+              </Button>
             </div>
             {module === "sources" && manifest.sources ? (
               <>
-                <Button size="xs" variant="ghost" className="rounded-md" onClick={() => setDialog("source")}>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="rounded-md"
+                  onClick={() => setDialog({ kind: "source" })}
+                >
                   Create Source
                 </Button>
                 <SourceRows plugin={manifest.name} />
@@ -387,7 +395,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
                     size="xs"
                     variant="outline"
                     className="rounded-md px-2.5"
-                    onClick={() => setDialog("config")}
+                    onClick={() => setDialog({ kind: "config" })}
                   >
                     Tools config
                   </Button>
@@ -397,7 +405,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
                       size="xs"
                       variant="outline"
                       className="rounded-md px-2.5"
-                      onClick={() => setSecret(name)}
+                      onClick={() => setDialog({ kind: "secret", name })}
                     >
                       Set {name}
                       {plugin.tools?.configuredSecrets.includes(name) ? " · Saved" : ""}
@@ -410,10 +418,10 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
         );
       })}
       {toggle.isError ? <Failure title="Could not change the module" error={toggle.error} /> : null}
-      {dialog === "logs" ? <PluginLogs name={manifest.name} close={close} /> : null}
-      {dialog === "source" ? <SourceEditor plugin={plugin} close={close} /> : null}
-      {dialog === "config" ? <ToolsConfig plugin={plugin} close={close} /> : null}
-      {dialog === "declaration" ? (
+      {dialog?.kind === "logs" ? <PluginLogs name={manifest.name} close={close} /> : null}
+      {dialog?.kind === "source" ? <SourceEditor plugin={plugin} close={close} /> : null}
+      {dialog?.kind === "config" ? <ToolsConfig plugin={plugin} close={close} /> : null}
+      {dialog?.kind === "declaration" ? (
         <PluginEditDialog
           title={`${manifest.name} permissions`}
           label="Done"
@@ -424,19 +432,19 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           <ModulePermissions view={plugin} />
         </PluginEditDialog>
       ) : null}
-      {dialog === "sources" || dialog === "tools" ? (
+      {dialog?.kind === "enable" ? (
         <PluginEditDialog
-          title={`Review ${manifest.name} ${dialog} permissions`}
+          title={`Review ${manifest.name} ${dialog.module} permissions`}
           label="Approve and enable"
           pending={toggle.isPending}
           error={toggle.error}
           onClose={close}
-          onSave={() => toggle.mutate({ module: dialog, enabled: true })}
+          onSave={() => toggle.mutate({ module: dialog.module, enabled: true })}
         >
-          <ModulePermissions view={plugin} only={dialog} />
+          <ModulePermissions view={plugin} only={dialog.module} />
         </PluginEditDialog>
       ) : null}
-      {dialog === "delete" ? (
+      {dialog?.kind === "delete" ? (
         <Confirm
           title={`Delete ${manifest.name}`}
           description="Dex deletes the plugin, its subscriptions, tools, and credentials. Recorded events and Event Sessions stay available."
@@ -447,12 +455,16 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           onConfirm={() => remove.mutate()}
         />
       ) : null}
-      {secret ? (
+      {dialog?.kind === "secret" ? (
         <PluginSecretDialog
-          secret={secret}
-          close={() => setSecret(undefined)}
+          secret={dialog.name}
+          close={close}
           save={async (value) => {
-            await setPluginToolsSecret({ path: { ...path, secret }, body: { value }, throwOnError: true });
+            await setPluginToolsSecret({
+              path: { ...path, secret: dialog.name },
+              body: { value },
+              throwOnError: true,
+            });
             await refresh();
           }}
         />
@@ -494,6 +506,66 @@ function ToolsConfig({ plugin, close }: { plugin: InstalledPlugin; close: () => 
       />
       <ConfigSchema schema={plugin.manifest.tools?.config.schema} />
     </PluginEditDialog>
+  );
+}
+
+function PluginLogs({ name, close }: { name: string; close: () => void }) {
+  const logs = useQuery({
+    ...listPluginLogsOptions({ path: { name } }),
+    refetchOnMount: "always",
+  });
+
+  const entries = new Map<string, { entry: PluginLogEntry; count: number }>();
+
+  for (const entry of logs.data ?? []) {
+    const key = JSON.stringify([entry.timestamp, entry.level, entry.message]);
+    const existing = entries.get(key);
+
+    if (existing) existing.count++;
+    else entries.set(key, { entry, count: 1 });
+  }
+
+  return (
+    <AdaptiveOverlay
+      title={`${name} logs`}
+      onClose={close}
+      footer={
+        <>
+          <Button variant="secondary" disabled={logs.isFetching} onClick={() => void logs.refetch()}>
+            Refresh logs
+          </Button>
+          <Button onClick={close}>Done</Button>
+        </>
+      }
+    >
+      {logs.isPending ? <Loading /> : null}
+      {logs.isError ? <Failure title="Could not load logs" error={logs.error} /> : null}
+      {entries.size ? (
+        <ol className="divide-y divide-border">
+          {Array.from(entries, ([key, { entry, count }]) => {
+            const time = new Date(entry.timestamp);
+
+            const status =
+              entry.level === "error" ? "failed" : entry.level === "warn" ? "needs_attention" : "idle";
+
+            return (
+              <li key={key} className="space-y-2 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={status} label={entry.level} />
+                  <time className="text-xs text-muted-foreground" dateTime={time.toISOString()}>
+                    {time.toLocaleString()}
+                  </time>
+                  {count > 1 ? <span className="text-xs text-muted-foreground">{count} entries</span> : null}
+                </div>
+                <p className="whitespace-pre-wrap break-words font-mono text-sm">{entry.message}</p>
+              </li>
+            );
+          })}
+        </ol>
+      ) : logs.isSuccess ? (
+        <p className="text-sm text-muted-foreground">No recent logs.</p>
+      ) : null}
+    </AdaptiveOverlay>
   );
 }
 

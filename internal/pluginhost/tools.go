@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
@@ -60,6 +62,10 @@ func (s *Service) notifyTools(ctx context.Context, plugin string) {
 		slog.ErrorContext(ctx, "list plugin tool grants", "plugin", plugin, "error", err)
 		return
 	}
+	s.notifyGrants(grants)
+}
+
+func (s *Service) notifyGrants(grants []sqlc.ListPluginToolGrantsRow) {
 	var bots []string
 	for _, grant := range grants {
 		bots = append(bots, grant.BotID)
@@ -290,4 +296,27 @@ func (s *Service) runTool(ctx context.Context, c engine.TaskContext, grant toolG
 		return toolResult(failedTool("Dex could not save the result. " + toolUncertain)), nil
 	}
 	return toolResult(result), nil
+}
+
+type toolApprover func(context.Context, engine.TaskContext, string, string, func(context.Context, *sqlc.Queries) error) (bool, error)
+
+// ConfigureToolApproval binds the Owner questions used by Tools.
+func (s *Service) ConfigureToolApproval(approve toolApprover) {
+	s.approveTool = approve
+}
+
+func (s *Service) authorizeTool(ctx context.Context, call engine.TaskContext, grant toolGrant, args map[string]any) (bool, error) {
+	data, err := json.Marshal(args, json.Deterministic(true))
+	if err != nil {
+		return false, err
+	}
+	binding, err := json.Marshal([]any{grant.plugin, grant.tool, grant.digest, grant.generation, grant.token, string(data)})
+	if err != nil {
+		return false, err
+	}
+	return s.approveTool(ctx, call, fmt.Sprintf("Run plugin tool %s with arguments %s?", grant.name(), data), strconv.Quote(fmt.Sprintf("%x", sha256.Sum256(binding))),
+		func(ctx context.Context, q *sqlc.Queries) error {
+			_, err := grant.current(ctx, q, call.BotID, true)
+			return err
+		})
 }

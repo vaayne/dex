@@ -60,14 +60,11 @@ func (s *Service) StartSources(ctx context.Context) error {
 		_ = root.Close()
 		return err
 	}
-	s.sourceRoot = root
-	if err := watcher.Add(s.sourceDir); err != nil {
-		_ = root.Close()
-		_ = watcher.Close()
-		s.sourceRoot = nil
-		return err
+	if err = watcher.Add(s.sourceDir); err == nil {
+		s.sourceRoot = root
+		err = s.scanSources(ctx, watcher, nil)
 	}
-	if err := s.scanSources(ctx, watcher, nil); err != nil {
+	if err != nil {
 		_ = root.Close()
 		_ = watcher.Close()
 		s.sourceRoot = nil
@@ -92,8 +89,7 @@ func (s *Service) watchSources(ctx context.Context, watcher *fsnotify.Watcher) {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	defer timer.Stop()
-	dirty := map[string]bool{}
-	fullScan := false
+	dirty := map[string]bool{} // A nil map requests a full rescan.
 	for {
 		select {
 		case <-ctx.Done():
@@ -108,7 +104,9 @@ func (s *Service) watchSources(ctx context.Context, watcher *fsnotify.Watcher) {
 			}
 			name, ok := managedName(filepath.ToSlash(relative))
 			if ok {
-				dirty[name] = true
+				if dirty != nil {
+					dirty[name] = true
+				}
 				timer.Reset(sourceDebounce)
 			}
 		case err, open := <-watcher.Errors:
@@ -116,20 +114,16 @@ func (s *Service) watchSources(ctx context.Context, watcher *fsnotify.Watcher) {
 				return
 			}
 			slog.WarnContext(ctx, "watch plugin sources", "error", err)
-			fullScan = true
+			dirty = nil
 			timer.Reset(sourceDebounce)
 		case <-timer.C:
 			s.draftMu.Lock()
-			if fullScan {
-				dirty = nil
-			}
 			err := s.scanSources(ctx, watcher, dirty)
 			s.draftMu.Unlock()
 			if err != nil && ctx.Err() == nil {
 				slog.WarnContext(ctx, "reload plugin sources", "error", err)
 			}
 			dirty = map[string]bool{}
-			fullScan = false
 		}
 	}
 }
@@ -187,11 +181,15 @@ func managedName(file string) (string, bool) {
 	return top, pluginName.MatchString(top)
 }
 
+func sourceRoots(name string) [3]string {
+	return [3]string{name, name + ".ts", name + ".js"}
+}
+
 func (s *Service) gatherSource(name string, watch func(string) error) (string, map[string]string, error) {
 	root := s.sourceRoot
 	files := map[string]string{}
 	var entry string
-	for _, candidate := range []string{name, name + ".ts", name + ".js"} {
+	for _, candidate := range sourceRoots(name) {
 		info, err := root.Lstat(candidate)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -336,9 +334,10 @@ func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prior, err := s.q.GetInstalledPlugin(ctx, name)
+	var manifest api.PluginManifest
 	if err == nil {
 		status.ActiveDigest = new(prior.Digest)
-		manifest, err := parseManifest([]byte(prior.Manifest))
+		manifest, err = parseManifest([]byte(prior.Manifest))
 		if err != nil {
 			return status, err
 		}
@@ -362,7 +361,7 @@ func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch 
 			status.Status = "active"
 		case approved == "" && status.ApprovedPermissions != nil && (!subsetSources(pkg.view.Permissions, *status.ApprovedPermissions) ||
 			!subsetTools(pkg.view.Permissions, *status.ApprovedPermissions) ||
-			addsSourceHandler(pkg.view.Manifest, prior.Manifest)):
+			addsSourceHandler(pkg.view.Manifest, manifest)):
 			status.Status = "pending"
 		default:
 			status.Status = "active"
@@ -377,8 +376,7 @@ func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch 
 	return status, nil
 }
 
-func addsSourceHandler(candidate api.PluginManifest, prior string) bool {
-	previous, _ := parseManifest([]byte(prior))
+func addsSourceHandler(candidate, previous api.PluginManifest) bool {
 	before, after := sourceHandlers(previous), sourceHandlers(candidate)
 	return after.Webhook && !before.Webhook || after.Poll && !before.Poll
 }
@@ -397,7 +395,7 @@ func (s *Service) ReadSourceFile(_ context.Context, file string) (api.PluginSour
 		}
 		return api.PluginSourceFile{}, sql.ErrNoRows
 	}
-	if !validManagedFile(file) {
+	if _, ok := managedFile(file); !ok {
 		return api.PluginSourceFile{}, invalid("use a relative .ts or .js path")
 	}
 	s.draftMu.RLock()
@@ -412,158 +410,91 @@ func (s *Service) ReadSourceFile(_ context.Context, file string) (api.PluginSour
 	return api.PluginSourceFile{Path: file, Content: body}, err
 }
 
-func validManagedFile(file string) bool {
+func managedFile(file string) (string, bool) {
 	name, ok := managedName(file)
 	_, supported := sourceLoader(file)
-	return ok && supported && name != "builtin"
+	return name, ok && supported && name != "builtin"
 }
 
 func (s *Service) WriteSourceFile(ctx context.Context, file, content string) (api.PluginReloadStatus, error) {
-	if err := s.require(); err != nil {
-		return api.PluginReloadStatus{}, err
-	}
-	s.draftMu.Lock()
-	defer s.draftMu.Unlock()
-	return s.writeSourceFile(ctx, file, content)
+	return s.changeSource(ctx, file, func(root *os.Root) error { return saveSource(ctx, root, file, content) })
 }
 
 func (s *Service) EditSourceFile(ctx context.Context, file, oldText, newText string) (api.PluginReloadStatus, error) {
-	s.draftMu.Lock()
-	defer s.draftMu.Unlock()
-	if err := s.canWriteSource(file); err != nil {
-		return api.PluginReloadStatus{}, err
-	}
-	body, err := readRootSource(s.sourceRoot, file, maxPackage)
-	if err != nil {
-		return api.PluginReloadStatus{}, err
-	}
-	offset := strings.Index(body, oldText)
-	if oldText == "" || offset < 0 || strings.Contains(body[offset+1:], oldText) {
-		return api.PluginReloadStatus{}, invalid("oldText must match exactly once")
-	}
-	return s.writeSourceFile(ctx, file, strings.Replace(body, oldText, newText, 1))
-}
-
-func (s *Service) canWriteSource(file string) error {
-	if s.sourceRoot == nil {
-		return ErrUnavailable
-	}
-	if strings.HasPrefix(file, "builtin/") {
-		return invalid("built-in sources are read-only")
-	}
-	if !validManagedFile(file) {
-		return invalid("use a managed relative .ts or .js path")
-	}
-	name, _ := managedName(file)
-	if _, reserved := s.builtins[name]; reserved {
-		return invalid("built-in sources are read-only")
-	}
-	return checkSourceAncestors(s.sourceRoot, file)
-}
-
-func (s *Service) writeSourceFile(ctx context.Context, file, content string) (api.PluginReloadStatus, error) {
-	if err := s.canWriteSource(file); err != nil {
-		return api.PluginReloadStatus{}, err
-	}
-	if len(content) > maxPackage || !utf8.ValidString(content) {
-		return api.PluginReloadStatus{}, invalid("source must be UTF-8 and at most 5 MiB")
-	}
-	root := s.sourceRoot
-	info, err := root.Lstat(file)
-	if err == nil && !info.Mode().IsRegular() {
-		return api.PluginReloadStatus{}, invalid("source path must be a regular file")
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return api.PluginReloadStatus{}, err
-	}
-	if err := root.MkdirAll(path.Dir(file), 0700); err != nil {
-		return api.PluginReloadStatus{}, err
-	}
-	tmp := path.Join(path.Dir(file), ".dex-"+uuid.New().String())
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return api.PluginReloadStatus{}, err
-	}
-	defer func() { _ = root.Remove(tmp) }()
-	_, err = f.WriteString(content)
-	if err := errors.Join(err, f.Close()); err != nil {
-		return api.PluginReloadStatus{}, err
-	}
-	if err := root.Rename(tmp, file); err != nil {
-		return api.PluginReloadStatus{}, err
-	}
-	name, _ := managedName(file)
-	return s.reloadDraft(ctx, name, "", nil)
+	return s.changeSource(ctx, file, func(root *os.Root) error {
+		body, err := readRootSource(root, file, maxPackage)
+		if err != nil {
+			return err
+		}
+		offset := strings.Index(body, oldText)
+		if oldText == "" || offset < 0 || strings.Contains(body[offset+1:], oldText) {
+			return invalid("oldText must match exactly once")
+		}
+		return saveSource(ctx, root, file, strings.Replace(body, oldText, newText, 1))
+	})
 }
 
 func (s *Service) DeleteSourceFile(ctx context.Context, file string) (api.PluginReloadStatus, error) {
+	return s.changeSource(ctx, file, func(root *os.Root) error {
+		err := root.Remove(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			return sql.ErrNoRows
+		}
+		return err
+	})
+}
+
+func (s *Service) changeSource(ctx context.Context, file string, change func(*os.Root) error) (api.PluginReloadStatus, error) {
+	var zero api.PluginReloadStatus
 	if err := s.require(); err != nil {
-		return api.PluginReloadStatus{}, err
+		return zero, err
 	}
 	s.draftMu.Lock()
 	defer s.draftMu.Unlock()
-	if err := s.canWriteSource(file); err != nil {
-		return api.PluginReloadStatus{}, err
-	}
 	root := s.sourceRoot
-	info, err := root.Lstat(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return api.PluginReloadStatus{}, sql.ErrNoRows
+	if root == nil {
+		return zero, ErrUnavailable
 	}
-	if err != nil {
-		return api.PluginReloadStatus{}, err
+	name, ok := managedFile(file)
+	if _, reserved := s.builtins[name]; reserved || strings.HasPrefix(file, "builtin/") {
+		return zero, invalid("built-in sources are read-only")
 	}
-	if !info.Mode().IsRegular() {
-		return api.PluginReloadStatus{}, invalid("source path must be a regular file")
+	if !ok {
+		return zero, invalid("use a managed relative .ts or .js path")
 	}
-	if err := root.Remove(file); err != nil {
-		return api.PluginReloadStatus{}, err
+	if err := checkSourceAncestors(root, file); err != nil {
+		return zero, err
 	}
-	name, _ := managedName(file)
+	if info, err := root.Lstat(file); err == nil {
+		if !info.Mode().IsRegular() {
+			return zero, invalid("source path must be a regular file")
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return zero, err
+	}
+	if err := change(root); err != nil {
+		return zero, err
+	}
 	return s.reloadDraft(ctx, name, "", nil)
+}
+
+func saveSource(ctx context.Context, root *os.Root, file, content string) error {
+	if len(content) > maxPackage || !utf8.ValidString(content) {
+		return invalid("source must be UTF-8 and at most 5 MiB")
+	}
+	dir := path.Dir(file)
+	if err := root.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	return replaceFile(ctx, root, file, path.Join(dir, ".dex-"+uuid.New().String()), []byte(content))
 }
 
 // stageSourceRemoval hides the draft from the watcher until the database change commits.
 func (s *Service) stageSourceRemoval(name string) (func(bool) error, error) {
-	root := s.sourceRoot
-	if _, builtin := s.builtins[name]; builtin || root == nil {
+	if _, builtin := s.builtins[name]; builtin || s.sourceRoot == nil {
 		return func(bool) error { return nil }, nil
 	}
-	var files []string
-	for _, file := range []string{name, name + ".ts", name + ".js"} {
-		if _, err := root.Lstat(file); err == nil {
-			files = append(files, file)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-	}
-	if len(files) == 0 {
-		return func(bool) error { return nil }, nil
-	}
-	staging := ".deleted-" + uuid.New().String()
-	if err := root.Mkdir(staging, 0700); err != nil {
-		return nil, err
-	}
-	var moved []string
-	finish := func(commit bool) error {
-		if !commit {
-			var rollbackErr error
-			for _, file := range moved {
-				rollbackErr = errors.Join(rollbackErr, root.Rename(path.Join(staging, file), file))
-			}
-			if rollbackErr != nil {
-				return rollbackErr
-			}
-		}
-		return root.RemoveAll(staging)
-	}
-	for _, file := range files {
-		if err := root.Rename(file, path.Join(staging, file)); err != nil {
-			return nil, errors.Join(err, finish(false))
-		}
-		moved = append(moved, file)
-	}
-	return finish, nil
+	return s.stageSourceSwap(name, "", nil)
 }
 
 // installSources replaces the complete tree under draftMu. The watcher must
@@ -588,7 +519,7 @@ func (s *Service) installSources(ctx context.Context, pkg bundle, entry string, 
 		}
 		status.Files = append(status.Files, file)
 	}
-	finish, err := s.replaceSourceTree(name, target, files)
+	finish, err := s.stageSourceSwap(name, target, files)
 	if err != nil {
 		return zero, err
 	}
@@ -608,41 +539,68 @@ func (s *Service) installSources(ctx context.Context, pkg bundle, entry string, 
 	return s.installedByName(ctx, name)
 }
 
-// replaceSourceTree stages every file before changing the managed draft.
-// The caller holds draftMu through the reload and calls finish to settle the swap.
-func (s *Service) replaceSourceTree(name, target string, files map[string]string) (func(bool) error, error) {
+// stageSourceSwap stages replacement files before moving the previous draft.
+// The caller holds draftMu until finish settles the swap.
+func (s *Service) stageSourceSwap(name, target string, files map[string]string) (func(bool) error, error) {
 	root := s.sourceRoot
 	stage := ".upload-" + uuid.New().String()
+	staged := path.Join(stage, ".new")
+	var moved []string
+	published := false
+	var old []string
+	for _, file := range sourceRoots(name) {
+		if _, err := root.Lstat(file); err == nil {
+			old = append(old, file)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	if target == "" && len(old) == 0 {
+		return func(bool) error { return nil }, nil
+	}
 	if err := root.Mkdir(stage, 0700); err != nil {
 		return nil, err
 	}
-	discard := func(err error) error { return errors.Join(err, root.RemoveAll(stage)) }
-	for file, body := range files {
-		if target == name {
-			file = path.Join(name, file)
-		}
-		tmp := path.Join(stage, file)
-		if err := root.MkdirAll(path.Dir(tmp), 0700); err != nil {
-			return nil, discard(err)
-		}
-		if err := root.WriteFile(tmp, []byte(body), 0600); err != nil {
-			return nil, discard(err)
-		}
-	}
-	finish, err := s.stageSourceRemoval(name)
-	if err != nil {
-		return nil, discard(err)
-	}
-	staged := path.Join(stage, target)
-	if err := root.Rename(staged, target); err != nil {
-		return nil, discard(errors.Join(err, finish(false)))
-	}
-	return func(commit bool) error {
+	finish := func(commit bool) error {
 		if !commit {
-			if err := root.Rename(target, staged); err != nil {
-				return discard(err)
+			if published {
+				if err := root.Rename(target, staged); err != nil {
+					return err
+				}
+			}
+			var rollbackErr error
+			for _, file := range moved {
+				rollbackErr = errors.Join(rollbackErr, root.Rename(path.Join(stage, file), file))
+			}
+			if rollbackErr != nil {
+				return rollbackErr
 			}
 		}
-		return discard(finish(commit))
-	}, nil
+		return root.RemoveAll(stage)
+	}
+	for file, body := range files {
+		tmp := staged
+		if target == name {
+			tmp = path.Join(staged, file)
+			if err := root.MkdirAll(path.Dir(tmp), 0700); err != nil {
+				return nil, errors.Join(err, finish(false))
+			}
+		}
+		if err := root.WriteFile(tmp, []byte(body), 0600); err != nil {
+			return nil, errors.Join(err, finish(false))
+		}
+	}
+	for _, file := range old {
+		if err := root.Rename(file, path.Join(stage, file)); err != nil {
+			return nil, errors.Join(err, finish(false))
+		}
+		moved = append(moved, file)
+	}
+	if target != "" {
+		if err := root.Rename(staged, target); err != nil {
+			return nil, errors.Join(err, finish(false))
+		}
+		published = true
+	}
+	return finish, nil
 }

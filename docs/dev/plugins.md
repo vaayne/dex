@@ -122,7 +122,8 @@ parent paths. The default limits are 50 MiB and 4096 entries per Plugin.
 SQLite stores JSON values in `plugin_kv`. The default limits are 10 MiB,
 4096 keys, and 256 KiB per value. Reads and lists exclude expired keys.
 The host removes expired rows on the next write.
-Uninstalling a Plugin removes its files and keys.
+Deleting a source file reloads the draft. It keeps the stored data.
+Uninstalling a Plugin removes its managed source, files, and keys.
 
 The Sources and Tools modules of a Plugin share its files and keys. Do not
 use them to store credentials. The host resolves credential handles for

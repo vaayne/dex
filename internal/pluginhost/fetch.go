@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
-	json "encoding/json/v2"
 	"errors"
 	"html"
 	"io"
@@ -30,6 +29,7 @@ const (
 var (
 	errFetchUnavailable = errors.New("dex.fetch is not available in this handler")
 	errFetchOrigin      = errors.New("dex.fetch: the URL origin is not approved for this plugin")
+	errFetchAuth        = errors.New("dex.fetch: invalid credential options")
 	fetchMethods        = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 )
 
@@ -168,7 +168,7 @@ func fetch(ctx context.Context, client *http.Client, info callInfo, a fetchReque
 	requestClient := *client
 	requestClient.Jar = nil
 	requestClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	var filter fetchFilter
+	var filter callInfo
 	for hop := 0; ; hop++ {
 		target, err := approvedFetchTarget(info.targets, u, method)
 		if err != nil {
@@ -184,7 +184,7 @@ func fetch(ctx context.Context, client *http.Client, info callInfo, a fetchReque
 			return fetchResponse{}, err
 		}
 		if hop == 0 {
-			filter = newFetchFilter(info, wireCredential)
+			filter = info.withFetchRedactor(wireCredential)
 		}
 		if len(req.URL.String())+fetchHeaderSize(req.Header) > maxFetchHeaderBytes {
 			return fetchResponse{}, errors.New("dex.fetch: the URL and headers exceed 64 KiB")
@@ -213,7 +213,7 @@ func fetch(ctx context.Context, client *http.Client, info callInfo, a fetchReque
 		}
 		// Resolve against the URL before credential injection.
 		next, err := u.Parse(location)
-		if err != nil || filter.clean(location) != location || filter.clean(next.String()) != next.String() {
+		if err != nil || filter.cleanFetch(location) != location || filter.cleanFetch(next.String()) != next.String() {
 			return fetchResponse{}, errors.New("dex.fetch: invalid redirect location")
 		}
 		if u.Scheme == "https" && next.Scheme == "http" {
@@ -338,37 +338,39 @@ func (a *fetchAuth) apply(req *http.Request, target fetchTarget, info callInfo) 
 	if secret == "" || !slices.Contains(target.credentials, a.Credential) {
 		return "", errors.New("dex.fetch: the credential is not available for this origin")
 	}
+	header, value := a.Name, secret
 	switch a.Type {
 	case "bearer":
-		if strings.TrimSpace(secret) == secret && !strings.ContainsAny(secret, "\r\n") {
-			req.Header.Set("Authorization", "Bearer "+secret)
-			return "", nil
-		}
+		header, value = "Authorization", "Bearer "+secret
 	case "header":
-		// A custom credential can own its header, except for protocol control headers.
-		if a.Name != "" && (!sensitiveHeader(a.Name) || strings.EqualFold(a.Name, "X-API-Key")) &&
-			!reservedFetchHeader(a.Name) && strings.TrimSpace(secret) == secret && !strings.ContainsAny(secret, "\r\n") {
-			req.Header.Set(a.Name, secret)
-			return "", nil
+		if header == "" || sensitiveHeader(header) && !strings.EqualFold(header, "X-API-Key") || reservedFetchHeader(header) {
+			return "", errFetchAuth
 		}
 	case "basic":
-		if !strings.Contains(a.Username, ":") {
-			req.SetBasicAuth(a.Username, secret)
-			encoded, _ := strings.CutPrefix(req.Header.Get("Authorization"), "Basic ")
-			return encoded, nil
+		if strings.Contains(a.Username, ":") {
+			return "", errFetchAuth
 		}
+		req.SetBasicAuth(a.Username, secret)
+		return strings.TrimPrefix(req.Header.Get("Authorization"), "Basic "), nil
 	case "query":
-		if a.Name != "" {
-			query, err := url.ParseQuery(req.URL.RawQuery)
-			if err != nil {
-				return "", errors.New("dex.fetch: invalid credential query")
-			}
-			query.Set(a.Name, secret)
-			req.URL.RawQuery = query.Encode()
-			return "", nil
+		if a.Name == "" {
+			return "", errFetchAuth
 		}
+		query, err := url.ParseQuery(req.URL.RawQuery)
+		if err != nil {
+			return "", errors.New("dex.fetch: invalid credential query")
+		}
+		query.Set(a.Name, secret)
+		req.URL.RawQuery = query.Encode()
+		return "", nil
+	default:
+		return "", errFetchAuth
 	}
-	return "", errors.New("dex.fetch: invalid credential options")
+	if strings.TrimSpace(secret) != secret || strings.ContainsAny(secret, "\r\n") {
+		return "", errFetchAuth
+	}
+	req.Header.Set(header, value)
+	return "", nil
 }
 
 func fetchRedirectStatus(status int) bool {
@@ -380,11 +382,7 @@ func fetchRedirectStatus(status int) bool {
 	}
 }
 
-type fetchFilter struct {
-	info callInfo
-}
-
-func newFetchFilter(info callInfo, wireCredential string) fetchFilter {
+func (info callInfo) withFetchRedactor(wireCredential string) callInfo {
 	var values []string
 	for _, secret := range info.credentials {
 		if secret != "" {
@@ -396,40 +394,30 @@ func newFetchFilter(info callInfo, wireCredential string) fetchFilter {
 		raw := strings.TrimRight(wireCredential, "=")
 		values = append(values, wireCredential, raw, strings.NewReplacer("+", "-", "/", "_").Replace(raw))
 	}
-	for _, value := range values {
-		if encoded, err := json.Marshal(value); err == nil && string(encoded[1:len(encoded)-1]) != value {
-			values = append(values, string(encoded[1:len(encoded)-1]))
-		}
-	}
-	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
-	var pairs []string
-	for _, value := range values {
-		pairs = append(pairs, value, "[secret]")
-	}
-	info.redactor = strings.NewReplacer(pairs...)
-	return fetchFilter{info: info}
+	info.redactor = credentialRedactor(values)
+	return info
 }
 
-func (f fetchFilter) clean(value string) string {
-	clean := strings.ToValidUTF8(f.info.redact(value), "�")
-	if len(f.info.credentials) == 0 {
+func (info callInfo) cleanFetch(value string) string {
+	clean := strings.ToValidUTF8(info.redact(value), "�")
+	if len(info.credentials) == 0 {
 		return clean
 	}
-	if f.info.containsCredential(clean) {
+	if info.containsCredential(clean) {
 		return "[secret]"
 	}
 	for _, decode := range []func(string) (string, error){url.QueryUnescape, url.PathUnescape} {
-		if decoded, err := decode(clean); err == nil && decoded != clean && f.info.containsCredential(decoded) {
+		if decoded, err := decode(clean); err == nil && decoded != clean && info.containsCredential(decoded) {
 			return "[secret]"
 		}
 	}
-	if decoded := html.UnescapeString(clean); decoded != clean && f.info.containsCredential(decoded) {
+	if decoded := html.UnescapeString(clean); decoded != clean && info.containsCredential(decoded) {
 		return "[secret]"
 	}
 	return clean
 }
 
-func readFetchResponse(resp *http.Response, filter fetchFilter) (fetchResponse, error) {
+func readFetchResponse(resp *http.Response, filter callInfo) (fetchResponse, error) {
 	defer resp.Body.Close()
 	for _, encoding := range resp.Header.Values("Content-Encoding") {
 		if !strings.EqualFold(encoding, "identity") {
@@ -445,16 +433,16 @@ func readFetchResponse(resp *http.Response, filter fetchFilter) (fetchResponse, 
 	}
 	headers := make(map[string][]string, len(resp.Header))
 	for name, values := range resp.Header {
-		if sensitiveHeader(name) || filter.clean(name) != name {
+		if sensitiveHeader(name) || filter.cleanFetch(name) != name {
 			continue
 		}
 		clean := make([]string, len(values))
 		for i, value := range values {
-			clean[i] = filter.clean(value)
+			clean[i] = filter.cleanFetch(value)
 		}
 		headers[strings.ToLower(name)] = clean
 	}
-	body := filter.clean(string(data))
+	body := filter.cleanFetch(string(data))
 	if len(body) > maxFetchResponse {
 		return fetchResponse{}, errors.New("dex.fetch: the response exceeds 2 MiB")
 	}

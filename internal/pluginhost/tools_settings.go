@@ -26,7 +26,7 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err := s.require(); err != nil {
 		return nil, err
 	}
-	if req.Body == nil || req.Body.Tools == nil || !validSet(req.Body.Tools, func(ref api.BotPluginToolRef) bool {
+	if req.Body == nil || !validSet(req.Body.Tools, func(ref api.BotPluginToolRef) bool {
 		return pluginName.MatchString(ref.Plugin) && toolName.MatchString(ref.Tool)
 	}) {
 		return nil, invalid("list distinct plugin and tool names")
@@ -49,21 +49,9 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err != nil {
 		return nil, err
 	}
-	requested := make(map[api.BotPluginToolRef]bool, len(req.Body.Tools))
-	for _, ref := range req.Body.Tools {
-		requested[ref] = true
-	}
-	for ref := range selected {
-		if !requested[ref] {
-			if _, err := q.DeletePluginToolGrant(ctx, sqlc.DeletePluginToolGrantParams{
-				BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool,
-			}); err != nil {
-				return nil, err
-			}
-		}
-	}
 	for _, ref := range req.Body.Tools {
 		if selected[ref] {
+			delete(selected, ref)
 			continue
 		}
 		row, err := q.GetInstalledPlugin(ctx, ref.Plugin)
@@ -81,6 +69,13 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 			return nil, invalid("new grants require a tool in an enabled Tools module")
 		}
 		if err := q.AddBotPluginTool(ctx, sqlc.AddBotPluginToolParams{BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool}); err != nil {
+			return nil, err
+		}
+	}
+	for ref := range selected {
+		if _, err := q.DeletePluginToolGrant(ctx, sqlc.DeletePluginToolGrantParams{
+			BotID: req.BotId, PluginName: ref.Plugin, ToolName: ref.Tool,
+		}); err != nil {
 			return nil, err
 		}
 	}

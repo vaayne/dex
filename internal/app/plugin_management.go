@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/Pi-in-Go/PiG/durable"
@@ -47,7 +46,7 @@ func pluginManagementExtension(rt engine.ExtensionRuntime, host *pluginhost.Serv
 			nil, map[string]any{"logsFor": str}, func(ctx context.Context, args struct {
 				LogsFor string `json:"logsFor"`
 			}) (any, error) {
-				plugins, err := listPluginsForTool(ctx, host)
+				plugins, err := host.Catalog(ctx)
 				if err != nil || args.LogsFor == "" {
 					return plugins, err
 				}
@@ -77,29 +76,9 @@ func pluginManagementExtension(rt engine.ExtensionRuntime, host *pluginhost.Serv
 				if strings.ContainsAny(a.Path, "/.\\") {
 					return host.DeleteSourceFile(ctx, a.Path)
 				}
-				plugins, err := listPluginsForTool(ctx, host)
-				if err != nil {
-					return nil, err
-				}
-				if slices.ContainsFunc(plugins.Builtins, func(p api.PluginPackageView) bool { return p.Manifest.Name == a.Path }) {
-					return nil, errors.New("built-in Plugins are read-only")
-				}
-				_, err = host.DeletePlugin(ctx, api.DeletePluginRequestObject{Name: a.Path})
-				return pluginToolStatus("deleted", err)
+				return pluginToolStatus("deleted", host.DeleteManagedPlugin(ctx, a.Path))
 			}),
 	}, pluginDataTools(rt, host, scope)...)}
-}
-
-func listPluginsForTool(ctx context.Context, host *pluginhost.Service) (api.ListPlugins200JSONResponse, error) {
-	list, err := host.ListPlugins(ctx, api.ListPluginsRequestObject{})
-	if err != nil {
-		return api.ListPlugins200JSONResponse{}, err
-	}
-	plugins, ok := list.(api.ListPlugins200JSONResponse)
-	if !ok {
-		return api.ListPlugins200JSONResponse{}, errors.New("could not list Plugins")
-	}
-	return plugins, nil
 }
 
 type pluginDataArgs struct {

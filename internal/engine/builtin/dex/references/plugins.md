@@ -82,6 +82,9 @@ Await each call. Check its result before you report success.
 2. Use `plugin_write` to create or replace a file. Use `plugin_edit` for an
    exact `oldText` replacement. Keep secrets in the Vault. Use credential
    names in source code.
+3. For an authorized deletion, pass a file path to `plugin_delete` to remove
+   one source file. A Plugin name uninstalls the managed Plugin and deletes
+   its stored data. This tool cannot remove built-in Plugins.
 
 ## Feed content and storage
 
