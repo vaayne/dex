@@ -390,7 +390,7 @@ func (s *Service) PreviewSource(ctx context.Context, req api.PreviewSourceReques
 	if m.Sources == nil || m.Sources.Poll == nil {
 		return nil, invalid("Source preview requires a poll handler")
 	}
-	effect, err := s.runPoll(ctx, row, m, row.Source.PollCursor)
+	effect, err := s.runPoll(ctx, row, m, row.Source.PollCursor, true)
 	if err != nil {
 		return nil, err
 	}

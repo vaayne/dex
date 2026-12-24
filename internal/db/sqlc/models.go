@@ -90,6 +90,7 @@ type BotPluginTool struct {
 	BotID      string `json:"bot_id"`
 	PluginName string `json:"plugin_name"`
 	ToolName   string `json:"tool_name"`
+	GrantToken string `json:"grant_token"`
 }
 
 type CancelUnpairedChannelWork struct {
@@ -349,6 +350,15 @@ type Plugin struct {
 	ToolsEnabled   int64  `json:"tools_enabled"`
 	ToolsConfig    string `json:"tools_config"`
 	Generation     int64  `json:"generation"`
+	Script         []byte `json:"script"`
+}
+
+type PluginKv struct {
+	PluginName string        `json:"plugin_name"`
+	Key        string        `json:"key"`
+	Value      string        `json:"value"`
+	UpdatedAt  int64         `json:"updated_at"`
+	ExpiresAt  sql.NullInt64 `json:"expires_at"`
 }
 
 type Provider struct {

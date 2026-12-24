@@ -194,7 +194,9 @@ func New(cfg Config) http.Handler {
 			r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "machine" && parts[3] == "mcp"):
 			// The CLI MCP handler uses the same body limit as the stdio bridge.
 			mux.ServeHTTP(w, r)
-		case r.Method == http.MethodPost && (r.URL.Path == "/api/settings/plugins" || r.URL.Path == "/api/settings/plugins/inspect"):
+		case r.Method == http.MethodPost && (r.URL.Path == "/api/settings/plugins" || r.URL.Path == "/api/settings/plugins/inspect"),
+			r.Method == http.MethodPut && len(parts) == 6 && parts[1] == "api" && parts[2] == "settings" && parts[3] == "plugins" &&
+				(parts[5] == "source" || parts[4] == "source" && parts[5] == "file"):
 			packages.ServeHTTP(w, r)
 		case len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "uploads":
 			uploads.ServeHTTP(w, r)

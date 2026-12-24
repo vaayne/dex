@@ -9,10 +9,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Pi-in-Go/PiG/codemode"
@@ -21,12 +19,9 @@ import (
 
 const (
 	// The package runs as a script. A top-level return must not replace the host's result.
-	loadPackageScript = `;(0, eval)(load("pluginScript"));` + "\n"
-	checkHandlers     = `const p = globalThis.dexPlugin; const t = p?.tools;
-const names = (o) => o !== null && typeof o === "object" ? Object.keys(o).filter((k) => typeof o[k] === "function") : [];
-return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "function", tools: names(t), legacyHooks: p?.hooks !== undefined };`
-	callWebhook = `return await globalThis.dexPlugin.webhook(load("request"));`
-	callPoll    = `return await globalThis.dexPlugin.poll(load("request"));`
+	loadPackageScript = pluginSDK + `;(0, eval)(load("pluginScript"));` + "\n"
+	callWebhook       = `return await globalThis.dexPlugin.webhook(load("request"));`
+	callPoll          = `return await globalThis.dexPlugin.poll(load("request"));`
 
 	webhookTimeout = time.Second
 	// A poll page includes its upstream requests.
@@ -38,10 +33,10 @@ var errAborted = errors.New("JavaScript execution failed (aborted)")
 
 type fetchFunc func(ctx context.Context, info callInfo, a fetchRequest) (fetchResponse, error)
 
-func newSandbox(dataDir string, fetch fetchFunc) (*codemode.Sandbox, error) {
+func (s *Service) newSandbox(dataDir string, fetch fetchFunc) (*codemode.Sandbox, error) {
 	opts := vmbudget.PluginOptions(dataDir)
 	opts.TimeoutMs = float64(webhookTimeout.Milliseconds())
-	opts.Globals = globals(fetch)
+	opts.Globals = append(globals(fetch), global("dexHost.data", s.pluginData), global("dexHost.log", s.writeLog))
 	return codemode.NewSandbox(opts)
 }
 
@@ -49,6 +44,7 @@ type callContextKey struct{}
 
 // callInfo limits the host functions of one call. A nil origins list means no network access.
 type callInfo struct {
+	preview     bool
 	plugin      string
 	credentials map[string]string
 	targets     []fetchTarget
@@ -57,19 +53,12 @@ type callInfo struct {
 }
 
 func globals(fetch fetchFunc) []codemode.Tool {
-	var mu sync.Mutex
-	var lastLog time.Time
-	allowLog := func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		if time.Since(lastLog) < 250*time.Millisecond {
-			return false
-		}
-		lastLog = time.Now()
-		return true
-	}
 	return []codemode.Tool{
-		global("dex.verifyHmac", func(ctx context.Context, a struct {
+		global("dexHost.hash", hashText),
+		global("dexHost.hmac", signText),
+		global("dexHost.randomUUID", randomID),
+		global("dexHost.randomBytes", randomBytes),
+		global("dexHost.verifyHmac", func(ctx context.Context, a struct {
 			Credential string
 			Base64     string
 			Signature  string
@@ -85,19 +74,20 @@ func globals(fetch fetchFunc) []codemode.Tool {
 			}
 			return matchesHMAC(key, a.Signature, data), nil
 		}),
-		global("dex.parseFeed", func(ctx context.Context, a struct{ Body, URL string }) ([]feedEntry, error) {
+		global("dexHost.parseFeed", func(ctx context.Context, a struct{ Body, URL string }) ([]feedEntry, error) {
 			entries, err := parseFeed(a.Body, a.URL)
 			info, _ := ctx.Value(callContextKey{}).(callInfo)
 			for i := range entries {
 				entries[i].Title = info.redact(entries[i].Title)
 				entries[i].Summary = info.redact(entries[i].Summary)
+				entries[i].Content = info.redact(entries[i].Content)
 				if info.redact(entries[i].URL) != entries[i].URL {
 					entries[i].URL = ""
 				}
 			}
 			return entries, err
 		}),
-		global("dex.sha256", func(_ context.Context, a struct{ Base64 string }) (string, error) {
+		global("dexHost.sha256", func(_ context.Context, a struct{ Base64 string }) (string, error) {
 			data, err := decodeBase64(a.Base64, maxBody)
 			if err != nil {
 				return "", err
@@ -105,16 +95,7 @@ func globals(fetch fetchFunc) []codemode.Tool {
 			digest := sha256.Sum256(data)
 			return hex.EncodeToString(digest[:]), nil
 		}),
-		global("dex.log", func(ctx context.Context, a struct{ Message string }) (bool, error) {
-			info, ok := ctx.Value(callContextKey{}).(callInfo)
-			if !ok || len(a.Message) > 512 || !allowLog() {
-				return false, nil
-			}
-			a.Message = info.redact(a.Message)
-			slog.InfoContext(ctx, "plugin log", "plugin", info.plugin, "message", a.Message)
-			return true, nil
-		}),
-		global("dex.fetch", func(ctx context.Context, a fetchRequest) (fetchResponse, error) {
+		global("dexHost.fetch", func(ctx context.Context, a fetchRequest) (fetchResponse, error) {
 			info, _ := ctx.Value(callContextKey{}).(callInfo)
 			return fetch(ctx, info, a)
 		}),

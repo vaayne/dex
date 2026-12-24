@@ -99,7 +99,7 @@ func (s *Service) poll(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest, cursor sql.NullString) (pollEffect, error) {
+func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, manifest api.PluginManifest, cursor sql.NullString, preview bool) (pollEffect, error) {
 	in, err := s.prepare(ctx, state, manifest)
 	if err != nil {
 		if errors.Is(err, errStale) {
@@ -120,12 +120,17 @@ func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, man
 	if builtinGitHub {
 		fetchCredentials = []string{"token"}
 	}
-	if manifest.Sources.Fetch != nil {
-		for _, approvedOrigin := range manifest.Sources.Fetch.Origins {
+	if fetch := sourceFetch(manifest.Sources.Fetch); fetch != nil {
+		for _, approved := range fetch.Origins {
 			target := fetchTarget{
-				origin: approvedOrigin, methods: []string{http.MethodGet, http.MethodHead}, credentials: fetchCredentials,
+				origin: approved.Origin, credentials: fetchCredentials, allowPrivateNetwork: privateNetwork(fetch.AllowPrivateNetwork),
 			}
-			if builtinGitHub && approvedOrigin == githubReviewOrigin {
+			for _, method := range approved.Methods {
+				if !preview || method == http.MethodGet || method == http.MethodHead {
+					target.methods = append(target.methods, string(method))
+				}
+			}
+			if builtinGitHub && approved.Origin == githubReviewOrigin {
 				repository, _ := in.config["repository"].(string)
 				target.onAuthorizedRead = func(u *url.URL) {
 					if repository != "" && strings.HasPrefix(u.Path, "/repos/"+repository+"/pulls/") && strings.HasSuffix(u.Path, "/reviews") {
@@ -145,7 +150,10 @@ func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, man
 			url: feedURL.String(), origin: origin(feedURL), methods: []string{http.MethodGet, http.MethodHead},
 		})
 	}
-	result, err := s.execute(callContext(ctx, manifest.Name, in.secrets, targets), in.script, callPoll, data, pollTimeout)
+	info := newCallInfo(manifest.Name, in.secrets, targets)
+	info.preview = preview
+	vmCtx := context.WithValue(ctx, callContextKey{}, info)
+	result, err := s.execute(vmCtx, in.script, callPoll, data, pollTimeout)
 	if err != nil {
 		return pollEffect{}, err
 	}
@@ -188,7 +196,7 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state sqlc.GetSourceState
 		}
 		return cursor, false, errors.New(message)
 	}
-	effect, err := s.runPoll(vmCtx, state, manifest, cursor)
+	effect, err := s.runPoll(vmCtx, state, manifest, cursor, false)
 	if isBudgetError(err) || errors.Is(err, errStale) {
 		return cursor, false, nil
 	}

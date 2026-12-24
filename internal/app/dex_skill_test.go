@@ -253,7 +253,11 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 		t.Fatalf("CLI skill_list did not discover the embedded skill: %q", listed)
 	}
 	index := requireCLIToolText(t, client, "skill_read", map[string]any{"path": "builtin/dex/SKILL.md"})
-	for _, topic := range []string{"memory", "extensions", "session", "task", "automation", "genui", "artifacts"} {
+	guide := requireCLIToolText(t, client, "skill_read", map[string]any{"path": "builtin/dex/references/plugins.md"})
+	if !strings.Contains(guide, "export default definePlugin(") {
+		t.Fatal("the embedded Plugin guide has no example")
+	}
+	for _, topic := range []string{"memory", "extensions", "plugins", "session", "task", "automation", "genui", "artifacts"} {
 		if !strings.Contains(index, "references/"+topic+".md") {
 			t.Errorf("skill index does not link %s", topic)
 		}

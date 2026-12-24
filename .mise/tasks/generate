@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Generate or check artifacts: generate [--check] [db|api|theme|genui|plugins|diagrams]"
+#MISE description="Generate or check artifacts: generate [--check] [db|api|theme|genui|diagrams]"
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
@@ -23,8 +23,10 @@ gen_db() {
     local tmp
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' RETURN
-    cp -R internal sqlc.yaml "$tmp/"
-    (cd "$tmp" && rm -rf internal/db/sqlc && sqlc generate)
+    mkdir -p "$tmp/internal/db"
+    cp sqlc.yaml "$tmp/"
+    cp -R internal/db/queries internal/db/migrations "$tmp/internal/db/"
+    (cd "$tmp" && sqlc generate)
     diff -r internal/db/sqlc "$tmp/internal/db/sqlc"
     rm -rf "$tmp"
     trap - RETURN
@@ -64,26 +66,6 @@ gen_genui() {
     bun apps/web/scripts/genui-prompt.mjs --check
   else
     bun apps/web/scripts/genui-prompt.mjs
-  fi
-}
-
-gen_plugins() {
-  local name out
-  if $check; then
-    local work
-    work="$(mktemp -d)"
-    trap 'rm -rf "$work"' RETURN
-    for name in webhook github rss; do
-      bun build "plugins/$name/src/index.ts" --target=browser --format=iife --minify --outfile "$work/$name/index.js"
-      diff -u "plugins/$name/dist/index.js" "$work/$name/index.js"
-    done
-    rm -rf "$work"
-    trap - RETURN
-  else
-    for name in webhook github rss; do
-      out="plugins/$name/dist/index.js"
-      bun build "plugins/$name/src/index.ts" --target=browser --format=iife --minify --outfile "$out"
-    done
   fi
 }
 
@@ -139,7 +121,7 @@ fi
 
 targets=("$@")
 if [[ ${#targets[@]} -eq 0 ]]; then
-  targets=(db api theme genui plugins)
+  targets=(db api theme genui)
 fi
 
 for target in "${targets[@]}"; do
@@ -148,10 +130,9 @@ for target in "${targets[@]}"; do
     api) gen_api ;;
     theme) gen_theme ;;
     genui) gen_genui ;;
-    plugins) gen_plugins ;;
     diagrams) gen_diagrams ;;
     *)
-      echo "Usage: mise run generate [--check] [db|api|theme|genui|plugins|diagrams [src dst]]" >&2
+      echo "Usage: mise run generate [--check] [db|api|theme|genui|diagrams [src dst]]" >&2
       exit 2
       ;;
   esac

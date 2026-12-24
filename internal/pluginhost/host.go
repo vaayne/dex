@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -19,7 +21,19 @@ import (
 	"github.com/vaayne/dex/internal/event"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/vault"
+	"github.com/vaayne/dex/internal/vmbudget"
+	"github.com/vaayne/dex/plugins"
 )
+
+// DefaultBuiltins returns the embedded built-in plugins discovered from plugins/.
+func DefaultBuiltins() []Builtin {
+	files := plugins.Builtins()
+	out := make([]Builtin, 0, len(files))
+	for _, f := range files {
+		out = append(out, Builtin{Source: f.Source})
+	}
+	return out
+}
 
 var (
 	ErrInvalid     = errors.New("invalid plugin request")
@@ -29,19 +43,29 @@ var (
 
 // Service owns the installed packages, Sources, and their runtime.
 type Service struct {
+	logs                   pluginLogs
+	data                   *DataStore
 	EventSessionModelReady func(context.Context, string, int64) error
 	db                     *sql.DB
 	q                      *sqlc.Queries
 	events                 *event.Service
 	vault                  *vault.Store
 	sandbox                *codemode.Sandbox
+	inspectSandbox         *codemode.Sandbox
 	builtins               map[string]bundle
+	builtinSources         map[string]string
+	sourceDir              string
+	sourceRoot             *os.Root
+	draftMu                sync.RWMutex
+	reloads                map[string]api.PluginReloadStatus // Protected by mu.
+	stopSources            func() error
 	// fetchClient sends dex.fetch requests after the origin check.
 	fetchClient *http.Client
 	now         func() time.Time
 	// receipts commits tool results with the Task tool receipts. toolsChanged reloads Bot tools.
 	receipts     *tasktools.Service
 	toolsChanged func(botID string)
+	approveTool  toolApprover
 	pollMu       sync.Mutex
 	// Orders management writes and the short webhook snapshot that reads the vault.
 	// Never hold this lock while reading a request body or running a VM.
@@ -50,44 +74,81 @@ type Service struct {
 
 // New starts the host. A nil client gives dex.fetch a client that connects only to public
 // addresses. Tests pass a client for a local upstream server.
-func New(conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir string, builtins []Builtin, client *http.Client) (*Service, error) {
+func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir string, builtins []Builtin, client *http.Client) (*Service, error) {
 	s := &Service{
-		db: conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now,
+		reloads: make(map[string]api.PluginReloadStatus),
+		data:    NewDataStore(conn, dataDir, DataLimits{}),
+		db:      conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now,
+		builtinSources: make(map[string]string), sourceDir: filepath.Join(dataDir, "plugins"),
 	}
 	if s.fetchClient == nil {
 		s.fetchClient = newFetchClient()
 	}
-	for _, b := range builtins {
-		archive, err := b.zip()
+	if runtime.GOOS != "ios" {
+		opts := vmbudget.PluginOptions(dataDir)
+		opts.TimeoutMs = float64(inspectionTimeout.Milliseconds())
+		opts.MemoryLimitBytes = 16 << 20
+		inspectionSlots := make(chan struct{}, 2)
+		opts.AcquireWorker = func() (func(), error) {
+			select {
+			case inspectionSlots <- struct{}{}:
+				return func() { <-inspectionSlots }, nil
+			default:
+				return nil, vmbudget.ErrFull
+			}
+		}
+		var err error
+		s.inspectSandbox, err = codemode.NewSandbox(opts)
 		if err != nil {
 			return nil, err
 		}
-		pkg, err := unpack(archive)
-		if err != nil {
-			return nil, fmt.Errorf("built-in plugin: %w", err)
-		}
-		name := pkg.view.Manifest.Name
-		if _, exists := s.builtins[name]; exists {
-			return nil, fmt.Errorf("duplicate built-in plugin %q", name)
-		}
-		s.builtins[name] = pkg
-	}
-	if runtime.GOOS != "ios" {
-		var err error
 		// The global reads s.fetchClient at call time, so a test can replace it after New.
-		s.sandbox, err = newSandbox(dataDir, func(ctx context.Context, info callInfo, a fetchRequest) (fetchResponse, error) {
+		s.sandbox, err = s.newSandbox(dataDir, func(ctx context.Context, info callInfo, a fetchRequest) (fetchResponse, error) {
 			return fetch(ctx, s.fetchClient, info, a)
 		})
 		if err != nil {
+			_ = s.inspectSandbox.Close()
 			return nil, err
 		}
+	}
+	for _, b := range builtins {
+		var pkg bundle
+		if len(b.Source) != 0 {
+			if s.inspectSandbox == nil {
+				continue
+			}
+			compiled, err := s.compileSource(ctx, "index.ts", map[string]string{"index.ts": string(b.Source)})
+			if err != nil {
+				_ = s.Close()
+				return nil, fmt.Errorf("compile built-in plugin: %w", err)
+			}
+			pkg = compiled
+			s.builtinSources[pkg.view.Manifest.Name] = string(b.Source)
+		} else {
+			var errBundle error
+			pkg, errBundle = b.bundle()
+			if errBundle != nil {
+				_ = s.Close()
+				return nil, fmt.Errorf("built-in plugin: %w", errBundle)
+			}
+		}
+		name := pkg.view.Manifest.Name
+		if _, exists := s.builtins[name]; exists {
+			_ = s.Close()
+			return nil, fmt.Errorf("duplicate built-in plugin %q", name)
+		}
+		s.builtins[name] = pkg
 	}
 	return s, nil
 }
 
 func (s *Service) Close() error {
 	if s.available() {
-		return s.sandbox.Close()
+		var err error
+		if s.stopSources != nil {
+			err = s.stopSources()
+		}
+		return errors.Join(err, s.sandbox.Close(), s.inspectSandbox.Close())
 	}
 	return nil
 }
@@ -101,27 +162,26 @@ func (s *Service) require() error {
 	return nil
 }
 
-func (s *Service) loadPackage(input api.PluginPackageInput) (bundle, error) {
-	if (input.Builtin == nil) == (input.Package == nil) {
-		return bundle{}, invalid("select one built-in or upload one ZIP")
-	}
+func (s *Service) loadPackage(ctx context.Context, input api.PluginPackageInput) (bundle, error) {
 	if input.Builtin != nil {
+		if input.Entry != nil || input.Files != nil {
+			return bundle{}, invalid("select a built-in or provide source files")
+		}
 		pkg, ok := s.builtins[*input.Builtin]
 		if !ok {
 			return bundle{}, sql.ErrNoRows
 		}
 		return pkg, nil
 	}
-	archive, err := decodeBase64(*input.Package, maxZip)
-	if err != nil {
-		return bundle{}, invalid("invalid ZIP data or upload size")
+	if input.Entry == nil || input.Files == nil {
+		return bundle{}, invalid("provide an entry and source files")
 	}
-	pkg, err := unpack(archive)
+	pkg, err := s.compileSource(ctx, *input.Entry, *input.Files)
 	if err != nil {
 		return bundle{}, invalid(err.Error())
 	}
 	if _, reserved := s.builtins[pkg.view.Manifest.Name]; reserved {
-		return bundle{}, invalid("the package name belongs to a built-in plugin")
+		return bundle{}, invalid("the name belongs to a built-in plugin")
 	}
 	return pkg, nil
 }

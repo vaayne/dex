@@ -1,11 +1,9 @@
 package app_test
 
 import (
-	"archive/zip"
 	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 
 	"encoding/json/v2"
@@ -150,24 +148,27 @@ const events = Array.from({length:count}, (_, i) => ({changeKey:type+i,type,obje
 return {response:{status},receiptKey:type,events};
 }}; })();`
 	prepare := func(m, js string, extra bool) api.PluginPackageInput {
-		return api.PluginPackageInput{Package: new(zipForPluginTest(t, m, js, extra))}
+		files := pluginSourceFixture(m, js)
+		if extra {
+			files["../bad.js"] = "not permitted"
+		}
+		return api.PluginPackageInput{Entry: new("index.js"), Files: &files}
 	}
 	inspect := func(in api.PluginPackageInput) api.InstallPluginJSONBody {
 		var preview api.PluginPackageView
 		d.must(t, http.MethodPost, pluginSettings+"/inspect", in, &preview, http.StatusOK)
-		return api.InstallPluginJSONBody{Package: in.Package, Permissions: preview.Permissions, Digest: preview.Digest}
+		return api.InstallPluginJSONBody{Entry: in.Entry, Files: in.Files, Permissions: preview.Permissions, Digest: preview.Digest}
 	}
 	// Given packages that cannot be installed.
 	for _, noHandler := range []string{`(()=>{ globalThis.dexPlugin = {}; })();`, `return true;`} {
-		badHandler := inspect(prepare(manifest, noHandler, false))
-		d.must(t, http.MethodPost, pluginSettings, badHandler, nil, http.StatusBadRequest)
+		d.must(t, http.MethodPost, pluginSettings+"/inspect", prepare(manifest, noHandler, false), nil, http.StatusBadRequest)
 	}
 	for _, bad := range []api.PluginPackageInput{
 		prepare(manifest, script, true),
 		prepare(manifest, strings.Repeat(" ", (5<<20)+1), false),
 		prepare(strings.Replace(manifest, `"apiVersion":2`, `"apiVersion":2,"permissions":{}`, 1), script, false),
 	} {
-		d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Package: bad.Package}, nil, http.StatusBadRequest)
+		d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Entry: bad.Entry, Files: bad.Files}, nil, http.StatusBadRequest)
 	}
 	if n := count(t, conn, "SELECT count(*) FROM plugins"); n != 0 {
 		t.Fatalf("invalid install changed %d rows", n)
@@ -223,27 +224,10 @@ return {response:{status},receiptKey:type,events};
 	signedPluginDelivery(t, d, hook, "", "disabled-source", `{"type":"other","count":1}`, 404)
 }
 
-func zipForPluginTest(t *testing.T, manifest, script string, extra bool) string {
-	t.Helper()
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	files := map[string]string{"plugin.json": manifest, "index.js": script}
-	if extra {
-		files["readme.md"] = "not permitted"
-	}
-	for name, data := range files {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.WriteString(w, data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return base64.StdEncoding.EncodeToString(buf.Bytes())
+func pluginSourceFixture(manifest, script string) map[string]string {
+	return map[string]string{"index.js": "const handlers = (() => { let handlers; " +
+		strings.ReplaceAll(script, "globalThis.dexPlugin = ", "handlers = ") +
+		"\nreturn handlers; })();\nexport default definePlugin({..." + manifest + ", handlers});"}
 }
 
 type jsonValue []byte

@@ -77,6 +77,8 @@ type Input struct {
 	Child bool
 	// FrontDesk selects communication guidance, not an execution mode or authority.
 	FrontDesk bool
+	// OwnerInput reports whether the initiating receipt came from the Owner.
+	OwnerInput bool
 	// TaskDelivery marks the current responsible Session of an active Task.
 	TaskDelivery bool
 	// Title overrides the transcript label for an input linked to a Task.

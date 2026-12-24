@@ -24,9 +24,15 @@ export type PluginConfig = {
 export type PluginPackageInput = {
     builtin?: string;
     /**
-     * Base64-encoded ZIP data.
+     * Relative path to the JavaScript or TypeScript entry.
      */
-    package?: string;
+    entry?: string;
+    /**
+     * A virtual source tree. Keys are relative paths.
+     */
+    files?: {
+        [key: string]: string;
+    };
 };
 
 export type PluginModuleConfig = {
@@ -41,6 +47,8 @@ export type PluginModuleConfig = {
 };
 
 export type PluginSourcesFetch = {
+    allowPrivateNetwork?: boolean;
+    targets?: PluginToolsFetch;
     /**
      * Allowed HTTPS origins. Polling permits GET and HEAD.
      */
@@ -48,6 +56,7 @@ export type PluginSourcesFetch = {
 };
 
 export type PluginToolsFetch = {
+    allowPrivateNetwork?: boolean;
     /**
      * One method allowlist per HTTPS origin.
      */
@@ -74,6 +83,7 @@ export type PluginSourcesModule = {
 export type PluginToolDefinition = {
     name: string;
     description: string;
+    approval?: 'always';
     /**
      * The JSON Schema for tool arguments. The encoded schema is at most 16 KiB.
      */
@@ -111,6 +121,7 @@ export type PluginPermissions = {
 export type PluginToolsPermissions = {
     secrets: Array<string>;
     fetch?: PluginToolsFetch;
+    alwaysApprove?: Array<string>;
     tools: Array<string>;
 };
 
@@ -306,8 +317,31 @@ export type SourcePreview = {
     events: Array<SourceEventData>;
 };
 
+export type PluginSourceFile = {
+    path: string;
+    content: string;
+    readOnly: boolean;
+};
+
+export type PluginReloadStatus = {
+    name: string;
+    status: 'active' | 'error' | 'pending' | 'missing';
+    files: Array<string>;
+    activeDigest?: string;
+    candidate?: PluginPackageView;
+    error?: string;
+    approvedPermissions?: PluginPermissions;
+};
+
+export type PluginLogEntry = {
+    timestamp: number;
+    level: 'info' | 'warn' | 'error';
+    message: string;
+};
+
 export type PluginList = {
     available: boolean;
+    drafts: Array<PluginReloadStatus>;
     installed: Array<InstalledPlugin>;
     builtins: Array<PluginPackageView>;
 };
@@ -3496,6 +3530,145 @@ export type InspectPluginResponses = {
 };
 
 export type InspectPluginResponse = InspectPluginResponses[keyof InspectPluginResponses];
+
+export type DeletePluginSourceData = {
+    body?: never;
+    path?: never;
+    query: {
+        path: string;
+    };
+    url: '/api/settings/plugins/source/file';
+};
+
+export type DeletePluginSourceErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeletePluginSourceError = DeletePluginSourceErrors[keyof DeletePluginSourceErrors];
+
+export type DeletePluginSourceResponses = {
+    /**
+     * The draft reload result.
+     */
+    200: PluginReloadStatus;
+};
+
+export type DeletePluginSourceResponse = DeletePluginSourceResponses[keyof DeletePluginSourceResponses];
+
+export type ReadPluginSourceData = {
+    body?: never;
+    path?: never;
+    query: {
+        path: string;
+    };
+    url: '/api/settings/plugins/source/file';
+};
+
+export type ReadPluginSourceErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ReadPluginSourceError = ReadPluginSourceErrors[keyof ReadPluginSourceErrors];
+
+export type ReadPluginSourceResponses = {
+    /**
+     * A managed or read-only built-in source file.
+     */
+    200: PluginSourceFile;
+};
+
+export type ReadPluginSourceResponse = ReadPluginSourceResponses[keyof ReadPluginSourceResponses];
+
+export type WritePluginSourceData = {
+    body: {
+        content: string;
+    };
+    path?: never;
+    query: {
+        path: string;
+    };
+    url: '/api/settings/plugins/source/file';
+};
+
+export type WritePluginSourceErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type WritePluginSourceError = WritePluginSourceErrors[keyof WritePluginSourceErrors];
+
+export type WritePluginSourceResponses = {
+    /**
+     * The draft reload result.
+     */
+    200: PluginReloadStatus;
+};
+
+export type WritePluginSourceResponse = WritePluginSourceResponses[keyof WritePluginSourceResponses];
+
+export type ApprovePluginDraftData = {
+    body: {
+        digest: string;
+    };
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/approve';
+};
+
+export type ApprovePluginDraftErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ApprovePluginDraftError = ApprovePluginDraftErrors[keyof ApprovePluginDraftErrors];
+
+export type ApprovePluginDraftResponses = {
+    /**
+     * The draft reload result.
+     */
+    200: PluginReloadStatus;
+};
+
+export type ApprovePluginDraftResponse = ApprovePluginDraftResponses[keyof ApprovePluginDraftResponses];
+
+export type ListPluginLogsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/logs';
+};
+
+export type ListPluginLogsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListPluginLogsError = ListPluginLogsErrors[keyof ListPluginLogsErrors];
+
+export type ListPluginLogsResponses = {
+    /**
+     * Recent redacted plugin log entries.
+     */
+    200: Array<PluginLogEntry>;
+};
+
+export type ListPluginLogsResponse = ListPluginLogsResponses[keyof ListPluginLogsResponses];
 
 export type DeletePluginData = {
     body?: never;

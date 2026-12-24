@@ -41,11 +41,12 @@ func installToolOnlyPlugin(t *testing.T, d *dex) {
 
 func installPluginFixture(t *testing.T, d *dex, manifest, script string) api.PluginPackageView {
 	t.Helper()
-	pkg := zipForPluginTest(t, manifest, script, false)
+	files := pluginSourceFixture(manifest, script)
+	entry := "index.js"
 	var preview api.PluginPackageView
-	d.must(t, http.MethodPost, pluginSettings+"/inspect", api.PluginPackageInput{Package: &pkg}, &preview)
+	d.must(t, http.MethodPost, pluginSettings+"/inspect", api.PluginPackageInput{Entry: &entry, Files: &files}, &preview)
 	d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{
-		Package: &pkg, Digest: preview.Digest, Permissions: preview.Permissions,
+		Entry: &entry, Files: &files, Digest: preview.Digest, Permissions: preview.Permissions,
 	}, nil, http.StatusOK)
 	d.must(t, http.MethodPut, pluginSettings+"/"+preview.Manifest.Name+"/modules/tools/enabled", api.PluginModuleEnableInput{
 		Enabled: true, Digest: preview.Digest,
@@ -322,4 +323,78 @@ func TestUserStopsAnActivePluginCallAndGetsAnUncertainReceipt(t *testing.T) {
 		err := conn.QueryRowContext(t.Context(), "SELECT result FROM operations WHERE source_request_id = ? AND action = 'fixture_fetch'", request).Scan(&result)
 		return err == nil && strings.Contains(result, "The action may have run."), fmt.Sprintf("%v %s", err, result)
 	})
+}
+
+func TestUserKeepsRunningToolResultAcrossReloadUnlessGrantIsRevoked(t *testing.T) {
+	t.Parallel()
+	for _, revoke := range []bool{false, true} {
+		t.Run(fmt.Sprintf("revoke=%t", revoke), func(t *testing.T) {
+			const manifest = `{
+			  "apiVersion":2,"name":"fixture","version":"1",
+			  "tools":{
+			    "config":{"schema":{},"secrets":[]},
+			    "fetch":{"origins":[{"origin":"https://api.github.com","methods":["GET"]}]},
+			    "definitions":[{"name":"fetch","description":"Read from the fixture.",
+			      "parameters":{"type":"object","additionalProperties":false}}]
+			  }
+			}`
+			const script = `globalThis.dexPlugin = {tools: {async fetch() {
+			  await dex.fetch({url:"https://api.github.com/fixture"}); return {content: "old code"};
+			}}};`
+			started, release := make(chan struct{}), make(chan struct{}, 1)
+			upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				close(started)
+				select {
+				case <-release:
+					w.WriteHeader(http.StatusOK)
+				case <-r.Context().Done():
+				}
+			}))
+			t.Cleanup(upstream.Close)
+			defer close(release)
+			d := startDexWith(t, app.Config{DataDir: t.TempDir(), PluginHTTPClient: githubAPIClient(t, upstream)})
+			pkg := installPluginFixture(t, d, manifest, script)
+			ref := []api.BotPluginToolRef{{Plugin: "fixture", Tool: "fetch"}}
+			selectPluginTools(t, d, ref)
+			waitToolReload(t, d)
+			d.setModel(t, "tool")
+			id := d.newSession(t).ID
+			request := d.send(t, id, "fixture_fetch {}")
+			select {
+			case <-started:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the old tool did not reach the upstream")
+			}
+
+			files := pluginSourceFixture(manifest, strings.Replace(script, "old code", "new code", 1))
+			var candidate api.PluginPackageView
+			d.must(t, http.MethodPost, pluginSettings+"/inspect",
+				api.PluginPackageInput{Entry: new("index.js"), Files: &files}, &candidate)
+			if candidate.Digest == pkg.Digest {
+				t.Fatal("editing the handler kept its old digest")
+			}
+			d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{
+				Entry: new("index.js"), Files: &files, Digest: candidate.Digest, Permissions: candidate.Permissions,
+			}, nil, http.StatusOK)
+			if revoke {
+				selectPluginTools(t, d, []api.BotPluginToolRef{})
+				selectPluginTools(t, d, ref)
+			}
+			// Let the existing VM finish after the new code and any grant change are committed.
+			release <- struct{}{}
+			var result string
+			conn := sessionDB(t, d)
+			eventually(t, "the running plugin tool receipt", func() (bool, any) {
+				err := conn.QueryRowContext(t.Context(), "SELECT result FROM operations WHERE source_request_id = ? AND action = 'fixture_fetch'", request).Scan(&result)
+				return err == nil, fmt.Sprintf("%v %s", err, result)
+			})
+			if revoke {
+				if !strings.Contains(result, "changed during the call") || strings.Contains(result, "old code") {
+					t.Fatalf("the restored grant validated a revoked call: %s", result)
+				}
+			} else if !strings.Contains(result, "old code") || strings.Contains(result, "isError") {
+				t.Fatalf("same-permission reload discarded the running call: %s", result)
+			}
+		})
+	}
 }

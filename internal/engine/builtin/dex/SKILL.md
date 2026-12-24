@@ -10,6 +10,7 @@ expose tools or authorize their use.
 
 - `references/memory.md`
 - `references/extensions.md`
+- `references/plugins.md`
 - `references/session.md`
 - `references/task.md`
 - `references/automation.md`

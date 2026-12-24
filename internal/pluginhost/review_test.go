@@ -14,7 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/vault/vaulttest"
-	"github.com/vaayne/dex/plugins/github"
+	"github.com/vaayne/dex/plugins"
 )
 
 func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
@@ -72,7 +72,7 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	vault := vaulttest.Open(t, conn, dir)
-	s, err := New(conn, nil, vault, dir, []Builtin{{Manifest: github.Manifest, Script: github.Script}}, client)
+	s, err := New(t.Context(), conn, nil, vault, dir, []Builtin{{Source: plugins.Source("github")}}, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +88,8 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := s.builtins["github"]
-	exec(`INSERT INTO plugins(name, package, digest, manifest, sources_enabled) VALUES ('github', ?, ?, ?, 1)`,
-		pkg.archive, pkg.view.Digest, string(pkg.manifest))
+	exec(`INSERT INTO plugins(name, package, script, digest, manifest, sources_enabled) VALUES ('github', ?, ?, ?, ?, 1)`,
+		[]byte{}, pkg.script, pkg.view.Digest, string(pkg.manifest))
 	exec(`INSERT INTO sources(id, plugin_name, name, enabled, config, bot_id, mode)
 		VALUES ('source', 'github', 'GitHub', 1, '{"repository":"owner/repo"}', 'bot', 'realtime')`)
 	exec(`INSERT INTO events(id, source_id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, disposition)

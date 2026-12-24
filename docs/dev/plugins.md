@@ -1,6 +1,6 @@
 # Plugins
 
-A Plugin is an installable JavaScript package with a Sources module, a Tools
+A Plugin is TypeScript or JavaScript code with a Sources module, a Tools
 module, or both. **Integrations → Plugins** is where the Owner installs and
 inspects packages. A package's details show its declared modules. In a Bot's
 **Integrations**, the Owner selects individual Tools.
@@ -11,24 +11,33 @@ inspects packages. A package's details show its declared modules. In a Bot's
 
 ## Package and permissions
 
-The ZIP has `plugin.json` and `index.js` at its root. The manifest declares
-its format version, package name and version, and optional `sources` and
-`tools` modules. At least one module must be present. Dex checks the package digest, name collisions,
-network permissions, and whether the manifest's argument schemas compile.
-A package can declare at most 16 Tools, and each schema can be at most 16 KiB.
+Write a single `.ts` or `.js` file, or a directory with `index.ts` or
+`index.js`. The default `definePlugin` export declares metadata, Sources,
+Tools, and their handlers. Dex compiles relative imports from the plugin
+source tree with Go esbuild. A separate QuickJS VM extracts metadata without
+network or credentials. Each invocation gets its permissions from the approved
+SQLite snapshot. A plugin can declare up to 16 Tools, and each schema can be up
+to 16 KiB.
 
-Each module declares its own configuration, credentials, and allowed HTTPS
-origins. Each Source subscription has its own configuration, credentials, and
-poll cursor. The Tools module has one configuration and credential set per
-package. All Bots granted a Tool in that package share its upstream identity.
-Check that identity and the Tool's permissions before granting it. An upgrade
-leaves new Tools ungranted. If it expands a module's permissions, Dex disables
-that module until the Owner confirms the change.
+The managed directory under the data directory is `plugins/`. Local edits,
+API saves, and startup scans share the same reload service. The file watcher
+waits for 250 ms of inactivity before it reloads changed Plugins. API saves
+return the reload result directly. Dex keeps reload status in memory and
+rebuilds it at startup from the source files and installed Plugins. Dex keeps the last
+approved manifest and script if compilation fails or a draft adds permissions.
+The Owner confirms the exact candidate digest to activate an expanded draft.
+New modules start disabled and new Tools require separate Bot grants. The
+built-in Sources ship with Dex in `plugins/` and use the same compiler.
 
-Use the [SDK types](../../plugins/sdk/index.d.ts) and
-[built-in manifests](../../plugins/) for the script contract.
-After changing a built-in package, run `mise run generate plugins` and
-`mise run generate --check plugins`.
+Each module declares its own configuration, credentials, and network targets.
+A Source has a separate cursor and credential set. All Bots granted a Tool in
+the same plugin share its Tools configuration and upstream identity.
+Hot reload keeps the Source identity, Event Session, and poll cursor.
+An in-flight invocation can settle after a same-permission reload. A call
+must pass new admission checks before it uses the next snapshot.
+
+See the [SDK types](../../plugins/sdk.d.ts) and
+[built-in source examples](../../plugins/).
 
 ## Sources
 
@@ -46,6 +55,7 @@ signatures in the host. For the settings groups under `/api/settings/plugins`
 and `/api/settings/sources`, use the [OpenAPI document](../../api/openapi.yaml).
 Source settings cover subscription configuration, preview, Event history,
 and triage preferences.
+A poll preview can read Plugin files and keys. Dex rejects writes and deletions.
 
 Scripts emit `type`, `changeKey`, `objects`, `revision`, `occurredAt`,
 `title`, `url`, `summary`, and `author`. The host assigns the Event ID,
@@ -94,37 +104,63 @@ package digest, and configuration version before execution. An earlier grant
 cannot override a revocation. Selecting a Tool grants availability. An
 external write requires Owner authorization for the action.
 
+A Tool with `approval: "always"` requires an Owner answer for each call.
+Dex binds the answer to the Session, call, arguments, approved snapshot,
+and grant. Dex checks the grant again before it consumes the answer.
+
 Dex records call receipts and marks Plugin Tools `ReplayUnsafe`. If a request
 has gone out and the call times out or is cancelled, the external outcome is
 unknown. Check the upstream state before retrying. Dex does not automatically
 replay these calls. Each CLI retry creates a new call ID.
+
+## Plugin data and diagnostics
+
+The VM and the `plugin_data_*` tools use the same store. Dex takes the Plugin
+name from the invocation context. File operations stay under
+`plugin-data/<name>/` in the data directory. They reject symbolic links and
+parent paths. The default limits are 50 MiB and 4096 entries per Plugin.
+SQLite stores JSON values in `plugin_kv`. The default limits are 10 MiB,
+4096 keys, and 256 KiB per value. Reads and lists exclude expired keys.
+The host removes expired rows on the next write.
+Uninstalling a Plugin removes its files and keys.
+
+The Sources and Tools modules of a Plugin share its files and keys. Do not
+use them to store credentials. The host resolves credential handles for
+requests and HMAC operations. It masks known credentials in diagnostic
+messages and fields. The process keeps the 256 most recent log entries in
+memory across all Plugins. The settings API filters them by Plugin name.
 
 ## Script isolation and capacity
 
 `internal/pluginhost` validates packages and runs each invocation in a fresh
 QuickJS VM. Scripts get scoped credential handles. The host verifies signatures
 or injects credentials into requests to approved targets. Scripts cannot read
-Vault directly or replace a managed authentication header. The host blocks
-redirects and connections to non-public addresses. Poll requests can use
-GET or HEAD. Tools can only use GET or HEAD on declared origins. A Tool
-grant cannot authorize a write, even if the manifest lists it. The host
+Vault directly or replace a managed authentication header. The host checks
+the target origin and method for each request. Redirects require an explicit
+request and a new check at each hop. Access to private addresses requires
+the Owner to approve the module's private network permission. The host
 filters sensitive response headers and redacts secrets at the response and
 output boundaries, including errors, logs, and persisted results.
 
 Native and connected CLI code mode share four outer VM slots. Tools, webhooks,
-polls, and install checks share four leaf VM slots. A leaf VM cannot call into
+and polls share four leaf VM slots. A leaf VM cannot call into
 the Dex tool catalog. Admission is non-blocking and VM exit releases the slot.
 When the leaf pool is full, a Tool returns an error before execution, a webhook
 returns HTTP 503, and a poll waits for a later scan. Each VM has a 32 MiB heap
-limit. The eight slots allow up to 256 MiB of VM heap in total, plus Wasm and
-host overhead.
+limit. The runtime slots allow up to 256 MiB of VM heap, plus Wasm and
+host overhead. Declaration inspection has two separate slots. Each inspection
+has a 16 MiB heap and a 2 s time limit.
 
 The time limit is 30 seconds for Tools and polls and one second for webhooks.
 Earlier cancellation takes precedence. For CLI calls, turn end, grant
 revocation, or app shutdown cancels the VM and its HTTP work. An HTTP
 disconnect can take time to stop execution.
 
-## Upgrade from legacy Plugins
+## Upgrade from v1 Plugins
+
+These steps apply only to installations that predate the Sources and Tools
+split. For an existing installation with both modules available, see
+[Package and permissions](#package-and-permissions).
 
 Before the first start with the new version:
 

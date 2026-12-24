@@ -98,16 +98,17 @@ test("shows GitHub as a Source module in the install review", async ({ app, scre
   await screen.getByRole("button", "Install github", { exact: true }).tap();
   const review = screen.getByRole("dialog", "Install github");
   await expect(review.getByText("Sources", { exact: true })).toBeVisible();
-  await expect(review.getByText(/https:\/\/api\.github\.com/)).toBeVisible();
+  await expect(review.getByText("GET https://api.github.com", { exact: true })).toBeVisible();
+  await expect(review.getByText("HEAD https://api.github.com", { exact: true })).toBeVisible();
   await expect(review.getByText("Tools", { exact: true })).toHaveCount(0);
 });
 
-test("uploads a tools-only package and grants one tool to a Bot", async ({ app, browser, screen }) => {
+test("uploads a tools-only source file and grants one tool to a Bot", async ({ app, browser, screen }) => {
   await app.open("/integrations?section=plugins");
-  await browser.locator('input[aria-label="Upload a plugin ZIP"]').setInputFiles({
-    name: "browser-tools.zip",
-    mimeType: "application/zip",
-    buffer: await readFile(new URL("./fixtures/browser-tools.zip", import.meta.url)),
+  await browser.locator('input[aria-label="Upload a plugin file"]').setInputFiles({
+    name: "browsertools.ts",
+    mimeType: "text/plain",
+    buffer: await readFile(new URL("./fixtures/browsertools.ts", import.meta.url)),
   });
   const review = screen.getByRole("dialog", "Install browsertools");
   await expect(review.getByText("Tools", { exact: true })).toBeVisible();
@@ -135,11 +136,9 @@ test("uploads a tools-only package and grants one tool to a Bot", async ({ app, 
 
 test("previews a poll without changing recorded history or the cursor", async ({ app, browser, screen }) => {
   await app.open("/integrations?section=plugins");
-  await browser.locator('input[aria-label="Upload a plugin ZIP"]').setInputFiles({
-    name: "browser-feed.zip",
-    mimeType: "application/zip",
-    buffer: await readFile(new URL("./fixtures/browser-feed.zip", import.meta.url)),
-  });
+  await browser
+    .locator('input[aria-label="Upload a plugin directory"]')
+    .setInputFiles("tests/fixtures/browserfeed");
   await expect(screen.getByRole("dialog", "Install browserfeed")).toBeVisible();
   await screen.getByRole("button", "Confirm install", { exact: true }).tap();
   await screen.getByRole("button", "Enable browserfeed Sources", { exact: true }).tap();

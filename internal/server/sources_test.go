@@ -30,7 +30,7 @@ func TestUserSourceSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testin
 		Manifest: []byte(`{"apiVersion":2,"name":"test","version":"2","sources":{"config":{"schema":{},"secrets":[]},"webhook":{"maxBody":1024}}}`),
 		Script:   []byte(`globalThis.dexPlugin = { webhook() { return {response: {status: 204}, events: []}; } };`),
 	}
-	host, err := pluginhost.New(conn, event.New(conn, nil), vaulttest.Open(t, conn, dir), dir, []pluginhost.Builtin{builtin}, nil)
+	host, err := pluginhost.New(t.Context(), conn, event.New(conn, nil), vaulttest.Open(t, conn, dir), dir, []pluginhost.Builtin{builtin}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

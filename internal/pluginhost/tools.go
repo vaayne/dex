@@ -16,6 +16,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
@@ -43,6 +44,7 @@ type toolEffect struct {
 }
 
 type toolGrant struct {
+	token                string
 	plugin, digest, tool string
 	generation           int64
 }
@@ -100,7 +102,7 @@ func (s *Service) ToolExtensions(ctx context.Context, rt engine.ExtensionRuntime
 		if tool == nil {
 			continue
 		}
-		grant := toolGrant{plugin: row.Name, digest: row.Digest, generation: row.Generation, tool: row.ToolName}
+		grant := toolGrant{plugin: row.Name, digest: row.Digest, generation: row.Generation, token: row.GrantToken, tool: row.ToolName}
 		registration := &durable.ToolRegistration{
 			Name: grant.name(), Description: tool.Description, Parameters: tool.Parameters,
 			Replay: durable.ReplayUnsafe, Deferred: true,
@@ -126,9 +128,9 @@ func findTool(m api.PluginManifest, name string) *api.PluginToolDefinition {
 
 func (g toolGrant) name() string { return g.plugin + "_" + g.tool }
 
-func (g toolGrant) current(ctx context.Context, q *sqlc.Queries, botID string) (sqlc.GetPluginToolStateRow, error) {
+func (g toolGrant) current(ctx context.Context, q *sqlc.Queries, botID string, admission bool) (sqlc.GetPluginToolStateRow, error) {
 	row, err := q.GetPluginToolState(ctx, sqlc.GetPluginToolStateParams{BotID: botID, PluginName: g.plugin, ToolName: g.tool})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (row.Digest != g.digest || row.Generation != g.generation) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (row.Generation != g.generation || row.GrantToken != g.token || admission && row.Digest != g.digest) {
 		return row, ErrConflict
 	}
 	return row, err
@@ -145,35 +147,37 @@ func failedTool(text string) tasktools.PluginResult {
 	return tasktools.PluginResult{Text: text, IsError: true}
 }
 
-func (s *Service) toolInput(ctx context.Context, botID string, grant toolGrant) ([]byte, api.PluginConfig, map[string]string, []fetchTarget, error) {
+func (s *Service) toolInput(ctx context.Context, botID string, grant toolGrant) ([]byte, api.PluginConfig, map[string]string, []fetchTarget, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	state, err := grant.current(ctx, s.q, botID)
+	state, err := grant.current(ctx, s.q, botID, true)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, false, err
 	}
-	archive, err := s.q.GetPluginPackage(ctx, sqlc.GetPluginPackageParams{Name: grant.plugin, Digest: grant.digest})
+	script, err := s.q.GetPluginPackage(ctx, sqlc.GetPluginPackageParams{Name: grant.plugin, Digest: grant.digest})
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, false, err
 	}
-	pkg, err := unpack(archive)
+	manifest, err := parseManifest([]byte(state.Manifest))
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, false, err
 	}
-	if pkg.view.Digest != grant.digest || findTool(pkg.view.Manifest, grant.tool) == nil {
-		return nil, nil, nil, nil, ErrConflict
+	definition := findTool(manifest, grant.tool)
+	if definition == nil {
+		return nil, nil, nil, nil, false, ErrConflict
 	}
-	module := pkg.view.Manifest.Tools
+	always := definition.Approval != nil && *definition.Approval == api.Always
+	module := manifest.Tools
 	cfg, err := decodeConfig(state.ToolsConfig)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, false, err
 	}
 	if err := checkConfig(module.Config.Schema, cfg); err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, false, err
 	}
 	secrets, err := s.pluginCredentials(ctx, toolsCredentialName(grant.plugin))
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, false, err
 	}
 	for name := range secrets {
 		if !slices.Contains(module.Config.Secrets, name) {
@@ -187,14 +191,14 @@ func (s *Service) toolInput(ctx context.Context, botID string, grant toolGrant) 
 			// an existing Owner-authorized path before they can be used here.
 			methods := make([]string, 0, len(target.Methods))
 			for _, method := range target.Methods {
-				if method == http.MethodGet || method == http.MethodHead {
+				if always || method == http.MethodGet || method == http.MethodHead {
 					methods = append(methods, string(method))
 				}
 			}
-			targets = append(targets, fetchTarget{origin: target.Origin, methods: methods, credentials: module.Config.Secrets})
+			targets = append(targets, fetchTarget{origin: target.Origin, methods: methods, credentials: module.Config.Secrets, allowPrivateNetwork: privateNetwork(module.Fetch.AllowPrivateNetwork)})
 		}
 	}
-	return pkg.script, cfg, secrets, targets, nil
+	return script, cfg, secrets, targets, always, nil
 }
 
 func (s *Service) runTool(ctx context.Context, c engine.TaskContext, grant toolGrant, args map[string]any) (durable.ToolExecutionResult, error) {
@@ -207,7 +211,15 @@ func (s *Service) runTool(ctx context.Context, c engine.TaskContext, grant toolG
 		}
 		return toolResult(failedTool(reason + " " + toolNotRun)), nil
 	}
-	script, config, secrets, targets, err := s.toolInput(callCtx, c.BotID, grant)
+	// Return a completed result before checking the current package or asking for approval.
+	prior, found, err := s.receipts.PluginReceipt(callCtx, c, name)
+	if err != nil {
+		return refuse("The Session or input cannot use this tool.")
+	}
+	if found {
+		return toolResult(prior), nil
+	}
+	script, config, secrets, targets, always, err := s.toolInput(callCtx, c.BotID, grant)
 	if errors.Is(err, ErrConflict) {
 		return refuse("The tool grant, package, or Tools settings changed.")
 	}
@@ -222,25 +234,38 @@ func (s *Service) runTool(ctx context.Context, c engine.TaskContext, grant toolG
 	if err != nil {
 		return refuse("The arguments could not be encoded.")
 	}
-	// The receipt binds the trusted Bot, Session, input, and Task generation.
-	prior, found, err := s.receipts.PluginReceipt(callCtx, c, name)
-	if err != nil {
-		return refuse("The Session or input cannot use this tool.")
-	}
-	if _, err := grant.current(callCtx, s.q, c.BotID); err != nil {
+	if always {
+		if s.approveTool == nil {
+			return refuse("Owner approval is unavailable.")
+		}
+		approved, err := s.authorizeTool(callCtx, c, grant, args)
+		switch {
+		case errors.Is(err, session.ErrPluginApprovalUsed):
+			if prior, found, _ := s.receipts.PluginReceipt(callCtx, c, name); found {
+				return toolResult(prior), nil
+			}
+			return toolResult(failedTool("This approval was already used. " + toolUncertain)), nil
+		case errors.Is(err, ErrConflict):
+			return refuse("The tool grant, package, or Tools settings changed.")
+		case errors.Is(err, session.ErrQuestionInvalid):
+			return refuse(err.Error())
+		case err != nil:
+			slog.WarnContext(ctx, "authorize plugin tool", "tool", name, "error", err)
+			return refuse("Dex could not confirm Owner approval.")
+		}
+		if !approved {
+			return toolResult(tasktools.PluginResult{Text: "Waiting for Owner approval. After approval, call the tool again with the same arguments."}), nil
+		}
+	} else if _, err := grant.current(callCtx, s.q, c.BotID, true); err != nil {
 		return refuse("Dex could not confirm the tool grant and configuration.")
-	}
-	if found {
-		return toolResult(prior), nil
 	}
 
 	vmCtx := callContext(callCtx, grant.plugin, secrets, targets)
 	raw, err := s.execute(vmCtx, script, callTool, data, toolTimeout)
-	if errors.Is(err, vmbudget.ErrFull) {
-		return refuse("All plugin VM slots are busy. Try again later.")
-	}
 	result := failedTool(toolUncertain)
 	switch {
+	case errors.Is(err, vmbudget.ErrFull):
+		result.Text = "All plugin VM slots are busy. " + toolNotRun
 	case err != nil || vmCtx.Err() != nil:
 		result.Text = "Plugin execution did not complete. " + toolUncertain
 	default:
@@ -253,11 +278,13 @@ func (s *Service) runTool(ctx context.Context, c engine.TaskContext, grant toolG
 			result = tasktools.PluginResult{Text: info.redact(*effect.Content), IsError: effect.IsError}
 		}
 	}
-	if _, err := grant.current(callCtx, s.q, c.BotID); errors.Is(err, ErrConflict) {
-		result = failedTool("The tool grant, package, or Tools settings changed during the call. " + toolUncertain)
-	}
 	saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer stop()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if _, err := grant.current(saveCtx, s.q, c.BotID, false); err != nil {
+		result = failedTool("The tool grant or Tools settings changed during the call. " + toolUncertain)
+	}
 	if err := s.receipts.RecordPlugin(saveCtx, c, name, result); err != nil {
 		slog.ErrorContext(saveCtx, "record plugin tool", "tool", name, "error", err)
 		return toolResult(failedTool("Dex could not save the result. " + toolUncertain)), nil

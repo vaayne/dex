@@ -14,7 +14,7 @@ import (
 )
 
 func (s *Service) ListPlugins(ctx context.Context, _ api.ListPluginsRequestObject) (api.ListPluginsResponseObject, error) {
-	out := api.ListPlugins200JSONResponse{Available: s.available(), Builtins: []api.PluginPackageView{}, Installed: []api.InstalledPlugin{}}
+	out := api.ListPlugins200JSONResponse{Available: s.available(), Builtins: []api.PluginPackageView{}, Installed: []api.InstalledPlugin{}, Drafts: []api.PluginReloadStatus{}}
 	if s == nil {
 		return out, nil
 	}
@@ -34,17 +34,20 @@ func (s *Service) ListPlugins(ctx context.Context, _ api.ListPluginsRequestObjec
 		}
 		out.Installed = append(out.Installed, item)
 	}
+	for _, name := range slices.Sorted(maps.Keys(s.reloads)) {
+		out.Drafts = append(out.Drafts, s.reloads[name])
+	}
 	return out, nil
 }
 
-func (s *Service) InspectPlugin(_ context.Context, req api.InspectPluginRequestObject) (api.InspectPluginResponseObject, error) {
+func (s *Service) InspectPlugin(ctx context.Context, req api.InspectPluginRequestObject) (api.InspectPluginResponseObject, error) {
 	if err := s.require(); err != nil {
 		return nil, err
 	}
 	if req.Body == nil {
 		return nil, invalid("package is required")
 	}
-	pkg, err := s.loadPackage(*req.Body)
+	pkg, err := s.loadPackage(ctx, *req.Body)
 	return api.InspectPlugin200JSONResponse(pkg.view), err
 }
 
@@ -55,55 +58,48 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	if req.Body == nil {
 		return nil, invalid("package and permissions are required")
 	}
-	pkg, err := s.loadPackage(api.PluginPackageInput{Builtin: req.Body.Builtin, Package: req.Body.Package})
+	input := api.PluginPackageInput{Builtin: req.Body.Builtin, Entry: req.Body.Entry, Files: req.Body.Files}
+	pkg, err := s.loadPackage(ctx, input)
 	if err != nil {
 		return nil, err
 	}
 	if pkg.view.Digest != req.Body.Digest || !samePermissions(pkg.view.Permissions, req.Body.Permissions) {
 		return nil, ErrConflict
 	}
-	m := pkg.view.Manifest
-	got, err := s.execute(callContext(ctx, m.Name, nil, nil), pkg.script, checkHandlers, nil, webhookTimeout)
-	if err != nil {
-		if isBudgetError(err) {
-			return nil, err
-		}
-		return nil, invalid(err.Error())
-	}
-	var handlers struct {
-		Webhook     bool     `json:"webhook"`
-		Poll        bool     `json:"poll"`
-		Tools       []string `json:"tools"`
-		LegacyHooks bool     `json:"legacyHooks"`
-	}
-	if json.Unmarshal(got, &handlers) != nil || m.Sources != nil &&
-		(m.Sources.Webhook != nil && !handlers.Webhook || m.Sources.Poll != nil && !handlers.Poll) {
-		return nil, invalid("index.js must export a dexPlugin function for each declared Source handler")
-	}
-	if handlers.LegacyHooks {
-		return nil, invalid("index.js contains a retired Hook")
-	}
-	for _, tool := range tools(m) {
-		if !slices.Contains(handlers.Tools, tool.Name) {
-			return nil, invalid("index.js must export a dexPlugin.tools function for each declared tool")
+	if input.Files != nil {
+		s.draftMu.Lock()
+		defer s.draftMu.Unlock()
+		if s.sourceRoot != nil {
+			view, err := s.installSources(ctx, pkg, *input.Entry, *input.Files)
+			return api.InstallPlugin200JSONResponse(view), err
 		}
 	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	previous, err := s.q.GetInstalledPlugin(ctx, m.Name)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := s.activatePackage(ctx, pkg); err != nil {
 		return nil, err
 	}
-	update := sqlc.SavePluginPackageParams{Name: m.Name, Package: pkg.archive, Digest: pkg.view.Digest, Manifest: string(pkg.manifest)}
+	view, err := s.installedByName(ctx, pkg.view.Manifest.Name)
+	return api.InstallPlugin200JSONResponse(view), err
+}
+
+// activatePackage switches the approved snapshot. The caller holds s.mu.
+func (s *Service) activatePackage(ctx context.Context, pkg bundle) error {
+	m := pkg.view.Manifest
+	previous, err := s.q.GetInstalledPlugin(ctx, m.Name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	update := sqlc.SavePluginPackageParams{Name: m.Name, Package: []byte{}, Script: pkg.script, Digest: pkg.view.Digest, Manifest: string(pkg.manifest)}
 	var old api.PluginManifest
 	if err == nil {
 		old, err = parseManifest([]byte(previous.Manifest))
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	oldPermissions := permissions(old)
+	bumpGeneration := previous.Name != "" && (!samePermissions(pkg.view.Permissions, oldPermissions) || sourceHandlers(m) != sourceHandlers(old))
 	if m.Sources != nil && subsetSources(pkg.view.Permissions, oldPermissions) &&
 		(m.Sources.Webhook == nil || old.Sources.Webhook != nil) &&
 		(m.Sources.Poll == nil || old.Sources.Poll != nil) {
@@ -114,7 +110,7 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	}
 	grants, err := s.q.ListPluginToolGrants(ctx, m.Name)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	changes := map[string]*string{}
 	if old.Tools != nil {
@@ -123,7 +119,7 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 			keep = m.Tools.Config.Secrets
 		}
 		if err := s.pruneCredentials(ctx, changes, toolsCredentialName(m.Name), old.Tools.Config.Secrets, keep); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if old.Sources != nil {
@@ -134,11 +130,11 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 		if !subset(old.Sources.Config.Secrets, keep) {
 			sources, err := s.q.ListPluginSources(ctx, m.Name)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			for _, source := range sources {
 				if err := s.pruneCredentials(ctx, changes, credentialName(source.ID), old.Sources.Config.Secrets, keep); err != nil {
-					return nil, err
+					return err
 				}
 			}
 		}
@@ -146,6 +142,11 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	err = s.commitWithCredentials(ctx, changes, func(q *sqlc.Queries) error {
 		if err := q.SavePluginPackage(ctx, update); err != nil {
 			return err
+		}
+		if bumpGeneration {
+			if err := q.BumpPluginGeneration(ctx, m.Name); err != nil {
+				return err
+			}
 		}
 		for _, grant := range grants {
 			if pkg.view.Permissions.Tools == nil || !slices.Contains(pkg.view.Permissions.Tools.Tools, grant.ToolName) {
@@ -159,15 +160,14 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var bots []string
 	for _, grant := range grants {
 		bots = append(bots, grant.BotID)
 	}
 	s.notifyBots(slices.Compact(bots))
-	view, err := s.installedByName(ctx, m.Name)
-	return api.InstallPlugin200JSONResponse(view), err
+	return nil
 }
 
 func (s *Service) installedByName(ctx context.Context, name string) (api.InstalledPlugin, error) {
@@ -254,10 +254,15 @@ func (s *Service) SetPluginToolsConfig(ctx context.Context, req api.SetPluginToo
 	return api.SetPluginToolsConfig200JSONResponse(view), err
 }
 
-func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestObject) (api.DeletePluginResponseObject, error) {
+func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestObject) (_ api.DeletePluginResponseObject, err error) {
 	if err := s.require(); err != nil {
 		return nil, err
 	}
+	if !pluginName.MatchString(req.Name) {
+		return nil, invalid("invalid plugin name")
+	}
+	s.draftMu.Lock()
+	defer s.draftMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sources, err := s.q.ListPluginSources(ctx, req.Name)
@@ -272,11 +277,33 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 	for _, source := range sources {
 		changes[credentialName(source.ID)] = nil
 	}
+	finish, err := s.stageSourceRemoval(req.Name)
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() { err = errors.Join(err, finish(committed)) }()
+	s.data.fsMu.Lock()
+	defer s.data.fsMu.Unlock()
+	finishData, err := s.data.stageRemoval(req.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, finishData(committed)) }()
 	if err := s.commitWithCredentials(ctx, changes, func(q *sqlc.Queries) error {
-		return affected(q.DeleteInstalledPlugin(ctx, req.Name))
+		deleted, err := q.DeleteInstalledPlugin(ctx, req.Name)
+		if err != nil {
+			return err
+		}
+		if _, ok := s.reloads[req.Name]; deleted == 0 && !ok {
+			return sql.ErrNoRows
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
+	delete(s.reloads, req.Name)
+	committed = true
 	var bots []string
 	for _, grant := range grants {
 		bots = append(bots, grant.BotID)

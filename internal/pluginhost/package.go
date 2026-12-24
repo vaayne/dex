@@ -1,15 +1,12 @@
 package pluginhost
 
 import (
-	"archive/zip"
-	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"regexp"
 	"slices"
@@ -23,9 +20,8 @@ import (
 
 const (
 	maxPackage = 5 << 20
-	maxZip     = maxPackage + 128<<10
-	// PackageRequestLimit includes Base64 expansion and the confirmed permissions.
-	PackageRequestLimit = (maxZip*4+2)/3 + maxPackage + 64<<10
+	// PackageRequestLimit includes JSON escaping, file paths, and confirmed permissions.
+	PackageRequestLimit = 6*maxPackage + 1<<20
 	maxBody             = 1 << 20
 	minPollSeconds      = 60
 	maxPollSeconds      = 86400
@@ -43,40 +39,27 @@ var (
 
 // Builtin supplies one embedded package without an import from the host to the plugin.
 type Builtin struct {
+	Source           []byte
 	Manifest, Script []byte
 }
 
 type bundle struct {
-	view                      api.PluginPackageView
-	archive, manifest, script []byte
+	view             api.PluginPackageView
+	manifest, script []byte
 }
 
-func (b Builtin) zip() ([]byte, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for _, file := range []struct {
-		name string
-		data []byte
-	}{{"plugin.json", b.Manifest}, {"index.js", b.Script}} {
-		w, err := zw.Create(file.name)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := w.Write(file.data); err != nil {
-			return nil, err
-		}
+func (b Builtin) bundle() (bundle, error) {
+	if len(b.Manifest) == 0 || len(b.Script) == 0 || len(b.Manifest)+len(b.Script) > maxPackage {
+		return bundle{}, errors.New("package must contain non-empty manifest and script within 5 MiB")
 	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	h := sha256.New()
+	_, _ = h.Write(b.Manifest)
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(b.Script)
+	return validatedBundle(b.Manifest, b.Script, hex.EncodeToString(h.Sum(nil)))
 }
 
-func unpack(archive []byte) (bundle, error) {
-	manifest, script, err := packageFiles(archive)
-	if err != nil {
-		return bundle{}, err
-	}
+func validatedBundle(manifest, script []byte, digest string) (bundle, error) {
 	if !utf8.Valid(script) {
 		return bundle{}, errors.New("index.js must be UTF-8")
 	}
@@ -103,53 +86,7 @@ func unpack(archive []byte) (bundle, error) {
 			}
 		}
 	}
-	digest := sha256.Sum256(archive)
-	return bundle{view: api.PluginPackageView{Manifest: m, Digest: hex.EncodeToString(digest[:]), Permissions: permissions(m)}, archive: archive, manifest: manifest, script: script}, nil
-}
-
-func packageFiles(archive []byte) (manifest, script []byte, err error) {
-	if len(archive) > maxZip {
-		return nil, nil, errors.New("ZIP exceeds the upload limit")
-	}
-	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil {
-		return nil, nil, fmt.Errorf("open ZIP: %w", err)
-	}
-	if len(zr.File) != 2 {
-		return nil, nil, errors.New("ZIP must contain only plugin.json and index.js")
-	}
-	remaining := int64(maxPackage)
-	for _, f := range zr.File {
-		var dst *[]byte
-		switch f.Name {
-		case "plugin.json":
-			dst = &manifest
-		case "index.js":
-			dst = &script
-		default:
-			return nil, nil, errors.New("ZIP must contain only plugin.json and index.js")
-		}
-		if *dst != nil || !f.Mode().IsRegular() || f.UncompressedSize64 == 0 {
-			return nil, nil, fmt.Errorf("ZIP must contain one non-empty regular %s", f.Name)
-		}
-		if f.UncompressedSize64 > uint64(remaining) {
-			return nil, nil, errors.New("unpacked package exceeds 5 MiB")
-		}
-		r, err := f.Open()
-		if err != nil {
-			return nil, nil, err
-		}
-		data, readErr := io.ReadAll(io.LimitReader(r, remaining+1))
-		if err := errors.Join(readErr, r.Close()); err != nil {
-			return nil, nil, err
-		}
-		remaining -= int64(len(data))
-		if remaining < 0 {
-			return nil, nil, errors.New("unpacked package exceeds 5 MiB")
-		}
-		*dst = data
-	}
-	return manifest, script, nil
+	return bundle{view: api.PluginPackageView{Manifest: m, Digest: digest, Permissions: permissions(m)}, manifest: manifest, script: script}, nil
 }
 
 func decodeBase64(encoded string, limit int) ([]byte, error) {
@@ -175,7 +112,7 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 		Tools      *api.PluginToolsModule       `json:"tools"`
 	}
 	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
-		return api.PluginManifest{}, errors.New("plugin.json has an invalid or unknown field")
+		return api.PluginManifest{}, errors.New("plugin declaration has an invalid or unknown field")
 	}
 	m := api.PluginManifest{ApiVersion: raw.APIVersion, Name: raw.Name, Version: raw.Version, Sources: (*api.PluginSourcesModule)(raw.Sources), Tools: raw.Tools}
 	if m.ApiVersion != 2 || !pluginName.MatchString(m.Name) || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 || m.Sources == nil && m.Tools == nil {
@@ -190,8 +127,13 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 			poll != nil && (poll.IntervalSeconds < minPollSeconds || poll.IntervalSeconds > maxPollSeconds) {
 			return m, errors.New("the Sources module requires a webhook with maxBody from 1 byte to 1 MiB, a poll every 60 to 86400 seconds, or both")
 		}
-		if fetch := sources.Fetch; fetch != nil && (poll == nil || len(fetch.Origins) < 1 || len(fetch.Origins) > 16 || !validSet(fetch.Origins, validOrigin)) {
-			return m, errors.New("the Sources fetch configuration requires a poll and 1 to 16 distinct HTTPS origins")
+		if fetch := sources.Fetch; fetch != nil {
+			if poll == nil || fetch.Targets != nil && (len(fetch.Origins) != 0 || fetch.AllowPrivateNetwork != nil) {
+				return m, errors.New("sources fetch requires a poll and one fetch allowlist")
+			}
+			if err := checkFetch(sourceFetch(fetch)); err != nil {
+				return m, err
+			}
 		}
 	}
 	return m, checkTools(m)
@@ -219,24 +161,16 @@ func checkTools(m api.PluginManifest) error {
 	if err := checkModuleConfig(module.Config); err != nil {
 		return err
 	}
-	if fetch := module.Fetch; fetch != nil {
-		origins := make([]string, 0, len(fetch.Origins))
-		for _, target := range fetch.Origins {
-			origins = append(origins, target.Origin)
-			if len(target.Methods) == 0 || !validSet(target.Methods, func(method api.PluginToolsFetchOriginsMethods) bool {
-				return slices.Contains(fetchMethods, string(method))
-			}) {
-				return errors.New("the Tools fetch configuration requires a distinct method allowlist for each origin")
-			}
-		}
-		if len(origins) < 1 || len(origins) > 16 || !validSet(origins, validOrigin) {
-			return errors.New("the Tools fetch configuration requires 1 to 16 distinct HTTPS origins")
-		}
+	if err := checkFetch(module.Fetch); err != nil {
+		return err
 	}
 	list := tools(m)
 	names := make([]string, len(list))
 	for i, tool := range list {
 		names[i] = tool.Name
+		if tool.Approval != nil && string(*tool.Approval) != "always" {
+			return errors.New("tool approval must be always")
+		}
 		if !toolName.MatchString(tool.Name) || len(m.Name)+1+len(tool.Name) > 64 || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 1024 {
 			return errors.New("each tool requires a name like file_ticket (up to 32 characters, and up to 64 with the plugin name) and a description up to 1024 bytes")
 		}
@@ -246,6 +180,24 @@ func checkTools(m api.PluginManifest) error {
 	}
 	if len(list) == 0 || len(list) > maxTools || !validSet(names, func(string) bool { return true }) {
 		return errors.New("the Tools module requires 1 to 16 tools with distinct names")
+	}
+	return nil
+}
+
+func checkFetch(fetch *api.PluginToolsFetch) error {
+	if fetch != nil {
+		origins := make([]string, 0, len(fetch.Origins))
+		for _, target := range fetch.Origins {
+			origins = append(origins, target.Origin)
+			if len(target.Methods) == 0 || !validSet(target.Methods, func(method api.PluginToolsFetchOriginsMethods) bool {
+				return slices.Contains(fetchMethods, string(method))
+			}) {
+				return errors.New("fetch requires a distinct method allowlist for each origin")
+			}
+		}
+		if len(origins) < 1 || len(origins) > 16 || !validSet(origins, func(origin string) bool { return validFetchOrigin(origin, privateNetwork(fetch.AllowPrivateNetwork)) }) {
+			return errors.New("fetch requires 1 to 16 distinct origins; HTTP requires allowPrivateNetwork")
+		}
 	}
 	return nil
 }
@@ -276,11 +228,10 @@ func validSet[T comparable](set []T, valid func(T) bool) bool {
 	return true
 }
 
-// validOrigin accepts only the canonical form, so the confirmed text is the text that the host compares.
-func validOrigin(s string) bool {
+func validFetchOrigin(s string, allowPrivate bool) bool {
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Path == "" && u.RawQuery == "" &&
-		!u.ForceQuery && u.Fragment == "" && origin(u) == s
+	return err == nil && (u.Scheme == "https" || allowPrivate && u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.Path == "" && u.RawQuery == "" &&
+		!u.ForceQuery && u.Fragment == "" && fetchOrigin(u) == s
 }
 
 // origin is the scheme and the lowercase host, with a port only when it is not 443.
@@ -289,20 +240,34 @@ func origin(u *url.URL) string {
 	return u.Scheme + "://" + host
 }
 
+func sourceHandlers(m api.PluginManifest) (handlers struct{ Webhook, Poll bool }) {
+	if m.Sources != nil {
+		handlers.Webhook = m.Sources.Webhook != nil
+		handlers.Poll = m.Sources.Poll != nil
+	}
+	return
+}
+
 func permissions(m api.PluginManifest) api.PluginPermissions {
 	var out api.PluginPermissions
-	if m.Sources != nil {
+	if module := m.Sources; module != nil {
 		out.Sources = &struct {
 			Fetch   *api.PluginSourcesFetch `json:"fetch,omitempty"`
 			Secrets []string                `json:"secrets"`
-		}{Fetch: m.Sources.Fetch, Secrets: m.Sources.Config.Secrets}
+		}{Fetch: module.Fetch, Secrets: module.Config.Secrets}
 	}
-	if m.Tools != nil {
-		names := make([]string, 0, len(m.Tools.Definitions))
+	if module := m.Tools; module != nil {
+		out.Tools = &api.PluginToolsPermissions{Fetch: module.Fetch, Secrets: module.Config.Secrets, Tools: []string{}}
+		var approvals []string
 		for _, tool := range tools(m) {
-			names = append(names, tool.Name)
+			out.Tools.Tools = append(out.Tools.Tools, tool.Name)
+			if tool.Approval != nil {
+				approvals = append(approvals, tool.Name)
+			}
 		}
-		out.Tools = &api.PluginToolsPermissions{Fetch: m.Tools.Fetch, Secrets: m.Tools.Config.Secrets, Tools: names}
+		if len(approvals) > 0 {
+			out.Tools.AlwaysApprove = &approvals
+		}
 	}
 	return out
 }
@@ -311,6 +276,8 @@ func samePermissions(a, b api.PluginPermissions) bool {
 	return subsetSources(a, b) && subsetSources(b, a) && subsetTools(a, b) && subsetTools(b, a)
 }
 
+func privateNetwork(p *bool) bool { return p != nil && *p }
+
 func subsetSources(a, b api.PluginPermissions) bool {
 	if a.Sources == nil {
 		return true
@@ -318,7 +285,24 @@ func subsetSources(a, b api.PluginPermissions) bool {
 	if b.Sources == nil || !subset(a.Sources.Secrets, b.Sources.Secrets) {
 		return false
 	}
-	return a.Sources.Fetch == nil || b.Sources.Fetch != nil && subset(a.Sources.Fetch.Origins, b.Sources.Fetch.Origins)
+	return subsetFetch(sourceFetch(a.Sources.Fetch), sourceFetch(b.Sources.Fetch))
+}
+
+func sourceFetch(fetch *api.PluginSourcesFetch) *api.PluginToolsFetch {
+	if fetch == nil {
+		return nil
+	}
+	if fetch.Targets != nil {
+		return fetch.Targets
+	}
+	out := &api.PluginToolsFetch{AllowPrivateNetwork: fetch.AllowPrivateNetwork}
+	for _, origin := range fetch.Origins {
+		out.Origins = append(out.Origins, struct {
+			Methods []api.PluginToolsFetchOriginsMethods `json:"methods"`
+			Origin  string                               `json:"origin"`
+		}{Methods: []api.PluginToolsFetchOriginsMethods{"GET", "HEAD"}, Origin: origin})
+	}
+	return out
 }
 
 func subsetTools(a, b api.PluginPermissions) bool {
@@ -328,20 +312,31 @@ func subsetTools(a, b api.PluginPermissions) bool {
 	if b.Tools == nil || !subset(a.Tools.Secrets, b.Tools.Secrets) || !subset(a.Tools.Tools, b.Tools.Tools) {
 		return false
 	}
-	if a.Tools.Fetch == nil {
+	if b.Tools.AlwaysApprove != nil {
+		for _, tool := range *b.Tools.AlwaysApprove {
+			if slices.Contains(a.Tools.Tools, tool) && (a.Tools.AlwaysApprove == nil || !slices.Contains(*a.Tools.AlwaysApprove, tool)) {
+				return false
+			}
+		}
+	}
+	return subsetFetch(a.Tools.Fetch, b.Tools.Fetch)
+}
+
+func subsetFetch(a, b *api.PluginToolsFetch) bool {
+	if a == nil {
 		return true
 	}
-	if b.Tools.Fetch == nil {
+	if b == nil || privateNetwork(a.AllowPrivateNetwork) && !privateNetwork(b.AllowPrivateNetwork) {
 		return false
 	}
-	for _, target := range a.Tools.Fetch.Origins {
-		index := slices.IndexFunc(b.Tools.Fetch.Origins, func(t struct {
+	for _, target := range a.Origins {
+		index := slices.IndexFunc(b.Origins, func(t struct {
 			Methods []api.PluginToolsFetchOriginsMethods `json:"methods"`
 			Origin  string                               `json:"origin"`
 		}) bool {
 			return t.Origin == target.Origin
 		})
-		if index < 0 || !subset(target.Methods, b.Tools.Fetch.Origins[index].Methods) {
+		if index < 0 || !subset(target.Methods, b.Origins[index].Methods) {
 			return false
 		}
 	}

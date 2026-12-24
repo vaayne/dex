@@ -1,7 +1,6 @@
 package pluginhost
 
 import (
-	"encoding/base64"
 	"errors"
 	"path/filepath"
 	"strconv"
@@ -28,23 +27,20 @@ func TestUserInstallsOnlyToolsWithAHandlerAndAValidSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	host, err := New(conn, event.New(conn, task.New(conn, func(int64) {})), vaulttest.Open(t, conn, dir), dir, nil, nil)
+	host, err := New(t.Context(), conn, event.New(conn, task.New(conn, func(int64) {})), vaulttest.Open(t, conn, dir), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer host.Close()
 
-	inspect := func(definitions string) (api.PluginPackageView, string, error) {
-		archive, err := (Builtin{Manifest: []byte(strings.Replace(toolManifest, "%s", definitions, 1)), Script: []byte(toolScript)}).zip()
+	entry := "index.js"
+	inspect := func(definitions string) (api.PluginPackageView, map[string]string, error) {
+		files := sourceFixture(strings.Replace(toolManifest, "%s", definitions, 1), toolScript)
+		resp, err := host.InspectPlugin(t.Context(), api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Entry: &entry, Files: &files}})
 		if err != nil {
-			t.Fatal(err)
+			return api.PluginPackageView{}, files, err
 		}
-		pkg := base64.StdEncoding.EncodeToString(archive)
-		resp, err := host.InspectPlugin(t.Context(), api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Package: &pkg}})
-		if err != nil {
-			return api.PluginPackageView{}, pkg, err
-		}
-		return api.PluginPackageView(resp.(api.InspectPlugin200JSONResponse)), pkg, nil
+		return api.PluginPackageView(resp.(api.InspectPlugin200JSONResponse)), files, nil
 	}
 	tool := func(name, parameters string) string {
 		return `{"name":"` + name + `","description":"File a ticket.","parameters":` + parameters + `}`
@@ -71,15 +67,9 @@ func TestUserInstallsOnlyToolsWithAHandlerAndAValidSchema(t *testing.T) {
 		}
 	}
 
-	// When a package declares one function that the script does not implement, installation fails.
-	missing, pkg, err := inspect(`[` + tool("file", object) + `,` + tool("close", object) + `]`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.InstallPlugin(t.Context(), api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{
-		Package: &pkg, Digest: missing.Digest, Permissions: missing.Permissions,
-	}}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("a missing tool function must fail installation: %v", err)
+	// When a package declares a function that the source does not implement, inspection fails.
+	if _, _, err := inspect(`[` + tool("file", object) + `,` + tool("close", object) + `]`); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a missing tool handler must fail inspection: %v", err)
 	}
 
 	// Then a pure Tools package installs after the Owner confirms its tool.
@@ -88,7 +78,7 @@ func TestUserInstallsOnlyToolsWithAHandlerAndAValidSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := host.InstallPlugin(t.Context(), api.InstallPluginRequestObject{Body: &api.InstallPluginJSONRequestBody{
-		Package: &pkg, Digest: view.Digest, Permissions: view.Permissions,
+		Entry: &entry, Files: &pkg, Digest: view.Digest, Permissions: view.Permissions,
 	}}); err != nil {
 		t.Fatal(err)
 	}

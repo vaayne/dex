@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/plugins/rss"
+	"github.com/vaayne/dex/plugins"
 )
 
 func TestUserPreviewsAndDeletesASourceWhileKeepingHistory(t *testing.T) {
@@ -151,15 +151,11 @@ func TestUserConfirmsAnExpandedModuleBeforeItResumes(t *testing.T) {
 func TestUserRSSSubscriptionRecordsOnlyItemsAfterTheBaseline(t *testing.T) {
 	h := newPollHost(t)
 	ctx := t.Context()
-	pkg, err := (Builtin{Manifest: rss.Manifest, Script: rss.Script}).zip()
+	compiled, err := h.compileSource(ctx, "rss.ts", map[string]string{"rss.ts": string(plugins.Source("rss"))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundle, err := unpack(pkg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.builtins["rss"] = bundle
+	h.builtins["rss"] = compiled
 	confirmed, err := h.InspectPlugin(ctx, api.InspectPluginRequestObject{Body: &api.PluginPackageInput{Builtin: new("rss")}})
 	if err != nil {
 		t.Fatal(err)

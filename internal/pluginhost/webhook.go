@@ -137,7 +137,8 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A public request must not make Dex call other hosts, so a webhook has no dex.fetch.
-	result, err := s.execute(callContext(ctx, manifest.Name, in.secrets, nil), in.script, callWebhook, data, webhookTimeout)
+	vmCtx := callContext(ctx, manifest.Name, in.secrets, nil)
+	result, err := s.execute(vmCtx, in.script, callWebhook, data, webhookTimeout)
 	if isBudgetError(err) {
 		http.Error(w, vmbudget.ErrFull.Error(), http.StatusServiceUnavailable)
 		return
@@ -195,14 +196,10 @@ func (s *Service) prepare(ctx context.Context, state sqlc.GetSourceStateRow, man
 	if err != nil {
 		return callInput{}, err
 	}
-	if current.PluginGeneration != state.PluginGeneration || current.Source.Generation != row.Generation {
+	if current.Digest != state.Digest || current.PluginGeneration != state.PluginGeneration || current.Source.Generation != row.Generation {
 		return callInput{}, errStale
 	}
-	archive, err := s.q.GetPluginPackage(ctx, sqlc.GetPluginPackageParams{Name: row.PluginName, Digest: state.Digest})
-	if err != nil {
-		return callInput{}, err
-	}
-	_, script, err := packageFiles(archive)
+	script, err := s.q.GetPluginPackage(ctx, sqlc.GetPluginPackageParams{Name: row.PluginName, Digest: state.Digest})
 	if err != nil {
 		return callInput{}, err
 	}
