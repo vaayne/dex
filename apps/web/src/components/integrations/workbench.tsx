@@ -117,30 +117,22 @@ export function AttentionBanner({
 }
 
 export function WorkbenchEmpty({
-  icon,
   title,
   description,
   action,
 }: {
-  icon: ReactNode;
   title: string;
-  description: ReactNode;
+  description?: ReactNode;
   action?: ReactNode;
 }) {
   return (
-    <WorkbenchSurface className="px-5 py-6">
+    <WorkbenchSurface className="px-4 py-4">
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <span
-            aria-hidden
-            className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground"
-          >
-            {icon}
-          </span>
-          <div className="min-w-0 space-y-1">
-            <h3 className="text-sm font-medium text-foreground">{title}</h3>
+        <div className="min-w-0 space-y-1">
+          <h3 className="text-sm font-medium text-foreground">{title}</h3>
+          {description ? (
             <div className="text-xs leading-relaxed text-muted-foreground">{description}</div>
-          </div>
+          ) : null}
         </div>
         {action ? <div className="shrink-0">{action}</div> : null}
       </div>

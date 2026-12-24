@@ -174,7 +174,10 @@ test("uses the single-page Bot settings profile and unified Secrets", async ({ a
   await expect(browser).toHaveURL("/b/default/bot");
 
   await expect(screen.getByRole("link", /Inherited shared secrets/)).toHaveCount(0);
-  await screen.getByRole("link", /MCP, Skills, Plugins, and Secrets/).tap();
+  await screen
+    .getByRole("main")
+    .getByRole("link", /^Integrations/)
+    .tap();
   await expect(browser).toHaveURL("/b/default/integrations");
   const tabs = screen.getByRole("group", "Integration section");
   await expect(tabs.getByRole("button")).toHaveCount(4);
@@ -216,10 +219,12 @@ test("sets an API model context window and clears a Bot override back to inherit
   try {
     await screen.getByRole("button", /^(Choose|Change) model$/).click();
     await screen.getByRole("option", /window-small/i).click();
-    await expect(screen.getByText("faux/window-small")).toBeVisible();
+    await expect(screen.getByRole("button", "Change model", { exact: true })).toHaveText("window-small");
+    await expect(screen.getByText("faux", { exact: true })).toBeVisible();
     await screen.getByRole("button", /^(Choose|Change) fallback$/).click();
     await screen.getByRole("option").getByText("echo", { exact: true }).click();
-    await expect(screen.getByText("faux/echo", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", "Change fallback", { exact: true })).toHaveText("echo");
+    await expect(screen.getByText("faux", { exact: true })).toHaveCount(2);
     await edit.click();
     await expect(save).toBeHidden();
     await input.fill("64000");

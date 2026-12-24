@@ -333,17 +333,9 @@ export function AboutPage() {
   }
 
   return (
-    <SettingsPage
-      page="/settings/about"
-      title="About"
-      description={
-        appInfo
-          ? "App version, server status, upgrades, backups, and recent logs."
-          : "Server status, upgrades, backups, and recent logs."
-      }
-    >
+    <SettingsPage page="/settings/about" title="About">
       {appInfo ? (
-        <Section title="This app" caption="Dex native client running on this device.">
+        <Section title="This app">
           <div className="flex flex-col gap-3">
             <Panel>
               <Facts rows={appFacts} />
@@ -381,10 +373,7 @@ export function AboutPage() {
         </Section>
       ) : null}
 
-      <Section
-        title="This server"
-        caption="Check for releases, switch between stable and release candidates, or restart the server in place."
-      >
+      <Section title="This server">
         {health.isPending && status.isPending ? (
           <Loading />
         ) : (health.isError || status.isError) && !reconnecting ? (
@@ -582,7 +571,7 @@ export function AboutPage() {
 
       <Section
         title="Database backups"
-        caption="Upgrades back up control.sqlite automatically before replacing the binary. You can also take a hot backup anytime."
+        caption="Upgrades back up control.sqlite before replacing the binary."
       >
         <div className="flex flex-col gap-3">
           {backup.isError ? <Failure title="Could not create backup" error={backup.error} /> : null}
@@ -623,7 +612,7 @@ export function AboutPage() {
         </div>
       </Section>
 
-      <Section title="Recent logs" caption="In-memory ring buffer of recent dex server log records.">
+      <Section title="Recent logs" caption="Server logs are held in memory.">
         <Panel>
           <div className="flex items-center justify-between gap-2 px-4 py-3">
             <span className="text-xs text-muted-foreground">
@@ -690,7 +679,7 @@ export function AboutPage() {
         </Panel>
       </Section>
 
-      <Section title="Files" caption="Everything is in the data directory.">
+      <Section title="Files">
         {health.data ? (
           <Panel>
             <Facts

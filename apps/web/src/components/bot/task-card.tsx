@@ -359,13 +359,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
             <StatusLead status={status} beaconTone={meta.beaconTone} />
             <span>{meta.label}</span>
           </span>
-          <span aria-hidden className="text-muted-foreground/50">
-            ·
-          </span>
+
           <span className="shrink-0 font-mono font-semibold text-muted-foreground tabular-nums">{key}</span>
-          <span aria-hidden className="text-muted-foreground/50">
-            ·
-          </span>
+
           <span className="inline-flex min-w-0 items-center gap-1">
             <BotAvatar bot={assigneeBot} className="size-4 rounded-sm" />
             <span className="max-w-24 truncate sm:max-w-32">{assigneeBot.name}</span>
@@ -493,7 +489,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-orange-tint/50 px-2.5 py-2 text-xs text-foreground"
         >
-          <span>Unresolved blockers remain. Click Approve anyway to force close.</span>
+          <span>Approving closes this task with unresolved blockers.</span>
           <Button type="button" size="xs" variant="ghost" onClick={() => setConfirmForceApprove(false)}>
             Cancel
           </Button>

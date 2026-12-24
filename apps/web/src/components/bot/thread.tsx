@@ -187,17 +187,9 @@ export function ChildCard({ child }: { child: ChildThread }) {
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           <StateBadge state={state} connection={connection} />
-          <span aria-hidden className="text-xs text-muted-foreground/50">
-            ·
-          </span>
           <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{child.title}</span>
           {other ? (
-            <>
-              <span aria-hidden className="text-xs text-muted-foreground/50">
-                ·
-              </span>
-              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{other}</span>
-            </>
+            <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{other}</span>
           ) : null}
         </div>
         <ThreadOpen

@@ -1,6 +1,6 @@
 import type { Channels as Settings, TelegramOptions } from "../api/generated/types.gen";
 import { useBotId } from "../lib/bot-scope";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
@@ -20,11 +20,9 @@ import { Confirm } from "../components/confirm";
 import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Input, SavedSecret, Select, Textarea } from "../components/form";
-import { Facts, Mono, Note, Panel, Section } from "../components/page";
+import { Facts, FramedPage, Mono, Note, Panel, Section } from "../components/page";
 import { Button } from "../components/ui/button";
 import {
-  ChannelFrame,
-  ChannelIcon,
   ChannelState,
   HowToUse,
   Notifications,
@@ -39,23 +37,23 @@ import { TelegramManagedCreation, TelegramManagerSettings } from "../components/
 
 function ChannelRow({ channel, text, state }: { channel: ChannelId; text: string; state: string }) {
   const botId = useBotId();
+  const detailId = useId();
 
   return (
-    <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-      <ChannelIcon channel={channel} />
-      <span className="min-w-0 flex-1">
-        <Link
-          to="/b/$botId/channels/$channelId"
-          params={{ botId, channelId: channel }}
-          className="block w-fit text-sm font-medium text-foreground hover:underline"
-        >
-          {channelInfo[channel].name}
-        </Link>
-        <span className="block text-xs text-muted-foreground">{text}</span>
+    <Link
+      to="/b/$botId/channels/$channelId"
+      params={{ botId, channelId: channel }}
+      aria-label={channelInfo[channel].name}
+      aria-describedby={detailId}
+      className="flex min-h-[52px] items-center gap-2 px-4 py-2 hover:bg-accent"
+    >
+      <span className="flex-1 text-sm font-medium">{channelInfo[channel].name}</span>
+      <span id={detailId} className="flex items-center gap-2 text-xs text-muted-foreground">
+        {text}
+        <ChannelState channel={channel} state={state} />
       </span>
-      <ChannelState channel={channel} state={state} />
-      <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
-    </div>
+      <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+    </Link>
   );
 }
 
@@ -75,31 +73,16 @@ function ChannelsSection({ settings }: { settings: Settings }) {
   });
 
   return (
-    <div id="channels">
-      <Section title="Channels" caption="Connect this Bot to private channels. Channel chats share Main.">
+    <div id="channels" className="pb-5">
+      <Section title="Channels" caption="Private chats share Main.">
         <Panel>
           <div className="divide-y divide-border">
-            <ChannelRow
-              channel="telegram"
-              text="Private messages from allowed people."
-              state={current.telegram.status.state}
-            />
-            <ChannelRow
-              channel="wechat"
-              text="Private messages from the paired owner."
-              state={current.wechat.status.state}
-            />
-            <ChannelRow
-              channel="feishu"
-              text="Private messages from the paired owner."
-              state={current.feishu.status}
-            />
+            <ChannelRow channel="telegram" text="Allowed users only" state={current.telegram.status.state} />
+            <ChannelRow channel="wechat" text="Paired owner only" state={current.wechat.status.state} />
+            <ChannelRow channel="feishu" text="Paired owner only" state={current.feishu.status} />
           </div>
           <div className="border-t border-border p-4">
-            <Field
-              label="Primary notification channel"
-              hint="Automations can follow this default or choose another authorized recipient."
-            >
+            <Field label="Primary notification channel" hint="Automations can override this default.">
               {({ id, describedBy }) => (
                 <Select
                   id={id}
@@ -133,20 +116,13 @@ export function BotChannelsSection() {
   return <WithChannels>{(settings) => <ChannelsSection settings={settings} />}</WithChannels>;
 }
 
-const descriptions: Record<ChannelId, string> = {
-  telegram: "Talk to dex from your phone through your own Telegram bot.",
-  wechat: "Talk to dex in a private WeChat chat. Scan once to connect.",
-  feishu: "Talk to dex in a private Feishu or Lark chat.",
-};
-
 export function ChannelPage({ channel }: { channel: ChannelId }) {
   const botId = useBotId();
   const saved = useQuery({ ...getChannelsOptions({ path: { botId } }), refetchInterval: 3000 });
   const data = saved.data;
-  const state = data && (channel === "feishu" ? data.feishu.status : data[channel].status.state);
 
   return (
-    <ChannelFrame channel={channel} state={state} description={descriptions[channel]}>
+    <FramedPage titleInBotBreadcrumb title={channelInfo[channel].name}>
       {data ? (
         channel === "telegram" ? (
           <Telegram settings={data} />
@@ -160,7 +136,7 @@ export function ChannelPage({ channel }: { channel: ChannelId }) {
       ) : (
         <Loading />
       )}
-    </ChannelFrame>
+    </FramedPage>
   );
 }
 
@@ -186,11 +162,14 @@ function Telegram({ settings }: { settings: Settings }) {
       <Section
         title="Connection"
         action={
-          telegram.enabled ? (
-            <Button size="sm" variant="secondary" onClick={() => setEdit(true)}>
-              Edit
-            </Button>
-          ) : null
+          <div className="flex items-center gap-2">
+            <ChannelState channel="telegram" state={telegram.status.state} />
+            {telegram.enabled ? (
+              <Button size="sm" variant="secondary" onClick={() => setEdit(true)}>
+                Edit
+              </Button>
+            ) : null}
+          </div>
         }
       >
         {telegram.enabled ? (

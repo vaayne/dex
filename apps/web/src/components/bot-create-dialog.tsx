@@ -79,7 +79,6 @@ function CreateForm({
   return (
     <AdaptiveOverlay
       title="Create bot"
-      description="Each bot has its own timeline, instructions and model."
       pending={create.isPending}
       onClose={onClose}
       footer={

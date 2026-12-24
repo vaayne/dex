@@ -25,7 +25,7 @@ import { formatDuration } from "../lib/sessions";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Confirm } from "../components/confirm";
 import { AutomationDialog } from "../components/automation-dialog";
-import { Empty, FramedPage, Note, Panel, Section } from "../components/page";
+import { Empty, FramedPage, Note, Panel } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Switch } from "../components/ui/switch";
@@ -132,11 +132,7 @@ export function AutomationsPage({
   onBotFilterChange?: (bot?: string) => void;
 }) {
   return (
-    <FramedPage
-      headerTitle="Automations"
-      title="Automations"
-      description="Prompts that bots run on a schedule. Each run has its own record."
-    >
+    <FramedPage headerTitle="Automations" title="Automations">
       <AutomationsSection botFilter={botFilter} onBotFilterChange={onBotFilterChange} />
     </FramedPage>
   );
@@ -175,7 +171,7 @@ function AutomationsSection({
         <div
           role="group"
           aria-label="Filter automations by bot"
-          className="mb-5 flex flex-wrap items-center gap-1.5"
+          className="mb-3 flex flex-wrap items-center gap-1.5"
         >
           <button
             type="button"
@@ -213,76 +209,71 @@ function AutomationsSection({
           })}
         </div>
       ) : null}
-      <Section
-        title={activeBot ? `${activeBot.name} automations` : "All automations"}
-        caption={`${on} of ${list.length} on. Open one to see its runs.`}
-        action={
-          <Button disabled={!bots.isSuccess || noModel} onClick={() => setCreate(true)}>
-            New automation
-          </Button>
-        }
-      >
-        {automations.isPending ? (
-          <Loading />
-        ) : automations.isError ? (
-          <Failure
-            title="Could not load automations"
-            error={automations.error}
-            retry={() => void automations.refetch()}
-          />
-        ) : list.length ? (
-          <Panel>
-            <ul ref={listRef} className="divide-y divide-border">
-              {list.map((automation) => {
-                const ownerBot = botById.get(automation.botId);
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <span className="text-xs text-muted-foreground">
+          {list.length ? `${on} of ${list.length} on` : null}
+        </span>
+        <Button disabled={!bots.isSuccess || noModel} onClick={() => setCreate(true)}>
+          New automation
+        </Button>
+      </div>
+      {automations.isPending ? (
+        <Loading />
+      ) : automations.isError ? (
+        <Failure
+          title="Could not load automations"
+          error={automations.error}
+          retry={() => void automations.refetch()}
+        />
+      ) : list.length ? (
+        <Panel>
+          <ul ref={listRef} className="divide-y divide-border">
+            {list.map((automation) => {
+              const ownerBot = botById.get(automation.botId);
 
-                return (
-                  <li key={automation.id} className="flex items-start gap-3 px-4 py-3">
-                    <Link
-                      data-list-row
-                      to="/b/$botId/automations/$automationId"
-                      params={{ botId: automation.botId, automationId: automation.id }}
-                      className="group min-w-0 flex-1"
-                    >
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere] group-hover:underline">
-                          {automation.name}
+              return (
+                <li key={automation.id} className="flex items-start gap-3 px-4 py-3">
+                  <Link
+                    data-list-row
+                    to="/b/$botId/automations/$automationId"
+                    params={{ botId: automation.botId, automationId: automation.id }}
+                    className="group min-w-0 flex-1"
+                  >
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere] group-hover:underline">
+                        {automation.name}
+                      </span>
+                      {!botFilter && ownerBot ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                          <BotAvatar bot={ownerBot} className="size-5 text-xs" />
+                          <span>{ownerBot.name}</span>
                         </span>
-                        {!botFilter && ownerBot ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                            <BotAvatar bot={ownerBot} className="size-5 text-xs" />
-                            <span>{ownerBot.name}</span>
-                          </span>
-                        ) : null}
-                        {automation.lastRun && automation.lastRun.status !== "done" ? (
-                          <Badge
-                            variant={automation.lastRun.status === "failed" ? "destructive" : "outline"}
-                            className={`h-5 shrink-0 px-2 text-xs ${automation.lastRun.status === "running" ? "border-orange/30 bg-orange-tint text-orange" : ""}`}
-                          >
-                            Last run {runLabel[automation.lastRun.status].toLowerCase()}
-                          </Badge>
-                        ) : null}
-                      </span>
-                      <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                        <span>{scheduleText(automation.schedule, automation.timeZone)}</span>
-                        <span>{sessionText(automation)}</span>
-                        <span className="font-mono text-xs tabular-nums">{nextText(automation)}</span>
-                      </span>
-                    </Link>
-                    <EnabledSwitch automation={automation} />
-                  </li>
-                );
-              })}
-            </ul>
-          </Panel>
-        ) : (
-          <Empty title="No automations yet">
-            {noModel
-              ? "Choose a bot model first. Automations use the same model as every session."
-              : "Create one to run a prompt every few minutes, every day, on some weekdays, or once."}
-          </Empty>
-        )}
-      </Section>
+                      ) : null}
+                      {automation.lastRun && automation.lastRun.status !== "done" ? (
+                        <Badge
+                          variant={automation.lastRun.status === "failed" ? "destructive" : "outline"}
+                          className={`h-5 shrink-0 px-2 text-xs ${automation.lastRun.status === "running" ? "border-orange/30 bg-orange-tint text-orange" : ""}`}
+                        >
+                          Last run {runLabel[automation.lastRun.status].toLowerCase()}
+                        </Badge>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                      <span>{scheduleText(automation.schedule, automation.timeZone)}</span>
+                      <span>{sessionText(automation)}</span>
+                      <span className="font-mono text-xs tabular-nums">{nextText(automation)}</span>
+                    </span>
+                  </Link>
+                  <EnabledSwitch automation={automation} />
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
+      ) : (
+        <Empty title="No automations yet">{noModel ? "Choose a bot model first." : null}</Empty>
+      )}
+
       {create ? (
         <AutomationDialog
           botId={defaultCreateBotId}
@@ -380,17 +371,17 @@ const eachRun = [
   {
     value: "new",
     label: "Start fresh",
-    hint: "Each run starts with no earlier conversation. Bot memory still loads.",
+    hint: "Keeps Bot memory.",
   },
   {
     value: "reuse",
     label: "Continue from last run",
-    hint: "The bot sees earlier runs. The context grows. A busy session skips the run.",
+    hint: "Skips a run if the session is busy.",
   },
   {
     value: "session",
     label: "Use an existing session",
-    hint: "Runs join the chosen session as follow-ups.",
+    hint: "Sends a follow-up.",
   },
 ] as const;
 
@@ -409,9 +400,7 @@ function Rail({ automation, onEdit }: { automation: Automation; onEdit: () => vo
       <Button size="sm" variant="outline" className="self-start" onClick={onEdit}>
         Edit instructions
       </Button>
-      <h2 className="mt-2 border-t border-border pt-3 text-xs tracking-wide text-muted-foreground uppercase">
-        Each run
-      </h2>
+      <h2 className="mt-2 text-xs tracking-wide text-muted-foreground uppercase">Each run</h2>
       <div role="group" aria-label="Each run" className="flex flex-col gap-1.5">
         {eachRun.map((mode) => {
           const on = automation.session === mode.value;
@@ -434,9 +423,6 @@ function Rail({ automation, onEdit }: { automation: Automation; onEdit: () => vo
         })}
       </div>
       {update.isError ? <Failure title="Could not change the setting" error={update.error} /> : null}
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Each run is still its own run record. This page lists them in one place.
-      </p>
     </aside>
   );
 }
@@ -633,9 +619,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
                 />
               ))}
               {!history.length ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">
-                  No runs yet. Use Run now to try the prompt.
-                </p>
+                <p className="py-6 text-center text-xs text-muted-foreground">No runs yet.</p>
               ) : null}
             </>
           )}

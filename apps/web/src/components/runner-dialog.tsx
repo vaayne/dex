@@ -38,10 +38,10 @@ import { Textarea } from "./ui/textarea";
 export const runnerChoices = {
   runner: {
     title: "Connect a Machine",
-    hint: "Recommended · Outbound pairing for Linux or macOS",
+    hint: "Linux or macOS · Outbound pairing",
     icon: Laptop,
   },
-  ssh: { title: "SSH Host", hint: "Import from ~/.ssh/config or enter a host", icon: SquareTerminal },
+  ssh: { title: "SSH Host", hint: "Host or ~/.ssh/config", icon: SquareTerminal },
   e2b: { title: "Sandbox", hint: "E2B Cloud, Local Docker / VM, or a custom gateway", icon: Box },
 } satisfies Record<RunnerKind, { title: string; hint: string; icon: typeof Laptop }>;
 
@@ -417,7 +417,7 @@ export function RunnerDialog({
 
             <Field
               label="ID"
-              hint={existing ? "Fixed after creation." : "Optional. Auto-generated from the name when blank."}
+              hint={existing ? "Fixed after creation." : "Generated if blank. Fixed after creation."}
               error={runnerId.trim() || tried ? idError : undefined}
             >
               {(ids) => (
@@ -426,7 +426,7 @@ export function RunnerDialog({
                   className="font-mono"
                   maxLength={32}
                   spellCheck={false}
-                  placeholder={slugifyRunnerId(currentName) || "Auto-generated from name"}
+                  placeholder={slugifyRunnerId(currentName) || "Automatic"}
                   value={existing?.id ?? runnerId}
                   disabled={Boolean(existing) || pending}
                   onChange={(event) => setRunnerId(event.target.value)}

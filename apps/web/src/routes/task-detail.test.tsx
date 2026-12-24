@@ -50,7 +50,7 @@ test("ThreadComposer renders a single Send button without Note only across task 
 
     expect(sendButtons).toHaveLength(1);
     expect(html).toContain('aria-label="Attach files"');
-    expect(html).toContain("⌘↵ to send");
+    expect(html).toContain('aria-keyshortcuts="Meta+Enter Control+Enter"');
     expect(html).not.toContain("Note only");
     expect(html).not.toContain("Send to ");
     expect(html).not.toContain("Add note");

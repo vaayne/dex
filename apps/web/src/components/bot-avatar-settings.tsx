@@ -187,6 +187,7 @@ export function BotAvatarSettings({
           <button
             type="button"
             aria-label="Change avatar"
+            aria-description={avatarSummary(bot)}
             aria-expanded={false}
             onClick={() => setEditing(true)}
             data-testid="avatar-live-preview"
@@ -196,7 +197,6 @@ export function BotAvatarSettings({
           </button>
           <div className="min-w-0">
             <span className="block text-sm font-medium text-foreground">Avatar</span>
-            <p className="truncate text-xs text-muted-foreground">{avatarSummary(bot)}</p>
           </div>
         </div>
         <Button
@@ -232,9 +232,7 @@ export function BotAvatarSettings({
           </div>
           <div className="min-w-0 flex-1">
             <span className="text-sm font-medium text-foreground">Avatar</span>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Shown in the sidebar, chat header, and Board. Plush and Flat animate while running.
-            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Plush and Flat animate during runs.</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {isBloubPreview ? (
                 <SegmentedControl

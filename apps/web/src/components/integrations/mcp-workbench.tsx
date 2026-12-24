@@ -60,7 +60,6 @@ import { StatusBadge, type StatusBadgeStatus, type StatusBadgeTone } from "../ui
 import { Switch } from "../ui/switch";
 import { useAuthorizeMcp } from "../../routes/skills";
 import {
-  AttentionBanner,
   CopyChip,
   DrawerCard,
   ScopeBadge,
@@ -238,10 +237,6 @@ export function McpWorkbench({
 
   const attentionServers = configured.filter(isMcpAttention);
 
-  const failedServers = configured.filter(
-    (server) => server.state === "failed" || server.oauth === "reauthorize",
-  );
-
   const disabledServers = configured.filter((server) => server.state === "disabled");
 
   const visibleServers = matchingConfigured.filter((server) => {
@@ -336,31 +331,6 @@ export function McpWorkbench({
       </div>
 
       {renderServices?.(search, visibleServers.length > 0, () => changeSearch(""))}
-      {failedServers.length > 0 && statusFilter !== "ready" && statusFilter !== "off" ? (
-        <AttentionBanner
-          tone="negative"
-          label="Integrations needing attention"
-          title={
-            failedServers.length === 1
-              ? `${failedServers[0]!.name} needs attention`
-              : `${failedServers.length} MCP servers need attention`
-          }
-          description="Reauthorize, edit, or reload affected servers below so Bots can call their tools."
-          action={
-            statusFilter !== "attention" ? (
-              <Button
-                size="xs"
-                variant="secondary"
-                className="rounded-md"
-                onClick={() => setStatusFilter("attention")}
-              >
-                Show issues
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : null}
-
       {filter === "All" || filter === "Configured" ? (
         visibleServers.length ? (
           <WorkbenchSurface>
@@ -377,7 +347,6 @@ export function McpWorkbench({
           </WorkbenchSurface>
         ) : servers && !renderServices ? (
           <WorkbenchEmpty
-            icon={<Plug className="size-4" />}
             title={
               terms
                 ? "No matching MCP servers"
@@ -625,21 +594,11 @@ function McpServerRow({
               ) : null}
               {server.transport ? <Mono>{server.transport}</Mono> : null}
             </span>
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-normal text-muted-foreground">
-              {botId && server.tools.length > 0 ? (
-                <span className="tabular-nums">
-                  {server.tools.length} {server.tools.length === 1 ? "tool" : "tools"}
-                </span>
-              ) : server.state === "disabled" ? (
-                <span>Disabled</span>
-              ) : server.oauth === "reauthorize" ? (
-                <span className="text-red">Needs a new grant</span>
-              ) : server.oauth === "authorize" ? (
-                <span>Browser sign-in required</span>
-              ) : (
-                <span>Streamable HTTP</span>
-              )}
-            </span>
+            {botId && server.tools.length > 0 ? (
+              <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                {server.tools.length} {server.tools.length === 1 ? "tool" : "tools"}
+              </span>
+            ) : null}
           </span>
           <ChevronRight
             className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:hidden"

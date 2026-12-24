@@ -154,7 +154,6 @@ export function AutomationDialog({
   return (
     <AdaptiveOverlay
       title={existing ? "Edit automation" : "New automation"}
-      description="Set a prompt and a schedule, and choose where the automation runs."
       pending={pending}
       onClose={onClose}
       footer={
@@ -237,7 +236,7 @@ export function AutomationDialog({
               />
             )}
           </Field>
-          <Field label="Prompt" hint="Sent to the bot as a user message on each run.">
+          <Field label="Prompt">
             {({ id, describedBy }) => (
               <Textarea
                 id={id}
@@ -246,7 +245,6 @@ export function AutomationDialog({
                 rows={3}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Tell the bot what to do."
               />
             )}
           </Field>
@@ -282,10 +280,7 @@ export function AutomationDialog({
               ) : null}
             </div>
           ) : null}
-          <Field
-            label="Send result to"
-            hint="Notifications go only to an authorized recipient. The primary channel is configured on the Channels page."
-          >
+          <Field label="Send result to" hint="Authorized recipients only. Set the default in Channels.">
             {({ id, describedBy }) => (
               <Select
                 id={id}
@@ -396,10 +391,10 @@ export function AutomationDialog({
               label="Session for each run"
               hint={
                 session === "reuse"
-                  ? "The bot sees earlier runs. The session grows with each run. When the session is busy, the run is skipped."
+                  ? "Keeps previous runs. Skips a run if the session is busy."
                   : bound
-                    ? "Runs join the selected session as follow-ups, using its Runner and project."
-                    : "Each run starts fresh."
+                    ? "Follow-ups use the session’s Runner and project."
+                    : undefined
               }
             >
               {({ id, describedBy }) => (
@@ -479,9 +474,7 @@ export function AutomationDialog({
             ) : (
               <p>No future runs.</p>
             )}
-            {!enabled ? (
-              <p className="mt-2 text-xs">This automation is paused. Enable it to run on this schedule.</p>
-            ) : null}
+            {!enabled ? <p className="mt-2 text-xs">Paused</p> : null}
           </section>
         </fieldset>
         {error ? <Failure title="Could not save automation" error={error} /> : null}

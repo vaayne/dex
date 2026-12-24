@@ -135,11 +135,6 @@ export function IntegrationsPage({
     <FramedPage
       headerTitle="Integrations"
       title="Integrations"
-      description={
-        mode === "plugins"
-          ? "Manage shared plugins. Upload a new version to update an existing plugin."
-          : undefined
-      }
       wide
       toolbar={
         <IntegrationTabs
@@ -478,7 +473,7 @@ function InstallSkillDialog({
   return (
     <AdaptiveOverlay
       title={`Install ${skill.name}`}
-      description="A Bot reviews the source in a new Session. Follow the review and the install result there."
+      description="A Bot reviews the skill in a new Session. Risky or uncertain installs require Owner approval."
       pending={install.isPending}
       onClose={onClose}
       footer={
@@ -668,7 +663,7 @@ function AddMcpServerDialog({
     <AdaptiveOverlay
       title="Add MCP server"
       finalFocus={finalFocus}
-      description="Add a Streamable HTTP server for all Bots or for one Bot."
+
       pending={saving}
       onClose={onClose}
       footer={
@@ -707,7 +702,10 @@ function AddMcpServerDialog({
             />
           )}
         </Field>
-        <Field label="Server URL" hint="HTTPS, or HTTP on this computer. No user name, password, or query.">
+        <Field
+          label="Server URL"
+          hint="Streamable HTTP. HTTPS, or HTTP on this computer. No user name, password, or query."
+        >
           {({ id, describedBy }) => (
             <Input
               id={id}
