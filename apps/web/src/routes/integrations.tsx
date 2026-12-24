@@ -136,7 +136,7 @@ export function IntegrationsPage({
           ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"} · Inspect SKILL.md files or install from the catalog.`
           : "Shared skills and Skill catalog."
         : mode === "plugins"
-          ? "Manage plugin source code, permissions, and webhook or poll Sources."
+          ? "Manage plugin source code, permissions, and Event subscriptions."
           : "Shared encrypted vault secrets and 1Password CLI configuration.";
 
   return (

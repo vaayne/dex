@@ -22,7 +22,7 @@ import (
 const (
 	maxPollPages = 10
 	maxCursor    = 64 << 10
-	// PollCheck is the interval for finding due polls. Each Source has its own poll interval.
+	// PollCheck is the interval for finding due polls. Each subscription has its own poll interval.
 	PollCheck = 15 * time.Second
 )
 
@@ -45,7 +45,7 @@ func (s *Service) PollDue(ctx context.Context) {
 		return
 	}
 	defer s.pollMu.Unlock()
-	ids, err := s.q.ListPollSources(ctx)
+	ids, err := s.q.ListPollEventSubscriptions(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("list plugin polls", "error", err)
@@ -57,13 +57,13 @@ func (s *Service) PollDue(ctx context.Context) {
 			return
 		}
 		if err := s.poll(ctx, id); err != nil && ctx.Err() == nil {
-			slog.Warn("plugin poll", "source", id, "error", err)
+			slog.Warn("plugin poll", "subscriptionId", id, "error", err)
 		}
 	}
 }
 
 func (s *Service) poll(ctx context.Context, id string) error {
-	state, err := s.readSourceState(ctx, id)
+	state, err := s.readSubscriptionState(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -71,23 +71,23 @@ func (s *Service) poll(ctx context.Context, id string) error {
 		return err
 	}
 	manifest := state.pkg.view.Manifest
-	if manifest.Sources.Poll == nil {
+	if manifest.Events.Poll == nil {
 		return nil
 	}
 	now := s.now()
-	interval := time.Duration(manifest.Sources.Poll.IntervalSeconds) * time.Second
+	interval := time.Duration(manifest.Events.Poll.IntervalSeconds) * time.Second
 	dueBefore := now.Add(-interval).UnixMilli()
-	if state.Source.PolledAt.Valid && state.Source.PolledAt.Int64 > dueBefore || !vmbudget.PluginAvailable() {
+	if state.Subscription.PolledAt.Valid && state.Subscription.PolledAt.Int64 > dueBefore || !vmbudget.PluginAvailable() {
 		return nil
 	}
 
 	claim := &sqlc.ClaimPluginPollParams{
-		Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}, ID: id, SourceGeneration: state.Source.Generation,
+		Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}, ID: id, SubscriptionGeneration: state.Subscription.Generation,
 		DueBefore: dueBefore,
 	}
 	pollCtx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
-	cursor := state.Source.PollCursor
+	cursor := state.Subscription.PollCursor
 	for range maxPollPages {
 		var again bool
 		cursor, again, err = s.pollPage(pollCtx, ctx, state, cursor, claim)
@@ -99,29 +99,29 @@ func (s *Service) poll(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *Service) runPoll(ctx context.Context, state sourceState, cursor sql.NullString, preview bool) (pollEffect, error) {
+func (s *Service) runPoll(ctx context.Context, state subscriptionState, cursor sql.NullString, preview bool) (pollEffect, error) {
 	in, err := s.prepare(ctx, state)
 	if err != nil {
 		if errors.Is(err, errStale) {
 			return pollEffect{}, err
 		}
-		return pollEffect{}, errors.New("cannot prepare Source input")
+		return pollEffect{}, errors.New("cannot prepare subscription input")
 	}
 	data, err := json.Marshal(pollRequest{
 		Config: in.config, Credentials: credentialHandles(in.secrets), Cursor: jsontext.Value(cmp.Or(cursor.String, "null")),
 	})
 	if err != nil {
-		return pollEffect{}, errors.New("cannot encode Source input")
+		return pollEffect{}, errors.New("cannot encode subscription input")
 	}
 	manifest := state.pkg.view.Manifest
 	targets := []fetchTarget{}
-	fetchCredentials := manifest.Sources.Config.Secrets
+	fetchCredentials := manifest.Events.Config.Secrets
 	builtinGitHub := s.isBuiltin(state, "github")
 	var authorizedGitHubRead atomic.Bool
 	if builtinGitHub {
 		fetchCredentials = []string{"token"}
 	}
-	if fetch := sourceFetch(manifest.Sources.Fetch); fetch != nil {
+	if fetch := eventsFetch(manifest.Events.Fetch); fetch != nil {
 		for _, approved := range fetch.Origins {
 			target := fetchTarget{
 				origin: approved.Origin, credentials: fetchCredentials, allowPrivateNetwork: privateNetwork(fetch.AllowPrivateNetwork),
@@ -168,9 +168,9 @@ func (s *Service) runPoll(ctx context.Context, state sourceState, cursor sql.Nul
 }
 
 // pollPage commits the poll attempt, Events, and next cursor in one transaction.
-func (s *Service) pollPage(vmCtx, ctx context.Context, state sourceState, cursor sql.NullString, claim *sqlc.ClaimPluginPollParams) (sql.NullString, bool, error) {
+func (s *Service) pollPage(vmCtx, ctx context.Context, state subscriptionState, cursor sql.NullString, claim *sqlc.ClaimPluginPollParams) (sql.NullString, bool, error) {
 	claimPoll := func(q *sqlc.Queries) error {
-		if s.plugin(state.Source.PluginName) != state.pkg {
+		if s.plugin(state.Subscription.PluginName) != state.pkg {
 			return errStale
 		}
 		if claim == nil {
@@ -216,7 +216,7 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state sourceState, cursor
 		}
 		next = sql.NullString{String: string(effect.Cursor), Valid: string(effect.Cursor) != "null"}
 	}
-	entries, err := normalizeAll(effect.Events, state.Source, "")
+	entries, err := normalizeAll(effect.Events, state.Subscription, "")
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -229,8 +229,8 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state sourceState, cursor
 			return err
 		}
 		n, err := q.FinishPluginPoll(ctx, sqlc.FinishPluginPollParams{
-			PollCursor: next, LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}, ID: state.Source.ID,
-			SourceGeneration: state.Source.Generation,
+			PollCursor: next, LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}, ID: state.Subscription.ID,
+			SubscriptionGeneration: state.Subscription.Generation,
 		})
 		if err == nil && n == 0 {
 			return errStale

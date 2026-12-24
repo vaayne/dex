@@ -56,7 +56,7 @@ type feed struct {
 	mu       sync.Mutex
 	pages    map[int]string
 	requests []string
-	// before runs in the request, before the response. A test can change the Source here.
+	// before runs in the request, before the response. A test can change the subscription here.
 	before func(r *http.Request)
 }
 
@@ -100,10 +100,10 @@ type pollHost struct {
 	conn   *sql.DB
 	feed   *feed
 	clock  time.Time
-	source api.Source
+	source api.EventSubscription
 }
 
-// newPollHost installs and enables a poll plugin with one Source that has a Task Bot.
+// newPollHost installs and enables a poll plugin with one subscription that has a Task Bot.
 func newPollHost(t *testing.T) *pollHost {
 	t.Helper()
 	ctx := t.Context()
@@ -126,7 +126,7 @@ func newPollHost(t *testing.T) *pollHost {
 	h := &pollHost{Service: s, t: t, conn: conn, feed: f, clock: time.UnixMilli(1_800_000_000_000)}
 	s.now = func() time.Time { return h.clock }
 	s.fetchClient = f.srv.Client()
-	manifest := `{"apiVersion":2,"name":"feed","version":"1.0.0","sources":{
+	manifest := `{"apiVersion":2,"name":"feed","version":"1.0.0","events":{
 		"config":{"schema":{"type":"object"},"secrets":["token"]},
 		"fetch":{"origins":["` + f.srv.URL + `"]},
 		"webhook":{"maxBody":1024},"poll":{"intervalSeconds":60}}}`
@@ -134,14 +134,14 @@ func newPollHost(t *testing.T) *pollHost {
 	h.must(s.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{
 		Name: "feed", Body: &api.PluginEnableInput{Enabled: true},
 	}))
-	created, err := s.CreateSource(ctx, api.CreateSourceRequestObject{Body: &api.CreateSourceInput{Plugin: "feed", BotId: "default",
+	created, err := s.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: &api.CreateEventSubscriptionInput{Plugin: "feed", BotId: "default",
 		Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": f.srv.URL},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.source = api.Source(created.(api.CreateSource201JSONResponse))
-	h.must(s.SetSourceSecret(ctx, api.SetSourceSecretRequestObject{SourceId: h.source.Id, Secret: "token", Body: &api.PluginSecretInput{Value: new("synthetic-feed-token")}}))
+	h.source = api.EventSubscription(created.(api.CreateEventSubscription201JSONResponse))
+	h.must(s.SetEventSubscriptionSecret(ctx, api.SetEventSubscriptionSecretRequestObject{SubscriptionId: h.source.Id, Secret: "token", Body: &api.PluginSecretInput{Value: new("synthetic-feed-token")}}))
 	return h
 }
 
@@ -174,7 +174,7 @@ func (h *pollHost) count(query string) int {
 func (h *pollHost) cursor() string {
 	h.t.Helper()
 	var cursor sql.NullString
-	if err := h.conn.QueryRowContext(h.t.Context(), "SELECT poll_cursor FROM sources WHERE id = ?", h.source.Id).Scan(&cursor); err != nil {
+	if err := h.conn.QueryRowContext(h.t.Context(), "SELECT poll_cursor FROM event_subscriptions WHERE id = ?", h.source.Id).Scan(&cursor); err != nil {
 		h.t.Fatal(err)
 	}
 	return cursor.String
@@ -183,7 +183,7 @@ func (h *pollHost) cursor() string {
 func (h *pollHost) lastError() string {
 	h.t.Helper()
 	var last string
-	if err := h.conn.QueryRowContext(h.t.Context(), "SELECT last_error FROM sources WHERE id = ?", h.source.Id).Scan(&last); err != nil {
+	if err := h.conn.QueryRowContext(h.t.Context(), "SELECT last_error FROM event_subscriptions WHERE id = ?", h.source.Id).Scan(&last); err != nil {
 		h.t.Fatal(err)
 	}
 	return last
@@ -200,7 +200,7 @@ func TestUserPreviewsPollWithoutChangingPluginData(t *testing.T) {
 	t.Parallel()
 	h := newPollHost(t)
 	ctx := t.Context()
-	manifest := `{"apiVersion":2,"name":"feed","version":"2","sources":{
+	manifest := `{"apiVersion":2,"name":"feed","version":"2","events":{
 		"config":{"schema":{"type":"object"},"secrets":["token"]},
 		"fetch":{"origins":["` + h.feed.srv.URL + `"]},"webhook":{"maxBody":1024},"poll":{"intervalSeconds":60}}}`
 	h.install(manifest, `globalThis.dexPlugin = {
@@ -234,11 +234,11 @@ func TestUserPreviewsPollWithoutChangingPluginData(t *testing.T) {
 	}
 
 	// Preview can read the stored data and returns the article without changing the store.
-	result, err := h.PreviewSource(ctx, api.PreviewSourceRequestObject{SourceId: h.source.Id})
+	result, err := h.PreviewEventSubscription(ctx, api.PreviewEventSubscriptionRequestObject{SubscriptionId: h.source.Id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.(api.PreviewSource200JSONResponse).Events) != 1 {
+	if len(result.(api.PreviewEventSubscription200JSONResponse).Events) != 1 {
 		t.Fatalf("preview omitted the article: %+v", result)
 	}
 	if files, err := h.Data().ListFiles(ctx, "feed", "."); err != nil || len(files) != 1 || files[0].Path != "existing.txt" {
@@ -285,7 +285,7 @@ func TestUserPollsAPageThatCommitsWholeOrNotAtAll(t *testing.T) {
 		t.Fatalf("the valid page did not commit with its cursor: %d Events, cursor %q, error %q", n, h.cursor(), h.lastError())
 	}
 	if n := h.count("SELECT count(*) FROM tasks"); n != 0 {
-		t.Fatalf("Source collection created %d Tasks", n)
+		t.Fatalf("Event collection created %d Tasks", n)
 	}
 
 	// When the next page repeats both Events.
@@ -325,11 +325,11 @@ func TestUserPollResultIsDiscardedWhenTheSourceChanges(t *testing.T) {
 	ctx := t.Context()
 	h.feed.set(1, `{"events":[`+item("a", "1")+`],"cursor":{"page":2}}`)
 
-	// When the Owner edits the Source while the plugin waits for the upstream response.
+	// When the Owner edits the subscription while the plugin waits for the upstream response.
 	h.feed.before = func(*http.Request) {
 		h.feed.before = nil
-		settings := api.SourceSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "edited": true}}
-		h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{SourceId: h.source.Id, Body: &settings}))
+		settings := api.EventSubscriptionSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "edited": true}}
+		h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{SubscriptionId: h.source.Id, Body: &settings}))
 	}
 	h.PollDue(ctx)
 	// Then the result of the old configuration commits nothing.
@@ -337,14 +337,14 @@ func TestUserPollResultIsDiscardedWhenTheSourceChanges(t *testing.T) {
 		t.Fatalf("a stale poll committed: %d Events, cursor %q", n, h.cursor())
 	}
 
-	// When the Owner disables the Source, the poll does not run.
-	settings := api.SourceSettings{Name: "Feed", Enabled: false, Config: api.PluginConfig{"origin": h.feed.srv.URL}}
-	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{SourceId: h.source.Id, Body: &settings}))
+	// When the Owner disables the subscription, the poll does not run.
+	settings := api.EventSubscriptionSettings{Name: "Feed", Enabled: false, Config: api.PluginConfig{"origin": h.feed.srv.URL}}
+	h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{SubscriptionId: h.source.Id, Body: &settings}))
 	h.clock = h.clock.Add(time.Hour)
 	before := len(h.feed.seen())
 	h.PollDue(ctx)
 	if got := h.feed.seen(); len(got) != before {
-		t.Fatalf("a disabled Source polled: %v", got)
+		t.Fatalf("a disabled subscription polled: %v", got)
 	}
 }
 
@@ -375,9 +375,9 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 	h := newPollHost(t)
 	ctx := t.Context()
 
-	// Given a Source config that points the plugin at an origin that the Owner did not approve.
-	settings := api.SourceSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "url": "https://unapproved.example"}}
-	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{SourceId: h.source.Id, Body: &settings}))
+	// Given a subscription config that points the plugin at an origin that the Owner did not approve.
+	settings := api.EventSubscriptionSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "url": "https://unapproved.example"}}
+	h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{SubscriptionId: h.source.Id, Body: &settings}))
 	h.PollDue(ctx)
 	var content string
 	if err := h.conn.QueryRowContext(ctx, "SELECT summary FROM events WHERE event_type = 'item.seen'").Scan(&content); err != nil {
@@ -389,7 +389,7 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 
 	// Given an approved origin with a response above the limit.
 	settings.Config = api.PluginConfig{"origin": h.feed.srv.URL}
-	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{SourceId: h.source.Id, Body: &settings}))
+	h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{SubscriptionId: h.source.Id, Body: &settings}))
 	h.feed.set(1, strings.Repeat("x", maxFetchResponse+1))
 	h.clock = h.clock.Add(time.Minute)
 	h.PollDue(ctx)
@@ -403,7 +403,7 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 	// A webhook handler has no network access.
 	body := "{}"
 	w := httptest.NewRecorder()
-	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/hooks/sources/"+h.source.Id, strings.NewReader(body))
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/hooks/events/"+h.source.Id, strings.NewReader(body))
 	r.SetPathValue("id", h.source.Id)
 	h.ServeWebhook(w, r)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "not available") || len(h.feed.seen()) != 1 {
@@ -414,7 +414,7 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 func TestUserCannotInstallAPollThatBreaksTheContract(t *testing.T) {
 	h := newPollHost(t)
 	base := func(trigger, fetch string) string {
-		return `{"apiVersion":2,"name":"other","version":"1.0.0","sources":{"config":{"schema":{"type":"object"},"secrets":[]},` + fetch +
+		return `{"apiVersion":2,"name":"other","version":"1.0.0","events":{"config":{"schema":{"type":"object"},"secrets":[]},` + fetch +
 			trigger + `"webhook":null}}`
 	}
 	for name, tc := range map[string]struct{ manifest, script string }{
@@ -448,7 +448,7 @@ func TestUserPollWaitsWhenTheVMBudgetIsFull(t *testing.T) {
 	if got := h.feed.seen(); len(got) != 0 || h.events() != 0 || h.lastError() != "" {
 		t.Fatalf("a poll ran without a VM slot: %v", got)
 	}
-	if n := h.count("SELECT count(*) FROM sources WHERE polled_at IS NULL"); n != 1 {
+	if n := h.count("SELECT count(*) FROM event_subscriptions WHERE polled_at IS NULL"); n != 1 {
 		t.Fatal("a skipped poll must stay due")
 	}
 }

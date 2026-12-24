@@ -61,9 +61,9 @@ func validatedBundle(manifest, script []byte) (bundle, error) {
 	if err != nil {
 		return bundle{}, err
 	}
-	if m.Sources != nil {
-		if _, err := configSchema(m.Sources.Config.Schema); err != nil {
-			return bundle{}, errors.New("cannot compile the Sources config schema")
+	if m.Events != nil {
+		if _, err := configSchema(m.Events.Config.Schema); err != nil {
+			return bundle{}, errors.New("cannot compile the Events config schema")
 		}
 	}
 	if m.Tools != nil {
@@ -95,37 +95,37 @@ func decodeBase64(encoded string, limit int) ([]byte, error) {
 }
 
 // Use plain types to enforce unknown-member checks on manifests with OpenAPI unions.
-type sourceManifest api.PluginSourcesModule
+type eventsManifest api.PluginEventsModule
 
 func parseManifest(data []byte) (api.PluginManifest, error) {
 	var raw struct {
 		APIVersion api.PluginManifestApiVersion `json:"apiVersion"`
 		Name       string                       `json:"name"`
 		Version    string                       `json:"version"`
-		Sources    *sourceManifest              `json:"sources"`
+		Events     *eventsManifest              `json:"events"`
 		Tools      *api.PluginToolsModule       `json:"tools"`
 	}
 	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
 		return api.PluginManifest{}, errors.New("plugin declaration has an invalid or unknown field")
 	}
-	m := api.PluginManifest{ApiVersion: raw.APIVersion, Name: raw.Name, Version: raw.Version, Sources: (*api.PluginSourcesModule)(raw.Sources), Tools: raw.Tools}
-	if m.ApiVersion != 2 || !pluginName.MatchString(m.Name) || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 || m.Sources == nil && m.Tools == nil {
+	m := api.PluginManifest{ApiVersion: raw.APIVersion, Name: raw.Name, Version: raw.Version, Events: (*api.PluginEventsModule)(raw.Events), Tools: raw.Tools}
+	if m.ApiVersion != 2 || !pluginName.MatchString(m.Name) || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 || m.Events == nil && m.Tools == nil {
 		return m, errors.New("use apiVersion 2, an available lowercase name, a version, and at least one module")
 	}
-	if sources := m.Sources; sources != nil {
-		if err := checkModuleConfig(sources.Config); err != nil {
+	if events := m.Events; events != nil {
+		if err := checkModuleConfig(events.Config); err != nil {
 			return m, err
 		}
-		webhook, poll := sources.Webhook, sources.Poll
+		webhook, poll := events.Webhook, events.Poll
 		if webhook == nil && poll == nil || webhook != nil && (webhook.MaxBody < 1 || webhook.MaxBody > maxBody) ||
 			poll != nil && (poll.IntervalSeconds < minPollSeconds || poll.IntervalSeconds > maxPollSeconds) {
-			return m, errors.New("the Sources module requires a webhook with maxBody from 1 byte to 1 MiB, a poll every 60 to 86400 seconds, or both")
+			return m, errors.New("the Events module requires a webhook with maxBody from 1 byte to 1 MiB, a poll every 60 to 86400 seconds, or both")
 		}
-		if fetch := sources.Fetch; fetch != nil {
+		if fetch := events.Fetch; fetch != nil {
 			if poll == nil || fetch.Targets != nil && (len(fetch.Origins) != 0 || fetch.AllowPrivateNetwork != nil) {
-				return m, errors.New("sources fetch requires a poll and one fetch allowlist")
+				return m, errors.New("events fetch requires a poll and one fetch allowlist")
 			}
-			if err := checkFetch(sourceFetch(fetch)); err != nil {
+			if err := checkFetch(eventsFetch(fetch)); err != nil {
 				return m, err
 			}
 		}
@@ -243,7 +243,7 @@ func toolPermissions(m api.PluginManifest) api.PluginToolsPermissions {
 
 func privateNetwork(p *bool) bool { return p != nil && *p }
 
-func sourceFetch(fetch *api.PluginSourcesFetch) *api.PluginToolsFetch {
+func eventsFetch(fetch *api.PluginEventsFetch) *api.PluginToolsFetch {
 	if fetch == nil {
 		return nil
 	}

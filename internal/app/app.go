@@ -407,9 +407,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	pluginHost = a.pluginHost
 	pluginHost.EventSessionModelReady = sessions.EventSessionModelReady
-	events.OnSource = func(ctx context.Context, id string) {
-		if err := sessions.WakeEventSource(ctx, id); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "queue Source events", "source", id, "err", err)
+	events.OnEventSubscription = func(ctx context.Context, id string) {
+		if err := sessions.WakeEventSubscription(ctx, id); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "queue events for triage", "subscriptionId", id, "err", err)
 		}
 	}
 	a.pluginHost.ConfigureTools(taskToolService, func(botID string) { native.MarkStale(botID, "plugin tools changed") })

@@ -325,7 +325,7 @@ func removeBotRecords(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM submissions WHERE session_id IN `+botSessions,
 		`DELETE FROM sessions WHERE bot_id = ?1`,
 		`DELETE FROM vault_entries WHERE kind = 'credential' AND owner = ''
-			AND name IN (SELECT 'plugin-source/' || id FROM sources WHERE bot_id = ?1)`,
+			AND name IN (SELECT 'plugin-source/' || id FROM event_subscriptions WHERE bot_id = ?1)`,
 		`DELETE FROM mcp_servers WHERE bot_id = ?1`,
 	); err != nil {
 		return err

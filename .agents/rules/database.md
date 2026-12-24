@@ -15,7 +15,7 @@ request IDs across the separate business and execution commits.
 - A release branch can ship a migration with a later version than migrations
   on main, so `db.Open` also applies lower versions that are missing. A
   migration must not depend on a migration that another branch adds.
-- `plugins`, `sources`, `source_batches`, and `bot_plugin_tools` are core tables.
+- `plugins`, `event_subscriptions`, `event_batches`, and `bot_plugin_tools` are core tables.
   JS Plugins cannot add tables. Commit poll Events with their cursor. Commit a
   frozen triage batch with its submission. See [Plugins](../../docs/dev/plugins.md).
 - Write queries in `internal/db/queries/`. Run `mise run generate db` and commit

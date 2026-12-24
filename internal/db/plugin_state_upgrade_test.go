@@ -48,7 +48,7 @@ func TestUserKeepsPluginStateWhenModuleSwitchesMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 	// When Dex migrates, it keeps user state and fences work admitted by a disabled Source.
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpByOne(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT name || ':' || enabled FROM plugins ORDER BY name`,

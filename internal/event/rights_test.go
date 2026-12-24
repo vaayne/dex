@@ -22,9 +22,9 @@ func TestUserCollectsEventsWithoutAttachingToTasks(t *testing.T) {
 	entry := batchEvent("linked")
 	entry.Revision = "v1"
 	object := task.Object(entry.Objects[0])
-	linkTestObject(ctx, t, conn, "bot", target.ID, "source:"+entry.SourceID, object)
+	linkTestObject(ctx, t, conn, "bot", target.ID, "source:"+entry.SubscriptionID, object)
 	deadline := time.Now().Add(time.Hour).UnixMilli()
-	monID := addTestEventMonitor(ctx, t, conn, "bot", target.ResponsibleSessionID.Int64, "source:"+entry.SourceID, object, entry.Type, "v1", deadline)
+	monID := addTestEventMonitor(ctx, t, conn, "bot", target.ResponsibleSessionID.Int64, "source:"+entry.SubscriptionID, object, entry.Type, "v1", deadline)
 	// When an event arrives for the linked object, intake must only collect it.
 	if got, err := store.Accept(ctx, entry); err != nil || got.EventID == "" || monitorDueAt(ctx, t, conn, monID) != deadline {
 		t.Fatalf("record-only event was routed: %+v, %v", got, err)

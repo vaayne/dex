@@ -26,7 +26,7 @@ import (
 	"github.com/vaayne/dex/internal/vmbudget"
 )
 
-var errStale = errors.New("source changed during delivery")
+var errStale = errors.New("subscription changed during delivery")
 
 func isBudgetError(err error) bool { return errors.Is(err, vmbudget.ErrFull) }
 
@@ -71,7 +71,7 @@ const (
 	maxResult = 4 << 20
 )
 
-// callInput is a consistent snapshot of one Source for one VM call.
+// callInput is a consistent snapshot of one subscription for one VM call.
 type callInput struct {
 	script  []byte
 	config  api.PluginConfig
@@ -86,21 +86,21 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	state, err := s.readSourceState(ctx, id)
+	state, err := s.readSubscriptionState(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}
 	if err != nil {
-		s.failHook(w, r, state, "Cannot load Source", err)
+		s.failHook(w, r, state, "Cannot load subscription", err)
 		return
 	}
 	manifest := state.pkg.view.Manifest
-	if manifest.Sources == nil || manifest.Sources.Webhook == nil {
+	if manifest.Events == nil || manifest.Events.Webhook == nil {
 		http.NotFound(w, r)
 		return
 	}
-	limit := int64(manifest.Sources.Webhook.MaxBody)
+	limit := int64(manifest.Events.Webhook.MaxBody)
 	if r.ContentLength > limit {
 		http.Error(w, "delivery is too large", http.StatusRequestEntityTooLarge)
 		return
@@ -124,12 +124,12 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.failHook(w, r, state, "Cannot prepare Source input", err)
+		s.failHook(w, r, state, "Cannot prepare subscription input", err)
 		return
 	}
 	data, err := json.Marshal(webhookInput(r, body, in))
 	if err != nil {
-		s.failHook(w, r, state, "Cannot encode Source input", err)
+		s.failHook(w, r, state, "Cannot encode subscription input", err)
 		return
 	}
 	// A public request must not make Dex call other hosts, so a webhook has no dex.fetch.
@@ -150,7 +150,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if effect.Response.Status < 300 {
-		entries, err := normalizeAll(effect.Events, state.Source, effect.ReceiptKey)
+		entries, err := normalizeAll(effect.Events, state.Subscription, effect.ReceiptKey)
 		if err != nil {
 			s.failHook(w, r, state, err.Error(), nil)
 			return
@@ -181,20 +181,20 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// prepare reads the package, the merged config, and the declared secrets of a Source. It
-// returns errStale if the Source or plugin changed after state was read.
-func (s *Service) prepare(ctx context.Context, state sourceState) (callInput, error) {
+// prepare reads the package, the merged config, and the declared secrets of a subscription. It
+// returns errStale if the subscription or plugin changed after state was read.
+func (s *Service) prepare(ctx context.Context, state subscriptionState) (callInput, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	row := state.Source
-	current, err := s.sourceState(ctx, row.ID)
+	row := state.Subscription
+	current, err := s.subscriptionState(ctx, row.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return callInput{}, errStale
 	}
 	if err != nil {
 		return callInput{}, err
 	}
-	if current.pkg != state.pkg || current.Source.Generation != row.Generation {
+	if current.pkg != state.pkg || current.Subscription.Generation != row.Generation {
 		return callInput{}, errStale
 	}
 	manifest := state.pkg.view.Manifest
@@ -202,19 +202,19 @@ func (s *Service) prepare(ctx context.Context, state sourceState) (callInput, er
 	if err != nil {
 		return callInput{}, err
 	}
-	if manifest.Sources == nil {
+	if manifest.Events == nil {
 		return callInput{}, errStale
 	}
-	if err := checkConfig(manifest.Sources.Config.Schema, config); err != nil {
-		return callInput{}, errors.New("invalid Source configuration")
+	if err := checkConfig(manifest.Events.Config.Schema, config); err != nil {
+		return callInput{}, errors.New("invalid subscription configuration")
 	}
 	in := callInput{script: state.pkg.script, config: config, secrets: map[string]string{}}
-	if len(manifest.Sources.Config.Secrets) != 0 {
-		stored, err := s.sourceSecrets(ctx, row.ID)
+	if len(manifest.Events.Config.Secrets) != 0 {
+		stored, err := s.subscriptionSecrets(ctx, row.ID)
 		if err != nil {
 			return callInput{}, err
 		}
-		for _, key := range manifest.Sources.Config.Secrets {
+		for _, key := range manifest.Events.Config.Secrets {
 			if value, ok := stored[key]; ok {
 				in.secrets[key] = value
 			}
@@ -246,13 +246,13 @@ func (effect webhookEffect) valid() bool {
 }
 
 // normalizeAll checks every Event before any write, so one invalid Event rejects the whole result.
-func normalizeAll(events []triggerEvent, source sqlc.Source, deliveryKey string) ([]event.Event, error) {
+func normalizeAll(events []triggerEvent, subscription sqlc.EventSubscription, deliveryKey string) ([]event.Event, error) {
 	if deliveryKey != "" && (!validKey(deliveryKey) || strings.ContainsRune(deliveryKey, 0)) {
 		return nil, errors.New("invalid delivery receipt key")
 	}
 	entries := make([]event.Event, len(events))
 	for i, e := range events {
-		entry, err := e.normalize(source, deliveryKey)
+		entry, err := e.normalize(subscription, deliveryKey)
 		if err != nil {
 			return nil, fmt.Errorf("event %d: %w", i, err)
 		}
@@ -261,7 +261,7 @@ func normalizeAll(events []triggerEvent, source sqlc.Source, deliveryKey string)
 	return entries, nil
 }
 
-func (e triggerEvent) normalize(source sqlc.Source, deliveryKey string) (event.Event, error) {
+func (e triggerEvent) normalize(subscription sqlc.EventSubscription, deliveryKey string) (event.Event, error) {
 	if !validType(e.Type) || e.Type == "*" || !validKey(e.ChangeKey) || strings.ContainsRune(e.ChangeKey, 0) {
 		return event.Event{}, errors.New("event requires a type and stable change key")
 	}
@@ -280,7 +280,7 @@ func (e triggerEvent) normalize(source sqlc.Source, deliveryKey string) (event.E
 	if e.URL != "" {
 		u, err := url.Parse(e.URL)
 		if len(e.URL) > 2048 || err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
-			return event.Event{}, errors.New("plugin event must use an HTTPS Source URL up to 2048 bytes")
+			return event.Event{}, errors.New("plugin event must use an HTTPS source URL up to 2048 bytes")
 		}
 	}
 	if len(e.Revision) > 512 {
@@ -307,7 +307,7 @@ func (e triggerEvent) normalize(source sqlc.Source, deliveryKey string) (event.E
 	}
 	digest := sha256.Sum256([]byte(key))
 	return event.Event{
-		SourceID: source.ID, BotID: source.BotID, ReceiptKey: hex.EncodeToString(digest[:]),
+		SubscriptionID: subscription.ID, BotID: subscription.BotID, ReceiptKey: hex.EncodeToString(digest[:]),
 		ChangeKey: e.ChangeKey, Type: e.Type, Objects: e.Objects, Revision: e.Revision,
 		Title: title, Summary: summary, URL: e.URL, OccurredAt: at.UnixMilli(),
 		AuthorLogin: login, AuthorAssociation: association,
@@ -336,7 +336,7 @@ const (
 )
 
 // Only an exact built-in package and host-verified upstream evidence can supply trusted Monitor events.
-func (s *Service) trustGitHub(state sourceState, entries []event.Event, evidence githubEvidence) {
+func (s *Service) trustGitHub(state subscriptionState, entries []event.Event, evidence githubEvidence) {
 	if !s.isBuiltin(state, "github") {
 		return
 	}
@@ -354,12 +354,12 @@ func (s *Service) trustGitHub(state sourceState, entries []event.Event, evidence
 	}
 }
 
-func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sourceState, lastError string) error {
-	if s.plugin(state.Source.PluginName) != state.pkg {
+func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state subscriptionState, lastError string) error {
+	if s.plugin(state.Subscription.PluginName) != state.pkg {
 		return errStale
 	}
 	n, err := q.FinishPluginDelivery(ctx, sqlc.FinishPluginDeliveryParams{
-		ID: state.Source.ID, SourceGeneration: state.Source.Generation,
+		ID: state.Subscription.ID, SubscriptionGeneration: state.Subscription.Generation,
 		LastRun: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}, LastError: lastError,
 	})
 	if err == nil && n == 0 {
@@ -368,24 +368,24 @@ func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sou
 	return err
 }
 
-func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state sourceState, message string, cause error) {
+func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state subscriptionState, message string, cause error) {
 	if cause != nil {
-		slog.ErrorContext(r.Context(), "plugin host", "source", state.Source.ID, "error", cause)
+		slog.ErrorContext(r.Context(), "plugin host", "subscriptionId", state.Subscription.ID, "error", cause)
 	}
-	if state.Source.ID != "" {
+	if state.Subscription.ID != "" {
 		// This diagnostic is outside the Event transaction. It contains no plugin text or delivery data.
 		s.mu.RLock()
 		err := s.finishDelivery(r.Context(), s.q, state, message)
 		s.mu.RUnlock()
 		if err != nil && !errors.Is(err, errStale) && r.Context().Err() == nil {
-			slog.ErrorContext(r.Context(), "record plugin error", "source", state.Source.ID, "error", err)
+			slog.ErrorContext(r.Context(), "record plugin error", "subscriptionId", state.Subscription.ID, "error", err)
 		}
 	}
 	http.Error(w, "webhook failed", http.StatusInternalServerError)
 }
 
 func (s *Service) staleHook(w http.ResponseWriter, r *http.Request, id string) {
-	if _, err := s.readSourceState(r.Context(), id); errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.readSubscriptionState(r.Context(), id); errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
 	}

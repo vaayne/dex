@@ -19,7 +19,7 @@ func (s *Service) newEventResearch(ctx context.Context, call engine.TaskContext,
 	if err := checkMessage(args.Message); err != nil {
 		return Ref{}, err
 	}
-	batch, err := s.q.GetSourceBatchByReport(ctx, sql.NullString{String: source.ID, Valid: true})
+	batch, err := s.q.GetEventSubscriptionBatchByReport(ctx, sql.NullString{String: source.ID, Valid: true})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Ref{}, eventScopeError()
 	}

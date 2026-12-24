@@ -34,7 +34,7 @@ func TestUserSeesOneSourceChangeAndMatchesEventMonitorAfterRestart(t *testing.T)
 	deadline := time.Now().Add(time.Hour).UnixMilli()
 	monID := addTestEventMonitor(ctx, t, conn, "default", task.ResponsibleSessionID.Int64, namespace, object, "review", "v2", deadline)
 
-	wrongRev := event.Event{SourceID: "account", BotID: "default", ReceiptKey: "push-old", ChangeKey: "review-1",
+	wrongRev := event.Event{SubscriptionID: "account", BotID: "default", ReceiptKey: "push-old", ChangeKey: "review-1",
 		Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v1", Summary: "Old review", OccurredAt: 100, TrustedMonitor: true}
 	if result, err := s.Accept(ctx, wrongRev); err != nil || monitorDueAt(ctx, t, conn, monID) != deadline {
 		t.Fatalf("wrong revision event: %+v, %v", result, err)
@@ -86,7 +86,7 @@ func TestUserTrustsOnlyAuthorizedEventsForEventMonitors(t *testing.T) {
 	deadline := time.Now().Add(time.Hour).UnixMilli()
 	monID := addTestEventMonitor(ctx, t, conn, "default", tsk.ResponsibleSessionID.Int64, namespace, obj, "review.approved", "v1", deadline)
 
-	match := event.Event{SourceID: "account", BotID: "default", Type: "review.approved",
+	match := event.Event{SubscriptionID: "account", BotID: "default", Type: "review.approved",
 		Objects: []event.Object{event.Object(obj)}, Revision: "v1", OccurredAt: 10, TrustedMonitor: true}
 	for _, tc := range []struct {
 		key    string
@@ -94,7 +94,7 @@ func TestUserTrustsOnlyAuthorizedEventsForEventMonitors(t *testing.T) {
 	}{
 		{"custom-source", func(e *event.Event) { e.TrustedMonitor = false }},
 		{"different-bot", func(e *event.Event) { e.BotID = "elsewhere" }},
-		{"different-source", func(e *event.Event) { e.SourceID = "another" }},
+		{"different-source", func(e *event.Event) { e.SubscriptionID = "another" }},
 		{"different-object", func(e *event.Event) { e.Objects = []event.Object{{Type: "proposal", Key: "other"}} }},
 		{"review-completed", func(e *event.Event) { e.Type = "review.completed" }},
 	} {
@@ -134,7 +134,7 @@ func TestUserSortsTrustedEventsUntilTheyMatchAMonitor(t *testing.T) {
 	makeEvent := func(key, kind string) event.Receipt {
 		t.Helper()
 		got, err := s.Accept(ctx, event.Event{
-			SourceID: source, BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: kind, Revision: "rev",
+			SubscriptionID: source, BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: kind, Revision: "rev",
 			Objects: []event.Object{event.Object(obj)}, OccurredAt: time.Now().UnixMilli(), TrustedMonitor: true,
 		})
 		if err != nil {
@@ -144,8 +144,8 @@ func TestUserSortsTrustedEventsUntilTheyMatchAMonitor(t *testing.T) {
 	}
 	checkSorting := func(want ...string) {
 		t.Helper()
-		events, err := q.ListUnsortedSourceEvents(ctx, sqlc.ListUnsortedSourceEventsParams{
-			SourceID: sql.NullString{String: source, Valid: true}, ConsumedSeq: sql.NullInt64{Valid: true},
+		events, err := q.ListUnsortedEventSubscriptionEvents(ctx, sqlc.ListUnsortedEventSubscriptionEventsParams{
+			SubscriptionID: sql.NullString{String: source, Valid: true}, ConsumedSeq: sql.NullInt64{Valid: true},
 		})
 		if err != nil || len(events) != len(want) {
 			t.Fatalf("sorting candidates: %+v, %v; want %v", events, err, want)

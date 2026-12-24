@@ -260,7 +260,7 @@ func TestUserAutomationNoticeCarriesTheFinalAnswer(t *testing.T) {
 
 func TestUserSourceMonitorReplayKeepsTheOriginalDeadlineAndOwner(t *testing.T) {
 	t.Parallel()
-	// Given a committed trusted Source condition in a writable Session.
+	// Given a committed trusted Event condition in a writable Session.
 	r := startNative(t, "echo")
 	_, call := taskParent(t, r)
 	now := r.service.now()

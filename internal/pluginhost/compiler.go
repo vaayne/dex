@@ -155,8 +155,8 @@ func (s *Service) compileSource(ctx context.Context, entry string, files map[str
 }
 
 func validateHandlerList(m api.PluginManifest, h handlerList) error {
-	if m.Sources != nil && (m.Sources.Webhook != nil && !h.Webhook || m.Sources.Poll != nil && !h.Poll) {
-		return errors.New("provide a function for each declared Source handler")
+	if m.Events != nil && (m.Events.Webhook != nil && !h.Webhook || m.Events.Poll != nil && !h.Poll) {
+		return errors.New("provide a function for each declared event handler")
 	}
 	for _, tool := range tools(m) {
 		if !slices.Contains(h.Tools, tool.Name) {
@@ -172,7 +172,7 @@ func normalizeSourceDeclaration(data []byte) ([]byte, error) {
 	if err := json.Unmarshal(data, &declaration); err != nil {
 		return nil, errors.New("invalid plugin declaration")
 	}
-	for _, name := range []string{"sources", "tools"} {
+	for _, name := range []string{"events", "tools"} {
 		raw := declaration[name]
 		if len(raw) == 0 || raw.Kind() == 'n' {
 			continue
@@ -211,7 +211,7 @@ func normalizeSourceDeclaration(data []byte) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			if name == "sources" {
+			if name == "events" {
 				encoded, err = json.Marshal(map[string]jsontext.Value{"origins": jsontext.Value("[]"), "targets": encoded}, json.Deterministic(true))
 				if err != nil {
 					return nil, err

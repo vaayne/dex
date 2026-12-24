@@ -35,7 +35,7 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 ## 3. Trigger → Inbox → Outbox 路由与双库可靠性
 
-需要运行会话的触发请求进入 `submissions`，结算时按来源分流。Source 可以只收录事件。可信事件直接唤醒匹配的 Monitor。启用分拣后，Event Session 可在结算成功时向 Main 上报。
+需要运行会话的触发请求进入 `submissions`，结算时按来源分流。Event 订阅可以只收录事件。可信事件直接唤醒匹配的 Monitor。启用分拣后，Event Session 可在结算成功时向 Main 上报。
 
 ![Trigger 到 Outbox 全链路流水线](../assets/trigger-inbox-outbox.zh.png)
 
@@ -73,5 +73,5 @@ Web Shell 通过 `GET /api/events/stream` 接收 Bot、Session、Board、Automat
 
 源文件：[extensions-and-files.zh.html](../assets/src/extensions-and-files.zh.html)。
 
-- **左侧（能力与集成）**：三层覆盖的 **Skills**（Global → Bot Git → Project `cwd`，远端 Runner 只读同步）、运行在控制主机的 **MCP Servers**、以及 [**Plugins**](plugins.md)（Sources 接收 webhook 或轮询，Tools 按 Bot 逐项授权。两个模块分别配置权限与凭据）。
+- **左侧（能力与集成）**：三层覆盖的 **Skills**（Global → Bot Git → Project `cwd`，远端 Runner 只读同步）、运行在控制主机的 **MCP Servers**、以及 [**Plugins**](plugins.md)（Events 接收 webhook 或轮询，Tools 按 Bot 逐项授权。两个模块分别配置权限与凭据）。
 - **右侧（密钥、媒体与产物）**：控制主机解密的 **Vault** + Runner 侧解析的 **1Password**、入站 **Uploads** 与可选 **Speech (STT)** 语音转写，以及经 `notify_user` 写入 `agents/<id>/artifacts/` 的 **Artifacts**。如果通知选中 Telegram，Outbox 会为附件保存不可变快照。

@@ -16,7 +16,7 @@ func TestUserRestoresPluginDeclarationsWithoutRestoringRevokedAccess(t *testing.
 	// Given two granted tools and two configured credentials per module.
 	const original = `{
 	  "apiVersion":2,"name":"feed","version":"2",
-	  "sources":{"config":{"schema":{},"secrets":["token","keep"]},"poll":{"intervalSeconds":60}},
+	  "events":{"config":{"schema":{},"secrets":["token","keep"]},"poll":{"intervalSeconds":60}},
 	  "tools":{"config":{"schema":{},"secrets":["token","keep"]},"definitions":[
 	    {"name":"keep","description":"Keep this tool","parameters":{"type":"object"}},
 	    {"name":"remove","description":"Remove this tool","parameters":{"type":"object"}}
@@ -24,7 +24,7 @@ func TestUserRestoresPluginDeclarationsWithoutRestoringRevokedAccess(t *testing.
 	}`
 	const reduced = `{
 	  "apiVersion":2,"name":"feed","version":"3",
-	  "sources":{"config":{"schema":{},"secrets":["keep"]},"poll":{"intervalSeconds":60}},
+	  "events":{"config":{"schema":{},"secrets":["keep"]},"poll":{"intervalSeconds":60}},
 	  "tools":{"config":{"schema":{},"secrets":["keep"]},"definitions":[
 	    {"name":"keep","description":"Keep this tool","parameters":{"type":"object"}}
 	  ]}
@@ -46,8 +46,8 @@ func TestUserRestoresPluginDeclarationsWithoutRestoringRevokedAccess(t *testing.
 			Name: "feed", Secret: name, Body: &api.PluginSecretInput{Value: new("test-tools-value")},
 		}))
 	}
-	h.must(h.SetSourceSecret(ctx, api.SetSourceSecretRequestObject{
-		SourceId: h.source.Id, Secret: "keep", Body: &api.PluginSecretInput{Value: new("test-source-value")},
+	h.must(h.SetEventSubscriptionSecret(ctx, api.SetEventSubscriptionSecretRequestObject{
+		SubscriptionId: h.source.Id, Secret: "keep", Body: &api.PluginSecretInput{Value: new("test-source-value")},
 	}))
 
 	h.must(nil, h.StartSources(ctx))
@@ -112,7 +112,7 @@ func TestUserRestoresPluginDeclarationsWithoutRestoringRevokedAccess(t *testing.
 	if got := installed.Tools.ConfiguredSecrets; !slices.Equal(got, []string{"keep"}) {
 		t.Errorf("configured Tools credentials = %v, want [keep]", got)
 	}
-	source, err := h.Source(ctx, h.source.Id)
+	source, err := h.EventSubscription(ctx, h.source.Id)
 	if err != nil {
 		t.Fatal(err)
 	}

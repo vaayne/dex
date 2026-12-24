@@ -15,7 +15,7 @@ storage, and execution boundaries.
   Automation Session is read-only and offers a bottom follow-up composer that
   starts a new writable Session.
 - **Event**: A fact from an external system. Dex deduplicates it at intake
-  and stores it once. See [Sources and held events](tasks.md#sources-and-held-events).
+  and stores it once. See [Event subscriptions and held events](tasks.md#event-subscriptions-and-held-events).
 - **Task**: An independent work item with a stable key and an append-only
   Timeline. The **Assignee** is the Bot responsible for delivery. Its Main
   Session manages the Task. Only the current **Task Session** can submit
@@ -49,7 +49,7 @@ storage, and execution boundaries.
 - **Integrations** (`/integrations`): The hub for shared MCP, Skills, Plugins,
   and Secrets. Bot Integrations shows the effective Skills and MCP connections
   for that Bot, lets the Owner select its plugin tools, and shows its Bot
-  secret overrides. Settings lists Sources.
+  secret overrides. Integrations lists Events.
 - **Settings**: Global General, Providers, Runners, and About pages.
 
 ## Session features
@@ -97,12 +97,14 @@ storage, and execution boundaries.
   method that the Add dialog fills in.
 - **MCP Registry**: The public directory of MCP servers. Dex lists current
   versions and can add compatible Streamable HTTP remotes from the directory.
-- **Plugin**: An installable JS package with Sources, Tools, or both. The
+- **Plugin**: An installable JS package with Events, Tools, or both. The
   Owner installs it in Integrations → Plugins.
-- **Source**: A subscription that collects external Events for one Bot.
+- **Event Plugin**: A Plugin that receives external Events through webhooks or polling.
+- **Tool Plugin**: A Plugin that exposes operations a Bot can call.
+- **Event subscription**: A configuration that collects external Events for one Bot.
   It has its own configuration, credentials, and cursor.
-- **Event Session**: A persistent Session for one Source. It triages that
-  Source's batches and reports selected Events to the Bot's Main.
+- **Event Session**: A persistent Session for one Event subscription. It triages that
+  subscription's batches and reports selected Events to the Bot's Main.
 - **Plugin Tool**: A callable operation from a Plugin's Tools module. The
   Owner grants it per Bot. Granted Bots share the module's upstream identity.
 
@@ -119,26 +121,26 @@ storage, and execution boundaries.
 
 ## Cross-layer mapping
 
-| Concept                         | Web or tool surface                                        | API, storage, or engine                                                                                                 |
-| ------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Bot                             | Bots; `bot_*`                                              | `/api/bots/*`, `bots`, `internal/bot`                                                                                   |
-| Session                         | Sessions; `session_*`                                      | `/api/bots/{id}/sessions/*`, `sessions`, `internal/session`                                                             |
-| Child result                    | Result mark                                                | `child` submission, `dex.session_result` native entry                                                                   |
-| Monitor or Process wake         | Wake mark; `monitor_*`, `process_*`                        | `wake` submission, `dex.wake` native entry; `monitors` (kind `command`)                                                 |
-| Task wake                       | Task wake mark                                             | `task` submission, `dex.task_wake` native entry                                                                         |
-| Automation                      | Automations; `automation_*`                                | `/api/bots/{id}/automations/*`, `automations`, `automation_runs`, `internal/automation`                                 |
-| Task                            | `/board/$taskKey`; `task_*`                                | `/api/tasks/*`, `tasks` and related tables, `internal/task`                                                             |
-| Event                           | `/board`; held events                                      | `/api/events/held`, `events`, `event_receipts`, `event_holds`, `internal/event`                                         |
-| Board attention                 | `/board`; Needs you and Updates                            | `/api/board/attention`, `/api/events/held`; `questions`, `event_holds`                                                  |
-| Automation result               | Board Updates; Automation Session `/b/$botId/s/$sessionId` | `/api/automations/results*`                                                                                             |
-| Bot workdir                     | General and Bot settings                                   | `workdir.runnerId`, `workdir.path`, `bots.runner_id`, `bots.cwd`                                                        |
-| Runner                          | Runners; `runner_list`                                     | `/api/settings/runners`, `/api/bots/{id}/runners`, `runners`, `runner_id`, Outbound `runner_pairing`, `internal/runner` |
-| Runner change in copied history | Runner boundary                                            | `dex.runner` entry; `boundary: "runner"` in the transcript                                                              |
-| Secrets                         | Integrations → Secrets; `secret_list`                      | Vault APIs, `vault_entries`, `/api/settings/onepassword`, `internal/vault`                                              |
-| Skills                          | Bot Skills; `skill_*`                                      | `/api/bots/{id}/integrations`, `internal/engine/skills.go`                                                              |
-| Channel, MCP Server             | Integrations; `mcp_server_*` and Owner channel tools       | Channel APIs, `/api/bots/{id}/integrations*`, `mcp_servers`                                                             |
-| Plugin, Plugin Tool             | Integrations → Plugins, Bot Integrations                   | `/api/settings/plugins`, `plugins`, `bot_plugin_tools`, `internal/pluginhost`                                           |
-| Source, Event Session           | Plugin subscription settings                               | `/api/settings/sources`, `POST /hooks/sources/{id}`, `sources`, `source_batches`, `event:<sourceId>`                    |
+| Concept                           | Web or tool surface                                        | API, storage, or engine                                                                                                 |
+| --------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Bot                               | Bots; `bot_*`                                              | `/api/bots/*`, `bots`, `internal/bot`                                                                                   |
+| Session                           | Sessions; `session_*`                                      | `/api/bots/{id}/sessions/*`, `sessions`, `internal/session`                                                             |
+| Child result                      | Result mark                                                | `child` submission, `dex.session_result` native entry                                                                   |
+| Monitor or Process wake           | Wake mark; `monitor_*`, `process_*`                        | `wake` submission, `dex.wake` native entry; `monitors` (kind `command`)                                                 |
+| Task wake                         | Task wake mark                                             | `task` submission, `dex.task_wake` native entry                                                                         |
+| Automation                        | Automations; `automation_*`                                | `/api/bots/{id}/automations/*`, `automations`, `automation_runs`, `internal/automation`                                 |
+| Task                              | `/board/$taskKey`; `task_*`                                | `/api/tasks/*`, `tasks` and related tables, `internal/task`                                                             |
+| Event                             | `/board`; held events                                      | `/api/events/held`, `events`, `event_receipts`, `event_holds`, `internal/event`                                         |
+| Board attention                   | `/board`; Needs you and Updates                            | `/api/board/attention`, `/api/events/held`; `questions`, `event_holds`                                                  |
+| Automation result                 | Board Updates; Automation Session `/b/$botId/s/$sessionId` | `/api/automations/results*`                                                                                             |
+| Bot workdir                       | General and Bot settings                                   | `workdir.runnerId`, `workdir.path`, `bots.runner_id`, `bots.cwd`                                                        |
+| Runner                            | Runners; `runner_list`                                     | `/api/settings/runners`, `/api/bots/{id}/runners`, `runners`, `runner_id`, Outbound `runner_pairing`, `internal/runner` |
+| Runner change in copied history   | Runner boundary                                            | `dex.runner` entry; `boundary: "runner"` in the transcript                                                              |
+| Secrets                           | Integrations → Secrets; `secret_list`                      | Vault APIs, `vault_entries`, `/api/settings/onepassword`, `internal/vault`                                              |
+| Skills                            | Bot Skills; `skill_*`                                      | `/api/bots/{id}/integrations`, `internal/engine/skills.go`                                                              |
+| Channel, MCP Server               | Integrations; `mcp_server_*` and Owner channel tools       | Channel APIs, `/api/bots/{id}/integrations*`, `mcp_servers`                                                             |
+| Plugin, Plugin Tool               | Integrations → Plugins, Bot Integrations                   | `/api/settings/plugins`, `plugins`, `bot_plugin_tools`, `internal/pluginhost`                                           |
+| Event subscription, Event Session | Plugin subscription settings                               | `/api/settings/events`, `POST /hooks/events/{id}`, `event_subscriptions`, `event_batches`, `event:<subscriptionId>`     |
 
 **Responsible Session**: The dedicated execution context for one Task generation.
 The Assignee Bot owns delivery. A historical Session link is not this binding.

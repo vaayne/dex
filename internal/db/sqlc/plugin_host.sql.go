@@ -25,35 +25,35 @@ func (q *Queries) AddBotPluginTool(ctx context.Context, arg AddBotPluginToolPara
 	return err
 }
 
-const bumpPluginSource = `-- name: BumpPluginSource :exec
-UPDATE sources SET generation = generation + 1 WHERE id = ?1
+const bumpPluginEventSubscription = `-- name: BumpPluginEventSubscription :exec
+UPDATE event_subscriptions SET generation = generation + 1 WHERE id = ?1
 `
 
-func (q *Queries) BumpPluginSource(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, bumpPluginSource, id)
+func (q *Queries) BumpPluginEventSubscription(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, bumpPluginEventSubscription, id)
 	return err
 }
 
 const claimPluginPoll = `-- name: ClaimPluginPoll :execrows
-UPDATE sources SET polled_at = ?1
-WHERE sources.id = ?2 AND sources.generation = ?3 AND sources.enabled = 1
+UPDATE event_subscriptions SET polled_at = ?1
+WHERE event_subscriptions.id = ?2 AND event_subscriptions.generation = ?3 AND event_subscriptions.enabled = 1
   AND (polled_at IS NULL OR polled_at <= CAST(?4 AS INTEGER))
-  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = event_subscriptions.plugin_name
     AND plugins.enabled = 1)
 `
 
 type ClaimPluginPollParams struct {
-	Now              sql.NullInt64 `json:"now"`
-	ID               string        `json:"id"`
-	SourceGeneration int64         `json:"source_generation"`
-	DueBefore        int64         `json:"due_before"`
+	Now                    sql.NullInt64 `json:"now"`
+	ID                     string        `json:"id"`
+	SubscriptionGeneration int64         `json:"subscription_generation"`
+	DueBefore              int64         `json:"due_before"`
 }
 
 func (q *Queries) ClaimPluginPoll(ctx context.Context, arg ClaimPluginPollParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimPluginPoll,
 		arg.Now,
 		arg.ID,
-		arg.SourceGeneration,
+		arg.SubscriptionGeneration,
 		arg.DueBefore,
 	)
 	if err != nil {
@@ -62,12 +62,12 @@ func (q *Queries) ClaimPluginPoll(ctx context.Context, arg ClaimPluginPollParams
 	return result.RowsAffected()
 }
 
-const createSource = `-- name: CreateSource :one
-INSERT INTO sources (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds)
+const createEventSubscription = `-- name: CreateEventSubscription :one
+INSERT INTO event_subscriptions (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at
 `
 
-type CreateSourceParams struct {
+type CreateEventSubscriptionParams struct {
 	ID              string `json:"id"`
 	PluginName      string `json:"plugin_name"`
 	Name            string `json:"name"`
@@ -78,8 +78,8 @@ type CreateSourceParams struct {
 	IntervalSeconds int64  `json:"interval_seconds"`
 }
 
-func (q *Queries) CreateSource(ctx context.Context, arg CreateSourceParams) (Source, error) {
-	row := q.db.QueryRowContext(ctx, createSource,
+func (q *Queries) CreateEventSubscription(ctx context.Context, arg CreateEventSubscriptionParams) (EventSubscription, error) {
+	row := q.db.QueryRowContext(ctx, createEventSubscription,
 		arg.ID,
 		arg.PluginName,
 		arg.Name,
@@ -89,7 +89,7 @@ func (q *Queries) CreateSource(ctx context.Context, arg CreateSourceParams) (Sou
 		arg.Mode,
 		arg.IntervalSeconds,
 	)
-	var i Source
+	var i EventSubscription
 	err := row.Scan(
 		&i.ID,
 		&i.PluginName,
@@ -108,6 +108,18 @@ func (q *Queries) CreateSource(ctx context.Context, arg CreateSourceParams) (Sou
 		&i.PolledAt,
 	)
 	return i, err
+}
+
+const deleteEventSubscription = `-- name: DeleteEventSubscription :execrows
+DELETE FROM event_subscriptions WHERE id = ?
+`
+
+func (q *Queries) DeleteEventSubscription(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteEventSubscription, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteInstalledPlugin = `-- name: DeleteInstalledPlugin :execrows
@@ -140,18 +152,6 @@ func (q *Queries) DeletePluginToolGrant(ctx context.Context, arg DeletePluginToo
 	return result.RowsAffected()
 }
 
-const deleteSource = `-- name: DeleteSource :execrows
-DELETE FROM sources WHERE id = ?
-`
-
-func (q *Queries) DeleteSource(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteSource, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const ensureInstalledPlugin = `-- name: EnsureInstalledPlugin :exec
 INSERT INTO plugins (name, enabled) VALUES (?, 1) ON CONFLICT (name) DO NOTHING
 `
@@ -162,17 +162,17 @@ func (q *Queries) EnsureInstalledPlugin(ctx context.Context, name string) error 
 }
 
 const finishPluginDelivery = `-- name: FinishPluginDelivery :execrows
-UPDATE sources SET last_run = ?1, last_error = ?2
-WHERE sources.id = ?3 AND sources.generation = ?4 AND sources.enabled = 1
-  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+UPDATE event_subscriptions SET last_run = ?1, last_error = ?2
+WHERE event_subscriptions.id = ?3 AND event_subscriptions.generation = ?4 AND event_subscriptions.enabled = 1
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = event_subscriptions.plugin_name
     AND plugins.enabled = 1)
 `
 
 type FinishPluginDeliveryParams struct {
-	LastRun          sql.NullInt64 `json:"last_run"`
-	LastError        string        `json:"last_error"`
-	ID               string        `json:"id"`
-	SourceGeneration int64         `json:"source_generation"`
+	LastRun                sql.NullInt64 `json:"last_run"`
+	LastError              string        `json:"last_error"`
+	ID                     string        `json:"id"`
+	SubscriptionGeneration int64         `json:"subscription_generation"`
 }
 
 func (q *Queries) FinishPluginDelivery(ctx context.Context, arg FinishPluginDeliveryParams) (int64, error) {
@@ -180,7 +180,7 @@ func (q *Queries) FinishPluginDelivery(ctx context.Context, arg FinishPluginDeli
 		arg.LastRun,
 		arg.LastError,
 		arg.ID,
-		arg.SourceGeneration,
+		arg.SubscriptionGeneration,
 	)
 	if err != nil {
 		return 0, err
@@ -189,17 +189,17 @@ func (q *Queries) FinishPluginDelivery(ctx context.Context, arg FinishPluginDeli
 }
 
 const finishPluginPoll = `-- name: FinishPluginPoll :execrows
-UPDATE sources SET poll_cursor = ?1, last_run = ?2, last_error = ''
-WHERE sources.id = ?3 AND sources.generation = ?4 AND sources.enabled = 1
-  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+UPDATE event_subscriptions SET poll_cursor = ?1, last_run = ?2, last_error = ''
+WHERE event_subscriptions.id = ?3 AND event_subscriptions.generation = ?4 AND event_subscriptions.enabled = 1
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = event_subscriptions.plugin_name
     AND plugins.enabled = 1)
 `
 
 type FinishPluginPollParams struct {
-	PollCursor       sql.NullString `json:"poll_cursor"`
-	LastRun          sql.NullInt64  `json:"last_run"`
-	ID               string         `json:"id"`
-	SourceGeneration int64          `json:"source_generation"`
+	PollCursor             sql.NullString `json:"poll_cursor"`
+	LastRun                sql.NullInt64  `json:"last_run"`
+	ID                     string         `json:"id"`
+	SubscriptionGeneration int64          `json:"subscription_generation"`
 }
 
 func (q *Queries) FinishPluginPoll(ctx context.Context, arg FinishPluginPollParams) (int64, error) {
@@ -207,12 +207,97 @@ func (q *Queries) FinishPluginPoll(ctx context.Context, arg FinishPluginPollPara
 		arg.PollCursor,
 		arg.LastRun,
 		arg.ID,
-		arg.SourceGeneration,
+		arg.SubscriptionGeneration,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getEventSubscription = `-- name: GetEventSubscription :one
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM event_subscriptions WHERE id = ?
+`
+
+func (q *Queries) GetEventSubscription(ctx context.Context, id string) (EventSubscription, error) {
+	row := q.db.QueryRowContext(ctx, getEventSubscription, id)
+	var i EventSubscription
+	err := row.Scan(
+		&i.ID,
+		&i.PluginName,
+		&i.Name,
+		&i.Enabled,
+		&i.Config,
+		&i.Generation,
+		&i.BotID,
+		&i.Mode,
+		&i.IntervalSeconds,
+		&i.Preferences,
+		&i.ConsumedSeq,
+		&i.LastRun,
+		&i.LastError,
+		&i.PollCursor,
+		&i.PolledAt,
+	)
+	return i, err
+}
+
+const getEventSubscriptionEventSession = `-- name: GetEventSubscriptionEventSession :one
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE channel_key GLOB 'event:*'
+  AND channel_key = 'event:' || CAST(?1 AS TEXT)
+`
+
+// The stable channel key also locates the read-only Session after subscription deletion.
+func (q *Queries) GetEventSubscriptionEventSession(ctx context.Context, subscriptionID string) (Session, error) {
+	row := q.db.QueryRowContext(ctx, getEventSubscriptionEventSession, subscriptionID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.SeenAt,
+	)
+	return i, err
+}
+
+const getEventSubscriptionState = `-- name: GetEventSubscriptionState :one
+SELECT event_subscriptions.id, event_subscriptions.plugin_name, event_subscriptions.name, event_subscriptions.enabled, event_subscriptions.config, event_subscriptions.generation, event_subscriptions.bot_id, event_subscriptions.mode, event_subscriptions.interval_seconds, event_subscriptions.preferences, event_subscriptions.consumed_seq, event_subscriptions.last_run, event_subscriptions.last_error, event_subscriptions.poll_cursor, event_subscriptions.polled_at
+FROM event_subscriptions JOIN plugins ON plugins.name = event_subscriptions.plugin_name
+WHERE event_subscriptions.id = ? AND event_subscriptions.enabled = 1 AND plugins.enabled = 1
+`
+
+func (q *Queries) GetEventSubscriptionState(ctx context.Context, id string) (EventSubscription, error) {
+	row := q.db.QueryRowContext(ctx, getEventSubscriptionState, id)
+	var i EventSubscription
+	err := row.Scan(
+		&i.ID,
+		&i.PluginName,
+		&i.Name,
+		&i.Enabled,
+		&i.Config,
+		&i.Generation,
+		&i.BotID,
+		&i.Mode,
+		&i.IntervalSeconds,
+		&i.Preferences,
+		&i.ConsumedSeq,
+		&i.LastRun,
+		&i.LastError,
+		&i.PollCursor,
+		&i.PolledAt,
+	)
+	return i, err
 }
 
 const getInstalledPlugin = `-- name: GetInstalledPlugin :one
@@ -243,91 +328,6 @@ func (q *Queries) GetPluginToolState(ctx context.Context, arg GetPluginToolState
 	var tools_config string
 	err := row.Scan(&tools_config)
 	return tools_config, err
-}
-
-const getSource = `-- name: GetSource :one
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM sources WHERE id = ?
-`
-
-func (q *Queries) GetSource(ctx context.Context, id string) (Source, error) {
-	row := q.db.QueryRowContext(ctx, getSource, id)
-	var i Source
-	err := row.Scan(
-		&i.ID,
-		&i.PluginName,
-		&i.Name,
-		&i.Enabled,
-		&i.Config,
-		&i.Generation,
-		&i.BotID,
-		&i.Mode,
-		&i.IntervalSeconds,
-		&i.Preferences,
-		&i.ConsumedSeq,
-		&i.LastRun,
-		&i.LastError,
-		&i.PollCursor,
-		&i.PolledAt,
-	)
-	return i, err
-}
-
-const getSourceEventSession = `-- name: GetSourceEventSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE channel_key GLOB 'event:*'
-  AND channel_key = 'event:' || CAST(?1 AS TEXT)
-`
-
-// The stable channel key also locates the read-only Session after source deletion.
-func (q *Queries) GetSourceEventSession(ctx context.Context, sourceID string) (Session, error) {
-	row := q.db.QueryRowContext(ctx, getSourceEventSession, sourceID)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.ChannelKey,
-		&i.ExecutionID,
-		&i.CreatedAt,
-		&i.Title,
-		&i.ModelProvider,
-		&i.ModelID,
-		&i.ThinkingLevel,
-		&i.AbortPending,
-		&i.Cwd,
-		&i.ForkedFrom,
-		&i.ParentID,
-		&i.RunnerID,
-		&i.SeenAt,
-	)
-	return i, err
-}
-
-const getSourceState = `-- name: GetSourceState :one
-SELECT sources.id, sources.plugin_name, sources.name, sources.enabled, sources.config, sources.generation, sources.bot_id, sources.mode, sources.interval_seconds, sources.preferences, sources.consumed_seq, sources.last_run, sources.last_error, sources.poll_cursor, sources.polled_at
-FROM sources JOIN plugins ON plugins.name = sources.plugin_name
-WHERE sources.id = ? AND sources.enabled = 1 AND plugins.enabled = 1
-`
-
-func (q *Queries) GetSourceState(ctx context.Context, id string) (Source, error) {
-	row := q.db.QueryRowContext(ctx, getSourceState, id)
-	var i Source
-	err := row.Scan(
-		&i.ID,
-		&i.PluginName,
-		&i.Name,
-		&i.Enabled,
-		&i.Config,
-		&i.Generation,
-		&i.BotID,
-		&i.Mode,
-		&i.IntervalSeconds,
-		&i.Preferences,
-		&i.ConsumedSeq,
-		&i.LastRun,
-		&i.LastError,
-		&i.PollCursor,
-		&i.PolledAt,
-	)
-	return i, err
 }
 
 const listBotPluginTools = `-- name: ListBotPluginTools :many
@@ -396,6 +396,49 @@ func (q *Queries) ListBotToolPlugins(ctx context.Context, botID string) ([]ListB
 	return items, nil
 }
 
+const listEventSubscriptions = `-- name: ListEventSubscriptions :many
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM event_subscriptions ORDER BY plugin_name, name, id
+`
+
+func (q *Queries) ListEventSubscriptions(ctx context.Context) ([]EventSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, listEventSubscriptions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EventSubscription{}
+	for rows.Next() {
+		var i EventSubscription
+		if err := rows.Scan(
+			&i.ID,
+			&i.PluginName,
+			&i.Name,
+			&i.Enabled,
+			&i.Config,
+			&i.Generation,
+			&i.BotID,
+			&i.Mode,
+			&i.IntervalSeconds,
+			&i.Preferences,
+			&i.ConsumedSeq,
+			&i.LastRun,
+			&i.LastError,
+			&i.PollCursor,
+			&i.PolledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInstalledPlugins = `-- name: ListInstalledPlugins :many
 SELECT name, tools_config, enabled FROM plugins ORDER BY name
 `
@@ -423,19 +466,19 @@ func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]Plugin, error) {
 	return items, nil
 }
 
-const listPluginSources = `-- name: ListPluginSources :many
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM sources WHERE plugin_name = ? ORDER BY name, id
+const listPluginEventSubscriptions = `-- name: ListPluginEventSubscriptions :many
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM event_subscriptions WHERE plugin_name = ? ORDER BY name, id
 `
 
-func (q *Queries) ListPluginSources(ctx context.Context, pluginName string) ([]Source, error) {
-	rows, err := q.db.QueryContext(ctx, listPluginSources, pluginName)
+func (q *Queries) ListPluginEventSubscriptions(ctx context.Context, pluginName string) ([]EventSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, listPluginEventSubscriptions, pluginName)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Source{}
+	items := []EventSubscription{}
 	for rows.Next() {
-		var i Source
+		var i EventSubscription
 		if err := rows.Scan(
 			&i.ID,
 			&i.PluginName,
@@ -498,14 +541,14 @@ func (q *Queries) ListPluginToolGrants(ctx context.Context, pluginName string) (
 	return items, nil
 }
 
-const listPollSources = `-- name: ListPollSources :many
-SELECT sources.id FROM sources JOIN plugins ON plugins.name = sources.plugin_name
-WHERE sources.enabled = 1 AND plugins.enabled = 1
-ORDER BY sources.id
+const listPollEventSubscriptions = `-- name: ListPollEventSubscriptions :many
+SELECT event_subscriptions.id FROM event_subscriptions JOIN plugins ON plugins.name = event_subscriptions.plugin_name
+WHERE event_subscriptions.enabled = 1 AND plugins.enabled = 1
+ORDER BY event_subscriptions.id
 `
 
-func (q *Queries) ListPollSources(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listPollSources)
+func (q *Queries) ListPollEventSubscriptions(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPollEventSubscriptions)
 	if err != nil {
 		return nil, err
 	}
@@ -527,47 +570,21 @@ func (q *Queries) ListPollSources(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
-const listSources = `-- name: ListSources :many
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM sources ORDER BY plugin_name, name, id
+const setEventSubscriptionPreferences = `-- name: SetEventSubscriptionPreferences :execrows
+UPDATE event_subscriptions SET preferences = ?1 WHERE id = ?2
 `
 
-func (q *Queries) ListSources(ctx context.Context) ([]Source, error) {
-	rows, err := q.db.QueryContext(ctx, listSources)
+type SetEventSubscriptionPreferencesParams struct {
+	Preferences string `json:"preferences"`
+	ID          string `json:"id"`
+}
+
+func (q *Queries) SetEventSubscriptionPreferences(ctx context.Context, arg SetEventSubscriptionPreferencesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setEventSubscriptionPreferences, arg.Preferences, arg.ID)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	defer rows.Close()
-	items := []Source{}
-	for rows.Next() {
-		var i Source
-		if err := rows.Scan(
-			&i.ID,
-			&i.PluginName,
-			&i.Name,
-			&i.Enabled,
-			&i.Config,
-			&i.Generation,
-			&i.BotID,
-			&i.Mode,
-			&i.IntervalSeconds,
-			&i.Preferences,
-			&i.ConsumedSeq,
-			&i.LastRun,
-			&i.LastError,
-			&i.PollCursor,
-			&i.PolledAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	return result.RowsAffected()
 }
 
 const setPluginEnabled = `-- name: SetPluginEnabled :execrows
@@ -604,30 +621,13 @@ func (q *Queries) SetPluginToolsConfig(ctx context.Context, arg SetPluginToolsCo
 	return result.RowsAffected()
 }
 
-const setSourcePreferences = `-- name: SetSourcePreferences :execrows
-UPDATE sources SET preferences = ?1 WHERE id = ?2
-`
-
-type SetSourcePreferencesParams struct {
-	Preferences string `json:"preferences"`
-	ID          string `json:"id"`
-}
-
-func (q *Queries) SetSourcePreferences(ctx context.Context, arg SetSourcePreferencesParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setSourcePreferences, arg.Preferences, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const updateSource = `-- name: UpdateSource :one
-UPDATE sources SET name = ?1, enabled = ?2, config = ?3,
+const updateEventSubscription = `-- name: UpdateEventSubscription :one
+UPDATE event_subscriptions SET name = ?1, enabled = ?2, config = ?3,
     mode = ?4, interval_seconds = ?5, generation = generation + 1
 WHERE id = ?6 AND bot_id = ?7 RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at
 `
 
-type UpdateSourceParams struct {
+type UpdateEventSubscriptionParams struct {
 	Name            string `json:"name"`
 	Enabled         int64  `json:"enabled"`
 	Config          string `json:"config"`
@@ -637,8 +637,8 @@ type UpdateSourceParams struct {
 	BotID           string `json:"bot_id"`
 }
 
-func (q *Queries) UpdateSource(ctx context.Context, arg UpdateSourceParams) (Source, error) {
-	row := q.db.QueryRowContext(ctx, updateSource,
+func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSubscriptionParams) (EventSubscription, error) {
+	row := q.db.QueryRowContext(ctx, updateEventSubscription,
 		arg.Name,
 		arg.Enabled,
 		arg.Config,
@@ -647,7 +647,7 @@ func (q *Queries) UpdateSource(ctx context.Context, arg UpdateSourceParams) (Sou
 		arg.ID,
 		arg.BotID,
 	)
-	var i Source
+	var i EventSubscription
 	err := row.Scan(
 		&i.ID,
 		&i.PluginName,

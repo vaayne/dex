@@ -89,7 +89,7 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await pages.getByRole("link", "General", { exact: true }).tap();
   await expect(screen.getByRole("heading", "Bot defaults", { exact: true })).toBeVisible();
   await expect(screen.getByRole("link", /^Switch workspace/)).toHaveCount(0);
-  await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("heading", "Events", { exact: true })).toHaveCount(0);
   const bots = screen.getByRole("navigation", "Bots", { exact: true });
   await expect(bots).toBeVisible();
   await bots.getByRole("link", { name: /^Dex/ }).click();

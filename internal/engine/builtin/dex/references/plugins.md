@@ -40,7 +40,7 @@ export default definePlugin({
 
 Read `builtin/sdk.d.ts` with `plugin_read` for the types. Read
 `builtin/rss.ts`, `builtin/webhook.ts`, or `builtin/github.ts`
-for Source examples. A Plugin can have both modules. Keep their configuration,
+for Events module examples. A Plugin can have both modules. Keep their configuration,
 network permissions, and credentials separate.
 
 ## Use host functions
@@ -128,15 +128,15 @@ with permission to publish the file.
    use `plugin_data_delete` to remove only the test data. List it again to
    confirm removal.
 
-### Test a Source
+### Test an Event subscription
 
-- For a poll, use **Read preview** in Sources with an approved test feed.
+- For a poll, use **Read preview** in Events with an approved test feed.
   Check the expected Event count, stable `changeKey`, and plain-text `summary`.
   Preview rejects writes to `dex.fs` and `dex.kv`. The feed item's `content`
   is separate from the Event. Check its length with `dex.log.info` in the
   handler. If the Plugin saves the full text, compare the stored text with
   the test feed after an authorized regular poll.
-- For a signed webhook, use an isolated test Source. Send a test request with
+- For a signed webhook, use an isolated test subscription. Send a test request with
   an invalid signature. Check that the handler rejects it and creates no
   Event. Send a valid signed request and check the response and Event history.
   Repeat the same delivery with the same `receiptKey`. Check that the history

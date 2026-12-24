@@ -7,7 +7,7 @@ import {
   listBotPluginToolsOptions,
   listPluginLogsOptions,
   listPluginsOptions,
-  listSourcesOptions,
+  listEventSubscriptionsOptions,
 } from "../../api/generated/@tanstack/react-query.gen";
 import {
   deletePlugin,
@@ -35,7 +35,7 @@ import { Switch } from "../ui/switch";
 import { PluginEditDialog, PluginSecretDialog } from "./plugin-form";
 import { useConfigEditor } from "./config-editor";
 import { PluginSourceViewer, readPluginUpload } from "./plugin-source";
-import { SourceEditor, SourceRows } from "./sources-workbench";
+import { EventEditor, EventRows } from "./events-workbench";
 import { WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
 
 function useRefreshPlugins() {
@@ -44,10 +44,10 @@ function useRefreshPlugins() {
   return () =>
     Promise.all([
       client.invalidateQueries({ queryKey: listPluginsOptions().queryKey }),
-      client.invalidateQueries({ queryKey: listSourcesOptions().queryKey }),
+      client.invalidateQueries({ queryKey: listEventSubscriptionsOptions().queryKey }),
       client.invalidateQueries({ queryKey: [{ _id: "listBotPluginTools" }] }),
-      client.invalidateQueries({ queryKey: [{ _id: "getSource" }] }),
-      client.invalidateQueries({ queryKey: [{ _id: "getSourceSession" }] }),
+      client.invalidateQueries({ queryKey: [{ _id: "getEventSubscription" }] }),
+      client.invalidateQueries({ queryKey: [{ _id: "getEventSubscriptionSession" }] }),
     ]);
 }
 
@@ -175,7 +175,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
 }
 
 type PluginDialog =
-  | { kind: "config" | "source" | "delete" | "logs" }
+  | { kind: "config" | "event" | "delete" | "logs" }
   | { kind: "file"; path: string }
   | { kind: "secret"; name: string };
 
@@ -220,7 +220,7 @@ function PluginRow({
         <div className="min-w-0">
           <h3 className="break-words font-semibold">{name}</h3>
           <p className="text-sm text-muted-foreground">
-            {[manifest?.version, manifest?.sources && "Sources", manifest?.tools && "Tools"]
+            {[manifest?.version, manifest?.events && "Events", manifest?.tools && "Tools"]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -269,9 +269,9 @@ function PluginRow({
             <Button data-list-row size="sm" variant="outline" onClick={() => setDialog({ kind: "logs" })}>
               Logs
             </Button>
-            {manifest?.sources ? (
-              <Button size="sm" variant="default" onClick={() => setDialog({ kind: "source" })}>
-                Create Source
+            {manifest?.events ? (
+              <Button size="sm" variant="default" onClick={() => setDialog({ kind: "event" })}>
+                Create Event
               </Button>
             ) : null}
             {manifest?.tools ? (
@@ -310,7 +310,7 @@ function PluginRow({
           ))}
         </div>
       ) : null}
-      {plugin && manifest?.sources ? <SourceRows plugin={name} /> : null}
+      {plugin && manifest?.events ? <EventRows plugin={name} /> : null}
       {plugin && manifest?.tools ? (
         <ul className="space-y-2 break-words border-t border-border pt-3 text-sm">
           {manifest.tools.definitions.map((tool) => (
@@ -325,7 +325,7 @@ function PluginRow({
       ) : null}
       {dialog?.kind === "file" ? <PluginSourceViewer path={dialog.path} close={close} /> : null}
       {dialog?.kind === "logs" ? <PluginLogs name={name} close={close} /> : null}
-      {dialog?.kind === "source" && plugin ? <SourceEditor plugin={plugin} close={close} /> : null}
+      {dialog?.kind === "event" && plugin ? <EventEditor plugin={plugin} close={close} /> : null}
       {dialog?.kind === "config" && plugin ? <ToolsConfig plugin={plugin} close={close} /> : null}
       {dialog?.kind === "delete" ? (
         <Confirm
