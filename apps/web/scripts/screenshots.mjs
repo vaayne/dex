@@ -9,6 +9,16 @@ const args = process.argv.slice(2);
 const design = args[0] === "--design";
 const [origin, out, before] = design ? args.slice(1) : args;
 
+async function captureGlobal(page, size, theme) {
+  await page.keyboard.press("Escape");
+  await page.getByTestId("session-switcher").waitFor({ state: "hidden" });
+  await page.keyboard.press("Meta+k");
+  const panel = page.getByTestId("session-switcher");
+  await panel.getByRole("button", { name: "Switch Bot: All bots" }).waitFor();
+  await panel.getByRole("link", { name: /^All sessions · / }).waitFor();
+  await page.screenshot({ path: `${out}/global-${size}-${theme}.png`, animations: "disabled" });
+}
+
 const j = async (method, path, body) => {
   const r = await fetch(origin + path, {
     method,
@@ -430,12 +440,13 @@ async function stock() {
       await desktopPage.goto(origin + treePath);
       await desktopPage.getByRole("main").waitFor();
       await desktopPage.getByRole("button", { name: /^Switch session: Dex,/ }).waitFor();
-      await desktopPage.getByRole("button", { name: /^Switch session: Dex,/ }).click();
+      await desktopPage.getByRole("button", { name: /^Switch session: Dex,/ }).press("Meta+j");
       await desktopPage.getByTestId("session-switcher").waitFor();
       await desktopPage.getByTestId("session-switcher").getByText(childTitle, { exact: true }).waitFor();
       await desktopPage.waitForTimeout(300);
       await desktopPage.evaluate(() => document.fonts.ready.then(() => undefined));
       await desktopPage.screenshot({ path: `${out}/t137-desktop-switcher-${theme}.png` });
+      await captureGlobal(desktopPage, "desktop", theme);
       await desktopCtx.close();
 
       // Mobile Web 390: normal unified header, More menu, Bottom Sheet Switcher.
@@ -461,11 +472,12 @@ async function stock() {
       await mobilePage.screenshot({ path: `${out}/t137-mobile-more-${theme}.png` });
       await mobilePage.keyboard.press("Escape");
 
-      await mobilePage.getByRole("button", { name: /^Switch session: Dex,/ }).click();
+      await mobilePage.getByRole("button", { name: /^Switch session: Dex,/ }).press("Meta+j");
       await mobilePage.getByTestId("session-switcher").waitFor();
       await mobilePage.getByTestId("session-switcher").getByText(childTitle, { exact: true }).waitFor();
       await mobilePage.waitForTimeout(300);
       await mobilePage.screenshot({ path: `${out}/t137-mobile-switcher-${theme}.png` });
+      await captureGlobal(mobilePage, "mobile", theme);
       await mobileCtx.close();
 
       // Integrations workbench (MCP, Skills, Plugins, Secrets) at 1280 and 390 in Light/Dark.

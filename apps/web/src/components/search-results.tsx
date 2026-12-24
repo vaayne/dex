@@ -1,12 +1,11 @@
 import type { MouseEventHandler } from "react";
 import { Link } from "@tanstack/react-router";
-import { ClipboardList, Clock, List, Plug, Settings } from "lucide-react";
+import { ClipboardList, Clock, Plug, Settings } from "lucide-react";
 import { defaultFilter } from "cmdk";
 
 const workspacePages = [
   { to: "/board", label: "Board", Icon: ClipboardList },
   { to: "/automations", label: "Automations", Icon: Clock },
-  { to: "/sessions", label: "All sessions", Icon: List },
   { to: "/integrations", label: "Integrations", Icon: Plug },
   { to: "/settings/general", label: "Settings", Icon: Settings },
 ] as const;

@@ -124,6 +124,11 @@ visible. Focus the field on open. Move the highlight with the arrow keys or
 focus to the opener. Click the Bot avatar or name to return to Main chat.
 Use `⌘[` and `⌘]` to cycle through Sessions in the current Bot.
 
+Keep the same controls and row layout in both scopes. Pin the selected Bot's
+Main chat, or use the route Bot in All bots. New starts a Session with that
+Bot. List other matching Bots after Sessions. Keep Workspace links in both
+scopes and pin All sessions at the bottom.
+
 Show Main chat, active trees, and recent history. Give active rows a live
 status dot and a status label. Keep titles wide enough for CJK text.
 Chats includes active trees. Tasks shows trees with a Task key on any
@@ -133,7 +138,7 @@ along one left rail. Show a Task key on root rows and flat search results.
 Search across all categories. Show relative times and live status signals.
 Allow single and bulk mark-read actions without navigation. Fade the bottom of
 the scroll area when more rows are below it. Keep `All sessions · N` visible
-with the selected Bot's deduplicated total.
+with the deduplicated total for the scope.
 
 **Model Picker.** Keep the Model Picker open after selecting a reasoning model
 that exposes thinking levels so the Owner can adjust thinking effort in place

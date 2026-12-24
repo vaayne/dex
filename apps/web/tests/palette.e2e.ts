@@ -21,7 +21,7 @@ test("opens one focused palette with either shortcut and navigates to a workspac
   await trigger.press("Meta+j");
   await expect(input).toBeFocused();
   await expect(scope).toHaveAttribute("aria-label", "Switch Bot: Dex");
-  await expect(panel.getByRole("link", "Board", { exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("link", "Board", { exact: true })).toBeVisible();
   await input.press("Control+j");
   await expect(scope).toHaveAttribute("aria-label", "Switch Bot: All bots");
   await input.press("Control+j");
@@ -48,11 +48,14 @@ test("opens one focused palette with either shortcut and navigates to a workspac
   await trigger.press("Meta+k");
   await expect(input).toBeFocused();
   await expect(scope).toHaveAttribute("aria-label", "Switch Bot: All bots");
-  await input.press("ArrowUp");
-  await expect(panel.getByRole("link", "Settings", { exact: true })).toHaveAttribute(
-    "data-palette-active",
-    "true",
+  await expect(panel.getByRole("button", "New session", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("switcher-pinned-main").getByRole("link")).toHaveAttribute(
+    "href",
+    "/b/default",
   );
+  await expect(panel.getByRole("link", /^All sessions · /)).toHaveAttribute("href", "/sessions");
+  await input.press("ArrowUp");
+  await expect(panel.getByRole("link", /^All sessions · /)).toHaveAttribute("data-palette-active", "true");
   await input.fill("integrations");
   await expect(panel.getByRole("link", "Integrations", { exact: true })).toBeVisible();
   await input.press("ArrowDown");
@@ -169,6 +172,14 @@ test("Enter opens the full title match before a newer partial match", async ({ a
   );
   await input.press("Enter");
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${exactId}`);
+
+  // The same query must keep its order when the scope changes.
+  await browser.keyboard.press("Meta+j");
+  await input.fill(exactTitle);
+  const first = panel.getByRole("navigation", "Sessions").getByRole("link").first();
+  await expect(first).toHaveAttribute("href", `/b/${bot.id}/s/${exactId}`);
+  await input.press("Control+j");
+  await expect(first).toHaveAttribute("href", `/b/${bot.id}/s/${exactId}`);
 });
 
 test("choosing the current Main or Board restores focus to the palette trigger", async ({

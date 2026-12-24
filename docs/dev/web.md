@@ -42,6 +42,10 @@ and `⌘K` open All bots. The Chat title and `⌘J` select the Bot from the
 route. Outside a Bot route, `⌘J` opens All bots. The scope selector changes
 the results in place. On a Bot route, press `Ctrl+J` in the search field to
 switch between that Bot and All bots. The dialog focuses the field on open.
+Both scopes use the same search ranking and show the Bot name on each Session.
+The scope filters Bots, Sessions, and the All sessions link. Workspace pages
+remain available. On a Bot route, New and Main use the selected Bot or the route
+Bot when the scope is All bots.
 Use the arrow keys or `Ctrl+N` and `Ctrl+P` to move through visible results.
 Enter opens the selection. Escape returns focus to the opener.
 
