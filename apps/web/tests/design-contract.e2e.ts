@@ -1734,7 +1734,7 @@ test("Integration section buttons support keyboard navigation and preserve the r
   await browser.keyboard.press("Space");
   await expect(skills).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => new URL(await browser.url()).searchParams.get("section")).toBe("skills");
-  await expect(sections.getByRole("button", "Tools")).toHaveAttribute("aria-pressed", "false");
+  await expect(sections.getByRole("button", "MCP")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("Integrations pages use flat single-layer cards and aligned controls across all four tabs", async ({
