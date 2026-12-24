@@ -19,6 +19,7 @@ export function IntegrationTabs({
   return (
     <SegmentedControl
       label="Integration section"
+      roving
       value={mode}
       options={sections}
       onChange={onSectionChange}

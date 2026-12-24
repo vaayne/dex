@@ -64,6 +64,14 @@ export function BoardPage({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        (event.target instanceof Element && event.target.closest('[role="dialog"], [role="menu"]'))
+      )
+        return;
+
       if (event.metaKey || event.ctrlKey || event.altKey || isEditableTarget(event.target)) return;
 
       const key = event.key.toLowerCase();
@@ -81,7 +89,9 @@ export function BoardPage({
 
       if (key !== "j" && key !== "k") return;
 
-      const rows = [...document.querySelectorAll<HTMLElement>("[data-board-row]")];
+      const rows = [...document.querySelectorAll<HTMLElement>("[data-board-row]")].filter(
+        (row) => row.getClientRects().length > 0,
+      );
 
       const active =
         document.activeElement instanceof HTMLElement ? rows.indexOf(document.activeElement) : -1;

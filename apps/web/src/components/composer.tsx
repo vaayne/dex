@@ -324,6 +324,8 @@ export function Composer({
             composing.current = false;
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || composing.current || e.nativeEvent.keyCode === 229) return;
+
             if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
               e.preventDefault();
               const step = e.key === "ArrowDown" ? 1 : options.length - 1;
@@ -346,13 +348,7 @@ export function Composer({
               return;
             }
 
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              !composing.current &&
-              e.nativeEvent.keyCode !== 229
-            ) {
+            if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
 
               const nextMode = resolveEnterSendMode(sendMode, {

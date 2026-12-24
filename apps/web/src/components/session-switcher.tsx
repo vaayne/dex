@@ -41,6 +41,7 @@ import {
   type SwitcherNode,
   type SwitcherStatusMeta,
 } from "../lib/session-switcher";
+import { paletteAction } from "../lib/palette-keyboard";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { useNewSession } from "./bot-navigation";
@@ -59,7 +60,7 @@ const HOVER_OPEN_DELAY_MS = 150;
 const HOVER_CLOSE_DELAY_MS = 180;
 
 const linkClass =
-  "dex-switcher-row flex min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring";
+  "dex-switcher-row group-has-[input:focus]/switcher:data-[selected=true]:inset-ring-2 group-has-[input:focus]/switcher:data-[selected=true]:inset-ring-ring flex min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring";
 
 function StatusDot({ meta }: { meta: SwitcherStatusMeta }) {
   if (meta.beacon) {
@@ -94,8 +95,17 @@ export function SessionSwitcherPanel({
   const [botMenuOpen, setBotMenuOpen] = useState(false);
   const botTriggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [highlight, setHighlight] = useState<string>();
+
+  const panelRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fade = useScrollFade(scroller, "bottom");
+
+  function resetHighlight() {
+    setHighlight(undefined);
+
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }
 
   function closeBotMenu() {
     setBotMenuOpen(false);
@@ -197,6 +207,10 @@ export function SessionSwitcherPanel({
 
   const mainStatus = botStatus(selectedBotId, boardQuery.data, now);
   const searching = Boolean(query.trim());
+
+  const activeKey =
+    highlight ?? (searching ? (view.matches[0] ? switcherKey(view.matches[0].session) : undefined) : "main");
+
   const rowHeight = mobile ? "min-h-11" : "min-h-9";
 
   const hasRows = searching
@@ -231,6 +245,8 @@ export function SessionSwitcherPanel({
     return (
       <div key={key} className="flex min-w-0 items-center gap-0.5">
         <Link
+          data-session-key={key}
+          data-selected={activeKey === key}
           to="/b/$botId/s/$sessionId"
           params={{ botId: session.botId, sessionId: String(session.id) }}
           aria-current={isCurrent ? "page" : undefined}
@@ -300,6 +316,7 @@ export function SessionSwitcherPanel({
             onClick={(event) => {
               event.stopPropagation();
               onLock?.();
+              setHighlight(key);
               setExpanded((choices) => ({ ...choices, [key]: !branch.open }));
             }}
             className={cn(
@@ -342,11 +359,14 @@ export function SessionSwitcherPanel({
   return (
     <div
       className={cn(
-        "flex min-h-0 flex-1 flex-col",
+        "group/switcher flex min-h-0 flex-1 flex-col",
         mobile && "pb-[env(safe-area-inset-bottom)] [&_button]:min-h-11",
       )}
+      ref={panelRef}
       data-testid="session-switcher"
       onKeyDownCapture={(event) => {
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+
         if (event.key !== "Escape" || !botMenuOpen) return;
 
         event.preventDefault();
@@ -363,12 +383,35 @@ export function SessionSwitcherPanel({
             />
             <Input
               ref={searchRef}
+              id="session-switcher-search"
+              onKeyDown={(event) => {
+                const action = paletteAction(event.nativeEvent);
+
+                if (!action || botMenuOpen || !panelRef.current) return;
+                const rows = [...panelRef.current.querySelectorAll<HTMLAnchorElement>("a[data-session-key]")];
+
+                if (!rows.length) return;
+                event.preventDefault();
+                const index = rows.findIndex((row) => row.dataset.sessionKey === activeKey);
+
+                if (action === "open") {
+                  rows[index]?.click();
+
+                  return;
+                }
+
+                const step = action === "next" ? 1 : -1;
+                const next = rows[(index + step + rows.length) % rows.length]!;
+                setHighlight(next.dataset.sessionKey);
+                next.scrollIntoView({ block: "nearest" });
+              }}
               aria-label="Search sessions"
               placeholder="Search sessions or T-xxx…"
               value={query}
               onFocus={() => onLock?.()}
               onChange={(event) => {
                 onLock?.();
+                resetHighlight();
                 setQuery(event.target.value);
               }}
               className={cn("pl-8", query && (mobile ? "pr-12" : "pr-10"), rowHeight)}
@@ -382,6 +425,7 @@ export function SessionSwitcherPanel({
                 className={cn("absolute top-1/2 right-0 -translate-y-1/2", mobile && "min-h-11 min-w-11")}
                 onClick={() => {
                   onLock?.();
+                  resetHighlight();
                   setQuery("");
                   searchRef.current?.focus();
                 }}
@@ -412,6 +456,7 @@ export function SessionSwitcherPanel({
                 aria-pressed={filter === id}
                 onClick={() => {
                   onLock?.();
+                  resetHighlight();
                   setFilter(id);
                 }}
                 className={cn(
@@ -488,6 +533,7 @@ export function SessionSwitcherPanel({
                       onClick={() => {
                         playHaptic("selection");
                         onLock?.();
+                        resetHighlight();
                         setSelectedBotId(id);
                         closeBotMenu();
                       }}
@@ -526,6 +572,8 @@ export function SessionSwitcherPanel({
           className="shrink-0 border-b border-border/70 bg-popover px-1.5 py-1.5"
         >
           <Link
+            data-session-key="main"
+            data-selected={activeKey === "main"}
             to="/b/$botId"
             params={{ botId: selectedBotId }}
             aria-current={selectedIsRouteBot && onMain ? "page" : undefined}

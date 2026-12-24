@@ -618,18 +618,28 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
     const upNext = screen.getByRole("region", "Up Next", { exact: true });
     await expect(upNext.getByRole("link", new RegExp(parent.title))).toBeVisible();
 
+    const reviewLink = needsYou.getByRole("link", new RegExp(otherReview.title));
+    await reviewLink.focus();
+    await browser.keyboard.press("j");
+    await expect(reviewLink).not.toBeFocused();
+    await browser.keyboard.press("k");
+    await expect(reviewLink).toBeFocused();
+    await browser.keyboard.press("Enter");
+    await expect(browser).toHaveURL(`/board?bot=${bot.id}&task=${otherReview.key}`);
+    await expect(screen.getByRole("heading", otherReview.title, { exact: true })).toBeVisible();
+    const row = needsYou.getByRole("link", new RegExp(ownerReview.title));
+    await row.click();
+    await expect(browser).toHaveURL(`/board?bot=${bot.id}&task=${ownerReview.key}`);
+    await expect(row).toHaveAttribute("aria-current", "page");
+
+    await browser.setViewport({ width: 900, height: 800 });
+    await app.open(`/board?bot=${bot.id}`);
     // One-click open from non-owner in_review row in Needs you.
     await needsYou.getByRole("link", new RegExp(otherReview.title)).click();
     await expect(browser).toHaveURL(`/board/${otherReview.key}`);
     await expect(screen.getByRole("heading", otherReview.title, { exact: true })).toBeVisible();
 
     await browser.setViewport({ width: 1440, height: 880 });
-    await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-    const row = browser.locator(`#activity a[href="/board/${ownerReview.key}"]`);
-    await row.click();
-    await expect(browser).toHaveURL(`/board/${ownerReview.key}`);
-    await expect(row).toHaveAttribute("aria-current", "page");
-    await browser.keyboard.press("Control+.");
 
     // Stopping an in_progress task returns it to Up Next (ready) without Stopped text,
     // and hides the In Progress column when empty.

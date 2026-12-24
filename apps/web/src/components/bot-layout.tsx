@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
@@ -262,14 +262,18 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
   const isChat = chatRoute;
 
+  const toggleSwitcher = useCallback(() => {
+    const next = !(switcherOpen && switcherLocked);
+
+    // Hover already mounted the popover without moving focus.
+    if (switcherOpen && next) document.getElementById("session-switcher-search")?.focus();
+    setSwitcherOpen(next);
+    setSwitcherLocked(next);
+  }, [switcherOpen, switcherLocked, setSwitcherOpen, setSwitcherLocked]);
+
   useEffect(() => {
-    if (isChat)
-      return registerSwitcher?.(() => {
-        const next = !(switcherOpen && switcherLocked);
-        setSwitcherOpen(next);
-        setSwitcherLocked(next);
-      });
-  }, [isChat, registerSwitcher, switcherOpen, switcherLocked]);
+    if (isChat) return registerSwitcher?.(toggleSwitcher);
+  }, [isChat, registerSwitcher, toggleSwitcher]);
 
   const isMain = onMain || Boolean(shown?.main);
   const currentCycleTarget: SwitcherCycleTarget = isMain ? "main" : openSession;
@@ -314,16 +318,21 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     if (!isChat) return;
 
     const shortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
+      if (
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.defaultPrevented ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey
+      )
         return;
 
       const key = event.key.toLowerCase();
 
       if (key === "j") {
         event.preventDefault();
-        const next = !(switcherOpen && switcherLocked);
-        setSwitcherOpen(next);
-        setSwitcherLocked(next);
+        toggleSwitcher();
 
         return;
       }
@@ -362,8 +371,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     return () => window.removeEventListener("keydown", shortcut);
   }, [
     isChat,
-    switcherOpen,
-    switcherLocked,
+    toggleSwitcher,
     botId,
     currentCycleTarget,
     recents,

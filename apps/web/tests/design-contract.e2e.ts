@@ -1729,7 +1729,9 @@ test("Integration section buttons support keyboard navigation and preserve the r
   const skills = sections.getByRole("button", "Skills");
 
   await expect(skills).toBeVisible();
-  await skills.focus();
+  await sections.getByRole("button", "MCP").focus();
+  await browser.keyboard.press("ArrowRight");
+  await expect(skills).toBeFocused();
   await browser.keyboard.press("Space");
   await expect(skills).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => new URL(await browser.url()).searchParams.get("section")).toBe("skills");

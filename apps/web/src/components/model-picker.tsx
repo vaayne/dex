@@ -1027,6 +1027,9 @@ function ModelList({
       >
         <div className="relative shrink-0 border-b border-border p-1 [&_[data-slot=input-group]]:border-input [&_[data-slot=input-group]]:bg-popover">
           <CommandInput
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) event.stopPropagation();
+            }}
             ref={searchRef}
             autoFocus
             aria-label="Search models"

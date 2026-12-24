@@ -55,8 +55,15 @@ export function SearchResults({ close }: { close: () => void }) {
   const loading = botList.isPending || lists.some((list) => list.isPending);
 
   return (
-    <Command shouldFilter={false}>
+    <Command
+      loop
+      shouldFilter={false}
+      className="[&_[cmdk-item][data-selected=true]]:inset-ring-2 [&_[cmdk-item][data-selected=true]]:inset-ring-ring"
+    >
       <CommandInput
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) event.stopPropagation();
+        }}
         autoFocus
         aria-label="Search bots and sessions"
         placeholder="Search bots and sessions…"

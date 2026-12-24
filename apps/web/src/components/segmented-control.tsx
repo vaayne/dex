@@ -26,6 +26,7 @@ export function SegmentedControl<T extends string>({
   if (roving) {
     return (
       <ToggleGroup
+        aria-label={label}
         value={[value]}
         onValueChange={(next) => {
           const choice = options.find((option) => option.id === next[0]);
