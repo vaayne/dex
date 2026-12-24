@@ -201,7 +201,7 @@ export type CreateEventSubscriptionInput = EventSubscriptionSettings & {
     plugin: string;
     botId: string;
     /**
-     * Install or enable the built-in plugin in the same transaction. Custom plugins must already be enabled.
+     * Install the built-in plugin if absent. Only an enabled subscription can resume a disabled plugin. Custom plugins must already be enabled.
      */
     activateBuiltin?: boolean;
 };

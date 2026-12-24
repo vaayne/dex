@@ -113,7 +113,7 @@ test("installs the GitHub plugin directly from the plugin list", async ({ app, s
   await screen.getByRole("button", "Save Event", { exact: true }).tap();
   await expect(screen.getByRole("link", "View Event for Repository updates")).toBeVisible();
   await screen.getByRole("button", "Plugins", { exact: true }).tap();
-  await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
+  await expect(screen.getByRole("switch", "Enable github", { exact: true })).not.toBeChecked();
 });
 
 test("uploads a tools-only source file and grants one tool to a Bot", async ({ app, browser, screen }) => {
@@ -233,4 +233,76 @@ test("validates and saves the built-in RSS feed URL from the form", async ({ app
   await screen.getByRole("link", "View Event for Engineering blog", { exact: true }).tap();
   await screen.getByRole("button", "Edit Event", { exact: true }).tap();
   await expect(url).toHaveValue(feed);
+});
+
+test("keeps RSS paused across Bots until the new subscription is enabled", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/integrations?section=events");
+  const origin = new URL(await browser.url());
+
+  if (origin.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
+
+  const created = await fetch(new URL("/api/bots", origin), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Feed reader", provider: "faux", modelId: "echo", thinkingLevel: "off" }),
+  });
+
+  expect(created.ok).toBe(true);
+  const { id }: { id: string } = await created.json();
+  const button = (name: string) => screen.getByRole("button", name, { exact: true });
+  const rss = screen.getByRole("switch", "Enable rss", { exact: true });
+  const enabled = screen.getByRole("switch", "Enable subscription", { exact: true });
+
+  const warning = screen.getByText(
+    "If RSS is off, saving also resumes its other enabled subscriptions across all Bots.",
+  );
+
+  async function start(name: string, bot: string) {
+    await button("Add Event").tap();
+    await button("RSS").tap();
+    await screen.getByLabel("Event name").fill(name);
+    await screen.getByLabel("Bot", { exact: true }).selectOption({ value: bot });
+    await screen.getByLabel("URL").fill("https://127.0.0.1:1/feed.xml");
+  }
+
+  await start("First feed", "default");
+  await button("Save Event").tap();
+  await expect(screen.getByRole("link", "View Event for First feed")).toBeVisible();
+  await button("Plugins").tap();
+  await expect(rss).toBeChecked();
+  await button("Events").tap();
+  await start("Second feed", id);
+  await expect(warning).toBeVisible();
+
+  // A second client pauses RSS while the form is open.
+  const pause = await fetch(new URL("/api/settings/plugins/rss/enabled", origin), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled: false }),
+  });
+
+  expect(pause.ok).toBe(true);
+  await expect(warning).toBeVisible();
+  await enabled.tap();
+  await expect(warning).toHaveCount(0);
+  await button("Save Event").tap();
+  const second = screen.getByRole("link", "View Event for Second feed");
+  await expect(second).toBeVisible();
+  await button("Plugins").tap();
+  await expect(rss).not.toBeChecked();
+  await button("Events").tap();
+  await second.tap();
+  await button("Edit Event").tap();
+  await expect(enabled).not.toBeChecked();
+  await enabled.tap();
+  await expect(warning).toBeVisible();
+  await button("Save Event").tap();
+  await expect(button("Save Event")).toHaveCount(0);
+  await screen.getByRole("link", "Back to Events").tap();
+  await button("Plugins").tap();
+  await expect(rss).toBeChecked();
 });

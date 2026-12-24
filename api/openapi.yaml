@@ -641,7 +641,7 @@ paths:
     put:
       tags: [plugin-host]
       operationId: updateEventSubscription
-      description: Replace the subscription settings. Changing its Bot or upstream identity requires a new subscription.
+      description: Replace the subscription settings. Switching from off to on also enables the built-in plugin for all Bots. Changing its Bot or upstream identity requires a new subscription.
       requestBody:
         required: true
         content:
@@ -3854,7 +3854,7 @@ components:
             botId: { type: string }
             activateBuiltin:
               type: boolean
-              description: Install or enable the built-in plugin in the same transaction. Custom plugins must already be enabled.
+              description: Install the built-in plugin if absent. Only an enabled subscription can resume a disabled plugin. Custom plugins must already be enabled.
     EventSubscription:
       type: object
       required: [

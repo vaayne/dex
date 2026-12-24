@@ -1,7 +1,8 @@
 # Plugins
 
 Use **Integrations → Events → Add Event** to select a connection and a Bot.
-When you save, Dex installs or enables the built-in plugin. This also resumes its other enabled subscriptions.
+Dex installs a missing built-in plugin when you save. Saving a subscription that is off leaves a disabled plugin off.
+Creating an enabled subscription or switching one on can resume other enabled subscriptions for the same built-in plugin across all Bots.
 For a custom plugin, enable it in Plugins first. Open **View Event** to set credentials.
 
 An Event Plugin receives external Events. A Tool Plugin exposes operations

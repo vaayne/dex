@@ -3,7 +3,9 @@ package pluginhost
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -210,9 +212,11 @@ func TestEventCreationRespectsPluginState(t *testing.T) {
 	input.Plugin = "rss"
 	input.Config = api.PluginConfig{"url": h.feed.srv.URL + "/page/1"}
 	input.ActivateBuiltin = new(true)
-	if err := create(); err != nil {
+	first, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: input})
+	if err != nil {
 		t.Fatal(err)
 	}
+	firstID := first.(api.CreateEventSubscription201JSONResponse).Id
 	disable("rss")
 	input.BotId = "missing"
 	if create() == nil {
@@ -225,6 +229,7 @@ func TestEventCreationRespectsPluginState(t *testing.T) {
 		t.Fatal(err)
 	}
 	input.BotId = "reader"
+	input.Enabled = false
 	result, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: input})
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +237,29 @@ func TestEventCreationRespectsPluginState(t *testing.T) {
 	if got := result.(api.CreateEventSubscription201JSONResponse).BotId; got != "reader" {
 		t.Fatalf("subscription bound to %q", got)
 	}
-	if current, err := h.installedByName(ctx, "rss"); err != nil || !current.Enabled {
-		t.Fatalf("successful save did not enable RSS: %+v, %v", current, err)
+	secondID := result.(api.CreateEventSubscription201JSONResponse).Id
+	checkPaused := func() {
+		t.Helper()
+		if current, err := h.installedByName(ctx, "rss"); err != nil || current.Enabled {
+			t.Fatalf("saving a disabled subscription resumed RSS: %+v, %v", current, err)
+		}
+		if _, err := h.q.GetEventSubscriptionState(ctx, firstID); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("expected original subscription to remain paused: %v", err)
+		}
 	}
+	checkPaused()
+	edit := api.UpdateEventSubscriptionRequestObject{SubscriptionId: secondID, Body: &api.EventSubscriptionSettings{Name: "Reader updates", Config: input.Config}}
+	h.must(h.UpdateEventSubscription(ctx, edit))
+	checkPaused()
+	edit.Body.Enabled = true
+	h.must(h.UpdateEventSubscription(ctx, edit))
+	for _, id := range []string{firstID, secondID} {
+		if _, err := h.q.GetEventSubscriptionState(ctx, id); err != nil {
+			t.Fatalf("subscription %s did not resume: %v", id, err)
+		}
+	}
+	disable("rss")
+	edit.Body.Name = "Renamed"
+	h.must(h.UpdateEventSubscription(ctx, edit))
+	checkPaused()
 }

@@ -191,12 +191,12 @@ export function EventStatus({ subscription }: { subscription: EventSubscription 
 
 export function EventEditor({
   plugin,
-  builtin = false,
+  builtin,
   subscription,
   close,
 }: {
   plugin: PluginPackageView;
-  builtin?: boolean;
+  builtin: boolean;
   subscription?: EventSubscription;
   close: () => void;
 }) {
@@ -209,6 +209,7 @@ export function EventEditor({
 
   const [name, setName] = useState(subscription?.name ?? "");
   const [enabled, setEnabled] = useState(subscription?.enabled ?? true);
+  const turningOn = builtin && enabled && !subscription?.enabled;
   const settings = plugin.manifest.events?.config;
   const { config, valid, editor } = useConfigEditor(settings?.schema, subscription?.config);
 
@@ -290,6 +291,12 @@ export function EventEditor({
       <label className="flex items-center gap-2 text-sm dex-touch-row">
         <Switch checked={enabled} onCheckedChange={setEnabled} /> Enable subscription
       </label>
+      {turningOn ? (
+        <Note tone="warn">
+          If {labels.get(plugin.manifest.name) ?? plugin.manifest.name} is off, saving also resumes its other
+          enabled subscriptions across all Bots.
+        </Note>
+      ) : null}
       <Field label="Event processing" hint="Choose when the Bot processes new events.">
         {({ id, describedBy }) => (
           <Select

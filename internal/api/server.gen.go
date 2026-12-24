@@ -2073,7 +2073,7 @@ type CreateBotInput struct {
 
 // CreateEventSubscriptionInput defines model for CreateEventSubscriptionInput.
 type CreateEventSubscriptionInput struct {
-	// ActivateBuiltin Install or enable the built-in plugin in the same transaction. Custom plugins must already be enabled.
+	// ActivateBuiltin Install the built-in plugin if absent. Only an enabled subscription can resume a disabled plugin. Custom plugins must already be enabled.
 	ActivateBuiltin *bool        `json:"activateBuiltin,omitempty"`
 	BotId           string       `json:"botId"`
 	Config          PluginConfig `json:"config"`

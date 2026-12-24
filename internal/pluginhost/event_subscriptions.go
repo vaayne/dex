@@ -156,12 +156,14 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out api.EventSubscription
+	enableBuiltin := activateBuiltin && settings.Enabled
 	if id != "" {
 		row, err := s.q.GetEventSubscription(ctx, id)
 		if err != nil {
 			return out, err
 		}
 		plugin, botID = row.PluginName, row.BotID
+		enableBuiltin = row.Enabled == 0 && settings.Enabled && s.builtins[plugin] != nil
 	}
 	if activateBuiltin {
 		if s.builtins[plugin] == nil {
@@ -224,9 +226,6 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			if err := q.EnsureInstalledPlugin(ctx, plugin); err != nil {
 				return out, err
 			}
-			if err := affected(q.SetPluginEnabled(ctx, sqlc.SetPluginEnabledParams{Name: plugin, Enabled: 1})); err != nil {
-				return out, err
-			}
 		}
 		id = uuid.NewV4().String()
 		subscription, err = q.CreateEventSubscription(ctx, sqlc.CreateEventSubscriptionParams{
@@ -250,10 +249,16 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 	}
+	// Only a new enabled subscription or an explicit off-to-on edit can resume other Bots.
+	if enableBuiltin {
+		if err := affected(q.SetPluginEnabled(ctx, sqlc.SetPluginEnabledParams{Name: plugin, Enabled: 1})); err != nil {
+			return out, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return out, err
 	}
-	if activateBuiltin && m.Tools != nil {
+	if enableBuiltin && m.Tools != nil {
 		s.notifyTools(ctx, plugin)
 	}
 	return s.subscriptionView(ctx, subscription)

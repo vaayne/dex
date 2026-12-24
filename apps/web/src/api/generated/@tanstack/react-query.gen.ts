@@ -664,7 +664,7 @@ export const getEventSubscriptionOptions = (options: Options<GetEventSubscriptio
 });
 
 /**
- * Replace the subscription settings. Changing its Bot or upstream identity requires a new subscription.
+ * Replace the subscription settings. Switching from off to on also enables the built-in plugin for all Bots. Changing its Bot or upstream identity requires a new subscription.
  */
 export const updateEventSubscriptionMutation = (options?: Partial<Options<UpdateEventSubscriptionData>>): UseMutationOptions<UpdateEventSubscriptionResponse, UpdateEventSubscriptionError, Options<UpdateEventSubscriptionData>> => {
     const mutationOptions: UseMutationOptions<UpdateEventSubscriptionResponse, UpdateEventSubscriptionError, Options<UpdateEventSubscriptionData>> = {

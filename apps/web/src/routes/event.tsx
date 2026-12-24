@@ -210,8 +210,13 @@ function EventDetails({ subscription }: { subscription: EventSubscription }) {
           />
         ) : null}
       </Panel>
-      {dialog === "settings" && plugin ? (
-        <EventEditor plugin={plugin} subscription={subscription} close={close} />
+      {dialog === "settings" && plugins.data && plugin ? (
+        <EventEditor
+          plugin={plugin}
+          builtin={plugins.data.builtins.some((item) => item.manifest.name === subscription.plugin)}
+          subscription={subscription}
+          close={close}
+        />
       ) : null}
       {dialog === "preferences" ? (
         <EventPreferencesDialog subscriptionId={subscription.id} close={close} />
