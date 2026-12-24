@@ -125,6 +125,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
               ).map(({ label, ref, Icon }) => (
                 <div key={label}>
                   <Button
+                    aria-label={`Upload ${label}`}
                     variant="outline"
                     size="sm"
                     className="rounded-lg max-sm:min-h-11"
