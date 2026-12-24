@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.35.0] - 2026-12-24
+
+### Upgrade notes
+
+- **Back up your data directory and custom Plugin files before upgrading.** Rename `sources` to `events` in custom Plugin manifests. Update webhook senders and ingress rules to use `/hooks/events/{id}`. Keep the same ID and signing secret. Update API clients to use `/api/settings/events`. Dex preserves v0.34.0 subscriptions, credentials, poll cursors, and history. Follow the [upgrade steps](https://github.com/vaayne/dex/blob/v0.35.0/docs/dev/plugins.md#upgrade-existing-event-subscriptions) and verify the next delivery (#847).
+
+### Added
+
+- Find MCP and Plugin tools in Tools. Subscribe to RSS, GitHub, or Webhook events directly from Events. If a search returns no results, ask an Agent to build a Plugin or install one from a file or directory (#850).
+- Configure Plugins and Event subscriptions with forms generated from JSON Schema (#845).
+- Let Main coordinate existing Sessions when the Owner requests it (#846).
+
+### Changed
+
+- Use keyboard navigation to search and switch Sessions. Choose the model, location, and context from the composer. Keep progress messages visible between steps and remove repeated labels and controls (#841, #842, #843, #848).
+
+### Fixed
+
+- Limit concurrent Bot admissions and interrupt stalled MCP reloads (#844).
+- Release the Session queue when a Runner disconnects without a final CLI result. Dex reports an unknown outcome and does not replay the request (#849).
+- Keep the tablet sidebar collapsed when the keyboard opens in portrait mode. Align the toggle with the navigation icons and chat header (#851).
+
 ## [v0.34.0] - 2026-12-24
 
 ### Upgrade notes
@@ -494,7 +516,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.35.0...HEAD
+[v0.35.0]: https://github.com/vaayne/dex/compare/v0.34.0...v0.35.0
 [v0.34.0]: https://github.com/vaayne/dex/compare/v0.33.0...v0.34.0
 [v0.33.0]: https://github.com/vaayne/dex/compare/v0.32.0...v0.33.0
 [v0.32.0]: https://github.com/vaayne/dex/compare/v0.31.0...v0.32.0
