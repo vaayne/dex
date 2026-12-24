@@ -197,3 +197,24 @@ test("choosing the current Main or Board restores focus to the palette trigger",
   await expect(browser).toHaveURL("/board");
   await expect(search).toBeFocused();
 });
+
+test("clearing the Bot filter from search returns focus to the Sessions search field", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  async function checkFocus(width: number) {
+    await browser.setViewport({ width, height: 844 });
+    await app.open("/sessions?bot=default");
+    const field = screen.getByRole("searchbox", "Search sessions");
+    await field.press("Meta+k");
+    const input = screen.getByRole("textbox", "Search bots and sessions");
+    await input.fill("All sessions");
+    await input.press("Enter");
+    await expect(browser).toHaveURL("/sessions");
+    await expect(field).toBeFocused();
+  }
+
+  await checkFocus(1280);
+  await checkFocus(390);
+});

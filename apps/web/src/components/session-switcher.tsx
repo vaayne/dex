@@ -234,12 +234,11 @@ export function SessionSwitcherPanel({
   function followLink(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
-    const navigating = event.currentTarget.href !== window.location.href;
-
-    if (!navigating) event.preventDefault();
+    if (event.currentTarget.href === window.location.href) event.preventDefault();
 
     playHaptic("selection");
-    onClose(navigating);
+    // The Shell takes focus only when the page path changes.
+    onClose(event.currentTarget.pathname !== window.location.pathname);
   }
 
   function resetResults() {
