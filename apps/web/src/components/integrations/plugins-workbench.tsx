@@ -157,9 +157,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
             </div>
           </div>
           {inspect.isPending ? <Loading label="Checking source" bare rows={1} /> : null}
-          {inspect.isError ? (
-            <Failure title="Could not inspect the source" error={inspect.error} />
-          ) : null}
+          {inspect.isError ? <Failure title="Could not inspect the source" error={inspect.error} /> : null}
           {drafts.length ? (
             <Section title="Managed source">
               <div className="space-y-4">
