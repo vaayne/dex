@@ -116,6 +116,13 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 		if err := checkModuleConfig(events.Config); err != nil {
 			return m, err
 		}
+		if v := events.View; v != nil {
+			props, _ := events.Config.Schema["properties"].(map[string]any)
+			field, _ := props[v.Primary].(map[string]any)
+			if v.Layout != "archive" || field["type"] != "string" || events.Poll == nil {
+				return m, errors.New("archive view requires a poll and a string config field")
+			}
+		}
 		webhook, poll := events.Webhook, events.Poll
 		if webhook == nil && poll == nil || webhook != nil && (webhook.MaxBody < 1 || webhook.MaxBody > maxBody) ||
 			poll != nil && (poll.IntervalSeconds < minPollSeconds || poll.IntervalSeconds > maxPollSeconds) {

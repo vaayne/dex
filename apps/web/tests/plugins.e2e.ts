@@ -418,3 +418,19 @@ test("an invalid Event target requires an explicit Bot choice", async ({ app, sc
   await bot.selectOption({ value: "default" });
   await expect(save).toBeEnabled();
 });
+
+test("shows the feed field before notification options and rejects private feeds", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/integrations?section=plugins&plugin=rss");
+  const url = screen.getByLabel("Feed URL");
+  await expect(url).toBeVisible();
+  await expect(screen.getByLabel("Event Session Bot")).toHaveCount(0);
+  await url.fill("https://127.0.0.1:1/private");
+  await screen.getByRole("button", "Subscribe", { exact: true }).tap();
+  await expect(screen.getByText("Could not load or add source")).toBeVisible();
+  await screen.getByText("Advanced", { exact: true }).tap();
+  await screen.getByRole("switch", "Notify on updates").tap();
+  await expect(screen.getByLabel("Event Session Bot")).toBeVisible();
+});

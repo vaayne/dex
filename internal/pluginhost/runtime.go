@@ -44,6 +44,7 @@ type callContextKey struct{}
 
 // callInfo limits the host functions of one call. A nil origins list means no network access.
 type callInfo struct {
+	archive     *[]feedEntry
 	preview     bool
 	plugin      string
 	credentials map[string]string
@@ -84,6 +85,9 @@ func globals(fetch fetchFunc) []codemode.Tool {
 				if info.redact(entries[i].URL) != entries[i].URL {
 					entries[i].URL = ""
 				}
+			}
+			if info.archive != nil {
+				*info.archive = entries
 			}
 			return entries, err
 		}),

@@ -521,6 +521,17 @@ type Submission struct {
 	SessionSenderID sql.NullInt64  `json:"session_sender_id"`
 }
 
+type SubscriptionArticle struct {
+	SubscriptionID string `json:"subscription_id"`
+	ArticleID      string `json:"article_id"`
+	Title          string `json:"title"`
+	Url            string `json:"url"`
+	Summary        string `json:"summary"`
+	Published      int64  `json:"published"`
+	Body           string `json:"body"`
+	Status         string `json:"status"`
+}
+
 type SystemSetting struct {
 	ID            int64         `json:"id"`
 	UpdateChannel string        `json:"update_channel"`

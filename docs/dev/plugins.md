@@ -7,7 +7,7 @@ For a custom plugin, enable it in Plugins first. Open **View Event** to set cred
 
 An Event Plugin receives external Events. A Tool Plugin exposes operations
 that Bots can call. A TypeScript or JavaScript package can declare an `events` module, a `tools`
-module, or both. In **Integrations → Tools → Manage Plugin**, the Owner can upload a package,
+module, or both. In **Integrations → Plugins**, the Owner can upload a package,
 toggle it, view source and logs, configure Tools credentials, or uninstall it.
 In a Bot's **Integrations**, the Owner selects individual Tools.
 
@@ -17,6 +17,31 @@ Use **Create with Agent** to send a request to a regular Session for the selecte
 ![Event and Tool Plugins execution paths](../assets/plugins.png)
 
 [Diagram source](../assets/src/plugins.puml)
+
+## Feed archive
+
+Open **Integrations → Plugins** and find RSS. Enter a public HTTPS feed URL.
+Dex checks the feed and stores the visible articles and cursor together.
+The default Bot owns the subscription. To use a different Bot for immediate
+updates, open **Advanced** and select it before you subscribe. This starts
+an Event Session on new items. It does not send a direct message.
+Turn off notifications to keep collecting. A change from collect to
+real time skips old entries. Scheduled subscriptions keep their schedule.
+
+The host renders a fixed archive layout from `events.view`. The primary field
+must refer to a string in the configuration schema. The host permits archive
+queries only for the built-in RSS plugin. It renders article text as data.
+Dex checks the feed every five minutes. The parser accepts up to 900 items
+and 2 MiB per response. If the feed gives only a summary, Dex tries up to
+three public article links per poll. It does not forward credentials or follow
+redirects. Use **Retry full text** for a failed article.
+
+The archive uses the control database so a poll can commit the cursor and
+the article rows together. It does not consume the 10 MiB default plugin KV
+quota. Articles stay until the subscription or plugin is deleted.
+Grant the read tools separately. A shared tool still filters rows by the
+calling Bot. Use `rss_sources`, `rss_search` and `rss_read` in an Automation.
+Search times use Unix milliseconds. Read offsets count Unicode characters.
 
 ## Install and reload
 

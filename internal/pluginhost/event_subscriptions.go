@@ -64,6 +64,13 @@ func (s *Service) subscriptionView(ctx context.Context, row sqlc.EventSubscripti
 		Enabled: row.Enabled != 0, ConfiguredSecrets: []string{},
 		Processing: api.EventSubscriptionProcessing{Mode: api.EventSubscriptionProcessingMode(row.Mode)},
 	}
+	if row.PluginName == "rss" {
+		count, err := s.q.ArticleCount(ctx, row.ID)
+		if err != nil {
+			return view, err
+		}
+		view.ArticleCount = new(int(count))
+	}
 	if row.Mode == "scheduled" {
 		view.Processing.IntervalSeconds = new(int(row.IntervalSeconds))
 	}
@@ -119,7 +126,15 @@ func (s *Service) CreateEventSubscription(ctx context.Context, req api.CreateEve
 	}
 	body := req.Body
 	input := api.EventSubscriptionSettings{Name: body.Name, Enabled: body.Enabled, Config: body.Config, Processing: body.Processing}
-	view, err := s.saveSubscription(ctx, body.Plugin, body.BotId, "", input, body.ActivateBuiltin != nil && *body.ActivateBuiltin)
+	var items []feedEntry
+	if body.Plugin == "rss" && s.builtins["rss"] != nil && input.Name == "" {
+		name, err := s.feedName(ctx, input.Config, &items)
+		if err != nil {
+			return nil, err
+		}
+		input.Name = name
+	}
+	view, err := s.saveSubscription(ctx, body.Plugin, body.BotId, "", input, body.ActivateBuiltin != nil && *body.ActivateBuiltin, items)
 	return api.CreateEventSubscription201JSONResponse(view), err
 }
 
@@ -130,7 +145,7 @@ func (s *Service) UpdateEventSubscription(ctx context.Context, req api.UpdateEve
 	if req.Body == nil {
 		return nil, invalid("Event subscription settings are required")
 	}
-	view, err := s.saveSubscription(ctx, "", "", req.SubscriptionId, *req.Body, false)
+	view, err := s.saveSubscription(ctx, "", "", req.SubscriptionId, *req.Body, false, nil)
 	return api.UpdateEventSubscription200JSONResponse(view), err
 }
 
@@ -152,7 +167,19 @@ func processingSettings(settings *api.EventSubscriptionProcessing) (string, int6
 	return "", 0, invalid("select collect, realtime, or scheduled processing with a positive interval in seconds")
 }
 
-func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string, settings api.EventSubscriptionSettings, activateBuiltin bool) (api.EventSubscription, error) {
+func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string, settings api.EventSubscriptionSettings, activateBuiltin bool, items []feedEntry) (api.EventSubscription, error) {
+	var baseline []sqlc.SaveArticleParams
+	var newID string
+	if id == "" {
+		newID = uuid.NewV4().String()
+		if items != nil {
+			var err error
+			baseline, err = s.articles(ctx, sqlc.EventSubscription{ID: newID, BotID: botID}, items)
+			if err != nil {
+				return api.EventSubscription{}, err
+			}
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out api.EventSubscription
@@ -195,6 +222,21 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, invalid(err.Error())
 		}
 	}
+	if id == "" && pkg == s.builtins["rss"] {
+		rows, err := s.q.ListPluginEventSubscriptions(ctx, plugin)
+		if err != nil {
+			return out, err
+		}
+		for _, r := range rows {
+			cfg, err := decodeConfig(r.Config)
+			if err != nil {
+				return out, err
+			}
+			if r.BotID == botID && cfg["url"] == settings.Config["url"] {
+				return out, invalid("this Bot already subscribes to the feed")
+			}
+		}
+	}
 	mode, interval, err := processingSettings(settings.Processing)
 	if err != nil {
 		return out, err
@@ -223,11 +265,20 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		}
 		// A failed save must not resume other subscriptions.
 		if activateBuiltin {
+			if items != nil {
+				installed, err := q.GetInstalledPlugin(ctx, plugin)
+				if err == nil && installed.Enabled == 0 {
+					return out, invalid("enable the plugin before subscribing")
+				}
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return out, err
+				}
+			}
 			if _, err := q.EnsureInstalledPlugin(ctx, plugin); err != nil {
 				return out, err
 			}
 		}
-		id = uuid.NewV4().String()
+		id = newID
 		subscription, err = q.CreateEventSubscription(ctx, sqlc.CreateEventSubscriptionParams{
 			ID: id, PluginName: plugin, Name: settings.Name, Enabled: flag(settings.Enabled),
 			Config: string(config), BotID: botID, Mode: mode, IntervalSeconds: interval,
@@ -235,12 +286,37 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		if err != nil {
 			return out, err
 		}
+		if items != nil && settings.Enabled {
+			keys := make([]string, 0, len(items))
+			for _, item := range items {
+				keys = append(keys, item.Key)
+			}
+			cursor, err := json.Marshal(keys)
+			if err != nil {
+				return out, err
+			}
+			subscription.PollCursor = sql.NullString{String: string(cursor), Valid: true}
+			subscription.LastRun = sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
+			if err := affected(q.FinishPluginPoll(ctx, sqlc.FinishPluginPollParams{ID: id, SubscriptionGeneration: subscription.Generation, PollCursor: subscription.PollCursor, LastRun: subscription.LastRun})); err != nil {
+				return out, err
+			}
+			for _, article := range baseline {
+				if err := q.SaveArticle(ctx, article); err != nil {
+					return out, err
+				}
+			}
+		}
 		if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
 			BotID: botID, ChannelKey: "event:" + id, Title: settings.Name, CreatedAt: s.now().UnixMilli(),
 		}); err != nil {
 			return out, err
 		}
 	} else {
+		if pkg == s.builtins["rss"] && mode == "realtime" {
+			if err := q.SkipCollectedHistory(ctx, sql.NullString{String: id, Valid: true}); err != nil {
+				return out, err
+			}
+		}
 		subscription, err = q.UpdateEventSubscription(ctx, sqlc.UpdateEventSubscriptionParams{
 			ID: id, BotID: botID, Name: settings.Name, Enabled: flag(settings.Enabled), Config: string(config),
 			Mode: mode, IntervalSeconds: interval,

@@ -93,6 +93,10 @@ export type PluginToolsFetch = {
  */
 export type PluginEventsModule = {
     config: PluginModuleConfig;
+    view?: {
+        primary: string;
+        layout: 'archive';
+    };
     fetch?: PluginEventsFetch;
     webhook?: {
         maxBody: number;
@@ -211,6 +215,16 @@ export type EventSubscriptionProcessing = {
     intervalSeconds?: number;
 };
 
+export type ArchiveArticle = {
+    id: string;
+    title: string;
+    published: number;
+    status: string;
+    content: string;
+    summary: string;
+    size: number;
+};
+
 export type EventSubscriptionSettings = {
     name: string;
     enabled: boolean;
@@ -240,6 +254,7 @@ export type EventSubscription = {
     name: string;
     enabled: boolean;
     config: PluginConfig;
+    articleCount?: number;
     processing: EventSubscriptionProcessing;
     /**
      * Use this ID and botId with the Bot Session endpoints to open the Event Session.
@@ -3829,6 +3844,40 @@ export type CreateEventSubscriptionResponses = {
 };
 
 export type CreateEventSubscriptionResponse = CreateEventSubscriptionResponses[keyof CreateEventSubscriptionResponses];
+
+export type QueryEventArchiveData = {
+    body: {
+        action: 'list' | 'read' | 'retry' | 'refresh';
+        article: string;
+        offset: number;
+    };
+    path: {
+        subscriptionId: string;
+    };
+    query?: never;
+    url: '/api/settings/events/{subscriptionId}/archive';
+};
+
+export type QueryEventArchiveErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type QueryEventArchiveError = QueryEventArchiveErrors[keyof QueryEventArchiveErrors];
+
+export type QueryEventArchiveResponses = {
+    /**
+     * Archive page or operation result.
+     */
+    200: {
+        items?: Array<ArchiveArticle>;
+        item?: ArchiveArticle;
+    };
+};
+
+export type QueryEventArchiveResponse = QueryEventArchiveResponses[keyof QueryEventArchiveResponses];
 
 export type DeleteEventSubscriptionData = {
     body?: never;

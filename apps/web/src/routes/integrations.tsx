@@ -73,7 +73,7 @@ export function IntegrationsPage({
   onClose: () => void;
 }) {
   const mode =
-    add === "skill" ? "skills" : add === "mcp" || !section || section === "mcp" ? "tools" : section;
+    add === "skill" ? "skills" : add === "mcp" || section === "mcp" ? "tools" : (section ?? "tools");
 
   const [adding, setAdding] = useState(false);
   const addLabel = mode === "events" ? "Add Event" : "Add Tool";
@@ -137,14 +137,16 @@ export function IntegrationsPage({
       title="Integrations"
       wide
       toolbar={
-        <IntegrationTabs
-          shared
-          mode={mode === "plugins" ? "tools" : mode}
-          onSectionChange={(next) => {
-            setAdding(false);
-            onSectionChange(next);
-          }}
-        />
+        <>
+          <IntegrationTabs
+            shared
+            mode={mode === "tools" ? "mcp" : mode === "events" ? "plugins" : mode}
+            onSectionChange={(next) => {
+              setAdding(false);
+              onSectionChange(next);
+            }}
+          />
+        </>
       }
       actions={
         mode === "tools" || mode === "events" ? (
@@ -219,6 +221,11 @@ export function IntegrationsPage({
         )
       }
     >
+      {mode === "plugins" || mode === "tools" ? (
+        <Button variant="outline" size="sm" onClick={() => onSectionChange("events")}>
+          Events
+        </Button>
+      ) : null}
       {mode === "events" ? (
         <EventsWorkbench
           heading={eventsHeading}

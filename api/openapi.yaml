@@ -643,6 +643,36 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/EventSubscription" }
         default: { $ref: "#/components/responses/Error" }
+  /api/settings/events/{subscriptionId}/archive:
+    parameters:
+      - $ref: "#/components/parameters/SubscriptionId"
+    post:
+      tags: [plugin-host]
+      operationId: queryEventArchive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, article, offset]
+              properties:
+                action: { type: string, enum: [list, read, retry, refresh] }
+                article: { type: string }
+                offset: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Archive page or operation result.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ArchiveArticle" }
+                  item: { $ref: "#/components/schemas/ArchiveArticle" }
+        default: { $ref: "#/components/responses/Error" }
   /api/settings/events/{subscriptionId}:
     parameters:
       - $ref: "#/components/parameters/SubscriptionId"
@@ -3728,6 +3758,13 @@ components:
           - not: { required: [poll] }
       properties:
         config: { $ref: "#/components/schemas/PluginModuleConfig" }
+        view:
+          type: object
+          additionalProperties: false
+          required: [primary, layout]
+          properties:
+            primary: { type: string }
+            layout: { type: string, enum: [archive] }
         fetch: { $ref: "#/components/schemas/PluginEventsFetch" }
         webhook:
           type: object
@@ -3884,6 +3921,17 @@ components:
           type: integer
           minimum: 1
           description: Interval between scheduled processing attempts. Required for scheduled mode.
+    ArchiveArticle:
+      type: object
+      required: [id, title, published, status, content, summary, size]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        published: { type: integer, format: int64 }
+        status: { type: string }
+        content: { type: string }
+        summary: { type: string }
+        size: { type: integer, format: int64 }
     EventSubscriptionSettings:
       type: object
       required: [name, enabled, config]
@@ -3929,6 +3977,7 @@ components:
         name: { type: string }
         enabled: { type: boolean }
         config: { $ref: "#/components/schemas/PluginConfig" }
+        articleCount: { type: integer }
         processing: { $ref: "#/components/schemas/EventSubscriptionProcessing" }
         sessionId:
           type: integer

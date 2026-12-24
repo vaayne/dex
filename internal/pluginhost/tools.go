@@ -187,6 +187,16 @@ func (s *Service) runTool(ctx context.Context, call engine.TaskContext, pkg *bun
 		slog.ErrorContext(ctx, "prepare plugin tool", "plugin", plugin, "tool", tool, "error", err)
 		return toolResult("Dex could not prepare the plugin tool. "+toolNotRun, true), nil
 	}
+	if pkg == s.builtins["rss"] {
+		content, err := s.archiveTool(callCtx, call.BotID, tool, args)
+		if err != nil || len(content) > maxToolContent {
+			return toolResult("Archive entry unavailable", true), nil
+		}
+		if _, err := s.q.GetPluginToolState(callCtx, grant); err != nil {
+			return toolResult("Access changed", true), nil
+		}
+		return toolResult(content, false), nil
+	}
 	data, err := json.Marshal(toolRequest{Tool: tool, Args: args, Config: cfg, Credentials: credentialHandles(secrets), OperationKey: call.Key})
 	if err != nil {
 		return toolResult("The arguments could not be encoded. "+toolNotRun, true), nil

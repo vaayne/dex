@@ -364,9 +364,8 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
     await app.open(`/integrations?bot=${id}`);
     await expect(screen.getByRole("heading", "Tools", { exact: true })).toBeVisible();
     // Browsing presets reveals the category picker. The dialog owns the Bot picker.
-    await expect(screen.getByRole("combobox")).toHaveCount(0);
+    await expect(screen.getByRole("combobox", "MCP category", { exact: true })).toHaveCount(0);
     await screen.getByRole("button", /^Browse official presets/).tap();
-    await expect(screen.getByRole("combobox")).toHaveCount(1);
     await expect(screen.getByRole("combobox", "MCP category", { exact: true })).toHaveCount(1);
     await screen.getByRole("button", "Add Tool", { exact: true }).tap();
     await screen.getByRole("button", "Connect MCP Server", { exact: true }).tap();
@@ -537,8 +536,8 @@ test("switches directories without losing the target and searches all presets", 
 
   await expect.poll(focus).toBe("skill-catalog-search");
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "Tools", { exact: true }).tap();
-  await expect(browser).toHaveURL("/integrations?section=tools&target=default");
+  await screen.getByRole("button", "MCP", { exact: true }).tap();
+  await expect(browser).toHaveURL("/integrations?section=mcp&target=default");
   await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("Tools");
   await browser.keyboard.press("Tab");
   await expect.poll(focus).toBe("mcp-catalog-search");

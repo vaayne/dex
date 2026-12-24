@@ -1,3 +1,4 @@
+import { ArchiveView } from "./archive-view";
 import { ScopePicker, toolScope, ManageScope } from "./plugin-scope";
 import { useListKeyboard } from "../../lib/use-list-keyboard";
 import { useRef, useState, type RefObject } from "react";
@@ -266,6 +267,9 @@ function PluginRow({
           ) : null}
         </div>
       </div>
+      {builtin?.events?.view?.layout === "archive" ? (
+        <ArchiveView manifest={builtin} disabled={plugin?.enabled === false} refresh={refresh} />
+      ) : null}
       {plugin?.tools ? <ManageScope name={name} tools={plugin.tools} refresh={refresh} /> : null}
       {reload?.error ? <Failure title="Could not reload the source" error={reload.error} /> : null}
       {toggle.isError ? <Failure title="Could not change plugin status" error={toggle.error} /> : null}

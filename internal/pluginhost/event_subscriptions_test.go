@@ -153,10 +153,24 @@ func TestUserRSSSubscriptionRecordsOnlyItemsAfterTheBaseline(t *testing.T) {
 	h.source = api.EventSubscription(created.(api.CreateEventSubscription201JSONResponse))
 
 	// Given an RSS feed with an existing item, the first scheduled read only saves the baseline.
-	h.feed.set(1, `<rss version="2.0"><channel><item><guid>old</guid><title>Old story</title></item></channel></rss>`)
+	h.feed.set(1, `<rss version="2.0"><channel><item><guid>old</guid><title>Old story</title><content>Archived text</content></item></channel></rss>`)
 	h.PollDue(ctx)
 	if h.cursor() == "" || h.events() != 0 || h.lastError() != "" {
 		t.Fatalf("want a saved baseline without events, cursor %q, events %d, error %s", h.cursor(), h.events(), h.lastError())
+	}
+	if rows, err := h.q.SearchArchive(ctx, sqlc.SearchArchiveParams{Bot: "default", Source: h.source.Id}); err != nil || len(rows) != 1 {
+		t.Fatalf("missing archived baseline: %v %v", rows, err)
+	}
+
+	// A pre-archive database has only the cursor.
+	if _, err := h.conn.ExecContext(ctx, "DELETE FROM subscription_articles WHERE subscription_id=?", h.source.Id); err != nil {
+		t.Fatal(err)
+	}
+	cursor := h.cursor()
+	h.clock = h.clock.Add(5 * time.Minute)
+	h.PollDue(ctx)
+	if n, err := h.q.ArticleCount(ctx, h.source.Id); err != nil || n != 1 || h.cursor() != cursor || h.events() != 0 {
+		t.Fatalf("backfill changed progress or missed the article: %d %v", n, err)
 	}
 
 	// When Dex restarts, load RSS from the embedded package and keep its existing subscription.
@@ -262,4 +276,53 @@ func TestEventCreationRespectsPluginState(t *testing.T) {
 	edit.Body.Name = "Renamed"
 	h.must(h.UpdateEventSubscription(ctx, edit))
 	checkPaused()
+}
+
+func TestUserArchivesTwoFeedsAndReadsOffline(t *testing.T) {
+	h := newPollHost(t)
+	ctx := t.Context()
+	compiled, err := h.compileSource(ctx, "rss.ts", map[string]string{"rss.ts": string(plugins.Source("rss"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.builtins["rss"] = &compiled
+	h.feed.set(1, `<rss><channel><title>One</title><item><guid>a</guid><content>`+strings.Repeat("文", 4096)+`end</content></item></channel></rss>`)
+	h.feed.set(2, `<rss><channel><title>Two</title><item><guid>a</guid><description>Intro</description><link>`+h.feed.srv.URL+`/page/3</link></item></channel></rss>`)
+	h.feed.set(3, "<article>Full original text<script>hidden</script></article>")
+	create := func(page string) (api.CreateEventSubscriptionResponseObject, error) {
+		return h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: &api.CreateEventSubscriptionInput{Plugin: "rss", ActivateBuiltin: new(true), Enabled: true, BotId: "default", Config: api.PluginConfig{"url": h.feed.srv.URL + "/page/" + page}}})
+	}
+	for _, page := range []string{"1", "2"} {
+		created, err := create(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := api.EventSubscription(created.(api.CreateEventSubscription201JSONResponse))
+		if s.ArticleCount == nil || *s.ArticleCount != 1 || s.Processing.Mode != "collect" || s.Name == "" {
+			t.Fatalf("unexpected subscription %+v", s)
+		}
+	}
+	if _, err := create("1"); err == nil {
+		t.Fatal("duplicate accepted")
+	}
+	h.feed.srv.Close()
+	rows, err := h.q.SearchArchive(ctx, sqlc.SearchArchiveParams{Bot: "default"})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("search: %+v %v", rows, err)
+	}
+	for _, row := range rows {
+		args := map[string]any{"article": row.ArticleID}
+		want := "Full original text"
+		if row.Status == "feed" {
+			args["offset"] = 4096
+			want = "end"
+		}
+		result, err := h.archiveTool(ctx, "default", "read", args)
+		if err != nil || !strings.Contains(result, want) || strings.Contains(result, "hidden") {
+			t.Fatalf("offline read %.220s %v", result, err)
+		}
+		if _, err := h.archiveTool(ctx, "other", "read", args); err == nil {
+			t.Fatal("cross-Bot read")
+		}
+	}
 }

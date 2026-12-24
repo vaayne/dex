@@ -17,6 +17,7 @@ export interface Manifest {
 }
 
 export interface PluginEventsModule {
+  view?: { primary: string; layout: "archive" };
   config: ModuleConfig;
   fetch?: FetchPermission[] | { origins: string[]; allowPrivateNetwork?: boolean };
   allowPrivateNetwork?: boolean;
