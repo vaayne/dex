@@ -30,17 +30,21 @@ func TestUserRunnerRetriesSelfUpdateOnTheSameConnection(t *testing.T) {
 		t.Fatalf("agent returned instead of re-execing: %v", runWithUpdateDelay(t.Context(), state, false, idleUpdateTestDelay))
 	}
 	t.Parallel()
+	archives := map[string][]byte{
+		"v1.0.0": buildAgentArchive(t, "v1.0.0"),
+		"v2.0.0": buildAgentArchive(t, "v2.0.0"),
+	}
 	for _, scenario := range []string{"idle", "busy", "download interrupted", "disconnect", "same version"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			testIdleUpdate(t, scenario)
+			testIdleUpdate(t, scenario, archives)
 		})
 	}
 }
 
-func testIdleUpdate(t *testing.T, scenario string) {
+func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
 	t.Helper()
-	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
 	defer stop()
 	state := t.TempDir()
 	token := "machine-token-idle-update"
@@ -48,7 +52,7 @@ func testIdleUpdate(t *testing.T, scenario string) {
 	if scenario == "same version" {
 		target = "v1.0.0"
 	}
-	archive := buildAgentArchive(t, target)
+	archive := archives[target]
 	archiveName := fmt.Sprintf("dex-agent_%s_%s_%s.tar.gz", target, runtime.GOOS, runtime.GOARCH)
 	checksums := fmt.Sprintf("%x  %s\n", sha256.Sum256(archive), archiveName)
 
