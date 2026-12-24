@@ -322,24 +322,8 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 // CLIDetails returns reports for the effective provider and predicts a handoff.
 // Claim checks the actual host and canonical directory before reusing a binding.
 func (s *Service) CLIDetails(ctx context.Context, c Session, botID string) (report *engine.CLIUsage, handoff bool) {
-	if !s.engine.Catalog.IsCLI(c.effectiveProvider) {
-		return report, false
-	}
-	provider, err := s.q.GetProvider(ctx, c.effectiveProvider)
-	if err != nil || !engine.IsCLIAPI(provider.Api) {
-		return report, false
-	}
-	runnerID := cliRunnerID(provider)
-	binding, err := s.q.GetCliBinding(ctx, c.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return report, false
-	}
-	sameTarget := binding.ProviderID == c.effectiveProvider && binding.RunnerID == runnerID &&
-		binding.ModelID == c.effectiveModelID && binding.Command == provider.Command && binding.Runtime == provider.Args
-	if sameTarget && binding.UsageJson != "" {
-		_ = json.Unmarshal([]byte(binding.UsageJson), &report)
-	}
-	if c.ExecutionID == 0 {
+	report, binding, sameTarget, ok := s.cliUsage(ctx, c.ID, c.effectiveProvider, c.effectiveModelID)
+	if !ok || c.ExecutionID == 0 {
 		return report, false
 	}
 	history, err := s.engine.CLIHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)
@@ -448,4 +432,46 @@ func (s *Service) PendingQueuedUserItems(ctx context.Context, sessionID int64) (
 		})
 	}
 	return items, nil
+}
+
+// SessionContext reads the same model and runner selection used at admission.
+func (s *Service) SessionContext(ctx context.Context, botID string, id int64) (engine.ContextReport, error) {
+	conv, err := s.nonDreamSession(ctx, botID, id)
+	if err != nil {
+		return engine.ContextReport{}, err
+	}
+	bot, err := s.q.GetBot(ctx, botID)
+	if err != nil {
+		return engine.ContextReport{}, err
+	}
+	opts, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil {
+		return engine.ContextReport{}, err
+	}
+	var report *engine.CLIUsage
+	if opts.CLI {
+		report, _, _, _ = s.cliUsage(ctx, id, opts.Model.Provider, opts.Model.ModelID)
+	}
+	return s.engine.SessionContext(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, opts, report)
+}
+
+func (s *Service) cliUsage(ctx context.Context, id int64, providerID, modelID string) (report *engine.CLIUsage, binding sqlc.CliBinding, sameTarget, ok bool) {
+	if !s.engine.Catalog.IsCLI(providerID) {
+		return nil, binding, false, false
+	}
+	provider, err := s.q.GetProvider(ctx, providerID)
+	if err != nil || !engine.IsCLIAPI(provider.Api) {
+		return nil, binding, false, false
+	}
+	runnerID := cliRunnerID(provider)
+	binding, err = s.q.GetCliBinding(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, binding, false, false
+	}
+	sameTarget = binding.ProviderID == providerID && binding.RunnerID == runnerID &&
+		binding.ModelID == modelID && binding.Command == provider.Command && binding.Runtime == provider.Args
+	if sameTarget && binding.UsageJson != "" {
+		_ = json.Unmarshal([]byte(binding.UsageJson), &report)
+	}
+	return report, binding, sameTarget, true
 }

@@ -41,16 +41,6 @@ export function resolveContextUsage(
 
 export type ContextUsage = NonNullable<ReturnType<typeof resolveContextUsage>>;
 
-export function latestTurnUsage(items: Item[]) {
-  for (let i = items.length - 1; i >= 0; i -= 1) {
-    const item = items[i];
-
-    if (item.kind === "boundary" && item.boundary === "reset") break;
-
-    if (item.kind === "assistant" && item.usage) return item.usage;
-  }
-}
-
 export function contextTone(pct: number) {
   if (pct >= 90) return { text: "text-red", badge: "bg-red-tint text-red", cell: "bg-red-solid" };
 
@@ -71,6 +61,10 @@ type ContextPart = {
 function categoryStyle(name: string) {
   if (/system/i.test(name)) return { color: "bg-chart-4" };
 
+  if (/^assistant/i.test(name)) return { color: "bg-chart-2", compactable: true };
+
+  if (/^tool (calls|results)/i.test(name)) return { color: "bg-chart-5", compactable: true };
+
   if (/tool|mcp|agent|skill/i.test(name)) return { color: "bg-chart-3" };
 
   if (/file|memor/i.test(name)) return { color: "bg-chart-2" };
@@ -80,9 +74,7 @@ function categoryStyle(name: string) {
   return { color: "bg-chart-5" };
 }
 
-type ContextParts = { breakdown: boolean; parts: ContextPart[] };
-
-export function contextParts(usage: ContextUsage, categories?: CliContextCategory[]): ContextParts {
+export function contextParts(usage: ContextUsage, categories?: CliContextCategory[]): ContextPart[] {
   const reported = (categories ?? []).filter(({ kind, tokens }) => kind === "used" && tokens > 0);
   const used = Math.max(0, usage.used);
 
@@ -103,19 +95,16 @@ export function contextParts(usage: ContextUsage, categories?: CliContextCategor
   if (reserved > 0) capacity.push({ id: "reserved", name: "Reserved", tokens: reserved, color: "bg-muted" });
 
   if (!reported.length) {
-    return {
-      breakdown: false,
-      parts: [
-        {
-          id: "used",
-          name: "Used context",
-          tokens: used,
-          color: contextTone(usage.pct).cell,
-          compactable: true,
-        },
-        ...capacity,
-      ],
-    };
+    return [
+      {
+        id: "used",
+        name: "Used context",
+        tokens: used,
+        color: contextTone(usage.pct).cell,
+        compactable: true,
+      },
+      ...capacity,
+    ];
   }
 
   const unclassified = Math.max(0, used - reported.reduce((sum, category) => sum + category.tokens, 0));
@@ -140,7 +129,7 @@ export function contextParts(usage: ContextUsage, categories?: CliContextCategor
     });
   }
 
-  return { breakdown: true, parts: [...parts, ...capacity] };
+  return [...parts, ...capacity];
 }
 
 export function allocateContextCells(parts: ContextPart[], usage: ContextUsage, count: number) {

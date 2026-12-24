@@ -1,12 +1,12 @@
 import { expect, test } from "vite-plus/test";
 import type { Item } from "../api/generated/types.gen";
-import { allocateContextCells, contextParts, contextTone, latestTurnUsage } from "./context-usage-data";
+import { allocateContextCells, contextParts, contextTone } from "./context-usage-data";
 import { resolveContextUsage } from "./session-settings";
 
 const usage = { used: 7600, size: 10_000, pct: 76, estimated: false };
 
 test("the matrix fills the same share of the window on desktop and phone", () => {
-  const { breakdown, parts } = contextParts(usage, [
+  const parts = contextParts(usage, [
     { kind: "used", name: "System prompt", tokens: 1000 },
     { kind: "used", name: "Messages", tokens: 6600 },
     { kind: "free", name: "Free space", tokens: 1200 },
@@ -14,7 +14,6 @@ test("the matrix fills the same share of the window on desktop and phone", () =>
     { kind: "deferred", name: "Deferred tools", tokens: 2000 },
   ]);
 
-  expect(breakdown).toBe(true);
   expect(parts.map((part) => [part.name, part.color])).toEqual([
     ["System prompt", "bg-chart-4"],
     ["Messages", "bg-chart-1"],
@@ -36,7 +35,7 @@ test("the matrix fills the same share of the window on desktop and phone", () =>
 });
 
 test("more than five used categories group the tail and its items under Other", () => {
-  const { parts } = contextParts(
+  const parts = contextParts(
     { ...usage, used: 600 },
     Array.from({ length: 6 }, (_, index) => ({
       kind: "used",
@@ -65,9 +64,8 @@ test("more than five used categories group the tail and its items under Other", 
 
 test("missing and capacity-only breakdowns show used context in one color", () => {
   for (const categories of [undefined, [{ kind: "reserved", name: "Buffer", tokens: 2400 }]]) {
-    const { breakdown, parts } = contextParts(usage, categories);
+    const parts = contextParts(usage, categories);
 
-    expect(breakdown).toBe(false);
     expect(parts.map(({ name, color, tokens }) => [name, color, tokens])).toEqual([
       ["Used context", "bg-orange-solid", 7600],
       ...(categories
@@ -87,7 +85,7 @@ test("context warning colors start at 75 and 90 percent", () => {
   expect(contextTone(90).badge).toBe("bg-red-tint text-red");
 });
 
-test("the last reported turn survives compaction while the current estimate expires only on success", () => {
+test("the current context estimate expires only after a successful compaction or reset", () => {
   const turn = { input: 700, output: 60, contextTokens: 7600 };
 
   const items: Item[] = [
@@ -99,11 +97,35 @@ test("the last reported turn survives compaction while the current estimate expi
   for (const status of ["pending", "queued", "failed", "nothing", undefined] as const) {
     const transcript: Item[] = [...items, { kind: "boundary", id: "b", boundary: "compaction", status }];
 
-    expect(latestTurnUsage(transcript)).toEqual(turn);
     expect(resolveContextUsage(false, transcript, undefined, usage.size)?.used).toBe(
       status ? 7600 : undefined,
     );
   }
 
-  expect(latestTurnUsage([...items, { kind: "boundary", id: "reset", boundary: "reset" }])).toBeUndefined();
+  expect(
+    resolveContextUsage(
+      false,
+      [...items, { kind: "boundary", id: "reset", boundary: "reset" }],
+      undefined,
+      usage.size,
+    ),
+  ).toBeNull();
+});
+
+test("a detailed window gives each context source its own color", () => {
+  const sources = [
+    "System prompt",
+    "Tools",
+    "User messages",
+    "Assistant & reasoning",
+    "Tool calls & results",
+  ];
+
+  const parts = contextParts(
+    { ...usage, used: 5000 },
+    sources.map((name) => ({ kind: "used", name, tokens: 1000 })),
+  );
+
+  expect(parts.map((part) => part.name)).toEqual([...sources, "Free capacity"]);
+  expect(new Set(parts.slice(0, 5).map((part) => part.color)).size).toBe(5);
 });

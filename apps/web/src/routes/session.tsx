@@ -49,7 +49,6 @@ import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
 import { isEventSession, sessionKind, sessionTime } from "../lib/sessions";
 import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
-import { latestTurnUsage } from "../components/context-usage-data";
 import { providerKind } from "../components/provider-logo";
 import { SessionMonitors } from "../components/session-monitors";
 import {
@@ -729,8 +728,6 @@ function Session({
       item.status !== "queued",
   );
 
-  const lastTurn = latestTurnUsage(state.history ? [...state.history, ...items] : items);
-
   const contextUsage = resolveContextUsage(
     isCli,
     items,
@@ -1071,14 +1068,12 @@ function Session({
                   usage={contextUsage}
                   botId={botId}
                   sessionId={sessionId}
-                  isCli={isCli}
                   modelName={(model.ok ? model : fallback).label}
                   provider={providerKind(
                     model.ok || !fallback.ok
                       ? provider
                       : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
                   )}
-                  lastTurn={lastTurn}
                   compacting={compacting}
                   compactOutcome={compactOutcome}
                   onCompact={

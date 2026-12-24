@@ -10,6 +10,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -253,35 +254,58 @@ func (h *handler) GetSessionCliRuntime(ctx context.Context, req api.GetSessionCl
 		}
 		out.Tasks = &tasks
 	}
-	if info.Resources != nil {
-		out.Resources = &api.CLIResources{
-			Scope:     optional(info.Resources.Scope),
-			Rss:       info.Resources.RSS,
-			Processes: info.Resources.Processes,
+	out.Resources = cliResources(info.Resources)
+	if b := info.ContextBreakdown; b != nil {
+		out.ContextBreakdown = &api.CLIContextBreakdown{
+			Tokens: b.Tokens, ContextWindow: b.ContextWindow, Categories: contextCategories(b.Categories),
 		}
 	}
-	if info.ContextBreakdown != nil {
-		cats := make([]api.CLIContextCategory, len(info.ContextBreakdown.Categories))
-		for i, c := range info.ContextBreakdown.Categories {
-			cat := api.CLIContextCategory{
-				Name:   c.Name,
-				Tokens: c.Tokens,
-				Kind:   c.Kind,
-			}
-			if len(c.Items) > 0 {
-				items := make([]api.CLIContextItem, len(c.Items))
-				for j, item := range c.Items {
-					items[j] = api.CLIContextItem{Name: item.Name, Tokens: item.Tokens}
-				}
-				cat.Items = &items
-			}
-			cats[i] = cat
+	return out, nil
+}
+
+func cliResources(r *dexoar.SessionResources) *api.CLIResources {
+	if r == nil {
+		return nil
+	}
+	return &api.CLIResources{Scope: optional(r.Scope), Rss: r.RSS, Processes: r.Processes}
+}
+
+func contextCategories(categories []dexoar.ContextCategory) []api.CLIContextCategory {
+	cats := make([]api.CLIContextCategory, len(categories))
+	for i, c := range categories {
+		cat := api.CLIContextCategory{
+			Name:   c.Name,
+			Tokens: c.Tokens,
+			Kind:   c.Kind,
 		}
-		out.ContextBreakdown = &api.CLIContextBreakdown{
-			Tokens:        info.ContextBreakdown.Tokens,
-			ContextWindow: info.ContextBreakdown.ContextWindow,
-			Categories:    cats,
+		if len(c.Items) > 0 {
+			items := make([]api.CLIContextItem, len(c.Items))
+			for j, item := range c.Items {
+				items[j] = api.CLIContextItem{Name: item.Name, Tokens: item.Tokens}
+			}
+			cat.Items = &items
 		}
+		cats[i] = cat
+	}
+	return cats
+}
+
+func (h *handler) GetSessionContext(ctx context.Context, req api.GetSessionContextRequestObject) (api.GetSessionContextResponseObject, error) {
+	r, err := h.Sessions.SessionContext(ctx, botID(ctx), req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	t := r.SessionTotals
+	out := api.GetSessionContext200JSONResponse{
+		Tokens: r.Tokens, ContextWindow: r.ContextWindow, Estimated: r.Estimated,
+		Categories: contextCategories(r.Categories), Resources: cliResources(r.Resources),
+		SessionTotals: api.SessionTotals{
+			Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite,
+			CacheHitRate: t.CacheHitRate, Turns: t.Turns, Compactions: t.Compactions,
+		},
+	}
+	if u := r.LatestTurn; u != nil {
+		out.LatestTurn = &api.TurnUsage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, CacheHitRate: u.CacheHitRate}
 	}
 	return out, nil
 }

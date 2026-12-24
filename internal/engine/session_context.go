@@ -1,0 +1,294 @@
+package engine
+
+import (
+	"context"
+	"slices"
+
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/dexoar"
+)
+
+type ContextReport struct {
+	dexoar.ContextBreakdown
+	Estimated     bool
+	Resources     *dexoar.SessionResources
+	LatestTurn    *TurnUsage
+	SessionTotals SessionTotals
+}
+
+type TurnUsage struct {
+	Input, Output, CacheRead, CacheWrite int
+	CacheHitRate                         *float64
+}
+
+type SessionTotals struct {
+	TurnUsage
+	Turns, Compactions int
+}
+
+// SessionContext reports the active transcript and the usage retained in session history.
+func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report *CLIUsage) (ContextReport, error) {
+	out := ContextReport{Estimated: true}
+	var active durable.ContextView
+	if ref.ID != 0 {
+		if err := a.begin(ref.BotID); err != nil {
+			return out, err
+		}
+		defer a.end(ref.BotID)
+		conversation, err := a.conversation(ctx, ref)
+		if err != nil {
+			return out, err
+		}
+		active, err = conversation.Context(ctx, nil)
+		if err != nil {
+			return out, err
+		}
+		if err := readSessionUsage(ctx, conversation, active, &out); err != nil {
+			return out, err
+		}
+	}
+
+	if opts.CLI {
+		info, err := a.InspectDexOAR(ctx, ref)
+		if err != nil {
+			return out, err
+		}
+		out.Resources = info.Resources
+		out.ContextBreakdown, out.Estimated = cliContext(active, report, info.ContextBreakdown)
+		return out, nil
+	}
+
+	out.ContextWindow = a.modelContextWindow(ctx, ref.BotID, opts.Model)
+	system := ai.GetCurrentSystemMessage(active.Messages)
+	systemTokens := ai.EstimateTextTokens(opts.Instructions)
+	var toolTokens int
+	if system != nil {
+		systemTokens = ai.EstimateTextTokens(ai.GetSystemMessageText(*system))
+		toolTokens = ai.EstimateMessageTokens(ai.SystemMessage{ToolsAdded: system.ToolsAdded})
+	}
+	out.Categories = append([]dexoar.ContextCategory{
+		{Name: "System prompt", Kind: "used", Tokens: int64(systemTokens)},
+		{Name: "Tools", Kind: "used", Tokens: int64(toolTokens)},
+	}, messageCategories(active.Messages)...)
+	out.Tokens = categoryTokens(out.Categories)
+	if usage := ai.EstimateContextTokens(active.Messages); usage.LastUsageIndex >= 0 {
+		m, ok := active.Messages[usage.LastUsageIndex].(ai.AssistantMessage)
+		if ok && !cliMessage(m.API) {
+			out.Tokens = int64(usage.UsageTokens)
+			scaleCategories(out.Categories, out.Tokens)
+		}
+	}
+	return out, nil
+}
+
+func (a *Bots) modelContextWindow(ctx context.Context, botID string, ref ModelRef) int64 {
+	model := a.Catalog.Models.GetModel(ref.Provider, ref.ModelID)
+	if model == nil && a.config.FallbackModel != nil {
+		fallback := a.config.FallbackModel(ctx, botID)
+		model = a.Catalog.Models.GetModel(fallback.Provider, fallback.ModelID)
+	}
+	if model == nil {
+		return 0
+	}
+	window := model.Capabilities.ContextWindow
+	if a.config.ContextWindow != nil {
+		if limit := a.config.ContextWindow(ctx, botID); limit > 0 {
+			window = min(window, limit)
+		}
+	}
+	return int64(window)
+}
+
+// Read the original messages, including those before the active head and those
+// with no display item. A tool round contributes usage to the same user turn.
+func readSessionUsage(ctx context.Context, c harness.Conversation, active durable.ContextView, out *ContextReport) error {
+	var tail durable.EntryId
+	for _, entry := range active.Entries {
+		tail = max(tail, entry.Id)
+	}
+	if tail == 0 {
+		return nil
+	}
+	query := durable.EntryQuery{Order: new(durable.ScanAscending), MaxEntryId: &tail}
+	var cursor durable.Cursor
+	var turn TurnUsage
+	open, measured, failed := false, false, false
+	finish := func() {
+		if !open {
+			return
+		}
+		out.SessionTotals.Turns++
+		out.LatestTurn = nil
+		if measured {
+			turn.setCacheHitRate()
+			out.LatestTurn = new(turn)
+		}
+		turn = TurnUsage{}
+		open, measured, failed = false, false, false
+	}
+	for {
+		page, err := c.Entries(ctx, query, 256, cursor)
+		if err != nil {
+			return err
+		}
+		for _, entry := range page.Items {
+			switch {
+			case entry.Kind == durable.ResetEntry.Kind:
+				finish()
+			case entry.Kind == durable.CompactionEntry.Kind || cliCompacted(entry):
+				out.SessionTotals.Compactions++
+			case failed && (entry.Kind == durable.UserEntry.Kind || isDexInputEntry(entry.Kind)):
+				finish()
+			}
+			for _, message := range entry.Model {
+				m, ok := message.(ai.AssistantMessage)
+				if !ok {
+					continue
+				}
+				open = true
+				u := m.Usage
+				if u.Input > 0 || u.Output > 0 || u.CacheRead > 0 || u.CacheWrite > 0 {
+					measured = true
+					turn.add(u)
+					out.SessionTotals.add(u)
+				}
+				failed = m.StopReason == ai.StopReasonError
+				if m.StopReason == ai.StopReasonStop || m.StopReason == ai.StopReasonLength || m.StopReason == ai.StopReasonAborted {
+					finish()
+				}
+			}
+		}
+		if page.Next == nil {
+			break
+		}
+		cursor = *page.Next
+	}
+	finish()
+	out.SessionTotals.setCacheHitRate()
+	return nil
+}
+
+func cliCompacted(entry durable.EntryRecord) bool {
+	if entry.Kind != compactionNoteKind {
+		return false
+	}
+	note, err := durable.FromJsonValue[compactionNote](entry.Data)
+	return err == nil && note.Outcome == ""
+}
+
+func (u *TurnUsage) add(usage ai.Usage) {
+	u.Input += usage.Input
+	u.Output += usage.Output
+	u.CacheRead += usage.CacheRead
+	u.CacheWrite += usage.CacheWrite
+}
+
+func (u *TurnUsage) setCacheHitRate() {
+	if prompt := u.Input + u.CacheRead + u.CacheWrite; prompt > 0 {
+		u.CacheHitRate = new(float64(u.CacheRead) / float64(prompt))
+	}
+}
+
+func cliContext(active durable.ContextView, report *CLIUsage, live *dexoar.ContextBreakdown) (dexoar.ContextBreakdown, bool) {
+	var out dexoar.ContextBreakdown
+	measured := report != nil
+	if measured {
+		out.Tokens, out.ContextWindow = report.Used, report.Size
+	}
+	if live != nil {
+		if slices.ContainsFunc(live.Categories, func(c dexoar.ContextCategory) bool { return c.Kind == "used" && c.Tokens > 0 }) {
+			return *live, false
+		}
+		if live.ContextWindow > 0 || live.Tokens > 0 {
+			measured = true
+			out.Tokens = live.Tokens
+			if live.ContextWindow > 0 {
+				out.ContextWindow = live.ContextWindow
+			}
+		}
+	}
+
+	// CLI compaction leaves a passive marker. The runtime keeps an unknown
+	// portion of the prefix, so estimate only messages after that marker.
+	entries := active.Entries
+	for i, entry := range slices.Backward(entries) {
+		if cliCompacted(entry) {
+			entries = entries[i+1:]
+			break
+		}
+	}
+	var messages []ai.Message
+	for _, entry := range entries {
+		messages = append(messages, entry.Model...)
+		if entry.Kind == cliSteerKind {
+			messages = append(messages, ai.UserMessage{Content: ai.UserText(metadata(entry.Data).Content)})
+		}
+	}
+	categories := messageCategories(messages)
+	known := categoryTokens(categories)
+	switch {
+	case !measured:
+		out.Tokens = known
+	case known > out.Tokens:
+		scaleCategories(categories, out.Tokens)
+		known = out.Tokens
+	}
+	out.Categories = append([]dexoar.ContextCategory{
+		{Name: "System & runtime", Kind: "used", Tokens: out.Tokens - known},
+	}, categories...)
+	return out, true
+}
+
+func messageCategories(messages []ai.Message) []dexoar.ContextCategory {
+	var user, assistant, tools int
+	for _, message := range messages {
+		switch m := message.(type) {
+		case ai.UserMessage:
+			user += ai.EstimateMessageTokens(m)
+		case ai.AssistantMessage:
+			text := m
+			text.Content = nil
+			for _, b := range m.Content {
+				if call, ok := b.(ai.ToolCall); ok {
+					tools += ai.EstimateMessageTokens(ai.AssistantMessage{Content: []ai.AssistantContentBlock{call}})
+				} else {
+					text.Content = append(text.Content, b)
+				}
+			}
+			assistant += ai.EstimateMessageTokens(text)
+		case ai.ToolResultMessage:
+			tools += ai.EstimateMessageTokens(m)
+		}
+	}
+	return []dexoar.ContextCategory{
+		{Name: "User messages", Kind: "used", Tokens: int64(user)},
+		{Name: "Assistant & reasoning", Kind: "used", Tokens: int64(assistant)},
+		{Name: "Tool calls & results", Kind: "used", Tokens: int64(tools)},
+	}
+}
+
+func categoryTokens(categories []dexoar.ContextCategory) int64 {
+	var tokens int64
+	for _, category := range categories {
+		tokens += category.Tokens
+	}
+	return tokens
+}
+
+func scaleCategories(categories []dexoar.ContextCategory, used int64) {
+	total := categoryTokens(categories)
+	if total == 0 {
+		categories[0].Tokens = used
+		return
+	}
+	// Round cumulative boundaries so all categories add up to the total.
+	var prefix, assigned int64
+	for i := range categories {
+		prefix += categories[i].Tokens
+		next := prefix * used / total
+		categories[i].Tokens = next - assigned
+		assigned = next
+	}
+}

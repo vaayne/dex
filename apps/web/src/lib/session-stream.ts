@@ -1,8 +1,8 @@
 import { useBotId } from "./bot-scope";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
-import type { Item, SessionEvent, UserItem } from "../api/generated/types.gen";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { getSessionContextQueryKey, getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import type { GetSessionContextData, Item, SessionEvent, UserItem } from "../api/generated/types.gen";
 import {
   applyPendingAppends,
   applySessionEvent,
@@ -22,6 +22,30 @@ import {
 } from "./session-preview-cache";
 
 const eventTypes = ["snapshot", "item", "append", "run", "child", "notifications", "cli", "queue"];
+
+export async function refreshSessionContext(
+  client: QueryClient,
+  path: GetSessionContextData["path"],
+  event: SessionEvent,
+) {
+  const completedBoundary =
+    event.type === "item" &&
+    event.item.kind === "boundary" &&
+    (event.item.boundary === "reset" ||
+      (event.item.boundary === "compaction" && event.item.status === undefined));
+
+  if (event.type !== "snapshot" && !(event.type === "run" && !event.running) && !completedBoundary) return;
+
+  const queryKey = getSessionContextQueryKey({ path });
+
+  // Invalidation alone does not restart a first read that predates this event.
+  await client.cancelQueries({
+    queryKey,
+    fetchStatus: "fetching",
+    predicate: (query) => query.state.data === undefined,
+  });
+  await client.invalidateQueries({ queryKey });
+}
 
 function liveWindowItems(state: SessionState): Item[] {
   if (!state.history?.length) return state.items;
@@ -178,6 +202,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
 
           setConnection("ready");
           setStreamError("");
+          void refreshSessionContext(queryClient, { botId, sessionId }, event);
 
           // A question can appear between the initial session read and the first snapshot.
           // Calibrate only this session's detail once per connection instead of invalidating the

@@ -166,7 +166,11 @@ func TestCLIProjectionThroughBots(t *testing.T) {
 				}
 			case "failure":
 				return "", CLIUnknownOutcome
+			case "output-only":
+				stream.OnUsage(ai.Usage{Output: 3})
+				return "CLI: " + requestID, ""
 			}
+			stream.OnUsage(ai.Usage{Input: 7, Output: 3, CacheRead: 11, CacheWrite: 2})
 			return "CLI: " + requestID, ""
 		},
 	})
@@ -278,9 +282,37 @@ func TestCLIProjectionThroughBots(t *testing.T) {
 	}) || !slices.ContainsFunc(history.Items, func(item Item) bool {
 		return item.Kind == "thinking" && item.Text == "Check files"
 	}) || !slices.ContainsFunc(history.Items, func(item Item) bool {
-		return item.Kind == "assistant" && item.Text == "CLI: first"
+		return item.Kind == "assistant" && item.Text == "CLI: first" && item.Usage != nil &&
+			item.Usage.CacheRead == 11 && item.Usage.CacheWrite == 2 && item.Usage.ContextTokens == 0
 	}) {
 		t.Fatalf("CLI history: %+v", history.Items)
+	}
+	report, err := a.SessionContext(ctx, ref, options, &CLIUsage{Used: 200, Size: 1000})
+	if err != nil || !report.Estimated || report.Tokens != 200 || report.ContextWindow != 1000 ||
+		report.SessionTotals.Turns != 2 || report.SessionTotals.Input != 14 || report.SessionTotals.Output != 6 ||
+		report.SessionTotals.CacheRead != 22 || report.SessionTotals.CacheWrite != 4 ||
+		report.LatestTurn == nil || report.LatestTurn.CacheHitRate == nil || *report.LatestTurn.CacheHitRate != 0.55 ||
+		categoryTokens(report.Categories) != report.Tokens || report.Categories[0].Name != "System & runtime" ||
+		report.Categories[0].Tokens <= 0 || report.Categories[3].Tokens <= 0 {
+		t.Fatalf("CLI context: %+v, latest: %+v, err: %v", report, report.LatestTurn, err)
+	}
+	if err := a.RecordCLICompaction(ctx, ref, "compact"); err != nil {
+		t.Fatal(err)
+	}
+	report, err = a.SessionContext(ctx, ref, options, nil)
+	if err != nil || report.Tokens != 0 || report.SessionTotals.Compactions != 1 ||
+		report.SessionTotals.Turns != 2 || report.SessionTotals.CacheRead != 22 {
+		t.Fatalf("CLI compacted context: %+v, err: %v", report, err)
+	}
+	outputOnly, err := submit("output-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	coreWait(t, outputOnly)
+	report, err = a.SessionContext(ctx, ref, options, nil)
+	if err != nil || report.LatestTurn == nil || report.LatestTurn.Output != 3 || report.LatestTurn.CacheHitRate != nil ||
+		report.SessionTotals.Turns != 3 || report.SessionTotals.CacheHitRate == nil || *report.SessionTotals.CacheHitRate != 0.55 {
+		t.Fatalf("output-only turn: %+v, latest: %+v, err: %v", report, report.LatestTurn, err)
 	}
 	failed, err := submit("failure")
 	if err != nil {

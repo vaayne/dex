@@ -133,9 +133,9 @@ test("API context stays open through compaction", async ({ app, browser, screen 
   await expect(screen.getByRole("article")).toHaveCount(4);
   await screen.getByRole("button", /^Context usage/).click();
   const panel = screen.getByRole("dialog", "Context window");
-  await expect(panel.getByText("Estimated")).toBeVisible();
-  await expect(panel.getByText("Used context")).toBeVisible();
-  await expect(panel.getByText("Last turn")).toBeVisible();
+  await expect(panel.getByText("Est.", { exact: true })).toBeVisible();
+  await expect(panel.getByText("User messages", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Cache hit rate", { exact: true })).toBeVisible();
   await panel.getByRole("button", "Compact", { exact: true }).click();
   await expect(panel.getByText(/Compacted/)).toBeVisible();
 });
