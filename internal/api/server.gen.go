@@ -3091,6 +3091,19 @@ type SessionActivity struct {
 // SessionActivityState defines model for SessionActivity.State.
 type SessionActivityState string
 
+// SessionContext defines model for SessionContext.
+type SessionContext struct {
+	Categories    []CLIContextCategory `json:"categories"`
+	ContextWindow int64                `json:"contextWindow"`
+
+	// Estimated Indicates estimated categories even when the total is measured.
+	Estimated     bool          `json:"estimated"`
+	LatestTurn    *TurnUsage    `json:"latestTurn,omitempty"`
+	Resources     *CLIResources `json:"resources,omitempty"`
+	SessionTotals SessionTotals `json:"sessionTotals"`
+	Tokens        int64         `json:"tokens"`
+}
+
 // SessionEvent defines model for SessionEvent.
 type SessionEvent struct {
 	union json.RawMessage
@@ -3173,6 +3186,18 @@ type SessionSettings = session.Settings
 
 // SessionSettingsInput Omitted fields keep their saved values. An empty value clears the override.
 type SessionSettingsInput = session.SettingsInput
+
+// SessionTotals defines model for SessionTotals.
+type SessionTotals struct {
+	// CacheHitRate Fraction of prompt tokens read from cache. Absent without a measured denominator.
+	CacheHitRate *float64 `json:"cacheHitRate,omitempty"`
+	CacheRead    int      `json:"cacheRead"`
+	CacheWrite   int      `json:"cacheWrite"`
+	Compactions  int      `json:"compactions"`
+	Input        int      `json:"input"`
+	Output       int      `json:"output"`
+	Turns        int      `json:"turns"`
+}
 
 // Settings defines model for Settings.
 type Settings struct {
@@ -3779,8 +3804,21 @@ type ToolItemKind string
 // ToolItemStatus A call that ended without a result is an error.
 type ToolItemStatus string
 
+// TurnUsage defines model for TurnUsage.
+type TurnUsage struct {
+	// CacheHitRate Fraction of prompt tokens read from cache. Absent without a measured denominator.
+	CacheHitRate *float64 `json:"cacheHitRate,omitempty"`
+	CacheRead    int      `json:"cacheRead"`
+	CacheWrite   int      `json:"cacheWrite"`
+	Input        int      `json:"input"`
+	Output       int      `json:"output"`
+}
+
 // Usage defines model for Usage.
 type Usage struct {
+	CacheRead  *int `json:"cacheRead,omitempty"`
+	CacheWrite *int `json:"cacheWrite,omitempty"`
+
 	// ContextTokens Total context tokens reported by the provider, including cached tokens.
 	ContextTokens *int `json:"contextTokens,omitempty"`
 	Input         int  `json:"input"`
@@ -5268,6 +5306,9 @@ type ServerInterface interface {
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/compact)
 	CompactSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
+	// (GET /api/bots/{botId}/sessions/{sessionId}/context)
+	GetSessionContext(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/continue)
 	ContinueSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -7655,6 +7696,41 @@ func (siw *ServerInterfaceWrapper) CompactSession(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CompactSession(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSessionContext operation middleware
+func (siw *ServerInterfaceWrapper) GetSessionContext(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSessionContext(w, r, botId, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10732,6 +10808,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/compact", wrapper.CompactSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/history", wrapper.GetSessionHistory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/items/{itemId}", wrapper.GetSessionItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/context", wrapper.GetSessionContext)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/cli-runtime", wrapper.GetSessionCliRuntime)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop", wrapper.StopSessionCliTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/abort", wrapper.AbortSession)
@@ -14784,6 +14861,60 @@ type CompactSessiondefaultJSONResponse struct {
 }
 
 func (response CompactSessiondefaultJSONResponse) VisitCompactSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionContextRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+}
+
+type GetSessionContextResponseObject interface {
+	VisitGetSessionContextResponse(w http.ResponseWriter) error
+}
+
+type GetSessionContext200JSONResponse SessionContext
+
+func (response GetSessionContext200JSONResponse) VisitGetSessionContextResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionContext404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSessionContext404JSONResponse) VisitGetSessionContextResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionContextdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSessionContextdefaultJSONResponse) VisitGetSessionContextResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -20553,6 +20684,9 @@ type StrictServerInterface interface {
 	// (POST /api/bots/{botId}/sessions/{sessionId}/compact)
 	CompactSession(ctx context.Context, request CompactSessionRequestObject) (CompactSessionResponseObject, error)
 
+	// (GET /api/bots/{botId}/sessions/{sessionId}/context)
+	GetSessionContext(ctx context.Context, request GetSessionContextRequestObject) (GetSessionContextResponseObject, error)
+
 	// (POST /api/bots/{botId}/sessions/{sessionId}/continue)
 	ContinueSession(ctx context.Context, request ContinueSessionRequestObject) (ContinueSessionResponseObject, error)
 
@@ -22869,6 +23003,33 @@ func (sh *strictHandler) CompactSession(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CompactSessionResponseObject); ok {
 		if err := validResponse.VisitCompactSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSessionContext operation middleware
+func (sh *strictHandler) GetSessionContext(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request GetSessionContextRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSessionContext(ctx, request.(GetSessionContextRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSessionContext")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSessionContextResponseObject); ok {
+		if err := validResponse.VisitGetSessionContextResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

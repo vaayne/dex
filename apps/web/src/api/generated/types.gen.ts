@@ -1335,9 +1335,37 @@ export type ErrorItem = {
     failure?: string;
 };
 
+export type TurnUsage = {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    /**
+     * Fraction of prompt tokens read from cache. Absent without a measured denominator.
+     */
+    cacheHitRate?: number;
+};
+
+export type SessionTotals = TurnUsage & {
+    turns: number;
+    compactions: number;
+};
+
+export type SessionContext = CliContextBreakdown & {
+    /**
+     * Indicates estimated categories even when the total is measured.
+     */
+    estimated: boolean;
+    latestTurn?: TurnUsage;
+    sessionTotals: SessionTotals;
+    resources?: CliResources;
+};
+
 export type Usage = {
     input: number;
     output: number;
+    cacheRead?: number;
+    cacheWrite?: number;
     /**
      * Total context tokens reported by the provider, including cached tokens.
      */
@@ -6371,6 +6399,38 @@ export type GetSessionItemResponses = {
 };
 
 export type GetSessionItemResponse = GetSessionItemResponses[keyof GetSessionItemResponses];
+
+export type GetSessionContextData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/context';
+};
+
+export type GetSessionContextErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetSessionContextError = GetSessionContextErrors[keyof GetSessionContextErrors];
+
+export type GetSessionContextResponses = {
+    /**
+     * Context categories and token counts.
+     */
+    200: SessionContext;
+};
+
+export type GetSessionContextResponse = GetSessionContextResponses[keyof GetSessionContextResponses];
 
 export type GetSessionCliRuntimeData = {
     body?: never;

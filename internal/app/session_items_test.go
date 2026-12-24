@@ -48,3 +48,35 @@ func TestUserOpensLongToolOutputOnRequest(t *testing.T) {
 		t.Fatalf("missing item: %d %s", status, body)
 	}
 }
+
+func TestUserInspectsSessionContext(t *testing.T) {
+	t.Parallel()
+	// Given a completed turn with a tool call.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "bash")
+	id := d.newSessionWithMessage(t, "echo hello")
+	d.watch(t, id).until(t, "bash answer", answeredWith("bash: hello"))
+	// When the user opens the context panel.
+	path := fmt.Sprintf("/api/bots/default/sessions/%d/context", id)
+	status, body := d.call(t, http.MethodGet, path, nil)
+	// Then both model steps belong to one turn.
+	var report struct {
+		SessionTotals struct{ Turns int }
+		LatestTurn    *struct{ CacheRead, CacheWrite int }
+		Categories    []struct {
+			Name   string
+			Tokens int64
+		}
+		Tokens int64
+	}
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &report) != nil || report.SessionTotals.Turns != 1 {
+		t.Fatalf("context: %d %s", status, body)
+	}
+	var used int64
+	for _, c := range report.Categories {
+		used += c.Tokens
+	}
+	if len(report.Categories) != 5 || used == 0 || used != report.Tokens || report.LatestTurn == nil || report.LatestTurn.CacheRead == 0 || report.LatestTurn.CacheWrite == 0 {
+		t.Fatalf("context categories: %s", body)
+	}
+}

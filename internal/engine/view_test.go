@@ -47,6 +47,14 @@ func TestUserTranscriptStreamsTextAndCommitsStableItems(t *testing.T) {
 	if got := committed.Items[0]; got.ID != "e20:0" || got.EntryID != 20 || got.Model != "faux/echo" || got.Usage.Input != 10 || got.Usage.ContextTokens != 135 {
 		t.Fatalf("committed = %#v", got)
 	}
+	data, err := json.Marshal(committed.Items[0].Usage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var usage map[string]int
+	if err := json.Unmarshal(data, &usage); err != nil || usage["cacheRead"] != 100 || usage["cacheWrite"] != 20 {
+		t.Fatalf("committed usage = %s, err = %v", data, err)
+	}
 	// A replacement block does not append to the previous text.
 	replacement := next.Items[0]
 	replacement.Text = "replaced"

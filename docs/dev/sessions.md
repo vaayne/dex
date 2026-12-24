@@ -139,6 +139,19 @@ re-enabling its dormant work.
 See [Web routes and state](web.md#routes-and-state) and
 [Channel setup](channels.md).
 
+### Context window
+
+The Web client requests `GET /api/bots/{botId}/sessions/{sessionId}/context`
+when the panel opens. The closed ring uses the session stream. The response
+separates the active context from session totals. A reset or compaction changes
+the active messages. It does not subtract past usage from the totals.
+
+The panel marks estimated categories even when the provider measured the total.
+For CLI sessions without categories, the difference between measured usage
+and the message estimate belongs to System & runtime. Cache statistics use
+recorded counters only. Divide cache reads by the sum of new input, cache reads,
+and cache writes. The rate is absent when the denominator is zero.
+
 ## Input and replies
 
 Every enqueue writes `submissions.source` (`user`, `parent`, `child`,

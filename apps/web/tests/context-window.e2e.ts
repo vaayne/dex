@@ -4,6 +4,7 @@ import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import {
   sendMessage,
+  clearContext,
   getMainSession,
   getSession,
   updateBot,
@@ -90,6 +91,20 @@ test("inspect context usage on desktop and phone", async ({ app, browser, screen
       if (width === 390) await expect(trigger).toHaveAttribute("aria-label", "Context usage: 28%");
     }
     /* eslint-enable no-await-in-loop */
+
+    const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+    const trigger = screen.getByRole("button", /^Context usage/);
+    await trigger.click();
+    const panel = screen.getByRole("dialog", "Context window");
+    await expect(panel.getByText("MCP tools", { exact: true })).toBeVisible();
+    await clearContext({
+      client,
+      path: { botId: bot.id, sessionId: main.id },
+      body: { id: crypto.randomUUID(), handoff: "Next project" },
+      throwOnError: true,
+    });
+    await expect(panel.getByText("User messages", { exact: true })).toBeVisible();
+    await expect(panel.getByText("MCP tools", { exact: true })).toHaveCount(0);
   } finally {
     await deleteProvider({ client, path: { providerId }, throwOnError: true });
   }
@@ -133,9 +148,9 @@ test("API context stays open through compaction", async ({ app, browser, screen 
   await expect(screen.getByRole("article")).toHaveCount(4);
   await screen.getByRole("button", /^Context usage/).click();
   const panel = screen.getByRole("dialog", "Context window");
-  await expect(panel.getByText("Estimated")).toBeVisible();
-  await expect(panel.getByText("Used context")).toBeVisible();
-  await expect(panel.getByText("Last turn")).toBeVisible();
+  await expect(panel.getByText("Est.", { exact: true })).toBeVisible();
+  await expect(panel.getByText("User messages", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Cache hit rate", { exact: true })).toBeVisible();
   await panel.getByRole("button", "Compact", { exact: true }).click();
   await expect(panel.getByText(/Compacted/)).toBeVisible();
 });

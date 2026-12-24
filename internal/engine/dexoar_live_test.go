@@ -580,7 +580,8 @@ rl.on("close", () => process.exit(0));
 		t.Fatal(err)
 	}
 	b.Command, b.Runtime = "dex-oar", "supported"
-	ref := Ref{BotID: "bot", ID: 7}
+	opts := Options{CLI: true, Model: ModelRef{Provider: "dexoar-ok", ModelID: "m"}}
+	ref := coreCreate(t, a, "bot", opts)
 	var gotAnchor string
 	hooks := fixtureCLIHooks(&b)
 	hooks.OnForkAnchor = func(anchor string) { gotAnchor = anchor }
@@ -599,9 +600,24 @@ rl.on("close", () => process.exit(0));
 		t.Fatalf("unexpected info: %+v", info)
 	}
 
+	report, err := a.SessionContext(t.Context(), ref, opts, &CLIUsage{Used: 111, Size: 500})
+	if err != nil || report.Estimated || report.Tokens != 123 || report.ContextWindow != 10000 ||
+		len(report.Categories) != 1 || report.Categories[0].Name != "Prompt" ||
+		report.Resources == nil || report.Resources.RSS != 4096000 || report.LatestTurn != nil {
+		t.Fatalf("CLI runtime context: %+v, err: %v", report, err)
+	}
+
 	forkID, err := a.ForkDexOAR(t.Context(), b, "dexoar-ok", gotAnchor)
 	if err != nil || forkID != "fork-copy-1" {
 		t.Fatalf("ForkDexOAR = (%q, %v)", forkID, err)
+	}
+
+	if err := a.Reset(t.Context(), ref, "reset", ""); err != nil {
+		t.Fatal(err)
+	}
+	report, err = a.SessionContext(t.Context(), ref, opts, nil)
+	if err != nil || !report.Estimated || report.Tokens != 0 || report.Resources != nil {
+		t.Errorf("CLI reset with old warm handle: %+v, err: %v", report, err)
 	}
 
 	bNoFork := b

@@ -2295,6 +2295,25 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/sessions/{sessionId}/context:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSessionContext
+      description: Returns the active context and recorded session usage on demand.
+      responses:
+        "200":
+          description: Context categories and token counts.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionContext" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/sessions/{sessionId}/cli-runtime:
     parameters:
       - in: path
@@ -5322,12 +5341,49 @@ components:
             For an API model, POST .../continue runs the newest failed run
             again, except for nothing_to_answer.
 
+    TurnUsage:
+      type: object
+      required: [input, output, cacheRead, cacheWrite]
+      properties:
+        input: { type: integer }
+        output: { type: integer }
+        cacheRead: { type: integer }
+        cacheWrite: { type: integer }
+        cacheHitRate:
+          type: number
+          format: double
+          description: Fraction of prompt tokens read from cache. Absent without a measured denominator.
+
+    SessionTotals:
+      allOf:
+        - $ref: "#/components/schemas/TurnUsage"
+        - type: object
+          required: [turns, compactions]
+          properties:
+            turns: { type: integer }
+            compactions: { type: integer }
+
+    SessionContext:
+      allOf:
+        - $ref: "#/components/schemas/CLIContextBreakdown"
+        - type: object
+          required: [estimated, sessionTotals]
+          properties:
+            estimated:
+              type: boolean
+              description: Indicates estimated categories even when the total is measured.
+            latestTurn: { $ref: "#/components/schemas/TurnUsage" }
+            sessionTotals: { $ref: "#/components/schemas/SessionTotals" }
+            resources: { $ref: "#/components/schemas/CLIResources" }
+
     Usage:
       type: object
       required: [input, output]
       properties:
         input: { type: integer }
         output: { type: integer }
+        cacheRead: { type: integer }
+        cacheWrite: { type: integer }
         contextTokens:
           type: integer
           description: Total context tokens reported by the provider, including cached tokens.

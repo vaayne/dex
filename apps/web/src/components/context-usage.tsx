@@ -8,9 +8,8 @@ import {
   type ComponentProps,
   type CSSProperties,
 } from "react";
-import { getSessionCliRuntimeQueryKey } from "../api/generated/@tanstack/react-query.gen";
-import { getSessionCliRuntime } from "../api/generated/sdk.gen";
-import type { BoundaryItem, CliContextCategory, Usage } from "../api/generated/types.gen";
+import { getSessionContextOptions } from "../api/generated/@tanstack/react-query.gen";
+import type { BoundaryItem, CliContextCategory, SessionContext } from "../api/generated/types.gen";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import {
@@ -27,6 +26,7 @@ import { BottomSheet } from "./dialog";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./ui/popover";
 
 const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const cacheRate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
 const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
 
 const touchTarget =
@@ -71,30 +71,26 @@ export function ContextRingIcon({ pct }: { pct: number }) {
   );
 }
 
-type Attempt = { fromRuntime: boolean; boundaryId?: string; before: ContextUsage | null };
+type Attempt = { fromContext: boolean; boundaryId?: string; before: ContextUsage | null };
 
 export function ContextRing({
   usage,
   onCompact,
   botId,
   sessionId,
-  isCli = false,
   compacting = false,
   compactOutcome,
   modelName,
   provider = "unknown",
-  lastTurn,
 }: {
   usage: ContextUsage | null;
   onCompact?: () => void | Promise<void>;
-  botId?: string;
-  sessionId?: number;
-  isCli?: boolean;
+  botId: string;
+  sessionId: number;
   compacting?: boolean;
   compactOutcome?: BoundaryItem;
   modelName?: string;
   provider?: ProviderKind;
-  lastTurn?: Usage;
 }) {
   const mobile = useSyncExternalStore(subscribeToMobile, isMobile, () => false);
   const [open, setOpen] = useState<"drawer" | "popover" | null>(null);
@@ -103,32 +99,27 @@ export function ContextRing({
   const drawer = open ? open === "drawer" : mobile;
   const outcomeId = compactOutcome?.id;
   const outcomeStatus = compactOutcome?.status;
-  const completedId = outcomeStatus === undefined ? outcomeId : undefined;
 
   useNativeBackOverlay(open === "popover", () => setOpen(null));
 
-  const path = { botId: botId ?? "", sessionId: sessionId ?? 0 };
-
-  const runtime = useQuery({
-    // Read a fresh breakdown for the new context after a compaction completes.
-    queryKey: [...getSessionCliRuntimeQueryKey({ path }), completedId, usage?.used],
-    queryFn: async ({ signal }) => (await getSessionCliRuntime({ path, signal, throwOnError: true })).data,
-    enabled: Boolean(isCli && open && botId && sessionId && !compacting),
+  const context = useQuery({
+    ...getSessionContextOptions({ path: { botId, sessionId } }),
+    enabled: open !== null,
     staleTime: 0,
     refetchOnWindowFocus: false,
+    retry: false,
   });
 
-  const breakdown = isCli ? runtime.data?.contextBreakdown : undefined;
+  const breakdown = context.data;
+  const resources = breakdown?.resources;
 
-  const resources = isCli ? runtime.data?.resources : undefined;
-
-  const runtimeUsage =
+  const contextUsage =
     breakdown && breakdown.contextWindow > 0
       ? {
           used: breakdown.tokens,
           size: breakdown.contextWindow,
           pct: clampPct(breakdown.tokens, breakdown.contextWindow),
-          estimated: false,
+          estimated: breakdown.estimated,
         }
       : null;
 
@@ -137,12 +128,11 @@ export function ContextRing({
   const compacted = Boolean(settled && outcomeStatus === undefined);
 
   if (settled && outcomeStatus) setAttempt(null);
-  // A CLI can refresh its breakdown before it reports usage for the next turn.
-  const reading = runtimeUsage ?? usage;
+  const reading = contextUsage ?? usage;
 
   // Compare readings from the same source. The session can still hold an older snapshot.
-  const after = attempt?.fromRuntime ? runtimeUsage : usage;
-  const refreshing = compacted && attempt?.fromRuntime && runtime.isFetching;
+  const after = attempt?.fromContext ? contextUsage : usage;
+  const refreshing = compacted && attempt?.fromContext && context.isFetching;
 
   const saved =
     compacted && attempt?.before && after?.size === attempt.before.size
@@ -158,7 +148,7 @@ export function ContextRing({
 
   async function compact() {
     if (!onCompact || busy || compacted) return;
-    setAttempt({ fromRuntime: Boolean(runtimeUsage), before: reading, boundaryId: outcomeId });
+    setAttempt({ fromContext: Boolean(contextUsage), before: reading, boundaryId: outcomeId });
 
     try {
       await onCompact();
@@ -167,9 +157,10 @@ export function ContextRing({
     }
   }
 
-  if (!reading && !open) return null;
-  const pct = reading?.pct ?? 0;
-  const triggerLabel = reading ? `Context usage: ${pct}%` : "Context usage: unavailable";
+  // A CLI can report its new window after compaction before the next usage event.
+  const ring = usage ?? (outcomeId && !outcomeStatus ? contextUsage : null);
+  const pct = ring?.pct ?? 0;
+  const triggerLabel = ring ? `Context usage: ${pct}%` : "Context usage";
 
   const triggerProps = {
     ref: triggerRef,
@@ -184,7 +175,7 @@ export function ContextRing({
         <span className={cn("inline-flex", busy && "motion-safe:animate-pulse")}>
           <ContextRingIcon pct={pct} />
         </span>
-        {reading && <Percent pct={pct} className={pct < 75 ? "hidden @lg/composer:inline" : undefined} />}
+        {ring && <Percent pct={pct} className={pct < 75 ? "hidden @lg/composer:inline" : undefined} />}
       </>
     ),
   } satisfies ComponentProps<typeof Button>;
@@ -197,9 +188,13 @@ export function ContextRing({
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <Title className="text-sm font-semibold">Context window</Title>
           <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">
-            {reading?.estimated && (
-              <span className="rounded-full border border-dashed border-border px-1.5 text-xs text-muted-foreground">
-                Estimated
+            {(breakdown?.estimated ?? reading?.estimated) && (
+              <span
+                className="rounded-full border border-dashed border-border px-1.5 text-xs text-muted-foreground"
+                title="Estimated context breakdown"
+              >
+                <span aria-hidden>Est.</span>
+                <span className="sr-only">Estimated context breakdown</span>
               </span>
             )}
             {modelName && (
@@ -214,20 +209,30 @@ export function ContextRing({
           </div>
         </div>
         {reading ? (
-          <ContextMatrix
-            usage={reading}
-            categories={breakdown?.categories}
-            drawer={drawer}
-            busy={busy}
-            lastTurn={lastTurn}
-          />
+          <ContextMatrix usage={reading} categories={breakdown?.categories} drawer={drawer} busy={busy} />
+        ) : breakdown && breakdown.tokens > 0 ? (
+          <dl className="pt-3 text-xs tabular-nums">
+            {breakdown.categories.map((part) =>
+              part.tokens > 0 ? (
+                <div key={part.name} className="flex justify-between gap-2 py-1">
+                  <dt>{part.name}</dt>
+                  <dd>{count(part.tokens)} tokens</dd>
+                </div>
+              ) : null,
+            )}
+          </dl>
         ) : (
           <div className="pt-3 text-xs text-muted-foreground">
-            <p>Context usage is unavailable.</p>
-            {lastTurn && <LastTurn usage={lastTurn} />}
+            <p>{context.isFetching ? "Loading context…" : "Context usage is unavailable."}</p>
           </div>
         )}
       </div>
+      {context.isError && (reading || breakdown) && (
+        <p role="status" className="pt-2 text-xs text-muted-foreground">
+          Context details could not refresh.
+        </p>
+      )}
+      {breakdown && <SessionUsageStats context={breakdown} />}
       {(onCompact || busy || compacted) && (
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
           <span role="status" className="tabular-nums text-muted-foreground">
@@ -312,13 +317,60 @@ function Percent({ pct, className }: { pct: number; className?: string }) {
   );
 }
 
-function LastTurn({ usage }: { usage: Usage }) {
+function formatCacheRate(rate: number | undefined) {
+  return rate === undefined ? "—" : cacheRate.format(rate);
+}
+
+export function SessionUsageStats({ context }: { context: SessionContext }) {
+  const { latestTurn, sessionTotals } = context;
+
+  const totalTokens =
+    sessionTotals.input + sessionTotals.output + sessionTotals.cacheRead + sessionTotals.cacheWrite;
+
   return (
-    <div className="flex justify-between gap-2 border-t border-border pt-2 text-xs text-muted-foreground">
-      <span>Last turn</span>
-      <span className="font-mono tabular-nums">
-        {count(usage.input)} in · {count(usage.output)} out
-      </span>
+    <div className="mt-2 border-t border-border pt-2 text-xs tabular-nums">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <h3 className="font-medium">Cache hit rate</h3>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="font-semibold">
+            {formatCacheRate(latestTurn?.cacheHitRate)}{" "}
+            <span className="font-normal text-muted-foreground">last turn</span>
+          </span>
+          <span className="text-muted-foreground">{formatCacheRate(sessionTotals.cacheHitRate)} session</span>
+        </div>
+      </div>
+      {latestTurn && (
+        <dl aria-label="Last turn tokens" className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+          {[
+            { label: "Cache read", tokens: latestTurn.cacheRead },
+            { label: "Cache write", tokens: latestTurn.cacheWrite },
+            { label: "New input", tokens: latestTurn.input },
+            { label: "Output", tokens: latestTurn.output },
+          ].map(({ label, tokens }) => (
+            <div key={label} className="flex items-baseline justify-between gap-1">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd>{count(tokens)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <dl
+        aria-label="Session totals"
+        className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1 border-t border-border pt-2"
+      >
+        <div className="flex items-baseline gap-1">
+          <dt className="text-muted-foreground">Turns</dt>
+          <dd>{sessionTotals.turns}</dd>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <dt className="text-muted-foreground">Total tokens</dt>
+          <dd>{count(totalTokens)}</dd>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <dt className="text-muted-foreground">Compactions</dt>
+          <dd>{sessionTotals.compactions}</dd>
+        </div>
+      </dl>
     </div>
   );
 }
@@ -332,15 +384,13 @@ function ContextMatrix({
   categories,
   drawer,
   busy,
-  lastTurn,
 }: {
   usage: ContextUsage;
   categories?: CliContextCategory[];
   drawer: boolean;
   busy: boolean;
-  lastTurn?: Usage;
 }) {
-  const { breakdown, parts } = contextParts(usage, categories);
+  const parts = contextParts(usage, categories);
   const columns = drawer ? 20 : 30;
   const cells = allocateContextCells(parts, usage, columns * 5);
   const [hovered, setHovered] = useState<string>();
@@ -389,75 +439,72 @@ function ContextMatrix({
         ))}
       </div>
       <div className="divide-y divide-border border-t border-border">
-        {parts
-          .filter((part) => !breakdown || part.id !== "free")
-          .map((part) => {
-            const hasItems = Boolean(part.items?.length);
+        {parts.map((part) => {
+          const hasItems = Boolean(part.items?.length);
 
-            const row = (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                aria-pressed={hasItems ? undefined : selected === part.id}
-                onClick={hasItems ? undefined : () => select(part.id)}
-                className={cn(
-                  "group h-auto min-h-7 w-full justify-start gap-1.5 px-1 text-xs font-normal",
-                  touchTarget,
-                  active?.id === part.id && "bg-muted",
-                )}
-              >
-                <span aria-hidden className={cn("size-2 shrink-0 rounded-sm", part.color)} />
-                <span className="min-w-0 flex-1 truncate text-left" title={part.name}>
-                  {part.name}
-                </span>
-                {hasItems && (
-                  <ChevronRight className="size-3 text-muted-foreground transition-transform duration-200 group-aria-expanded:rotate-90 motion-reduce:transition-none" />
-                )}
-                <span className="shrink-0 tabular-nums">{count(part.tokens)}</span>
-                <span className="w-8 shrink-0 text-right text-muted-foreground tabular-nums">
-                  {clampPct(part.tokens, usage.size)}%
-                </span>
-              </Button>
-            );
+          const row = (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              aria-pressed={hasItems ? undefined : selected === part.id}
+              onClick={hasItems ? undefined : () => select(part.id)}
+              className={cn(
+                "group h-auto min-h-7 w-full justify-start gap-1.5 px-1 text-xs font-normal",
+                touchTarget,
+                active?.id === part.id && "bg-muted",
+              )}
+            >
+              <span aria-hidden className={cn("size-2 shrink-0 rounded-sm", part.color)} />
+              <span className="min-w-0 flex-1 truncate text-left" title={part.name}>
+                {part.name}
+              </span>
+              {hasItems && (
+                <ChevronRight className="size-3 text-muted-foreground transition-transform duration-200 group-aria-expanded:rotate-90 motion-reduce:transition-none" />
+              )}
+              <span className="shrink-0 tabular-nums">{count(part.tokens)}</span>
+              <span className="w-8 shrink-0 text-right text-muted-foreground tabular-nums">
+                {clampPct(part.tokens, usage.size)}%
+              </span>
+            </Button>
+          );
 
-            return (
-              <div
-                key={part.id}
-                onPointerEnter={(event) => {
-                  if (event.pointerType === "mouse") setHovered(part.id);
-                }}
-                onPointerLeave={() => setHovered(undefined)}
-              >
-                {hasItems ? (
-                  <Collapsible
-                    open={expanded === part.id}
-                    onOpenChange={(next) => {
-                      setExpanded(next ? part.id : undefined);
-                      setSelected(next ? part.id : undefined);
-                    }}
-                  >
-                    <CollapsibleTrigger render={row} />
-                    <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
-                      <ul className="space-y-1 py-1.5 pl-4 pr-2 text-xs text-muted-foreground">
-                        {part.items?.map((item, i) => (
-                          // oxlint-disable-next-line react/no-array-index-key -- Runtime item names can repeat.
-                          <li key={`${item.name}-${i}`} className="flex justify-between gap-2">
-                            <span className="min-w-0 break-all">{item.name}</span>
-                            <span className="tabular-nums">{count(item.tokens)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </CollapsibleContent>
-                  </Collapsible>
-                ) : (
-                  row
-                )}
-              </div>
-            );
-          })}
+          return (
+            <div
+              key={part.id}
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") setHovered(part.id);
+              }}
+              onPointerLeave={() => setHovered(undefined)}
+            >
+              {hasItems ? (
+                <Collapsible
+                  open={expanded === part.id}
+                  onOpenChange={(next) => {
+                    setExpanded(next ? part.id : undefined);
+                    setSelected(next ? part.id : undefined);
+                  }}
+                >
+                  <CollapsibleTrigger render={row} />
+                  <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
+                    <ul className="space-y-1 py-1.5 pl-4 pr-2 text-xs text-muted-foreground">
+                      {part.items?.map((item, i) => (
+                        // oxlint-disable-next-line react/no-array-index-key -- Runtime item names can repeat.
+                        <li key={`${item.name}-${i}`} className="flex justify-between gap-2">
+                          <span className="min-w-0 break-all">{item.name}</span>
+                          <span className="tabular-nums">{count(item.tokens)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </CollapsibleContent>
+                </Collapsible>
+              ) : (
+                row
+              )}
+            </div>
+          );
+        })}
       </div>
-      {!breakdown && lastTurn && <LastTurn usage={lastTurn} />}
     </>
   );
 }

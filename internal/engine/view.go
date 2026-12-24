@@ -52,6 +52,8 @@ type Item struct {
 type Usage struct {
 	Input         int `json:"input"`
 	Output        int `json:"output"`
+	CacheRead     int `json:"cacheRead,omitzero"`
+	CacheWrite    int `json:"cacheWrite,omitzero"`
 	ContextTokens int `json:"contextTokens,omitzero"`
 }
 
@@ -542,12 +544,12 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 	}
 	if lastText >= 0 && committed {
 		out[lastText].Model = m.Provider + "/" + m.Model
+		usage := Usage{Input: m.Usage.Input, Output: m.Usage.Output, CacheRead: m.Usage.CacheRead, CacheWrite: m.Usage.CacheWrite}
 		if !cliMessage(m.API) {
-			out[lastText].Usage = &Usage{
-				Input:         m.Usage.Input,
-				Output:        m.Usage.Output,
-				ContextTokens: ai.CalculateContextTokens(m.Usage),
-			}
+			usage.ContextTokens = ai.CalculateContextTokens(m.Usage)
+			out[lastText].Usage = &usage
+		} else if usage != (Usage{}) {
+			out[lastText].Usage = &usage
 		}
 	}
 	switch m.StopReason {

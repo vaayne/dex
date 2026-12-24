@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/vaayne/dex/internal/dexoar"
 )
 
@@ -120,6 +121,7 @@ rl.on("line", (line) => {
       if (ok) {
         send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "dex-oar-sess-1", event: { kind: "reasoning", content: { kind: "text", text: "hmm" } } } });
         send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "dex-oar-sess-1", event: { kind: "text_delta", text: "hello from dex-oar" } } });
+        send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "dex-oar-sess-1", event: { kind: "usage", usage: { total: { input: 20, output: 3, cacheRead: 11, cacheWrite: 2 }, context: { tokens: 123, contextWindow: 1000 } } } } });
         send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "dex-oar-sess-1", event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
       }
       break;
@@ -197,6 +199,10 @@ rl.on("close", () => process.exit(0));
 	b.Command, b.Runtime = "dex-oar", "demo"
 	b.bridge = &cliBridge{command: "dex", url: "http://example.invalid", token: "secret-token", routing: "bridge enabled"}
 	var gotText, gotThinking strings.Builder
+	var gotUsage ai.Usage
+	var gotContext CLIUsage
+	hooks := fixtureCLIHooks(&b)
+	hooks.OnContextUsage = func(usage CLIUsage) { gotContext = usage }
 	answer, failure := a.PromptCLI(t.Context(), b, CLIPrompt{
 		Request: CLIRequest{
 			Target:      &CLITarget{Model: ModelRef{Provider: p.ID, ModelID: "m"}, ThinkingLevel: "high", Instructions: "inst"},
@@ -207,12 +213,17 @@ rl.on("close", () => process.exit(0));
 	}, CLIStream{
 		OnText:     func(s string) { gotText.WriteString(s) },
 		OnThinking: func(s string) { gotThinking.WriteString(s) },
-	}, fixtureCLIHooks(&b))
+		OnUsage:    func(usage ai.Usage) { gotUsage = usage },
+	}, hooks)
 	if failure != "" {
 		t.Fatalf("PromptCLI failure = %q", failure)
 	}
 	if answer != "hello from dex-oar" || gotText.String() != "hello from dex-oar" || gotThinking.String() != "hmm" {
 		t.Fatalf("answer=%q text=%q thinking=%q", answer, gotText.String(), gotThinking.String())
+	}
+	if gotUsage.Input != 7 || gotUsage.Output != 3 || gotUsage.CacheRead != 11 || gotUsage.CacheWrite != 2 ||
+		gotUsage.TotalTokens != 23 || gotContext != (CLIUsage{Used: 123, Size: 1000}) {
+		t.Fatalf("OAR usage = %+v, context = %+v", gotUsage, gotContext)
 	}
 	if b.ExternalID != "dex-oar-sess-1" {
 		t.Fatalf("ExternalID = %q, want dex-oar-sess-1", b.ExternalID)
