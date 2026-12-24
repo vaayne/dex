@@ -471,6 +471,7 @@ async function stock() {
       await mobilePage.waitForTimeout(250);
       await mobilePage.screenshot({ path: `${out}/t137-mobile-more-${theme}.png` });
       await mobilePage.keyboard.press("Escape");
+      await mobilePage.getByRole("menuitem", { name: "Artifacts", exact: true }).waitFor({ state: "hidden" });
 
       await mobilePage.getByRole("button", { name: /^Switch session: Dex,/ }).press("Meta+j");
       await mobilePage.getByTestId("session-switcher").waitFor();
