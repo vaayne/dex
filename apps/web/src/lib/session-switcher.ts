@@ -1,3 +1,4 @@
+import { defaultFilter } from "cmdk";
 import { format, isSameDay, subDays } from "date-fns";
 import type { BoardAttentionTaskReview, Session, TaskSummary } from "../api/generated/types.gen";
 import type { StatusBadgeStatus, StatusBadgeTone } from "../components/ui/status-badge";
@@ -21,17 +22,29 @@ export const switcherKey = (session: Pick<SwitcherSession, "botId" | "id">) =>
  * a Session even when its state changes, so a finished run updates in place instead of vanishing.
  */
 export function switcherSessions(botId: string, sessions: readonly Session[]): SwitcherSession[] {
+  return mergeSwitcherSessions([{ botId, sessions }]);
+}
+
+export function mergeSwitcherSessions(lists: readonly { botId: string; sessions: readonly Session[] }[]) {
   const unique = new Map<string, SwitcherSession>();
 
-  for (const session of sessions) {
-    if (isEventSession(session)) continue;
+  for (const { botId, sessions } of lists) {
+    for (const session of sessions) {
+      if (isEventSession(session)) continue;
 
-    const target = { ...session, botId: sessionBotId(session, botId) };
-    const key = switcherKey(target);
-    const existing = unique.get(key);
+      const owner = sessionBotId(session, botId);
 
-    // The execution Bot's own list entry is the canonical one; keep its newest fields.
-    if (!existing || target.botId === botId) unique.set(key, target);
+      const target = {
+        ...session,
+        botId: owner,
+        parentBotId: session.parentId === undefined ? undefined : (session.parentBotId ?? botId),
+      };
+
+      const key = switcherKey(target);
+
+      // Both the parent and execution Bot can list a child. Use the execution Bot's state.
+      if (!unique.has(key) || owner === botId) unique.set(key, target);
+    }
   }
 
   return [...unique.values()];
@@ -41,7 +54,7 @@ function compareSessions(a: SwitcherSession, b: SwitcherSession) {
   return b.updatedAt - a.updatedAt || b.id - a.id || a.botId.localeCompare(b.botId);
 }
 
-export function matchesSession(session: Session, query: string) {
+function matchesSession(session: Session, query: string) {
   const needle = query.trim().toLowerCase();
 
   if (!needle) return true;
@@ -52,25 +65,46 @@ export function matchesSession(session: Session, query: string) {
   );
 }
 
+export function scoreGlobalSession(session: Session, term: string, botName: string) {
+  const title = sessionDisplayTitle(session);
+
+  if (title.toLowerCase() === term.toLowerCase()) return 2;
+
+  const score = defaultFilter(title, term, [botName]);
+
+  // Task keys and literal title matches remain searchable even when the fuzzy filter returns zero.
+  return score || (matchesSession(session, term) ? Number.MIN_VALUE : 0);
+}
+
 /**
  * Parent/child tree of the selected Bot, ordered by latest activity. A parent outside the list
  * (or in another Bot) returns as a root; search matches title or Task key and returns a flat result
  * list so a deep match is never hidden under a collapsed-looking indent.
  */
 export function switcherTree(botId: string, sessions: readonly Session[], query = ""): SwitcherNode[] {
-  return buildTree(botId, switcherSessions(botId, sessions), query);
+  return buildTree(switcherSessions(botId, sessions), query);
 }
 
-function buildTree(botId: string, rows: readonly SwitcherSession[], query: string): SwitcherNode[] {
+function buildTree(
+  rows: readonly SwitcherSession[],
+  query: string,
+  score: (session: SwitcherSession, query: string) => number = (session, term) =>
+    Number(matchesSession(session, term)),
+): SwitcherNode[] {
   const term = query.trim();
-  const ordered = rows.toSorted(compareSessions);
 
   if (term) {
-    return ordered.flatMap((session) =>
-      matchesSession(session, term) ? [{ session, depth: 0, children: [] }] : [],
-    );
+    return rows
+      .flatMap((session) => {
+        const relevance = score(session, term);
+
+        return relevance > 0 ? [{ session, relevance }] : [];
+      })
+      .sort((a, b) => b.relevance - a.relevance || compareSessions(a.session, b.session))
+      .map(({ session }) => ({ session, depth: 0, children: [] }));
   }
 
+  const ordered = rows.toSorted(compareSessions);
   const keys = new Set(ordered.map(switcherKey));
   const children = new Map<string, SwitcherNode[]>();
   const roots: SwitcherNode[] = [];
@@ -82,7 +116,7 @@ function buildTree(botId: string, rows: readonly SwitcherSession[], query: strin
     const node = nodes.get(switcherKey(session))!;
 
     const parentKey =
-      session.parentId !== undefined ? `${session.parentBotId ?? botId}:${session.parentId}` : "";
+      session.parentId !== undefined ? `${session.parentBotId ?? session.botId}:${session.parentId}` : "";
 
     if (parentKey && keys.has(parentKey) && parentKey !== switcherKey(session)) {
       const bucket = children.get(parentKey) ?? [];
@@ -139,9 +173,7 @@ export function switcherSessionState(session: Session, now: number): SessionStat
   return sessionState(session, now);
 }
 
-export type SwitcherFilter = "all" | "chats" | "tasks";
-
-export const switcherGroups = ["active", "today", "earlier"] as const;
+export const switcherGroups = ["active", "recent"] as const;
 
 type SwitcherGroup = (typeof switcherGroups)[number];
 
@@ -290,34 +322,32 @@ export function switcherRowStatus(
 }
 
 export function switcherView(
-  botId: string,
   rows: readonly SwitcherSession[],
   {
     query,
-    filter,
     now,
     recent,
     current,
     attentionTasks,
+    score,
   }: {
     query: string;
-    filter: SwitcherFilter;
     now: number;
     recent: ReadonlySet<string>;
     current?: string;
+    score?: (session: SwitcherSession, query: string) => number;
     attentionTasks?: ReadonlyMap<string, SwitcherTaskAttentionKind>;
   },
 ) {
-  const tree = buildTree(botId, rows, query);
+  const tree = buildTree(rows, query, score);
 
-  const groups: Record<SwitcherGroup, SwitcherBranch[]> = { active: [], today: [], earlier: [] };
+  const groups: Record<SwitcherGroup, SwitcherBranch[]> = { active: [], recent: [] };
 
   if (query.trim()) return { matches: tree, groups };
 
   for (const root of tree) {
     const descendants = flattenSwitcherTree(root.children);
     const subtree = [root, ...descendants];
-    const isTask = subtree.some(({ session }) => !!session.taskKey);
     const unread = subtree.some(({ session }) => switcherUnread(session, sessionState(session, now), recent));
 
     let priority = Number.POSITIVE_INFINITY;
@@ -332,11 +362,7 @@ export function switcherView(
 
     const active = priority !== Number.POSITIVE_INFINITY;
     const updatedAt = subtree.reduce((latest, { session }) => Math.max(latest, session.updatedAt), 0);
-    const group = active ? "active" : isSameDay(updatedAt, now) ? "today" : "earlier";
-
-    if (filter === "tasks" && !isTask) continue;
-
-    if (filter === "chats" && isTask && !active) continue;
+    const group = active ? "active" : "recent";
 
     groups[group].push({
       root,
@@ -349,8 +375,7 @@ export function switcherView(
   }
 
   groups.active.sort((a, b) => a.priority - b.priority || b.updatedAt - a.updatedAt);
-  groups.today.sort((a, b) => b.updatedAt - a.updatedAt);
-  groups.earlier.sort((a, b) => b.updatedAt - a.updatedAt);
+  groups.recent.sort((a, b) => b.updatedAt - a.updatedAt);
 
   return { matches: [], groups };
 }

@@ -15,6 +15,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { BotAvatar } from "../components/bot-avatar";
 import { cn } from "../lib/utils";
+import { useListKeyboard } from "../lib/use-list-keyboard";
 import { automationResultsOptions, useDismissResults, useReadResultsOnOpen } from "../lib/automation-results";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { refreshAutomations } from "../lib/queries";
@@ -158,6 +159,7 @@ function AutomationsSection({
   });
 
   const [create, setCreate] = useState(false);
+  const listRef = useListKeyboard<HTMLUListElement>();
   const list = automations.data?.automations ?? [];
   const on = list.filter((a) => a.enabled).length;
   const botById = new Map(botList.map((b) => [b.id!, b]));
@@ -230,13 +232,14 @@ function AutomationsSection({
           />
         ) : list.length ? (
           <Panel>
-            <ul className="divide-y divide-border">
+            <ul ref={listRef} className="divide-y divide-border">
               {list.map((automation) => {
                 const ownerBot = botById.get(automation.botId);
 
                 return (
                   <li key={automation.id} className="flex items-start gap-3 px-4 py-3">
                     <Link
+                      data-list-row
                       to="/b/$botId/automations/$automationId"
                       params={{ botId: automation.botId, automationId: automation.id }}
                       className="group min-w-0 flex-1"

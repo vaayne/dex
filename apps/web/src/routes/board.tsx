@@ -23,7 +23,8 @@ import {
 import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
-import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
+import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
+import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
 import { cn } from "../lib/utils";
 import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
@@ -64,7 +65,7 @@ export function BoardPage({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey || isEditableTarget(event.target)) return;
+      if (!isPlainKey(event) || isEditable(event.target) || hasOpenOverlay()) return;
 
       const key = event.key.toLowerCase();
 

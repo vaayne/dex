@@ -1,55 +1,78 @@
-import { lazy, Suspense, useEffect } from "react";
+import { useRef, useState } from "react";
+import { useRouterState } from "@tanstack/react-router";
+import { SessionSwitcherPanel } from "./session-switcher";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "./ui/drawer";
 
-const LazySearchResults = lazy(() =>
-  import("./search-results").then((module) => ({ default: module.SearchResults })),
-);
-
-export function SearchDialog({
-  open,
-  onOpenChange,
-  returnFocus,
-}: {
+type SearchDialogProps = {
   open: boolean;
-  returnFocus: () => HTMLElement | true;
   onOpenChange: (open: boolean) => void;
-}) {
-  useEffect(() => {
-    function shortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k")
-        return;
+  returnFocus: () => HTMLElement | true;
+  botId?: string;
+  currentBotId?: string;
+};
 
-      event.preventDefault();
-      onOpenChange(!open);
-    }
+const title = "Search bots and sessions";
 
-    window.addEventListener("keydown", shortcut);
+const instructions =
+  "Use Left and Right to switch Bots. Hold Control if the field has text. Use Up and Down to select a result and Enter to open it. Tab moves between controls.";
 
-    return () => window.removeEventListener("keydown", shortcut);
-  }, [open, onOpenChange]);
+export function SearchDialog({ open, ...props }: SearchDialogProps) {
+  return open ? <OpenPalette {...props} /> : null;
+}
+
+function OpenPalette({ onOpenChange, returnFocus, botId, currentBotId }: Omit<SearchDialogProps, "open">) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const navigated = useRef(false);
+  const finalFocus = () => (navigated.current ? false : returnFocus());
+  const [mobile] = useState(() => matchMedia("(width < 40rem)").matches);
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  const sessionId = path.match(/^\/b\/[^/]+\/s\/(\d+)\/?$/)?.[1];
+
+  const panel = (
+    <SessionSwitcherPanel
+      inputRef={inputRef}
+      initialBotId={botId}
+      routeBotId={currentBotId}
+      currentSessionId={sessionId === undefined ? undefined : Number(sessionId)}
+      onMain={currentBotId !== undefined && path === `/b/${currentBotId}`}
+      onClose={(navigating) => {
+        navigated.current = navigating;
+        onOpenChange(false);
+      }}
+      mobile={mobile}
+    />
+  );
+
+  if (mobile) {
+    return (
+      <Drawer open onOpenChange={onOpenChange}>
+        <DrawerContent
+          initialFocus={inputRef}
+          finalFocus={finalFocus}
+          className="h-[75dvh] [&>[data-drawer-content]]:flex-1"
+        >
+          <DrawerTitle className="sr-only">{title}</DrawerTitle>
+          <DrawerDescription className="sr-only">{instructions}</DrawerDescription>
+          {panel}
+        </DrawerContent>
+      </Drawer>
+    );
+  }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {open ? (
-        <DialogContent
-          instant
-          showCloseButton={false}
-          finalFocus={returnFocus}
-          className="gap-0 overflow-hidden p-0 sm:max-w-lg"
-        >
-          <DialogTitle className="sr-only">Search bots and sessions</DialogTitle>
-          <DialogDescription className="sr-only">Search bot names and conversation titles.</DialogDescription>
-          <Suspense
-            fallback={
-              <p role="status" className="p-3 text-xs text-muted-foreground">
-                Loading search…
-              </p>
-            }
-          >
-            <LazySearchResults close={() => onOpenChange(false)} />
-          </Suspense>
-        </DialogContent>
-      ) : null}
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent
+        instant
+        showCloseButton={false}
+        initialFocus={inputRef}
+        finalFocus={finalFocus}
+        className="flex h-[min(72dvh,560px)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-lg"
+      >
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        <DialogDescription className="sr-only">{instructions}</DialogDescription>
+        {panel}
+      </DialogContent>
     </Dialog>
   );
 }

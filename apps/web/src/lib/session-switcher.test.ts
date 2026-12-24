@@ -2,6 +2,8 @@ import { expect, test } from "vite-plus/test";
 import type { Session } from "../api/generated/types.gen";
 import {
   flattenSwitcherTree,
+  mergeSwitcherSessions,
+  scoreGlobalSession,
   stepSessionCycle,
   switcherCycleTargets,
   switcherRowStatus,
@@ -104,7 +106,7 @@ test("a running Session stays listed after it finishes so its row updates in pla
   expect(done[0]?.session.activity?.state).toBe("done");
 });
 
-test("groups and filters complete subtrees, prioritizes active work, and searches across all categories", () => {
+test("groups complete subtrees, prioritizes active work, and searches across all categories", () => {
   const now = new Date(2026, 11, 22, 12).getTime();
   const earlier = new Date(2026, 11, 20, 12).getTime();
 
@@ -134,25 +136,19 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
     query: "",
     recent: new Set(["default:6"]),
     attentionTasks,
-    filter: "all" as const,
   };
 
-  const full = switcherView("default", rows, options);
+  const full = switcherView(rows, options);
 
   // Attention / needs_attention first, then running / in_review, then unread done.
   expect(full.groups.active.map(({ root }) => root.session.id)).toEqual([10, 9, 8, 1, 6]);
-  expect(full.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
-  expect(full.groups.earlier.map(({ root }) => root.session.id)).toEqual([5]);
+  expect(full.groups.recent.map(({ root }) => root.session.id)).toEqual([3, 5]);
   expect(full.groups.active.every(({ expanded }) => expanded)).toBe(true);
-  expect(full.groups.today[0].expanded).toBe(false);
-  expect(full.groups.earlier[0].expanded).toBe(false);
-  expect(full.groups.today[0].descendants.map(switcherTaskKey)).toEqual([undefined]);
-  expect(switcherView("default", rows, { ...options, current: "worker:7" }).groups.earlier[0].expanded).toBe(
-    true,
-  );
-  expect(switcherView("default", rows, { ...options, current: "default:7" }).groups.earlier[0].expanded).toBe(
-    false,
-  );
+  expect(full.groups.recent[0].expanded).toBe(false);
+  expect(full.groups.recent[1].expanded).toBe(false);
+  expect(full.groups.recent[0].descendants.map(switcherTaskKey)).toEqual([undefined]);
+  expect(switcherView(rows, { ...options, current: "worker:7" }).groups.recent[1].expanded).toBe(true);
+  expect(switcherView(rows, { ...options, current: "default:7" }).groups.recent[1].expanded).toBe(false);
 
   const reviewRow = rows.find((row) => row.id === 8)!;
   expect(switcherRowStatus(reviewRow, "idle", false, attentionTasks)).toMatchObject({
@@ -185,21 +181,11 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
     badgeStatus: "needs_attention",
   });
 
-  const chats = switcherView("default", rows, { ...options, filter: "chats" });
-  expect(chats.groups.active.map(({ root }) => root.session.id)).toContain(1);
-  expect(chats.groups.today).toEqual([]);
-  const tasks = switcherView("default", rows, { ...options, filter: "tasks" });
-  expect(tasks.groups.active.map(({ root }) => root.session.id)).toEqual([10, 8, 1]);
-  expect(tasks.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
-  expect(tasks.groups.earlier).toEqual([]);
-
-  const results = switcherView("default", rows, { ...options, filter: "chats", query: "t-147" });
+  const results = switcherView(rows, { ...options, query: "t-147" });
   expect(results.matches.map(switcherTaskKey)).toEqual(["T-147"]);
-  expect(
-    switcherView("default", rows, { ...options, filter: "tasks", query: "Session 5" }).matches.map(
-      (row) => row.session.id,
-    ),
-  ).toEqual([5]);
+  expect(switcherView(rows, { ...options, query: "Session 5" }).matches.map((row) => row.session.id)).toEqual(
+    [5],
+  );
 });
 
 test("cycles across three same-Bot sessions without ping-ponging or crossing Bots", () => {
@@ -256,4 +242,53 @@ test("formats short relative times and local calendar dates", () => {
   expect(switcherTime(now - 60 * 60_000, now)).toBe("1h");
   expect(switcherTime(new Date(2026, 11, 21, 8).getTime(), now)).toBe("Yesterday");
   expect(switcherTime(new Date(2026, 11, 20, 12).getTime(), now)).toBe("Dec 20");
+});
+
+test("All bots groups a cross-Bot child under its parent once, using the execution Bot's current state", () => {
+  const parent = session(1, { title: "Parent" });
+  const unrelated = session(1, { title: "Other Bot's root" });
+  const child = session(2, { title: "Latest title", parentId: 1, parentBotId: "parent" });
+
+  const rows = mergeSwitcherSessions([
+    { botId: "worker", sessions: [unrelated, child] },
+    {
+      botId: "parent",
+      sessions: [parent, { ...child, title: "Old title", botId: "worker" }],
+    },
+  ]);
+
+  const view = switcherView(rows, {
+    query: "",
+    now: 0,
+    recent: new Set(),
+  });
+
+  const branch = view.groups.recent.find(({ root }) => root.session.botId === "parent");
+  expect(branch?.descendants.map(({ session: row }) => [row.botId, row.title])).toEqual([
+    ["worker", "Latest title"],
+  ]);
+  expect(view.groups.recent).toHaveLength(2);
+});
+
+test("All bots ranks full titles first, then relevance, then recency without dropping matches", () => {
+  const rows = switcherSessions("audit", [
+    session(1, { title: "Quarterly audit", updatedAt: 10 }),
+    session(2, { title: "Draft Quarterly audit checklist", updatedAt: 50 }),
+    session(3, { title: "Quarterly audit", updatedAt: 20 }),
+    session(4, { title: "Quarterly audit follow-up", updatedAt: 30 }),
+    session(5, { title: "Preflight", taskKey: "Quarterly audit", updatedAt: 100 }),
+    session(6, { title: "Review findings", updatedAt: 60 }),
+  ]);
+
+  const result = switcherView(rows, {
+    query: "Quarterly audit",
+    now: 0,
+    recent: new Set(),
+    score: (row, term) => scoreGlobalSession(row, term, row.id === 6 ? "Quarterly audit Bot" : "Dex"),
+  });
+
+  const ids = result.matches.map(({ session: row }) => row.id);
+
+  expect(ids.slice(0, 3)).toEqual([3, 1, 4]);
+  expect(ids.slice(3).sort((a, b) => a - b)).toEqual([2, 5, 6]);
 });

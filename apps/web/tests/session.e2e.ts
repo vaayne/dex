@@ -821,10 +821,9 @@ test("reopening a visited session shows cached preview immediately while SSE rec
 
   const coldChunks = await loadedJsChunks();
 
-  // Cold Chat load must not download Board, GenUI, SearchResults, or RunnerDesktop chunks.
+  // Cold Chat load must not download Board, GenUI, or RunnerDesktop chunks.
   expect(coldChunks.some((path) => /\/genui-view-/.test(path))).toBe(false);
   expect(coldChunks.some((path) => /\/board-/.test(path))).toBe(false);
-  expect(coldChunks.some((path) => /\/search-results-/.test(path))).toBe(false);
   expect(coldChunks.some((path) => /\/runner-desktop-/.test(path))).toBe(false);
 
   // Create a fresh session via API and seed it with a unique message.
@@ -878,12 +877,9 @@ test("reopening a visited session shows cached preview immediately while SSE rec
     await browser.unroute(ssePattern);
   }
 
-  // Opening Command+K search loads the lazy search-results chunk on demand.
+  // Global search opens the shared palette and focuses its input.
   await browser.keyboard.press("Control+k");
   await expect(screen.getByRole("dialog", "Search bots and sessions")).toBeVisible();
-  await expect(screen.getByRole("combobox", "Search bots and sessions")).toBeVisible();
-  await expect
-    .poll(async () => (await loadedJsChunks()).some((path) => /\/search-results-/.test(path)))
-    .toBe(true);
+  await expect(screen.getByRole("textbox", "Search bots and sessions")).toBeFocused();
   await browser.keyboard.press("Escape");
 });

@@ -37,16 +37,25 @@ state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Session controls
 
-The unified Session Header and Session Switcher own session navigation. On Chat
-routes the desktop header shows `Bot / Session title` as a Popover trigger
-(`⌘J` / `Ctrl+J`); phones show the same identity as a centered two-line trigger
-that opens a Bottom Sheet. Both surfaces use a two-row header with search,
-`+ New`, All, Chats, Tasks, and a Bot dropdown. The Main link appears when the
-Owner can go back to Main or open another Bot. Group trees as Active, Today,
-or Earlier. Open active trees and trees that contain the current Session by
-default. Search ignores the category filter and shows flat title and Task-key
-matches. The scroll area has per-row and bulk mark-read actions. The fixed
-footer links to `/sessions?bot=<botId>` and shows the total for that Bot.
+The Shell owns one search dialog for Web and native commands. The sidebar
+and `⌘K` open All bots. The Chat title and `⌘J` select the Bot from the
+route. Outside a Bot route, `⌘J` opens All bots. The scope selector changes
+the results in place. Use Left and Right in an empty search field to cycle
+through All and the Bots. With text in the field, hold Control to switch Bots
+and keep the query. Tab moves between controls. On a Bot route, press `Ctrl+J` in the search field to
+switch between that Bot and All bots. The dialog focuses the field on open.
+Both scopes use the same search ranking and show the Bot name on each Session.
+The scope filters Bots, Sessions, and the All sessions link. Workspace pages
+remain available. On a Bot route, New and Main use the selected Bot or the route
+Bot when the scope is All bots.
+Use the arrow keys or `Ctrl+N` and `Ctrl+P` to move through visible results.
+Enter opens the selection. Escape returns focus to the opener.
+
+Use `⌘/` outside an editor to see keyboard shortcuts. Use Ctrl in place of
+Command on Windows and Linux. Browsers can reserve key combinations.
+The Board, Sessions, Artifacts, Automations, and Integrations pages handle
+their own list navigation. Chat gives focus to the Composer after a Session
+change. Escape stops generation only when no overlay has focus or is open.
 
 The header's unified `More` menu is identical on Web and native: `Artifacts`,
 `Remote desktop: <Runner>` when available, `Automations`, and `Bot settings`.

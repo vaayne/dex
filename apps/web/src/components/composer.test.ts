@@ -7,6 +7,7 @@ function render(props: Partial<ComponentProps<typeof Composer>>) {
   return renderToStaticMarkup(
     createElement(Composer, {
       text: "A draft",
+      visible: true,
       running: false,
       stoppable: false,
       pending: false,

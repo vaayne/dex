@@ -6,12 +6,3 @@ export function nextBoardFocusIndex(current: number, length: number, direction: 
 
   return (current + direction + length) % length;
 }
-
-/** Returns true when a keyboard shortcut should be ignored because the user is typing. */
-export function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-
-  const tag = target.tagName;
-
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
-}

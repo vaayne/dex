@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
@@ -30,6 +30,7 @@ import { Input } from "../components/ui/input";
 import { SessionStatusIcon } from "../components/session-status";
 import { Select } from "../components/form";
 import { cn } from "../lib/utils";
+import { useListKeyboard } from "../lib/use-list-keyboard";
 
 export function SessionsPage({
   botFilter,
@@ -42,6 +43,8 @@ export function SessionsPage({
   onFilter: (bot?: string) => void;
   onQuery: (query: string) => void;
 }) {
+  const search = useRef<HTMLInputElement>(null);
+  const listRef = useListKeyboard({ search });
   const bots = useQuery(listBotsOptions());
   const allBots = bots.data?.bots ?? [];
   const { groups: navGroups } = useNavigation();
@@ -143,6 +146,7 @@ export function SessionsPage({
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Input
+              ref={search}
               type="search"
               aria-label="Search sessions"
               placeholder="Search title or Bot name"
@@ -181,7 +185,7 @@ export function SessionsPage({
         </div>
       }
     >
-      <div className="flex flex-col gap-5">
+      <div ref={listRef} className="flex flex-col gap-5">
         {bots.isError ? (
           <Failure title="Could not load bots" error={bots.error} retry={() => void bots.refetch()} />
         ) : null}
@@ -247,6 +251,7 @@ function SessionRow({
         <SessionStatusIcon state={state} />
       </span>
       <Link
+        data-list-row
         to="/b/$botId/s/$sessionId"
         params={{ botId: botId, sessionId: String(session.id) }}
         onPointerEnter={() =>

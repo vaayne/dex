@@ -162,8 +162,8 @@ test("phone search opens a different Bot's session and Back returns to its paren
   // When the owner searches from Bots, then the match opens the Session without tabs.
   await screen.getByRole("button", "Search bots and sessions", { exact: true }).click();
   const search = screen.getByRole("dialog", "Search bots and sessions");
-  await search.getByRole("combobox").fill(title);
-  await search.getByRole("option", new RegExp(title, "i")).click();
+  await search.getByRole("textbox", "Search bots and sessions").fill(title);
+  await search.getByRole("link", new RegExp(title, "i")).click();
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${childId}`);
   const tabs = screen.getByRole("navigation", "Primary navigation");
   await expect(tabs).toBeHidden();
@@ -172,7 +172,7 @@ test("phone search opens a different Bot's session and Back returns to its paren
   const rect = (await switcher.boundingBox())!;
   expect(Math.abs(rect.x + rect.width / 2 - phone.width / 2)).toBeLessThanOrEqual(4);
   await switcher.click();
-  const sheet = screen.getByRole("dialog", "Sessions");
+  const sheet = screen.getByRole("dialog", "Search bots and sessions");
   await expect(
     sheet.getByRole("link", "Main chat, return to Mobile Search Bot", { exact: true }),
   ).toBeVisible();
@@ -528,6 +528,14 @@ test("thin macOS shell reserves title bar space, expands narrow rail safely, and
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await expect(screen.getByRole("button", /^Switch session: Dex/)).toBeVisible();
   await command("switcher");
+  const palette = screen.getByRole("dialog", "Search bots and sessions");
+  await expect(palette).toBeVisible();
+  await browser.keyboard.press("Meta+j");
+  await expect(palette).toBeVisible();
+  await command("switcher");
+  await expect(palette).toBeVisible();
+  await command("board");
+  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await expect(screen.getByRole("button", "New session", { exact: true })).toBeVisible();
   await back();
   await expect(screen.getByRole("button", "New session", { exact: true })).toBeHidden();
@@ -692,14 +700,9 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
 
   await screen.getByRole("button", /^Switch session: Share target/).click();
-  const sheet = screen.getByRole("dialog", "Sessions");
-  const bots = sheet.getByRole("button", "Switch Bot: Share target", { exact: true });
-  await bots.click();
-  await expect(bots).toHaveAttribute("aria-expanded", "true");
-  await back();
-  await expect(bots).toHaveAttribute("aria-expanded", "false");
-  await expect(bots).toBeFocused();
-  await expect(sheet).toBeVisible();
+  const sheet = screen.getByRole("dialog", "Search bots and sessions");
+  await sheet.getByRole("button", "Show all bots").click();
+  await expect(sheet.getByRole("button", "Show all bots")).toHaveAttribute("aria-pressed", "true");
   await back();
   await expect(sheet).toBeHidden();
   await expect(browser).toHaveURL(target);

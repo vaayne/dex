@@ -15,7 +15,8 @@ export const ShellContext = createContext<{
   phone?: boolean;
   mobileBack?: { href: string; label: string };
   openSearch: () => void;
-  registerSwitcher?: (fn: () => void) => () => void;
+  openSwitcher?: () => void;
+  switcherOpen?: boolean;
   activity?: ReactNode;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
   sidebar?: {
