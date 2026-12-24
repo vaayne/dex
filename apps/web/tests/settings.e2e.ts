@@ -174,7 +174,10 @@ test("uses the single-page Bot settings profile and unified Secrets", async ({ a
   await expect(browser).toHaveURL("/b/default/bot");
 
   await expect(screen.getByRole("link", /Inherited shared secrets/)).toHaveCount(0);
-  await screen.getByRole("main").getByRole("link", /^Integrations/).tap();
+  await screen
+    .getByRole("main")
+    .getByRole("link", /^Integrations/)
+    .tap();
   await expect(browser).toHaveURL("/b/default/integrations");
   const tabs = screen.getByRole("group", "Integration section");
   await expect(tabs.getByRole("button")).toHaveCount(4);
