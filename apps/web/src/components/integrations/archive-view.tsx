@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useDeferredValue, useState, useRef } from "react";
+import { ArrowLeft, Bell, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -10,125 +11,247 @@ import {
   queryEventArchive,
   updateEventSubscription,
 } from "../../api/generated/sdk.gen";
-import type { EventSubscription, PluginManifest } from "../../api/generated/types.gen";
-import { Failure } from "../feedback";
+import type { EventSubscription } from "../../api/generated/types.gen";
+import { Failure, Loading } from "../feedback";
 import { Input, Select } from "../form";
 import { Button, buttonVariants } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { botLabel } from "./plugin-scope";
+import { WorkbenchSearch } from "./workbench";
 
-export function ArchiveView({
-  manifest,
-  disabled,
-  refresh,
-}: {
-  manifest: PluginManifest;
-  disabled: boolean;
-  refresh: () => Promise<void[]>;
-}) {
-  const bots = useQuery(listBotsOptions());
+type Refresh = () => Promise<void>;
+
+type ViewProps = { name: string; primary: string; disabled: boolean; refresh: Refresh };
+
+const dates = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+export function ArchiveView(props: ViewProps) {
   const sources = useQuery({ ...listEventSubscriptionsOptions(), refetchInterval: 10000 });
+  const [selected, select] = useState("");
+  const [adding, showForm] = useState(false);
+  const rows = sources.data?.events.filter((s) => s.plugin === props.name) ?? [];
+  const current = rows.find((s) => s.id === selected) ?? rows[0];
+
+  if (sources.isPending) return <Loading rows={2} />;
+
+  if (sources.error)
+    return (
+      <Failure title="Could not load sources" error={sources.error} retry={() => void sources.refetch()} />
+    );
+
+  return (
+    <div className="min-w-0 space-y-4 text-sm">
+      {current ? (
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">
+            {rows.length} {rows.length === 1 ? "source" : "sources"}
+          </h3>
+          <Button variant="outline" size="sm" onClick={() => showForm(!adding)} aria-expanded={adding}>
+            {adding ? (
+              "Cancel"
+            ) : (
+              <>
+                <Plus />
+                Add feed
+              </>
+            )}
+          </Button>
+        </div>
+      ) : null}
+      {!current || adding ? (
+        <Subscribe
+          {...props}
+          saved={(id) => {
+            select(id);
+            showForm(false);
+          }}
+        />
+      ) : null}
+      {current ? (
+        <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+          <nav aria-label="Sources" className="hidden space-y-1 md:block">
+            {rows.map((s) => (
+              <Button
+                key={s.id}
+                variant={s.id === current.id ? "secondary" : "ghost"}
+                aria-current={s.id === current.id ? "true" : undefined}
+                className="h-auto w-full justify-start rounded-xl px-3 py-3 text-left whitespace-normal"
+                onClick={() => select(s.id)}
+              >
+                <span className="min-w-0">
+                  <span className="block break-words">{s.name}</span>
+                  <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                    {s.articleCount ?? 0} articles ·{" "}
+                    {s.lastError
+                      ? "Check failed"
+                      : !s.enabled
+                        ? "Paused"
+                        : s.lastRun
+                          ? dates.format(s.lastRun)
+                          : "Waiting"}
+                  </span>
+                </span>
+              </Button>
+            ))}
+          </nav>
+          <div className="min-w-0 space-y-3">
+            <Select
+              aria-label="Source"
+              value={current.id}
+              className="w-full md:hidden"
+              onChange={(e) => select(e.target.value)}
+            >
+              {rows.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} · {s.articleCount ?? 0}
+                  {s.lastError ? " · Failed" : ""}
+                </option>
+              ))}
+            </Select>
+            <Reader key={current.id} source={current} refresh={props.refresh} disabled={props.disabled} />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Subscribe({ name, primary, disabled, refresh, saved }: ViewProps & { saved: (id: string) => void }) {
+  const bots = useQuery(listBotsOptions());
   const [url, setUrl] = useState("");
   const [notify, setNotify] = useState(false);
   const [target, setTarget] = useState("");
   const owner = bots.data?.bots.find((b) => b.id === "default") ?? bots.data?.bots[0];
   const botId = notify ? target : owner?.id;
-  const primary = manifest.events?.view?.primary;
 
   const add = useMutation({
     mutationFn: () =>
       createEventSubscription({
         body: {
-          plugin: manifest.name,
+          plugin: name,
           botId: botId ?? "",
           activateBuiltin: true,
           name: "",
           enabled: true,
           processing: { mode: notify ? "realtime" : "collect" },
-          config: { [primary ?? ""]: url.trim() },
+          config: { [primary]: url.trim() },
         },
         throwOnError: true,
       }),
-    onSuccess: async () => {
-      setUrl("");
-      setNotify(false);
-      setTarget("");
+    onSuccess: async ({ data }) => {
       await refresh();
+      saved(data.id);
     },
   });
 
   return (
-    <div className="space-y-3 text-sm">
-      <form
-        className="space-y-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          add.mutate();
-        }}
-      >
-        <div className="flex flex-wrap gap-2">
-          <Input
-            type="url"
-            required
-            aria-label="Feed URL"
-            placeholder="https://example.org/feed.xml"
-            className="min-w-0 flex-1"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          <Button disabled={disabled || !botId || !url.trim() || add.isPending} type="submit">
-            {add.isPending ? "Checking…" : "Subscribe"}
-          </Button>
-        </div>
-        <details>
-          <summary className="cursor-pointer">Advanced</summary>
-          <label className="flex items-center gap-2 py-2">
-            <Switch checked={notify} onCheckedChange={setNotify} /> Notify on updates
-          </label>
-          {notify ? (
-            <Select aria-label="Event Session Bot" value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value="">Select a Bot</option>
-              {bots.data?.bots.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
-          ) : null}
-          <p>Updates start an Event Session for the selected Bot. Dex does not message you directly.</p>
-        </details>
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        add.mutate();
+      }}
+    >
+      <label htmlFor="archive-url" className="block font-medium">
+        Feed URL
+      </label>
+      <div className="flex gap-2">
+        <Input
+          id="archive-url"
+          type="url"
+          required
+          maxLength={2048}
+          placeholder="https://example.org/feed.xml"
+          className="min-w-0 flex-1"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        <Button variant="accent" disabled={disabled || !botId || !url.trim() || add.isPending} type="submit">
+          {add.isPending ? "Checking…" : "Subscribe"}
+        </Button>
+      </div>
+      <p className="text-muted-foreground">
+        {disabled
+          ? "Enable this plugin in settings to subscribe."
+          : "New articles are saved automatically. Notifications are off by default."}
+      </p>
+      <details className="space-y-3">
+        <summary className="cursor-pointer font-medium">Advanced</summary>
+        <label className="flex items-center gap-2">
+          <Switch checked={notify} onCheckedChange={setNotify} />
+          Notify on updates
+        </label>
+        {notify ? (
+          <Select aria-label="Event Session Bot" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Select a Bot</option>
+            {bots.data?.bots.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
         <p className="text-muted-foreground">
-          {disabled
-            ? "Enable this plugin to subscribe."
-            : "Archive access requires read tools for the subscription Bot."}{" "}
-          {!notify && owner ? "Default Bot · " + owner.name : null}
+          {notify
+            ? "Updates start the selected Bot’s Event Session. You won’t receive a direct message."
+            : "Collected for " + (owner?.name ?? "the default Bot") + "."}{" "}
+          Tool access is managed separately.
         </p>
-      </form>
-      {add.error || sources.error || bots.error ? (
-        <Failure title="Could not load or add source" error={add.error ?? sources.error ?? bots.error} />
+      </details>
+      {add.error || bots.error ? (
+        <Failure title="Could not load or add source" error={add.error ?? bots.error} />
       ) : null}
-      {sources.data?.events
-        .filter((s) => s.plugin === manifest.name)
-        .map((s) => (
-          <Source key={s.id} source={s} refresh={refresh} />
-        ))}
-    </div>
+    </form>
   );
 }
 
-function Source({ source: s, refresh }: { source: EventSubscription; refresh: () => Promise<void[]> }) {
-  const [open, setOpen] = useState(false);
+function statusText(status: string) {
+  switch (status) {
+    case "feed":
+    case "original":
+      return "Full text";
+    case "restricted":
+      return "Access restricted";
+    case "pending":
+      return "Full text pending";
+    case "missing link":
+      return "No article link";
+    default:
+      return "Full text unavailable";
+  }
+}
+
+function Reader({
+  source: s,
+  refresh,
+  disabled,
+}: {
+  source: EventSubscription;
+  refresh: Refresh;
+  disabled: boolean;
+}) {
+  const bots = useQuery(listBotsOptions());
+  const reader = useRef<HTMLDivElement>(null);
   const [article, pick] = useState("");
-  const [offset, page] = useState(0);
+  const [position, page] = useState(0);
+  const [start, turn] = useState(0);
+  const [term, search] = useState("");
+  const filter = useDeferredValue(term.trim());
   const path = { subscriptionId: s.id };
+  const offset = article ? start : position;
 
   const data = useQuery({
-    queryKey: ["archive", s.id, s.lastRun, article, offset],
-    enabled: open,
+    queryKey: ["archive", s.id, s.lastRun, article, offset, filter],
     queryFn: async () =>
       (
         await queryEventArchive({
           path,
-          body: { action: article ? "read" : "list", article, offset },
+          body: { action: article ? "read" : "list", article, offset, search: filter },
           throwOnError: true,
         })
       ).data,
@@ -147,118 +270,172 @@ function Source({ source: s, refresh }: { source: EventSubscription; refresh: ()
     },
     onSettled: async () => {
       await refresh();
-
-      if (open) await data.refetch();
+      await data.refetch();
     },
   });
 
   const item = data.data?.item;
-  const step = article ? 4096 : 10;
+  const busy = disabled || change.isPending;
+  const error = change.variables === "refresh" && s.lastError ? data.error : (change.error ?? data.error);
+  const failure = error ? <Failure title="Could not update archive" error={error} /> : null;
+
+  if (article)
+    return (
+      <div ref={reader} className="min-w-0 space-y-4">
+        <Button variant="ghost" size="sm" onClick={() => pick("")}>
+          <ArrowLeft />
+          All articles
+        </Button>
+        {failure}
+        {data.isLoading ? <Loading rows={3} /> : null}
+        {item ? (
+          <article className="max-w-prose space-y-4 wrap-anywhere">
+            <h3 className="text-xl leading-snug font-semibold">{item.title || "Untitled"}</h3>
+            <p className="text-xs text-muted-foreground">
+              {s.name} · {dates.format(item.published)} · {statusText(item.status)}
+            </p>
+            {item.size ? (
+              <p className="whitespace-pre-line text-base leading-relaxed">{item.content}</p>
+            ) : (
+              <>
+                {item.summary ? <p>Summary · {item.summary}</p> : null}
+                {item.status !== "missing link" ? (
+                  <Button variant="outline" disabled={busy} onClick={() => change.mutate("retry")}>
+                    Retry full text
+                  </Button>
+                ) : null}
+              </>
+            )}
+            <div className="flex gap-2">
+              {start > 0 ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    turn(start - 4096);
+                    reader.current?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  Previous
+                </Button>
+              ) : null}
+              {start + 4096 < item.size ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    turn(start + 4096);
+                    reader.current?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  Next
+                </Button>
+              ) : null}
+            </div>
+          </article>
+        ) : null}
+      </div>
+    );
 
   return (
-    <section className="space-y-2 border-t pt-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          className="h-auto whitespace-normal break-all"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {s.name}
-        </Button>
-        <span>
+    <div className="min-w-0 space-y-3">
+      <h3 className="hidden text-lg font-semibold break-words md:block">{s.name}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span className="text-xs text-muted-foreground">
           {s.articleCount ?? 0} articles ·{" "}
-          {s.lastRun ? new Date(s.lastRun).toLocaleString() : "Waiting for first check"}
+          {disabled || !s.enabled
+            ? "Paused"
+            : s.lastRun
+              ? "Checked " + dates.format(s.lastRun)
+              : "Waiting for first check"}
         </span>
         <Button
-          size="sm"
           variant="ghost"
-          disabled={!s.enabled || change.isPending}
+          size="sm"
+          disabled={busy || !s.enabled}
           onClick={() => change.mutate("refresh")}
         >
+          <RefreshCw />
           {s.lastError ? "Retry" : "Check now"}
         </Button>
+      </div>
+      {s.lastError ? (
+        <p role="alert" className="break-words text-destructive">
+          Could not check this feed. Saved articles are still available.
+        </p>
+      ) : null}
+      <details className="space-y-2">
+        <summary className="cursor-pointer">
+          <Bell className="mr-1 inline size-4" />
+          Notifications ·{" "}
+          {s.processing.mode === "scheduled" ? "Scheduled" : s.processing.mode === "realtime" ? "On" : "Off"}
+        </summary>
+        {s.processing.mode !== "scheduled" ? (
+          <label className="flex items-center gap-2">
+            <Switch
+              disabled={busy}
+              checked={s.processing.mode === "realtime"}
+              onCheckedChange={(on) => change.mutate(on ? "realtime" : "collect")}
+            />
+            Notify on updates
+          </label>
+        ) : null}
+        <p className="text-muted-foreground">
+          Updates go to the Event Session for {botLabel(bots.data?.bots, s.botId)}. No direct message is sent.
+        </p>
         <Link
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           to="/integrations/events/$subscriptionId"
           params={path}
         >
           View Event
         </Link>
-      </div>
-      {s.lastError ? <p role="alert">{s.lastError}</p> : null}
-      {change.error || data.error ? (
-        <Failure title="Archive request failed" error={change.error ?? data.error} />
+      </details>
+      <WorkbenchSearch
+        id="article-search"
+        label="Search articles"
+        placeholder="Search article titles…"
+        value={term}
+        onChange={(value) => {
+          search(value);
+          page(0);
+        }}
+      />
+      {failure}
+      {data.isLoading ? <Loading rows={3} /> : null}
+      {data.data?.items?.length === 0 ? (
+        <p className="py-5 text-muted-foreground">{filter ? "No matching titles." : "No articles yet."}</p>
       ) : null}
-      {open ? (
-        <div className="space-y-2">
-          {s.processing.mode === "scheduled" ? (
-            <p>Scheduled · {s.botId}</p>
-          ) : (
-            <label className="flex items-center gap-2">
-              <Switch
-                disabled={change.isPending}
-                checked={s.processing.mode === "realtime"}
-                onCheckedChange={(on) => change.mutate(on ? "realtime" : "collect")}
-              />
-              Notify {s.botId} in the Event Session on updates
-            </label>
-          )}
-          {article ? (
+      <ul className="divide-y divide-border">
+        {data.data?.items?.map((a) => (
+          <li key={a.id}>
             <Button
-              variant="outline"
-              onClick={() => {
-                pick("");
-                page(0);
-              }}
-            >
-              All articles
-            </Button>
-          ) : null}
-          {data.isLoading ? <p>Loading…</p> : null}
-          {data.data?.items?.map((a) => (
-            <Button
-              key={a.id}
               variant="ghost"
-              className="h-auto w-full justify-start whitespace-normal break-words text-left"
+              className="h-auto w-full justify-between rounded-lg px-1 py-3 text-left whitespace-normal"
               onClick={() => {
                 pick(a.id);
-                page(0);
+                turn(0);
               }}
             >
-              {a.title || "Untitled"} · {a.status}
+              <span className="min-w-0 space-y-1.5 wrap-anywhere">
+                <span className="block leading-snug">{a.title || "Untitled"}</span>
+                <span className="block text-xs font-normal text-muted-foreground">
+                  {dates.format(a.published)} · {statusText(a.status)}
+                </span>
+              </span>
+              <ChevronRight className="shrink-0 text-muted-foreground" />
             </Button>
-          ))}
-          {item ? (
-            <article className="space-y-2 break-words">
-              <h4 className="font-medium">{item.title}</h4>
-              <p>
-                {new Date(item.published).toLocaleString()} · {item.status}
-              </p>
-              {item.size ? (
-                <p className="whitespace-pre-wrap">{item.content}</p>
-              ) : (
-                <>
-                  <p>Summary only · {item.summary}</p>
-                  <Button disabled={change.isPending} onClick={() => change.mutate("retry")}>
-                    Retry full text
-                  </Button>
-                </>
-              )}
-            </article>
-          ) : null}
-          {offset > 0 ? (
-            <Button variant="ghost" onClick={() => page(offset - step)}>
-              Previous
-            </Button>
-          ) : null}
-          {(item ? offset + step < item.size : data.data?.items?.length === 10) ? (
-            <Button variant="ghost" onClick={() => page(offset + step)}>
-              Next
-            </Button>
-          ) : null}
-        </div>
+          </li>
+        ))}
+      </ul>
+      {position > 0 ? (
+        <Button variant="ghost" onClick={() => page(position - 10)}>
+          Previous
+        </Button>
       ) : null}
-    </section>
+      {data.data?.items?.length === 10 ? (
+        <Button variant="ghost" onClick={() => page(position + 10)}>
+          Next
+        </Button>
+      ) : null}
+    </div>
   );
 }

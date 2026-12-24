@@ -168,13 +168,15 @@ const searchArchive = `-- name: SearchArchive :many
 SELECT a.subscription_id,a.article_id,a.title,a.published,a.status FROM subscription_articles a
 JOIN event_subscriptions s ON s.id=a.subscription_id
 WHERE s.bot_id=?1 AND (CAST(?2 AS TEXT)='' OR a.subscription_id=CAST(?2 AS TEXT))
-AND a.published>=?3 AND (CAST(?4 AS INTEGER)=0 OR a.published<CAST(?4 AS INTEGER))
-ORDER BY a.published DESC,a.article_id LIMIT 10 OFFSET ?5
+AND (CAST(?3 AS TEXT) = '' OR instr(lower(a.title), lower(CAST(?3 AS TEXT))) > 0)
+AND a.published>=?4 AND (CAST(?5 AS INTEGER)=0 OR a.published<CAST(?5 AS INTEGER))
+ORDER BY a.published DESC,a.article_id LIMIT 10 OFFSET ?6
 `
 
 type SearchArchiveParams struct {
 	Bot     string `json:"bot"`
 	Source  string `json:"source"`
+	Term    string `json:"term"`
 	Since   int64  `json:"since"`
 	UntilMs int64  `json:"until_ms"`
 	Skip    int64  `json:"skip"`
@@ -192,6 +194,7 @@ func (q *Queries) SearchArchive(ctx context.Context, arg SearchArchiveParams) ([
 	rows, err := q.db.QueryContext(ctx, searchArchive,
 		arg.Bot,
 		arg.Source,
+		arg.Term,
 		arg.Since,
 		arg.UntilMs,
 		arg.Skip,

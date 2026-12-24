@@ -1848,7 +1848,7 @@ test("Integrations pages use flat single-layer cards and aligned controls across
   await app.open("/integrations?section=mcp");
 
   const mobile = await browser.evaluate(() => {
-    const btn = [...document.querySelectorAll<HTMLElement>('button[aria-label="Add Tool"]')].find(
+    const btn = [...document.querySelectorAll<HTMLElement>('button[aria-label="Add MCP server"]')].find(
       (el) => el.getBoundingClientRect().width > 0,
     );
 

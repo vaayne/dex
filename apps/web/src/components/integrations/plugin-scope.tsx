@@ -2,13 +2,31 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { listBotsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { setPluginToolScope } from "../../api/generated/sdk.gen";
-import type { PluginToolsStatus } from "../../api/generated/types.gen";
+import type { Bot, PluginToolAccess, PluginToolsStatus } from "../../api/generated/types.gen";
 import { Select } from "../form";
 import { Button } from "../ui/button";
 import { Failure } from "../feedback";
 
 export function toolScope(botId: string) {
   return botId ? { shared: false, botId } : { shared: true };
+}
+
+export function botLabel(bots: Bot[] | undefined, id: string) {
+  const bot = bots?.find((item) => item.id === id);
+
+  if (!bot) return id;
+
+  return bots?.some((item) => item.id !== id && item.name === bot.name)
+    ? bot.name + " (" + id + ")"
+    : bot.name;
+}
+
+export function toolAudience({ shared, botIds }: PluginToolAccess, bots: Bot[] | undefined) {
+  if (shared && bots?.every((bot) => bot.id && botIds.includes(bot.id))) return "All current and future Bots";
+
+  const current = botIds.map((id) => botLabel(bots, id)).join(", ");
+
+  return (current || "No current Bots") + (shared ? " + future Bots" : "");
 }
 
 export function ScopePicker({
@@ -34,7 +52,7 @@ export function ScopePicker({
             .filter((bot) => bot.id)
             .map((bot) => (
               <option key={bot.id} value={bot.id}>
-                Only {bot.name} ({bot.id})
+                Only {bot.id && botLabel(bots.data?.bots, bot.id)}
               </option>
             ))}
           {value && !bots.data?.bots.some((bot) => bot.id === value) ? (
@@ -60,22 +78,11 @@ export function ToolAccess({ tools }: { tools: PluginToolsStatus }) {
 
   return (
     <ul className="break-words text-sm text-muted-foreground">
-      {tools.access.map(({ tool, botIds, shared }) => {
-        const current = botIds
-          .map((id) => bots.data?.bots.find((bot) => bot.id === id)?.name ?? id)
-          .join(", ");
-
-        const all = shared && bots.data?.bots.every((bot) => bot.id && botIds.includes(bot.id));
-
-        return (
-          <li key={tool}>
-            {tool} ·{" "}
-            {all
-              ? "All current and future Bots"
-              : (current || "No current Bots") + (shared ? " + future Bots" : "")}
-          </li>
-        );
-      })}
+      {tools.access.map((access) => (
+        <li key={access.tool}>
+          {access.tool} · {toolAudience(access, bots.data?.bots)}
+        </li>
+      ))}
     </ul>
   );
 }

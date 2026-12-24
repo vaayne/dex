@@ -134,7 +134,7 @@ func TestUserRetriesRestrictedArticleWhenFeedIsOffline(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		fmt.Fprint(w, "<rss><channel><title>Archive</title><item><guid>one</guid><description>Preview</description><link>/article</link></item></channel></rss>")
+		fmt.Fprint(w, "<rss><channel><title>Archive</title><item><guid>one</guid><title>Network engineering</title><description>Preview</description><link>/article</link></item></channel></rss>")
 	}))
 	t.Cleanup(upstream.Close)
 	dir := t.TempDir()
@@ -146,6 +146,13 @@ func TestUserRetriesRestrictedArticleWhenFeedIsOffline(t *testing.T) {
 		var page api.QueryEventArchive200JSONResponse
 		d.must(t, http.MethodPost, path, map[string]any{"action": action, "article": id, "offset": 0}, &page)
 		return page
+	}
+	for search, want := range map[string]int{"ENGINEER": 1, "unrelated": 0, "%": 0} {
+		var list api.QueryEventArchive200JSONResponse
+		d.must(t, http.MethodPost, path, map[string]any{"action": "list", "article": "", "offset": 0, "search": search}, &list)
+		if list.Items == nil || len(*list.Items) != want {
+			t.Fatalf("search %q: %+v", search, list.Items)
+		}
 	}
 	rows := query("list", "").Items
 	if rows == nil || len(*rows) != 1 {

@@ -72,15 +72,15 @@ export function IntegrationsPage({
   onAdd: () => void;
   onClose: () => void;
 }) {
-  const mode =
-    add === "skill" ? "skills" : add === "mcp" || section === "mcp" ? "tools" : (section ?? "tools");
+  const mode = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "plugins");
 
   const [adding, setAdding] = useState(false);
-  const addLabel = mode === "events" ? "Add Event" : "Add Tool";
+  const addLabel = mode === "events" ? "Add Event" : mode === "mcp" ? "Add MCP server" : "Add Tool";
 
   const query = useQuery({
     ...getSharedIntegrationsOptions(),
-    enabled: mode === "tools" || mode === "skills",
+    staleTime: 0,
+    enabled: mode === "tools" || mode === "mcp" || mode === "skills",
     refetchOnMount: "always",
   });
 
@@ -137,25 +137,24 @@ export function IntegrationsPage({
       title="Integrations"
       wide
       toolbar={
-        <>
-          <IntegrationTabs
-            shared
-            mode={mode === "tools" ? "mcp" : mode === "events" ? "plugins" : mode}
-            onSectionChange={(next) => {
-              setAdding(false);
-              onSectionChange(next);
-            }}
-          />
-        </>
+        <IntegrationTabs
+          shared
+          mode={mode === "tools" ? "mcp" : mode === "events" ? "plugins" : mode}
+          onSectionChange={(next) => {
+            setAdding(false);
+            onSectionChange(next);
+          }}
+        />
       }
       actions={
-        mode === "tools" || mode === "events" ? (
+        mode === "tools" || mode === "mcp" || mode === "events" ? (
           <Button
             variant="ghost"
             size="icon"
             aria-label={addLabel}
             className="size-11 rounded-lg sm:hidden"
             onClick={(event) => {
+              if (mode === "mcp") return openMcp(event.currentTarget);
               mcpTrigger.current = event.currentTarget;
               setAdding(true);
             }}
@@ -185,12 +184,13 @@ export function IntegrationsPage({
         )
       }
       contentActions={
-        mode === "tools" || mode === "events" ? (
+        mode === "tools" || mode === "mcp" || mode === "events" ? (
           <Button
             size="sm"
             aria-label={addLabel}
             className="rounded-lg px-3"
             onClick={(event) => {
+              if (mode === "mcp") return openMcp(event.currentTarget);
               mcpTrigger.current = event.currentTarget;
               setAdding(true);
             }}
@@ -221,11 +221,6 @@ export function IntegrationsPage({
         )
       }
     >
-      {mode === "plugins" || mode === "tools" ? (
-        <Button variant="outline" size="sm" onClick={() => onSectionChange("events")}>
-          Events
-        </Button>
-      ) : null}
       {mode === "events" ? (
         <EventsWorkbench
           heading={eventsHeading}
@@ -234,7 +229,7 @@ export function IntegrationsPage({
           target={target}
         />
       ) : mode === "plugins" ? (
-        <PluginsWorkbench key={plugin} initialSearch={plugin} heading={pluginsHeading} />
+        <PluginsWorkbench key={plugin} initialSearch={plugin} heading={pluginsHeading} target={target} />
       ) : mode === "secrets" ? (
         <SecretsWorkbench
           scope={{ kind: "shared" }}
@@ -253,27 +248,31 @@ export function IntegrationsPage({
           ) : null}
           {query.data ? <Configuration extensions={{ warnings: query.data.errors, errors: [] }} /> : null}
           {query.isPending ? <Loading /> : null}
-          {mode === "tools" ? (
+          {mode === "tools" || mode === "mcp" ? (
             <McpWorkbench
               scope={{ kind: "shared" }}
               heading={mcpHeading}
               servers={query.data?.servers}
               onAdd={openMcp}
-              renderServices={(search, hasServers, clear) => (
-                <ToolServices
-                  search={search}
-                  hasServers={hasServers}
-                  clear={clear}
-                  adding={adding}
-                  close={() => setAdding(false)}
-                  target={target}
-                  onMcp={() => {
-                    setAdding(false);
-                    setDraft(undefined);
-                    onAdd();
-                  }}
-                />
-              )}
+              renderServices={
+                mode === "tools"
+                  ? (search, hasServers, clear) => (
+                      <ToolServices
+                        search={search}
+                        hasServers={hasServers}
+                        clear={clear}
+                        adding={adding}
+                        close={() => setAdding(false)}
+                        target={target}
+                        onMcp={() => {
+                          setAdding(false);
+                          setDraft(undefined);
+                          onAdd();
+                        }}
+                      />
+                    )
+                  : undefined
+              }
             />
           ) : (
             <SkillsWorkbench

@@ -3849,6 +3849,7 @@ export type QueryEventArchiveData = {
     body: {
         action: 'list' | 'read' | 'retry' | 'refresh';
         article: string;
+        search?: string;
         offset: number;
     };
     path: {

@@ -499,7 +499,7 @@ async function stock() {
       for (const [tab, marker] of [
         ["mcp", "notion"],
         ["skills", "release-checklist"],
-        ["plugins", "Install github"],
+        ["plugins", "Add Plugin"],
         ["secrets", "vault:GITHUB_TOKEN"],
       ]) {
         await idp.goto(`${origin}/integrations?section=${tab}`);
@@ -542,7 +542,7 @@ async function stock() {
       for (const [tab, marker] of [
         ["mcp", "notion"],
         ["skills", "release-checklist"],
-        ["plugins", "Install github"],
+        ["plugins", "Add Plugin"],
         ["secrets", "vault:GITHUB_TOKEN"],
       ]) {
         await imp.goto(`${origin}/integrations?section=${tab}`);

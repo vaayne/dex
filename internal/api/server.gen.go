@@ -4210,6 +4210,7 @@ type QueryEventArchiveJSONBody struct {
 	Action  QueryEventArchiveJSONBodyAction `json:"action"`
 	Article string                          `json:"article"`
 	Offset  int                             `json:"offset"`
+	Search  *string                         `json:"search,omitempty"`
 }
 
 // QueryEventArchiveJSONBodyAction defines model for QueryEventArchiveJSONBody.Action.

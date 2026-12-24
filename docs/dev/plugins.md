@@ -1,6 +1,6 @@
 # Plugins
 
-Use **Integrations → Events → Add Event** to select a connection and a Bot.
+Open **Integrations → Plugins**. Select a service and use **Add subscription** to select a Bot. For RSS, enter the feed URL directly.
 Dex installs a missing built-in plugin when you save. Saving a subscription that is off leaves a disabled plugin off.
 Creating an enabled subscription or switching one on can resume other enabled subscriptions for the same built-in plugin across all Bots.
 For a custom plugin, enable it in Plugins first. Open **View Event** to set credentials.
@@ -11,7 +11,7 @@ module, or both. In **Integrations → Plugins**, the Owner can upload a package
 toggle it, view source and logs, configure Tools credentials, or uninstall it.
 In a Bot's **Integrations**, the Owner selects individual Tools.
 
-Use **Add Tool** or **Add Event** to install a trusted file or directory. A package with both modules appears in both places. Uploading a replacement updates the shared package.
+Use **Add Plugin** to install a trusted file or directory. A package with both modules appears in both places. Uploading a replacement updates the shared package.
 Use **Create with Agent** to send a request to a regular Session for the selected Bot. The request asks the Agent to check existing services, test in isolation and wait for confirmation before writing managed files. This instruction does not add a server approval gate. Enter secrets only in the configuration UI.
 
 ![Event and Tool Plugins execution paths](../assets/plugins.png)
@@ -20,7 +20,9 @@ Use **Create with Agent** to send a request to a regular Session for the selecte
 
 ## Feed archive
 
-Open **Integrations → Plugins** and find RSS. Enter a public HTTPS feed URL.
+Open **Integrations → Plugins → RSS** and enter a public HTTPS feed URL.
+Select a source to search all its saved titles. Open a title to read it.
+Use **Notifications** to change delivery for this source. Open **Plugin settings** to manage read access.
 Dex checks the feed and stores the visible articles and cursor together.
 The default Bot owns the subscription. To use a different Bot for immediate
 updates, open **Advanced** and select it before you subscribe. This starts

@@ -14,6 +14,7 @@ GROUP BY s.id ORDER BY s.id LIMIT 25 OFFSET @skip;
 SELECT a.subscription_id,a.article_id,a.title,a.published,a.status FROM subscription_articles a
 JOIN event_subscriptions s ON s.id=a.subscription_id
 WHERE s.bot_id=@bot AND (CAST(@source AS TEXT)='' OR a.subscription_id=CAST(@source AS TEXT))
+AND (CAST(@term AS TEXT) = '' OR instr(lower(a.title), lower(CAST(@term AS TEXT))) > 0)
 AND a.published>=@since AND (CAST(@until_ms AS INTEGER)=0 OR a.published<CAST(@until_ms AS INTEGER))
 ORDER BY a.published DESC,a.article_id LIMIT 10 OFFSET @skip;
 

@@ -165,7 +165,7 @@ export function EventsWorkbench({
   );
 }
 
-function EventRows({ rows }: { rows: EventSubscription[] }) {
+export function EventRows({ rows }: { rows: EventSubscription[] }) {
   return rows.length ? (
     <ul className="divide-y divide-border">
       {rows.map((subscription) => (

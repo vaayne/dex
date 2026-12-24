@@ -146,7 +146,11 @@ func (s *Service) QueryEventArchive(ctx context.Context, req api.QueryEventArchi
 	out := api.QueryEventArchive200JSONResponse{}
 	switch b.Action {
 	case api.QueryEventArchiveJSONBodyActionList:
-		rows, err := s.q.SearchArchive(ctx, sqlc.SearchArchiveParams{Bot: row.BotID, Source: row.ID, Skip: int64(b.Offset)})
+		var term string
+		if b.Search != nil {
+			term = strings.TrimSpace(*b.Search)
+		}
+		rows, err := s.q.SearchArchive(ctx, sqlc.SearchArchiveParams{Term: term, Bot: row.BotID, Source: row.ID, Skip: int64(b.Offset)})
 		items := make([]api.ArchiveArticle, 0, len(rows))
 		for _, r := range rows {
 			items = append(items, api.ArchiveArticle{Id: r.ArticleID, Title: r.Title, Published: r.Published, Status: r.Status})
