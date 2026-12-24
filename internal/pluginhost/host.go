@@ -124,8 +124,11 @@ func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *
 			}
 			key := sha256.Sum256(b.Source)
 			if cached, ok := builtinCompileCache.Load(key); ok {
-				pkg = cached.(bundle)
-			} else {
+				if cachedBundle, ok := cached.(bundle); ok {
+					pkg = cachedBundle
+				}
+			}
+			if pkg.view.Manifest.Name == "" {
 				compiled, err := s.compileSource(ctx, "index.ts", map[string]string{"index.ts": string(b.Source)})
 				if err != nil {
 					_ = s.Close()
