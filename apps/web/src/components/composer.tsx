@@ -220,7 +220,7 @@ export function Composer({
   }
 
   return (
-    <div className="@container/composer relative w-full">
+    <div data-composer-root="" className="@container/composer relative w-full">
       <SlashMenu
         id={menuId}
         options={options}
@@ -228,6 +228,7 @@ export function Composer({
         onPick={complete}
       />
       <form
+        data-composer-form=""
         onSubmit={(e) => {
           if (e.target !== e.currentTarget) return;
 
@@ -419,6 +420,9 @@ export function Composer({
             />
             <CollapsibleContent
               keepMounted
+              // Wide layouts show this region inline via CSS while collapsed; keeping the HTML
+              // hidden attribute makes Base UI FloatingFocusManager skip returning focus to it.
+              hidden={false}
               ref={settingsRegion}
               className={cn(
                 "dex-composer-controls min-w-0 min-h-11 flex-wrap items-center gap-1 @lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:flex @lg/composer:min-h-8 @lg/composer:self-center",

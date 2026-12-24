@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Cpu, Folder } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
@@ -9,7 +9,8 @@ import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { refreshSessions } from "../lib/queries";
 import { cn } from "../lib/utils";
-import { WorkdirDialog } from "./workdir";
+import { ComposerPopover, findComposerAnchor } from "./composer-popover";
+import { WorkdirPanel } from "./workdir";
 import { sessionRunnerSaveKey, saveSessionLocation } from "./session-runner";
 import { folderName } from "./session-project";
 import { ModelPicker } from "./model-picker";
@@ -89,24 +90,48 @@ export function SessionModel({ session, settings }: { session: Session; settings
   );
 }
 
-export function SessionLocationTrigger({
+export function SessionLocation({
+  session,
+  settings,
   triggerRef,
   cwd,
   runnerName,
   quiet,
   open,
-  onOpen,
+  onOpenChange,
 }: {
+  session: Session;
+  settings: Settings;
   triggerRef: RefObject<HTMLButtonElement | null>;
   cwd: string;
   runnerName: string;
   quiet: boolean;
   open: boolean;
-  onOpen: () => void;
+  onOpenChange: (open: boolean) => void;
 }) {
+  const botId = useBotId();
+  const mutationKey = sessionRunnerSaveKey(session.id);
+  const pending = useIsMutating({ mutationKey }) > 0;
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+
+  const [preview, setPreview] = useState<{ session: Session; botWorkdir: Settings["bot"]["workdir"] } | null>(
+    null,
+  );
+
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setPreview(open ? { session, botWorkdir: settings.bot.workdir } : null);
+  }
+
+  useLayoutEffect(() => {
+    if (open) setAnchor(findComposerAnchor(triggerRef.current) ?? triggerRef.current);
+  }, [open, triggerRef]);
+
   const title = cwd ? `${runnerName} / ${cwd}` : runnerName;
 
-  return (
+  const trigger = (
     <Button
       ref={triggerRef}
       type="button"
@@ -115,7 +140,6 @@ export function SessionLocationTrigger({
       aria-label="Session location"
       aria-expanded={open}
       title={title}
-      onClick={onOpen}
       className={cn(
         "dex-touch-row h-8 min-w-11 max-w-full flex-1 justify-start @lg/composer:max-w-max gap-1 rounded-md px-1.5 text-xs hover:text-foreground",
         quiet ? "text-muted-foreground/75" : "text-muted-foreground",
@@ -130,35 +154,35 @@ export function SessionLocationTrigger({
       <span className="min-w-0 truncate">{cwd ? folderName(cwd) : runnerName}</span>
     </Button>
   );
-}
 
-export function SessionLocationDialog({
-  session,
-  settings,
-  triggerRef,
-  onClose,
-}: {
-  session: Session;
-  settings: Settings;
-  triggerRef: RefObject<HTMLButtonElement | null>;
-  onClose: () => void;
-}) {
-  const botId = useBotId();
-  const [preview] = useState(() => ({ session, botWorkdir: settings.bot.workdir }));
+  const snapshot = preview ?? { session, botWorkdir: settings.bot.workdir };
 
   return (
-    <WorkdirDialog
-      mode="session"
-      botId={botId}
-      workdir={{ runnerId: preview.session.runnerId ?? "", path: preview.session.cwd ?? "" }}
-      botWorkdir={preview.botWorkdir}
-      locked={!session.runnerEditable}
-      providerId={session.settings.modelId ? (session.settings.provider ?? "") : settings.bot.provider}
-      mutationKey={sessionRunnerSaveKey(session.id)}
-      onSave={(next) => saveSessionLocation(botId, preview.session, preview.botWorkdir, next)}
-      onClose={onClose}
+    <ComposerPopover
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Session location"
+      visibleTitle
+      pending={pending}
+      trigger={trigger}
+      anchor={anchor}
       finalFocus={() => (triggerRef.current?.offsetWidth ? triggerRef.current : null)}
-    />
+    >
+      {({ sheet }) => (
+        <WorkdirPanel
+          sheet={sheet}
+          mode="session"
+          botId={botId}
+          workdir={{ runnerId: snapshot.session.runnerId ?? "", path: snapshot.session.cwd ?? "" }}
+          botWorkdir={snapshot.botWorkdir}
+          locked={!session.runnerEditable}
+          providerId={session.settings.modelId ? (session.settings.provider ?? "") : settings.bot.provider}
+          mutationKey={mutationKey}
+          onSave={(next) => saveSessionLocation(botId, snapshot.session, snapshot.botWorkdir, next)}
+          onClose={() => onOpenChange(false)}
+        />
+      )}
+    </ComposerPopover>
   );
 }
 
