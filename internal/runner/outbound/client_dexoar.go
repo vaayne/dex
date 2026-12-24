@@ -146,6 +146,12 @@ func (c *Client) registerDexOARStream(handleID string, onEvent func(dexoar.Sessi
 		for ev := range stream.ch {
 			onEvent(ev)
 		}
+		// Deliver the disconnect in stream order, after any queued terminal event.
+		select {
+		case <-c.done:
+			onEvent(dexoar.SessionEvent{HandleID: handleID, Disconnected: true})
+		default:
+		}
 	}()
 }
 

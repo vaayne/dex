@@ -228,9 +228,11 @@ type StopTaskParams struct {
 
 // SessionEvent is delivered by the session.event JSON-RPC notification.
 type SessionEvent struct {
-	HandleID  string         `json:"handleId"`
-	SessionID string         `json:"sessionId"`
-	Event     jsontext.Value `json:"event"`
+	// Disconnected follows all events received before the Runner connection closed.
+	Disconnected bool           `json:"-"`
+	HandleID     string         `json:"handleId"`
+	SessionID    string         `json:"sessionId"`
+	Event        jsontext.Value `json:"event"`
 }
 
 // InstallParams configures a runtime.install request.

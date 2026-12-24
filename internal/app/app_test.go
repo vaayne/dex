@@ -239,6 +239,7 @@ type attachment struct {
 // transcript applies session events as the web UI does: a snapshot replaces all, an item replaces the
 // item with its ID or is added, and an append adds text to an item.
 type transcript struct {
+	cliPhase     string
 	children     map[int64]string
 	items        []item
 	running      bool
@@ -248,6 +249,7 @@ type transcript struct {
 }
 
 type sessionEvent struct {
+	Phase                  string                     `json:"phase"`
 	SessionID              int64                      `json:"sessionId"`
 	State                  string                     `json:"state"`
 	Type                   string                     `json:"type"`
@@ -264,6 +266,8 @@ type sessionEvent struct {
 
 func (tr *transcript) apply(ev sessionEvent) {
 	switch ev.Type {
+	case "cli":
+		tr.cliPhase = ev.Phase
 	case "notifications":
 		tr.noticeEvents = append(tr.noticeEvents, ev)
 	case "child":

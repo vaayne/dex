@@ -300,3 +300,30 @@ func TestRemoteDexOARRejectsOldAgentWithoutCapability(t *testing.T) {
 		t.Fatalf("Ping on old agent error = %v, want ErrDexOARUnsupported", err)
 	}
 }
+
+func TestUserReceivesQueuedOARTerminalBeforeDisconnect(t *testing.T) {
+	t.Parallel()
+	client, _ := connectWithDexOAR(t, dexoar.Config{})
+	events := make(chan dexoar.SessionEvent)
+	client.registerDexOARStream("turn", func(ev dexoar.SessionEvent) {
+		select {
+		case events <- ev:
+		case <-t.Context().Done():
+		}
+	})
+	terminal := dexoar.SessionEvent{HandleID: "turn", Event: []byte(`{"kind":"turn_ended"}`)}
+	if !client.oarListeners["turn"].send(terminal) {
+		t.Fatal("terminal event rejected")
+	}
+	client.Close()
+	for _, want := range []string{string(terminal.Event), ""} {
+		select {
+		case ev := <-events:
+			if ev.HandleID != "turn" || ev.Disconnected != (want == "") || string(ev.Event) != want {
+				t.Fatalf("got %+v, want %q", ev, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("missing event %q", want)
+		}
+	}
+}
