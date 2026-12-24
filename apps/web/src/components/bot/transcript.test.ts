@@ -792,8 +792,6 @@ test("a finished turn folds the work before its answer", () => {
   expect(folds(turn("1", [tool("c1", "done", "x"), tool("c2", "done", "y")]))).toEqual(["fold-u1"]);
   // A running step must not disappear in a historical turn fold.
   expect(folds(turn("1", [tool("c1", "running", "x"), narration]))).toEqual([]);
-  // A run-level error stays visible.
-  expect(folds(turn("1", [...work, { kind: "error", id: "e", reason: "boom" }]))).toEqual([]);
   // A queued message after a turn does not prevent folding the finished turn before it.
   const items = [...turn("1", work), queued];
   expect(folds(items)).toEqual(["fold-u1", "fold-c2"]);
@@ -1252,4 +1250,15 @@ test.each([true, false])("each phase shows its own duration in order (running %s
 
   expect(new Set(panels).size).toBe(3);
   expect(html).toMatch(/2\.4 s.*Narration.*3\.7 s.*Verifying.*5\.1 s/s);
+});
+
+test("a terminal error remains visible after both progress disclosures", async () => {
+  const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
+  const stopped: Item[] = [...work, { kind: "error", id: "e", reason: "Build stopped" }];
+
+  expect(folds(stopped)).toEqual(["fold-c1", "fold-c2"]);
+
+  const html = await renderTranscript(stopped, false);
+
+  expect(html).toMatch(/Worked · 1 step.*Narration.*Worked · 1 step.*Show error details/s);
 });

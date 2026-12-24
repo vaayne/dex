@@ -228,17 +228,24 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
 
     const middle = hasFinalAnswer ? body.slice(0, -1) : endedWithoutAnswer ? body : [];
 
+    const terminalError =
+      endedWithoutAnswer && last?.kind === "item" && last.item.kind === "error" ? last : undefined;
+
+    const work = terminalError ? middle.slice(0, -1) : middle;
+
     const allFoldable =
-      middle.length > 0 &&
-      middle.every((block) =>
+      work.length > 0 &&
+      work.every((block) =>
         block.kind === "steps"
           ? !block.steps.some((step) => step.kind === "tool" && step.status === "running")
           : block.item.kind === "assistant",
       );
 
-    if (allFoldable && middle.some(isAssistantText)) {
+    if (allFoldable && work.some(isAssistantText)) {
       if (hasTurnStart) out.push(first);
-      out.push(...splitProcess(first, body, false));
+      out.push(...splitProcess(first, terminalError ? work : body, false));
+
+      if (terminalError) out.push(terminalError);
       start = end;
       continue;
     }
@@ -256,6 +263,7 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
     if (
       (hasFinalAnswer || endedWithoutAnswer) &&
       allFoldable &&
+      !terminalError &&
       (visibleSteps.length >= 2 || singleTerminalFailure)
     ) {
       if (hasTurnStart) out.push(first);
