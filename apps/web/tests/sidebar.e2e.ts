@@ -1092,3 +1092,126 @@ test("limits the recent picker without hiding older matches", async ({ app, brow
   await dialog.getByRole("textbox", "Search bots and sessions").fill("singular earlier");
   await expect(dialog.getByRole("link", /A singular earlier example/)).toBeVisible();
 });
+
+test("keeps the portrait tablet sidebar choice while typing", async ({ app, browser }) => {
+  // Given a touch tablet in portrait with the sidebar collapsed.
+  await app.open("/b/default");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Tablet", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const instance = await chromium.launch();
+
+  try {
+    const page = await instance.newPage({
+      viewport: { width: 768, height: 1152 },
+      hasTouch: true,
+      colorScheme: "dark",
+    });
+
+    await page.goto(new URL(`/b/${bot.id}`, await browser.url()).href);
+    const sidebar = page.locator('aside[aria-label="Sidebar"]:visible');
+    const collapse = sidebar.getByRole("button", { name: "Collapse sidebar" });
+    const show = page.getByRole("button", { name: "Show sidebar", exact: true });
+    await collapse.tap();
+    await show.waitFor();
+
+    async function checkToggle() {
+      const box = (await show.boundingBox())!;
+      const search = (await sidebar.getByRole("button", { name: "Search bots and sessions" }).boundingBox())!;
+
+      for (const item of [
+        search,
+        (await sidebar.locator('a[href="/board"]').boundingBox())!,
+        (await sidebar.locator(`a[href="/b/${bot.id}"]`).boundingBox())!,
+      ]) {
+        expect(Math.abs(box.x + box.width / 2 - item.x - item.width / 2)).toBeLessThan(1);
+      }
+
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      expect(box.y + box.height).toBeLessThanOrEqual(search.y);
+      const header = page.locator(".dex-chat-titlebar");
+      const title = (await header.getByRole("button", { name: /^Switch session:/ }).boundingBox())!;
+      const avatar = (await header.getByRole("link", { name: "Tablet Main chat" }).boundingBox())!;
+
+      for (const item of [title, avatar]) {
+        expect(Math.abs(box.y + box.height / 2 - item.y - item.height / 2)).toBeLessThanOrEqual(1);
+      }
+    }
+
+    await checkToggle();
+    // When the keyboard reduces the height, even below the tablet breakpoint.
+    const composer = page.getByRole("textbox", { name: /^Message / }).first();
+
+    async function checkHeight(height: number, width: number) {
+      await page.setViewportSize({ width: 768, height });
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
+      // Then chat keeps focus and the sidebar keeps its width and toggle.
+      expect((await sidebar.boundingBox())!.width).toBe(width);
+      expect(await (width === 52 ? show : collapse).isVisible()).toBe(true);
+
+      if (width === 52) await checkToggle();
+      expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
+    }
+
+    async function typeAtWidth(width: number) {
+      await composer.tap();
+      await checkHeight(671, width);
+      await checkHeight(500, width);
+      await checkHeight(499, width);
+      await checkHeight(1152, width);
+      await checkHeight(480, width);
+      await checkHeight(1152, width);
+    }
+
+    await typeAtWidth(52);
+    await show.tap();
+    await typeAtWidth(320);
+    await page.addStyleTag({ content: ":root { --dex-safe-top: 24px; --dex-safe-left: 20px; }" });
+    const expanded = (await collapse.boundingBox())!;
+
+    expect(expanded.x).toBeGreaterThanOrEqual(20);
+    expect(expanded.y).toBeGreaterThanOrEqual(24);
+    await collapse.tap();
+    await checkToggle();
+    await composer.tap();
+    await checkHeight(671, 52);
+    await checkHeight(1152, 52);
+    await page.setViewportSize({ width: 960, height: 720 });
+    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(320);
+
+    async function rotateToPortrait() {
+      await composer.tap();
+
+      // The screen rotates while the keyboard still covers the bottom of the page.
+      const session = await page.context().newCDPSession(page);
+
+      await session.send("Emulation.setDeviceMetricsOverride", {
+        width: 768,
+        height: 480,
+        screenWidth: 768,
+        screenHeight: 1152,
+        mobile: false,
+        deviceScaleFactor: 1,
+      });
+      await show.waitFor({ timeout: 3000 });
+      expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
+      await session.send("Emulation.clearDeviceMetricsOverride");
+    }
+
+    await rotateToPortrait();
+    await page.setViewportSize({ width: 1152, height: 768 });
+    await rotateToPortrait();
+    await page.setViewportSize({ width: 768, height: 1152 });
+    await show.waitFor();
+  } finally {
+    await instance.close();
+  }
+});
