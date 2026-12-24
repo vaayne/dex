@@ -20,6 +20,9 @@ import (
 
 const cliSteerKind = "dex.cli.steer"
 
+// ErrSteerUnknown prevents replay after a CLI may have accepted the input.
+var ErrSteerUnknown = errors.New("CLI steer outcome is unknown")
+
 // ErrDexOARNoActiveSession reports that no matching warm or active dex-oar session handle exists.
 var ErrDexOARNoActiveSession = errors.New("no active dex-oar session")
 
@@ -521,13 +524,17 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 		}
 		h.addTurnCleanup(imgCleanup)
 	}
-	return h.api.Input(ctx, dexoar.InputParams{
+	outcome, err := h.api.Input(ctx, dexoar.InputParams{
 		HandleID: h.handleID,
 		Text:     text,
 		Mode:     "steer",
 		InputID:  input.RequestID,
 		Images:   images,
 	})
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, outbound.ErrUnknown) {
+		return outcome, errors.Join(ErrSteerUnknown, err)
+	}
+	return outcome, err
 }
 
 func (a *Bots) recordCLIEntry(ctx context.Context, ref Ref, requestID, kind string, payload any) error {

@@ -276,3 +276,33 @@ func TestUserCannotSwitchRunnerDuringFirstAdmission(t *testing.T) {
 		t.Fatalf("input outcome after the refused switch: %+v", sub)
 	}
 }
+
+func TestUserInputRetriesAfterStalledRunnerOpen(t *testing.T) {
+	t.Parallel()
+	// Given a Runner that blocks its first open until the attempt expires.
+	gate := &gatedOpen{entered: make(chan struct{}), release: make(chan struct{})}
+	r := startNative(t, "echo", func(p runner.Provider) runner.Provider { gate.Provider = p; return gate })
+	defer close(gate.release)
+	r.service.admissionTimeout = time.Second
+	const key = "stalled-open"
+	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", key, Message{Content: "retry me"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: key, Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// When reconciliation starts without a caller deadline.
+	runReconciler(t, r)
+	select {
+	case <-gate.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("input did not reach Runner preparation")
+	}
+
+	// Then the same receipt completes without a manual release or wake.
+	if got := awaitReceipt(t, r, id); got.Status != "done" || got.Answer.String != "echo: retry me" {
+		t.Fatalf("receipt after admission timeout: %+v", got)
+	}
+}
