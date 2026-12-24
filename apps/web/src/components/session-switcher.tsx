@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type Re
 import { defaultFilter } from "cmdk";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, CheckCheck, ChevronRight, GitBranch, Plus, Search, X } from "lucide-react";
+import { Check, CheckCheck, ChevronRight, GitBranch, LayoutGrid, Plus, Search, X } from "lucide-react";
 import {
   listBotsOptions,
   listSessionsOptions,
@@ -44,7 +44,7 @@ import { Input } from "./ui/input";
 import { StatusBadge } from "./ui/status-badge";
 
 const scopeClass =
-  "shrink-0 gap-1 px-2 max-sm:min-w-11 aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground";
+  "size-16 shrink-0 flex-col gap-1 rounded-xl p-1 text-xs aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground";
 
 const groupLabels = { active: "Active", recent: "Recent" } as const;
 
@@ -539,7 +539,7 @@ export function SessionSwitcherPanel({
         <div
           role="group"
           aria-label="Bot scope"
-          className="flex min-w-0 gap-0.5 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:none]"
+          className="flex max-h-35 min-w-0 flex-wrap justify-center gap-1 overflow-y-auto overscroll-contain p-1 [scrollbar-width:none]"
         >
           <Button
             type="button"
@@ -551,6 +551,9 @@ export function SessionSwitcherPanel({
             aria-pressed={!selectedBotId}
             onClick={() => selectScope()}
           >
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted">
+              <LayoutGrid className="size-4" aria-hidden />
+            </span>
             All
           </Button>
           {bots.map((bot) => {
@@ -569,20 +572,22 @@ export function SessionSwitcherPanel({
                 aria-pressed={bot.id === selectedBotId}
                 onClick={() => selectScope(bot.id)}
               >
-                <BotAvatar bot={bot} className="size-5 shrink-0 rounded-full" />
-                <span className="max-w-32 truncate" title={bot.name}>
+                <span className="relative size-8 shrink-0">
+                  <BotAvatar bot={bot} size={32} className="size-8 rounded-full" />
+                  {status ? (
+                    <span
+                      role="img"
+                      aria-label={status === "needs" ? "Needs you" : "Working"}
+                      className={cn(
+                        "absolute right-0 bottom-0 size-2 rounded-full ring-2 ring-popover",
+                        status === "needs" ? "bg-orange-solid" : "bg-green-solid motion-safe:animate-pulse",
+                      )}
+                    />
+                  ) : null}
+                </span>
+                <span className="w-full truncate text-center" title={bot.name}>
                   {bot.name}
                 </span>
-                {status ? (
-                  <span
-                    role="img"
-                    aria-label={status === "needs" ? "Needs you" : "Working"}
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      status === "needs" ? "bg-orange-solid" : "bg-green-solid motion-safe:animate-pulse",
-                    )}
-                  />
-                ) : null}
               </Button>
             );
           })}

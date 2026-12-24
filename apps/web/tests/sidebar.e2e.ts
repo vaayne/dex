@@ -275,7 +275,7 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   const prefix = `Switcher fixture ${randomUUID().slice(0, 8)}`;
 
   const bots = await Promise.all(
-    Array.from({ length: 8 }, (_, index) =>
+    Array.from({ length: 10 }, (_, index) =>
       createBot({
         client,
         body: { name: `${prefix} ${index}`, provider: "faux", modelId: "echo" },
@@ -291,7 +291,33 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   const switcher = browser.locator('[data-testid="session-switcher"]');
   await expect(switcher.getByRole("link", { name: "All sessions · 0" })).toBeVisible();
   const options = screen.getByRole("button", { name: new RegExp(`^Show ${prefix}`) });
-  await expect(options).toHaveCount(8);
+  await expect(options).toHaveCount(10);
+  const scope = switcher.getByRole("group", "Bot scope");
+
+  async function checkRows(columns: number) {
+    const rows = await browser.evaluate(() => {
+      const group = document.querySelector('[aria-label="Bot scope"]')!;
+      const bounds = group.getBoundingClientRect();
+      const lines = new Map<number, DOMRect[]>();
+
+      for (const button of group.querySelectorAll("button")) {
+        const rect = button.getBoundingClientRect();
+        lines.set(rect.top, [...(lines.get(rect.top) ?? []), rect]);
+      }
+
+      return Array.from(lines.values(), (line) => ({
+        count: line.length,
+        offset: line[0]!.left + line.at(-1)!.right - bounds.left - bounds.right,
+      }));
+    });
+
+    expect(rows[0]?.count).toBe(columns);
+    expect(rows.length).toBeGreaterThan(1);
+
+    for (const row of rows) expect(Math.abs(row.offset)).toBeLessThan(2);
+  }
+
+  await checkRows(7);
   const last = options.last();
   await last.click({ timeout: 5000 });
   await expect(last).toHaveAttribute("aria-pressed", "true");
@@ -302,12 +328,17 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${first.id}`);
   await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
+  await checkRows(5);
   const input = switcher.getByRole("textbox");
   await input.press("Control+j");
   await input.press("ArrowLeft");
   const selected = browser.locator('[aria-label="Bot scope"] button[aria-pressed="true"]');
   await expect(selected).not.toHaveAttribute("aria-label", "Show all bots");
   const box = (await selected.boundingBox())!;
+  const bounds = (await scope.boundingBox())!;
+  expect(bounds.height).toBeLessThan(box.height * 3);
+  expect(box.y).toBeGreaterThanOrEqual(bounds.y);
+  expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await last.click({ timeout: 5000 });
