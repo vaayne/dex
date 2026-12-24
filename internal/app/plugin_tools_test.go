@@ -149,7 +149,7 @@ func TestUserTogglesEventsAndToolsTogetherAndKeepsGrants(t *testing.T) {
 		webhook() { return {response:{status:204}, events:[]}; },
 		tools:`, 1)
 
-	// Given a dual-module package with an active Source and a granted tool.
+	// Given a dual-module package with an active subscription and a granted tool.
 	installPluginFixture(t, d, manifest, script)
 	setEnabled := func(enabled bool) {
 		t.Helper()

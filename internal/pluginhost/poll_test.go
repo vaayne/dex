@@ -56,7 +56,7 @@ type feed struct {
 	mu       sync.Mutex
 	pages    map[int]string
 	requests []string
-	// before runs in the request, before the response. A test can change the Source here.
+	// before runs in the request, before the response. A test can change the subscription here.
 	before func(r *http.Request)
 }
 
@@ -103,7 +103,7 @@ type pollHost struct {
 	source api.EventSubscription
 }
 
-// newPollHost installs and enables a poll plugin with one Source that has a Task Bot.
+// newPollHost installs and enables a poll plugin with one subscription that has a Task Bot.
 func newPollHost(t *testing.T) *pollHost {
 	t.Helper()
 	ctx := t.Context()
@@ -285,7 +285,7 @@ func TestUserPollsAPageThatCommitsWholeOrNotAtAll(t *testing.T) {
 		t.Fatalf("the valid page did not commit with its cursor: %d Events, cursor %q, error %q", n, h.cursor(), h.lastError())
 	}
 	if n := h.count("SELECT count(*) FROM tasks"); n != 0 {
-		t.Fatalf("Source collection created %d Tasks", n)
+		t.Fatalf("Event collection created %d Tasks", n)
 	}
 
 	// When the next page repeats both Events.
@@ -325,7 +325,7 @@ func TestUserPollResultIsDiscardedWhenTheSourceChanges(t *testing.T) {
 	ctx := t.Context()
 	h.feed.set(1, `{"events":[`+item("a", "1")+`],"cursor":{"page":2}}`)
 
-	// When the Owner edits the Source while the plugin waits for the upstream response.
+	// When the Owner edits the subscription while the plugin waits for the upstream response.
 	h.feed.before = func(*http.Request) {
 		h.feed.before = nil
 		settings := api.EventSubscriptionSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "edited": true}}
@@ -337,14 +337,14 @@ func TestUserPollResultIsDiscardedWhenTheSourceChanges(t *testing.T) {
 		t.Fatalf("a stale poll committed: %d Events, cursor %q", n, h.cursor())
 	}
 
-	// When the Owner disables the Source, the poll does not run.
+	// When the Owner disables the subscription, the poll does not run.
 	settings := api.EventSubscriptionSettings{Name: "Feed", Enabled: false, Config: api.PluginConfig{"origin": h.feed.srv.URL}}
 	h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{SubscriptionId: h.source.Id, Body: &settings}))
 	h.clock = h.clock.Add(time.Hour)
 	before := len(h.feed.seen())
 	h.PollDue(ctx)
 	if got := h.feed.seen(); len(got) != before {
-		t.Fatalf("a disabled Source polled: %v", got)
+		t.Fatalf("a disabled subscription polled: %v", got)
 	}
 }
 
@@ -375,7 +375,7 @@ func TestUserPluginFetchReachesOnlyApprovedOrigins(t *testing.T) {
 	h := newPollHost(t)
 	ctx := t.Context()
 
-	// Given a Source config that points the plugin at an origin that the Owner did not approve.
+	// Given a subscription config that points the plugin at an origin that the Owner did not approve.
 	settings := api.EventSubscriptionSettings{Name: "Feed", Enabled: true, Config: api.PluginConfig{"origin": h.feed.srv.URL, "url": "https://unapproved.example"}}
 	h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{SubscriptionId: h.source.Id, Body: &settings}))
 	h.PollDue(ctx)

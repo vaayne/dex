@@ -20,7 +20,7 @@ func TestUserTunesAnIsolatedEventSession(t *testing.T) {
 	conn := controlWriteDB(t, dir)
 	subscription := uuid.NewV7().String()
 
-	// Given an enabled Source with a dedicated Event Session.
+	// Given an enabled subscription with a dedicated Event Session.
 	if _, err := conn.ExecContext(ctx, `INSERT INTO plugins(name, enabled) VALUES ('fixture', 1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestUserTunesAnIsolatedEventSession(t *testing.T) {
 	}
 	d.must(t, http.MethodGet, subscriptionPath+"/session", nil, &view)
 	if !view.ReadOnly {
-		t.Fatal("deleted Source history did not become read-only")
+		t.Fatal("deleted subscription history did not become read-only")
 	}
 	d.must(t, http.MethodPost, sessionPath(view.SessionId, "messages"),
 		map[string]string{"id": uuid.NewV7().String(), "text": "Try to change deleted history"}, nil, http.StatusBadRequest)

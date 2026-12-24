@@ -96,7 +96,7 @@ func TestUserTracksAGitHubReviewOnceByWebhookAndPoll(t *testing.T) {
 		t.Fatalf("the Owner must see the network origin for polling: %+v", manifest)
 	}
 
-	// When the Owner installs the plugin and adds a Source for one repository and PR.
+	// When the Owner installs the plugin and adds a subscription for one repository and PR.
 	admin(http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("github")}, nil, http.StatusOK)
 	admin(http.MethodPut, pluginSettings+"/github/enabled", api.PluginEnableInput{Enabled: true}, nil, http.StatusOK)
 	subscriptions := "/api/settings/events"
@@ -153,7 +153,7 @@ func TestUserTracksAGitHubReviewOnceByWebhookAndPoll(t *testing.T) {
 		t.Fatalf("new events must stay off Board, got %d holds", n)
 	}
 	if _, auth := fake.seen(); len(auth) == 0 || auth[0] != "Bearer "+apiToken {
-		t.Fatal("the poll did not use the Source token")
+		t.Fatal("the poll did not use the subscription token")
 	}
 
 	// Further reviews and suites must not create Tasks or holds.

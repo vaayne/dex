@@ -256,7 +256,7 @@ export function deriveMonitorStripView(
         scheduledMonitor.type === "check"
           ? "Check"
           : scheduledMonitor.type === "event"
-            ? "Source event"
+            ? "Event"
             : "Reminder";
 
       preview = {
@@ -730,7 +730,7 @@ function MonitorItem({
           ) : item.type === "check" ? (
             "Check"
           ) : item.type === "event" ? (
-            "Source event"
+            "Event"
           ) : (
             "Reminder"
           )}

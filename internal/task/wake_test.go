@@ -12,12 +12,12 @@ import (
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
-func TestUserCollectsConcurrentSourceEventsWithoutStartingTasks(t *testing.T) {
+func TestUserCollectsConcurrentEventDeliveriesWithoutStartingTasks(t *testing.T) {
 	conn, _, svc := openBoardTest(t)
 	events := event.New(conn, svc)
 	var wg sync.WaitGroup
 	for i := range 5 {
-		wg.Go(func() { collectSourceEvent(t, events, fmt.Sprint(i)) })
+		wg.Go(func() { collectEventDelivery(t, events, fmt.Sprint(i)) })
 	}
 	wg.Wait()
 	var count int
@@ -56,7 +56,7 @@ func TestUserTaskWakeTracksTheLatestTimelineEntry(t *testing.T) {
 	}
 }
 
-func collectSourceEvent(t *testing.T, events *event.Service, key string) {
+func collectEventDelivery(t *testing.T, events *event.Service, key string) {
 	t.Helper()
 	r, err := events.Accept(t.Context(), event.Event{
 		SubscriptionID: "source", BotID: "assignee", ReceiptKey: key, ChangeKey: key, Type: "opened", Objects: []event.Object{{Type: "issue", Key: key}},

@@ -18,7 +18,7 @@ type Object struct {
 	Key  string `json:"key"`
 }
 
-// Wait describes a trusted Source event condition for an event Monitor.
+// Wait describes a trusted Event condition for an event Monitor.
 type Wait struct {
 	Namespace, Type, Revision string
 	Object                    Object

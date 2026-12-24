@@ -20,7 +20,7 @@ func TestUserEventHistoryStaysOutsideTheSessionSwitcher(t *testing.T) {
 	r := startNative(t, "echo")
 	ctx := t.Context()
 	// Given an Event Session and an existing Main.
-	event, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "event:source-test", Title: "Source", CreatedAt: 1})
+	event, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "event:source-test", Title: "subscription", CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestUserEventHistoryStaysOutsideTheSessionSwitcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Then the Source history remains available by its dedicated session ID.
+	// Then the subscription history remains available by its dedicated session ID.
 	for _, session := range sessions {
 		if session.ID == event.ID {
 			t.Fatal("event history appeared in the ordinary session list")
@@ -80,7 +80,7 @@ func storeFixtureEvent(t *testing.T, r *nativeTest, id, title, summary string) {
 
 func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"active Source", "revoked Source", "revoked Plugin"} {
+	for _, name := range []string{"active subscription", "revoked subscription", "revoked Plugin"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := startNative(t, "echo")
@@ -117,8 +117,8 @@ func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 				t.Fatalf("reports before settlement = %d", n)
 			}
 			switch name {
-			case "revoked Source":
-				// A disable and an enable update the Source generation twice.
+			case "revoked subscription":
+				// A disable and an enable update the subscription generation twice.
 				if _, err := r.conn.ExecContext(ctx, `UPDATE event_subscriptions SET generation = generation + 2 WHERE id = 'fixture'`); err != nil {
 					t.Fatal(err)
 				}
@@ -136,7 +136,7 @@ func TestUserEventBatchReportsOnlyAfterSettlement(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if name != "active Source" {
+			if name != "active subscription" {
 				if n := count(); n != 0 {
 					t.Fatalf("revoked batch delivered %d reports", n)
 				}
@@ -319,7 +319,7 @@ func TestUserEventReportWaitsWhileMainIsBusy(t *testing.T) {
 
 	// When a report arrives, it waits outside the active Owner turn.
 	const reportID = "report"
-	if err := insertEventInput(ctx, r.q, main.ID, reportID, db.SourceEventReport, "Cited Source Event", time.Now().UnixMilli()); err != nil {
+	if err := insertEventInput(ctx, r.q, main.ID, reportID, db.SourceEventReport, "Cited Event", time.Now().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.service.reconcileSession(ctx, main.ID, reportID); !errors.Is(err, engine.ErrBusy) {
@@ -341,7 +341,7 @@ func TestUserOnlyMatchedMonitorEventsSkipSorting(t *testing.T) {
 			seedEventSubscription(t, r)
 			_, call := taskParent(t, r)
 
-			// Three Events can arrive from the same Source. The Monitor waits for one revision.
+			// Three Events can arrive from the same subscription. The Monitor waits for one revision.
 			now := time.Now()
 			intake := event.New(r.conn, nil)
 			accept := func(revision string) string {
@@ -349,7 +349,7 @@ func TestUserOnlyMatchedMonitorEventsSkipSorting(t *testing.T) {
 				receipt, err := intake.Accept(ctx, event.Event{
 					SubscriptionID: "fixture", BotID: "bot", ReceiptKey: revision, ChangeKey: revision,
 					Type: "check_suite.passed", Revision: revision, Objects: []event.Object{{Type: "pull", Key: "1"}},
-					OccurredAt: now.UnixMilli(), Title: "CI passed", Summary: "Trusted Source",
+					OccurredAt: now.UnixMilli(), Title: "CI passed", Summary: "Trusted subscription",
 					TrustedMonitor: true,
 				})
 				if err != nil {

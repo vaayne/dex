@@ -192,7 +192,7 @@ func accept(ctx context.Context, q *sqlc.Queries, event Event, refs string) (Rec
 	return Receipt{EventID: id}, nil
 }
 
-// ClearExpiredBodies clears display fields of unreferenced Source events after 30 days.
+// ClearExpiredBodies clears display fields of unreferenced Events after 30 days.
 func (s *Service) ClearExpiredBodies(ctx context.Context, now time.Time) (int64, error) {
 	return s.q.ClearExpiredEventBodies(ctx, now.Add(-30*24*time.Hour).UnixMilli())
 }

@@ -21,7 +21,7 @@ func TestUserPreviewsAndDeletesAnEventSubscriptionWhileKeepingHistory(t *testing
 	req := api.GetEventSubscriptionSessionRequestObject{SubscriptionId: h.source.Id}
 	h.feed.set(1, `{"events":[`+item("a", "1")+`],"cursor":{"page":2}}`)
 
-	// Given a Source with an available poll page, preview returns data without recording it.
+	// Given a subscription with an available poll page, preview returns data without recording it.
 	resp, err := h.PreviewEventSubscription(ctx, api.PreviewEventSubscriptionRequestObject(req))
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func TestUserPreviewsAndDeletesAnEventSubscriptionWhileKeepingHistory(t *testing
 		t.Fatalf("preview changed intake state or omitted data: %+v", data)
 	}
 
-	// When normal intake records the page and the Owner deletes the Source.
+	// When normal intake records the page and the Owner deletes the subscription.
 	h.PollDue(ctx)
 	original, err := h.EventSubscriptionSession(ctx, req.SubscriptionId)
 	if err != nil || original.SessionId == 0 || original.ReadOnly {
@@ -51,7 +51,7 @@ func TestUserPreviewsAndDeletesAnEventSubscriptionWhileKeepingHistory(t *testing
 		t.Fatalf("want the retained event, got %+v", got)
 	}
 	if secrets, err := h.subscriptionSecrets(ctx, req.SubscriptionId); err != nil || len(secrets) != 0 {
-		t.Fatalf("deleted Source still has credentials, or could not verify deletion: %v", err)
+		t.Fatalf("deleted subscription still has credentials, or could not verify deletion: %v", err)
 	}
 }
 
@@ -116,7 +116,7 @@ func TestUserKeepsSubscriptionCredentialsSeparateAfterReload(t *testing.T) {
 		Name: "feed", Secret: "token", Body: &api.PluginSecretInput{Value: new("synthetic-tools-credential")},
 	}))
 
-	// A credential with the same name in Tools cannot replace the Source credential.
+	// A credential with the same name in Tools cannot replace the subscription credential.
 	h.feed.before = func(r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer synthetic-feed-token" {
 			t.Error("poll did not use its subscription credential")
@@ -125,7 +125,7 @@ func TestUserKeepsSubscriptionCredentialsSeparateAfterReload(t *testing.T) {
 	h.feed.set(1, `{"events":[`+item("a", "1")+`]}`)
 	h.PollDue(ctx)
 	if h.events() != 1 {
-		t.Fatalf("reloaded Source did not collect, got %d events", h.events())
+		t.Fatalf("reloaded subscription did not collect, got %d events", h.events())
 	}
 }
 

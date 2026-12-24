@@ -131,12 +131,12 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 		name, bot, source, event, change string
 	}{
 		{"other Bot", "other", "source", "event", ""},
-		{"other Source", "bot", "other", "event", ""},
+		{"other subscription", "bot", "other", "event", ""},
 		{"injected URL", "bot", "source", "event", `UPDATE events SET source_url = 'https://evil.example/owner/repo/pull/7'`},
 		{"injected PR", "bot", "source", "event", `UPDATE events SET source_url = 'https://github.com/owner/repo/pull/7', objects = '[{"type":"pull_request","key":"7?redirect=x"}]'`},
 		{"moved repository", "bot", "source", "event", `UPDATE events SET objects = '[{"type":"pull_request","key":"7"}]'; UPDATE event_subscriptions SET config = '{"repository":"owner/other"}'`},
-		{"collect-only Source", "bot", "source", "event", `UPDATE event_subscriptions SET config = '{"repository":"owner/repo"}', mode = 'collect'`},
-		{"disabled Source", "bot", "source", "event", `UPDATE event_subscriptions SET mode = 'realtime', enabled = 0`},
+		{"collect-only subscription", "bot", "source", "event", `UPDATE event_subscriptions SET config = '{"repository":"owner/repo"}', mode = 'collect'`},
+		{"disabled subscription", "bot", "source", "event", `UPDATE event_subscriptions SET mode = 'realtime', enabled = 0`},
 		{"other installed package", "bot", "source", "event", `INSERT INTO plugins(name, enabled) VALUES ('other', 1); UPDATE event_subscriptions SET enabled = 1, plugin_name = 'other'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

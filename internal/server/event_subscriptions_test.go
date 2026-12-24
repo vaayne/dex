@@ -36,7 +36,7 @@ func TestUserEventSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testing
 	}
 	t.Cleanup(func() { _ = host.Close() })
 
-	// Given an installed Source with a webhook, use the actual HTTP router.
+	// Given an installed subscription with a webhook, use the actual HTTP router.
 	_, err = host.InstallPlugin(ctx, api.InstallPluginRequestObject{Body: &api.PluginPackageInput{Builtin: new("test")}})
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestUserEventSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testing
 		t.Fatal(err)
 	}
 	subscription, err := host.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: &api.CreateEventSubscriptionInput{
-		Plugin: "test", BotId: "test", Name: "Test Source", Enabled: true, Config: api.PluginConfig{},
+		Plugin: "test", BotId: "test", Name: "Test subscription", Enabled: true, Config: api.PluginConfig{},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestUserEventSettingsRequireOwnerAccessAndWebhookUsesItsOwnRoute(t *testing
 	const owner = "synthetic-owner"
 	router := New(Config{PluginHost: host, Token: owner})
 
-	// Settings require Owner access. Webhook delivery goes to the Source handler.
+	// Settings require Owner access. Webhook delivery goes to the subscription handler.
 	for _, route := range []struct {
 		method, path, token string
 		want                int

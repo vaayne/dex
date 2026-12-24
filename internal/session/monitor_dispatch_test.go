@@ -436,8 +436,8 @@ func TestUserEventMonitorKeepsTimelyMatchAfterDeadline(t *testing.T) {
 			}
 			wake, err := r.q.GetSubmission(ctx, "monitor:"+id+":1")
 			if wantState == "fired" {
-				if err != nil || !strings.Contains(wake.Content, "[Source event observed:") {
-					t.Errorf("missing Source event wake: %+v, %v", wake, err)
+				if err != nil || !strings.Contains(wake.Content, "[Event observed:") {
+					t.Errorf("missing Event wake: %+v, %v", wake, err)
 				}
 			} else if !errors.Is(err, sql.ErrNoRows) {
 				t.Errorf("Monitor queued a wake in state %q: %+v, %v", wantState, wake, err)

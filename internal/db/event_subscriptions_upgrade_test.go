@@ -24,7 +24,7 @@ func TestUserKeepsRSSHistoryAcrossEventSubscriptionRename(t *testing.T) {
 	}
 
 	// Given an RSS subscription on the previous schema with saved poll and sorting state.
-	const previous = 20261224120000
+	const previous = 20261224130000
 	if _, err := provider.UpTo(ctx, previous); err != nil {
 		t.Fatal(err)
 	}
