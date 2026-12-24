@@ -106,7 +106,7 @@ test("a running Session stays listed after it finishes so its row updates in pla
   expect(done[0]?.session.activity?.state).toBe("done");
 });
 
-test("groups and filters complete subtrees, prioritizes active work, and searches across all categories", () => {
+test("groups complete subtrees, prioritizes active work, and searches across all categories", () => {
   const now = new Date(2026, 11, 22, 12).getTime();
   const earlier = new Date(2026, 11, 20, 12).getTime();
 
@@ -136,7 +136,6 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
     query: "",
     recent: new Set(["default:6"]),
     attentionTasks,
-    filter: "all" as const,
   };
 
   const full = switcherView(rows, options);
@@ -182,20 +181,11 @@ test("groups and filters complete subtrees, prioritizes active work, and searche
     badgeStatus: "needs_attention",
   });
 
-  const chats = switcherView(rows, { ...options, filter: "chats" });
-  expect(chats.groups.active.map(({ root }) => root.session.id)).toContain(1);
-  expect(chats.groups.recent.map(({ root }) => root.session.id)).toEqual([5]);
-  const tasks = switcherView(rows, { ...options, filter: "tasks" });
-  expect(tasks.groups.active.map(({ root }) => root.session.id)).toEqual([10, 8, 1]);
-  expect(tasks.groups.recent.map(({ root }) => root.session.id)).toEqual([3]);
-
-  const results = switcherView(rows, { ...options, filter: "chats", query: "t-147" });
+  const results = switcherView(rows, { ...options, query: "t-147" });
   expect(results.matches.map(switcherTaskKey)).toEqual(["T-147"]);
-  expect(
-    switcherView(rows, { ...options, filter: "tasks", query: "Session 5" }).matches.map(
-      (row) => row.session.id,
-    ),
-  ).toEqual([5]);
+  expect(switcherView(rows, { ...options, query: "Session 5" }).matches.map((row) => row.session.id)).toEqual(
+    [5],
+  );
 });
 
 test("cycles across three same-Bot sessions without ping-ponging or crossing Bots", () => {
@@ -269,7 +259,6 @@ test("All bots groups a cross-Bot child under its parent once, using the executi
 
   const view = switcherView(rows, {
     query: "",
-    filter: "all",
     now: 0,
     recent: new Set(),
   });
@@ -293,7 +282,6 @@ test("All bots ranks full titles first, then relevance, then recency without dro
 
   const result = switcherView(rows, {
     query: "Quarterly audit",
-    filter: "all",
     now: 0,
     recent: new Set(),
     score: (row, term) => scoreGlobalSession(row, term, row.id === 6 ? "Quarterly audit Bot" : "Dex"),

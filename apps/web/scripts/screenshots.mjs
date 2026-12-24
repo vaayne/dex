@@ -14,7 +14,7 @@ async function captureGlobal(page, size, theme) {
   await page.getByTestId("session-switcher").waitFor({ state: "hidden" });
   await page.keyboard.press("Meta+k");
   const panel = page.getByTestId("session-switcher");
-  await panel.getByRole("button", { name: "Switch Bot: All bots" }).waitFor();
+  await panel.getByRole("button", { name: "Show all bots", pressed: true }).waitFor();
   await panel.getByRole("link", { name: /^All sessions · / }).waitFor();
   await page.screenshot({ path: `${out}/global-${size}-${theme}.png`, animations: "disabled" });
 }

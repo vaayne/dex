@@ -11,6 +11,7 @@ const shortcuts = [
   ["Cycle sessions", "⌘ [ / ⌘ ]"],
   ["Move in a list", "↑ / ↓"],
   ["Move in search results", "Ctrl P / Ctrl N"],
+  ["Switch Bot in search", "Ctrl ← / →"],
   ["Toggle current Bot in search", "Ctrl J"],
   ["Open selection", "Enter"],
   ["Close or clear selection", "Esc"],

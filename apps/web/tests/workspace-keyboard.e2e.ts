@@ -9,7 +9,7 @@ test("Command J opens all bots outside chat", async ({ app, browser, screen }) =
   await expect(screen.getByRole("heading", "Board")).toBeVisible();
   await browser.keyboard.press("Meta+j");
   await expect(screen.getByRole("dialog")).toBeVisible();
-  await expect(screen.getByRole("button", "Switch Bot: All bots")).toBeVisible();
+  await expect(screen.getByRole("button", "Show all bots")).toHaveAttribute("aria-pressed", "true");
   await browser.keyboard.press("Escape");
   await expect(screen.getByRole("dialog")).toBeHidden();
 });

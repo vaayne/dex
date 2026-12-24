@@ -40,7 +40,9 @@ state from the Runner list. The user can close the drawer while Dex waits.
 The Shell owns one search dialog for Web and native commands. The sidebar
 and `⌘K` open All bots. The Chat title and `⌘J` select the Bot from the
 route. Outside a Bot route, `⌘J` opens All bots. The scope selector changes
-the results in place. On a Bot route, press `Ctrl+J` in the search field to
+the results in place. Use Left and Right in an empty search field to cycle
+through All and the Bots. With text in the field, hold Control to switch Bots
+and keep the query. Tab moves between controls. On a Bot route, press `Ctrl+J` in the search field to
 switch between that Bot and All bots. The dialog focuses the field on open.
 Both scopes use the same search ranking and show the Bot name on each Session.
 The scope filters Bots, Sessions, and the All sessions link. Workspace pages

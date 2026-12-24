@@ -15,39 +15,42 @@ test("opens one focused palette with either shortcut and navigates to a workspac
   const trigger = screen.getByRole("button", /^Switch session: Dex/);
   const panel = screen.getByRole("dialog", "Search bots and sessions");
   const input = panel.getByRole("textbox", "Search bots and sessions");
-  const scope = panel.getByRole("button", /^Switch Bot:/);
+  const all = panel.getByRole("button", "Show all bots");
+  const dex = panel.getByRole("button", "Show Dex sessions", { exact: true });
 
-  // When the user opens the Bot shortcut, scope can be changed without a pointer.
   await trigger.press("Meta+j");
   await expect(input).toBeFocused();
-  await expect(scope).toHaveAttribute("aria-label", "Switch Bot: Dex");
-  await expect(panel.getByRole("link", "Board", { exact: true })).toBeVisible();
-  await input.press("Control+j");
-  await expect(scope).toHaveAttribute("aria-label", "Switch Bot: All bots");
-  await input.press("Control+j");
-  await expect(scope).toHaveAttribute("aria-label", "Switch Bot: Dex");
+  await expect(dex).toHaveAttribute("aria-pressed", "true");
+  await input.press("Tab");
+  await expect(panel.getByRole("button", "New session", { exact: true })).toBeFocused();
+  await browser.keyboard.press("Shift+Tab");
   await expect(input).toBeFocused();
-  await browser.keyboard.press("Tab"); // New
-  await browser.keyboard.press("Tab"); // All
-  await browser.keyboard.press("Tab"); // Chats
-  await browser.keyboard.press("Tab"); // Tasks
-  await browser.keyboard.press("Tab"); // Scope
-  await expect(scope).toBeFocused();
-  await scope.press("Enter");
-  await screen.getByRole("button", "Show all bots").press("Enter");
-  await expect(scope).toHaveAttribute("aria-label", "Switch Bot: All bots");
+  await expect(panel.getByTestId("switcher-pinned-main").getByRole("link")).toHaveAttribute(
+    "data-palette-active",
+    "true",
+  );
+  await input.press("Control+j");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await input.press("ArrowLeft");
+  await expect(all).toHaveAttribute("aria-pressed", "false");
+  await input.press("ArrowRight");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await input.fill("Board");
+  await input.press("ArrowLeft");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await input.press("Control+ArrowLeft");
+  await expect(all).toHaveAttribute("aria-pressed", "false");
+  await expect(input).toHaveValue("Board");
+  await expect(input).toBeFocused();
   await expect(panel.getByRole("link", "Board", { exact: true })).toBeVisible();
-  await scope.press("Enter");
-  await screen.getByRole("button", "Show Dex sessions", { exact: true }).press("Enter");
-  await expect(scope).toHaveAttribute("aria-label", "Switch Bot: Dex");
-  await scope.press("Escape");
+  await input.press("Escape");
   await expect(panel).toBeHidden();
   await expect(trigger).toBeFocused();
 
   // Then global search opens the same panel in All bots and includes workspace routes.
   await trigger.press("Meta+k");
   await expect(input).toBeFocused();
-  await expect(scope).toHaveAttribute("aria-label", "Switch Bot: All bots");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByRole("button", "New session", { exact: true })).toBeVisible();
   await expect(panel.getByTestId("switcher-pinned-main").getByRole("link")).toHaveAttribute(
     "href",

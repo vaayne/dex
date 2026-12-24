@@ -131,8 +131,9 @@ scopes and pin All sessions at the bottom.
 
 Show Main chat, active trees, and recent history. Give active rows a live
 status dot and a status label. Keep titles wide enough for CJK text.
-Chats includes active trees. Tasks shows trees with a Task key on any
-node. Open active trees and trees that contain the current Session by default.
+Show All and the Bot names in one horizontal row. Scroll the selected Bot
+into view. Keep Task keys searchable alongside chat titles. Highlight the
+first result on open. Expand active trees and the current Session tree.
 Collapse other trees with a clear branch count control. Indent child rows
 along one left rail. Show a Task key on root rows and flat search results.
 Search across all categories. Show relative times and live status signals.

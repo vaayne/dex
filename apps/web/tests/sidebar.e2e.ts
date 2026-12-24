@@ -290,28 +290,29 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
   const switcher = browser.locator('[data-testid="session-switcher"]');
   await expect(switcher.getByRole("link", { name: "All sessions · 0" })).toBeVisible();
-  const disclosure = switcher.getByRole("button", { name: /^Switch Bot:/ });
-  await disclosure.click();
   const options = screen.getByRole("button", { name: new RegExp(`^Show ${prefix}`) });
   await expect(options).toHaveCount(8);
   const last = options.last();
-  const name = (await last.getAttribute("aria-label"))!.slice(5, -" sessions".length);
   await last.click({ timeout: 5000 });
-  await expect(disclosure).toHaveAttribute("aria-label", `Switch Bot: ${name}`);
-  await disclosure.click();
-  await last.press("Escape");
-  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-  await expect(disclosure).toBeFocused();
-  await expect(switcher).toBeVisible();
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await expect(switcher.getByRole("textbox")).toBeFocused();
   await browser.keyboard.press("Escape");
   await expect(switcher).toBeHidden();
 
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${first.id}`);
   await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
-  await disclosure.click();
+  const input = switcher.getByRole("textbox");
+  await input.press("Control+j");
+  await input.press("ArrowLeft");
+  const selected = browser.locator('[aria-label="Bot scope"] button[aria-pressed="true"]');
+  await expect(selected).not.toHaveAttribute("aria-label", "Show all bots");
+  const box = (await selected.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
   await last.click({ timeout: 5000 });
-  await expect(disclosure).toHaveAttribute("aria-label", `Switch Bot: ${name}`);
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await expect(switcher.getByRole("textbox")).toBeFocused();
   await expect(switcher).toBeVisible();
 });
 
@@ -392,19 +393,8 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
     const switcher = browser.locator('[data-testid="session-switcher"]');
     await expect(switcher.getByRole("button", { name: "New session", exact: true })).toBeVisible();
-    const botDropdown = switcher.getByRole("button", { name: /^Switch Bot:/ });
     await expect(switcher.getByRole("link", "Back to Dex")).toHaveCount(0);
-    await botDropdown.click();
-    await browser.keyboard.press("Escape");
-    await expect(botDropdown).toHaveAttribute("aria-expanded", "false");
-    await expect(botDropdown).toBeFocused();
-    await botDropdown.click();
     const botOption = screen.getByRole("button", { name: `Show ${bot.name} sessions` });
-    const panelBox = (await switcher.boundingBox())!;
-    const optionBox = (await botOption.boundingBox())!;
-
-    expect(optionBox.x).toBeGreaterThanOrEqual(panelBox.x);
-    expect(optionBox.x + optionBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
     await botOption.click();
     await expect(switcher.getByRole("link", `Open ${bot.name}`)).toBeVisible();
 
@@ -443,15 +433,12 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
 
     // Search filters the same tree and returns every match, with a clear empty state.
     const search = switcher.getByRole("textbox", "Search bots and sessions");
-    await switcher.getByRole("button", "Tasks", { exact: true }).click();
-    await expect(runningRow).toHaveCount(0);
     await search.fill(`Session #${running.id}`);
     await expect(runningRow).toBeVisible();
 
     await search.fill("no-such-session");
     await expect(switcher.getByText("No matching sessions.", { exact: true })).toBeVisible();
     await switcher.getByRole("button", "Clear search", { exact: true }).click();
-    await switcher.getByRole("button", "Chats", { exact: true }).click();
     await expect(runningRow).toBeVisible();
     await sendWork(unreadSession.id, 'bash {"command":"echo another-unread-result"}');
     await awaitDone(unreadSession.id);
@@ -465,7 +452,6 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
 
     // New session uses secondary emphasis and opens the created Session.
     await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
-    await botDropdown.click();
     await screen.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
 
     const newSessionButton = browser

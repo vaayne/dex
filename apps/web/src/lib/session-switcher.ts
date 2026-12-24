@@ -173,8 +173,6 @@ export function switcherSessionState(session: Session, now: number): SessionStat
   return sessionState(session, now);
 }
 
-export type SwitcherFilter = "all" | "chats" | "tasks";
-
 export const switcherGroups = ["active", "recent"] as const;
 
 type SwitcherGroup = (typeof switcherGroups)[number];
@@ -327,7 +325,6 @@ export function switcherView(
   rows: readonly SwitcherSession[],
   {
     query,
-    filter,
     now,
     recent,
     current,
@@ -335,7 +332,6 @@ export function switcherView(
     score,
   }: {
     query: string;
-    filter: SwitcherFilter;
     now: number;
     recent: ReadonlySet<string>;
     current?: string;
@@ -352,7 +348,6 @@ export function switcherView(
   for (const root of tree) {
     const descendants = flattenSwitcherTree(root.children);
     const subtree = [root, ...descendants];
-    const isTask = subtree.some(({ session }) => !!session.taskKey);
     const unread = subtree.some(({ session }) => switcherUnread(session, sessionState(session, now), recent));
 
     let priority = Number.POSITIVE_INFINITY;
@@ -368,10 +363,6 @@ export function switcherView(
     const active = priority !== Number.POSITIVE_INFINITY;
     const updatedAt = subtree.reduce((latest, { session }) => Math.max(latest, session.updatedAt), 0);
     const group = active ? "active" : "recent";
-
-    if (filter === "tasks" && !isTask) continue;
-
-    if (filter === "chats" && isTask && !active) continue;
 
     groups[group].push({
       root,

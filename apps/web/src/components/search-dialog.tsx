@@ -13,7 +13,9 @@ type SearchDialogProps = {
 };
 
 const title = "Search bots and sessions";
-const instructions = "Use Up and Down to select a result and Enter to open it. Tab moves between controls.";
+
+const instructions =
+  "Use Left and Right to switch Bots. Hold Control if the field has text. Use Up and Down to select a result and Enter to open it. Tab moves between controls.";
 
 export function SearchDialog({ open, ...props }: SearchDialogProps) {
   return open ? <OpenPalette {...props} /> : null;

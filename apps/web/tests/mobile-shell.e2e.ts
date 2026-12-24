@@ -701,13 +701,8 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
 
   await screen.getByRole("button", /^Switch session: Share target/).click();
   const sheet = screen.getByRole("dialog", "Search bots and sessions");
-  const bots = sheet.getByRole("button", "Switch Bot: Share target", { exact: true });
-  await bots.click();
-  await expect(bots).toHaveAttribute("aria-expanded", "true");
-  await back();
-  await expect(bots).toHaveAttribute("aria-expanded", "false");
-  await expect(bots).toBeFocused();
-  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", "Show all bots").click();
+  await expect(sheet.getByRole("button", "Show all bots")).toHaveAttribute("aria-pressed", "true");
   await back();
   await expect(sheet).toBeHidden();
   await expect(browser).toHaveURL(target);
