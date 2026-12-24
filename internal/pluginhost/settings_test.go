@@ -49,7 +49,7 @@ func checkRestoredAccess(t *testing.T, shared bool) {
 	};`
 	h.install(original, script)
 	if shared {
-		h.must(h.SetPluginToolScope(ctx, api.SetPluginToolScopeRequestObject{Name: "feed", Body: &api.PluginToolScope{Shared: true}}))
+		h.must(h.SetPluginToolScope(ctx, api.SetPluginToolScopeRequestObject{Name: "feed", Body: &api.PluginToolScopeUpdate{ExpectedTools: []string{"keep", "remove"}, Shared: true}}))
 	} else {
 		h.must(h.SetBotPluginTools(ctx, api.SetBotPluginToolsRequestObject{
 			BotId: "default",

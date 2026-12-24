@@ -1897,7 +1897,9 @@ type BotPluginToolRef struct {
 
 // BotPluginToolSelection defines model for BotPluginToolSelection.
 type BotPluginToolSelection struct {
-	Tools []BotPluginToolRef `json:"tools"`
+	// Expected Reject the change if the previous selection has changed.
+	Expected *[]BotPluginToolRef `json:"expected,omitempty"`
+	Tools    []BotPluginToolRef  `json:"tools"`
 }
 
 // BotRunners defines model for BotRunners.
@@ -2805,6 +2807,15 @@ type PluginToolDefinition struct {
 type PluginToolScope struct {
 	BotId  *string `json:"botId,omitempty"`
 	Shared bool    `json:"shared"`
+}
+
+// PluginToolScopeUpdate defines model for PluginToolScopeUpdate.
+type PluginToolScopeUpdate struct {
+	BotId *string `json:"botId,omitempty"`
+
+	// ExpectedTools Tool names in declaration order when the Owner opened the form.
+	ExpectedTools []string `json:"expectedTools"`
+	Shared        bool     `json:"shared"`
 }
 
 // PluginToolsFetch defines model for PluginToolsFetch.
@@ -4404,7 +4415,7 @@ type SetPluginEnabledJSONRequestBody = PluginEnableInput
 type SetPluginToolsConfigJSONRequestBody = PluginConfig
 
 // SetPluginToolScopeJSONRequestBody defines body for SetPluginToolScope for application/json ContentType.
-type SetPluginToolScopeJSONRequestBody = PluginToolScope
+type SetPluginToolScopeJSONRequestBody = PluginToolScopeUpdate
 
 // SetPluginToolsSecretJSONRequestBody defines body for SetPluginToolsSecret for application/json ContentType.
 type SetPluginToolsSecretJSONRequestBody = PluginSecretInput

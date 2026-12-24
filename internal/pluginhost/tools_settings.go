@@ -49,6 +49,11 @@ func (s *Service) SetBotPluginTools(ctx context.Context, req api.SetBotPluginToo
 	if err != nil {
 		return nil, err
 	}
+	if expected := req.Body.Expected; expected != nil {
+		if len(*expected) != len(selected) || !validSet(*expected, func(ref api.BotPluginToolRef) bool { return selected[ref] }) {
+			return nil, ErrConflict
+		}
+	}
 	for _, ref := range req.Body.Tools {
 		if selected[ref] {
 			delete(selected, ref)
@@ -182,6 +187,15 @@ func (s *Service) SetPluginToolScope(ctx context.Context, req api.SetPluginToolS
 	if req.Body == nil || pkg.view.Manifest.Tools == nil {
 		return nil, invalid("a Tools module and scope are required")
 	}
+	definitions := pkg.view.Manifest.Tools.Definitions
+	if len(req.Body.ExpectedTools) != len(definitions) {
+		return nil, ErrConflict
+	}
+	for i, tool := range definitions {
+		if tool.Name != req.Body.ExpectedTools[i] {
+			return nil, ErrConflict
+		}
+	}
 	old, err := s.q.ListPluginToolGrants(ctx, req.Name)
 	if err != nil {
 		return nil, err
@@ -190,7 +204,7 @@ func (s *Service) SetPluginToolScope(ctx context.Context, req api.SetPluginToolS
 		if _, err := q.GetInstalledPlugin(ctx, req.Name); err != nil {
 			return err
 		}
-		return replaceScope(ctx, q, pkg.view.Manifest, *req.Body)
+		return replaceScope(ctx, q, pkg.view.Manifest, api.PluginToolScope{Shared: req.Body.Shared, BotId: req.Body.BotId})
 	}); err != nil {
 		return nil, err
 	}

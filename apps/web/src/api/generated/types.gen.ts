@@ -23,6 +23,13 @@ export type PluginToolScope = {
     botId?: string;
 };
 
+export type PluginToolScopeUpdate = PluginToolScope & {
+    /**
+     * Tool names in declaration order when the Owner opened the form.
+     */
+    expectedTools: Array<string>;
+};
+
 export type PluginToolAccess = {
     tool: string;
     shared: boolean;
@@ -189,6 +196,10 @@ export type BotPluginToolList = {
 };
 
 export type BotPluginToolSelection = {
+    /**
+     * Reject the change if the previous selection has changed.
+     */
+    expected?: Array<BotPluginToolRef>;
     tools: Array<BotPluginToolRef>;
 };
 
@@ -3688,7 +3699,7 @@ export type SetPluginEnabledResponses = {
 export type SetPluginEnabledResponse = SetPluginEnabledResponses[keyof SetPluginEnabledResponses];
 
 export type SetPluginToolScopeData = {
-    body: PluginToolScope;
+    body: PluginToolScopeUpdate;
     path: {
         name: string;
     };

@@ -483,13 +483,15 @@ export function BotPluginsWorkbench({ botId }: { botId: string }) {
     mutationFn: async ({ target, selected }: { target: BotPluginToolRef; selected: boolean }) => {
       const current = await client.fetchQuery({ ...options, staleTime: 0 });
 
-      const tools = current.tools
-        .filter((item) => item.selected && (item.plugin !== target.plugin || item.tool !== target.tool))
+      const expected = current.tools
+        .filter((item) => item.selected)
         .map(({ plugin, tool }) => ({ plugin, tool }));
+
+      const tools = expected.filter((item) => item.plugin !== target.plugin || item.tool !== target.tool);
 
       if (selected) tools.push(target);
 
-      return setBotPluginTools({ path, body: { tools }, throwOnError: true });
+      return setBotPluginTools({ path, body: { expected, tools }, throwOnError: true });
     },
     onSuccess: ({ data }) => client.setQueryData(options.queryKey, data),
   });

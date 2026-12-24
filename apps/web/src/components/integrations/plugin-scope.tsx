@@ -89,11 +89,15 @@ export function ManageScope({
   tools: PluginToolsStatus;
   refresh: () => Promise<void[]>;
 }) {
-  const [choice, setChoice] = useState<string>();
+  const [choice, setChoice] = useState<{ botId: string; expectedTools: string[] }>();
 
   const save = useMutation({
-    mutationFn: (botId: string) =>
-      setPluginToolScope({ path: { name }, body: toolScope(botId), throwOnError: true }),
+    mutationFn: ({ botId, expectedTools }: { botId: string; expectedTools: string[] }) =>
+      setPluginToolScope({
+        path: { name },
+        body: { ...toolScope(botId), expectedTools },
+        throwOnError: true,
+      }),
     onSuccess: async () => {
       await refresh();
       setChoice(undefined);
@@ -104,12 +108,21 @@ export function ManageScope({
     <div className="space-y-2">
       <ToolAccess tools={tools} />
       {choice === undefined ? (
-        <Button size="sm" variant="outline" onClick={() => setChoice("")}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setChoice({ botId: "", expectedTools: tools.access.map(({ tool }) => tool) })}
+        >
           Change tool access
         </Button>
       ) : (
         <>
-          <ScopePicker name={name} value={choice} change={setChoice} pending={save.isPending} />
+          <ScopePicker
+            name={name}
+            value={choice.botId}
+            change={(botId) => setChoice({ ...choice, botId })}
+            pending={save.isPending}
+          />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={save.isPending} onClick={() => save.mutate(choice)}>
               Replace tool access

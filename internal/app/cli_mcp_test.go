@@ -188,7 +188,7 @@ func TestUserRevokesAPluginToolDuringAConnectedCLITurn(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	// Given a shared plugin with one tool disabled for this Bot.
 	installToolOnlyPlugin(t, d)
-	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScope{Shared: true}, nil)
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScopeUpdate{ExpectedTools: []string{"read", "list"}, Shared: true}, nil)
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
 	waitToolReload(t, d)
 	registerCLIProvider(t, d)
