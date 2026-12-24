@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.34.0] - 2026-12-24
+
+### Upgrade notes
+
+- **Back up your Dex data directory before upgrading from v0.33.0 or earlier.** The v0.34.0 plugin migration removes legacy plugin packages, subscriptions, credentials, and tool grants without a compatibility layer while keeping historical Events, Tasks, and Timeline entries. Recreate plugin subscriptions, credentials, and Bot tool grants after startup (#831).
+
+### Added
+
+- Split Plugins into independent Event Sources (built-in signed Webhook, GitHub, and RSS/Atom with dedicated Event Sessions) and per-Bot granted Tools shared across native turns, `codemode`, and CLI MCP (#831).
+- Compile single-file `.ts`/`.js` and directory plugins in-process with Go `esbuild`, hot-reload managed sources with last-known-good fallback, and expose `dex.fetch`, `dex.fs`, `dex.kv`, `dex.crypto`, `dex.log`, `dex.parseFeed` full `content`, native `plugin_*` and `plugin_data_*` tools, and the built-in `builtin/dex/references/plugins.md` guide (#833, #834).
+
+### Changed
+
+- Align the macOS 52pt titlebar and traffic lights across expanded, rail, hidden, and fullscreen states; flatten nested `Tray + InsetCard` shells site-wide; align Integrations controls; enlarge Bloub avatars while removing duplicate `Running` badges; and turn the sidebar `Quota` trigger into a flat navigation row (#832).
+- Collapse the Bot settings Avatar picker into a single-row summary by default and expand it only when editing (#835).
+
+### Fixed
+
+- Retry `dex-agent` version alignment automatically when the runner becomes idle (#827).
+
 ## [v0.33.0] - 2026-12-23
 
 ### Added
@@ -472,7 +492,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.34.0...HEAD
+[v0.34.0]: https://github.com/vaayne/dex/compare/v0.33.0...v0.34.0
 [v0.33.0]: https://github.com/vaayne/dex/compare/v0.32.0...v0.33.0
 [v0.32.0]: https://github.com/vaayne/dex/compare/v0.31.0...v0.32.0
 [v0.31.0]: https://github.com/vaayne/dex/compare/v0.30.0...v0.31.0
