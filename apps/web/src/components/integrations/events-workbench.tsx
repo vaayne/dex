@@ -1,46 +1,181 @@
-import { useState } from "react";
+import { GitBranch, Puzzle, Rss, Webhook } from "lucide-react";
+import { CapabilityActions, ManagePlugin } from "./capability-actions";
+import { Note } from "../page";
+import { WorkbenchSearch, WorkbenchSurface } from "./workbench";
+import { eventCatalog } from "./event-catalog";
+import { useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   getEventSubscriptionOptions,
   listBotsOptions,
+  listPluginsOptions,
   listEventSubscriptionsOptions,
 } from "../../api/generated/@tanstack/react-query.gen";
 import { createEventSubscription, updateEventSubscription } from "../../api/generated/sdk.gen";
 import type {
-  InstalledPlugin,
+  PluginPackageView,
   EventSubscription,
   EventSubscriptionProcessing,
 } from "../../api/generated/types.gen";
 import { Failure, Loading } from "../feedback";
 import { Field, Input, Select } from "../form";
-import { buttonVariants } from "../ui/button";
+import { Button, buttonVariants } from "../ui/button";
 import { StatusBadge } from "../ui/status-badge";
 import { Switch } from "../ui/switch";
 import { PluginEditDialog } from "./plugin-form";
 import { useConfigEditor } from "./config-editor";
 
-export function EventRows({ plugin }: { plugin: string }) {
+const labels = new Map([
+  ["rss", "RSS"],
+  ["github", "GitHub"],
+  ["webhook", "Webhook"],
+]);
+
+export function EventsWorkbench({
+  heading,
+  adding,
+  close,
+  target,
+}: {
+  heading: RefObject<HTMLHeadingElement | null>;
+  adding: boolean;
+  close: () => void;
+  target?: string;
+}) {
+  const [search, setSearch] = useState("");
   const subscriptions = useQuery({ ...listEventSubscriptionsOptions(), refetchInterval: 10000 });
+  const term = search.trim().toLowerCase();
 
-  if (subscriptions.isError)
-    return (
-      <Failure
-        title="Could not load Events"
-        error={subscriptions.error}
-        retry={() => void subscriptions.refetch()}
-      />
-    );
+  const rows = subscriptions.data?.events.filter((item) =>
+    [item.name, item.plugin, item.botId].some((value) => value.toLowerCase().includes(term)),
+  );
 
-  if (!subscriptions.data) return <Loading bare rows={1} />;
+  const [choice, setChoice] = useState<ReturnType<typeof eventCatalog>[number]>();
+  const plugins = useQuery({ ...listPluginsOptions(), enabled: adding || !!term });
+  const choices = plugins.data ? eventCatalog(plugins.data) : [];
 
-  const rows = subscriptions.data.events.filter((subscription) => subscription.plugin === plugin);
+  return (
+    <div className="space-y-4 pb-20">
+      <h2 ref={heading} tabIndex={-1} className="sr-only">
+        Events
+      </h2>
+      <div className="flex flex-wrap justify-between gap-2">
+        <WorkbenchSearch
+          id="events-search"
+          label="Search events"
+          placeholder="Search events…"
+          value={search}
+          onChange={setSearch}
+          className="sm:max-w-72"
+        />
+        <ManagePlugin target={target} />
+      </div>
+      {subscriptions.isError ? (
+        <Failure
+          title="Could not load Events"
+          error={subscriptions.error}
+          retry={() => void subscriptions.refetch()}
+        />
+      ) : !rows ? (
+        <Loading rows={1} />
+      ) : rows.length || !term ? (
+        <WorkbenchSurface className="px-4 py-2">
+          <EventRows rows={rows} />
+        </WorkbenchSurface>
+      ) : null}
+      {term && !rows?.length && !adding
+        ? choices
+            .filter((item) => item.manifest.name.toLowerCase().includes(term))
+            .map((item) => (
+              <Button
+                key={item.manifest.name}
+                variant="outline"
+                disabled={item.disabled}
+                onClick={() => setChoice(item)}
+              >
+                Add {labels.get(item.manifest.name) ?? item.manifest.name}
+              </Button>
+            ))
+        : null}
+      <CapabilityActions
+        kind="Event"
+        target={target}
+        search={search}
+        empty={rows?.length === 0 && !choices.some((item) => item.manifest.name.toLowerCase().includes(term))}
+        adding={adding}
+        close={close}
+        onInstalled={(item) => {
+          setSearch("");
+          setChoice({ manifest: item.manifest, builtin: false, disabled: !item.enabled });
+        }}
+      >
+        {plugins.isPending ? (
+          <Loading rows={3} />
+        ) : plugins.isError ? (
+          <Failure
+            title="Could not load connections"
+            error={plugins.error}
+            retry={() => void plugins.refetch()}
+          />
+        ) : !plugins.data.available ? (
+          <Note>The plugin host is unavailable.</Note>
+        ) : choices.length ? (
+          <div className="space-y-2">
+            {choices.map((item) => {
+              const name = item.manifest.name;
 
+              const Icon =
+                name === "rss" ? Rss : name === "github" ? GitBranch : name === "webhook" ? Webhook : Puzzle;
+
+              return (
+                <Button
+                  key={name}
+                  variant="outline"
+                  className="h-auto min-h-11 w-full justify-start whitespace-normal break-all"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    close();
+                    setChoice(item);
+                  }}
+                >
+                  <Icon aria-hidden />
+                  {labels.get(name) ?? name}
+                  {item.disabled ? " (disabled)" : null}
+                </Button>
+              );
+            })}
+          </div>
+        ) : (
+          <Note>No connections available.</Note>
+        )}
+      </CapabilityActions>
+      {choice ? (
+        <EventEditor
+          plugin={choice}
+          target={target}
+          builtin={choice.builtin}
+          close={() => {
+            setSearch("");
+            setChoice(undefined);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function EventRows({ rows }: { rows: EventSubscription[] }) {
   return rows.length ? (
     <ul className="divide-y divide-border">
       {rows.map((subscription) => (
         <li key={subscription.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-          <span className="min-w-0 break-words text-sm">{subscription.name}</span>
+          <span className="min-w-0 break-words text-sm">
+            {subscription.name}
+            <span className="block text-xs text-muted-foreground">
+              {labels.get(subscription.plugin) ?? subscription.plugin} · {subscription.botId}
+            </span>
+          </span>
           <div className="flex flex-wrap items-center gap-2">
             <EventStatus subscription={subscription} />
             <Link
@@ -56,7 +191,7 @@ export function EventRows({ plugin }: { plugin: string }) {
       ))}
     </ul>
   ) : (
-    <p className="text-sm text-muted-foreground">No Events yet.</p>
+    <p className="text-sm text-muted-foreground">No Events yet. Add an Event to start collecting updates.</p>
   );
 }
 
@@ -89,22 +224,31 @@ export function EventStatus({ subscription }: { subscription: EventSubscription 
 
 export function EventEditor({
   plugin,
+  builtin,
+  target,
   subscription,
   close,
 }: {
-  plugin: InstalledPlugin;
+  plugin: PluginPackageView;
+  builtin: boolean;
+  target?: string;
   subscription?: EventSubscription;
   close: () => void;
 }) {
   const bots = useQuery({ ...listBotsOptions(), enabled: !subscription });
-  const [pickedBot, setPickedBot] = useState("");
+  const [pickedBot, setPickedBot] = useState(target);
 
   const botId =
     subscription?.botId ??
-    (pickedBot || bots.data?.bots.find((bot) => bot.id === "default")?.id || bots.data?.bots[0]?.id || "");
+    pickedBot ??
+    bots.data?.bots.find((bot) => bot.id === "default")?.id ??
+    bots.data?.bots[0]?.id ??
+    "";
 
+  const available = bots.data?.bots.some((bot) => bot.id === botId);
   const [name, setName] = useState(subscription?.name ?? "");
   const [enabled, setEnabled] = useState(subscription?.enabled ?? true);
+  const turningOn = builtin && enabled && !subscription?.enabled;
   const settings = plugin.manifest.events?.config;
   const { config, valid, editor } = useConfigEditor(settings?.schema, subscription?.config);
 
@@ -114,7 +258,7 @@ export function EventEditor({
 
   const [seconds, setSeconds] = useState(subscription?.processing.intervalSeconds ?? 1800);
   const client = useQueryClient();
-  const validInterval = Number.isSafeInteger(seconds) && seconds >= 1;
+  const validInterval = Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 2147483647;
 
   const save = useMutation({
     mutationFn: () => {
@@ -126,11 +270,13 @@ export function EventEditor({
       return subscription
         ? updateEventSubscription({ path: { subscriptionId: subscription.id }, body, throwOnError: true })
         : createEventSubscription({
-            body: { ...body, plugin: plugin.manifest.name, botId },
+            body: { ...body, plugin: plugin.manifest.name, botId, activateBuiltin: builtin },
             throwOnError: true,
           });
     },
     onSuccess: async ({ data }) => {
+      if (builtin) void client.invalidateQueries({ queryKey: listPluginsOptions().queryKey });
+
       client.setQueryData(getEventSubscriptionOptions({ path: { subscriptionId: data.id } }).queryKey, data);
       await client.invalidateQueries({ queryKey: listEventSubscriptionsOptions().queryKey });
       close();
@@ -139,11 +285,17 @@ export function EventEditor({
 
   return (
     <PluginEditDialog
-      title={subscription ? "Edit Event" : "Create Event"}
+      title={subscription ? "Edit Event" : `Add ${labels.get(plugin.manifest.name) ?? plugin.manifest.name}`}
       label="Save Event"
       pending={save.isPending}
       error={save.error}
-      disabled={!valid || !name.trim() || !botId || (mode === "scheduled" && !validInterval)}
+      disabled={
+        !valid ||
+        !name.trim() ||
+        !botId ||
+        (!subscription && !available) ||
+        (mode === "scheduled" && !validInterval)
+      }
       onClose={close}
       onSave={() => save.mutate()}
     >
@@ -158,10 +310,14 @@ export function EventEditor({
             <Select
               id={id}
               aria-describedby={describedBy}
-              value={botId}
+              value={available ? botId : ""}
               onChange={(event) => setPickedBot(event.target.value)}
             >
-              {!botId ? <option value="">Select a Bot</option> : null}
+              {!available ? (
+                <option value="" disabled>
+                  Select a Bot
+                </option>
+              ) : null}
               {bots.data?.bots.map((bot) => (
                 <option key={bot.id} value={bot.id}>
                   {bot.name}
@@ -184,6 +340,12 @@ export function EventEditor({
       <label className="flex items-center gap-2 text-sm dex-touch-row">
         <Switch checked={enabled} onCheckedChange={setEnabled} /> Enable subscription
       </label>
+      {turningOn ? (
+        <Note tone="warn">
+          If {labels.get(plugin.manifest.name) ?? plugin.manifest.name} is off, saving also resumes its other
+          enabled subscriptions across all Bots.
+        </Note>
+      ) : null}
       <Field label="Event processing" hint="Choose when the Bot processes new events.">
         {({ id, describedBy }) => (
           <Select
@@ -209,6 +371,7 @@ export function EventEditor({
               id={id}
               type="number"
               min={1}
+              max={2147483647}
               value={seconds || ""}
               onChange={(event) => setSeconds(Number(event.target.value))}
             />

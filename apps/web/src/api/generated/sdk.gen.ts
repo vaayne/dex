@@ -543,7 +543,7 @@ export const getEventSubscription = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * Replace the subscription settings. Changing its Bot or upstream identity requires a new subscription.
+ * Replace the subscription settings. Switching from off to on also enables the built-in plugin for all Bots. Changing its Bot or upstream identity requires a new subscription.
  */
 export const updateEventSubscription = <ThrowOnError extends boolean = false>(options: Options<UpdateEventSubscriptionData, ThrowOnError>): RequestResult<UpdateEventSubscriptionResponses, UpdateEventSubscriptionErrors, ThrowOnError> => (options.client ?? client).put<UpdateEventSubscriptionResponses, UpdateEventSubscriptionErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

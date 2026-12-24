@@ -1,10 +1,18 @@
 # Plugins
 
+Use **Integrations → Events → Add Event** to select a connection and a Bot.
+Dex installs a missing built-in plugin when you save. Saving a subscription that is off leaves a disabled plugin off.
+Creating an enabled subscription or switching one on can resume other enabled subscriptions for the same built-in plugin across all Bots.
+For a custom plugin, enable it in Plugins first. Open **View Event** to set credentials.
+
 An Event Plugin receives external Events. A Tool Plugin exposes operations
 that Bots can call. A TypeScript or JavaScript package can declare an `events` module, a `tools`
-module, or both. In **Integrations → Plugins**, the Owner can upload a package,
+module, or both. In **Integrations → Tools → Manage Plugin**, the Owner can upload a package,
 toggle it, view source and logs, configure Tools credentials, or uninstall it.
 In a Bot's **Integrations**, the Owner selects individual Tools.
+
+Use **Add Tool** or **Add Event** to install a trusted file or directory. A package with both modules appears in both places. Uploading a replacement updates the shared package.
+Use **Create with Agent** to send a request to a regular Session for the selected Bot. The request asks the Agent to check existing services, test in isolation and wait for confirmation before writing managed files. This instruction does not add a server approval gate. Enter secrets only in the configuration UI.
 
 ![Event and Tool Plugins execution paths](../assets/plugins.png)
 

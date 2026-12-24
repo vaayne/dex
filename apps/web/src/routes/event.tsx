@@ -48,10 +48,10 @@ export function EventPage({ subscriptionId }: { subscriptionId: string }) {
     <FramedPage headerTitle="Event" title={query.data?.name ?? "Event"} description={query.data?.plugin}>
       <Link
         to="/integrations"
-        search={{ section: "plugins" }}
+        search={{ section: "events" }}
         className={buttonVariants({ variant: "ghost", size: "sm" })}
       >
-        Back to Plugins
+        Back to Events
       </Link>
       {archived ? (
         <Panel className="space-y-3 p-4">
@@ -210,8 +210,13 @@ function EventDetails({ subscription }: { subscription: EventSubscription }) {
           />
         ) : null}
       </Panel>
-      {dialog === "settings" && plugin ? (
-        <EventEditor plugin={plugin} subscription={subscription} close={close} />
+      {dialog === "settings" && plugins.data && plugin ? (
+        <EventEditor
+          plugin={plugin}
+          builtin={plugins.data.builtins.some((item) => item.manifest.name === subscription.plugin)}
+          subscription={subscription}
+          close={close}
+        />
       ) : null}
       {dialog === "preferences" ? (
         <EventPreferencesDialog subscriptionId={subscription.id} close={close} />

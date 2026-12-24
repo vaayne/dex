@@ -35,8 +35,19 @@ const stringSchema = z.strictObject({
   maxLength: z.number().int().nonnegative().optional(),
 });
 
+const integerList = z
+  .strictObject({
+    ...metadata,
+    type: z.literal("array"),
+    items: z.strictObject({ type: z.literal("integer"), minimum: z.number().optional() }),
+    maxItems: z.number().int().nonnegative().optional(),
+    uniqueItems: z.boolean().optional(),
+  })
+  .transform((field) => ({ ...field, type: "integers" as const }));
+
 const leafSchema = z.union([
   stringSchema,
+  integerList,
   z.strictObject({
     ...metadata,
     type: z.enum(["number", "integer"]),
@@ -82,6 +93,7 @@ const asObject = z.custom<PluginConfig>(
 
 const singleLine = z.string().regex(/^[^\r\n]*$/);
 const stringArray = z.array(z.string());
+const integers = z.array(z.number().int());
 const numberValue = z.number();
 
 function fieldName(key: string) {
@@ -174,6 +186,22 @@ function inspect(group: Group, config: PluginConfig) {
               error = "Enter a string.";
             }
 
+            break;
+          }
+
+          case "integers": {
+            const items = integers.safeParse(value).data;
+            const minimum = field.items.minimum;
+
+            if (!items) {
+              compatible = false;
+              error = "Enter whole numbers separated by commas.";
+            } else if (minimum !== undefined && items.some((item) => item < minimum))
+              error = `Use values of at least ${minimum}.`;
+            else if (field.maxItems !== undefined && items.length > field.maxItems)
+              error = `Enter at most ${field.maxItems} numbers.`;
+            else if (field.uniqueItems && new Set(items).size !== items.length)
+              error = "Remove duplicate numbers.";
             break;
           }
 
@@ -433,6 +461,24 @@ function ConfigFields({
                         </Button>
                       ) : null}
                     </div>
+                  );
+                case "integers":
+                  return (
+                    <Input
+                      {...props}
+                      placeholder="Comma-separated numbers"
+                      defaultValue={integers.safeParse(value).data?.join(", ") ?? ""}
+                      onChange={(event) => {
+                        const text = event.target.value.trim();
+                        change(
+                          text
+                            ? text
+                                .split(",")
+                                .map((part) => (/^-?\d+$/.test(part.trim()) ? Number(part) : null))
+                            : undefined,
+                        );
+                      }}
+                    />
                   );
                 case "array": {
                   const items = stringArray.safeParse(value).data ?? [];

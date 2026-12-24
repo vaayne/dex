@@ -3,7 +3,9 @@ package pluginhost
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/plugins"
 )
 
@@ -184,4 +187,79 @@ func TestUserRSSSubscriptionRecordsOnlyItemsAfterTheBaseline(t *testing.T) {
 	if len(events) != 1 || events[0].Title == nil || *events[0].Title != "New story" {
 		t.Fatalf("want only the new RSS item, got %+v", events)
 	}
+}
+
+func TestEventCreationRespectsPluginState(t *testing.T) {
+	h := newPollHost(t)
+	ctx := t.Context()
+	disable := func(name string) {
+		h.must(h.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{Name: name, Body: &api.PluginEnableInput{Enabled: false}}))
+	}
+	disable("feed")
+	input := &api.CreateEventSubscriptionInput{Plugin: "feed", BotId: "default", Name: "Updates", Config: api.PluginConfig{}, Enabled: true}
+	create := func() error {
+		_, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: input})
+		return err
+	}
+	if create() == nil {
+		t.Fatal("accepted a disabled custom plugin")
+	}
+	compiled, err := h.compileSource(ctx, "rss.ts", map[string]string{"rss.ts": string(plugins.Source("rss"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.builtins["rss"] = &compiled
+	input.Plugin = "rss"
+	input.Config = api.PluginConfig{"url": h.feed.srv.URL + "/page/1"}
+	input.ActivateBuiltin = new(true)
+	first, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstID := first.(api.CreateEventSubscription201JSONResponse).Id
+	disable("rss")
+	input.BotId = "missing"
+	if create() == nil {
+		t.Fatal("accepted a missing Bot")
+	}
+	if current, err := h.installedByName(ctx, "rss"); err != nil || current.Enabled {
+		t.Fatalf("failed save changed plugin state: %+v, %v", current, err)
+	}
+	if err := h.q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "reader", Name: "Reader", CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	input.BotId = "reader"
+	input.Enabled = false
+	result, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.(api.CreateEventSubscription201JSONResponse).BotId; got != "reader" {
+		t.Fatalf("subscription bound to %q", got)
+	}
+	secondID := result.(api.CreateEventSubscription201JSONResponse).Id
+	checkPaused := func() {
+		t.Helper()
+		if current, err := h.installedByName(ctx, "rss"); err != nil || current.Enabled {
+			t.Fatalf("saving a disabled subscription resumed RSS: %+v, %v", current, err)
+		}
+		if _, err := h.q.GetEventSubscriptionState(ctx, firstID); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("expected original subscription to remain paused: %v", err)
+		}
+	}
+	checkPaused()
+	edit := api.UpdateEventSubscriptionRequestObject{SubscriptionId: secondID, Body: &api.EventSubscriptionSettings{Name: "Reader updates", Config: input.Config}}
+	h.must(h.UpdateEventSubscription(ctx, edit))
+	checkPaused()
+	edit.Body.Enabled = true
+	h.must(h.UpdateEventSubscription(ctx, edit))
+	for _, id := range []string{firstID, secondID} {
+		if _, err := h.q.GetEventSubscriptionState(ctx, id); err != nil {
+			t.Fatalf("subscription %s did not resume: %v", id, err)
+		}
+	}
+	disable("rss")
+	edit.Body.Name = "Renamed"
+	h.must(h.UpdateEventSubscription(ctx, edit))
+	checkPaused()
 }

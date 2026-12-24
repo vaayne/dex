@@ -2073,12 +2073,14 @@ type CreateBotInput struct {
 
 // CreateEventSubscriptionInput defines model for CreateEventSubscriptionInput.
 type CreateEventSubscriptionInput struct {
-	BotId   string       `json:"botId"`
-	Config  PluginConfig `json:"config"`
-	Enabled bool         `json:"enabled"`
-	Name    string       `json:"name"`
+	// ActivateBuiltin Install the built-in plugin if absent. Only an enabled subscription can resume a disabled plugin. Custom plugins must already be enabled.
+	ActivateBuiltin *bool        `json:"activateBuiltin,omitempty"`
+	BotId           string       `json:"botId"`
+	Config          PluginConfig `json:"config"`
+	Enabled         bool         `json:"enabled"`
+	Name            string       `json:"name"`
 
-	// Plugin The installed package with an Events module.
+	// Plugin The package with an Events module.
 	Plugin string `json:"plugin"`
 
 	// Processing Omit to use collect mode.

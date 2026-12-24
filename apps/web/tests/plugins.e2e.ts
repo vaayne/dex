@@ -9,16 +9,9 @@ test("installs a signed Webhook and opens its Event Session from the Event", asy
   screen,
 }) => {
   await app.open("/integrations");
-  await screen.getByRole("button", "Plugins", { exact: true }).tap();
-  await expect(browser).toHaveURL("/integrations?section=plugins");
-  await screen.getByRole("button", "Install webhook", { exact: true }).tap();
-  const plugin = screen.getByRole("switch", "Enable webhook", { exact: true });
-  await expect(plugin).toBeChecked();
-  await plugin.tap();
-  await expect(plugin).not.toBeChecked();
-  await plugin.tap();
-  await expect(plugin).toBeChecked();
-  await screen.getByRole("button", "Create Event", { exact: true }).tap();
+  await screen.getByRole("button", "Events", { exact: true }).tap();
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "Webhook", { exact: true }).tap();
   await screen.getByLabel("Event name").fill("Build notifications");
   await screen.getByRole("button", "Save Event", { exact: true }).tap();
 
@@ -106,11 +99,21 @@ test("installs the GitHub plugin directly from the plugin list", async ({ app, s
   await source.getByRole("button", "Done", { exact: true }).tap();
   await screen.getByRole("button", "Install github", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
-  await expect(screen.getByRole("button", "Create Event", { exact: true })).toBeVisible();
+  await screen.getByRole("switch", "Enable github", { exact: true }).tap();
+  await expect(screen.getByRole("switch", "Enable github", { exact: true })).not.toBeChecked();
   await expect(screen.getByRole("button", "Tools config", { exact: true })).toHaveCount(0);
-  await screen.getByRole("button", "Create Event", { exact: true }).tap();
-  await expect(screen.getByText("Missing required field: repository")).toBeVisible();
-  await expect(screen.getByText("View configuration schema")).toBeVisible();
+  await screen.getByRole("button", "Events", { exact: true }).tap();
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "GitHub", { exact: true }).tap();
+  await expect(screen.getByRole("button", "Save Event", { exact: true })).toBeDisabled();
+  await screen.getByLabel("Event name").fill("Repository updates");
+  await screen.getByLabel("Repository").fill("vaayne/dex");
+  await screen.getByLabel("Pulls").fill("42, 43");
+  await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
+  await screen.getByRole("button", "Save Event", { exact: true }).tap();
+  await expect(screen.getByRole("link", "View Event for Repository updates")).toBeVisible();
+  await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
+  await expect(screen.getByRole("switch", "Enable github", { exact: true })).not.toBeChecked();
 });
 
 test("uploads a tools-only source file and grants one tool to a Bot", async ({ app, browser, screen }) => {
@@ -150,13 +153,12 @@ test("uploads a tools-only source file and grants one tool to a Bot", async ({ a
 });
 
 test("previews a poll without changing recorded history or the cursor", async ({ app, browser, screen }) => {
-  await app.open("/integrations?section=plugins");
+  await app.open("/integrations?section=events");
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "Install Plugin", { exact: true }).tap();
   await browser
     .locator('input[aria-label="Upload a plugin directory"]')
     .setInputFiles("tests/fixtures/browserfeed");
-  await expect(screen.getByRole("switch", "Enable browserfeed", { exact: true })).toBeChecked();
-  await screen.getByLabel("Search plugins").fill("browserfeed");
-  await screen.getByRole("button", "Create Event", { exact: true }).tap();
   await screen.getByLabel("Event name").fill("Preview feed");
   await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
   await screen.getByRole("button", "Save Event", { exact: true }).tap();
@@ -203,10 +205,10 @@ test("previews a poll without changing recorded history or the cursor", async ({
 });
 
 test("validates and saves the built-in RSS feed URL from the form", async ({ app, screen }) => {
-  await app.open("/integrations?section=plugins");
-  await screen.getByLabel("Search plugins").fill("rss");
-  await screen.getByRole("button", "Install rss", { exact: true }).tap();
-  await screen.getByRole("button", "Create Event", { exact: true }).tap();
+  await app.open("/integrations");
+  await screen.getByRole("button", "Events", { exact: true }).tap();
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "RSS", { exact: true }).tap();
   await screen.getByLabel("Event name").fill("Engineering blog");
   await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
   const url = screen.getByLabel("URL");
@@ -229,4 +231,177 @@ test("validates and saves the built-in RSS feed URL from the form", async ({ app
   await screen.getByRole("link", "View Event for Engineering blog", { exact: true }).tap();
   await screen.getByRole("button", "Edit Event", { exact: true }).tap();
   await expect(url).toHaveValue(feed);
+});
+
+test("keeps RSS paused across Bots until the new subscription is enabled", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/integrations?section=events");
+  const origin = new URL(await browser.url());
+
+  if (origin.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
+
+  const created = await fetch(new URL("/api/bots", origin), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Feed reader", provider: "faux", modelId: "echo", thinkingLevel: "off" }),
+  });
+
+  expect(created.ok).toBe(true);
+  const { id }: { id: string } = await created.json();
+  const button = (name: string) => screen.getByRole("button", name, { exact: true });
+  const rss = screen.getByRole("switch", "Enable rss", { exact: true });
+  const enabled = screen.getByRole("switch", "Enable subscription", { exact: true });
+
+  const warning = screen.getByText(
+    "If RSS is off, saving also resumes its other enabled subscriptions across all Bots.",
+  );
+
+  async function start(name: string, bot: string) {
+    await button("Add Event").tap();
+    await button("RSS").tap();
+    await screen.getByLabel("Event name").fill(name);
+    await screen.getByLabel("Bot", { exact: true }).selectOption({ value: bot });
+    await screen.getByLabel("URL").fill("https://127.0.0.1:1/feed.xml");
+  }
+
+  await start("First feed", "default");
+  await button("Save Event").tap();
+  await expect(screen.getByRole("link", "View Event for First feed")).toBeVisible();
+  await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
+  await expect(rss).toBeChecked();
+  await button("Events").tap();
+  await start("Second feed", id);
+  await expect(warning).toBeVisible();
+
+  // A second client pauses RSS while the form is open.
+  const pause = await fetch(new URL("/api/settings/plugins/rss/enabled", origin), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled: false }),
+  });
+
+  expect(pause.ok).toBe(true);
+  await expect(warning).toBeVisible();
+  await enabled.tap();
+  await expect(warning).toHaveCount(0);
+  await button("Save Event").tap();
+  const second = screen.getByRole("link", "View Event for Second feed");
+  await expect(second).toBeVisible();
+  await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
+  await expect(rss).not.toBeChecked();
+  await button("Events").tap();
+  await second.tap();
+  await button("Edit Event").tap();
+  await expect(enabled).not.toBeChecked();
+  await enabled.tap();
+  await expect(warning).toBeVisible();
+  await button("Save Event").tap();
+  await expect(button("Save Event")).toHaveCount(0);
+  await screen.getByRole("link", "Back to Events").tap();
+  await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
+  await expect(rss).toBeChecked();
+});
+
+for (const capability of ["Tool", "Event"]) {
+  test(`hands an Email ${capability} request to the selected Bot`, async ({ app, browser, screen }) => {
+    const section = capability.toLowerCase() + "s";
+    await app.open("/integrations");
+    const origin = new URL(await browser.url());
+
+    if (origin.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
+
+    const created = await fetch(new URL("/api/bots", origin), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Email " + capability,
+        provider: "faux",
+        modelId: "echo",
+        thinkingLevel: "off",
+      }),
+    });
+
+    expect(created.ok).toBe(true);
+    const { id }: { id: string } = await created.json();
+    await app.open(`/integrations?section=${section}&target=${id}`);
+    await screen.getByLabel(`Search ${section}`, { exact: true }).fill("Email");
+    await expect(screen.getByRole("button", "Install Plugin", { exact: true })).toBeVisible();
+    await screen.getByRole("button", "Create with Agent", { exact: true }).tap();
+    await expect(screen.getByLabel("Request")).toHaveValue("Email");
+    await screen.getByRole("button", "Start Session", { exact: true }).tap();
+    await expect(browser).toHaveURL(new RegExp(`/b/${id}/s/\\d+$`));
+    const session = new URL(await browser.url()).pathname.split("/").at(-1);
+
+    const history = await fetch(
+      new URL(`/api/bots/${id}/sessions/${session}/history?before=${Number.MAX_SAFE_INTEGER}`, origin),
+    );
+
+    const { items }: { items: { kind: string; text: string }[] } = await history.json();
+    const input = items.find((item) => item.kind === "user")?.text;
+    expect(input).toContain(capability + " plugin for Bot " + id);
+    expect(input).toContain("Email");
+    expect(input).toContain("explicit Owner confirmation");
+    await expect(screen.getByRole("textbox", /Message/)).toBeVisible();
+  });
+}
+
+test("one external installation supplies Tools and Events", async ({ app, browser, screen }) => {
+  await app.open("/integrations?section=tools");
+  const button = (name: string) => screen.getByRole("button", name, { exact: true });
+  await button("Add Tool").tap();
+  await button("Install Plugin").tap();
+  const file = browser.locator('input[aria-label="Upload a plugin file"]');
+  await file.setInputFiles({ name: "broken.ts", mimeType: "text/plain", buffer: Buffer.from("broken {") });
+  await expect(screen.getByText("Could not install plugin")).toBeVisible();
+  await file.setInputFiles({
+    name: "browserdual.ts",
+    mimeType: "text/plain",
+    buffer: await readFile(new URL("./fixtures/browserdual.ts", import.meta.url)),
+  });
+  await expect(screen.getByRole("link", "Manage browserdual")).toBeVisible();
+  await expect(screen.getByRole("link", "Manage grants")).toBeVisible();
+  await button("Events").tap();
+  await button("Add Event").tap();
+  await button("browserdual").tap();
+  await screen.getByLabel("Event name").fill("Combined service");
+  await button("Save Event").tap();
+  await expect(screen.getByRole("link", "View Event for Combined service")).toBeVisible();
+  await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
+  await expect(screen.getByRole("switch", "Enable browserdual")).toHaveCount(1);
+});
+
+test("Event upload explains an incompatible plugin and links to Tools", async ({ app, browser, screen }) => {
+  await app.open("/integrations?section=events");
+  await screen.getByLabel("Search events").fill("Email");
+  await screen.getByRole("button", "Install Plugin", { exact: true }).tap();
+  await browser.locator('input[aria-label="Upload a plugin file"]').setInputFiles({
+    name: "mailtools.ts",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      (await readFile(new URL("./fixtures/browsertools.ts", import.meta.url), "utf8")).replace(
+        "browsertools",
+        "mailtools",
+      ),
+    ),
+  });
+  await expect(screen.getByText(/has no Event capability/)).toBeVisible();
+  await screen.getByRole("link", "Open Tools").tap();
+  await expect(screen.getByRole("link", "Manage mailtools")).toBeVisible();
+});
+
+test("an invalid Event target requires an explicit Bot choice", async ({ app, screen }) => {
+  await app.open("/integrations?section=events&target=123");
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "RSS", { exact: true }).tap();
+  await screen.getByLabel("Event name").fill("Invalid target");
+  await screen.getByLabel("URL").fill("https://example.org/feed");
+  const save = screen.getByRole("button", "Save Event", { exact: true });
+  await expect(save).toBeDisabled();
+  const bot = screen.getByLabel("Bot", { exact: true });
+  await expect(bot).toHaveValue("");
+  await bot.selectOption({ value: "default" });
+  await expect(save).toBeEnabled();
 });

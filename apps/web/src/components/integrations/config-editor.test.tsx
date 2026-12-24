@@ -120,3 +120,21 @@ test("omits configuration controls for an empty Webhook configuration", () => {
   const html = renderEditor({ type: "object", additionalProperties: false });
   expect(html).toBe('<output data-valid="true">{}</output>');
 });
+
+test("keeps repository configuration in Form mode with optional unique PR numbers", () => {
+  const schema = {
+    type: "object",
+    required: ["repository"],
+    properties: {
+      repository: { type: "string" },
+      pulls: { type: "array", items: { type: "integer", minimum: 1 }, maxItems: 2, uniqueItems: true },
+    },
+  };
+
+  const render = (pulls: number[]) => renderEditor(schema, { repository: "vaayne/dex", pulls });
+  expect(render([42, 43])).toContain('value="42, 43"');
+  expect(render([42, 43])).toContain('data-valid="true"');
+
+  for (const invalid of [[0], [1.5], [1, 1], [1, 2, 3]])
+    expect(render(invalid)).toContain('data-valid="false"');
+});

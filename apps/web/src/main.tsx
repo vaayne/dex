@@ -18,7 +18,7 @@ import type { IntegrationsSearch } from "./routes/integrations";
 import { Shell } from "./components/shell";
 import { BotLayout } from "./components/bot-layout";
 import { SessionPage } from "./routes/session";
-import type { IntegrationSection } from "./components/integration-tabs";
+import type { BotIntegrationSection } from "./components/integration-tabs";
 import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
@@ -132,7 +132,7 @@ const skills = createRoute({
   },
 });
 
-function sectionSearch({ section }: { section?: unknown }): { section?: IntegrationSection } {
+function sectionSearch({ section }: { section?: unknown }): { section?: BotIntegrationSection } {
   return section === "skills" || section === "mcp" || section === "plugins" || section === "secrets"
     ? { section }
     : {};
@@ -246,8 +246,18 @@ function BoardRoute() {
 const integrations = createRoute({
   getParentRoute: () => root,
   path: "/integrations",
-  validateSearch: (search: { section?: unknown; add?: unknown; target?: unknown }): IntegrationsSearch => ({
-    ...sectionSearch(search),
+  validateSearch: (search: {
+    section?: unknown;
+    add?: unknown;
+    target?: unknown;
+    plugin?: unknown;
+  }): IntegrationsSearch => ({
+    section:
+      search.section === "events" || search.section === "tools"
+        ? search.section
+        : sectionSearch(search).section,
+    // eslint-disable-next-line anti-slop/no-runtime-typeof
+    plugin: typeof search.plugin === "string" ? search.plugin : undefined,
     add: search.add === "mcp" || search.add === "skill" ? search.add : undefined,
     // The router parses JSON in the URL. Keep an invalid target distinct from an absent target.
     // eslint-disable-next-line anti-slop/no-runtime-typeof
@@ -257,17 +267,18 @@ const integrations = createRoute({
 });
 
 function IntegrationsRoute() {
-  const { section, add, target } = integrations.useSearch();
+  const { section, add, target, plugin } = integrations.useSearch();
   const navigate = integrations.useNavigate();
 
   return (
     <IntegrationsPage
+      plugin={plugin}
       section={section}
       add={add}
       target={target}
       onSectionChange={(nextSection) => void navigate({ search: { section: nextSection, target } })}
       onAdd={() => void navigate({ search: { section: "mcp", add: "mcp", target } })}
-      onClose={() => void navigate({ search: { section }, replace: true })}
+      onClose={() => void navigate({ search: { section, target }, replace: true })}
     />
   );
 }

@@ -196,10 +196,14 @@ export type EventSubscriptionSettings = {
 
 export type CreateEventSubscriptionInput = EventSubscriptionSettings & {
     /**
-     * The installed package with an Events module.
+     * The package with an Events module.
      */
     plugin: string;
     botId: string;
+    /**
+     * Install the built-in plugin if absent. Only an enabled subscription can resume a disabled plugin. Custom plugins must already be enabled.
+     */
+    activateBuiltin?: boolean;
 };
 
 export type EventSubscription = {

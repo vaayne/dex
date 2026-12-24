@@ -35,10 +35,54 @@ import { Switch } from "../ui/switch";
 import { PluginEditDialog, PluginSecretDialog } from "./plugin-form";
 import { useConfigEditor } from "./config-editor";
 import { PluginSourceViewer, readPluginUpload } from "./plugin-source";
-import { EventEditor, EventRows } from "./events-workbench";
 import { WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
 
-function useRefreshPlugins() {
+export function UploadButtons({ pending, upload }: { pending: boolean; upload: (files: File[]) => void }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const directoryInput = useRef<HTMLInputElement>(null);
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {(
+        [
+          { label: "file", ref: fileInput, Icon: Upload },
+          { label: "directory", ref: directoryInput, Icon: FolderOpen },
+        ] as const
+      ).map(({ label, ref, Icon }) => (
+        <div key={label}>
+          <Button
+            aria-label={`Upload ${label}`}
+            variant="outline"
+            size="sm"
+            className="rounded-lg max-sm:min-h-11"
+            disabled={pending}
+            onClick={() => ref.current?.click()}
+          >
+            <Icon aria-hidden />
+            Upload {label}
+          </Button>
+          <input
+            ref={ref}
+            aria-label={`Upload a plugin ${label}`}
+            type="file"
+            accept={label === "file" ? ".ts,.js" : undefined}
+            webkitdirectory={label === "directory" ? "" : undefined}
+            disabled={pending}
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = "";
+
+              if (files.length) upload(files);
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function useRefreshPlugins() {
   const client = useQueryClient();
 
   return () =>
@@ -51,14 +95,18 @@ function useRefreshPlugins() {
     ]);
 }
 
-export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingElement | null> }) {
+export function PluginsWorkbench({
+  heading,
+  initialSearch,
+}: {
+  initialSearch?: string;
+  heading?: RefObject<HTMLHeadingElement | null>;
+}) {
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const refresh = useRefreshPlugins();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch ?? "");
   const inputRef = useRef<HTMLInputElement>(null);
   const list = useListKeyboard({ search: inputRef });
-  const fileInput = useRef<HTMLInputElement>(null);
-  const directoryInput = useRef<HTMLInputElement>(null);
 
   const install = useMutation({
     mutationFn: async (source: PluginPackageInput | File[]) =>
@@ -85,8 +133,8 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
 
   return (
     <div ref={list} className="space-y-5 pb-20">
-      <h2 ref={heading} tabIndex={-1} className="sr-only">
-        Plugins
+      <h2 ref={heading} tabIndex={-1} className="text-sm font-semibold">
+        Manage Plugin
       </h2>
       {query.isPending ? <Loading rows={3} /> : null}
       {query.isError ? (
@@ -105,43 +153,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
               onChange={setSearch}
               className="max-w-72"
             />
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { label: "file", ref: fileInput, Icon: Upload },
-                  { label: "directory", ref: directoryInput, Icon: FolderOpen },
-                ] as const
-              ).map(({ label, ref, Icon }) => (
-                <div key={label}>
-                  <Button
-                    aria-label={`Upload ${label}`}
-                    variant="outline"
-                    size="sm"
-                    className="rounded-lg max-sm:min-h-11"
-                    disabled={install.isPending}
-                    onClick={() => ref.current?.click()}
-                  >
-                    <Icon aria-hidden />
-                    Upload {label}
-                  </Button>
-                  <input
-                    ref={ref}
-                    aria-label={`Upload a plugin ${label}`}
-                    type="file"
-                    accept={label === "file" ? ".ts,.js" : undefined}
-                    webkitdirectory={label === "directory" ? "" : undefined}
-                    disabled={install.isPending}
-                    hidden
-                    onChange={(event) => {
-                      const files = Array.from(event.target.files ?? []);
-                      event.target.value = "";
-
-                      if (files.length) install.mutate(files);
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
+            <UploadButtons pending={install.isPending} upload={(files) => install.mutate(files)} />
           </div>
           {install.isPending ? <Loading label="Installing plugin" bare rows={1} /> : null}
           {install.isError ? <Failure title="Could not install plugin" error={install.error} /> : null}
@@ -174,7 +186,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
 }
 
 type PluginDialog =
-  | { kind: "config" | "event" | "delete" | "logs" }
+  | { kind: "config" | "delete" | "logs" }
   | { kind: "file"; path: string }
   | { kind: "secret"; name: string };
 
@@ -219,7 +231,7 @@ function PluginRow({
         <div className="min-w-0">
           <h3 className="break-words font-semibold">{name}</h3>
           <p className="text-sm text-muted-foreground">
-            {[manifest?.version, manifest?.events && "Events", manifest?.tools && "Tools"]
+            {[manifest?.version, manifest?.events && "Event", manifest?.tools && "Tool"]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -268,11 +280,6 @@ function PluginRow({
             <Button data-list-row size="sm" variant="outline" onClick={() => setDialog({ kind: "logs" })}>
               Logs
             </Button>
-            {manifest?.events ? (
-              <Button size="sm" variant="default" onClick={() => setDialog({ kind: "event" })}>
-                Create Event
-              </Button>
-            ) : null}
             {manifest?.tools ? (
               <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "config" })}>
                 Tools config
@@ -309,7 +316,6 @@ function PluginRow({
           ))}
         </div>
       ) : null}
-      {plugin && manifest?.events ? <EventRows plugin={name} /> : null}
       {plugin && manifest?.tools ? (
         <ul className="space-y-2 break-words border-t border-border pt-3 text-sm">
           {manifest.tools.definitions.map((tool) => (
@@ -324,7 +330,6 @@ function PluginRow({
       ) : null}
       {dialog?.kind === "file" ? <PluginSourceViewer path={dialog.path} close={close} /> : null}
       {dialog?.kind === "logs" ? <PluginLogs name={name} close={close} /> : null}
-      {dialog?.kind === "event" && plugin ? <EventEditor plugin={plugin} close={close} /> : null}
       {dialog?.kind === "config" && plugin ? <ToolsConfig plugin={plugin} close={close} /> : null}
       {dialog?.kind === "delete" ? (
         <Confirm

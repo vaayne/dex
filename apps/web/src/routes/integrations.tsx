@@ -40,6 +40,8 @@ import {
 import { newId } from "../lib/utils";
 import { GoogleMcpClientFields, reusedClientSecret, type GoogleClientForm } from "./google-mcp-client";
 import { McpWorkbench } from "../components/integrations/mcp-workbench";
+import { EventsWorkbench } from "../components/integrations/events-workbench";
+import { ToolServices } from "../components/integrations/tool-services";
 import { PluginsWorkbench } from "../components/integrations/plugins-workbench";
 import { SecretsWorkbench } from "../components/integrations/secrets-workbench";
 import { SkillsWorkbench } from "../components/integrations/skills-workbench";
@@ -50,9 +52,15 @@ const vaultName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 type AddIntegration = "mcp" | "skill";
 
-export type IntegrationsSearch = { section?: IntegrationSection; add?: AddIntegration; target?: string };
+export type IntegrationsSearch = {
+  section?: IntegrationSection;
+  add?: AddIntegration;
+  target?: string;
+  plugin?: string;
+};
 
 export function IntegrationsPage({
+  plugin,
   section,
   add,
   target,
@@ -64,11 +72,15 @@ export function IntegrationsPage({
   onAdd: () => void;
   onClose: () => void;
 }) {
-  const mode: IntegrationSection = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "mcp");
+  const mode =
+    add === "skill" ? "skills" : add === "mcp" || !section || section === "mcp" ? "tools" : section;
+
+  const [adding, setAdding] = useState(false);
+  const addLabel = mode === "events" ? "Add Event" : "Add Tool";
 
   const query = useQuery({
     ...getSharedIntegrationsOptions(),
-    enabled: mode !== "plugins" && mode !== "secrets",
+    enabled: mode === "tools" || mode === "skills",
     refetchOnMount: "always",
   });
 
@@ -79,6 +91,7 @@ export function IntegrationsPage({
 
   const mcpHeading = useRef<HTMLHeadingElement>(null);
   const skillsHeading = useRef<HTMLHeadingElement>(null);
+  const eventsHeading = useRef<HTMLHeadingElement>(null);
   const pluginsHeading = useRef<HTMLHeadingElement>(null);
   const secretsHeading = useRef<HTMLHeadingElement>(null);
   const previousAdd = useRef(add);
@@ -99,11 +112,13 @@ export function IntegrationsPage({
     const targetHeading =
       mode === "skills"
         ? skillsHeading
-        : mode === "plugins"
-          ? pluginsHeading
-          : mode === "secrets"
-            ? secretsHeading
-            : mcpHeading;
+        : mode === "events"
+          ? eventsHeading
+          : mode === "plugins"
+            ? pluginsHeading
+            : mode === "secrets"
+              ? secretsHeading
+              : mcpHeading;
 
     const frame = requestAnimationFrame(() => targetHeading.current?.focus());
 
@@ -120,17 +135,28 @@ export function IntegrationsPage({
     <FramedPage
       headerTitle="Integrations"
       title="Integrations"
-
       wide
-      toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
+      toolbar={
+        <IntegrationTabs
+          shared
+          mode={mode === "plugins" ? "tools" : mode}
+          onSectionChange={(next) => {
+            setAdding(false);
+            onSectionChange(next);
+          }}
+        />
+      }
       actions={
-        mode === "mcp" ? (
+        mode === "tools" || mode === "events" ? (
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Add MCP server"
+            aria-label={addLabel}
             className="size-11 rounded-lg sm:hidden"
-            onClick={(event) => openMcp(event.currentTarget)}
+            onClick={(event) => {
+              mcpTrigger.current = event.currentTarget;
+              setAdding(true);
+            }}
           >
             <Plus aria-hidden />
           </Button>
@@ -157,15 +183,18 @@ export function IntegrationsPage({
         )
       }
       contentActions={
-        mode === "mcp" ? (
+        mode === "tools" || mode === "events" ? (
           <Button
             size="sm"
-            aria-label="Add MCP server"
+            aria-label={addLabel}
             className="rounded-lg px-3"
-            onClick={(event) => openMcp(event.currentTarget)}
+            onClick={(event) => {
+              mcpTrigger.current = event.currentTarget;
+              setAdding(true);
+            }}
           >
             <Plus aria-hidden />
-            <span>Add MCP server</span>
+            <span>{addLabel}</span>
           </Button>
         ) : mode === "skills" ? (
           <Button
@@ -190,8 +219,15 @@ export function IntegrationsPage({
         )
       }
     >
-      {mode === "plugins" ? (
-        <PluginsWorkbench heading={pluginsHeading} />
+      {mode === "events" ? (
+        <EventsWorkbench
+          heading={eventsHeading}
+          adding={adding}
+          close={() => setAdding(false)}
+          target={target}
+        />
+      ) : mode === "plugins" ? (
+        <PluginsWorkbench key={plugin} initialSearch={plugin} heading={pluginsHeading} />
       ) : mode === "secrets" ? (
         <SecretsWorkbench
           scope={{ kind: "shared" }}
@@ -210,12 +246,27 @@ export function IntegrationsPage({
           ) : null}
           {query.data ? <Configuration extensions={{ warnings: query.data.errors, errors: [] }} /> : null}
           {query.isPending ? <Loading /> : null}
-          {mode === "mcp" ? (
+          {mode === "tools" ? (
             <McpWorkbench
               scope={{ kind: "shared" }}
               heading={mcpHeading}
               servers={query.data?.servers}
               onAdd={openMcp}
+              renderServices={(search, hasServers, clear) => (
+                <ToolServices
+                  search={search}
+                  hasServers={hasServers}
+                  clear={clear}
+                  adding={adding}
+                  close={() => setAdding(false)}
+                  target={target}
+                  onMcp={() => {
+                    setAdding(false);
+                    setDraft(undefined);
+                    onAdd();
+                  }}
+                />
+              )}
             />
           ) : (
             <SkillsWorkbench

@@ -184,11 +184,11 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   const tabs = screen.getByRole("group", "Integration section");
   await expect(tabs.getByRole("button")).toHaveCount(4);
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
-  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
+  await expect(screen.getByRole("heading", "Tools", { exact: true })).toBeVisible();
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("Tools");
   await screen.getByRole("button", "Skills", { exact: true }).tap();
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "MCP", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("heading", "Tools", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("combobox")).toHaveCount(0);
   await expect(screen.getByRole("heading", "Events", { exact: true })).toHaveCount(0);
 
@@ -207,7 +207,8 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
 
   // On the narrow window, Add MCP server fits without clipped choices, even with Advanced options open.
   await app.open("/integrations?bot=default");
-  await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
+  await screen.getByRole("button", "Add Tool", { exact: true }).tap();
+  await screen.getByRole("button", "Connect MCP Server", { exact: true }).tap();
 
   const dialog = screen.getByRole("dialog", "Add MCP server");
 
@@ -361,13 +362,14 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
   try {
     // An old Bot parameter does not select a Bot. A target on the dialog does.
     await app.open(`/integrations?bot=${id}`);
-    await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("heading", "Tools", { exact: true })).toBeVisible();
     // Browsing presets reveals the category picker. The dialog owns the Bot picker.
     await expect(screen.getByRole("combobox")).toHaveCount(0);
     await screen.getByRole("button", /^Browse official presets/).tap();
     await expect(screen.getByRole("combobox")).toHaveCount(1);
     await expect(screen.getByRole("combobox", "MCP category", { exact: true })).toHaveCount(1);
-    await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
+    await screen.getByRole("button", "Add Tool", { exact: true }).tap();
+    await screen.getByRole("button", "Connect MCP Server", { exact: true }).tap();
 
     let dialog = screen.getByRole("dialog", "Add MCP server");
 
@@ -515,7 +517,7 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
     await expect(inherited.getByRole("button", /authorize/i)).toHaveCount(0);
     await inherited.getByRole("link", "Manage in Integrations").tap();
     await expect(browser).toHaveURL("/integrations?section=mcp");
-    await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
+    await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("Tools");
   } finally {
     held.resolve();
     statusGate.resolve();
@@ -535,9 +537,9 @@ test("switches directories without losing the target and searches all presets", 
 
   await expect.poll(focus).toBe("skill-catalog-search");
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "MCP", { exact: true }).tap();
-  await expect(browser).toHaveURL("/integrations?section=mcp&target=default");
-  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
+  await screen.getByRole("button", "Tools", { exact: true }).tap();
+  await expect(browser).toHaveURL("/integrations?section=tools&target=default");
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("Tools");
   await browser.keyboard.press("Tab");
   await expect.poll(focus).toBe("mcp-catalog-search");
   await screen.getByRole("button", /^Browse official presets/).tap();
@@ -594,7 +596,7 @@ test("switches directories without losing the target and searches all presets", 
   await expect(screen.getByRole("button", "Add Gmail", { exact: true })).toBeVisible();
 
   const calendar = screen.getByRole("button", "Add Google Calendar", { exact: true });
-  const search = screen.getByLabel("Search MCP Registry", { exact: true });
+  const search = screen.getByLabel("Search tools", { exact: true });
 
   await screen.getByRole("combobox", "MCP category").selectOption({ value: "Work" });
   await expect(calendar).toHaveCount(0);
@@ -629,13 +631,14 @@ test("returns focus to the MCP dialog trigger or the directory heading", async (
   await screen.getByRole("button", "Add Notion", { exact: true }).click();
   await dialog.getByRole("button", "Cancel", { exact: true }).click();
   await expect.poll(focusedLabel).toBe("Add Notion");
-  await screen.getByRole("button", "Add MCP server", { exact: true }).click();
+  await screen.getByRole("button", "Add Tool", { exact: true }).click();
+  await screen.getByRole("button", "Connect MCP Server", { exact: true }).click();
   await dialog.press("Escape");
-  await expect.poll(focusedLabel).toBe("Add MCP server");
+  await expect.poll(focusedLabel).toBe("Add Tool");
   await app.open("/integrations?add=mcp&target=default");
   await dialog.getByRole("button", "Cancel", { exact: true }).click();
-  await expect(browser).toHaveURL("/integrations");
-  await expect.poll(focusedLabel).toBe("MCP");
+  await expect(browser).toHaveURL("/integrations?target=default");
+  await expect.poll(focusedLabel).toBe("Tools");
 });
 
 test("refreshes shared skills when returning to Integrations", async ({ app, browser, screen }) => {
@@ -685,7 +688,8 @@ test("does not redirect for an OAuth start after Back closes the add dialog", as
 
   try {
     // Given a new shared declaration and a successful start response that the browser cannot read yet.
-    await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
+    await screen.getByRole("button", "Add Tool", { exact: true }).tap();
+    await screen.getByRole("button", "Connect MCP Server", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "Add MCP server");
 
     await dialog.getByLabel("Name", { exact: true }).fill(name);
@@ -837,7 +841,8 @@ test("prefills an official MCP preset and adds a registry server with a vault he
       .toBe("Add Notion");
 
     // The Owner does not start OAuth. The only MCP endpoint contacted is local.
-    await screen.getByLabel("Search MCP Registry", { exact: true }).fill("fixture");
+    await screen.getByLabel("Search tools", { exact: true }).fill("fixture");
+    await screen.getByRole("button", "Search MCP Registry", { exact: true }).tap();
     await screen.getByRole("button", "Load more", { exact: true }).tap();
     await expect(screen.getByText("Local package fixture", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Add Local package fixture", { exact: true })).toHaveCount(0);
