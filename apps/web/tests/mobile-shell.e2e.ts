@@ -739,5 +739,10 @@ test("the collapsed iPad sidebar toggle clears the top safe area", async ({ app,
   const toggle = screen.getByRole("button", "Show sidebar", { exact: true });
 
   await expect(toggle).toBeVisible();
-  await expect.poll(async () => (await toggle.boundingBox())!.y).toBeGreaterThanOrEqual(32);
+  await expect.poll(async () => (await toggle.boundingBox())!.y).toBeGreaterThanOrEqual(24);
+  const title = screen.getByRole("button", /^Switch session:/);
+  const box = (await toggle.boundingBox())!;
+  const target = (await title.boundingBox())!;
+
+  expect(Math.abs(box.y + box.height / 2 - target.y - target.height / 2)).toBeLessThanOrEqual(1);
 });

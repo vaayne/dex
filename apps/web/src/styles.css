@@ -320,15 +320,11 @@ html.dex-macos-vibrancy .dex-sidebar {
   user-select: text;
 }
 
-html:not(.dex-thin-shell.dex-mobile) .dex-pad-sidebar[data-compact] {
-  width: calc(13 * var(--spacing) + var(--dex-safe-left));
+.dex-shell[data-pad-sidebar="true"] .dex-sidebar[data-compact] .dex-sidebar-header {
+  padding-top: 0;
 }
 
-html:not(.dex-thin-shell.dex-mobile) .dex-pad-sidebar {
-  padding-left: var(--dex-safe-left);
-  padding-top: var(--dex-safe-top);
-}
-
+.dex-shell[data-pad-sidebar="true"],
 html.dex-thin-shell.dex-mobile .dex-shell {
   padding-top: var(--dex-safe-top);
   padding-right: var(--dex-safe-right);

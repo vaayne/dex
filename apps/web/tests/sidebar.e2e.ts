@@ -1119,17 +1119,31 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
     const show = page.getByRole("button", { name: "Show sidebar", exact: true });
     await collapse.tap();
     await show.waitFor();
-    const box = (await show.boundingBox())!;
-    const search = (await sidebar.getByRole("button", { name: "Search bots and sessions" }).boundingBox())!;
 
-    for (const item of [
-      search,
-      (await sidebar.locator('a[href="/board"]').boundingBox())!,
-      (await sidebar.locator(`a[href="/b/${bot.id}"]`).boundingBox())!,
-    ]) {
-      expect(Math.abs(box.x + box.width / 2 - item.x - item.width / 2)).toBeLessThan(1);
+    async function checkToggle() {
+      const box = (await show.boundingBox())!;
+      const search = (await sidebar.getByRole("button", { name: "Search bots and sessions" }).boundingBox())!;
+
+      for (const item of [
+        search,
+        (await sidebar.locator('a[href="/board"]').boundingBox())!,
+        (await sidebar.locator(`a[href="/b/${bot.id}"]`).boundingBox())!,
+      ]) {
+        expect(Math.abs(box.x + box.width / 2 - item.x - item.width / 2)).toBeLessThan(1);
+      }
+
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      expect(box.y + box.height).toBeLessThanOrEqual(search.y);
+      const header = page.locator(".dex-chat-titlebar");
+      const title = (await header.getByRole("button", { name: /^Switch session:/ }).boundingBox())!;
+      const avatar = (await header.getByRole("link", { name: "Tablet Main chat" }).boundingBox())!;
+
+      for (const item of [title, avatar]) {
+        expect(Math.abs(box.y + box.height / 2 - item.y - item.height / 2)).toBeLessThanOrEqual(1);
+      }
     }
 
+    await checkToggle();
     // When the keyboard reduces the height, even below the tablet breakpoint.
     const composer = page.getByRole("textbox", { name: /^Message / }).first();
 
@@ -1142,6 +1156,8 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
       // Then chat keeps focus and the sidebar keeps its width and toggle.
       expect((await sidebar.boundingBox())!.width).toBe(width);
       expect(await (width === 52 ? show : collapse).isVisible()).toBe(true);
+
+      if (width === 52) await checkToggle();
       expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
     }
 
@@ -1164,6 +1180,10 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
     expect(expanded.x).toBeGreaterThanOrEqual(20);
     expect(expanded.y).toBeGreaterThanOrEqual(24);
     await collapse.tap();
+    await checkToggle();
+    await composer.tap();
+    await checkHeight(671, 52);
+    await checkHeight(1152, 52);
     await page.setViewportSize({ width: 960, height: 720 });
     await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(320);
 
@@ -1191,9 +1211,6 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
     await rotateToPortrait();
     await page.setViewportSize({ width: 768, height: 1152 });
     await show.waitFor();
-
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-    expect(box.y + box.height).toBeLessThanOrEqual(search.y);
   } finally {
     await instance.close();
   }

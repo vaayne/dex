@@ -535,6 +535,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     <ShellContext.Provider value={shell}>
       <div
         className="dex-shell relative flex h-dvh bg-sidebar text-foreground"
+        data-pad-sidebar={padTouch}
         data-sidebar-open={desktop && sidebarOpen}
       >
         <a
@@ -553,7 +554,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className="dex-pad-sidebar w-[320px]"
+            className="w-[320px]"
             mobileDrawer={false}
             onSearch={shell.openSearch}
             lead={
@@ -576,20 +577,22 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className={padTouch ? "dex-pad-sidebar" : "hidden sm:flex lg:hidden"}
+            className="hidden sm:flex lg:hidden"
             compact
             onSearch={shell.openSearch}
             lead={
               padTouch ? (
-                <button
-                  type="button"
-                  aria-label="Show sidebar"
-                  title="Show sidebar"
-                  onClick={togglePad}
-                  className="flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <PanelLeft size={16} />
-                </button>
+                <div className="flex h-12 items-center">
+                  <button
+                    type="button"
+                    aria-label="Show sidebar"
+                    title="Show sidebar"
+                    onClick={togglePad}
+                    className="flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    <PanelLeft size={16} />
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
