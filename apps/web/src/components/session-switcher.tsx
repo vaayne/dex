@@ -29,8 +29,8 @@ import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { refreshRunningSessions } from "../lib/sessions";
 import { sessionDisplayTitle } from "../lib/session-title";
 import {
-  matchesSession,
   mergeSwitcherSessions,
+  scoreGlobalSession,
   switcherGroups,
   switcherKey,
   switcherRowStatus,
@@ -79,7 +79,7 @@ export function SessionSwitcherPanel({
   routeBotId,
   currentSessionId,
   onMain,
-  onNavigate,
+  onClose,
   mobile = false,
 }: {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -87,7 +87,7 @@ export function SessionSwitcherPanel({
   routeBotId?: string;
   currentSessionId?: number;
   onMain: boolean;
-  onNavigate: () => void;
+  onClose: (navigating: boolean) => void;
   mobile?: boolean;
 }) {
   const navigate = useNavigate();
@@ -134,7 +134,7 @@ export function SessionSwitcherPanel({
   const now = useNow();
 
   const newSession = useNewSession((botId, id) => {
-    onNavigate();
+    onClose(true);
     void navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(id) } });
   });
 
@@ -212,11 +212,9 @@ export function SessionSwitcherPanel({
     recent,
     current,
     attentionTasks,
-    matches: selectedBotId
+    score: selectedBotId
       ? undefined
-      : (session, value) =>
-          matchesSession(session, value) ||
-          defaultFilter(sessionDisplayTitle(session), value, [botName(session)]) > 0,
+      : (session, value) => scoreGlobalSession(session, value, botName(session)),
   });
 
   const unreadRows = sessions.filter(
@@ -236,8 +234,12 @@ export function SessionSwitcherPanel({
   function followLink(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
+    const navigating = event.currentTarget.href !== window.location.href;
+
+    if (!navigating) event.preventDefault();
+
     playHaptic("selection");
-    onNavigate();
+    onClose(navigating);
   }
 
   function resetResults() {

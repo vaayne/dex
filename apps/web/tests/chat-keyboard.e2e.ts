@@ -3,6 +3,7 @@ import { expect } from "e2e";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { chromium } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
 import { createBot } from "../src/api/generated/sdk.gen";
 
@@ -39,6 +40,28 @@ test("the composer takes focus after creating a Session and returning to Main", 
   await expect(browser).toHaveURL(main);
   await expect(composer).toHaveValue("Draft in Main");
   await expect(composer).toBeFocused();
+
+  // The suggestion can still be selected on a touch screen.
+  const phoneBrowser = await chromium.launch();
+
+  try {
+    const phone = await phoneBrowser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+
+    await phone.goto(new URL(main, await browser.url()).href);
+    const draft = phone.getByRole("textbox", { name: `Message ${bot.name}`, exact: true });
+    await draft.fill("Test touch input");
+    await phone.getByRole("button", { name: "Send message", exact: true }).tap();
+    await phone.getByText("echo: Test touch input", { exact: true }).waitFor();
+    await draft.fill("/");
+    await phone.getByRole("option", { name: /^\/compact/ }).tap();
+    expect(await draft.inputValue()).toBe("/compact ");
+  } finally {
+    await phoneBrowser.close();
+  }
 });
 
 test("Escape stops the visible run after menus and composition finish", async ({ app, browser, screen }) => {
@@ -91,6 +114,9 @@ test("Escape stops the visible run after menus and composition finish", async ({
     await browser.keyboard.press("Escape");
     await expect(suggestions).toBeHidden();
     await expect(composer).toHaveValue("/");
+    await composer.fill("/c");
+    await suggestions.getByRole("option", { name: /^\/compact/ }).click();
+    await expect(composer).toHaveValue("/compact ");
     await composer.fill("");
 
     // Then composition and modified Escape leave the run active.
@@ -102,9 +128,17 @@ test("Escape stops the visible run after menus and composition finish", async ({
     await browser.keyboard.press("Shift+Escape");
     await expect(stop).toBeEnabled();
 
-    // Plain Escape stops the child. Main keeps its run until the user returns and stops it.
+    // When Shift+Tab leaves the composer, the suggestions close and Escape stops the child.
+    await composer.fill("/");
+    await expect(suggestions).toBeVisible();
+    await browser.keyboard.press("Shift+Tab");
+    await expect(composer).not.toBeFocused();
+    await expect(suggestions).toBeHidden();
+    await expect(composer).toHaveValue("/");
     await browser.keyboard.press("Escape");
     await expect(status).toBeVisible();
+
+    // Main keeps its run until the user returns and stops it.
     await browser.back();
     await expect(browser).toHaveURL(main);
     await expect(composer).toHaveValue("/");

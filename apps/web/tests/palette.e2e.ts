@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { createBot } from "../src/api/generated/sdk.gen";
+import { createBot, createBotSession, listSessions, sendMessage } from "../src/api/generated/sdk.gen";
 
 test("opens one focused palette with either shortcut and navigates to a workspace page", async ({
   app,
@@ -113,4 +113,87 @@ test("wraps keyboard selection, ignores IME keys, and opens the selected Bot", a
   await expect(browser).toHaveURL("/board");
   await input.press("Enter");
   await expect(browser).toHaveURL(href);
+});
+
+test("Enter opens the full title match before a newer partial match", async ({ app, browser, screen }) => {
+  // Given an exact title and a newer draft with a partial match.
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: `Audit Bot ${randomUUID().slice(0, 8)}`, provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  async function seedSession(title: string) {
+    const { data } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+
+    await sendMessage({
+      client,
+      path: { botId: bot.id, sessionId: data.id },
+      body: { id: randomUUID(), text: title },
+      throwOnError: true,
+    });
+
+    await expect
+      .poll(async () => {
+        const { data: list } = await listSessions({ client, path: { botId: bot.id }, throwOnError: true });
+
+        return list.sessions.find((row) => row.id === data.id && !row.busy)?.title;
+      })
+      .toBe(title);
+
+    return data.id;
+  }
+
+  const exactTitle = `Quarterly audit ${randomUUID().slice(0, 8)}`;
+  const draftTitle = `Draft ${exactTitle} checklist`;
+  const exactId = await seedSession(exactTitle);
+  const draftId = await seedSession(draftTitle);
+
+  // When the user searches globally and presses Enter, the full title opens.
+  await app.open("/board");
+  await screen.getByRole("button", "Search bots and sessions").click();
+  const panel = screen.getByRole("dialog", "Search bots and sessions");
+  const input = panel.getByRole("textbox", "Search bots and sessions");
+  await input.fill(exactTitle);
+  await expect(panel.getByRole("link", new RegExp(`^${exactTitle},`))).toHaveAttribute(
+    "href",
+    `/b/${bot.id}/s/${exactId}`,
+  );
+  await expect(panel.getByRole("link", new RegExp(`^${draftTitle},`))).toHaveAttribute(
+    "href",
+    `/b/${bot.id}/s/${draftId}`,
+  );
+  await input.press("Enter");
+  await expect(browser).toHaveURL(`/b/${bot.id}/s/${exactId}`);
+});
+
+test("choosing the current Main or Board restores focus to the palette trigger", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/b/default");
+  const title = screen.getByRole("button", /^Switch session: Dex/);
+  const panel = screen.getByRole("dialog", "Search bots and sessions");
+  const input = panel.getByRole("textbox", "Search bots and sessions");
+
+  await title.click();
+  await input.press("Enter");
+  await expect(panel).toBeHidden();
+  await expect(browser).toHaveURL("/b/default");
+  await expect(title).toBeFocused();
+
+  await app.open("/board");
+  const search = screen.getByRole("button", "Search bots and sessions");
+  await search.click();
+  await input.fill("Board");
+  await panel.getByRole("link", "Board", { exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect(browser).toHaveURL("/board");
+  await expect(search).toBeFocused();
 });

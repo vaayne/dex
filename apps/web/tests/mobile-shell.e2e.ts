@@ -528,6 +528,14 @@ test("thin macOS shell reserves title bar space, expands narrow rail safely, and
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await expect(screen.getByRole("button", /^Switch session: Dex/)).toBeVisible();
   await command("switcher");
+  const palette = screen.getByRole("dialog", "Search bots and sessions");
+  await expect(palette).toBeVisible();
+  await browser.keyboard.press("Meta+j");
+  await expect(palette).toBeVisible();
+  await command("switcher");
+  await expect(palette).toBeVisible();
+  await command("board");
+  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await expect(screen.getByRole("button", "New session", { exact: true })).toBeVisible();
   await back();
   await expect(screen.getByRole("button", "New session", { exact: true })).toBeHidden();

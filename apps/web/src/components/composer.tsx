@@ -240,7 +240,17 @@ export function Composer({
   }
 
   return (
-    <div className="@container/composer relative w-full">
+    <div
+      className="@container/composer relative w-full"
+      onBlur={(e) => {
+        if (!options.length || e.relatedTarget === area.current) return;
+
+        // The textarea and its options share focus until the user leaves both.
+        if (e.relatedTarget?.closest('[role="listbox"]')?.id === menuId) return;
+
+        setDismissed(true);
+      }}
+    >
       <SlashMenu
         id={menuId}
         options={options}

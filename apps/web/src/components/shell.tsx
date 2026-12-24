@@ -301,13 +301,18 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     (botId, id) => void router.navigate({ href: sessionRoute(botId, String(id)) }),
   );
 
-  const receiveCommand = useEffectEvent((command: NativeCommand) => {
+  const receiveCommand = useEffectEvent((command: NativeCommand | "help") => {
+    if (hasOpenOverlay() && !(menu && command === "toggle-sidebar")) return;
+
     switch (command) {
+      case "help":
+        setHelpOpen(true);
+        break;
       case "search":
-        changeSearch(!search);
+        changeSearch(true);
         break;
       case "switcher":
-        changeSearch(!search, routeBot);
+        changeSearch(true, routeBot);
         break;
       case "toggle-sidebar":
         if (desktop) toggleSidebar();
@@ -330,13 +335,12 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     function onKeyDown(event: KeyboardEvent) {
       const command = workspaceCommand(event);
 
-      if (!command || hasOpenOverlay()) return;
+      if (!command) return;
 
       if (command === "help" && isEditable(event.target)) return;
       event.preventDefault();
 
-      if (command === "help") setHelpOpen(true);
-      else receiveCommand(command);
+      receiveCommand(command);
     }
 
     window.addEventListener("keydown", onKeyDown);

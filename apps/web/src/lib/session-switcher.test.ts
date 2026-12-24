@@ -3,6 +3,7 @@ import type { Session } from "../api/generated/types.gen";
 import {
   flattenSwitcherTree,
   mergeSwitcherSessions,
+  scoreGlobalSession,
   stepSessionCycle,
   switcherCycleTargets,
   switcherRowStatus,
@@ -278,4 +279,28 @@ test("All bots groups a cross-Bot child under its parent once, using the executi
     ["worker", "Latest title"],
   ]);
   expect(view.groups.recent).toHaveLength(2);
+});
+
+test("All bots ranks full titles first, then relevance, then recency without dropping matches", () => {
+  const rows = switcherSessions("audit", [
+    session(1, { title: "Quarterly audit", updatedAt: 10 }),
+    session(2, { title: "Draft Quarterly audit checklist", updatedAt: 50 }),
+    session(3, { title: "Quarterly audit", updatedAt: 20 }),
+    session(4, { title: "Quarterly audit follow-up", updatedAt: 30 }),
+    session(5, { title: "Preflight", taskKey: "Quarterly audit", updatedAt: 100 }),
+    session(6, { title: "Review findings", updatedAt: 60 }),
+  ]);
+
+  const result = switcherView(rows, {
+    query: "Quarterly audit",
+    filter: "all",
+    now: 0,
+    recent: new Set(),
+    score: (row, term) => scoreGlobalSession(row, term, row.id === 6 ? "Quarterly audit Bot" : "Dex"),
+  });
+
+  const ids = result.matches.map(({ session: row }) => row.id);
+
+  expect(ids.slice(0, 3)).toEqual([3, 1, 4]);
+  expect(ids.slice(3).sort((a, b) => a - b)).toEqual([2, 5, 6]);
 });

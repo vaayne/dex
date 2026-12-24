@@ -34,8 +34,8 @@ function OpenPalette({ onOpenChange, returnFocus, botId, currentBotId }: Omit<Se
       routeBotId={currentBotId}
       currentSessionId={sessionId === undefined ? undefined : Number(sessionId)}
       onMain={currentBotId !== undefined && path === `/b/${currentBotId}`}
-      onNavigate={() => {
-        navigated.current = true;
+      onClose={(navigating) => {
+        navigated.current = navigating;
         onOpenChange(false);
       }}
       mobile={mobile}
