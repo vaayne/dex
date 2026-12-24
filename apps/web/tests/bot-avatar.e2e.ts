@@ -30,6 +30,10 @@ test("switches between Plush and Flat Bloub avatars with offline textures and re
   await expect(sidebarSvg).toHaveAttribute("width", "32");
   await expect(sidebarSvg).toHaveAttribute("height", "32");
 
+  // Avatar picker starts collapsed; expand it to edit.
+  await expect(screen.getByRole("button", "Thinking", { exact: true })).toHaveCount(0);
+  await screen.getByRole("button", "Edit avatar", { exact: true }).click();
+
   // Preview Thinking toggle activates thinking state in the live preview.
   await screen.getByRole("button", "Thinking", { exact: true }).click();
   await expect(preview).toHaveAttribute("data-avatar-state", "thinking");
@@ -96,7 +100,8 @@ test("switches between Plush and Flat Bloub avatars with offline textures and re
   await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:flat:ghost:purple");
   await expect(sidebarDefault).toHaveAttribute("data-avatar-spec", "bloub:flat:ghost:purple");
 
-  // Reset back to default.
+  // Expand again to reset back to default.
+  await screen.getByRole("button", "Edit avatar", { exact: true }).click();
   await screen.getByRole("button", "Use default", { exact: true }).click();
   await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:plush:nexo");
   await expect(screen.getByRole("button", "Plush", { exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -146,7 +151,8 @@ test("resets a Flat-default bot back to Flat style tab when clicking Use default
 
   await expect(preview).toHaveAttribute("data-avatar-style", "flat");
 
-  // Switch to a Plush preset, then reset to default: both preview and style tab must return to Flat.
+  // Expand the picker, switch to a Plush preset, then reset to default: both preview and style tab must return to Flat.
+  await screen.getByRole("button", "Edit avatar", { exact: true }).click();
   await screen.getByRole("button", "Plush", { exact: true }).click();
   await screen.getByRole("button", "Plush Vita", { exact: true }).click();
   await expect(preview).toHaveAttribute("data-avatar-spec", "bloub:plush:vita");
