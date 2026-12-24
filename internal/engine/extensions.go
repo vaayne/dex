@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Pi-in-Go/PiG/ai"
@@ -558,6 +559,9 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 	return loaded, nil
 }
 func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[string]string, secrets vault.Snapshot) (*mcp.Client, []*durable.ToolRegistration, error) {
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	defer warnSlow(Ref{BotID: a.botID}, "mcp_connect", "server", entry.info.Name).Stop()
 	c := entry.config
 	client := mcp.NewClient(mcp.ClientOptions{Name: "dex", Version: "1", RequestTimeoutMs: 30000})
 	var transport mcp.Transport
@@ -624,7 +628,17 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		}
 		transport = mcp.NewStdioTransport(mcp.StdioTransportOptions{Command: c.Command, Args: c.Args, Cwd: cwd, Env: vars, InheritEnv: new(false), Stderr: "pipe"})
 	}
-	if _, err := client.Connect(ctx, transport); err != nil {
+	// PiG sends notifications/initialized synchronously with a background
+	// context. Close the transport to interrupt that send during startup.
+	closed := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { _ = transport.Close(); close(closed) })
+	_, err := client.Connect(ctx, transport)
+	if !stop() {
+		<-closed
+		_ = client.Close()
+		return nil, nil, ctx.Err()
+	}
+	if err != nil {
 		_ = client.Close()
 		return nil, nil, err
 	}

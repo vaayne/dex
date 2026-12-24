@@ -44,7 +44,10 @@ func (a *Bots) startActivityWatch(ctx context.Context, ref Ref, conversation har
 		owned := &childActivityWatch{requests: map[string]bool{input.RequestID: true}, cancel: cancel, done: make(chan struct{})}
 		a.activityWatches[ref] = owned
 		a.mu.Unlock()
-		native, err := conversation.Watch(context.WithoutCancel(watchCtx), nil)
+		// Only attachment belongs to admission. The watch lives until settlement.
+		stop := context.AfterFunc(ctx, cancel)
+		native, err := conversation.Watch(watchCtx, nil)
+		stop()
 		if err != nil {
 			cancel()
 			a.mu.Lock()

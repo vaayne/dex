@@ -204,6 +204,15 @@ func (a *Bots) settle(key string, fn func()) {
 	})
 }
 
+const botOpenTimeout = 2 * time.Minute
+
+func warnSlow(ref Ref, stage string, attrs ...any) *time.Timer {
+	start := time.Now()
+	return time.AfterFunc(5*time.Second, func() {
+		slog.With("agent", ref.BotID, "conversation", ref.ID, "stage", stage, "elapsed_ms", time.Since(start).Milliseconds()).Warn("slow bot operation", attrs...)
+	})
+}
+
 // acquireConversation holds one operation across the wait, native lookup and
 // mutation. Only a whole-Session Stop can open during maintenance: it also
 // fences recovery so Resume cannot race the abort.
@@ -224,11 +233,14 @@ func (a *Bots) acquireConversation(ctx context.Context, ref Ref, wholeSessionSto
 		a.serial[ref] = gate
 	}
 	a.mu.Unlock()
+	slow := warnSlow(ref, "conversation_gate")
 	select {
 	case <-ctx.Done():
+		slow.Stop()
 		a.end(ref.BotID)
 		return nil, nil, ctx.Err()
 	case gate <- struct{}{}:
+		slow.Stop()
 	}
 	release := func() { <-gate; a.end(ref.BotID) }
 	conversation, err := a.conversation(ctx, ref)
@@ -307,10 +319,13 @@ func (a *Bots) harness(ctx context.Context, botID string) (harness.Harness, erro
 		}
 		if opening := a.opening[botID]; opening != nil {
 			a.mu.Unlock()
+			slow := warnSlow(Ref{BotID: botID}, "wait_open")
 			select {
 			case <-ctx.Done():
+				slow.Stop()
 				return nil, ctx.Err()
 			case <-opening.done:
+				slow.Stop()
 				continue
 			}
 		}
@@ -322,7 +337,7 @@ func (a *Bots) harness(ctx context.Context, botID string) (harness.Harness, erro
 			a.mu.Unlock()
 			return nil, ErrMaintenance
 		}
-		openCtx, cancel := context.WithCancel(ctx)
+		openCtx, cancel := context.WithTimeout(ctx, botOpenTimeout)
 		opening := &botOpening{done: make(chan struct{}), cancel: cancel}
 		a.opening[botID] = opening
 		a.mu.Unlock()
@@ -349,6 +364,7 @@ func (a *Bots) closedDuring(ctx context.Context, err error) error {
 // The opening slot owns the target until recovery finishes and Resume is safe.
 func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpening, reload bool) (_ harness.Harness, resultErr error) {
 	defer a.finishOpening(botID, opening)
+	defer warnSlow(Ref{BotID: botID}, "open").Stop()
 	resource, err := a.open(ctx, botID, reload)
 	if err != nil {
 		return nil, err
@@ -434,7 +450,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	var ownErr error
 	// Reload refreshes the default workspace. A cold Harness leaves that work to its Sessions.
 	if reload {
+		slow := warnSlow(Ref{BotID: botID}, "reload_runner")
 		execHandle, ownErr = a.config.ExecEnv.Open(ctx, botID, "")
+		slow.Stop()
 	}
 	var execStamp string
 	if execHandle != nil {
@@ -1492,6 +1510,11 @@ func (a *Bots) Reload(ctx context.Context, botID string) error {
 }
 
 func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (resultErr error) {
+	ctx, stop := context.WithTimeout(ctx, botOpenTimeout)
+	defer stop()
+	ref := Ref{BotID: botID}
+	slow := warnSlow(ref, "reload_idle")
+	defer func() { slow.Stop() }()
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput
 	}
@@ -1529,6 +1552,8 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	a.trackLocked(botID)
 	a.mu.Unlock()
 	defer a.end(botID)
+	slow.Stop()
+	slow = warnSlow(ref, "reload_preflight")
 	files := a.files(botID, nil)
 	execStamp, _ := a.config.ExecEnv.Stamp(openCtx, botID, "")
 	stamp := files.stamp(openCtx) + "|" + execStamp
@@ -1543,6 +1568,8 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 			delete(a.refused, botID)
 		case errors.Is(resultErr, ErrInvalidInput):
 			a.refused[botID] = stamp
+		case automatic && errors.Is(resultErr, context.DeadlineExceeded) && a.dirty[botID] == "":
+			a.dirty[botID] = reason
 		}
 		a.mu.Unlock()
 		if automatic {
@@ -1551,6 +1578,8 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 				slog.Info("reloaded extensions after a change", "agent", botID, "reason", reason)
 			case errors.Is(resultErr, ErrInvalidInput):
 				slog.Warn("extension change not applied; fix the configuration", "agent", botID, "reason", reason)
+			case errors.Is(resultErr, context.DeadlineExceeded):
+				slog.Warn("reload extensions timed out", "agent", botID, "reason", reason)
 			case ctx.Err() == nil:
 				slog.Warn("reload extensions", "agent", botID, "reason", reason, "err", resultErr)
 			}
@@ -1565,7 +1594,11 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	old := a.resources[botID]
 	delete(a.resources, botID)
 	a.mu.Unlock()
+	slow.Stop()
 	if old != nil {
+		slow = warnSlow(ref, "reload_close")
+		// PiG Close can return before storage closes on cancellation.
+		// Keep exclusive ownership until the old writer has stopped.
 		cleanup := context.WithoutCancel(openCtx)
 		a.evictDexOARBot(cleanup, botID)
 		if err := errors.Join(old.harness.Close(cleanup), old.closeExtras(cleanup)); err != nil {
@@ -1573,6 +1606,7 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 			return err
 		}
 	}
+	slow.Stop()
 	_, err := a.openAndPublish(openCtx, botID, opening, true)
 	return a.closedDuring(ctx, err)
 }
