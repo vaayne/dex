@@ -612,7 +612,7 @@ test("opens one live Process Card and keeps its header, focus, and Artifact thro
     }, headSelector);
 
     await expect(screen.getByText("files: done", { exact: true })).toBeVisible();
-    await expect(head).toContainText("Worked · 2 steps");
+    await expect(head).toContainText("Worked · 3 steps");
     await expect(head).toHaveAttribute("aria-expanded", "true");
     expect(
       await browser.evaluate((selector: string) => {
@@ -738,7 +738,7 @@ test("Main shows process steps and deliverables on both routes", async ({ app, b
 
     await browser.evaluate(() => document.dispatchEvent(new Event("release-process-answer")));
     await expect(reply).toBeVisible();
-    await expect(filesHead).toContainText("Worked · 2 steps");
+    await expect(filesHead).toContainText("Worked · 3 steps");
     await expectOutside(artifact);
     await filesHead.tap();
     await expect(filesHead).toHaveAttribute("aria-expanded", "false");
@@ -778,7 +778,7 @@ test("Main shows process steps and deliverables on both routes", async ({ app, b
     await app.open(`${mainPath}/s/${main.id}`);
     await expect(transcript).toHaveCount(1);
     await expect(reply).toBeVisible();
-    await expect(filesHead).toContainText("Worked · 2 steps");
+    await expect(filesHead).toContainText("Worked · 3 steps");
     await expect(taskHead).toContainText("Worked · 2 steps");
 
     await Promise.all([artifact, task, child].map(expectOutside));
