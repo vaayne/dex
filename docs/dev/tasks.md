@@ -147,13 +147,20 @@ It prepares the files on the Session Runner before admission. If the file
 list changes during preparation, Dex retries with the same request ID.
 Admission fixes the text and the file list together.
 
-Dispatch with `session_new`, `session_fork`, or `session_send` keeps one
+Child dispatch with `session_new`, `session_fork`, or `session_send` keeps one
 receipt for the turn and the direct-parent relationship. A follow-up binds
 again. A result to the responsible parent is already its decision input;
 Dex does not also wake it. Intermediate parents receive their own results.
 Questions are answered in their original Session for action approvals, or via
 Timeline for normal Task questions. Unscoped Fork and Automation targeting
 cannot reuse a reserved Task Session.
+
+Main can [control a delivery Session](sessions.md#session-permissions) for a
+Task that it manages. A fork of that Session returns its first result to the
+requesting Main. The fork and its descendants stay in the same Task generation.
+Stop applies to that work even after the fork returns its first result.
+Use the Task workflow to restart a stopped delivery. An independent request
+cannot resume it.
 
 Delivery uses the Bot's normal tool policy. OAR runs native tools
 with Full access. There is no separate Task command

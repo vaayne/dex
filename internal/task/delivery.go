@@ -18,8 +18,8 @@ const (
 	stallDelay = 2 * time.Hour
 )
 
-// DeliveryTask returns the Task whose responsible Session is the Session or
-// one of its ancestors. Links are history and never give this scope.
+// DeliveryTask resolves the scope of the responsible Session, a managed fork
+// in the current generation, or one of their descendants.
 func DeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.Task, bool, error) {
 	t, err := q.SessionDeliveryTask(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -28,9 +28,7 @@ func DeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.T
 	return t, err == nil, err
 }
 
-// ActiveDeliveryTask returns the Task whose responsible Session is the Session
-// or one of its ancestors while that Task is in_progress or in_review, so an
-// in_review delivery Session stays scoped until accepted or fenced.
+// ActiveDeliveryTask keeps delivery scoped while the Task is in progress or in review.
 func ActiveDeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.Task, bool, error) {
 	t, ok, err := DeliveryTask(ctx, q, sessionID)
 	if err != nil || !ok || (t.Status != StatusInProgress && t.Status != StatusInReview) {
@@ -196,7 +194,7 @@ func (l *Ledger) retireSessions(ctx context.Context, ids []int64, now int64) err
 	return nil
 }
 
-func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string, now int64) (sqlc.Task, error) {
+func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string, actor Actor, now int64) (sqlc.Task, error) {
 	if action != "stop" {
 		return t, ErrInvalid
 	}
@@ -210,9 +208,19 @@ func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string,
 	if err != nil {
 		return updated, err
 	}
-	updated, _, err = l.append(ctx, Owner, updated, StatusReady, updated.Title,
+	updated, _, err = l.append(ctx, actor, updated, StatusReady, updated.Title,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(StatusReady), Content: "Task stopped", CreatedAt: now})
 	return updated, err
+}
+
+// StopManagedDelivery stops the selected generation in the caller's writer.
+func (l *Ledger) StopManagedDelivery(ctx context.Context, expected sqlc.Task, actor Actor, now int64) error {
+	t, ok, err := ActiveDeliveryTask(ctx, l.q, expected.ResponsibleSessionID.Int64)
+	if err != nil || !ok || t.ID != expected.ID || t.Generation != expected.Generation {
+		return cmp.Or(err, ErrConflict)
+	}
+	_, err = l.deliveryAction(ctx, t, "stop", actor, now)
+	return err
 }
 
 // StopDeliverySession converts foreground Stop only when this Session is the
@@ -226,7 +234,7 @@ func (l *Ledger) StopDeliverySession(ctx context.Context, botID string, id, now 
 	if err != nil || !ok || t.Status != StatusInProgress || t.ResponsibleSessionID.Int64 != id {
 		return false, err
 	}
-	_, err = l.deliveryAction(ctx, t, "stop", now)
+	_, err = l.deliveryAction(ctx, t, "stop", Owner, now)
 	return err == nil, err
 }
 

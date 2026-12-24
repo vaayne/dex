@@ -1,16 +1,12 @@
 package session
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 
 	"github.com/vaayne/dex/internal/change"
-	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
-	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 type UpdateArgs struct {
@@ -30,36 +26,6 @@ type UpdateResult struct {
 	nativeCwd *string
 }
 
-func (s *Service) updateTarget(ctx context.Context, q *sqlc.Queries, caller sqlc.Session, source sqlc.Submission, id string) (sqlc.Session, error) {
-	if eventInputOrigin(caller, source) != "" {
-		return sqlc.Session{}, eventScopeError()
-	}
-	if selfTarget(caller, id) {
-		return caller, nil
-	}
-	child, err := s.childOf(ctx, q, caller, id)
-	if !errors.Is(err, ErrNotFound) || caller.ChannelKey != MainKey {
-		return child, err
-	}
-	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
-		return sqlc.Session{}, ErrNotFound
-	}
-	task, active, err := tasksvc.ActiveDeliveryTask(ctx, q, n)
-	if err != nil || !active || task.ResponsibleSessionID.Int64 != n {
-		return sqlc.Session{}, cmp.Or(err, ErrNotFound)
-	}
-	actor, err := tasksvc.BotForInput(ctx, q, caller, source)
-	if err != nil {
-		return sqlc.Session{}, err
-	}
-	role, err := tasksvc.CanAct(ctx, q, actor, ToolInput(source, s.UserOrigin), task)
-	if err != nil || role != tasksvc.RoleManager {
-		return sqlc.Session{}, cmp.Or(err, ErrNotFound)
-	}
-	return botSession(ctx, q, task.AssigneeBotID, n)
-}
-
 // ToolSessionUpdate saves the supplied overrides together for a writable target.
 func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a UpdateArgs) (UpdateResult, error) {
 	updateModel := a.SettingsInput != (SettingsInput{})
@@ -74,10 +40,11 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 	if err != nil {
 		return UpdateResult{}, err
 	}
-	target, err := s.updateTarget(ctx, s.q, caller, source, a.Session)
+	permission, err := s.controlTarget(ctx, s.q, caller, source, a.Session)
 	if err != nil {
 		return UpdateResult{}, err
 	}
+	target := permission.session
 	unlock, err := s.lockSession(ctx, target.ID)
 	if err != nil {
 		return UpdateResult{}, err
@@ -125,13 +92,14 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 	if err != nil {
 		return UpdateResult{}, err
 	}
-	current, err := s.updateTarget(ctx, q, caller, source, a.Session)
+	checked, err := s.controlTarget(ctx, q, caller, source, a.Session)
 	if err != nil {
 		return UpdateResult{}, err
 	}
-	if current.ID != target.ID {
+	if !permission.matches(checked) {
 		return UpdateResult{}, ErrNotFound
 	}
+	current := checked.session
 	if updateModel {
 		if err := saveSessionSettings(ctx, q, current, config); err != nil {
 			return UpdateResult{}, err

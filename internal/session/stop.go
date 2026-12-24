@@ -22,11 +22,17 @@ func (s *Service) StopChannelCommand(ctx context.Context, botID string, id int64
 }
 
 func (s *Service) cancelSession(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams) error {
+	return s.cancelAuthorizedSession(ctx, botID, id, command, nil)
+}
+
+type stopControl func(context.Context, *sqlc.Queries, *tasksvc.Ledger, int64) error
+
+func (s *Service) cancelAuthorizedSession(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams, control stopControl) error {
 	unlock, err := s.lockSession(ctx, id)
 	if err != nil {
 		return err
 	}
-	channelKey, err := s.withdraw(ctx, botID, id, command)
+	channelKey, err := s.withdraw(ctx, botID, id, command, control)
 	unlock()
 	if err != nil {
 		return err
@@ -53,7 +59,7 @@ func (s *Service) cancelSession(ctx context.Context, botID string, id int64, com
 
 // Withdraw takes the writer before reading. Stop acts on this session only: its child sessions keep
 // running, and their results reach it as new input.
-func (s *Service) withdraw(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams) (string, error) {
+func (s *Service) withdraw(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams, control stopControl) (string, error) {
 	s.admissionMu.RLock()
 	defer s.admissionMu.RUnlock()
 	s.writeMu.Lock()
@@ -74,7 +80,12 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 	}
 	now := sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
 	ledger := tasksvc.NewLedger(q)
-	if c.ChannelKey == MainKey {
+	switch {
+	case control != nil:
+		if err := control(ctx, q, ledger, now.Int64); err != nil {
+			return "", err
+		}
+	case c.ChannelKey == MainKey:
 		// Session cancellation withdraws the Inbox, so no task Stop needs to resume it.
 		if err := q.SupersedeMainTurnStops(ctx, c.ID); err != nil {
 			return "", err
@@ -84,7 +95,7 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 				return "", err
 			}
 		}
-	} else if s.tasks != nil {
+	case s.tasks != nil:
 		if _, err := ledger.StopDeliverySession(ctx, c.BotID, c.ID, now.Int64); err != nil {
 			return "", err
 		}

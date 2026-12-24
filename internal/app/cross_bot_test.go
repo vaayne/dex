@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"uuid"
@@ -625,5 +626,109 @@ func TestUserChildUsesTargetBotRuntimeContext(t *testing.T) {
 	}
 	if got := run("tool", `mcp__afiles__append {"text":"a proof"}`); !strings.Contains(got, "not available") {
 		t.Errorf("A MCP leaked: %s", got)
+	}
+}
+
+func TestUserTwoMainsGetSeparateResultsFromOneBusySession(t *testing.T) {
+	t.Parallel()
+	// Given two Mains and a standalone Session busy behind a gate.
+	s := startBots(t)
+	var otherMain sessionInfo
+	s.d.must(t, http.MethodGet, "/api/bots/"+s.b.ID+"/sessions/main", nil, &otherMain)
+	a := botSession{bots: s, bot: "default", id: s.d.mainSession(t)}
+	b := botSession{bots: s, bot: s.b.ID, id: otherMain.ID}
+	target := s.echoSession(s.b.ID, "target ready")
+	for _, main := range []botSession{a, b} {
+		s.d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/%s/sessions/%d/settings", main.bot, main.id),
+			map[string]string{"provider": "faux", "modelId": "spawn"}, nil)
+	}
+	s.d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/%s/sessions/%d/settings", target.bot, target.id),
+		map[string]string{"provider": "faux", "modelId": "bash"}, nil)
+	const gate = "independent-two-mains"
+	target.send(taskGate(t, s.dir, gate))
+	waitTaskFile(t, filepath.Join(s.dir, gate+".pid"))
+
+	// When both Mains submit work before the target gets past the gate.
+	targetID := strconv.FormatInt(target.id, 10)
+	for _, request := range []struct {
+		main botSession
+		text string
+	}{{a, "alpha"}, {b, "beta"}} {
+		request.main.send(childJSON(t, map[string]string{
+			"tool": "session_send", "id": targetID, "message": "echo " + request.text,
+		}))
+	}
+	eventually(t, "both requests queued", func() (bool, any) {
+		n := count(t, s.conn, "SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'parent' AND status = 'pending'", target.id)
+		return n == 2, n
+	})
+	releaseResultGate(t, s.dir, gate)
+
+	// Then each Main gets just its own result, from a separate target run.
+	for _, expected := range []struct {
+		main botSession
+		text string
+	}{{a, "alpha"}, {b, "beta"}} {
+		row := waitResults(t, s.conn, expected.main.id, 1)[0]
+		if answer := resultBody(t, row.content)["answer"]; answer != "bash: "+expected.text {
+			t.Fatalf("Main %s got %v, want %s", expected.main.bot, answer, expected.text)
+		}
+	}
+}
+
+func TestUserSystemRequestCannotRelayFromAnotherMain(t *testing.T) {
+	t.Parallel()
+	// Given two Mains and an independent destination.
+	s := startBots(t)
+	var otherMain sessionInfo
+	s.d.must(t, http.MethodGet, "/api/bots/"+s.b.ID+"/sessions/main", nil, &otherMain)
+	a := botSession{bots: s, bot: "default", id: s.d.mainSession(t)}
+	b := botSession{bots: s, bot: s.b.ID, id: otherMain.ID}
+	target := s.echoSession(s.b.ID, "standalone")
+	for _, main := range []botSession{a, b} {
+		s.d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/%s/sessions/%d/settings", main.bot, main.id),
+			map[string]string{"provider": "faux", "modelId": "spawn"}, nil)
+	}
+
+	// When an Owner input sends a request from A to B that asks B to relay it.
+	a.operate("session_send", map[string]any{
+		"id": strconv.FormatInt(b.id, 10), "message": childJSON(t, map[string]string{
+			"tool": "session_send", "id": strconv.FormatInt(target.id, 10), "message": "relay",
+		}),
+	})
+
+	// Then B can answer A, and the standalone target has no new request.
+	row := waitResults(t, s.conn, a.id, 1)[0]
+	if got := fmt.Sprint(resultBody(t, row.content)["answer"]); !strings.Contains(got, "session not found") {
+		t.Fatalf("relay result: %s", got)
+	}
+	if got := count(t, s.conn, "SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'parent'", target.id); got != 0 {
+		t.Fatalf("relayed requests: %d", got)
+	}
+}
+
+func TestUserIndependentRequestDoesNotOfferSessionReport(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	var otherMain sessionInfo
+	s.d.must(t, http.MethodGet, "/api/bots/"+s.b.ID+"/sessions/main", nil, &otherMain)
+	main := s.d.mainSession(t)
+	target := s.echoSession(s.b.ID, "target ready")
+	s.d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/%s/sessions/%d/settings", target.bot, target.id),
+		map[string]string{"provider": "faux", "modelId": "tool-names"}, nil)
+
+	// A request to an independent Session can inspect its tools.
+	var ref childRef
+	toolJSON(t, callSessionTool(t, s.d, main, "session_send", map[string]any{
+		"id": strconv.FormatInt(target.id, 10), "message": "List tool names",
+	}), &ref)
+	// Its answer goes to the requesting Main. The target's own Main gets no report.
+	rows := waitResults(t, s.conn, main, 1)
+	answer := fmt.Sprint(resultBody(t, rows[0].content)["answer"])
+	if !strings.Contains(answer, "tool_search") || strings.Contains(answer, "session_report") {
+		t.Fatalf("independent request tools: %s", answer)
+	}
+	if rows := resultRows(t, s.conn, otherMain.ID); len(rows) != 0 {
+		t.Fatalf("target Bot Main received the request's result: %+v", rows)
 	}
 }

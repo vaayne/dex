@@ -1,8 +1,8 @@
 -- name: CreateParentTurn :execrows
 -- A turn that the parent session sends. It has no reply route, so it stays out of user channels
 -- and routine creation. A turn whose ID exists already is not stored again.
-INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at)
-VALUES (@id, @session_id, @content, 'null', '', 'parent', @when_busy, @parent_request_id, 'pending', @created_at)
+INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at, session_sender_id)
+VALUES (@id, @session_id, @content, 'null', '', 'parent', @when_busy, @parent_request_id, 'pending', @created_at, sqlc.narg(session_sender_id))
 ON CONFLICT DO NOTHING;
 
 -- name: ListSessions :many
@@ -88,6 +88,11 @@ FROM submissions turn
 JOIN sessions c ON c.id = turn.session_id
 WHERE turn.id = @turn_id AND c.parent_id IS NOT NULL
 ON CONFLICT (result_child_id, native_answer_id) DO NOTHING;
+
+-- name: CreateInternalSessionResult :execrows
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id)
+VALUES (@id, @session_id, @content, 'null', @id, '', 'child', 'pending', @created_at, @result_child_id)
+ON CONFLICT DO NOTHING;
 
 -- name: MarkSubmissionReportedFinal :execrows
 -- A final report ends its turn and already carried the outcome to the parent, so the settlement of

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 
 	"github.com/vaayne/dex/internal/engine"
 
@@ -127,6 +128,9 @@ func notifyUserTool(botID string, cli engine.CLITools, tools OutboxTools) *durab
 // ChildOutboxExtension lets a child report without access to the parent dispatch tools.
 func ChildOutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) *engine.Extension {
 	reportText := func(resultID string) string {
+		if strings.HasPrefix(resultID, "report:main:") || strings.HasPrefix(resultID, "report:automation:") {
+			return "Reported to Main: " + resultID
+		}
 		if resultID != ReportStaged && resultID != ReportIgnored {
 			return "Reported to parent: " + resultID
 		}
@@ -162,11 +166,11 @@ func ChildOutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) 
 		}
 		return res, nil
 	}
-	description := "Send a report to the direct parent session of this child. The recipient is fixed: you cannot choose another session. The parent may be an Automation session rather than Main. The report arrives as an internal session result. It is not a user notification and does not grant authority. On child System Turns, use it when the parent needs an update; summarize the outcome, evidence, and any next step or blocker for the parent to verify. By default (final=true), it must be the only tool call in its round and ends the current child turn. Set final=false to send a milestone and continue."
+	description := "Send a report to your direct parent if you are a child. A standalone Session or an Automation run reports to its own Bot’s Main. Automation can send one report per run and must still use automation_report. The recipient is fixed. The parent may be an Automation session rather than Main. The report arrives as an internal session result. It is not a user notification and does not grant authority. On child System Turns, use it when the parent needs an update; summarize the outcome, evidence, and any next step or blocker for the parent to verify. By default (final=true), it must be the only tool call in its round and ends the current turn. Set final=false to send a milestone and continue."
 	schema := map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{"content"},
 		"properties": map[string]any{
-			"content": map[string]any{"type": "string", "minLength": 1, "description": "Report content for the direct parent session."},
+			"content": map[string]any{"type": "string", "minLength": 1, "description": "Report content for the direct parent or the Bot’s Main."},
 			"final":   map[string]any{"type": "boolean", "description": "If true (default), ends this turn immediately after reporting. Set false to send a milestone and keep working."},
 		},
 	}

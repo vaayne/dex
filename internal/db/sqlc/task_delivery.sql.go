@@ -14,7 +14,7 @@ const activeTaskInput = `-- name: ActiveTaskInput :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
 WHERE s.id = ?1 AND s.session_id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
-    AND t.status = 'in_progress'
+    AND (t.status = 'in_progress' OR (t.status = 'in_review' AND s.session_sender_id IS NOT NULL))
 `
 
 type ActiveTaskInputParams struct {
@@ -47,6 +47,27 @@ func (q *Queries) ActiveTaskInput(ctx context.Context, arg ActiveTaskInputParams
 		&i.AcceptanceResult,
 	)
 	return i, err
+}
+
+const bindManagedForkInput = `-- name: BindManagedForkInput :execrows
+INSERT INTO task_inputs (submission_id, task_id, generation)
+SELECT CAST(?1 AS TEXT), t.id, t.generation FROM tasks t
+WHERE t.id = ?2 AND t.generation = ?3 AND t.status IN ('in_progress', 'in_review')
+`
+
+type BindManagedForkInputParams struct {
+	ID         string `json:"id"`
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+}
+
+// The first input of a managed fork is fenced with the source Task.
+func (q *Queries) BindManagedForkInput(ctx context.Context, arg BindManagedForkInputParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, bindManagedForkInput, arg.ID, arg.TaskID, arg.Generation)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const bindTaskInput = `-- name: BindTaskInput :execrows
@@ -187,6 +208,23 @@ func (q *Queries) FenceTaskScope(ctx context.Context, id string) (Task, error) {
 	return i, err
 }
 
+const hasTaskDeliveryHistory = `-- name: HasTaskDeliveryHistory :one
+SELECT EXISTS (
+    SELECT 1 FROM submissions s WHERE s.session_id = ?1
+      AND (s.source = 'task' OR (s.session_sender_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM task_inputs i WHERE i.submission_id = s.id
+      )))
+)
+`
+
+// Task wakes identify real delivery. A managed fork has a bound independent input.
+func (q *Queries) HasTaskDeliveryHistory(ctx context.Context, sessionID int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasTaskDeliveryHistory, sessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listDueTasks = `-- name: ListDueTasks :many
 SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result FROM tasks WHERE next_check_at <= ?1 AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100
@@ -312,7 +350,12 @@ func (q *Queries) ListTaskEventMonitors(ctx context.Context, taskID string) ([]M
 const listTaskScopeSessions = `-- name: ListTaskScopeSessions :many
 WITH RECURSIVE tree(id) AS (
     SELECT t.responsible_session_id FROM tasks t WHERE t.id = ?1 AND t.responsible_session_id IS NOT NULL
-    UNION ALL
+    UNION
+    SELECT s.session_id
+    FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+    JOIN submissions s ON s.id = i.submission_id
+    WHERE i.task_id = ?1 AND s.session_sender_id IS NOT NULL
+    UNION
     SELECT c.id FROM sessions c JOIN tree ON c.parent_id = tree.id
 )
 SELECT CAST(id AS INTEGER) AS id FROM tree
@@ -347,12 +390,21 @@ WITH RECURSIVE line(id, parent_id) AS (
     SELECT c.id, c.parent_id FROM sessions c WHERE c.id = ?1
     UNION ALL
     SELECT p.id, p.parent_id FROM sessions p JOIN line ON p.id = line.parent_id
+), scope(task_id, priority) AS (
+    SELECT t.id, 0 FROM line JOIN tasks t ON t.responsible_session_id = line.id
+    UNION ALL
+    SELECT i.task_id, 1
+    FROM line JOIN submissions s ON s.session_id = line.id
+    JOIN task_inputs i ON i.submission_id = s.id
+    JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+    WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
 )
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM line JOIN tasks t ON t.responsible_session_id = line.id LIMIT 1
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM scope JOIN tasks t ON t.id = scope.task_id
+ORDER BY scope.priority LIMIT 1
 `
 
-// A Session belongs to the delivery of the Task whose responsible Session is
-// this Session or one of its ancestors. A fence clears the responsible Session.
+// Delivery starts at the responsible Session or a managed fork in this generation.
+// A fork's first bound receipt keeps that scope after the receipt settles.
 func (q *Queries) SessionDeliveryTask(ctx context.Context, sessionID int64) (Task, error) {
 	row := q.db.QueryRowContext(ctx, sessionDeliveryTask, sessionID)
 	var i Task
@@ -567,6 +619,10 @@ func (q *Queries) TaskCreationSource(ctx context.Context, taskID string) (string
 const taskDeliverySession = `-- name: TaskDeliverySession :one
 SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at FROM task_sessions s JOIN sessions c ON c.id = s.session_id
 WHERE s.task_id = ?1 AND c.bot_id = ?2 AND c.parent_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id
+      WHERE fork.session_id = c.id AND fork.session_sender_id IS NOT NULL
+  )
 ORDER BY s.linked_at, c.id
 LIMIT 1
 `

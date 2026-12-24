@@ -71,7 +71,7 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 					t.Errorf("no initial %s tool", name)
 				}
 			}
-			if slices.Contains(names, "automation_report") != (kind == "Automation") || slices.Contains(names, "session_report") != strings.HasPrefix(kind, "Child") {
+			if slices.Contains(names, "automation_report") != (kind == "Automation") || slices.Contains(names, "session_report") != (kind != "Main") {
 				t.Errorf("unexpected mode-specific tools for %s: %v", kind, names)
 			}
 			for _, name := range []string{"skill_list", "task_list", "task_read", "task_post", "task_update", "memory_read", "memory_source_read", "artifact_get", "artifact_publish", "runner_read", "genui_catalog"} {

@@ -144,6 +144,13 @@ func repeatedTurn(ctx context.Context, q *sqlc.Queries, caller engine.TaskContex
 	if prior.Source != db.SourceParent || prior.ParentRequestID.String != caller.SourceRequestID {
 		return sqlc.Session{}, false, ErrOperationID
 	}
+	if prior.SessionSenderID.Valid {
+		if prior.SessionSenderID.Int64 != parent.ID {
+			return sqlc.Session{}, false, ErrOperationID
+		}
+		target, err := q.GetSession(ctx, prior.SessionID)
+		return target, err == nil, err
+	}
 	child, err := childByID(ctx, q, parent.ID, prior.SessionID)
 	return child, err == nil, err
 }
@@ -300,6 +307,11 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	default:
 		return Ref{}, fmt.Errorf("%w: mode is queue or steer", errSessionInvalid)
 	}
+	if _, err := s.childOf(ctx, s.q, parent, a.ID); errors.Is(err, ErrNotFound) {
+		return s.sendIndependent(ctx, r, a)
+	} else if err != nil {
+		return Ref{}, err
+	}
 	return s.sendChildTurn(ctx, r, parent, a.Message, whenBusy, func(q *sqlc.Queries, _ int64) (sqlc.Session, error) {
 		child, err := s.childOf(ctx, q, parent, a.ID)
 		if err == nil && isolatedEventSession(child.ChannelKey) {
@@ -358,19 +370,23 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	if err := checkMessage(a.Message); err != nil {
 		return Ref{}, err
 	}
-	child, err := s.childOf(ctx, s.q, parent, a.ID)
-	if err != nil {
-		return Ref{}, err
+	if a.ID == "" || selfTarget(parent, a.ID) {
+		return Ref{}, errActionSelf
 	}
-	if isolatedEventSession(child.ChannelKey) {
-		return Ref{}, eventScopeError()
+	replay := func(q *sqlc.Queries) (sqlc.Session, bool, error) {
+		return repeatedTurn(ctx, q, r, parent)
 	}
-	if c, ok, err := repeatedTurn(ctx, s.q, r, parent); err != nil || ok {
+	if c, ok, err := replay(s.q); err != nil || ok {
 		if err != nil {
 			return Ref{}, err
 		}
 		return s.ref(ctx, s.q, c)
 	}
+	target, err := s.toolControlTarget(ctx, s.q, r, a.ID)
+	if err != nil {
+		return Ref{}, err
+	}
+	child := target.session
 	targetRunner := child.RunnerID
 	if strings.TrimSpace(a.RunnerID) != "" {
 		var err error
@@ -380,6 +396,27 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	}
 	var ledger *tasksvc.Ledger
 	fork, err := s.fork(ctx, child, a.Entry, false, targetRunner, func(ctx context.Context, q *sqlc.Queries, fork sqlc.Session) error {
+		if err := s.recheckControl(r, a.ID, target)(ctx, q); err != nil {
+			return err
+		}
+		if !fork.ParentID.Valid {
+			caller, source, err := liveToolSource(ctx, q, r)
+			if err != nil {
+				return err
+			}
+			if err := s.queueIndependentTurn(ctx, q, caller, source, fork, r.Key, a.Message); err != nil {
+				return err
+			}
+			if target.task.ID != "" {
+				n, err := q.BindManagedForkInput(ctx, sqlc.BindManagedForkInputParams{
+					ID: turnID(r.Key), TaskID: target.task.ID, Generation: target.task.Generation,
+				})
+				if err != nil || n != 1 {
+					return cmp.Or(err, ErrTaskConflict)
+				}
+			}
+			return nil
+		}
 		var err error
 		ledger, err = storeChildTurn(ctx, q, r, fork, a.Message, "followUp", s.now().UnixMilli())
 		return err
@@ -394,7 +431,11 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	if err != nil {
 		return Ref{}, err
 	}
-	s.childTurnCommitted(fork, ledger)
+	if fork.ParentID.Valid {
+		s.childTurnCommitted(fork, ledger)
+	} else {
+		s.WakeSession(fork.ID)
+	}
 	return s.ref(ctx, s.q, fork)
 }
 

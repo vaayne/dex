@@ -26,13 +26,17 @@ var ErrNothingToContinue = errors.New("the session has no run to continue")
 // stopped run. It sends no new message. A retry with the same request ID starts nothing new. It
 // returns engine.ErrBusy while the session runs.
 func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, requestID string) error {
-	return s.runAction(ctx, botID, sessionID, requestID, nil)
+	return s.runAction(ctx, botID, sessionID, requestID, nil, nil)
 }
 
 // Compact summarizes the older context of a writable session. It also works while the session runs; the
 // summary joins the context at the run's next boundary. The transcript shows the progress and the
 // outcome. Instructions say what the summary must keep.
 func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, instructions, requestID string) error {
+	return s.compact(ctx, botID, sessionID, instructions, requestID, nil)
+}
+
+func (s *Service) compact(ctx context.Context, botID string, sessionID int64, instructions, requestID string, check controlCheck) error {
 	conv, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
@@ -49,12 +53,12 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 		return err
 	}
 	if options.CLI {
-		return s.compactCLI(ctx, botID, sessionID, instructions, requestID)
+		return s.compactCLI(ctx, botID, sessionID, instructions, requestID, check)
 	}
-	return s.runAction(ctx, botID, sessionID, requestID, &instructions)
+	return s.runAction(ctx, botID, sessionID, requestID, &instructions, check)
 }
 
-func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64, instructions, requestID string) error {
+func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64, instructions, requestID string, check controlCheck) error {
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
 		return err
@@ -122,6 +126,9 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 	if conv.ExecutionID.Valid {
 		ref.ID = conv.ExecutionID.Int64
 	}
+	if err := s.checkCompactControl(ctx, check); err != nil {
+		return err
+	}
 	outcome, err := s.engine.CompactDexOAR(ctx, ref, cliBinding, provider.ID)
 	if errors.Is(err, engine.ErrDexOARUnsupportedControl) {
 		return ErrCLICompact
@@ -172,7 +179,7 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 // runAction executes Continue or Compact on a writable native session.
 // Continue binds a submission receipt (and Task delivery scope when active) so
 // tools and stop fencing see the same authority as normal user inputs.
-func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, requestID string, compact *string) error {
+func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, requestID string, compact *string, check controlCheck) error {
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
 		return err
@@ -322,6 +329,11 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 		return nil
 	}
 
+	if check != nil {
+		input.BeforeAdmission = func(ctx context.Context) error {
+			return s.checkCompactControl(ctx, check)
+		}
+	}
 	instructions := *compact
 	if requestID != "" {
 		result, err := json.Marshal(compactResult{Instructions: instructions})
@@ -367,4 +379,16 @@ func (s *Service) apiActionInput(ctx context.Context, bot sqlc.Bot, conv sqlc.Se
 // compactResult is the operation result of a compaction, keyed by the request ID.
 type compactResult struct {
 	Instructions string `json:"instructions"`
+}
+
+func (s *Service) checkCompactControl(ctx context.Context, check controlCheck) error {
+	if check == nil {
+		return nil
+	}
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return check(ctx, q)
 }

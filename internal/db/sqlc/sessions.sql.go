@@ -10,9 +10,37 @@ import (
 	"database/sql"
 )
 
+const createInternalSessionResult = `-- name: CreateInternalSessionResult :execrows
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id)
+VALUES (?1, ?2, ?3, 'null', ?1, '', 'child', 'pending', ?4, ?5)
+ON CONFLICT DO NOTHING
+`
+
+type CreateInternalSessionResultParams struct {
+	ID            string        `json:"id"`
+	SessionID     int64         `json:"session_id"`
+	Content       string        `json:"content"`
+	CreatedAt     int64         `json:"created_at"`
+	ResultChildID sql.NullInt64 `json:"result_child_id"`
+}
+
+func (q *Queries) CreateInternalSessionResult(ctx context.Context, arg CreateInternalSessionResultParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createInternalSessionResult,
+		arg.ID,
+		arg.SessionID,
+		arg.Content,
+		arg.CreatedAt,
+		arg.ResultChildID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createParentTurn = `-- name: CreateParentTurn :execrows
-INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at)
-VALUES (?1, ?2, ?3, 'null', '', 'parent', ?4, ?5, 'pending', ?6)
+INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at, session_sender_id)
+VALUES (?1, ?2, ?3, 'null', '', 'parent', ?4, ?5, 'pending', ?6, ?7)
 ON CONFLICT DO NOTHING
 `
 
@@ -23,6 +51,7 @@ type CreateParentTurnParams struct {
 	WhenBusy        string         `json:"when_busy"`
 	ParentRequestID sql.NullString `json:"parent_request_id"`
 	CreatedAt       int64          `json:"created_at"`
+	SessionSenderID sql.NullInt64  `json:"session_sender_id"`
 }
 
 // A turn that the parent session sends. It has no reply route, so it stays out of user channels
@@ -35,6 +64,7 @@ func (q *Queries) CreateParentTurn(ctx context.Context, arg CreateParentTurnPara
 		arg.WhenBusy,
 		arg.ParentRequestID,
 		arg.CreatedAt,
+		arg.SessionSenderID,
 	)
 	if err != nil {
 		return 0, err
@@ -117,7 +147,7 @@ func (q *Queries) FinishParentInputStop(ctx context.Context, id string) error {
 }
 
 const getChildWorkflowSource = `-- name: GetChildWorkflowSource :one
-SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.reported_final, s.source FROM submissions s
+SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.reported_final, s.source, s.session_sender_id FROM submissions s
 WHERE s.session_id = ?1 AND s.parent_request_id IS NOT NULL
 ORDER BY s.rowid LIMIT 1
 `
@@ -150,6 +180,7 @@ func (q *Queries) GetChildWorkflowSource(ctx context.Context, childID int64) (Su
 		&i.ReceivedAt,
 		&i.ReportedFinal,
 		&i.Source,
+		&i.SessionSenderID,
 	)
 	return i, err
 }

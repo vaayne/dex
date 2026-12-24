@@ -49,6 +49,9 @@ func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv s
 }
 
 func notifySendDenial(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) (string, error) {
+	if source.SessionSenderID.Valid {
+		return "the outcome of an independent request goes to its submitting Main", nil
+	}
 	o, err := q.GetSessionOwner(ctx, conv.ID)
 	if err != nil {
 		return "", err
@@ -291,7 +294,7 @@ func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv
 			direct:         true,
 		}, nil
 	}
-	if sub.Source != db.SourceParent {
+	if sub.Source != db.SourceParent || sub.SessionSenderID.Valid {
 		return channelRouteTarget{}, nil
 	}
 	qRow, err := q.GetQuestionBySource(ctx, sub.ID)
@@ -307,7 +310,7 @@ func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv
 		if cur.Source == db.SourceUser {
 			break
 		}
-		if !cur.ParentRequestID.Valid || seen[cur.ID] {
+		if !cur.ParentRequestID.Valid || cur.SessionSenderID.Valid || seen[cur.ID] {
 			return channelRouteTarget{}, nil
 		}
 		seen[cur.ID] = true

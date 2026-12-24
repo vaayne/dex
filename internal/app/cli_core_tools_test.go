@@ -150,6 +150,8 @@ func TestUserReportsAnAutomationOutcomeThroughCLI(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
 	project := t.TempDir()
+	main := d.mainSession(t)
+	d.must(t, http.MethodPut, sessionPath(main, "settings"), map[string]string{"provider": "faux", "modelId": "echo"}, nil)
 	release := holdCLIMCP(t, project)
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
@@ -168,6 +170,11 @@ func TestUserReportsAnAutomationOutcomeThroughCLI(t *testing.T) {
 	if got := requireCLIToolText(t, client, "automation_report", map[string]any{"outcome": "changed", "summary": "CLI fixture changed", "changeKey": "cli-fixture"}); got != "Automation report saved." {
 		t.Fatalf("automation_report: %s", got)
 	}
+	for _, content := range []string{"Automation sends one Main report", "This second report must not reach Main"} {
+		if got := requireCLIToolText(t, client, "session_report", map[string]any{"content": content, "final": false}); !strings.Contains(got, "report:automation:") {
+			t.Fatalf("session_report: %s", got)
+		}
+	}
 	if _, err := release.WriteString("release\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +182,10 @@ func TestUserReportsAnAutomationOutcomeThroughCLI(t *testing.T) {
 	// Then the run keeps the report, and the CLI received the reporting instructions.
 	if r := settledRoutine(t, d, routine.ID, run.ID); r.Outcome != "changed" || r.Summary != "CLI fixture changed" || r.ChangeKey != "cli-fixture" {
 		t.Fatalf("run: %+v", r)
+	}
+	rows := waitResults(t, sessionDB(t, d), main, 1)
+	if got := resultBody(t, rows[0].content)["answer"]; got != "Automation sends one Main report" {
+		t.Fatalf("Automation's Main report: %v", got)
 	}
 	if got := waitTaskFile(t, filepath.Join(project, "cli-prompts")); !strings.Contains(got, "Automation reporting instructions") {
 		t.Fatalf("CLI Automation prompt: %q", got)
@@ -307,4 +318,36 @@ func TestUserKeepsDreamMemoryBoundaryWithoutACLIBridge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUserMainQueuesIndependentWorkThroughCLI(t *testing.T) {
+	t.Parallel()
+	// Given an Owner turn on CLI Main and an independently configured target.
+	d := startDex(t, t.TempDir(), "")
+	registerCLIProvider(t, d)
+	project := t.TempDir()
+	release := holdCLIMCP(t, project)
+	target := newParent(t, d)
+	main := d.mainSession(t)
+	d.must(t, http.MethodPut, sessionPath(main, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+	d.must(t, http.MethodPut, sessionPath(main, "project"), map[string]string{"cwd": project}, nil)
+	d.send(t, main, "Send independent work")
+	client := connectCLIMCP(t, awaitCLIMCP(t, project))
+
+	// When the CLI uses the same session_send schema, it can queue only.
+	id := fmt.Sprint(target)
+	requireCLIToolError(t, client, "session_send", map[string]any{"id": id, "message": "no steer", "mode": "steer"}, "must use queue")
+	got := requireCLIToolText(t, client, "session_send", map[string]any{"id": id, "message": "CLI independent work"})
+	if !strings.Contains(got, id) {
+		t.Fatalf("session_send: %s", got)
+	}
+	if _, err := release.WriteString("release\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Then the independent answer returns to the CLI Main's internal inbox.
+	conn := sessionDB(t, d)
+	eventually(t, "independent answer in CLI Main", func() (bool, any) {
+		rows := resultRows(t, conn, main)
+		return len(rows) == 1 && resultBody(t, rows[0].content)["answer"] == "echo: CLI independent work", rows
+	})
 }

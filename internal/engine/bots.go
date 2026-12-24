@@ -974,7 +974,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		id, err = conversation.Compact(ctx, keep)
 	} else {
 		var admission compactAdmission
-		admission, err = compactOnce(ctx, conversation, durable.ConversationId(ref.ID), requestID, instructions)
+		admission, err = compactOnce(ctx, conversation, durable.ConversationId(ref.ID), requestID, instructions, input.BeforeAdmission)
 		id = admission.id
 		if err == nil && !admission.created {
 			return nil
