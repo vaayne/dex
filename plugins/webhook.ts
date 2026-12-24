@@ -1,4 +1,4 @@
-import type { SourceEvent, WebhookRequest, WebhookResult } from "../../sdk";
+import type { SourceEvent, WebhookRequest, WebhookResult } from "./sdk";
 
 type Payload = Omit<SourceEvent, "author">;
 

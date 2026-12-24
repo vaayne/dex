@@ -44,8 +44,8 @@ fi
 if touched '^(go\.(mod|sum)|api/|internal/api/|plugins/[^/]+/api/|apps/web/openapi-ts\.config\.ts|apps/web/package\.json|apps/web/bun\.lock|apps/web/src/api/generated/)'; then
   job api-drift mise run generate -- --check api
 fi
-if touched '^(plugins/(sdk/|[^/]+/(src|dist)/)|\.mise/(tasks/generate|scripts/)|mise\.toml$)'; then
-  job plugin-drift mise run generate -- --check plugins
+if touched '^(plugins/|\.mise/(tasks/generate|scripts/)|mise\.toml$)'; then
+  job plugins-test bun test plugins/plugins.test.ts
 fi
 if touched '^apps/web/'; then
   job web .mise/scripts/check-web static

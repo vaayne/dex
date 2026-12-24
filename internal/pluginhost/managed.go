@@ -21,7 +21,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/plugins/sdk"
+	"github.com/vaayne/dex/plugins"
 )
 
 const sourceDebounce = 250 * time.Millisecond
@@ -387,11 +387,11 @@ func (s *Service) ReadSourceFile(_ context.Context, file string) (api.PluginSour
 	if s == nil {
 		return api.PluginSourceFile{}, ErrUnavailable
 	}
-	if file == "builtin/sdk/index.d.ts" {
-		return api.PluginSourceFile{Path: file, Content: sdk.Types, ReadOnly: true}, nil
+	if file == "builtin/sdk.d.ts" {
+		return api.PluginSourceFile{Path: file, Content: plugins.SDK, ReadOnly: true}, nil
 	}
-	plugin, name, builtin := strings.Cut(strings.TrimPrefix(file, "builtin/"), "/")
-	if strings.HasPrefix(file, "builtin/") && builtin && name == "index.ts" {
+	if rest, ok := strings.CutPrefix(file, "builtin/"); ok && strings.HasSuffix(rest, ".ts") && !strings.Contains(rest, "/") {
+		plugin := strings.TrimSuffix(rest, ".ts")
 		if body, ok := s.builtinSources[plugin]; ok {
 			return api.PluginSourceFile{Path: file, Content: body, ReadOnly: true}, nil
 		}

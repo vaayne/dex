@@ -1,4 +1,4 @@
-import type { PollRequest, PollResult, SourceEvent, WebhookRequest, WebhookResult } from "../../sdk";
+import type { PollRequest, PollResult, SourceEvent, WebhookRequest, WebhookResult } from "./sdk";
 
 // Review requests, reviews, and check suites of one repository. Webhooks and polls give a review the same
 // change key, so Dex records it once.

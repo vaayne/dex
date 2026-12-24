@@ -21,7 +21,7 @@ import (
 	"github.com/vaayne/dex/internal/host/service"
 	"github.com/vaayne/dex/internal/host/sysops"
 	"github.com/vaayne/dex/internal/host/update"
-	"github.com/vaayne/dex/plugins/builtin"
+	"github.com/vaayne/dex/internal/pluginhost"
 	"golang.org/x/mod/module"
 )
 
@@ -82,7 +82,7 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 			default:
 			}
 		},
-		BuiltinPlugins: builtin.Packages(),
+		BuiltinPlugins: pluginhost.DefaultBuiltins(),
 	}
 	configureHostEnv(&appConfig, os.Environ())
 	a, err := app.Start(ctx, appConfig)

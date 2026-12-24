@@ -25,7 +25,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/mcptest"
 	"github.com/vaayne/dex/internal/runner/runnertest"
-	"github.com/vaayne/dex/plugins/builtin"
+	"github.com/vaayne/dex/internal/pluginhost"
 )
 
 // These tests run the native runtime with pi-ai's faux provider: model faux/echo answers
@@ -81,7 +81,7 @@ func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 	cfg.FakeModel = true
 	if cfg.BuiltinPlugins == nil {
 		// As in cmd/dex.
-		cfg.BuiltinPlugins = builtin.Packages()
+		cfg.BuiltinPlugins = pluginhost.DefaultBuiltins()
 	}
 	srv := httptest.NewUnstartedServer(nil)
 	cfg.CLIMCPURL = "http://" + srv.Listener.Addr().String() + engine.CLIMCPPath

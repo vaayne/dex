@@ -1,4 +1,4 @@
-import type { FeedItem, PollRequest, PollResult, SourceEvent } from "../../sdk";
+import type { FeedItem, PollRequest, PollResult, SourceEvent } from "./sdk";
 
 type Cursor = string[];
 

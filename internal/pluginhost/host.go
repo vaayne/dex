@@ -22,7 +22,18 @@ import (
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/vault"
 	"github.com/vaayne/dex/internal/vmbudget"
+	"github.com/vaayne/dex/plugins"
 )
+
+// DefaultBuiltins returns the embedded built-in plugins discovered from plugins/.
+func DefaultBuiltins() []Builtin {
+	files := plugins.Builtins()
+	out := make([]Builtin, 0, len(files))
+	for _, f := range files {
+		out = append(out, Builtin{Source: f.Source})
+	}
+	return out
+}
 
 var (
 	ErrInvalid     = errors.New("invalid plugin request")
@@ -101,29 +112,36 @@ func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *
 		}
 	}
 	for _, b := range builtins {
-		archive, err := b.zip()
-		if err != nil {
-			_ = s.Close()
-			return nil, err
-		}
-		pkg, err := unpack(archive)
-		if err != nil {
-			_ = s.Close()
-			return nil, fmt.Errorf("built-in plugin: %w", err)
-		}
-		if s.inspectSandbox != nil && len(b.Source) != 0 {
+		var pkg bundle
+		if len(b.Source) != 0 {
+			if s.inspectSandbox == nil {
+				continue
+			}
 			compiled, err := s.compileSource(ctx, "index.ts", map[string]string{"index.ts": string(b.Source)})
 			if err != nil {
 				_ = s.Close()
-				return nil, fmt.Errorf("compile built-in %q: %w", pkg.view.Manifest.Name, err)
+				return nil, fmt.Errorf("compile built-in plugin: %w", err)
 			}
-			if compiled.view.Manifest.Name != pkg.view.Manifest.Name {
+			archive, err := (Builtin{Manifest: compiled.manifest, Script: compiled.script}).zip()
+			if err != nil {
 				_ = s.Close()
-				return nil, errors.New("built-in source and previous manifest names differ")
+				return nil, err
 			}
 			compiled.archive = archive
 			pkg = compiled
 			s.builtinSources[pkg.view.Manifest.Name] = string(b.Source)
+		} else {
+			archive, err := b.zip()
+			if err != nil {
+				_ = s.Close()
+				return nil, err
+			}
+			var errUnpack error
+			pkg, errUnpack = unpack(archive)
+			if errUnpack != nil {
+				_ = s.Close()
+				return nil, fmt.Errorf("built-in plugin: %w", errUnpack)
+			}
 		}
 		name := pkg.view.Manifest.Name
 		if _, exists := s.builtins[name]; exists {

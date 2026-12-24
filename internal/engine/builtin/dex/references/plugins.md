@@ -38,8 +38,8 @@ export default definePlugin({
 });
 ```
 
-Read `builtin/sdk/index.d.ts` with `plugin_read` for the types. Read
-`builtin/rss/index.ts`, `builtin/webhook/index.ts`, or `builtin/github/index.ts`
+Read `builtin/sdk.d.ts` with `plugin_read` for the types. Read
+`builtin/rss.ts`, `builtin/webhook.ts`, or `builtin/github.ts`
 for Source examples. A Plugin can have both modules. Keep their configuration,
 network permissions, and credentials separate.
 

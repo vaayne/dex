@@ -144,7 +144,7 @@ and [Files](files.md) for detailed contracts and reload rules.
 ## Runtime modules
 
 `cmd/dex` and `apps/native/internal/inapp` supply the embedded `apps/web`
-handler and the embedded JS packages from `plugins/builtin` to
+handler and the embedded built-in plugins from `plugins/` to
 `internal/app`. The app connects services without importing plugin
 implementations. `internal/pluginhost` validates packages and runs Source
 collectors and Tools in separate QuickJS invocations. Native and CLI code

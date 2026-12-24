@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Generate or check artifacts: generate [--check] [db|api|theme|genui|plugins|diagrams]"
+#MISE description="Generate or check artifacts: generate [--check] [db|api|theme|genui|diagrams]"
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
@@ -69,10 +69,6 @@ gen_genui() {
   fi
 }
 
-gen_plugins() {
-  bun test plugins/builtin/bundles.test.ts
-}
-
 gen_diagrams() {
   if $check; then
     echo "generate --check does not support diagrams; render them with: mise run generate diagrams" >&2
@@ -125,7 +121,7 @@ fi
 
 targets=("$@")
 if [[ ${#targets[@]} -eq 0 ]]; then
-  targets=(db api theme genui plugins)
+  targets=(db api theme genui)
 fi
 
 for target in "${targets[@]}"; do
@@ -134,10 +130,9 @@ for target in "${targets[@]}"; do
     api) gen_api ;;
     theme) gen_theme ;;
     genui) gen_genui ;;
-    plugins) gen_plugins ;;
     diagrams) gen_diagrams ;;
     *)
-      echo "Usage: mise run generate [--check] [db|api|theme|genui|plugins|diagrams [src dst]]" >&2
+      echo "Usage: mise run generate [--check] [db|api|theme|genui|diagrams [src dst]]" >&2
       exit 2
       ;;
   esac

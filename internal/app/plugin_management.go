@@ -60,7 +60,7 @@ func pluginManagementExtension(rt engine.ExtensionRuntime, host *pluginhost.Serv
 					Logs                           api.ListPluginLogsResponseObject `json:"logs"`
 				}{ListPlugins200JSONResponse: plugins, Logs: logs}, nil
 			}),
-		pluginManagementTool(rt, scope, "plugin_read", "Read a managed Plugin source file or a built-in example at builtin/<name>/index.ts or SDK types at builtin/sdk/index.d.ts.", true,
+		pluginManagementTool(rt, scope, "plugin_read", "Read a managed Plugin source file or a built-in example at builtin/<name>.ts or SDK types at builtin/sdk.d.ts.", true,
 			[]string{"path"}, map[string]any{"path": path}, func(ctx context.Context, a sourceArgs) (api.PluginSourceFile, error) {
 				return host.ReadSourceFile(ctx, a.Path)
 			}),

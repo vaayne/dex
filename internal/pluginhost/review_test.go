@@ -14,7 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/vault/vaulttest"
-	"github.com/vaayne/dex/plugins/github"
+	"github.com/vaayne/dex/plugins"
 )
 
 func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
@@ -72,7 +72,7 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	vault := vaulttest.Open(t, conn, dir)
-	s, err := New(t.Context(), conn, nil, vault, dir, []Builtin{{Manifest: github.Manifest, Script: github.Script}}, client)
+	s, err := New(t.Context(), conn, nil, vault, dir, []Builtin{{Source: plugins.Source("github")}}, client)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ import (
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/host/sysops"
-	"github.com/vaayne/dex/plugins/builtin"
+	"github.com/vaayne/dex/internal/pluginhost"
 )
 
 // Config selects the workspace data, version, and tool environment.
@@ -58,7 +58,7 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 		Version:        cfg.Version,
 		WebHandler:     web.Handler(),
 		Logs:           sysops.NewLogBuffer(0),
-		BuiltinPlugins: builtin.Packages(),
+		BuiltinPlugins: pluginhost.DefaultBuiltins(),
 	}
 	var listener net.Listener
 	if cfg.Mobile {

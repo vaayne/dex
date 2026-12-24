@@ -38,7 +38,7 @@ Hot reload keeps the Source identity, Event Session, and poll cursor.
 An in-flight invocation can settle after a same-permission reload. A call
 must pass new admission checks before it uses the next snapshot.
 
-See the [SDK types](../../plugins/sdk/index.d.ts) and
+See the [SDK types](../../plugins/sdk.d.ts) and
 [built-in source examples](../../plugins/).
 
 ## Sources
