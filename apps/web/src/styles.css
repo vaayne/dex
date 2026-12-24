@@ -320,8 +320,11 @@ html.dex-macos-vibrancy .dex-sidebar {
   user-select: text;
 }
 
-html:not(.dex-thin-shell.dex-mobile) .dex-pad-rail {
+html:not(.dex-thin-shell.dex-mobile) .dex-pad-sidebar[data-compact] {
   width: calc(13 * var(--spacing) + var(--dex-safe-left));
+}
+
+html:not(.dex-thin-shell.dex-mobile) .dex-pad-sidebar {
   padding-left: var(--dex-safe-left);
   padding-top: var(--dex-safe-top);
 }

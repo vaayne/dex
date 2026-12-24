@@ -1158,9 +1158,30 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
     await typeAtWidth(52);
     await show.tap();
     await typeAtWidth(320);
+    await page.addStyleTag({ content: ":root { --dex-safe-top: 24px; --dex-safe-left: 20px; }" });
+    const expanded = (await collapse.boundingBox())!;
+
+    expect(expanded.x).toBeGreaterThanOrEqual(20);
+    expect(expanded.y).toBeGreaterThanOrEqual(24);
     await collapse.tap();
     await page.setViewportSize({ width: 960, height: 720 });
     await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(320);
+    await composer.tap();
+
+    // The screen rotates while the keyboard still covers the bottom of the page.
+    const session = await page.context().newCDPSession(page);
+
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: 768,
+      height: 480,
+      screenWidth: 768,
+      screenHeight: 1152,
+      mobile: false,
+      deviceScaleFactor: 1,
+    });
+    await show.waitFor({ timeout: 3000 });
+    expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
+    await session.send("Emulation.clearDeviceMetricsOverride");
     await page.setViewportSize({ width: 768, height: 1152 });
     await show.waitFor();
 

@@ -178,9 +178,13 @@ function usePadLayout() {
         return;
       }
 
-      resizingKeyboard = false;
+      // Rotation changes width. Only use screen geometry for a full-width, focused WebView.
+      const rotated = width !== window.innerWidth && window.innerWidth === window.screen.width;
+
       width = window.innerWidth;
-      height = window.innerHeight;
+      height =
+        rotated && hasTextFocus() ? Math.max(window.innerHeight, window.screen.height) : window.innerHeight;
+      resizingKeyboard = height > window.innerHeight;
       setLayout({ docked: height >= 500, portrait: height >= width });
     }
 
@@ -549,7 +553,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className="w-[320px]"
+            className="dex-pad-sidebar w-[320px]"
             mobileDrawer={false}
             onSearch={shell.openSearch}
             lead={
@@ -572,7 +576,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className={padTouch ? "dex-pad-rail" : "hidden sm:flex lg:hidden"}
+            className={padTouch ? "dex-pad-sidebar" : "hidden sm:flex lg:hidden"}
             compact
             onSearch={shell.openSearch}
             lead={
