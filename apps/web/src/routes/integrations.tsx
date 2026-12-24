@@ -40,6 +40,7 @@ import {
 import { newId } from "../lib/utils";
 import { GoogleMcpClientFields, reusedClientSecret, type GoogleClientForm } from "./google-mcp-client";
 import { McpWorkbench } from "../components/integrations/mcp-workbench";
+import { EventsWorkbench } from "../components/integrations/events-workbench";
 import { PluginsWorkbench } from "../components/integrations/plugins-workbench";
 import { SecretsWorkbench } from "../components/integrations/secrets-workbench";
 import { SkillsWorkbench } from "../components/integrations/skills-workbench";
@@ -68,7 +69,7 @@ export function IntegrationsPage({
 
   const query = useQuery({
     ...getSharedIntegrationsOptions(),
-    enabled: mode !== "plugins" && mode !== "secrets",
+    enabled: mode === "mcp" || mode === "skills",
     refetchOnMount: "always",
   });
 
@@ -79,6 +80,7 @@ export function IntegrationsPage({
 
   const mcpHeading = useRef<HTMLHeadingElement>(null);
   const skillsHeading = useRef<HTMLHeadingElement>(null);
+  const eventsHeading = useRef<HTMLHeadingElement>(null);
   const pluginsHeading = useRef<HTMLHeadingElement>(null);
   const secretsHeading = useRef<HTMLHeadingElement>(null);
   const previousAdd = useRef(add);
@@ -99,11 +101,13 @@ export function IntegrationsPage({
     const targetHeading =
       mode === "skills"
         ? skillsHeading
-        : mode === "plugins"
-          ? pluginsHeading
-          : mode === "secrets"
-            ? secretsHeading
-            : mcpHeading;
+        : mode === "events"
+          ? eventsHeading
+          : mode === "plugins"
+            ? pluginsHeading
+            : mode === "secrets"
+              ? secretsHeading
+              : mcpHeading;
 
     const frame = requestAnimationFrame(() => targetHeading.current?.focus());
 
@@ -135,9 +139,11 @@ export function IntegrationsPage({
         ? query.data
           ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"} · Inspect SKILL.md files or install from the catalog.`
           : "Shared skills and Skill catalog."
-        : mode === "plugins"
-          ? "Manage plugin source code, permissions, and Event subscriptions."
-          : "Shared encrypted vault secrets and 1Password CLI configuration.";
+        : mode === "events"
+          ? "Connect a feed, repository, or webhook to a Bot."
+          : mode === "plugins"
+            ? "Manage Event and Tool plugins, shared Tool settings, and credentials."
+            : "Shared encrypted vault secrets and 1Password CLI configuration.";
 
   return (
     <FramedPage
@@ -145,7 +151,7 @@ export function IntegrationsPage({
       title="Integrations"
       description={pageDescription}
       wide
-      toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
+      toolbar={<IntegrationTabs shared mode={mode} onSectionChange={onSectionChange} />}
       actions={
         mode === "mcp" ? (
           <Button
@@ -167,7 +173,7 @@ export function IntegrationsPage({
           >
             <Plus aria-hidden />
           </Button>
-        ) : mode === "plugins" ? null : (
+        ) : mode === "plugins" || mode === "events" ? null : (
           <Button
             variant="ghost"
             size="icon"
@@ -200,7 +206,7 @@ export function IntegrationsPage({
             <Plus aria-hidden />
             <span>New skill</span>
           </Button>
-        ) : mode === "plugins" ? null : (
+        ) : mode === "plugins" || mode === "events" ? null : (
           <Button
             size="sm"
             aria-label="Add secret"
@@ -213,7 +219,9 @@ export function IntegrationsPage({
         )
       }
     >
-      {mode === "plugins" ? (
+      {mode === "events" ? (
+        <EventsWorkbench heading={eventsHeading} />
+      ) : mode === "plugins" ? (
         <PluginsWorkbench heading={pluginsHeading} />
       ) : mode === "secrets" ? (
         <SecretsWorkbench

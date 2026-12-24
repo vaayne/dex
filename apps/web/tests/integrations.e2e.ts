@@ -182,7 +182,7 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   await expect(browser).toHaveURL("/integrations");
   await expect(screen.getByRole("heading", "Integrations", { exact: true })).toBeVisible();
   const tabs = screen.getByRole("group", "Integration section");
-  await expect(tabs.getByRole("button")).toHaveCount(4);
+  await expect(tabs.getByRole("button")).toHaveCount(5);
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
   await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");

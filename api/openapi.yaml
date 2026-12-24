@@ -3849,9 +3849,12 @@ components:
           properties:
             plugin: {
               type: string,
-              description: The installed package with an Events module.,
+              description: The package with an Events module.,
             }
             botId: { type: string }
+            activateBuiltin:
+              type: boolean
+              description: Install or enable the built-in plugin in the same transaction. Custom plugins must already be enabled.
     EventSubscription:
       type: object
       required: [

@@ -1,5 +1,9 @@
 # Plugins
 
+Use **Integrations → Events → Add Event** to select a connection and a Bot.
+When you save, Dex installs or enables the built-in plugin. This also resumes its other enabled subscriptions.
+For a custom plugin, enable it in Plugins first. Open **View Event** to set credentials.
+
 An Event Plugin receives external Events. A Tool Plugin exposes operations
 that Bots can call. A TypeScript or JavaScript package can declare an `events` module, a `tools`
 module, or both. In **Integrations → Plugins**, the Owner can upload a package,

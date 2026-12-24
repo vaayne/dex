@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/plugins"
 )
 
@@ -183,5 +184,55 @@ func TestUserRSSSubscriptionRecordsOnlyItemsAfterTheBaseline(t *testing.T) {
 	events := page.(api.ListEventDeliveries200JSONResponse).Events
 	if len(events) != 1 || events[0].Title == nil || *events[0].Title != "New story" {
 		t.Fatalf("want only the new RSS item, got %+v", events)
+	}
+}
+
+func TestEventCreationRespectsPluginState(t *testing.T) {
+	h := newPollHost(t)
+	ctx := t.Context()
+	disable := func(name string) {
+		h.must(h.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{Name: name, Body: &api.PluginEnableInput{Enabled: false}}))
+	}
+	disable("feed")
+	input := &api.CreateEventSubscriptionInput{Plugin: "feed", BotId: "default", Name: "Updates", Config: api.PluginConfig{}, Enabled: true}
+	create := func() error {
+		_, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: input})
+		return err
+	}
+	if create() == nil {
+		t.Fatal("accepted a disabled custom plugin")
+	}
+	compiled, err := h.compileSource(ctx, "rss.ts", map[string]string{"rss.ts": string(plugins.Source("rss"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.builtins["rss"] = &compiled
+	input.Plugin = "rss"
+	input.Config = api.PluginConfig{"url": h.feed.srv.URL + "/page/1"}
+	input.ActivateBuiltin = new(true)
+	if err := create(); err != nil {
+		t.Fatal(err)
+	}
+	disable("rss")
+	input.BotId = "missing"
+	if create() == nil {
+		t.Fatal("accepted a missing Bot")
+	}
+	if current, err := h.installedByName(ctx, "rss"); err != nil || current.Enabled {
+		t.Fatalf("failed save changed plugin state: %+v, %v", current, err)
+	}
+	if err := h.q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "reader", Name: "Reader", CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	input.BotId = "reader"
+	result, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.(api.CreateEventSubscription201JSONResponse).BotId; got != "reader" {
+		t.Fatalf("subscription bound to %q", got)
+	}
+	if current, err := h.installedByName(ctx, "rss"); err != nil || !current.Enabled {
+		t.Fatalf("successful save did not enable RSS: %+v, %v", current, err)
 	}
 }

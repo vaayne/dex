@@ -9,16 +9,9 @@ test("installs a signed Webhook and opens its Event Session from the Event", asy
   screen,
 }) => {
   await app.open("/integrations");
-  await screen.getByRole("button", "Plugins", { exact: true }).tap();
-  await expect(browser).toHaveURL("/integrations?section=plugins");
-  await screen.getByRole("button", "Install webhook", { exact: true }).tap();
-  const plugin = screen.getByRole("switch", "Enable webhook", { exact: true });
-  await expect(plugin).toBeChecked();
-  await plugin.tap();
-  await expect(plugin).not.toBeChecked();
-  await plugin.tap();
-  await expect(plugin).toBeChecked();
-  await screen.getByRole("button", "Create Event", { exact: true }).tap();
+  await screen.getByRole("button", "Events", { exact: true }).tap();
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "Webhook", { exact: true }).tap();
   await screen.getByLabel("Event name").fill("Build notifications");
   await screen.getByRole("button", "Save Event", { exact: true }).tap();
 
@@ -106,11 +99,21 @@ test("installs the GitHub plugin directly from the plugin list", async ({ app, s
   await source.getByRole("button", "Done", { exact: true }).tap();
   await screen.getByRole("button", "Install github", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
-  await expect(screen.getByRole("button", "Create Event", { exact: true })).toBeVisible();
+  await screen.getByRole("switch", "Enable github", { exact: true }).tap();
+  await expect(screen.getByRole("switch", "Enable github", { exact: true })).not.toBeChecked();
   await expect(screen.getByRole("button", "Tools config", { exact: true })).toHaveCount(0);
-  await screen.getByRole("button", "Create Event", { exact: true }).tap();
-  await expect(screen.getByText("Missing required field: repository")).toBeVisible();
-  await expect(screen.getByText("View configuration schema")).toBeVisible();
+  await screen.getByRole("button", "Events", { exact: true }).tap();
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "GitHub", { exact: true }).tap();
+  await expect(screen.getByRole("button", "Save Event", { exact: true })).toBeDisabled();
+  await screen.getByLabel("Event name").fill("Repository updates");
+  await screen.getByLabel("Repository").fill("vaayne/dex");
+  await screen.getByLabel("Pulls").fill("42, 43");
+  await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
+  await screen.getByRole("button", "Save Event", { exact: true }).tap();
+  await expect(screen.getByRole("link", "View Event for Repository updates")).toBeVisible();
+  await screen.getByRole("button", "Plugins", { exact: true }).tap();
+  await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
 });
 
 test("uploads a tools-only source file and grants one tool to a Bot", async ({ app, browser, screen }) => {
@@ -155,8 +158,9 @@ test("previews a poll without changing recorded history or the cursor", async ({
     .locator('input[aria-label="Upload a plugin directory"]')
     .setInputFiles("tests/fixtures/browserfeed");
   await expect(screen.getByRole("switch", "Enable browserfeed", { exact: true })).toBeChecked();
-  await screen.getByLabel("Search plugins").fill("browserfeed");
-  await screen.getByRole("button", "Create Event", { exact: true }).tap();
+  await screen.getByRole("button", "Events", { exact: true }).tap();
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "browserfeed", { exact: true }).tap();
   await screen.getByLabel("Event name").fill("Preview feed");
   await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
   await screen.getByRole("button", "Save Event", { exact: true }).tap();
@@ -203,10 +207,10 @@ test("previews a poll without changing recorded history or the cursor", async ({
 });
 
 test("validates and saves the built-in RSS feed URL from the form", async ({ app, screen }) => {
-  await app.open("/integrations?section=plugins");
-  await screen.getByLabel("Search plugins").fill("rss");
-  await screen.getByRole("button", "Install rss", { exact: true }).tap();
-  await screen.getByRole("button", "Create Event", { exact: true }).tap();
+  await app.open("/integrations");
+  await screen.getByRole("button", "Events", { exact: true }).tap();
+  await screen.getByRole("button", "Add Event", { exact: true }).tap();
+  await screen.getByRole("button", "RSS", { exact: true }).tap();
   await screen.getByLabel("Event name").fill("Engineering blog");
   await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
   const url = screen.getByLabel("URL");

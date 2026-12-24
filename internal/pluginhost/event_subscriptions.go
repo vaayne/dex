@@ -119,7 +119,7 @@ func (s *Service) CreateEventSubscription(ctx context.Context, req api.CreateEve
 	}
 	body := req.Body
 	input := api.EventSubscriptionSettings{Name: body.Name, Enabled: body.Enabled, Config: body.Config, Processing: body.Processing}
-	view, err := s.saveSubscription(ctx, body.Plugin, body.BotId, "", input)
+	view, err := s.saveSubscription(ctx, body.Plugin, body.BotId, "", input, body.ActivateBuiltin != nil && *body.ActivateBuiltin)
 	return api.CreateEventSubscription201JSONResponse(view), err
 }
 
@@ -130,7 +130,7 @@ func (s *Service) UpdateEventSubscription(ctx context.Context, req api.UpdateEve
 	if req.Body == nil {
 		return nil, invalid("Event subscription settings are required")
 	}
-	view, err := s.saveSubscription(ctx, "", "", req.SubscriptionId, *req.Body)
+	view, err := s.saveSubscription(ctx, "", "", req.SubscriptionId, *req.Body, false)
 	return api.UpdateEventSubscription200JSONResponse(view), err
 }
 
@@ -152,7 +152,7 @@ func processingSettings(settings *api.EventSubscriptionProcessing) (string, int6
 	return "", 0, invalid("select collect, realtime, or scheduled processing with a positive interval in seconds")
 }
 
-func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string, settings api.EventSubscriptionSettings) (api.EventSubscription, error) {
+func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string, settings api.EventSubscriptionSettings, activateBuiltin bool) (api.EventSubscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out api.EventSubscription
@@ -163,8 +163,18 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		}
 		plugin, botID = row.PluginName, row.BotID
 	}
-	if _, err := s.q.GetInstalledPlugin(ctx, plugin); err != nil {
-		return out, err
+	if activateBuiltin {
+		if s.builtins[plugin] == nil {
+			return out, invalid("only built-in plugins support automatic activation")
+		}
+	} else {
+		installed, err := s.q.GetInstalledPlugin(ctx, plugin)
+		if err != nil {
+			return out, err
+		}
+		if id == "" && installed.Enabled == 0 {
+			return out, invalid("enable the plugin in Plugins before adding an Event")
+		}
 	}
 	pkg := s.plugin(plugin)
 	if pkg == nil || pkg.view.Manifest.Events == nil {
@@ -209,6 +219,15 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		if !exists {
 			return out, invalid("select an existing Bot")
 		}
+		// A failed save must not resume other subscriptions.
+		if activateBuiltin {
+			if err := q.EnsureInstalledPlugin(ctx, plugin); err != nil {
+				return out, err
+			}
+			if err := affected(q.SetPluginEnabled(ctx, sqlc.SetPluginEnabledParams{Name: plugin, Enabled: 1})); err != nil {
+				return out, err
+			}
+		}
 		id = uuid.NewV4().String()
 		subscription, err = q.CreateEventSubscription(ctx, sqlc.CreateEventSubscriptionParams{
 			ID: id, PluginName: plugin, Name: settings.Name, Enabled: flag(settings.Enabled),
@@ -233,6 +252,9 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	}
 	if err := tx.Commit(); err != nil {
 		return out, err
+	}
+	if activateBuiltin && m.Tools != nil {
+		s.notifyTools(ctx, plugin)
 	}
 	return s.subscriptionView(ctx, subscription)
 }

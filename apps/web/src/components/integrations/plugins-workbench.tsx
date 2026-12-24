@@ -35,7 +35,6 @@ import { Switch } from "../ui/switch";
 import { PluginEditDialog, PluginSecretDialog } from "./plugin-form";
 import { useConfigEditor } from "./config-editor";
 import { PluginSourceViewer, readPluginUpload } from "./plugin-source";
-import { EventEditor, EventRows } from "./events-workbench";
 import { WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
 
 function useRefreshPlugins() {
@@ -175,7 +174,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
 }
 
 type PluginDialog =
-  | { kind: "config" | "event" | "delete" | "logs" }
+  | { kind: "config" | "delete" | "logs" }
   | { kind: "file"; path: string }
   | { kind: "secret"; name: string };
 
@@ -220,7 +219,7 @@ function PluginRow({
         <div className="min-w-0">
           <h3 className="break-words font-semibold">{name}</h3>
           <p className="text-sm text-muted-foreground">
-            {[manifest?.version, manifest?.events && "Events", manifest?.tools && "Tools"]
+            {[manifest?.version, manifest?.events && "Event", manifest?.tools && "Tool"]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -269,11 +268,6 @@ function PluginRow({
             <Button data-list-row size="sm" variant="outline" onClick={() => setDialog({ kind: "logs" })}>
               Logs
             </Button>
-            {manifest?.events ? (
-              <Button size="sm" variant="default" onClick={() => setDialog({ kind: "event" })}>
-                Create Event
-              </Button>
-            ) : null}
             {manifest?.tools ? (
               <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "config" })}>
                 Tools config
@@ -310,7 +304,6 @@ function PluginRow({
           ))}
         </div>
       ) : null}
-      {plugin && manifest?.events ? <EventRows plugin={name} /> : null}
       {plugin && manifest?.tools ? (
         <ul className="space-y-2 break-words border-t border-border pt-3 text-sm">
           {manifest.tools.definitions.map((tool) => (
@@ -325,7 +318,6 @@ function PluginRow({
       ) : null}
       {dialog?.kind === "file" ? <PluginSourceViewer path={dialog.path} close={close} /> : null}
       {dialog?.kind === "logs" ? <PluginLogs name={name} close={close} /> : null}
-      {dialog?.kind === "event" && plugin ? <EventEditor plugin={plugin} close={close} /> : null}
       {dialog?.kind === "config" && plugin ? <ToolsConfig plugin={plugin} close={close} /> : null}
       {dialog?.kind === "delete" ? (
         <Confirm

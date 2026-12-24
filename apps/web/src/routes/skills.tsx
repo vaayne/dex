@@ -15,7 +15,7 @@ import { McpWorkbench, ReloadMcpButton } from "../components/integrations/mcp-wo
 import { BotPluginsWorkbench } from "../components/integrations/plugins-workbench";
 import { SecretsWorkbench } from "../components/integrations/secrets-workbench";
 import { SkillsWorkbench } from "../components/integrations/skills-workbench";
-import { IntegrationTabs, type IntegrationSection } from "../components/integration-tabs";
+import { IntegrationTabs, type BotIntegrationSection } from "../components/integration-tabs";
 import { FramedPage, Note, Section } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { buttonVariants } from "../components/ui/button";
@@ -32,8 +32,8 @@ export function BotIntegrationsPage({
   section,
   onSectionChange,
 }: {
-  section?: IntegrationSection;
-  onSectionChange: (section: IntegrationSection) => void;
+  section?: BotIntegrationSection;
+  onSectionChange: (section: BotIntegrationSection) => void;
 }) {
   const botId = useBotId();
   const mode = section ?? "mcp";

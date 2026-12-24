@@ -18,7 +18,7 @@ import type { IntegrationsSearch } from "./routes/integrations";
 import { Shell } from "./components/shell";
 import { BotLayout } from "./components/bot-layout";
 import { SessionPage } from "./routes/session";
-import type { IntegrationSection } from "./components/integration-tabs";
+import type { BotIntegrationSection } from "./components/integration-tabs";
 import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
@@ -132,7 +132,7 @@ const skills = createRoute({
   },
 });
 
-function sectionSearch({ section }: { section?: unknown }): { section?: IntegrationSection } {
+function sectionSearch({ section }: { section?: unknown }): { section?: BotIntegrationSection } {
   return section === "skills" || section === "mcp" || section === "plugins" || section === "secrets"
     ? { section }
     : {};
@@ -247,7 +247,7 @@ const integrations = createRoute({
   getParentRoute: () => root,
   path: "/integrations",
   validateSearch: (search: { section?: unknown; add?: unknown; target?: unknown }): IntegrationsSearch => ({
-    ...sectionSearch(search),
+    section: search.section === "events" ? "events" : sectionSearch(search).section,
     add: search.add === "mcp" || search.add === "skill" ? search.add : undefined,
     // The router parses JSON in the URL. Keep an invalid target distinct from an absent target.
     // eslint-disable-next-line anti-slop/no-runtime-typeof

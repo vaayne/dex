@@ -196,10 +196,14 @@ export type EventSubscriptionSettings = {
 
 export type CreateEventSubscriptionInput = EventSubscriptionSettings & {
     /**
-     * The installed package with an Events module.
+     * The package with an Events module.
      */
     plugin: string;
     botId: string;
+    /**
+     * Install or enable the built-in plugin in the same transaction. Custom plugins must already be enabled.
+     */
+    activateBuiltin?: boolean;
 };
 
 export type EventSubscription = {
