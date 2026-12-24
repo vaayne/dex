@@ -716,3 +716,107 @@ func TestUserChangesModelForChildWithoutCopyingParentLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestUserMainGetsOnlyTheIndependentRequestResult(t *testing.T) {
+	t.Parallel()
+	// Given an independent Session with its own model and an Owner turn.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	conn := taskResultDB(t, dir)
+	target := newParent(t, d)
+	main := d.mainSession(t)
+	d.must(t, http.MethodPut, sessionPath(target, "settings"), map[string]string{"provider": "faux", "modelId": "echo"}, nil)
+
+	// When Main sends an independent request from its Web turn.
+	var ref childRef
+	toolJSON(t, callSessionTool(t, d, main, "session_send", map[string]any{
+		"id": strconv.FormatInt(target, 10), "message": "one independent request",
+	}), &ref)
+
+	// Then only the request returns to Main. The next Owner turn stays local.
+	rows := waitResults(t, conn, main, 1)
+	if got := resultBody(t, rows[0].content)["answer"]; !strings.Contains(fmt.Sprint(got), "one independent request") {
+		t.Fatalf("independent result: %v", got)
+	}
+	d.send(t, target, "a later Owner turn")
+	d.watch(t, target).until(t, "Owner reply", answeredWith("echo: a later Owner turn"))
+	if got := count(t, conn, "SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'child'", main); got != 1 {
+		t.Fatalf("Main received %d results", got)
+	}
+}
+
+func TestUserStandaloneReportsOnlyToItsMain(t *testing.T) {
+	t.Parallel()
+	// Given an independent Session with the tool model.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	conn := taskResultDB(t, dir)
+	d.setModel(t, "echo")
+	main := d.mainSession(t)
+	d.must(t, http.MethodPut, sessionPath(main, "settings"), map[string]string{"provider": "faux", "modelId": "echo"}, nil)
+	worker := d.newSession(t).ID
+	d.must(t, http.MethodPut, sessionPath(worker, "settings"), map[string]string{"provider": "faux", "modelId": "tool"}, nil)
+
+	// When the Session reports a milestone.
+	got := taskTool(t, d, worker, "session_report", map[string]any{"content": "verified standalone milestone", "final": false})
+	if !strings.Contains(got, "report:") {
+		t.Fatalf("report tool: %s", got)
+	}
+	// Then its Main receives the system result without an external route.
+	row := waitResults(t, conn, main, 1)[0]
+	if body := resultBody(t, row.content); body["answer"] != "verified standalone milestone" || body["session"] != strconv.FormatInt(worker, 10) {
+		t.Fatalf("Main report: %+v", body)
+	}
+	if got := count(t, conn, "SELECT count(*) FROM submissions WHERE id = ? AND origin = ''", row.id); got != 1 {
+		t.Fatal("report has an external origin")
+	}
+}
+
+func TestUserMainControlsSameBotStandaloneSession(t *testing.T) {
+	t.Parallel()
+	// Given a finished standalone turn, Main can change settings and branch its context.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	conn := taskResultDB(t, dir)
+	target := newParent(t, d)
+	main := d.mainSession(t)
+	targetID := strconv.FormatInt(target, 10)
+	var update map[string]any
+	toolJSON(t, callSessionTool(t, d, main, "session_update", map[string]any{
+		"session": targetID, "provider": "faux", "modelId": "echo",
+	}), &update)
+	if update["session"] != targetID || update["modelId"] != "echo" {
+		t.Fatalf("update result: %+v", update)
+	}
+	var fork childRef
+	toolJSON(t, callSessionTool(t, d, main, "session_fork", map[string]any{
+		"id": targetID, "message": "standalone fork",
+	}), &fork)
+	result := waitResults(t, conn, main, 1)[0]
+	if body := resultBody(t, result.content); body["session"] != fork.ID || body["answer"] != "echo: standalone fork" {
+		t.Fatalf("fork result: %+v", body)
+	}
+	var compact map[string]any
+	toolJSON(t, callSessionTool(t, d, main, "session_compact", map[string]any{
+		"session": targetID, "instructions": "keep the first answer",
+	}), &compact)
+	if compact["id"] != targetID {
+		t.Fatalf("compact result: %+v", compact)
+	}
+
+	// When Main stops the standalone Session during a busy turn, it remains independent.
+	d.must(t, http.MethodPut, sessionPath(target, "settings"), map[string]string{"provider": "faux", "modelId": "bash"}, nil)
+	const gate = "independent-control"
+	d.send(t, target, taskGate(t, dir, gate))
+	pid := filepath.Join(dir, gate+".pid")
+	waitTaskFile(t, pid)
+	var stop map[string]any
+	toolJSON(t, callSessionTool(t, d, main, "session_stop", map[string]any{"session": targetID}), &stop)
+	if stop["id"] != targetID {
+		t.Fatalf("stop result: %+v", stop)
+	}
+	eventually(t, "standalone work stopped", func() (bool, any) { return taskPIDGone(t, pid), pid })
+	if got := count(t, conn, "SELECT count(*) FROM sessions WHERE id IN (?, ?) AND parent_id IS NULL", target, fork.conversation(t)); got != 2 {
+		t.Fatalf("standalone Sessions without a parent: %d", got)
+	}
+}

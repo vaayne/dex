@@ -1,8 +1,11 @@
 package session
 
 import (
+	"strconv"
+
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // ToolInput applies channel policy to direct messages. It returns the source of
@@ -39,6 +42,9 @@ func nativeKind(source string) string {
 // one route can join one run. An input without a route uses its source, so an
 // Automation run never joins a run of another producer.
 func nativeOrigin(r sqlc.Submission) string {
+	if r.SessionSenderID.Valid {
+		return engine.IndependentRequestOrigin + strconv.FormatInt(r.SessionSenderID.Int64, 10) + ":" + r.ID
+	}
 	if r.Origin != "" {
 		return r.Origin
 	}

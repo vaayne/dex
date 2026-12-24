@@ -124,7 +124,7 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil {
 			return task, ErrInvalid
 		}
-		return l.deliveryAction(ctx, task, p.DeliveryAction, now)
+		return l.deliveryAction(ctx, task, p.DeliveryAction, Owner, now)
 	}
 
 	return l.updateFields(ctx, Owner, db.SourceUser, task, p, "", now)

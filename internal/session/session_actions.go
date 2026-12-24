@@ -13,39 +13,81 @@ import (
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // actionCompact is the only action of session_actions today.
 const actionCompact = "compact"
 
+var errStopReplay = errors.New("stop already recorded")
+
 // errActionSelf means the tool named the calling session where a tool must act on another one. A
 // Stop of oneself would run after the turn it should interrupt.
-var errActionSelf = errors.New("a session cannot stop itself: session_stop interrupts a child, and this turn ends first")
+var errActionSelf = errors.New("a session cannot stop or fork itself")
 
 var ErrCLICompact = errors.New("switch to an API model to compact this session")
 
-// ToolSessionStop interrupts a child session at once. It never takes this conversation: a Stop that
-// waited for the current turn could not interrupt the turn that asked for it. Stop withdraws the
-// input the child has not admitted yet, and leaves the side effects of the turn it interrupts.
+// ToolSessionStop interrupts an allowed target and withdraws its queued input.
 func (s *Service) ToolSessionStop(ctx context.Context, r engine.TaskContext, a StopArgs) (ActionRef, error) {
-	parent, err := s.sessionParent(ctx, r)
+	caller, err := s.sessionParent(ctx, r)
 	if err != nil {
 		return ActionRef{}, err
 	}
 	if a.Session == "" {
 		return ActionRef{}, fmt.Errorf("%w: the session argument is required", errSessionInvalid)
 	}
-	child, err := s.childOf(ctx, s.q, parent, a.Session)
+	if selfTarget(caller, a.Session) {
+		return ActionRef{}, errActionSelf
+	}
+	if prior, err := s.q.GetOperation(ctx, r.Key); err == nil {
+		return s.stoppedRef(ctx, r, a.Session, prior)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return ActionRef{}, err
+	}
+	target, err := s.toolControlTarget(ctx, s.q, r, a.Session)
 	if err != nil {
-		if selfTarget(parent, a.Session) {
-			return ActionRef{}, errActionSelf
+		return ActionRef{}, err
+	}
+	conv := target.session
+	if err := s.cancelAuthorizedSession(ctx, conv.BotID, conv.ID, nil, func(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, now int64) error {
+		created, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{
+			Key: r.Key, BotID: r.BotID, SessionID: conv.ID, Action: "stop", SourceRequestID: r.SourceRequestID,
+		})
+		if err != nil {
+			return err
 		}
+		if created == 0 {
+			return errStopReplay
+		}
+		if err := s.recheckControl(r, a.Session, target)(ctx, q); err != nil {
+			return err
+		}
+		if target.task.ID == "" {
+			return nil
+		}
+		actor := tasksvc.Bot(r.BotID)
+		return ledger.StopManagedDelivery(ctx, target.task, actor, now)
+	}); err != nil && !errors.Is(err, errStopReplay) {
 		return ActionRef{}, err
 	}
-	if err := s.Stop(ctx, child.BotID, child.ID, nil); err != nil {
+	prior, err := s.q.GetOperation(ctx, r.Key)
+	if err != nil {
 		return ActionRef{}, err
 	}
-	ref, err := s.ref(ctx, s.q, child)
+	return s.stoppedRef(ctx, r, a.Session, prior)
+}
+
+func (s *Service) stoppedRef(ctx context.Context, r engine.TaskContext, id string, prior sqlc.Operation) (ActionRef, error) {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || prior.Action != "stop" || prior.BotID != r.BotID ||
+		prior.SessionID != n || prior.SourceRequestID != r.SourceRequestID {
+		return ActionRef{}, ErrOperationID
+	}
+	conv, err := s.q.GetSession(ctx, n)
+	if err != nil {
+		return ActionRef{}, err
+	}
+	ref, err := s.ref(ctx, s.q, conv)
 	return ActionRef{Ref: ref, Message: "The turn of this session stopped and its queued input was withdrawn. Side effects of that turn remain: read the session before you delegate again."}, err
 }
 
@@ -59,7 +101,7 @@ func selfTarget(caller sqlc.Session, arg string) bool {
 // at once. A summary takes minutes, so it never runs inside the turn that asked for it. The session
 // keeps its model, its Runner, and its transcript; older context becomes a summary.
 func (s *Service) ToolSessionCompact(ctx context.Context, r engine.TaskContext, a CompactArgs) (ActionRef, error) {
-	parent, err := s.sessionParent(ctx, r)
+	caller, err := s.sessionParent(ctx, r)
 	if err != nil {
 		return ActionRef{}, err
 	}
@@ -67,17 +109,18 @@ func (s *Service) ToolSessionCompact(ctx context.Context, r engine.TaskContext, 
 		return ActionRef{}, fmt.Errorf("%w: instructions have at most %d bytes", errSessionInvalid, maxMessageBytes)
 	}
 	instructions := strings.TrimSpace(a.Instructions)
-	if selfTarget(parent, a.Session) {
-		return s.queueCompact(ctx, r, parent, instructions)
+	if selfTarget(caller, a.Session) {
+		return s.queueCompact(ctx, r, caller, instructions)
 	}
-	child, err := s.childOf(ctx, s.q, parent, a.Session)
+	target, err := s.toolControlTarget(ctx, s.q, r, a.Session)
 	if err != nil {
 		return ActionRef{}, err
 	}
-	if err := s.Compact(ctx, child.BotID, child.ID, instructions, r.Key); err != nil {
+	conv := target.session
+	if err := s.compact(ctx, conv.BotID, conv.ID, instructions, r.Key, s.recheckControl(r, a.Session, target)); err != nil {
 		return ActionRef{}, err
 	}
-	ref, err := s.ref(ctx, s.q, child)
+	ref, err := s.ref(ctx, s.q, conv)
 	return ActionRef{Ref: ref, Message: "The compaction of this session started and the session keeps running. The summary replaces its older context at the next boundary."}, err
 }
 

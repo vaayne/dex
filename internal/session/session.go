@@ -1027,6 +1027,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	case eventOrigin == EventReportOrigin:
 		input.ModelSuffix = "\n\n[" + eventReportGuidance + "]"
 	case eventOrigin != "":
+	case !input.CLI && current.SessionSenderID.Valid:
+		input.ModelSuffix = independentRequestSuffix
 	case !input.CLI && (taskWake || source == db.SourceChild || source == db.SourceWake):
 		input.ModelSuffix = systemTurnSuffix
 	case !input.CLI && source == db.SourceAutomation:
@@ -1045,6 +1047,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		}
 	}
 	input.TaskDelivery = scoped && delivery.ResponsibleSessionID.Int64 == conv.ID
+	if input.ReportToMain, err = reportsToMain(ctx, s.q, conv, current); err != nil {
+		return err
+	}
 	if input.TaskDelivery {
 		if t, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: p.ID, SessionID: conv.ID}); err == nil {
 			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t)

@@ -28,7 +28,9 @@ absolute directory, and clean the path. Empty clears the override.
 The foreground tool writes control state before it commits native
 `harness.Configure`, so later tools in the same run use the new directory.
 Sessions can update themselves or direct children. Main can also update a
-Task delivery session that it manages. Dreams cannot use the tool. Channel input
+Task delivery Session that it manages. With direct Owner input, Main can update
+[a standalone Session of the same Bot](sessions.md#session-permissions).
+Dreams cannot use the tool. Channel input
 uses Main's saved project. The Session header refetches on tool
 completion and run completion. For a project cwd, native input uses absolute
 upload paths. The transcript keeps workspace-relative upload paths.
@@ -190,7 +192,8 @@ Deferral changes tool discovery. The tool policies still apply.
 An ordinary Main or Web request offers nine built-in tools up front: `read`,
 `write`, `edit`, `bash`, `codemode`, `tool_search`, `skill_read`,
 `notify_user`, and `ask_user`. The eager list also includes
-`session_report` for Child, `memory_source_read` for Dream, and
+`session_report` for children and [eligible reports to Main](sessions.md#independent-requests-and-reports),
+`memory_source_read` for Dream, and
 `automation_report` for Automation runs. Dex selects the report tool for the
 input that started the active run, so a queued follow-up cannot change it.
 

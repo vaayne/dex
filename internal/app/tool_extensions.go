@@ -58,9 +58,14 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 			edit.Remove = append(edit.Remove, pluginManagement)
 		}
 	}
-	if input.Child {
+	switch {
+	case input.Child:
 		edit.Remove = append(edit.Remove, "work-loop", "front-desk")
 		edit.Add = append(edit.Add, "child-rules", "child-outbox")
+	case input.ReportToMain:
+		edit.Add = append(edit.Add, "child-outbox")
+	default:
+		edit.Remove = append(edit.Remove, "child-outbox")
 	}
 	return edit
 }

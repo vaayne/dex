@@ -23,6 +23,9 @@ var (
 	ErrNoModel         = errors.New("the bot has no model; choose one in Settings")
 )
 
+// IndependentRequestOrigin prefixes the native merge key of an internal request.
+const IndependentRequestOrigin = "session-request:"
+
 type Ref struct {
 	BotID string
 	ID    int64
@@ -75,6 +78,8 @@ type Input struct {
 	Options
 	// Child marks an input to a conversation that has a parent.
 	Child bool
+	// ReportToMain makes session_report available to a standalone or Automation input.
+	ReportToMain bool
 	// FrontDesk selects communication guidance, not an execution mode or authority.
 	FrontDesk bool
 	// OwnerInput reports whether the initiating receipt came from the Owner.

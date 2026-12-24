@@ -132,6 +132,15 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					return nil, err
 				}
 			}
+			if whenBusy == durable.WhenBusySteer {
+				isolated, err := independentRunIn(tx, conversation.Id())
+				if err != nil {
+					return nil, err
+				}
+				if isolated {
+					whenBusy = durable.WhenBusyFollowUp
+				}
+			}
 			if whenBusy == durable.WhenBusyFollowUp && input.Kind != "task_wake" {
 				inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.Id())
 				if err != nil {
@@ -332,6 +341,24 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 		}
 	}
 	return nil
+}
+
+// independentRunIn checks the first placed input, which owns the run's reply.
+func independentRunIn(tx durable.Tx, id durable.ConversationId) (bool, error) {
+	doc, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
+	if err != nil {
+		return false, err
+	}
+	state, err := durable.DecodeDoc[harness.LiveState](doc.Snapshot())
+	if err != nil || state.Run == nil || len(state.Run.Inputs) == 0 {
+		return false, err
+	}
+	first, err := tx.Submission(state.Run.Inputs[0])
+	if err != nil || first == nil || first.Entry == nil {
+		return false, err
+	}
+	entry, err := tx.Entry(*first.Entry)
+	return entry != nil && strings.HasPrefix(metadata(entry.Data).Origin, IndependentRequestOrigin), err
 }
 
 // configureAdmission commits tool selection with the input it authorizes.

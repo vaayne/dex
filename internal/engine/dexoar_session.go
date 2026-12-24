@@ -68,18 +68,20 @@ type CLIRuntimeInfo struct {
 }
 
 type dexOARHandle struct {
-	handleID   string
-	sessionID  string
-	api        *dexoar.API
-	conn       any // comparable *dexoar.Client or *outbound.Client
-	fp         dexOARFingerprint
-	model      string
-	effort     string
-	openedCaps dexoar.OpenedCapabilities
-	active     bool
-	idleTimer  *time.Timer
-	cleanup    func()
-	closeOnce  sync.Once
+	handleID    string
+	sessionID   string
+	api         *dexoar.API
+	conn        any // comparable *dexoar.Client or *outbound.Client
+	fp          dexOARFingerprint
+	model       string
+	effort      string
+	openedCaps  dexoar.OpenedCapabilities
+	active      bool
+	independent bool // Protected by the pool lock.
+	inputMu     sync.Mutex
+	idleTimer   *time.Timer
+	cleanup     func()
+	closeOnce   sync.Once
 
 	eventMu sync.Mutex
 	onEvent func(dexoar.SessionEvent)
@@ -284,7 +286,7 @@ func (h *dexOARHandle) stopIdleTimer() {
 	}
 }
 
-func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp dexOARFingerprint) (*dexOARHandle, bool) {
+func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp dexOARFingerprint, independent bool) (*dexOARHandle, bool) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -294,6 +296,7 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 	if h != nil && !h.active && h.conn == conn && h.fp == fp {
 		h.stopIdleTimer()
 		h.active = true
+		h.independent = independent
 		p.mu.Unlock()
 		return h, true
 	}
@@ -308,7 +311,7 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 	return nil, false
 }
 
-func (p *dexOARPool) registerActive(ctx context.Context, ref Ref, h *dexOARHandle) bool {
+func (p *dexOARPool) registerActive(ctx context.Context, ref Ref, h *dexOARHandle, independent bool) bool {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -319,6 +322,7 @@ func (p *dexOARPool) registerActive(ctx context.Context, ref Ref, h *dexOARHandl
 		old.stopIdleTimer()
 	}
 	h.active = true
+	h.independent = independent
 	p.handles[ref] = h
 	p.mu.Unlock()
 	if old != nil && old != h {
@@ -477,12 +481,26 @@ func (a *Bots) closeDexOARPool(ctx context.Context) {
 	}
 }
 
+func (p *dexOARPool) steerTarget(ref Ref) (*dexOARHandle, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	h := p.handles[ref]
+	if h == nil || !h.active {
+		return nil, ErrDexOARNoActiveSession
+	}
+	if h.independent {
+		return nil, ErrOriginBusy
+	}
+	return h, nil
+}
+
 // SteerDexOARInput stages any attachments and sends a mid-turn steering input
 // to the active dex-oar handle matching input.Model.Provider.
 func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexoar.ControlOutcome, error) {
-	h, active, ok := a.dexOARPool().lookup(ref)
-	if !ok || !active {
-		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
+	pool := a.dexOARPool()
+	h, err := pool.steerTarget(ref)
+	if err != nil {
+		return dexoar.ControlOutcome{}, err
 	}
 	if h.fp.providerID != "" && input.Model.Provider != "" && h.fp.providerID != input.Model.Provider {
 		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
@@ -520,6 +538,15 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 			return dexoar.ControlOutcome{}, err
 		}
 		h.addTurnCleanup(imgCleanup)
+	}
+	h.inputMu.Lock()
+	defer h.inputMu.Unlock()
+	current, err := pool.steerTarget(ref)
+	if err != nil {
+		return dexoar.ControlOutcome{}, err
+	}
+	if current != h {
+		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
 	}
 	return h.api.Input(ctx, dexoar.InputParams{
 		HandleID: h.handleID,

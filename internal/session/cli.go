@@ -118,6 +118,9 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			input.TaskDelivery = scoped && delivery.ResponsibleSessionID.Int64 == sessionID
 		}
 		if err == nil {
+			input.ReportToMain, err = reportsToMain(ctx, s.q, turn.session, turn.source)
+		}
+		if err == nil {
 			input.OwnerInput = s.ownerInput(turn.source)
 			input.Origin = nativeOrigin(turn.source)
 			input.Cwd = request.Target.Cwd
@@ -264,10 +267,13 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 			pin.OfflineRole = workRole
 		}
 	}
-	switch p.Source {
-	case db.SourceTask, db.SourceChild, db.SourceWake:
+	switch {
+	case turn.source.SessionSenderID.Valid:
+		turn.prompt.ToolSuffix = independentRequestSuffix
+		turn.prompt.OfflineSuffix = independentRequestSuffix
+	case p.Source == db.SourceTask || p.Source == db.SourceChild || p.Source == db.SourceWake:
 		turn.prompt.ToolSuffix = systemTurnSuffix
-	case db.SourceAutomation:
+	case p.Source == db.SourceAutomation:
 		turn.prompt.ToolSuffix = BoundRoutineCheckSuffix
 		turn.prompt.OfflineSuffix = "\n\nAutomation reporting instructions (for this input only): " + automationLimits + " Reporting is unavailable. This run will fail."
 	}

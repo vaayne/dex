@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -18,6 +19,7 @@ import (
 // sessionResult is the body of a result that a child session sends to its parent.
 type sessionResult struct {
 	Session string `json:"session"`
+	Bot     string `json:"bot,omitempty"`
 	Title   string `json:"title"`
 	Turn    string `json:"turn"`
 	// Outcome is done, failed, or interrupted.
@@ -82,7 +84,37 @@ func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sq
 		}
 	}
 	answer := sql.NullInt64{Int64: event.AnswerID, Valid: outcome == "done"}
+	if sub.SessionSenderID.Valid {
+		// A result belongs to one request. Never return an answer shared with another input.
+		if len(event.RunInputIDs) > 0 && (len(event.RunInputIDs) != 1 || event.RunInputIDs[0] != sub.ID) {
+			body.Answer, body.Outcome, body.Reason = "", "failed", "the run included another input"
+		}
+		return storeInternalResult(ctx, q, child, sub.SessionSenderID.Int64, id, body, sub.SettledAt.Int64)
+	}
 	return storeResult(ctx, q, child, id, body, answer, sub.SettledAt.Int64)
+}
+
+func storeInternalResult(ctx context.Context, q *sqlc.Queries, sender sqlc.Session, target int64, id string, body sessionResult, now int64) (int64, error) {
+	if err := db.SessionBotExists(ctx, q, target); errors.Is(err, sql.ErrNoRows) || errors.Is(err, db.ErrBotMissing) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	body.Session, body.Bot, body.Title = strconv.FormatInt(sender.ID, 10), sender.BotID, sender.Title
+	content, err := json.Marshal(struct {
+		Result sessionResult `json:"session-result"`
+	}{body})
+	if err != nil {
+		return 0, err
+	}
+	n, err := q.CreateInternalSessionResult(ctx, sqlc.CreateInternalSessionResultParams{
+		ID: id, SessionID: target, Content: string(content), CreatedAt: now,
+		ResultChildID: sql.NullInt64{Int64: sender.ID, Valid: true},
+	})
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	return target, nil
 }
 
 // storeResult writes reports and settlement outcomes to the same internal inbox.
@@ -153,15 +185,43 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	if err != nil {
 		return "", err
 	}
-	if !conv.ParentID.Valid {
-		return "", errors.New("only child sessions can report to a parent")
+	if source.SessionSenderID.Valid {
+		return "", ErrNotFound
 	}
-	if err := db.SessionBotExists(ctx, q, conv.ParentID.Int64); err != nil {
+	if eventInputOrigin(conv, source) != "" {
+		return "", eventScopeError()
+	}
+	toParent := conv.ParentID.Valid && source.Source != db.SourceAutomation
+	target := conv.ParentID.Int64
+	resultID := "report:" + r.Key
+	if !toParent {
+		if conv.ChannelKey == MainKey {
+			return "", errors.New("Main cannot report to itself")
+		}
+		if allowed, err := reportsToMain(ctx, q, conv, source); err != nil || !allowed {
+			return "", cmp.Or(err, ErrNotFound)
+		}
+		resultID = "report:main:" + r.Key
+		if source.Source == db.SourceAutomation {
+			resultID = "report:automation:" + source.ID
+		}
+		bot, err := q.GetBot(ctx, conv.BotID)
+		if err != nil {
+			return "", err
+		}
+		main, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+			BotID: bot.ID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
+		})
+		if err != nil {
+			return "", err
+		}
+		target = main.ID
+	}
+	if err := db.SessionBotExists(ctx, q, target); err != nil {
 		return "", err
 	}
-	resultID := "report:" + r.Key
 	if prior, err := q.GetSubmission(ctx, resultID); err == nil {
-		if prior.SessionID != conv.ParentID.Int64 || prior.ResultChildID.Int64 != conv.ID || prior.Source != db.SourceChild {
+		if prior.SessionID != target || prior.ResultChildID.Int64 != conv.ID || prior.Source != db.SourceChild {
 			return "", ErrOperationID
 		}
 		return resultID, nil
@@ -173,21 +233,26 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	}
 	bodyText, cut := cutRunes(a.Content, textLimit)
 	if cut {
-		bodyText += fmt.Sprintf("\n[The report is cut. Read the child session with session_read: id %d.]", conv.ID)
+		bodyText += fmt.Sprintf("\n[The report is cut. Read the session with session_read: id %d.]", conv.ID)
 	}
 	report := "progress"
 	if boolDefaultTrue(a.Final) {
 		report = "final"
 	}
 	body := sessionResult{Turn: source.ID, Report: report, Outcome: "done", Answer: bodyText}
-	parent, err := storeResult(ctx, q, conv, resultID, body, sql.NullInt64{}, s.now().UnixMilli())
+	var parent int64
+	if toParent {
+		parent, err = storeResult(ctx, q, conv, resultID, body, sql.NullInt64{}, s.now().UnixMilli())
+	} else {
+		parent, err = storeInternalResult(ctx, q, conv, target, resultID, body, s.now().UnixMilli())
+	}
 	if err != nil {
 		return "", err
 	}
 	if parent == 0 {
 		return "", ErrTaskConflict
 	}
-	if report == "final" {
+	if report == "final" && toParent {
 		// The report ended the run. Mark every input that run settled, so none of their settlements
 		// queues the same outcome again; a steered input is not the one that reported.
 		inputs := r.RunInputIDs

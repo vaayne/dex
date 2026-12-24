@@ -501,6 +501,7 @@ type Submission struct {
 	ReceivedAt      int64          `json:"received_at"`
 	ReportedFinal   int64          `json:"reported_final"`
 	Source          string         `json:"source"`
+	SessionSenderID sql.NullInt64  `json:"session_sender_id"`
 }
 
 type SystemSetting struct {

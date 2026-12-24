@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -295,6 +296,7 @@ save();
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 let active = null;
+const sessions = new Map();
 const finishTurn = (handleId, sessionId, reply) => {
   send({ jsonrpc: "2.0", method: "session.event", params: { handleId, sessionId, event: { kind: "text_delta", text: reply } } });
   send({ jsonrpc: "2.0", method: "session.event", params: { handleId, sessionId, event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
@@ -321,6 +323,7 @@ rl.on("line", (line) => {
       break;
     case "session.open": {
       const sid = p.resume || "s-" + p.runtimeId;
+      sessions.set(p.handleId, sid);
       send({
         jsonrpc: "2.0",
         id: req.id,
@@ -361,7 +364,7 @@ rl.on("line", (line) => {
           }
         }, 10);
       } else {
-        finishTurn(p.handleId, "s-plain", "echo:" + p.text);
+        finishTurn(p.handleId, sessions.get(p.handleId), "echo:" + p.text);
       }
       break;
     }
@@ -500,4 +503,50 @@ rl.on("close", () => process.exit(0));
 	if caps, ok := bots.Catalog.CachedOARCapabilities("dexoar-plain"); !ok || caps.Compact || caps.Steer {
 		t.Fatalf("CachedOARCapabilities(dexoar-plain) = (%+v, %v), want ({false false}, true)", caps, ok)
 	}
+	// 3. Web steer waits behind a held independent request and answers separately.
+	if err := os.Remove(startedFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{
+		ID: "bot", Name: "Bot", ModelProvider: "dexoar-steer", ModelID: "m", ThinkingLevel: "off",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, main := taskParent(t, r)
+	if _, err := service.ToolSessionSend(t.Context(), main, SendArgs{ID: strconv.FormatInt(s1.ID, 10), Message: "HOLD_TURN"}); err != nil {
+		t.Fatal(err)
+	}
+	request := turnID(main.Key)
+	if err := service.admit(t.Context(), taskInput(t, r, request)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		_, err := os.Stat(startedFile)
+		return err == nil
+	})
+	web := uuid.NewV7().String()
+	if _, err := service.Send(t.Context(), "bot", s1.ChannelKey, Message{ID: web, Content: "private Web steer", WhenBusy: "steer"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readInputs(); len(got) != 4 {
+		t.Fatalf("Web steer entered the held independent CLI turn: %+v", got)
+	}
+	if err := os.WriteFile(releaseFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitReceipt(t, r, request); got.Answer.String != "released" {
+		t.Fatalf("independent answer contains the later Web input: %+v", got)
+	}
+	if !receipt(t, r, web).AdmittedAt.Valid {
+		if err := service.admit(t.Context(), taskInput(t, r, web)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := awaitReceipt(t, r, web); got.Answer.String != "echo:private Web steer" {
+		t.Fatalf("queued Web answer: %+v", got)
+	}
+	if got := readInputs(); len(got) != 5 || got[4].Mode != "input" || got[4].Text != "private Web steer" {
+		t.Fatalf("wanted separate CLI input after release: %+v", got)
+	}
+
 }

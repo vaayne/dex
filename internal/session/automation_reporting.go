@@ -148,7 +148,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 		if err != nil {
 			return settlement{}, err
 		}
-	case conv.ParentID.Valid:
+	case conv.ParentID.Valid || sub.SessionSenderID.Valid:
 		if result.parent, err = sendResult(ctx, q, conv, sub, event, withdrawn); err != nil {
 			return settlement{}, err
 		}

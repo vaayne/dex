@@ -19,19 +19,41 @@ WHERE id = @id AND responsible_session_id IS NULL AND status = 'in_progress'
 RETURNING *;
 
 -- name: SessionDeliveryTask :one
--- A Session belongs to the delivery of the Task whose responsible Session is
--- this Session or one of its ancestors. A fence clears the responsible Session.
+-- Delivery starts at the responsible Session or a managed fork in this generation.
+-- A fork's first bound receipt keeps that scope after the receipt settles.
 WITH RECURSIVE line(id, parent_id) AS (
     SELECT c.id, c.parent_id FROM sessions c WHERE c.id = @session_id
     UNION ALL
     SELECT p.id, p.parent_id FROM sessions p JOIN line ON p.id = line.parent_id
+), scope(task_id, priority) AS (
+    SELECT t.id, 0 FROM line JOIN tasks t ON t.responsible_session_id = line.id
+    UNION ALL
+    SELECT i.task_id, 1
+    FROM line JOIN submissions s ON s.session_id = line.id
+    JOIN task_inputs i ON i.submission_id = s.id
+    JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+    WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
 )
-SELECT t.* FROM line JOIN tasks t ON t.responsible_session_id = line.id LIMIT 1;
+SELECT t.* FROM scope JOIN tasks t ON t.id = scope.task_id
+ORDER BY scope.priority LIMIT 1;
+
+-- name: HasTaskDeliveryHistory :one
+-- Task wakes identify real delivery. A managed fork has a bound independent input.
+SELECT EXISTS (
+    SELECT 1 FROM submissions s WHERE s.session_id = @session_id
+      AND (s.source = 'task' OR (s.session_sender_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM task_inputs i WHERE i.submission_id = s.id
+      )))
+);
 
 -- name: TaskDeliverySession :one
 -- The earliest linked top-level Session of the current Assignee Bot.
 SELECT c.* FROM task_sessions s JOIN sessions c ON c.id = s.session_id
 WHERE s.task_id = @task_id AND c.bot_id = @bot_id AND c.parent_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id
+      WHERE fork.session_id = c.id AND fork.session_sender_id IS NOT NULL
+  )
 ORDER BY s.linked_at, c.id
 LIMIT 1;
 
@@ -49,12 +71,18 @@ INSERT INTO task_inputs (submission_id, task_id, generation)
 SELECT CAST(@id AS TEXT), t.id, t.generation FROM tasks t
 WHERE t.id = @task_id AND t.generation = @generation AND t.status = 'in_progress';
 
+-- name: BindManagedForkInput :execrows
+-- The first input of a managed fork is fenced with the source Task.
+INSERT INTO task_inputs (submission_id, task_id, generation)
+SELECT CAST(@id AS TEXT), t.id, t.generation FROM tasks t
+WHERE t.id = @task_id AND t.generation = @generation AND t.status IN ('in_progress', 'in_review');
+
 -- name: ActiveTaskInput :one
 -- The generation of the binding is the fence: a new generation never matches an old input.
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
 WHERE s.id = @id AND s.session_id = @session_id AND s.status = 'pending' AND s.stop_requested = 0
-    AND t.status = 'in_progress';
+    AND (t.status = 'in_progress' OR (t.status = 'in_review' AND s.session_sender_id IS NOT NULL));
 
 -- name: TaskForScopedReceipt :one
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
@@ -98,7 +126,12 @@ WHERE tasks.id = @id AND tasks.generation = @generation;
 -- Read it before the fence clears the responsible Session.
 WITH RECURSIVE tree(id) AS (
     SELECT t.responsible_session_id FROM tasks t WHERE t.id = @task_id AND t.responsible_session_id IS NOT NULL
-    UNION ALL
+    UNION
+    SELECT s.session_id
+    FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+    JOIN submissions s ON s.id = i.submission_id
+    WHERE i.task_id = @task_id AND s.session_sender_id IS NOT NULL
+    UNION
     SELECT c.id FROM sessions c JOIN tree ON c.parent_id = tree.id
 )
 SELECT CAST(id AS INTEGER) AS id FROM tree;

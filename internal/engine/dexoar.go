@@ -440,12 +440,13 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		}
 	}
 
+	independent := strings.HasPrefix(p.Request.Origin, IndependentRequestOrigin)
 	var pool *dexOARPool
 	var handle *dexOARHandle
 	var reused bool
 	if p.Request.Ref.ID != 0 {
 		pool = a.dexOARPool()
-		handle, reused = pool.acquireForTurn(ctx, p.Request.Ref, conn, fp)
+		handle, reused = pool.acquireForTurn(ctx, p.Request.Ref, conn, fp, independent)
 	}
 	target := p.Request.Target
 	if reused && (target.Model.ModelID != handle.model || effort != handle.effort) {
@@ -545,7 +546,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			handle.fp.externalID = res.SessionID
 		}
 		if pool != nil {
-			if !pool.registerActive(ctx, p.Request.Ref, handle) {
+			if !pool.registerActive(ctx, p.Request.Ref, handle, independent) {
 				close(doneCh)
 				handle.setEventSink(nil)
 				handle.close(ctx)
@@ -589,12 +590,15 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		h.OnInstructions(hash)
 	}
 
+	// A steer selected for the previous turn must reach the runtime before this input.
+	handle.inputMu.Lock()
 	outcome, err := api.Input(ctx, dexoar.InputParams{
 		HandleID: handle.handleID,
 		Text:     text,
 		Mode:     "input",
 		Images:   images,
 	})
+	handle.inputMu.Unlock()
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
 			return "", cliIdleLimitMessage
