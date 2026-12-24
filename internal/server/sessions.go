@@ -31,6 +31,9 @@ func sessionView(c session.Session) api.Session {
 	if strings.HasPrefix(c.ChannelKey, "feishu:") {
 		out.Channel = api.SessionChannelFeishu
 	}
+	if c.SubscriptionID != "" {
+		out.SubscriptionId, out.ReadOnly = &c.SubscriptionID, &c.ReadOnly
+	}
 	if c.AutomationID != "" {
 		id := c.AutomationID
 		out.Channel, out.AutomationId = api.SessionChannelAutomation, &id

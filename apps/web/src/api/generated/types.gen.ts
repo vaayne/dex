@@ -46,7 +46,7 @@ export type PluginModuleConfig = {
     secrets: Array<string>;
 };
 
-export type PluginSourcesFetch = {
+export type PluginEventsFetch = {
     allowPrivateNetwork?: boolean;
     targets?: PluginToolsFetch;
     /**
@@ -67,11 +67,11 @@ export type PluginToolsFetch = {
 };
 
 /**
- * One Source type from which the Owner can create multiple subscriptions.
+ * The event type for which the Owner can create subscriptions.
  */
-export type PluginSourcesModule = {
+export type PluginEventsModule = {
     config: PluginModuleConfig;
-    fetch?: PluginSourcesFetch;
+    fetch?: PluginEventsFetch;
     webhook?: {
         maxBody: number;
     };
@@ -96,13 +96,13 @@ export type PluginToolsModule = {
 };
 
 /**
- * Declare at least one of Sources and Tools.
+ * Declare at least one of Events and Tools.
  */
 export type PluginManifest = {
     apiVersion: 2;
     name: string;
     version: string;
-    sources?: PluginSourcesModule;
+    events?: PluginEventsModule;
     tools?: PluginToolsModule;
 };
 
@@ -176,7 +176,7 @@ export type BotPluginToolSelection = {
     tools: Array<BotPluginToolRef>;
 };
 
-export type SourceProcessing = {
+export type EventSubscriptionProcessing = {
     mode: 'collect' | 'scheduled' | 'realtime';
     /**
      * Interval between scheduled processing attempts. Required for scheduled mode.
@@ -184,38 +184,38 @@ export type SourceProcessing = {
     intervalSeconds?: number;
 };
 
-export type SourceSettings = {
+export type EventSubscriptionSettings = {
     name: string;
     enabled: boolean;
     config: PluginConfig;
     /**
      * Omit to use collect mode.
      */
-    processing?: SourceProcessing;
+    processing?: EventSubscriptionProcessing;
 };
 
-export type CreateSourceInput = SourceSettings & {
+export type CreateEventSubscriptionInput = EventSubscriptionSettings & {
     /**
-     * The installed package with a Sources module.
+     * The installed package with an Events module.
      */
     plugin: string;
     botId: string;
 };
 
-export type Source = {
+export type EventSubscription = {
     id: string;
     plugin: string;
     botId: string;
     name: string;
     enabled: boolean;
     config: PluginConfig;
-    processing: SourceProcessing;
+    processing: EventSubscriptionProcessing;
     /**
      * Use this ID and botId with the Bot Session endpoints to open the Event Session.
      */
     sessionId: number;
     /**
-     * The public webhook path when the Source has a webhook.
+     * The public webhook path when the subscription has a webhook.
      */
     hookPath?: string;
     configuredSecrets: Array<string>;
@@ -231,7 +231,7 @@ export type Source = {
     processingReason?: string;
 };
 
-export type SourceSession = {
+export type EventSubscriptionSession = {
     botId: string;
     sessionId: number;
     /**
@@ -240,11 +240,11 @@ export type SourceSession = {
     readOnly: boolean;
 };
 
-export type SourceList = {
-    sources: Array<Source>;
+export type EventSubscriptionList = {
+    events: Array<EventSubscription>;
 };
 
-export type SourcePreferences = {
+export type EventSubscriptionPreferences = {
     /**
      * Owner preferences stored separately from the Event Session transcript.
      */
@@ -252,9 +252,9 @@ export type SourcePreferences = {
 };
 
 /**
- * Untrusted data from the Source. Render title and summary as plain text.
+ * Untrusted data from the subscription. Render title and summary as plain text.
  */
-export type SourceEventData = {
+export type EventDeliveryData = {
     type: string;
     changeKey: string;
     objects: Array<{
@@ -275,23 +275,23 @@ export type SourceEventData = {
     };
 };
 
-export type SourceEvent = SourceEventData & {
+export type EventDelivery = EventDeliveryData & {
     id: string;
     namespace: string;
     receiveSeq: number;
     receivedAt: number;
 };
 
-export type SourceEventPage = {
-    events: Array<SourceEvent>;
+export type EventDeliveryPage = {
+    events: Array<EventDelivery>;
     /**
      * Pass this value as beforeSeq to read the next page, when present.
      */
     nextBeforeSeq?: number;
 };
 
-export type SourcePreview = {
-    events: Array<SourceEventData>;
+export type EventSubscriptionPreview = {
+    events: Array<EventDeliveryData>;
 };
 
 export type PluginSourceFile = {
@@ -596,7 +596,7 @@ export type Session = {
     /**
      * The subscription for an Event Session. Present on Event Sessions.
      */
-    sourceId?: string;
+    subscriptionId?: string;
     /**
      * True when a deleted subscription's Event Session is open for history only.
      */
@@ -2694,7 +2694,7 @@ export type PluginName = string;
 
 export type PluginSecretName = string;
 
-export type SourceId = string;
+export type SubscriptionId = string;
 
 /**
  * A Task key such as T-42, or the Task UUID.
@@ -3722,196 +3722,196 @@ export type SetPluginToolsSecretResponses = {
 
 export type SetPluginToolsSecretResponse = SetPluginToolsSecretResponses[keyof SetPluginToolsSecretResponses];
 
-export type ListSourcesData = {
+export type ListEventSubscriptionsData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/settings/sources';
+    url: '/api/settings/events';
 };
 
-export type ListSourcesErrors = {
+export type ListEventSubscriptionsErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type ListSourcesError = ListSourcesErrors[keyof ListSourcesErrors];
+export type ListEventSubscriptionsError = ListEventSubscriptionsErrors[keyof ListEventSubscriptionsErrors];
 
-export type ListSourcesResponses = {
+export type ListEventSubscriptionsResponses = {
     /**
      * The result.
      */
-    200: SourceList;
+    200: EventSubscriptionList;
 };
 
-export type ListSourcesResponse = ListSourcesResponses[keyof ListSourcesResponses];
+export type ListEventSubscriptionsResponse = ListEventSubscriptionsResponses[keyof ListEventSubscriptionsResponses];
 
-export type CreateSourceData = {
-    body: CreateSourceInput;
+export type CreateEventSubscriptionData = {
+    body: CreateEventSubscriptionInput;
     path?: never;
     query?: never;
-    url: '/api/settings/sources';
+    url: '/api/settings/events';
 };
 
-export type CreateSourceErrors = {
+export type CreateEventSubscriptionErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type CreateSourceError = CreateSourceErrors[keyof CreateSourceErrors];
+export type CreateEventSubscriptionError = CreateEventSubscriptionErrors[keyof CreateEventSubscriptionErrors];
 
-export type CreateSourceResponses = {
+export type CreateEventSubscriptionResponses = {
     /**
      * The result.
      */
-    201: Source;
+    201: EventSubscription;
 };
 
-export type CreateSourceResponse = CreateSourceResponses[keyof CreateSourceResponses];
+export type CreateEventSubscriptionResponse = CreateEventSubscriptionResponses[keyof CreateEventSubscriptionResponses];
 
-export type DeleteSourceData = {
+export type DeleteEventSubscriptionData = {
     body?: never;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}';
+    url: '/api/settings/events/{subscriptionId}';
 };
 
-export type DeleteSourceErrors = {
+export type DeleteEventSubscriptionErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type DeleteSourceError = DeleteSourceErrors[keyof DeleteSourceErrors];
+export type DeleteEventSubscriptionError = DeleteEventSubscriptionErrors[keyof DeleteEventSubscriptionErrors];
 
-export type DeleteSourceResponses = {
+export type DeleteEventSubscriptionResponses = {
     /**
      * Change saved.
      */
     204: void;
 };
 
-export type DeleteSourceResponse = DeleteSourceResponses[keyof DeleteSourceResponses];
+export type DeleteEventSubscriptionResponse = DeleteEventSubscriptionResponses[keyof DeleteEventSubscriptionResponses];
 
-export type GetSourceData = {
+export type GetEventSubscriptionData = {
     body?: never;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}';
+    url: '/api/settings/events/{subscriptionId}';
 };
 
-export type GetSourceErrors = {
+export type GetEventSubscriptionErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type GetSourceError = GetSourceErrors[keyof GetSourceErrors];
+export type GetEventSubscriptionError = GetEventSubscriptionErrors[keyof GetEventSubscriptionErrors];
 
-export type GetSourceResponses = {
+export type GetEventSubscriptionResponses = {
     /**
      * The result.
      */
-    200: Source;
+    200: EventSubscription;
 };
 
-export type GetSourceResponse = GetSourceResponses[keyof GetSourceResponses];
+export type GetEventSubscriptionResponse = GetEventSubscriptionResponses[keyof GetEventSubscriptionResponses];
 
-export type UpdateSourceData = {
-    body: SourceSettings;
+export type UpdateEventSubscriptionData = {
+    body: EventSubscriptionSettings;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}';
+    url: '/api/settings/events/{subscriptionId}';
 };
 
-export type UpdateSourceErrors = {
+export type UpdateEventSubscriptionErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type UpdateSourceError = UpdateSourceErrors[keyof UpdateSourceErrors];
+export type UpdateEventSubscriptionError = UpdateEventSubscriptionErrors[keyof UpdateEventSubscriptionErrors];
 
-export type UpdateSourceResponses = {
+export type UpdateEventSubscriptionResponses = {
     /**
      * The result.
      */
-    200: Source;
+    200: EventSubscription;
 };
 
-export type UpdateSourceResponse = UpdateSourceResponses[keyof UpdateSourceResponses];
+export type UpdateEventSubscriptionResponse = UpdateEventSubscriptionResponses[keyof UpdateEventSubscriptionResponses];
 
-export type SetSourceSecretData = {
+export type SetEventSubscriptionSecretData = {
     body: PluginSecretInput;
     path: {
-        sourceId: string;
+        subscriptionId: string;
         secret: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}/secrets/{secret}';
+    url: '/api/settings/events/{subscriptionId}/secrets/{secret}';
 };
 
-export type SetSourceSecretErrors = {
+export type SetEventSubscriptionSecretErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type SetSourceSecretError = SetSourceSecretErrors[keyof SetSourceSecretErrors];
+export type SetEventSubscriptionSecretError = SetEventSubscriptionSecretErrors[keyof SetEventSubscriptionSecretErrors];
 
-export type SetSourceSecretResponses = {
+export type SetEventSubscriptionSecretResponses = {
     /**
      * Change saved.
      */
     204: void;
 };
 
-export type SetSourceSecretResponse = SetSourceSecretResponses[keyof SetSourceSecretResponses];
+export type SetEventSubscriptionSecretResponse = SetEventSubscriptionSecretResponses[keyof SetEventSubscriptionSecretResponses];
 
-export type PreviewSourceData = {
+export type PreviewEventSubscriptionData = {
     body?: never;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}/preview';
+    url: '/api/settings/events/{subscriptionId}/preview';
 };
 
-export type PreviewSourceErrors = {
+export type PreviewEventSubscriptionErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type PreviewSourceError = PreviewSourceErrors[keyof PreviewSourceErrors];
+export type PreviewEventSubscriptionError = PreviewEventSubscriptionErrors[keyof PreviewEventSubscriptionErrors];
 
-export type PreviewSourceResponses = {
+export type PreviewEventSubscriptionResponses = {
     /**
      * The result.
      */
-    200: SourcePreview;
+    200: EventSubscriptionPreview;
 };
 
-export type PreviewSourceResponse = PreviewSourceResponses[keyof PreviewSourceResponses];
+export type PreviewEventSubscriptionResponse = PreviewEventSubscriptionResponses[keyof PreviewEventSubscriptionResponses];
 
-export type ListSourceEventsData = {
+export type ListEventDeliveriesData = {
     body?: never;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: {
         /**
@@ -3920,145 +3920,145 @@ export type ListSourceEventsData = {
         beforeSeq?: number;
         limit?: number;
     };
-    url: '/api/settings/sources/{sourceId}/events';
+    url: '/api/settings/events/{subscriptionId}/deliveries';
 };
 
-export type ListSourceEventsErrors = {
+export type ListEventDeliveriesErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type ListSourceEventsError = ListSourceEventsErrors[keyof ListSourceEventsErrors];
+export type ListEventDeliveriesError = ListEventDeliveriesErrors[keyof ListEventDeliveriesErrors];
 
-export type ListSourceEventsResponses = {
+export type ListEventDeliveriesResponses = {
     /**
      * One page of recorded events.
      */
-    200: SourceEventPage;
+    200: EventDeliveryPage;
 };
 
-export type ListSourceEventsResponse = ListSourceEventsResponses[keyof ListSourceEventsResponses];
+export type ListEventDeliveriesResponse = ListEventDeliveriesResponses[keyof ListEventDeliveriesResponses];
 
-export type GetSourceSessionData = {
+export type GetEventSubscriptionSessionData = {
     body?: never;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}/session';
+    url: '/api/settings/events/{subscriptionId}/session';
 };
 
-export type GetSourceSessionErrors = {
+export type GetEventSubscriptionSessionErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type GetSourceSessionError = GetSourceSessionErrors[keyof GetSourceSessionErrors];
+export type GetEventSubscriptionSessionError = GetEventSubscriptionSessionErrors[keyof GetEventSubscriptionSessionErrors];
 
-export type GetSourceSessionResponses = {
+export type GetEventSubscriptionSessionResponses = {
     /**
      * The address and access mode of the Event Session.
      */
-    200: SourceSession;
+    200: EventSubscriptionSession;
 };
 
-export type GetSourceSessionResponse = GetSourceSessionResponses[keyof GetSourceSessionResponses];
+export type GetEventSubscriptionSessionResponse = GetEventSubscriptionSessionResponses[keyof GetEventSubscriptionSessionResponses];
 
-export type GetSourcePreferencesData = {
+export type GetEventSubscriptionPreferencesData = {
     body?: never;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}/preferences';
+    url: '/api/settings/events/{subscriptionId}/preferences';
 };
 
-export type GetSourcePreferencesErrors = {
+export type GetEventSubscriptionPreferencesErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type GetSourcePreferencesError = GetSourcePreferencesErrors[keyof GetSourcePreferencesErrors];
+export type GetEventSubscriptionPreferencesError = GetEventSubscriptionPreferencesErrors[keyof GetEventSubscriptionPreferencesErrors];
 
-export type GetSourcePreferencesResponses = {
+export type GetEventSubscriptionPreferencesResponses = {
     /**
      * The result.
      */
-    200: SourcePreferences;
+    200: EventSubscriptionPreferences;
 };
 
-export type GetSourcePreferencesResponse = GetSourcePreferencesResponses[keyof GetSourcePreferencesResponses];
+export type GetEventSubscriptionPreferencesResponse = GetEventSubscriptionPreferencesResponses[keyof GetEventSubscriptionPreferencesResponses];
 
-export type SetSourcePreferencesData = {
-    body: SourcePreferences;
+export type SetEventSubscriptionPreferencesData = {
+    body: EventSubscriptionPreferences;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}/preferences';
+    url: '/api/settings/events/{subscriptionId}/preferences';
 };
 
-export type SetSourcePreferencesErrors = {
+export type SetEventSubscriptionPreferencesErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type SetSourcePreferencesError = SetSourcePreferencesErrors[keyof SetSourcePreferencesErrors];
+export type SetEventSubscriptionPreferencesError = SetEventSubscriptionPreferencesErrors[keyof SetEventSubscriptionPreferencesErrors];
 
-export type SetSourcePreferencesResponses = {
+export type SetEventSubscriptionPreferencesResponses = {
     /**
      * The result.
      */
-    200: SourcePreferences;
+    200: EventSubscriptionPreferences;
 };
 
-export type SetSourcePreferencesResponse = SetSourcePreferencesResponses[keyof SetSourcePreferencesResponses];
+export type SetEventSubscriptionPreferencesResponse = SetEventSubscriptionPreferencesResponses[keyof SetEventSubscriptionPreferencesResponses];
 
-export type RetrySourceBatchData = {
+export type RetryEventSubscriptionBatchData = {
     body?: never;
     path: {
-        sourceId: string;
+        subscriptionId: string;
     };
     query?: never;
-    url: '/api/settings/sources/{sourceId}/retry';
+    url: '/api/settings/events/{subscriptionId}/retry';
 };
 
-export type RetrySourceBatchErrors = {
+export type RetryEventSubscriptionBatchErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type RetrySourceBatchError = RetrySourceBatchErrors[keyof RetrySourceBatchErrors];
+export type RetryEventSubscriptionBatchError = RetryEventSubscriptionBatchErrors[keyof RetryEventSubscriptionBatchErrors];
 
-export type RetrySourceBatchResponses = {
+export type RetryEventSubscriptionBatchResponses = {
     /**
      * The result.
      */
-    200: Source;
+    200: EventSubscription;
 };
 
-export type RetrySourceBatchResponse = RetrySourceBatchResponses[keyof RetrySourceBatchResponses];
+export type RetryEventSubscriptionBatchResponse = RetryEventSubscriptionBatchResponses[keyof RetryEventSubscriptionBatchResponses];
 
-export type ReceiveSourceWebhookData = {
+export type ReceiveEventSubscriptionWebhookData = {
     body: Blob | File;
     path: {
         id: string;
     };
     query?: never;
-    url: '/hooks/sources/{id}';
+    url: '/hooks/events/{id}';
 };
 
-export type ReceiveSourceWebhookErrors = {
+export type ReceiveEventSubscriptionWebhookErrors = {
     /**
      * Invalid delivery.
      */
@@ -4085,7 +4085,7 @@ export type ReceiveSourceWebhookErrors = {
     default: unknown;
 };
 
-export type ReceiveSourceWebhookResponses = {
+export type ReceiveEventSubscriptionWebhookResponses = {
     /**
      * Delivery accepted. The webhook module may supply a response body.
      */
@@ -4096,7 +4096,7 @@ export type ReceiveSourceWebhookResponses = {
     204: void;
 };
 
-export type ReceiveSourceWebhookResponse = ReceiveSourceWebhookResponses[keyof ReceiveSourceWebhookResponses];
+export type ReceiveEventSubscriptionWebhookResponse = ReceiveEventSubscriptionWebhookResponses[keyof ReceiveEventSubscriptionWebhookResponses];
 
 export type GetSettingsData = {
     body?: never;

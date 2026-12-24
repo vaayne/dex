@@ -357,7 +357,7 @@ async function seed() {
   if (webhookBuiltin) {
     await j("POST", "/api/settings/plugins", { builtin: "webhook" });
     await j("PUT", "/api/settings/plugins/webhook/enabled", { enabled: true });
-    await j("POST", "/api/settings/sources", {
+    await j("POST", "/api/settings/events", {
       plugin: "webhook",
       botId: "default",
       name: "CI release hooks",

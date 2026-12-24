@@ -16,65 +16,65 @@ UPDATE plugins SET tools_config = @config WHERE name = @name;
 -- name: DeleteInstalledPlugin :execrows
 DELETE FROM plugins WHERE name = ?;
 
--- name: ListSources :many
-SELECT * FROM sources ORDER BY plugin_name, name, id;
+-- name: ListEventSubscriptions :many
+SELECT * FROM event_subscriptions ORDER BY plugin_name, name, id;
 
--- name: ListPluginSources :many
-SELECT * FROM sources WHERE plugin_name = ? ORDER BY name, id;
+-- name: ListPluginEventSubscriptions :many
+SELECT * FROM event_subscriptions WHERE plugin_name = ? ORDER BY name, id;
 
--- name: GetSource :one
-SELECT * FROM sources WHERE id = ?;
+-- name: GetEventSubscription :one
+SELECT * FROM event_subscriptions WHERE id = ?;
 
--- name: GetSourceState :one
-SELECT sources.*
-FROM sources JOIN plugins ON plugins.name = sources.plugin_name
-WHERE sources.id = ? AND sources.enabled = 1 AND plugins.enabled = 1;
+-- name: GetEventSubscriptionState :one
+SELECT event_subscriptions.*
+FROM event_subscriptions JOIN plugins ON plugins.name = event_subscriptions.plugin_name
+WHERE event_subscriptions.id = ? AND event_subscriptions.enabled = 1 AND plugins.enabled = 1;
 
--- name: CreateSource :one
-INSERT INTO sources (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds)
+-- name: CreateEventSubscription :one
+INSERT INTO event_subscriptions (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds)
 VALUES (@id, @plugin_name, @name, @enabled, @config, @bot_id, @mode, @interval_seconds) RETURNING *;
 
--- name: UpdateSource :one
-UPDATE sources SET name = @name, enabled = @enabled, config = @config,
+-- name: UpdateEventSubscription :one
+UPDATE event_subscriptions SET name = @name, enabled = @enabled, config = @config,
     mode = @mode, interval_seconds = @interval_seconds, generation = generation + 1
 WHERE id = @id AND bot_id = @bot_id RETURNING *;
 
--- name: GetSourceEventSession :one
--- The stable channel key also locates the read-only Session after source deletion.
+-- name: GetEventSubscriptionEventSession :one
+-- The stable channel key also locates the read-only Session after subscription deletion.
 SELECT * FROM sessions WHERE channel_key GLOB 'event:*'
-  AND channel_key = 'event:' || CAST(@source_id AS TEXT);
+  AND channel_key = 'event:' || CAST(@subscription_id AS TEXT);
 
--- name: SetSourcePreferences :execrows
-UPDATE sources SET preferences = @preferences WHERE id = @id;
+-- name: SetEventSubscriptionPreferences :execrows
+UPDATE event_subscriptions SET preferences = @preferences WHERE id = @id;
 
--- name: BumpPluginSource :exec
-UPDATE sources SET generation = generation + 1 WHERE id = @id;
+-- name: BumpPluginEventSubscription :exec
+UPDATE event_subscriptions SET generation = generation + 1 WHERE id = @id;
 
--- name: DeleteSource :execrows
-DELETE FROM sources WHERE id = ?;
+-- name: DeleteEventSubscription :execrows
+DELETE FROM event_subscriptions WHERE id = ?;
 
 -- name: FinishPluginDelivery :execrows
-UPDATE sources SET last_run = @last_run, last_error = @last_error
-WHERE sources.id = @id AND sources.generation = sqlc.arg(source_generation) AND sources.enabled = 1
-  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+UPDATE event_subscriptions SET last_run = @last_run, last_error = @last_error
+WHERE event_subscriptions.id = @id AND event_subscriptions.generation = sqlc.arg(subscription_generation) AND event_subscriptions.enabled = 1
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = event_subscriptions.plugin_name
     AND plugins.enabled = 1);
 
--- name: ListPollSources :many
-SELECT sources.id FROM sources JOIN plugins ON plugins.name = sources.plugin_name
-WHERE sources.enabled = 1 AND plugins.enabled = 1
-ORDER BY sources.id;
+-- name: ListPollEventSubscriptions :many
+SELECT event_subscriptions.id FROM event_subscriptions JOIN plugins ON plugins.name = event_subscriptions.plugin_name
+WHERE event_subscriptions.enabled = 1 AND plugins.enabled = 1
+ORDER BY event_subscriptions.id;
 
 -- name: ClaimPluginPoll :execrows
-UPDATE sources SET polled_at = @now
-WHERE sources.id = @id AND sources.generation = sqlc.arg(source_generation) AND sources.enabled = 1
+UPDATE event_subscriptions SET polled_at = @now
+WHERE event_subscriptions.id = @id AND event_subscriptions.generation = sqlc.arg(subscription_generation) AND event_subscriptions.enabled = 1
   AND (polled_at IS NULL OR polled_at <= CAST(@due_before AS INTEGER))
-  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = event_subscriptions.plugin_name
     AND plugins.enabled = 1);
 
 -- name: FinishPluginPoll :execrows
-UPDATE sources SET poll_cursor = @poll_cursor, last_run = @last_run, last_error = ''
-WHERE sources.id = @id AND sources.generation = sqlc.arg(source_generation) AND sources.enabled = 1
-  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = sources.plugin_name
+UPDATE event_subscriptions SET poll_cursor = @poll_cursor, last_run = @last_run, last_error = ''
+WHERE event_subscriptions.id = @id AND event_subscriptions.generation = sqlc.arg(subscription_generation) AND event_subscriptions.enabled = 1
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = event_subscriptions.plugin_name
     AND plugins.enabled = 1);
 
 -- name: ListBotPluginTools :many

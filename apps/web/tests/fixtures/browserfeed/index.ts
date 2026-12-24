@@ -4,7 +4,7 @@ export default definePlugin({
   apiVersion: 2,
   name: "browserfeed",
   version: "1.0.0",
-  sources: {
+  events: {
     config: {
       schema: {
         type: "object",

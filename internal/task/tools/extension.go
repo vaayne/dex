@@ -84,7 +84,7 @@ type TaskInfo struct {
 	Sessions             []TaskSession `json:"sessions,omitzero"`
 }
 
-// TaskEntryInfo omits content for entries from external Sources.
+// TaskEntryInfo omits content for entries from Event Plugins.
 type TaskEntryInfo struct {
 	tasksvc.EntryAttachments
 	ID          int64   `json:"id,omitzero"`

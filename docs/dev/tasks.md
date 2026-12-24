@@ -171,10 +171,10 @@ A successful Process exit alone does not prove delivery.
 ## Waits, progress clock, and Main wakes
 
 Use `monitor_create`, `monitor_list`, and `monitor_stop` for reminders,
-checks, Processes, and trusted Source events. One Monitor is one `monitors`
+checks, Processes, and trusted Event deliveries. One Monitor is one `monitors`
 row; the arguments select the kind. A top-level Session (including a Task's
-responsible Session) can monitor an exact trusted Source event routed to its
-Bot by specifying the Source, object, event type, revision, and deadline. Dex
+responsible Session) can monitor an exact trusted Event delivery routed to its
+Bot by specifying the subscription, object, event type, revision, and deadline. Dex
 checks for a match during intake and again at Monitor registration. A matching
 observation can predate registration. The revision must match exactly. A
 trusted match wakes the waiter directly. Outside delivery it queues a normal
@@ -217,9 +217,9 @@ Blocked Tasks never trigger `stopped` or `stalled`. Restart does not replay an
 uncertain command. A legacy active Task with ambiguous scope keeps
 `legacy_scope_unknown`.
 
-## Sources and held events
+## Event subscriptions and held events
 
-New Source Events enter intake and optional
+New Events enter intake and optional
 [triage](sessions.md#event-sessions). Main decides whether to act on a report
 under its existing permissions.
 

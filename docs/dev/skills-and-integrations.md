@@ -242,7 +242,7 @@ identity separate from any copy that must not grant access to secrets. A
 original `identity.txt`.
 
 The `credential` kind uses the same identity. It holds control-service
-credentials, including Plugin Source and Tool credentials and the Telegram
+credentials, including Event subscription and Tool credentials and the Telegram
 manager and managed Bot tokens. The `mcp` kind holds MCP OAuth grants. Tool resolution and
 vault API routes do not read these kinds. Services write a credential in the
 same transaction as the business rows that refer to it, so no restore step is

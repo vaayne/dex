@@ -33,15 +33,15 @@ func TestUserKeepsSourceReferencesWhenOldDisplayFieldsExpire(t *testing.T) {
 	first, err := q.GetEvent(ctx, receipts[0].EventID)
 	if err != nil || first.Title != old.Title || first.Summary != old.Summary || first.SourceUrl != old.URL ||
 		first.AuthorLogin != old.AuthorLogin || first.AuthorAssociation != old.AuthorAssociation ||
-		first.Namespace != "source:"+old.SourceID || first.SourceID.String != old.SourceID || first.TrustedBotID.String != old.BotID {
+		first.Namespace != "source:"+old.SubscriptionID || first.SubscriptionID.String != old.SubscriptionID || first.TrustedBotID.String != old.BotID {
 		t.Fatalf("structured intake: %+v, %v", first, err)
 	}
 	second, err := q.GetEvent(ctx, receipts[1].EventID)
 	if err != nil || !first.ReceivedSeq.Valid || !second.ReceivedSeq.Valid || second.ReceivedSeq.Int64 <= first.ReceivedSeq.Int64 {
 		t.Fatalf("received sequence: %+v then %+v, %v", first.ReceivedSeq, second.ReceivedSeq, err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO source_batches (id, source_id, event_ids, last_event_seq, created_at)
-		VALUES ('frozen', ?, json_array(?), ?, ?)`, old.SourceID, second.ID, second.ReceivedSeq.Int64, now.UnixMilli()); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO event_batches (id, subscription_id, event_ids, last_event_seq, created_at)
+		VALUES ('frozen', ?, json_array(?), ?, ?)`, old.SubscriptionID, second.ID, second.ReceivedSeq.Int64, now.UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `UPDATE events SET received_at = ? WHERE id IN (?, ?)`,

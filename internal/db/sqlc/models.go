@@ -175,10 +175,25 @@ type Event struct {
 	AuthorLogin       string         `json:"author_login"`
 	AuthorAssociation string         `json:"author_association"`
 	TrustedBotID      sql.NullString `json:"trusted_bot_id"`
-	SourceID          sql.NullString `json:"source_id"`
+	SubscriptionID    sql.NullString `json:"subscription_id"`
 	ReceivedSeq       sql.NullInt64  `json:"received_seq"`
 	Title             string         `json:"title"`
 	Summary           string         `json:"summary"`
+}
+
+type EventBatch struct {
+	ID                 string         `json:"id"`
+	SubscriptionID     string         `json:"subscription_id"`
+	EventIds           string         `json:"event_ids"`
+	LastEventSeq       int64          `json:"last_event_seq"`
+	SubmissionID       sql.NullString `json:"submission_id"`
+	ReportSubmissionID sql.NullString `json:"report_submission_id"`
+	ReportEventIds     sql.NullString `json:"report_event_ids"`
+	ReportReason       string         `json:"report_reason"`
+	Attempts           int64          `json:"attempts"`
+	LastError          string         `json:"last_error"`
+	CreatedAt          int64          `json:"created_at"`
+	SettledAt          sql.NullInt64  `json:"settled_at"`
 }
 
 type EventHold struct {
@@ -192,6 +207,24 @@ type EventReceipt struct {
 	Namespace  string `json:"namespace"`
 	ReceiptKey string `json:"receipt_key"`
 	EventID    string `json:"event_id"`
+}
+
+type EventSubscription struct {
+	ID              string         `json:"id"`
+	PluginName      string         `json:"plugin_name"`
+	Name            string         `json:"name"`
+	Enabled         int64          `json:"enabled"`
+	Config          string         `json:"config"`
+	Generation      int64          `json:"generation"`
+	BotID           string         `json:"bot_id"`
+	Mode            string         `json:"mode"`
+	IntervalSeconds int64          `json:"interval_seconds"`
+	Preferences     string         `json:"preferences"`
+	ConsumedSeq     int64          `json:"consumed_seq"`
+	LastRun         sql.NullInt64  `json:"last_run"`
+	LastError       string         `json:"last_error"`
+	PollCursor      sql.NullString `json:"poll_cursor"`
+	PolledAt        sql.NullInt64  `json:"polled_at"`
 }
 
 type FeishuSetting struct {
@@ -441,39 +474,6 @@ type SessionAction struct {
 type SessionIDWatermark struct {
 	ID     int64 `json:"id"`
 	LastID int64 `json:"last_id"`
-}
-
-type Source struct {
-	ID              string         `json:"id"`
-	PluginName      string         `json:"plugin_name"`
-	Name            string         `json:"name"`
-	Enabled         int64          `json:"enabled"`
-	Config          string         `json:"config"`
-	Generation      int64          `json:"generation"`
-	BotID           string         `json:"bot_id"`
-	Mode            string         `json:"mode"`
-	IntervalSeconds int64          `json:"interval_seconds"`
-	Preferences     string         `json:"preferences"`
-	ConsumedSeq     int64          `json:"consumed_seq"`
-	LastRun         sql.NullInt64  `json:"last_run"`
-	LastError       string         `json:"last_error"`
-	PollCursor      sql.NullString `json:"poll_cursor"`
-	PolledAt        sql.NullInt64  `json:"polled_at"`
-}
-
-type SourceBatch struct {
-	ID                 string         `json:"id"`
-	SourceID           string         `json:"source_id"`
-	EventIds           string         `json:"event_ids"`
-	LastEventSeq       int64          `json:"last_event_seq"`
-	SubmissionID       sql.NullString `json:"submission_id"`
-	ReportSubmissionID sql.NullString `json:"report_submission_id"`
-	ReportEventIds     sql.NullString `json:"report_event_ids"`
-	ReportReason       string         `json:"report_reason"`
-	Attempts           int64          `json:"attempts"`
-	LastError          string         `json:"last_error"`
-	CreatedAt          int64          `json:"created_at"`
-	SettledAt          sql.NullInt64  `json:"settled_at"`
 }
 
 type Submission struct {

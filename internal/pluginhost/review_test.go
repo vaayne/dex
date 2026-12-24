@@ -88,9 +88,9 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(`INSERT INTO plugins(name, enabled) VALUES ('github', 1)`)
-	exec(`INSERT INTO sources(id, plugin_name, name, enabled, config, bot_id, mode)
+	exec(`INSERT INTO event_subscriptions(id, plugin_name, name, enabled, config, bot_id, mode)
 		VALUES ('source', 'github', 'GitHub', 1, '{"repository":"owner/repo"}', 'bot', 'realtime')`)
-	exec(`INSERT INTO events(id, source_id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, disposition)
+	exec(`INSERT INTO events(id, subscription_id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, disposition)
 		VALUES ('event','source','source:source','key','pull_request.review_requested','[{"type":"pull_request","key":"7"}]',?,'','https://github.com/owner/repo/pull/7',1,1,'unmatched')`, head)
 	if err := vault.PutCredential(ctx, sqlc.New(conn), credentialName("source"), `{"token":"`+secret+`"}`); err != nil {
 		t.Fatal(err)
@@ -131,13 +131,13 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 		name, bot, source, event, change string
 	}{
 		{"other Bot", "other", "source", "event", ""},
-		{"other Source", "bot", "other", "event", ""},
+		{"other subscription", "bot", "other", "event", ""},
 		{"injected URL", "bot", "source", "event", `UPDATE events SET source_url = 'https://evil.example/owner/repo/pull/7'`},
 		{"injected PR", "bot", "source", "event", `UPDATE events SET source_url = 'https://github.com/owner/repo/pull/7', objects = '[{"type":"pull_request","key":"7?redirect=x"}]'`},
-		{"moved repository", "bot", "source", "event", `UPDATE events SET objects = '[{"type":"pull_request","key":"7"}]'; UPDATE sources SET config = '{"repository":"owner/other"}'`},
-		{"collect-only Source", "bot", "source", "event", `UPDATE sources SET config = '{"repository":"owner/repo"}', mode = 'collect'`},
-		{"disabled Source", "bot", "source", "event", `UPDATE sources SET mode = 'realtime', enabled = 0`},
-		{"other installed package", "bot", "source", "event", `INSERT INTO plugins(name, enabled) VALUES ('other', 1); UPDATE sources SET enabled = 1, plugin_name = 'other'`},
+		{"moved repository", "bot", "source", "event", `UPDATE events SET objects = '[{"type":"pull_request","key":"7"}]'; UPDATE event_subscriptions SET config = '{"repository":"owner/other"}'`},
+		{"collect-only subscription", "bot", "source", "event", `UPDATE event_subscriptions SET config = '{"repository":"owner/repo"}', mode = 'collect'`},
+		{"disabled subscription", "bot", "source", "event", `UPDATE event_subscriptions SET mode = 'realtime', enabled = 0`},
+		{"other installed package", "bot", "source", "event", `INSERT INTO plugins(name, enabled) VALUES ('other', 1); UPDATE event_subscriptions SET enabled = 1, plugin_name = 'other'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.change != "" {

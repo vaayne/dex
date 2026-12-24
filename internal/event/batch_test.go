@@ -80,7 +80,7 @@ func TestUserBatchCommitsEventsAndCallerCursorTogether(t *testing.T) {
 	save := func(ctx context.Context, txq *sqlc.Queries) error {
 		assertRowCount(ctx, t, conn, "events", 0)
 		for _, e := range batch {
-			row, err := txq.GetEventByReceipt(ctx, sqlc.GetEventByReceiptParams{Namespace: "source:" + e.SourceID, ReceiptKey: e.ReceiptKey})
+			row, err := txq.GetEventByReceipt(ctx, sqlc.GetEventByReceiptParams{Namespace: "source:" + e.SubscriptionID, ReceiptKey: e.ReceiptKey})
 			if err != nil || row.ID == "" {
 				t.Fatalf("caller transaction cannot see event %s: %+v, %v", e.ReceiptKey, row, err)
 			}
@@ -127,7 +127,7 @@ func TestUserBatchRejectsMoreThanOneHundredEvents(t *testing.T) {
 }
 
 func batchEvent(key string) event.Event {
-	return event.Event{SourceID: "batch-test", BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: "review", OccurredAt: 2, Summary: key,
+	return event.Event{SubscriptionID: "batch-test", BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: "review", OccurredAt: 2, Summary: key,
 		Objects: []event.Object{{Type: "issue", Key: key}}}
 }
 

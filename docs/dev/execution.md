@@ -180,7 +180,7 @@ process supervisor; neither can act on another Session's Monitor.
 - `command` with `at` or `delaySeconds` runs on schedule and delivers the
   prompt on a trigger.
 - `command` alone runs immediately. See [Session Processes](#session-processes).
-- a trusted Source condition waits for an exact event. See
+- a trusted Event condition waits for an exact event. See
   [Tasks](tasks.md#waits-progress-clock-and-main-wakes).
 
 For a reminder or check, set `prompt` and exactly one of `at` or `delaySeconds`.

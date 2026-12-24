@@ -53,11 +53,11 @@ Three hard boundaries keep the single process modular and recoverable:
 
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
 pairings, Events, Tasks, and Questions. `plugins` stores Plugin settings.
-`sources` stores subscriptions, `source_batches` stores frozen triage batches,
+`event_subscriptions` stores subscriptions, `event_batches` stores frozen triage batches,
 and `bot_plugin_tools` stores per-Tool Bot grants.
 Dex compiles Plugin source files into memory. Plugins cannot add tables.
 
-`internal/event` owns Events and receipts. Source intake commits the Events
+`internal/event` owns Events and receipts. Event intake commits the Events
 with the poll cursor and matches trusted Monitors. Triage batches enter the
 Session Inbox through the business submission transaction. Main receives
 selected Event references after successful settlement. `internal/task`
@@ -78,7 +78,7 @@ two runtimes from opening the same data directory.
 ## Message flow
 
 Triggers that schedule a Session turn use `submissions`. Settlement follows
-the input origin and explicit tools. A Source can store Events without queuing
+the input origin and explicit tools. An Event subscription can store Events without queuing
 a turn.
 
 ![Trigger to Inbox to Execution to Outbox pipeline](../assets/trigger-inbox-outbox.png)
@@ -131,7 +131,7 @@ See [Tasks](tasks.md) for Task access control and Event routing, and
 
 Around the core PiG Agent Loop sit Dex's extension and file pipelines:
 three-tier Skills (Global, Bot Git, and Project `cwd`), outbound MCP servers,
-Plugin Sources and Tools, Vault and 1Password secrets, inbound uploads and
+Event and Tool Plugins, Vault and 1Password secrets, inbound uploads and
 optional STT transcription, and Artifacts from `notify_user`.
 
 ![Agent loop and extensions](../assets/extensions-and-files.png)
@@ -146,7 +146,7 @@ and [Files](files.md) for detailed contracts and reload rules.
 `cmd/dex` and `apps/native/internal/inapp` supply the embedded `apps/web`
 handler and the embedded built-in plugins from `plugins/` to
 `internal/app`. The app connects services without importing plugin
-implementations. `internal/pluginhost` validates packages and runs Source
+implementations. `internal/pluginhost` validates packages and runs Event
 collectors and Tools in separate QuickJS invocations. Native and CLI code
 mode share four outer slots. Tools, webhooks, and polls share four leaf slots.
 The leaf VM has a scoped host interface. One package can provide either module
@@ -257,7 +257,7 @@ route without revoking input that Dex already accepted.
 
 Dex creates its data directory with mode `0700`. Restrict access to the
 complete directory and its backups. `control.sqlite` can contain plaintext
-provider and channel credentials and message bodies. Plugin Source and Tool
+provider and channel credentials and message bodies. Event subscription and Tool
 credentials, managed Telegram credentials, vault entries, and MCP OAuth
 grants are age ciphertext in the `vault_entries` table. The key is
 `<data dir>/vault/identity.txt`, so a database backup alone grants nothing, and
@@ -269,7 +269,7 @@ later Sessions; Git history records the edits.
 - [Bots](bots.md): settings, memory, and permanent deletion.
 - [Sessions](sessions.md): Main, child sessions, and Runners.
 - [Tasks](tasks.md): Board and Task access.
-- [Plugins](plugins.md): installable packages with Sources and Tools.
+- [Plugins](plugins.md): installable packages with Events and Tools.
 - [Execution](execution.md): engine, transcript, Monitors, and Processes.
 - [Files](files.md): Artifacts, uploads, and channel file delivery.
 - [Channels](channels.md): pairing, intake, and Outbox.

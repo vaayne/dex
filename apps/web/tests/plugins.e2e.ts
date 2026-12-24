@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-test("installs a signed Webhook and opens its Event Session from the Source", async ({
+test("installs a signed Webhook and opens its Event Session from the Event", async ({
   app,
   browser,
   screen,
@@ -18,12 +18,12 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
   await expect(plugin).not.toBeChecked();
   await plugin.tap();
   await expect(plugin).toBeChecked();
-  await screen.getByRole("button", "Create Source", { exact: true }).tap();
-  await screen.getByLabel("Source name").fill("Build notifications");
-  await screen.getByRole("button", "Save Source", { exact: true }).tap();
+  await screen.getByRole("button", "Create Event", { exact: true }).tap();
+  await screen.getByLabel("Event name").fill("Build notifications");
+  await screen.getByRole("button", "Save Event", { exact: true }).tap();
 
-  await screen.getByRole("link", "View events for Build notifications", { exact: true }).tap();
-  await expect(screen.getByText(/\/hooks\/sources\/[0-9a-f-]+$/)).toBeVisible();
+  await screen.getByRole("link", "View Event for Build notifications", { exact: true }).tap();
+  await expect(screen.getByText(/\/hooks\/events\/[0-9a-f-]+$/)).toBeVisible();
   await screen.getByRole("button", "Set webhookSecret", { exact: true }).tap();
   const secret = "browser-fixture-webhook-secret-0000000";
   await screen.getByLabel("Secret value").fill(secret);
@@ -31,10 +31,12 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
   await expect(screen.getByRole("dialog", "Set webhookSecret")).toHaveCount(0);
 
   await expect(screen.getByText("No events recorded.")).toBeVisible();
-  const sourceURL = new URL(await browser.url());
+  const eventURL = new URL(await browser.url());
 
-  if (sourceURL.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
-  const sourceId = sourceURL.pathname.split("/").at(-1);
+  if (eventURL.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
+  expect(eventURL.pathname).toMatch(/^\/integrations\/events\/[0-9a-f-]+$/);
+
+  const subscriptionId = eventURL.pathname.split("/").at(-1);
   const eventTitle = "Build <b>completed</b>";
   const delivery = randomUUID();
 
@@ -47,7 +49,7 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
     summary: "Build log is ready.",
   });
 
-  const receiver = await fetch(new URL(`/hooks/sources/${sourceId}`, sourceURL), {
+  const receiver = await fetch(new URL(`/hooks/events/${subscriptionId}`, eventURL), {
     method: "POST",
     headers: {
       "X-Dex-Delivery": delivery,
@@ -69,13 +71,13 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
   await expect(screen.getByLabel("Owner preferences")).toHaveValue("Report build failures.");
   await screen.getByRole("button", "Cancel", { exact: true }).tap();
 
-  await screen.getByRole("button", "Edit Source", { exact: true }).tap();
+  await screen.getByRole("button", "Edit Event", { exact: true }).tap();
   const mode = screen.getByLabel("Event processing");
   await expect(mode).toHaveValue("collect");
   await mode.selectOption({ value: "scheduled" });
   await screen.getByLabel("Interval (seconds)").fill("3600");
-  await screen.getByRole("button", "Save Source", { exact: true }).tap();
-  await screen.getByRole("button", "Edit Source", { exact: true }).tap();
+  await screen.getByRole("button", "Save Event", { exact: true }).tap();
+  await screen.getByRole("button", "Edit Event", { exact: true }).tap();
   await expect(mode).toHaveValue("scheduled");
   await expect(screen.getByLabel("Interval (seconds)")).toHaveValue("3600");
   await screen.getByRole("button", "Cancel", { exact: true }).tap();
@@ -84,17 +86,18 @@ test("installs a signed Webhook and opens its Event Session from the Source", as
   await expect(screen.getByText("Event Session", { exact: true })).toBeVisible();
   await expect(screen.getByRole("textbox", /Message/)).toHaveCount(0);
   await expect(screen.getByRole("button", /Switch session/)).toHaveCount(0);
-  await app.open(sourceURL.pathname);
-  await screen.getByRole("button", "Delete Source", { exact: true }).tap();
-  await screen.getByRole("dialog").getByRole("button", "Delete Source", { exact: true }).tap();
+  await screen.getByRole("link", "View Event", { exact: true }).tap();
+  await expect(browser).toHaveURL(eventURL.pathname);
+  await screen.getByRole("button", "Delete Event", { exact: true }).tap();
+  await screen.getByRole("dialog").getByRole("button", "Delete Event", { exact: true }).tap();
   await expect(screen.getByText(/This subscription was deleted/)).toBeVisible();
-  await app.open(sourceURL.pathname);
+  await app.open(eventURL.pathname);
   await expect(title).toBeVisible();
   await expect(bold).toHaveCount(0);
   await expect(screen.getByRole("link", "Open Event Session", { exact: true })).toBeVisible();
 });
 
-test("installs the GitHub Source directly from the plugin list", async ({ app, screen }) => {
+test("installs the GitHub plugin directly from the plugin list", async ({ app, screen }) => {
   await app.open("/integrations?section=plugins");
   await screen.getByLabel("Search plugins").fill("github");
   await screen.getByRole("button", "View builtin/github.ts", { exact: true }).tap();
@@ -103,9 +106,9 @@ test("installs the GitHub Source directly from the plugin list", async ({ app, s
   await source.getByRole("button", "Done", { exact: true }).tap();
   await screen.getByRole("button", "Install github", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
-  await expect(screen.getByRole("button", "Create Source", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Create Event", { exact: true })).toBeVisible();
   await expect(screen.getByRole("button", "Tools config", { exact: true })).toHaveCount(0);
-  await screen.getByRole("button", "Create Source", { exact: true }).tap();
+  await screen.getByRole("button", "Create Event", { exact: true }).tap();
   await expect(screen.getByText("Missing required field: repository")).toBeVisible();
   await expect(screen.getByText("View configuration schema")).toBeVisible();
 });
@@ -119,7 +122,7 @@ test("uploads a tools-only source file and grants one tool to a Bot", async ({ a
   });
   await screen.getByLabel("Search plugins").fill("browsertools");
   await expect(screen.getByText("browsertools_lookup", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("button", "Create Source", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("button", "Create Event", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("switch", "Enable browsertools", { exact: true })).toBeChecked();
   const toolsConfig = screen.getByRole("button", "Tools config", { exact: true });
   await toolsConfig.tap();
@@ -153,25 +156,25 @@ test("previews a poll without changing recorded history or the cursor", async ({
     .setInputFiles("tests/fixtures/browserfeed");
   await expect(screen.getByRole("switch", "Enable browserfeed", { exact: true })).toBeChecked();
   await screen.getByLabel("Search plugins").fill("browserfeed");
-  await screen.getByRole("button", "Create Source", { exact: true }).tap();
-  await screen.getByLabel("Source name").fill("Preview feed");
+  await screen.getByRole("button", "Create Event", { exact: true }).tap();
+  await screen.getByLabel("Event name").fill("Preview feed");
   await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
-  await screen.getByRole("button", "Save Source", { exact: true }).tap();
-  await screen.getByRole("link", "View events for Preview feed", { exact: true }).tap();
+  await screen.getByRole("button", "Save Event", { exact: true }).tap();
+  await screen.getByRole("link", "View Event for Preview feed", { exact: true }).tap();
   const preview = screen.getByRole("button", "Preview poll", { exact: true });
 
   await expect(preview).toBeDisabled();
-  await screen.getByRole("button", "Edit Source", { exact: true }).tap();
+  await screen.getByRole("button", "Edit Event", { exact: true }).tap();
   await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
-  await screen.getByRole("button", "Save Source", { exact: true }).tap();
+  await screen.getByRole("button", "Save Event", { exact: true }).tap();
   await expect(preview).toBeEnabled();
 
-  const sourceURL = new URL(await browser.url());
+  const eventURL = new URL(await browser.url());
 
-  if (sourceURL.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
+  if (eventURL.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
 
-  const sourceId = sourceURL.pathname.split("/").at(-1);
-  const historyURL = new URL(`/api/settings/sources/${sourceId}/events`, sourceURL);
+  const subscriptionId = eventURL.pathname.split("/").at(-1);
+  const historyURL = new URL(`/api/settings/events/${subscriptionId}/deliveries`, eventURL);
 
   await expect
     .poll(
@@ -203,11 +206,11 @@ test("validates and saves the built-in RSS feed URL from the form", async ({ app
   await app.open("/integrations?section=plugins");
   await screen.getByLabel("Search plugins").fill("rss");
   await screen.getByRole("button", "Install rss", { exact: true }).tap();
-  await screen.getByRole("button", "Create Source", { exact: true }).tap();
-  await screen.getByLabel("Source name").fill("Engineering blog");
+  await screen.getByRole("button", "Create Event", { exact: true }).tap();
+  await screen.getByLabel("Event name").fill("Engineering blog");
   await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
   const url = screen.getByLabel("URL");
-  const save = screen.getByRole("button", "Save Source", { exact: true });
+  const save = screen.getByRole("button", "Save Event", { exact: true });
   const feed = "https://example.org/feed.xml";
 
   await expect(save).toBeDisabled();
@@ -223,7 +226,7 @@ test("validates and saves the built-in RSS feed URL from the form", async ({ app
   await screen.getByRole("button", "Form", { exact: true }).tap();
   await expect(url).toHaveValue(feed);
   await save.tap();
-  await screen.getByRole("link", "View events for Engineering blog", { exact: true }).tap();
-  await screen.getByRole("button", "Edit Source", { exact: true }).tap();
+  await screen.getByRole("link", "View Event for Engineering blog", { exact: true }).tap();
+  await screen.getByRole("button", "Edit Event", { exact: true }).tap();
   await expect(url).toHaveValue(feed);
 });

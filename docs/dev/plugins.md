@@ -1,18 +1,19 @@
 # Plugins
 
-A Plugin is TypeScript or JavaScript code with a Sources module, a Tools
+An Event Plugin receives external Events. A Tool Plugin exposes operations
+that Bots can call. A TypeScript or JavaScript package can declare an `events` module, a `tools`
 module, or both. In **Integrations → Plugins**, the Owner can upload a package,
 toggle it, view source and logs, configure Tools credentials, or uninstall it.
 In a Bot's **Integrations**, the Owner selects individual Tools.
 
-![Plugin Sources and Tools execution paths](../assets/plugins.png)
+![Event and Tool Plugins execution paths](../assets/plugins.png)
 
 [Diagram source](../assets/src/plugins.puml)
 
 ## Install and reload
 
 Write a single `.ts` or `.js` file, or a directory with `index.ts` or
-`index.js`. The default `definePlugin` export declares metadata, Sources,
+`index.js`. The default `definePlugin` export declares metadata, Events,
 Tools, and their handlers. Dex compiles relative imports from the plugin
 source tree with Go esbuild. A separate QuickJS VM reads the declaration
 with no network access or credentials. A plugin can declare up to 16 Tools.
@@ -31,14 +32,14 @@ check the latest status and source files.
 
 One Plugin switch controls both modules. Use
 `PUT /api/settings/plugins/{name}/enabled` with `{ "enabled": true }` to
-enable it. Bot Tool grants and Source subscription settings still apply.
+enable it. Bot Tool grants and Event subscription settings still apply.
 SQLite stores user settings, subscriptions, cursors, grants, and key-value
 data. Compiled code and manifests come from the source files.
 
 Each module declares its own configuration, credentials, and network targets.
-A Source has a separate cursor and credential set. All Bots granted a Tool in
+Each Event subscription has a separate cursor and credential set. All Bots granted a Tool in
 the same plugin share its Tools configuration and upstream identity.
-Hot reload keeps the Source identity, Event Session, and poll cursor.
+Hot reload keeps the subscription ID, Event Session, and poll cursor.
 If a successful reload removes a Tool or credential declaration, Dex deletes
 the corresponding Bot grants or stored credentials. Adding the declaration
 again requires a new grant or credential.
@@ -46,9 +47,9 @@ again requires a new grant or credential.
 See the [SDK types](../../plugins/sdk.d.ts) and
 [built-in source examples](../../plugins/).
 
-## Sources
+## Events
 
-A Source is a subscription bound to one Bot and one persistent
+Each Event subscription is bound to one Bot and one persistent
 [Event Session](sessions.md#event-sessions). It collects signed webhook
 deliveries or polls a provider using a cursor. The first built-in packages
 are signed Webhook, GitHub, and RSS/Atom. The first RSS poll sets a baseline.
@@ -56,11 +57,11 @@ Use the subscription settings to inspect history, set preferences, and open
 its Event Session. To change the Bot or upstream identity, create a new
 subscription.
 
-Dex accepts public webhooks at `POST /hooks/sources/{id}`. For an ingress
+Dex accepts public webhooks at `POST /hooks/events/{id}`. For an ingress
 proxy, allow the new path for the intended subscription. Dex verifies webhook
 signatures in the host. For the settings groups under `/api/settings/plugins`
-and `/api/settings/sources`, use the [OpenAPI document](../../api/openapi.yaml).
-Source settings cover subscription configuration, preview, Event history,
+and `/api/settings/events`, use the [OpenAPI document](../../api/openapi.yaml).
+Event settings cover subscription configuration, preview, Event history,
 and triage preferences.
 A poll preview can read Plugin files and keys. Dex rejects writes and deletions.
 
@@ -73,16 +74,16 @@ The receipt key deduplicates repeated deliveries. The change key deduplicates
 a change received by both webhook and poll. Dex commits a poll page and its
 cursor in one transaction.
 
-By default, Dex stores Events for inspection. With triage enabled, a Source
+By default, Dex stores Events for inspection. With triage enabled, an Event subscription
 can run the same batch process on a schedule or after the intake commit.
 A trusted match also goes directly to the waiting
 [Monitor](tasks.md#waits-progress-clock-and-main-wakes).
 GitHub review matches require a verified repository and an Owner, member, or
-collaborator as the review author. A CI Monitor matches the Bot, Source, pull
+collaborator as the review author. A CI Monitor matches the Bot, subscription, pull
 request, commit SHA, and event type. It does not filter by GitHub App.
 A successful suite emits `check_suite.passed`. Other completed suites emit
 `check_suite.completed`. A single match does not mean that all required
-checks passed. Custom Sources
+checks passed. Custom Event Plugins
 and generic webhooks have no wait-resolution authority by default.
 
 After 30 days, Dex can clear display fields from a new Event if no reference
@@ -91,9 +92,9 @@ Session history has its own retention rules.
 
 ## Tools
 
-A Tools-only package works with zero Source subscriptions. Each call receives
+A Tools-only package works with zero Event subscriptions. Each call receives
 its arguments, public module configuration, and a call identifier. The
-script returns a bounded result. Tools have no Source selector or automatic
+script returns a bounded result. Tools have no subscription selector or automatic
 Task links. The built-in GitHub package collects Events. Use an existing
 authorized path to publish a GitHub comment.
 
@@ -127,7 +128,7 @@ The host removes expired rows on the next write.
 Deleting a source file triggers a reload and keeps the stored data.
 Uninstalling a Plugin removes its managed source, files, and keys.
 
-The Sources and Tools modules of a Plugin share its files and keys. Do not
+The Events and Tools modules of a Plugin share its files and keys. Do not
 use them to store credentials. The host resolves credential handles for
 requests and HMAC operations. It masks known credentials in diagnostic
 messages and fields. The process keeps the 256 most recent log entries in
@@ -159,11 +160,31 @@ Earlier cancellation takes precedence. For CLI calls, turn end, grant
 revocation, or app shutdown cancels the VM and its HTTP work. An HTTP
 disconnect can take time to stop execution.
 
+## Upgrade existing Event subscriptions
+
+If your installation already has one switch per Plugin, keep the current
+subscriptions. On startup, Dex renames the subscription and batch tables to
+`event_subscriptions` and `event_batches`. It keeps subscription IDs, Bot
+assignments, credentials, poll cursors, delivery history, and Event Sessions.
+An existing RSS subscription resumes from its saved cursor.
+
+1. Before you upgrade, back up the data directory and custom Plugin files.
+2. In custom Plugins, rename the manifest field `sources` to `events`.
+   Keep the Plugin name and configuration keys. Poll and webhook results
+   still return an `events` array.
+3. Change webhook senders and ingress rules from `/hooks/sources/{id}` to
+   `/hooks/events/{id}`. Keep the same ID and signing secret. Pause senders
+   during the change if they cannot retry failed deliveries.
+4. Update API clients to use `/api/settings/events`. Read history at
+   `/api/settings/events/{subscriptionId}/deliveries`.
+5. Check the Plugin load status and open the existing Event Session. Verify
+   the next delivery before you resume normal operation.
+
 ## Upgrade from separate module switches
 
-The migration replaces the Sources and Tools switches with one Plugin switch.
+The earlier migration replaces the two module switches with one Plugin switch.
 If the old switches for a package with both modules disagree, the migration
-turns the Plugin off. Review the Source subscriptions and Bot Tool grants
+turns the Plugin off. Review the Event subscriptions and Bot Tool grants
 before you turn it on again.
 
 The migration removes cached packages from SQLite and retires outstanding
@@ -172,7 +193,7 @@ Dex must compile those files on its first start with the new version.
 
 ## Upgrade from v1 Plugins
 
-These steps apply only to installations that predate the Sources and Tools
+These steps apply only to installations that predate the Events and Tools
 split. For an existing installation with both modules available, see
 [Upgrade from separate module switches](#upgrade-from-separate-module-switches).
 
@@ -187,7 +208,7 @@ Before the first start with the new version:
    transaction.
 
 The migration removes legacy package and subscription settings, Tool grants,
-scoped credentials, cursors, and Source trust. It cancels old Source waits and
+scoped credentials, cursors, and trust settings. It cancels old Event waits and
 preserves the other reasons in a mixed wake. It invalidates legacy
 `action=tool` approvals and their precisely linked inputs that have not
 entered execution. The Bot deletion fingerprint check and notification

@@ -128,8 +128,8 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   // Read the matched path with the Bot params. The pending location can already name another Bot.
   const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
 
-  const sourceId = useRouterState({
-    select: (s) => new URLSearchParams(s.location.searchStr).get("sourceId"),
+  const subscriptionId = useRouterState({
+    select: (s) => new URLSearchParams(s.location.searchStr).get("subscriptionId"),
   });
 
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
@@ -457,13 +457,13 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   />
                   <span className="truncate">{settings.bot.name}</span>
                 </Link>
-                {eventSession && sourceId ? (
+                {eventSession && subscriptionId ? (
                   <Link
-                    to="/integrations/sources/$sourceId"
-                    params={{ sourceId }}
+                    to="/integrations/events/$subscriptionId"
+                    params={{ subscriptionId }}
                     className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground max-sm:hidden"
                   >
-                    Source
+                    View Event
                   </Link>
                 ) : null}
                 {(eventSession

@@ -136,7 +136,7 @@ export function IntegrationsPage({
           ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"}`
           : null
         : mode === "plugins"
-          ? "Manage plugin source code, permissions, and webhook or poll Sources."
+          ? "Manage plugin source code, permissions, and Event subscriptions."
           : "Shared encrypted vault secrets and 1Password CLI configuration.";
 
   return (

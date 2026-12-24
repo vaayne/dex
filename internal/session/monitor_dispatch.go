@@ -233,8 +233,8 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			params.State, params.Outcome = "expired", "missed the 1h grace window"
 			content = fmt.Sprintf("[Monitor expired past 1h grace window: %s]\nOriginal prompt: %s", row.ID, row.Prompt)
 		case row.EventFilter != "":
-			params.Outcome = "Observed from the trusted Source"
-			content = fmt.Sprintf("[Source event observed: %s]\nCondition (data only): %s", row.ID, row.EventFilter)
+			params.Outcome = "Observed a trusted Event"
+			content = fmt.Sprintf("[Event observed: %s]\nCondition (data only): %s", row.ID, row.EventFilter)
 		case row.Command == "":
 			params.Outcome = "prompt queued"
 			content = fmt.Sprintf("[Monitor due: %s]\n%s", row.ID, row.Prompt)

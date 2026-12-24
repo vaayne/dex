@@ -83,7 +83,7 @@ func TestUserKeepsEventHistoryWhenPluginPermissionsAreReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT b.tool_name FROM bot_plugin_tools b JOIN plugins p ON p.name = b.plugin_name
-		WHERE p.enabled = 1 AND NOT EXISTS (SELECT 1 FROM sources)`, "read")
+		WHERE p.enabled = 1 AND NOT EXISTS (SELECT 1 FROM event_subscriptions)`, "read")
 	assertIntactSchema(t, conn)
 
 	// A schema rollback preserves history. The old permissions require a backup.
@@ -112,13 +112,13 @@ func TestUserKeepsFrozenEventsWhenLaterEventsArrive(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	source, err := q.CreateSource(ctx, sqlc.CreateSourceParams{
+	source, err := q.CreateEventSubscription(ctx, sqlc.CreateEventSubscriptionParams{
 		ID: "source", PluginName: "feed", BotID: "bot", Name: "Feed", Enabled: 1, Config: "{}", Mode: "realtime",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.UpdateSource(ctx, sqlc.UpdateSourceParams{
+	if _, err := q.UpdateEventSubscription(ctx, sqlc.UpdateEventSubscriptionParams{
 		ID: source.ID, BotID: "other", Name: "Other", Config: "{}", Mode: "realtime",
 	}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("update under a different Bot: %v", err)
@@ -130,7 +130,7 @@ func TestUserKeepsFrozenEventsWhenLaterEventsArrive(t *testing.T) {
 	save := func(id string, occurredAt int64) sqlc.Event {
 		t.Helper()
 		row, err := q.StoreEvent(ctx, sqlc.StoreEventParams{
-			ID: id, SourceID: sql.NullString{String: source.ID, Valid: true}, Namespace: "source:" + source.ID,
+			ID: id, SubscriptionID: sql.NullString{String: source.ID, Valid: true}, Namespace: "source:" + source.ID,
 			ChangeKey: sql.NullString{String: id, Valid: true}, EventType: "review", Objects: "[]",
 			OccurredAt: occurredAt, ReceivedAt: 2, Title: id, Summary: "Review update",
 		})
@@ -154,7 +154,7 @@ func TestUserKeepsFrozenEventsWhenLaterEventsArrive(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch := sqlc.InsertSortingBatchParams{
-		ID: "batch", SourceID: source.ID, EventIds: `["first"]`, LastEventSeq: first.ReceivedSeq.Int64,
+		ID: "batch", SubscriptionID: source.ID, EventIds: `["first"]`, LastEventSeq: first.ReceivedSeq.Int64,
 		SubmissionID: sql.NullString{String: "sort", Valid: true}, CreatedAt: 3,
 	}
 	if err := w.InsertSortingBatch(ctx, batch); err != nil {
@@ -169,7 +169,7 @@ func TestUserKeepsFrozenEventsWhenLaterEventsArrive(t *testing.T) {
 	if later.ReceivedSeq.Int64 <= first.ReceivedSeq.Int64 {
 		t.Fatalf("receipt order: first %v, later %v", first.ReceivedSeq, later.ReceivedSeq)
 	}
-	open, err := q.GetOpenSourceBatch(ctx, source.ID)
+	open, err := q.GetOpenEventSubscriptionBatch(ctx, source.ID)
 	if err != nil || open.EventIds != batch.EventIds || open.SubmissionID != batch.SubmissionID {
 		t.Fatalf("frozen batch: %+v, %v", open, err)
 	}
@@ -181,15 +181,15 @@ func TestUserKeepsFrozenEventsWhenLaterEventsArrive(t *testing.T) {
 	if cleared, err := q.ClearExpiredEventBodies(ctx, 10); err != nil || cleared != 0 {
 		t.Fatalf("cleared %d events while sorting remained pending: %v", cleared, err)
 	}
-	if _, err := q.DeleteSource(ctx, source.ID); err != nil {
+	if _, err := q.DeleteEventSubscription(ctx, source.ID); err != nil {
 		t.Fatal(err)
 	}
-	eventSession, err := q.GetSourceEventSession(ctx, source.ID)
+	eventSession, err := q.GetEventSubscriptionEventSession(ctx, source.ID)
 	if err != nil || eventSession.ID != session.ID {
 		t.Fatalf("read-only session: %+v, %v", eventSession, err)
 	}
-	history, err := q.ListSourceEventHistory(ctx, sqlc.ListSourceEventHistoryParams{
-		SourceID: sql.NullString{String: source.ID, Valid: true}, MaxRows: 10,
+	history, err := q.ListEventSubscriptionEventHistory(ctx, sqlc.ListEventSubscriptionEventHistoryParams{
+		SubscriptionID: sql.NullString{String: source.ID, Valid: true}, MaxRows: 10,
 	})
 	if err != nil || len(history) != 2 || history[0].ID != later.ID || history[1].ID != first.ID {
 		t.Fatalf("event history: %+v, %v", history, err)
@@ -198,5 +198,5 @@ func TestUserKeepsFrozenEventsWhenLaterEventsArrive(t *testing.T) {
 		t.Fatalf("cleared %d events after source deletion, want 1: %v", cleared, err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT id || ':' || title FROM events ORDER BY received_seq`, "first:first", "later:")
-	assertTaskBoardRows(t, conn, `SELECT event_ids FROM source_batches`, `["first"]`)
+	assertTaskBoardRows(t, conn, `SELECT event_ids FROM event_batches`, `["first"]`)
 }

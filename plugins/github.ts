@@ -1,4 +1,4 @@
-import type { PollRequest, PollResult, SourceEvent, WebhookRequest, WebhookResult } from "./sdk";
+import type { PollRequest, PollResult, EventDelivery, WebhookRequest, WebhookResult } from "./sdk";
 
 // Review requests, reviews, and check suites of one repository. Webhooks and polls give a review the same
 // change key, so Dex records it once.
@@ -28,7 +28,7 @@ const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase()
 const clip = (text: string) => [...text].slice(0, maxSummary).join("");
 const https = (url: unknown) => (typeof url === "string" && url.startsWith("https://") ? url : undefined);
 
-function review(pull: number, item: Review): SourceEvent | undefined {
+function review(pull: number, item: Review): EventDelivery | undefined {
   const state = item.state?.toLowerCase();
   // A list can contain pending and dismissed reviews. Neither is a submitted review.
   if (state !== "approved" && state !== "changes_requested" && state !== "commented") return;
@@ -47,7 +47,7 @@ function review(pull: number, item: Review): SourceEvent | undefined {
   };
 }
 
-function reviewRequested(payload: ReviewRequest, delivery: string): SourceEvent | undefined {
+function reviewRequested(payload: ReviewRequest, delivery: string): EventDelivery | undefined {
   const pull = payload.pull_request;
   const number = pull?.number ?? 0;
   const revision = pull?.head?.sha;
@@ -170,7 +170,7 @@ export default definePlugin({
   "apiVersion": 2,
   "name": "github",
   "version": "2.0.0",
-  "sources": {
+  "events": {
     "config": {
       "schema": {
         "type": "object",

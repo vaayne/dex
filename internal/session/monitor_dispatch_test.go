@@ -372,7 +372,7 @@ func TestUserEventMonitorKeepsTimelyMatchAfterDeadline(t *testing.T) {
 			t.Parallel()
 			r := startNative(t, "echo")
 			ctx := t.Context()
-			seedEventSource(t, r)
+			seedEventSubscription(t, r)
 			sessionID, source := taskParent(t, r)
 			now := time.Now()
 			r.service.now = func() time.Time { return now }
@@ -392,7 +392,7 @@ func TestUserEventMonitorKeepsTimelyMatchAfterDeadline(t *testing.T) {
 				wantState = "expired"
 			} else {
 				receipt, err := event.New(r.conn, nil).Accept(ctx, event.Event{
-					SourceID: "fixture", BotID: "bot", ReceiptKey: "pass", ChangeKey: "pass",
+					SubscriptionID: "fixture", BotID: "bot", ReceiptKey: "pass", ChangeKey: "pass",
 					Type: "check_suite.passed", Revision: "head", Objects: []event.Object{{Type: "pull", Key: "1"}},
 					OccurredAt: now.UnixMilli(), TrustedMonitor: true,
 				})
@@ -436,8 +436,8 @@ func TestUserEventMonitorKeepsTimelyMatchAfterDeadline(t *testing.T) {
 			}
 			wake, err := r.q.GetSubmission(ctx, "monitor:"+id+":1")
 			if wantState == "fired" {
-				if err != nil || !strings.Contains(wake.Content, "[Source event observed:") {
-					t.Errorf("missing Source event wake: %+v, %v", wake, err)
+				if err != nil || !strings.Contains(wake.Content, "[Event observed:") {
+					t.Errorf("missing Event wake: %+v, %v", wake, err)
 				}
 			} else if !errors.Is(err, sql.ErrNoRows) {
 				t.Errorf("Monitor queued a wake in state %q: %+v, %v", wantState, wake, err)

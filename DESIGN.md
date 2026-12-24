@@ -750,7 +750,9 @@ sets the order of the shell and workspace changes.
 - **Integrations.** Put `MCP`, `Skills`, `Plugins`, and `Secrets` in the
   top-level `Integrations` directory and in each Bot's `Integrations` page as
   four tabs (`MCP | Skills | Plugins | Secrets`) so all capability extensions
-  and secret configuration live in one place. Keep `/settings/secrets` and
+  and secret configuration live in one place. Use Events for subscriptions
+  and Tools for operations that Bots can call. Label subscription actions
+  `Create Event`, `Edit Event`, and `View Event`. Keep `/settings/secrets` and
   `/b/$botId/secrets` as redirects to the Secrets tab. Use a single-layer
   `rounded-xl` surface (`WorkbenchSurface`) for lists, forms, and empty states
   instead of nested `Tray` + `InsetCard` shells. Align the segmented tabs,

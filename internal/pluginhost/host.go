@@ -1,4 +1,4 @@
-// Package pluginhost installs and runs JS plugins: Sources and Tools.
+// Package pluginhost installs and runs JS plugins: Events and Tools.
 // Only the host commits effects.
 package pluginhost
 
@@ -47,7 +47,7 @@ var (
 	ErrUnavailable = errors.New("the plugin host is unavailable on this platform")
 )
 
-// Service owns the installed packages, Sources, and their runtime.
+// Service owns the installed packages, event subscriptions, and their runtime.
 type Service struct {
 	logs                   pluginLogs
 	data                   *DataStore
@@ -279,7 +279,7 @@ func affected(n int64, err error) error {
 
 func credentialName(id string) string { return "plugin-source/" + id }
 
-func (s *Service) sourceSecrets(ctx context.Context, id string) (map[string]string, error) {
+func (s *Service) subscriptionSecrets(ctx context.Context, id string) (map[string]string, error) {
 	return s.pluginCredentials(ctx, credentialName(id))
 }
 
@@ -320,29 +320,29 @@ func (s *Service) commitWithCredentials(ctx context.Context, changes map[string]
 	return tx.Commit()
 }
 
-type sourceState struct {
-	Source sqlc.Source
-	pkg    *bundle
+type subscriptionState struct {
+	Subscription sqlc.EventSubscription
+	pkg          *bundle
 }
 
-func (s *Service) readSourceState(ctx context.Context, id string) (sourceState, error) {
+func (s *Service) readSubscriptionState(ctx context.Context, id string) (subscriptionState, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.sourceState(ctx, id)
+	return s.subscriptionState(ctx, id)
 }
 
-func (s *Service) sourceState(ctx context.Context, id string) (sourceState, error) {
-	row, err := s.q.GetSourceState(ctx, id)
+func (s *Service) subscriptionState(ctx context.Context, id string) (subscriptionState, error) {
+	row, err := s.q.GetEventSubscriptionState(ctx, id)
 	if err != nil {
-		return sourceState{}, err
+		return subscriptionState{}, err
 	}
 	pkg := s.plugin(row.PluginName)
-	if pkg == nil || pkg.view.Manifest.Sources == nil {
-		return sourceState{}, sql.ErrNoRows
+	if pkg == nil || pkg.view.Manifest.Events == nil {
+		return subscriptionState{}, sql.ErrNoRows
 	}
-	return sourceState{Source: row, pkg: pkg}, nil
+	return subscriptionState{Subscription: row, pkg: pkg}, nil
 }
 
-func (s *Service) isBuiltin(state sourceState, name string) bool {
-	return state.Source.PluginName == name && state.pkg == s.builtins[name]
+func (s *Service) isBuiltin(state subscriptionState, name string) bool {
+	return state.Subscription.PluginName == name && state.pkg == s.builtins[name]
 }

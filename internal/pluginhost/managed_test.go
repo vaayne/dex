@@ -15,7 +15,7 @@ import (
 
 const managedWebhook = `export default definePlugin({
   apiVersion: 2, name: "draft", version: "1",
-  sources: { config: { schema: {}, secrets: [] }, webhook: { maxBody: 1024 } },
+  events: { config: { schema: {}, secrets: [] }, webhook: { maxBody: 1024 } },
   handlers: { webhook() { return { response: { status: 200, body: "old" }, events: [] }; } },
 });`
 
@@ -32,13 +32,13 @@ func TestUserReloadsManagedSourceAndKeepsLastGoodOnInvalidDraft(t *testing.T) {
 	h.must(h.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{
 		Name: "draft", Body: &api.PluginEnableInput{Enabled: true},
 	}))
-	result, err := h.CreateSource(ctx, api.CreateSourceRequestObject{Body: &api.CreateSourceInput{
+	result, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: &api.CreateEventSubscriptionInput{
 		Plugin: "draft", BotId: "default", Name: "Draft", Enabled: true, Config: api.PluginConfig{},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := api.Source(result.(api.CreateSource201JSONResponse))
+	source := api.EventSubscription(result.(api.CreateEventSubscription201JSONResponse))
 	deliver := func() string {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -94,7 +94,7 @@ reloaded:
 func TestUserDiscardsAnInFlightPollPageAfterReload(t *testing.T) {
 	h := newPollHost(t)
 	endpoint := h.feed.srv.URL
-	const manifest = `{"apiVersion":2,"name":"feed","version":"2","sources":{
+	const manifest = `{"apiVersion":2,"name":"feed","version":"2","events":{
 		"config":{"schema":{"type":"object"},"secrets":["token"]},
 		"fetch":{"origins":["ORIGIN"]},"webhook":{"maxBody":1024},"poll":{"intervalSeconds":60}}}`
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -131,7 +131,7 @@ func TestUserDiscardsAnInFlightPollPageAfterReload(t *testing.T) {
 	if got := h.count("SELECT count(*) FROM events"); got != 0 {
 		t.Fatalf("old page committed %d events", got)
 	}
-	state, err := h.q.GetSourceState(ctx, h.source.Id)
+	state, err := h.q.GetEventSubscriptionState(ctx, h.source.Id)
 	if err != nil || state.PollCursor.Valid || len(h.feed.seen()) != 1 {
 		t.Fatalf("old snapshot ran a second page or advanced the cursor: %+v %v %v", state.PollCursor, err, h.feed.seen())
 	}
@@ -150,7 +150,7 @@ func TestUserDeclaresPrivateHTTPForAPollModule(t *testing.T) {
 	h.must(nil, h.StartSources(ctx))
 	code := strings.ReplaceAll(`export default definePlugin({
   apiVersion: 2, name: "feed", version: "2",
-  sources: {
+  events: {
     config: { schema: { type: "object" }, secrets: ["token"] },
     poll: { intervalSeconds: 60 },
     allowPrivateNetwork: true, fetch: [{ origin: "ORIGIN", methods: ["POST"] }],
@@ -173,7 +173,7 @@ func TestUserDeclaresPrivateHTTPForAPollModule(t *testing.T) {
 	default:
 		t.Fatalf("the approved poll did not reach the private origin: %s", h.lastError())
 	}
-	if _, err := h.PreviewSource(ctx, api.PreviewSourceRequestObject{SourceId: h.source.Id}); err == nil || len(requests) != 0 {
+	if _, err := h.PreviewEventSubscription(ctx, api.PreviewEventSubscriptionRequestObject{SubscriptionId: h.source.Id}); err == nil || len(requests) != 0 {
 		t.Fatal("preview ran a write method")
 	}
 }

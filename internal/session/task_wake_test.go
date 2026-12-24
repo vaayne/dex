@@ -60,7 +60,7 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 			t.Fatalf("create monitor %s: %v", key, err)
 		}
 		if _, err := events.Accept(ctx, event.Event{
-			SourceID: "test", BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: key, Objects: []event.Object{event.Object(object)},
+			SubscriptionID: "test", BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: key, Objects: []event.Object{event.Object(object)},
 			Revision: "r1", Summary: "untrusted body", OccurredAt: now.UnixMilli(), TrustedMonitor: true,
 		}); err != nil {
 			t.Fatalf("event %s: %v", key, err)

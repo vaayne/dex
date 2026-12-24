@@ -21,7 +21,7 @@ rectangle "User inputs\nWeb / Telegram / Feishu / Lark / WeChat" as user_in
 rectangle "Internal producers\nDirect-parent results, Process facts and scoped Task decisions" as sys_in
 rectangle "Automation scheduler" as auto
 database "Scheduled Monitors\nPrompt or script; bounded runs and lifetime" as monitors
-rectangle "Trusted Source observations\nLinked object, revision, deadline" as events
+rectangle "Trusted Event deliveries\nLinked object, revision, deadline" as events
 rectangle "Scheduler\nCheck target and claim due work" as sched
 
 database "Inbox intake (submissions)\nDurable receipts and deduplication" as queue

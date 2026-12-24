@@ -14,14 +14,14 @@ import (
 func TestUserPollRequiresAnAuthorizedGitHubReadForMonitorTrust(t *testing.T) {
 	h := newPollHost(t)
 	ctx := t.Context()
-	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{
-		SourceId: h.source.Id, Body: &api.SourceSettings{Name: h.source.Name, Config: h.source.Config},
+	h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{
+		SubscriptionId: h.source.Id, Body: &api.EventSubscriptionSettings{Name: h.source.Name, Config: h.source.Config},
 	}))
 
 	// Given the exact built-in package declares an API token but emits a review without fetching.
 	pkg := Builtin{
 		Manifest: []byte(`{"apiVersion":2,"name":"github","version":"2",
-			"sources":{"config":{"schema":{},"secrets":["token"]},
+			"events":{"config":{"schema":{},"secrets":["token"]},
 			"fetch":{"origins":["https://api.github.com"]},"poll":{"intervalSeconds":60}}}`),
 		Script: []byte(`globalThis.dexPlugin = {async poll(req) {
 			if (req.config.read) {
@@ -52,15 +52,15 @@ func TestUserPollRequiresAnAuthorizedGitHubReadForMonitorTrust(t *testing.T) {
 	h.must(h.SetPluginEnabled(ctx, api.SetPluginEnabledRequestObject{
 		Name: "github", Body: &api.PluginEnableInput{Enabled: true},
 	}))
-	created, err := h.CreateSource(ctx, api.CreateSourceRequestObject{Body: &api.CreateSourceInput{
+	created, err := h.CreateEventSubscription(ctx, api.CreateEventSubscriptionRequestObject{Body: &api.CreateEventSubscriptionInput{
 		Plugin: "github", BotId: "default", Name: "GitHub", Enabled: true, Config: api.PluginConfig{"repository": "acme/widgets"},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := api.Source(created.(api.CreateSource201JSONResponse))
-	h.must(h.SetSourceSecret(ctx, api.SetSourceSecretRequestObject{
-		SourceId: source.Id, Secret: "token", Body: &api.PluginSecretInput{Value: new("synthetic-api-token")},
+	source := api.EventSubscription(created.(api.CreateEventSubscription201JSONResponse))
+	h.must(h.SetEventSubscriptionSecret(ctx, api.SetEventSubscriptionSecretRequestObject{
+		SubscriptionId: source.Id, Secret: "token", Body: &api.PluginSecretInput{Value: new("synthetic-api-token")},
 	}))
 	// When the poll emits a claim about a member review, Dex still records it.
 	h.PollDue(ctx)
@@ -97,8 +97,8 @@ func TestUserPollRequiresAnAuthorizedGitHubReadForMonitorTrust(t *testing.T) {
 	client.Transport = transport
 	t.Cleanup(transport.CloseIdleConnections)
 	h.fetchClient = client
-	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{
-		SourceId: source.Id, Body: &api.SourceSettings{Name: source.Name, Enabled: true,
+	h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{
+		SubscriptionId: source.Id, Body: &api.EventSubscriptionSettings{Name: source.Name, Enabled: true,
 			Config: api.PluginConfig{"repository": "acme/widgets", "read": true}},
 	}))
 	h.clock = h.clock.Add(time.Minute)
@@ -113,8 +113,8 @@ func TestUserPollRequiresAnAuthorizedGitHubReadForMonitorTrust(t *testing.T) {
 	}
 
 	// A script cannot opt in to trust through an output field.
-	h.must(h.UpdateSource(ctx, api.UpdateSourceRequestObject{
-		SourceId: source.Id, Body: &api.SourceSettings{Name: source.Name, Enabled: true,
+	h.must(h.UpdateEventSubscription(ctx, api.UpdateEventSubscriptionRequestObject{
+		SubscriptionId: source.Id, Body: &api.EventSubscriptionSettings{Name: source.Name, Enabled: true,
 			Config: api.PluginConfig{"repository": "acme/widgets", "selfGrant": true}},
 	}))
 	h.clock = h.clock.Add(time.Minute)
