@@ -41,14 +41,13 @@ import { MobileTabBar } from "./mobile-tab-bar";
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
 const desktopSidebarQuery = "(min-width: 1024px)";
-const padPortraitQuery = "(orientation: portrait)";
+
 const padCollapsedKey = "dex-pad-sidebar-collapsed";
 
 // Touch tablets (iPad portrait) dock a fixed 320px sidebar beside the page
 // instead of the icon rail plus covering drawer. Pointer windows at the
 // same width keep the rail, so a resized desktop window is unchanged.
-const padTouchSidebarQuery =
-  "(min-width: 640px) and (max-width: 1023.98px) and (min-height: 500px) and (pointer: coarse)";
+const padTouchSidebarQuery = "(min-width: 640px) and (max-width: 1023.98px) and (pointer: coarse)";
 
 export const padSidebarWidth = 320;
 
@@ -147,6 +146,53 @@ function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   );
 }
 
+function hasTextFocus() {
+  return document.activeElement?.matches(
+    'textarea, input:not([readonly]):is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], :not([type])), [contenteditable]:not([contenteditable="false"])',
+  );
+}
+
+function usePadLayout() {
+  const touch = useMedia(padTouchSidebarQuery);
+
+  const [layout, setLayout] = useState(() => ({
+    docked: touch && window.innerHeight >= 500,
+    portrait: touch && window.innerHeight >= window.innerWidth,
+  }));
+
+  useEffect(() => {
+    if (!touch) return;
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let resizingKeyboard = false;
+
+    function update() {
+      // WebViews can resize before reporting keyboard insets and restore height after blur.
+      if (
+        window.innerWidth === width &&
+        window.innerHeight < height &&
+        (resizingKeyboard || hasTextFocus())
+      ) {
+        resizingKeyboard = true;
+
+        return;
+      }
+
+      resizingKeyboard = false;
+      width = window.innerWidth;
+      height = window.innerHeight;
+      setLayout({ docked: height >= 500, portrait: height >= width });
+    }
+
+    update();
+    window.addEventListener("resize", update);
+
+    return () => window.removeEventListener("resize", update);
+  }, [touch]);
+
+  return { padTouch: touch && layout.docked, padPortrait: layout.portrait };
+}
+
 function useSoftKeyboardOpen(phone: boolean) {
   const nativeHeight = useNativeKeyboardHeight();
   const [browserKeyboard, setBrowserKeyboard] = useState(false);
@@ -158,9 +204,7 @@ function useSoftKeyboardOpen(phone: boolean) {
     let frame = 0;
 
     const update = () => {
-      const field = document.activeElement?.matches(
-        'textarea, input:not([readonly]):is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], :not([type])), [contenteditable]:not([contenteditable="false"])',
-      );
+      const field = hasTextFocus();
 
       setBrowserKeyboard(Boolean(field) && window.innerHeight - viewport.height > 150);
     };
@@ -210,8 +254,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   }, []);
 
   const desktop = useMedia(desktopSidebarQuery);
-  const padTouch = useMedia(padTouchSidebarQuery);
-  const padPortrait = useMedia(padPortraitQuery);
+  const { padTouch, padPortrait } = usePadLayout();
   const phone = useMedia("(width < 40rem)");
   const keyboardOpen = useSoftKeyboardOpen(phone);
 
@@ -529,19 +572,31 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className="hidden sm:flex lg:hidden"
+            className={padTouch ? "dex-pad-rail" : "hidden sm:flex lg:hidden"}
             compact
             onSearch={shell.openSearch}
             lead={
-              <button
-                type="button"
-                aria-label="Open navigation"
-                title="Open navigation"
-                onClick={() => setMenu(true)}
-                className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-              >
-                <PanelLeft size={16} />
-              </button>
+              padTouch ? (
+                <button
+                  type="button"
+                  aria-label="Show sidebar"
+                  title="Show sidebar"
+                  onClick={togglePad}
+                  className="flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <PanelLeft size={16} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Open navigation"
+                  title="Open navigation"
+                  onClick={() => setMenu(true)}
+                  className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <PanelLeft size={16} />
+                </button>
+              )
             }
           />
         )}
@@ -573,17 +628,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
           />
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
-          {padTouch && padPortrait && padCollapsed ? (
-            <button
-              type="button"
-              aria-label="Show sidebar"
-              title="Show sidebar"
-              onClick={togglePad}
-              className="dex-pad-sidebar-toggle absolute z-20 flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <PanelLeft size={16} />
-            </button>
-          ) : null}
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
               <Outlet />
