@@ -132,11 +132,7 @@ export function AutomationsPage({
   onBotFilterChange?: (bot?: string) => void;
 }) {
   return (
-    <FramedPage
-      headerTitle="Automations"
-      title="Automations"
-      description="Prompts that bots run on a schedule. Each run has its own record."
-    >
+    <FramedPage headerTitle="Automations" title="Automations">
       <AutomationsSection botFilter={botFilter} onBotFilterChange={onBotFilterChange} />
     </FramedPage>
   );
@@ -215,7 +211,7 @@ function AutomationsSection({
       ) : null}
       <Section
         title={activeBot ? `${activeBot.name} automations` : "All automations"}
-        caption={`${on} of ${list.length} on. Open one to see its runs.`}
+        caption={`${on} of ${list.length} on`}
         action={
           <Button disabled={!bots.isSuccess || noModel} onClick={() => setCreate(true)}>
             New automation
@@ -276,11 +272,7 @@ function AutomationsSection({
             </ul>
           </Panel>
         ) : (
-          <Empty title="No automations yet">
-            {noModel
-              ? "Choose a bot model first. Automations use the same model as every session."
-              : "Create one to run a prompt every few minutes, every day, on some weekdays, or once."}
-          </Empty>
+          <Empty title="No automations yet">{noModel ? "Choose a bot model first." : null}</Empty>
         )}
       </Section>
       {create ? (
@@ -633,9 +625,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
                 />
               ))}
               {!history.length ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">
-                  No runs yet. Use Run now to try the prompt.
-                </p>
+                <p className="py-6 text-center text-xs text-muted-foreground">No runs yet.</p>
               ) : null}
             </>
           )}

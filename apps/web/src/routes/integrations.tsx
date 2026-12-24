@@ -130,11 +130,11 @@ export function IntegrationsPage({
     mode === "mcp"
       ? query.data
         ? `${sharedServers.length} shared ${sharedServers.length === 1 ? "server" : "servers"}${mcpAttention ? ` · ${mcpAttention} ${mcpAttention === 1 ? "needs" : "need"} attention` : ""}`
-        : "Shared Streamable HTTP MCP servers, presets, and browser OAuth grants."
+        : null
       : mode === "skills"
         ? query.data
-          ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"} · Inspect SKILL.md files or install from the catalog.`
-          : "Shared skills and Skill catalog."
+          ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"}`
+          : null
         : mode === "plugins"
           ? "Manage plugin source code, permissions, and webhook or poll Sources."
           : "Shared encrypted vault secrets and 1Password CLI configuration.";
@@ -445,7 +445,7 @@ function InstallSkillDialog({
   return (
     <AdaptiveOverlay
       title={`Install ${skill.name}`}
-      description="A Bot reviews the source in a new Session. Follow the review and the install result there."
+      description="A Bot reviews the skill in a new Session. Risky or uncertain installs require Owner approval."
       pending={install.isPending}
       onClose={onClose}
       footer={

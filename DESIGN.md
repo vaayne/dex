@@ -180,6 +180,14 @@ keyboard hint and bot filter actions, never a second heading. Needs you is the p
 high-attention group — a section dot plus the per-row reason tag carry it,
 with no left bar, so its card edge aligns with every other group's, and
 narrow screens wrap secondary fields first.
+Use the heading to name the object. Put its state and primary action next
+to it. Group controls by alignment and spacing. Omit taglines, repeated
+labels, decorative empty cards and instructions that repeat a button.
+If an action is unclear, rename it or move it next to its target. Keep
+constraints, access scope, destructive effects and recovery steps visible.
+Preserve accessible names and keyboard access. Do not move required text
+to hover tips or disclosures.
+
 Settings labels share one start edge, controls share a right edge, desktop
 rows are at least 52px, and the hint sits 4px under its label; cramped
 widths move the control below and keep the same target size.

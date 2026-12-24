@@ -378,7 +378,7 @@ export function BoardPage({
             </Suspense>
           ) : (
             <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              Select a task to view its details.
+              Select a task
             </div>
           )}
         </aside>

@@ -19,12 +19,7 @@ export function GeneralSettingsPage() {
       <Section title="Appearance">
         <Panel>
           <div className="flex flex-col gap-3 p-4">
-            <div>
-              <p className="text-sm font-medium text-foreground">Theme</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Follow the system, or always use light or dark.
-              </p>
-            </div>
+            <p className="text-sm font-medium text-foreground">Theme</p>
             <AppearanceSegments />
           </div>
           <div className="hidden lg:block">

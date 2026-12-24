@@ -49,7 +49,7 @@ export function BotPage() {
   return (
     <FramedPage
       title="Bot settings"
-      description={`Profile, instructions, channels, and capabilities for ${saved.data?.bot.name ?? "this bot"}.`}
+      description={saved.data?.bot.name}
       badge={
         model && !model.ok && !fallback?.ok ? (
           <Badge variant="secondary" className="h-5 bg-orange-tint px-2 text-xs text-orange">

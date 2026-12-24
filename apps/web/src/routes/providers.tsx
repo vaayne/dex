@@ -92,7 +92,7 @@ export function ProvidersPage() {
               ))}
             </InsetCard>
           ) : (
-            <Empty title="No providers yet">Connect a service, custom HTTP endpoint, or CLI.</Empty>
+            <Empty title="No providers yet" />
           )}
           <QuickProviderConnect
             settings={settings.data}

@@ -382,7 +382,6 @@ export function McpWorkbench({
           </WorkbenchSurface>
         ) : servers ? (
           <WorkbenchEmpty
-            icon={<Plug className="size-4" />}
             title={
               terms
                 ? "No matching MCP servers"

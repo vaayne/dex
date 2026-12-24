@@ -154,7 +154,6 @@ export function AutomationDialog({
   return (
     <AdaptiveOverlay
       title={existing ? "Edit automation" : "New automation"}
-      description="Set a prompt and a schedule, and choose where the automation runs."
       pending={pending}
       onClose={onClose}
       footer={

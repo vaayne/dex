@@ -15,7 +15,6 @@ menuSwitchWorkspace: Switch Workspace…
 menuOpenBoard: Open Board
 menuSearch: Search…
 menuToggleSidebar: Toggle Sidebar
-connectionSubtitle: Use a workspace on this device or connect to a remote Dex server.
 localWorkspace: Local Workspace
 localHelp: Runs privately on this device. No server or token required.
 remoteServer: Remote Server
@@ -67,8 +66,8 @@ quickAskOfflineTitle: Connect to a workspace
 quickAskOffline: Open the main window to connect before you use Quick Ask.
 quickAskAuthTitle: Sign in with Dex
 quickAskAuth: Sign in in the main window to use Quick Ask.
-quickAskEmptyTitle: Start with a question
-quickAskEmpty: Send a message to Main. You can continue the conversation in Dex.
+quickAskEmptyTitle: Message Main
+quickAskEmpty: You can continue this conversation in Dex.
 quickAskPrompt: Message this Bot…
 quickAskSend: Send
 quickAskStop: Stop

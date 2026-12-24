@@ -54,9 +54,7 @@ test("WorkbenchSearch renders a clear button only when a query is present", () =
 test("WorkbenchSurface and WorkbenchEmpty render a flat single-layer surface without Tray nesting", () => {
   const surface = renderToStaticMarkup(<WorkbenchSurface>Items</WorkbenchSurface>);
 
-  const empty = renderToStaticMarkup(
-    <WorkbenchEmpty icon={<span />} title="Nothing here" description="Add an entry." />,
-  );
+  const empty = renderToStaticMarkup(<WorkbenchEmpty title="Nothing here" description="Add an entry." />);
 
   for (const html of [surface, empty]) {
     expect(html).toContain("data-workbench-surface");

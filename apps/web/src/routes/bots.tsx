@@ -184,9 +184,7 @@ export function BotsPage() {
             </Panel>
           ) : (
             <Empty title={needle ? "No matching bots" : "No bots yet"}>
-              {needle
-                ? "Try a different Bot name or model."
-                : "Create a Bot to start its own workspace and sessions."}
+              {needle ? "Try a different Bot name or model." : null}
             </Empty>
           )}
         </div>

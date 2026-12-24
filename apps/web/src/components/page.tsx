@@ -314,7 +314,7 @@ export function FramedPage(props: PageProps) {
 
 /**
  * A page inside the bot pane. The tab already names the group, so the title is smaller here; the
- * page still opens with its own heading and one line of description.
+ * page still opens with its own heading and an optional description.
  */
 function PanePage({
   title,
@@ -453,14 +453,13 @@ export function Facts({ rows, monoLabels = false }: { rows: [string, ReactNode][
   );
 }
 
-/** A panel with a centered title and text, for a list that has no entries. */
-export function Empty({ title, children }: { title: string; children: ReactNode }) {
+/** Keep empty lists close to their filters and actions. */
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <Panel className="px-5 py-8 text-center">
-      <img aria-hidden alt="" src="/assets/dex-avatar.png" className="mx-auto mb-3 size-14 rounded-2xl" />
-      <p className="text-sm font-medium text-foreground">{title}</p>
-      <div className="mx-auto mt-1 max-w-[380px] text-xs text-muted-foreground">{children}</div>
-    </Panel>
+    <div className="py-4 text-sm text-muted-foreground">
+      <p>{title}</p>
+      {children ? <div className="mt-1 text-xs">{children}</div> : null}
+    </div>
   );
 }
 

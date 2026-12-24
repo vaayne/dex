@@ -98,7 +98,6 @@ func quickAskHeader(cx *core.Scope, bot, open core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} }, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 16), Gap: 8}, Children: []core.Node{
-			ui.Icon(lucide.Zap, 16, colors.Accent),
 			core.Text{Content: locales.QuickAskTitle(cx), Role: core.RoleHeader, Style: core.Style{FontSize: shellSizes(cx).Body, FontWeight: ui.Semibold}},
 			bot,
 			core.View{Style: core.Style{FlexGrow: 1}},
