@@ -1166,22 +1166,29 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
     await collapse.tap();
     await page.setViewportSize({ width: 960, height: 720 });
     await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(320);
-    await composer.tap();
 
-    // The screen rotates while the keyboard still covers the bottom of the page.
-    const session = await page.context().newCDPSession(page);
+    async function rotateToPortrait() {
+      await composer.tap();
 
-    await session.send("Emulation.setDeviceMetricsOverride", {
-      width: 768,
-      height: 480,
-      screenWidth: 768,
-      screenHeight: 1152,
-      mobile: false,
-      deviceScaleFactor: 1,
-    });
-    await show.waitFor({ timeout: 3000 });
-    expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
-    await session.send("Emulation.clearDeviceMetricsOverride");
+      // The screen rotates while the keyboard still covers the bottom of the page.
+      const session = await page.context().newCDPSession(page);
+
+      await session.send("Emulation.setDeviceMetricsOverride", {
+        width: 768,
+        height: 480,
+        screenWidth: 768,
+        screenHeight: 1152,
+        mobile: false,
+        deviceScaleFactor: 1,
+      });
+      await show.waitFor({ timeout: 3000 });
+      expect(await composer.evaluate((field) => field === document.activeElement)).toBe(true);
+      await session.send("Emulation.clearDeviceMetricsOverride");
+    }
+
+    await rotateToPortrait();
+    await page.setViewportSize({ width: 1152, height: 768 });
+    await rotateToPortrait();
     await page.setViewportSize({ width: 768, height: 1152 });
     await show.waitFor();
 

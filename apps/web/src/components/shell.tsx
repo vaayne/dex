@@ -4,7 +4,7 @@ import { buttonVariants } from "./ui/button";
 import { QuotaScope } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
 import { useChangeStream } from "../lib/change-stream";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getMainSessionOptions } from "../api/generated/@tanstack/react-query.gen";
@@ -160,9 +160,9 @@ function usePadLayout() {
     portrait: touch && window.innerHeight >= window.innerWidth,
   }));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!touch) return;
-    let width = window.innerWidth;
+    let width: number | undefined;
     let height = window.innerHeight;
     let resizingKeyboard = false;
 
@@ -178,7 +178,7 @@ function usePadLayout() {
         return;
       }
 
-      // Rotation changes width. Only use screen geometry for a full-width, focused WebView.
+      // Entering the tablet range can also be a rotation with the keyboard open.
       const rotated = width !== window.innerWidth && window.innerWidth === window.screen.width;
 
       width = window.innerWidth;
