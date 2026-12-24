@@ -32,7 +32,8 @@ import { Note, Section } from "../page";
 import { Button } from "../ui/button";
 import { StatusBadge } from "../ui/status-badge";
 import { Switch } from "../ui/switch";
-import { ConfigField, ConfigSchema, parseConfig, PluginEditDialog, PluginSecretDialog } from "./plugin-form";
+import { PluginEditDialog, PluginSecretDialog } from "./plugin-form";
+import { useConfigEditor } from "./config-editor";
 import { PluginSourceViewer, readPluginUpload } from "./plugin-source";
 import { SourceEditor, SourceRows } from "./sources-workbench";
 import { WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
@@ -269,27 +270,14 @@ function PluginRow({
               Logs
             </Button>
             {manifest?.sources ? (
-              <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "source" })}>
+              <Button size="sm" variant="default" onClick={() => setDialog({ kind: "source" })}>
                 Create Source
               </Button>
             ) : null}
             {manifest?.tools ? (
-              <>
-                <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "config" })}>
-                  Tools config
-                </Button>
-                {manifest.tools.config.secrets.map((secret) => (
-                  <Button
-                    key={secret}
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setDialog({ kind: "secret", name: secret })}
-                  >
-                    Set {secret}
-                    {plugin.tools?.configuredSecrets.includes(secret) ? " · Saved" : ""}
-                  </Button>
-                ))}
-              </>
+              <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "config" })}>
+                Tools config
+              </Button>
             ) : null}
           </>
         ) : null}
@@ -306,9 +294,25 @@ function PluginRow({
           </Button>
         ) : null}
       </div>
+      {plugin && manifest?.tools?.config.secrets.length ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3">
+          <h4 className="text-sm font-medium">Tool credentials</h4>
+          {manifest.tools.config.secrets.map((secret) => (
+            <Button
+              key={secret}
+              size="sm"
+              variant="outline"
+              onClick={() => setDialog({ kind: "secret", name: secret })}
+            >
+              Set {secret}
+              {plugin.tools?.configuredSecrets.includes(secret) ? " · Saved" : ""}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       {plugin && manifest?.sources ? <SourceRows plugin={name} /> : null}
       {plugin && manifest?.tools ? (
-        <ul className="space-y-2 break-words text-sm">
+        <ul className="space-y-2 break-words border-t border-border pt-3 text-sm">
           {manifest.tools.definitions.map((tool) => (
             <li key={tool.name}>
               <span className="font-mono">
@@ -353,14 +357,21 @@ function PluginRow({
 }
 
 function ToolsConfig({ plugin, close }: { plugin: InstalledPlugin; close: () => void }) {
-  const [value, setValue] = useState(JSON.stringify(plugin.tools?.config ?? {}, null, 2));
+  const settings = plugin.manifest.tools?.config;
+  const stored = plugin.tools?.config;
+
+  const { editor, valid, config } = useConfigEditor(
+    settings?.schema,
+    stored && Object.keys(stored).length ? stored : undefined,
+  );
+
   const refresh = useRefreshPlugins();
 
   const save = useMutation({
     mutationFn: () =>
       setPluginToolsConfig({
         path: { name: plugin.manifest.name },
-        body: parseConfig(value),
+        body: config,
         throwOnError: true,
       }),
     onSuccess: async () => {
@@ -373,17 +384,19 @@ function ToolsConfig({ plugin, close }: { plugin: InstalledPlugin; close: () => 
     <PluginEditDialog
       title={`${plugin.manifest.name} Tools config`}
       label="Save config"
+      description="These settings apply to all Bots that use these tools."
+      disabled={!valid}
       pending={save.isPending}
       error={save.error}
       onClose={close}
       onSave={() => save.mutate()}
     >
-      <ConfigField
-        value={value}
-        change={setValue}
-        hint="All Bots that use these tools share this configuration."
-      />
-      <ConfigSchema schema={plugin.manifest.tools?.config.schema} />
+      {editor}
+      {settings?.secrets.length ? (
+        <p className="break-words text-sm text-muted-foreground">
+          Set credentials separately on the plugin card ({settings.secrets.join(", ")}).
+        </p>
+      ) : null}
     </PluginEditDialog>
   );
 }
