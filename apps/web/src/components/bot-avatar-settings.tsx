@@ -64,11 +64,28 @@ function initialMode(bot: BotAvatarChoice): AvatarMode {
   return resolveBloubAvatar(bot).style;
 }
 
-/** The avatar section of Bot settings: Plush presets, Flat silhouettes, Upload, and live preview. */
-export function BotAvatarSettings({ bot }: { bot: BotAvatarChoice }) {
+function avatarSummary(bot: BotAvatarChoice): string {
+  if (bot.avatar === "upload") return "Custom image";
+
+  const resolved = resolveBloubAvatar(bot);
+
+  if (resolved.character) return `Plush · ${characterLabels[resolved.character]}`;
+
+  return `${titleCase(resolved.style)} · ${titleCase(resolved.form)} · ${titleCase(resolved.color)}`;
+}
+
+/** The avatar section of Bot settings: compact summary row by default, expanding into the picker on edit. */
+export function BotAvatarSettings({
+  bot,
+  defaultExpanded = false,
+}: {
+  bot: BotAvatarChoice;
+  defaultExpanded?: boolean;
+}) {
   const botId = useBotId();
   const file = useRef<HTMLInputElement>(null);
   const resolved = resolveBloubAvatar(bot);
+  const [editing, setEditing] = useState(defaultExpanded);
   const [mode, setMode] = useState<AvatarMode>(() => initialMode(bot));
   const [previewState, setPreviewState] = useState<PreviewState>("idle");
 
@@ -163,10 +180,43 @@ export function BotAvatarSettings({ bot }: { bot: BotAvatarChoice }) {
 
   const isBloubPreview = previewBot.avatar !== "upload";
 
+  if (!editing) {
+    return (
+      <div className="flex items-center justify-between gap-3 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            aria-label="Change avatar"
+            aria-expanded={false}
+            onClick={() => setEditing(true)}
+            data-testid="avatar-live-preview"
+            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-muted/50 p-1 outline-none transition-colors hover:border-input focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <BotAvatar bot={bot} size={36} className="size-full rounded-lg" />
+          </button>
+          <div className="min-w-0">
+            <span className="block text-sm font-medium text-foreground">Avatar</span>
+            <p className="truncate text-xs text-muted-foreground">{avatarSummary(bot)}</p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={false}
+          aria-label="Edit avatar"
+          onClick={() => setEditing(true)}
+        >
+          Edit
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="px-4 py-3.5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
           <div
             data-testid="avatar-live-preview"
             className="flex size-20 shrink-0 items-center justify-center rounded-2xl border border-border bg-muted/50 p-1.5"
@@ -211,6 +261,15 @@ export function BotAvatarSettings({ bot }: { bot: BotAvatarChoice }) {
             </div>
           </div>
         </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={true}
+          onClick={() => setEditing(false)}
+        >
+          Done
+        </Button>
       </div>
 
       <div className="mt-4">

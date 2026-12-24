@@ -124,10 +124,10 @@ describe("BotAvatar rendering", () => {
     expect(uploadHtml).toContain('data-avatar-style="upload"');
   });
 
-  test("renders BotAvatarSettings with Plush, Flat, and Upload controls plus live preview", () => {
+  test("renders BotAvatarSettings collapsed by default and expands into Plush, Flat, and Upload controls", () => {
     const qc = new QueryClient();
 
-    const html = renderToStaticMarkup(
+    const collapsedHtml = renderToStaticMarkup(
       <QueryClientProvider client={qc}>
         <BotContext.Provider value="default">
           <BotAvatarSettings bot={{ id: "default", name: "Dex", avatar: "bloub:plush:nexo" }} />
@@ -135,12 +135,28 @@ describe("BotAvatar rendering", () => {
       </QueryClientProvider>,
     );
 
-    expect(html).toContain('data-testid="avatar-live-preview"');
-    expect(html).toContain("Plush");
-    expect(html).toContain("Flat");
-    expect(html).toContain("Upload");
-    expect(html).toContain("Thinking");
-    expect(html).toContain("Plush Nexo");
-    expect(html).toContain("Plush color Purple");
+    expect(collapsedHtml).toContain('data-testid="avatar-live-preview"');
+    expect(collapsedHtml).toContain("Plush · Nexo");
+    expect(collapsedHtml).toContain("Edit");
+    expect(collapsedHtml).not.toContain("Plush color Purple");
+
+    const expandedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <BotContext.Provider value="default">
+          <BotAvatarSettings
+            bot={{ id: "default", name: "Dex", avatar: "bloub:plush:nexo" }}
+            defaultExpanded
+          />
+        </BotContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(expandedHtml).toContain('data-testid="avatar-live-preview"');
+    expect(expandedHtml).toContain("Plush");
+    expect(expandedHtml).toContain("Flat");
+    expect(expandedHtml).toContain("Upload");
+    expect(expandedHtml).toContain("Thinking");
+    expect(expandedHtml).toContain("Plush Nexo");
+    expect(expandedHtml).toContain("Plush color Purple");
   });
 });
