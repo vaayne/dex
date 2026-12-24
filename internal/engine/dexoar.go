@@ -422,7 +422,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 	fresh := b.ExternalID == ""
 	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
-	events := make(chan jsontext.Value, 256)
+	events := make(chan dexoar.SessionEvent, 256)
 	doneCh := make(chan struct{})
 	defer func() { replaceOARSessionOnFailure(ctx, h, b, run.rootSession, &failure) }()
 
@@ -435,7 +435,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	sink := func(ev dexoar.SessionEvent) {
 		idle.Reset(limit)
 		select {
-		case events <- ev.Event:
+		case events <- ev:
 		case <-doneCh:
 		}
 	}
@@ -603,7 +603,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
 			return "", cliIdleLimitMessage
 		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, outbound.ErrUnknown) {
 			return "", CLIUnknownOutcome
 		}
 		return "", oarError("OAR run failed", err.Error(), b)
@@ -617,7 +617,11 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 	for !run.finished && run.failed == "" {
 		select {
-		case raw := <-events:
+		case event := <-events:
+			if event.Disconnected {
+				return "", CLIUnknownOutcome
+			}
+			raw := event.Event
 			var ev struct {
 				Kind       string   `json:"kind"`
 				SessionID  string   `json:"sessionId"`

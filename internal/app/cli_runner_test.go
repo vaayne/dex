@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 const cliSettingsPath = "/api/settings/providers/" + cliProviderID
@@ -197,4 +199,63 @@ func TestUserNeedsAnOnlineWorkdirForLocalCLI(t *testing.T) {
 	m.disconnect()
 	m.waitOnline(d, false)
 	waitCLIFailure(t, d, d.send(t, id, "offline"), "Runner is offline")
+}
+
+func TestUserRecoversAfterOARDisconnect(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	m := enrollMachine(t, d)
+	configureMachineDexOAR(t, m, nil)
+	m.connect(d)
+	saveMachineCLI(t, d, m, machineCLIInput(m))
+	project := t.TempDir()
+	id := newMachineCLISession(t, d, m.envID, project)
+	holdCLIMCP(t, project)
+	watch := d.watch(t, id)
+	request := d.send(t, id, "interrupted")
+	watch.until(t, "accepted CLI input", func(tr *transcript) bool { return tr.cliPhase == "waiting_model" })
+	// An unrelated connection can close while this turn is still live.
+	other := addMachine(t, d, "Other")
+	status, token := other.pair(d, other.issue(d))
+	if status != http.StatusOK {
+		t.Fatalf("pair other runner: %d", status)
+	}
+	other.token = token
+	other.connect(d)
+	other.disconnect()
+	other.waitOnline(d, false)
+	q := sqlc.New(sessionDB(t, d))
+	before, err := q.GetSubmission(t.Context(), request)
+	if err != nil || before.Status != "pending" || before.SettledAt.Valid {
+		t.Fatalf("live turn: %+v %v", before, err)
+	}
+	// A new connection cannot return the old result.
+	m.disconnect()
+	m.waitOnline(d, false)
+	m.connect(d)
+	waitCLIFailure(t, d, request, engine.CLIUnknownOutcome)
+	d.waitSettled(t, id)
+	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": request, "text": "interrupted"}, nil, http.StatusAccepted)
+	d.waitSettled(t, id)
+	if log := waitTaskFile(t, filepath.Join(project, "cli-prompts")); log != "interrupted\n" {
+		t.Fatalf("replayed input: %q", log)
+	}
+	if err := os.Remove(filepath.Join(project, "cli-capture-mcp")); err != nil {
+		t.Fatal(err)
+	}
+	next := d.send(t, id, "continue")
+	d.waitSettled(t, id)
+	r, err := q.GetSubmission(t.Context(), next)
+	if err != nil || r.Status != "done" {
+		t.Fatalf("next turn: %+v %v", r, err)
+	}
+	// A late success must not overwrite the original receipt.
+	rows, err := q.FinishCliAttempt(t.Context(), sqlc.FinishCliAttemptParams{SubmissionID: request, Answer: sql.NullString{String: "late", Valid: true}})
+	if err != nil || rows != 0 {
+		t.Fatalf("late result updated %d rows: %v", rows, err)
+	}
+	old, err := q.GetSubmission(t.Context(), request)
+	if err != nil || old.Status != "unanswered" || !old.SettledAt.Valid || old.Reason.String != engine.CLIUnknownOutcome {
+		t.Fatalf("lost result: %+v %v", old, err)
+	}
 }
