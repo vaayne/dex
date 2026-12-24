@@ -244,3 +244,30 @@ func TestUserApprovesPrivateHTTPForAPollModule(t *testing.T) {
 		t.Fatal("preview ran a write method")
 	}
 }
+
+func TestUserSeesPendingPermissionsAfterStartupScan(t *testing.T) {
+	t.Parallel()
+	h := newPollHost(t)
+	ctx := t.Context()
+	active, err := h.q.GetInstalledPlugin(ctx, "feed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(h.sourceDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	source := strings.NewReplacer(`name: "draft"`, `name: "feed"`, "secrets: []", `secrets: ["extra"]`).Replace(managedWebhook)
+	if err := os.WriteFile(filepath.Join(h.sourceDir, "feed.ts"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.must(nil, h.StartSources(ctx))
+	response, err := h.ListPlugins(ctx, api.ListPluginsRequestObject{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := response.(api.ListPlugins200JSONResponse)
+	if len(list.Drafts) != 1 || list.Drafts[0].Status != "pending" || list.Drafts[0].Candidate == nil ||
+		len(list.Installed) != 1 || list.Installed[0].Digest != active.Digest {
+		t.Fatalf("expected the new credential to require approval and the old version to stay active: %+v", list)
+	}
+}

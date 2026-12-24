@@ -34,8 +34,10 @@ func (s *Service) ListPlugins(ctx context.Context, _ api.ListPluginsRequestObjec
 		}
 		out.Installed = append(out.Installed, item)
 	}
-	out.Drafts, err = s.listDrafts(ctx)
-	return out, err
+	for _, name := range slices.Sorted(maps.Keys(s.reloads)) {
+		out.Drafts = append(out.Drafts, s.reloads[name])
+	}
+	return out, nil
 }
 
 func (s *Service) InspectPlugin(ctx context.Context, req api.InspectPluginRequestObject) (api.InspectPluginResponseObject, error) {
@@ -74,7 +76,7 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.activatePackage(ctx, pkg, nil); err != nil {
+	if err := s.activatePackage(ctx, pkg); err != nil {
 		return nil, err
 	}
 	view, err := s.installedByName(ctx, pkg.view.Manifest.Name)
@@ -82,7 +84,7 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 }
 
 // activatePackage switches the approved snapshot. The caller holds s.mu.
-func (s *Service) activatePackage(ctx context.Context, pkg bundle, draft *api.PluginReloadStatus) error {
+func (s *Service) activatePackage(ctx context.Context, pkg bundle) error {
 	m := pkg.view.Manifest
 	previous, err := s.q.GetInstalledPlugin(ctx, m.Name)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -143,11 +145,6 @@ func (s *Service) activatePackage(ctx context.Context, pkg bundle, draft *api.Pl
 		}
 		if bumpGeneration {
 			if err := q.BumpPluginGeneration(ctx, m.Name); err != nil {
-				return err
-			}
-		}
-		if draft != nil {
-			if err := saveDraft(ctx, q, *draft); err != nil {
 				return err
 			}
 		}
@@ -298,15 +295,14 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 		if err != nil {
 			return err
 		}
-		if deleted == 0 {
-			if _, err := q.GetPluginDraft(ctx, req.Name); err != nil {
-				return err
-			}
+		if _, ok := s.reloads[req.Name]; deleted == 0 && !ok {
+			return sql.ErrNoRows
 		}
-		return q.DeletePluginDraft(ctx, req.Name)
+		return nil
 	}); err != nil {
 		return nil, err
 	}
+	delete(s.reloads, req.Name)
 	committed = true
 	var bots []string
 	for _, grant := range grants {

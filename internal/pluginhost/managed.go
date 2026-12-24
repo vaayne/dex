@@ -3,7 +3,6 @@ package pluginhost
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +21,6 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/plugins/sdk"
 )
 
@@ -149,13 +147,20 @@ func (s *Service) scanSources(ctx context.Context, watcher *fsnotify.Watcher, na
 				names[name] = true
 			}
 		}
-		drafts, err := s.listDrafts(ctx)
+		installed, err := s.q.ListInstalledPlugins(ctx)
 		if err != nil {
 			return err
 		}
-		for _, draft := range drafts {
-			names[draft.Name] = true
+		for _, plugin := range installed {
+			if _, builtin := s.builtins[plugin.Name]; !builtin {
+				names[plugin.Name] = true
+			}
 		}
+		s.mu.RLock()
+		for name := range s.reloads {
+			names[name] = true
+		}
+		s.mu.RUnlock()
 	}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(names)) {
@@ -305,30 +310,6 @@ func checkSourceAncestors(root *os.Root, file string) error {
 	return nil
 }
 
-func (s *Service) listDrafts(ctx context.Context) ([]api.PluginReloadStatus, error) {
-	rows, err := s.q.ListPluginDrafts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]api.PluginReloadStatus, 0, len(rows))
-	for _, state := range rows {
-		var status api.PluginReloadStatus
-		if err := json.Unmarshal([]byte(state), &status); err != nil {
-			return nil, err
-		}
-		out = append(out, status)
-	}
-	return out, nil
-}
-
-func saveDraft(ctx context.Context, q *sqlc.Queries, status api.PluginReloadStatus) error {
-	data, err := json.Marshal(status)
-	if err != nil {
-		return err
-	}
-	return q.SavePluginDraft(ctx, sqlc.SavePluginDraftParams{Name: status.Name, State: string(data)})
-}
-
 func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch func(string) error) (api.PluginReloadStatus, error) {
 	status := api.PluginReloadStatus{Name: name, Files: []string{}}
 	entry, files, buildErr := s.gatherSource(name, watch)
@@ -369,7 +350,8 @@ func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch 
 	case errors.Is(buildErr, fs.ErrNotExist):
 		status.Status = "missing"
 		if status.ActiveDigest == nil {
-			return status, s.q.DeletePluginDraft(ctx, name)
+			delete(s.reloads, name)
+			return status, nil
 		}
 	case buildErr != nil:
 		status.Status, status.Error = "error", new(buildErr.Error())
@@ -386,10 +368,13 @@ func (s *Service) reloadDraft(ctx context.Context, name, approved string, watch 
 			status.Status = "active"
 			status.ActiveDigest = new(pkg.view.Digest)
 			status.ApprovedPermissions = &pkg.view.Permissions
-			return status, s.activatePackage(ctx, pkg, &status)
+			if err := s.activatePackage(ctx, pkg); err != nil {
+				return status, err
+			}
 		}
 	}
-	return status, saveDraft(ctx, s.q, status)
+	s.reloads[name] = status
+	return status, nil
 }
 
 func addsSourceHandler(candidate api.PluginManifest, prior string) bool {
@@ -660,9 +645,10 @@ func (s *Service) installSources(ctx context.Context, pkg bundle, entry string, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.activatePackage(ctx, pkg, &status); err != nil {
+	if err := s.activatePackage(ctx, pkg); err != nil {
 		return zero, errors.Join(err, finish(false))
 	}
+	s.reloads[name] = status
 	if err := finish(true); err != nil {
 		return zero, err
 	}

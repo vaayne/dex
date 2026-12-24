@@ -119,18 +119,5 @@ SELECT name, package, digest, manifest FROM plugins WHERE script IS NULL ORDER B
 -- name: SaveLegacyPluginScript :exec
 UPDATE plugins SET script = @script, manifest = @manifest, digest = @digest WHERE name = @name;
 
--- name: ListPluginDrafts :many
-SELECT state FROM plugin_drafts ORDER BY name;
-
--- name: GetPluginDraft :one
-SELECT state FROM plugin_drafts WHERE name = ?;
-
--- name: SavePluginDraft :exec
-INSERT INTO plugin_drafts (name, state) VALUES (?, ?)
-ON CONFLICT(name) DO UPDATE SET state = excluded.state;
-
--- name: DeletePluginDraft :exec
-DELETE FROM plugin_drafts WHERE name = ?;
-
 -- name: BumpPluginGeneration :exec
 UPDATE plugins SET generation = generation + 1 WHERE name = ?;

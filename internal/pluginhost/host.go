@@ -46,6 +46,7 @@ type Service struct {
 	sourceDir              string
 	sourceRoot             *os.Root
 	draftMu                sync.RWMutex
+	reloads                map[string]api.PluginReloadStatus // Protected by mu.
 	stopSources            func() error
 	// fetchClient sends dex.fetch requests after the origin check.
 	fetchClient *http.Client
@@ -64,8 +65,9 @@ type Service struct {
 // addresses. Tests pass a client for a local upstream server.
 func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir string, builtins []Builtin, client *http.Client) (*Service, error) {
 	s := &Service{
-		data: NewDataStore(conn, dataDir, DataLimits{}),
-		db:   conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now,
+		reloads: make(map[string]api.PluginReloadStatus),
+		data:    NewDataStore(conn, dataDir, DataLimits{}),
+		db:      conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now,
 		builtinSources: make(map[string]string), sourceDir: filepath.Join(dataDir, "plugins"),
 	}
 	if s.fetchClient == nil {

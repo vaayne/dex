@@ -22,7 +22,8 @@ to 16 KiB.
 The managed directory under the data directory is `plugins/`. Local edits,
 API saves, and startup scans share the same reload service. The file watcher
 waits for 250 ms of inactivity before it reloads changed Plugins. API saves
-return the reload result directly. Dex keeps the last
+return the reload result directly. Dex keeps reload status in memory and
+rebuilds it at startup from the source files and installed Plugins. Dex keeps the last
 approved manifest and script if compilation fails or a draft adds permissions.
 The Owner confirms the exact candidate digest to activate an expanded draft.
 New modules start disabled and new Tools require separate Bot grants. For

@@ -133,15 +133,6 @@ func (q *Queries) DeleteInstalledPlugin(ctx context.Context, name string) (int64
 	return result.RowsAffected()
 }
 
-const deletePluginDraft = `-- name: DeletePluginDraft :exec
-DELETE FROM plugin_drafts WHERE name = ?
-`
-
-func (q *Queries) DeletePluginDraft(ctx context.Context, name string) error {
-	_, err := q.db.ExecContext(ctx, deletePluginDraft, name)
-	return err
-}
-
 const deletePluginToolGrant = `-- name: DeletePluginToolGrant :execrows
 DELETE FROM bot_plugin_tools WHERE plugin_name = ?1 AND tool_name = ?2 AND bot_id = ?3
 `
@@ -258,17 +249,6 @@ func (q *Queries) GetInstalledPlugin(ctx context.Context, name string) (GetInsta
 		&i.Generation,
 	)
 	return i, err
-}
-
-const getPluginDraft = `-- name: GetPluginDraft :one
-SELECT state FROM plugin_drafts WHERE name = ?
-`
-
-func (q *Queries) GetPluginDraft(ctx context.Context, name string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getPluginDraft, name)
-	var state string
-	err := row.Scan(&state)
-	return state, err
 }
 
 const getPluginPackage = `-- name: GetPluginPackage :one
@@ -577,33 +557,6 @@ func (q *Queries) ListLegacyPluginPackages(ctx context.Context) ([]ListLegacyPlu
 	return items, nil
 }
 
-const listPluginDrafts = `-- name: ListPluginDrafts :many
-SELECT state FROM plugin_drafts ORDER BY name
-`
-
-func (q *Queries) ListPluginDrafts(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listPluginDrafts)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var state string
-		if err := rows.Scan(&state); err != nil {
-			return nil, err
-		}
-		items = append(items, state)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPluginSources = `-- name: ListPluginSources :many
 SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM sources WHERE plugin_name = ? ORDER BY name, id
 `
@@ -770,21 +723,6 @@ func (q *Queries) SaveLegacyPluginScript(ctx context.Context, arg SaveLegacyPlug
 		arg.Digest,
 		arg.Name,
 	)
-	return err
-}
-
-const savePluginDraft = `-- name: SavePluginDraft :exec
-INSERT INTO plugin_drafts (name, state) VALUES (?, ?)
-ON CONFLICT(name) DO UPDATE SET state = excluded.state
-`
-
-type SavePluginDraftParams struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-}
-
-func (q *Queries) SavePluginDraft(ctx context.Context, arg SavePluginDraftParams) error {
-	_, err := q.db.ExecContext(ctx, savePluginDraft, arg.Name, arg.State)
 	return err
 }
 

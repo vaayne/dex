@@ -353,11 +353,6 @@ type Plugin struct {
 	Script         []byte `json:"script"`
 }
 
-type PluginDraft struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-}
-
 type PluginKv struct {
 	PluginName string        `json:"plugin_name"`
 	Key        string        `json:"key"`
