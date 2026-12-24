@@ -1,7 +1,7 @@
-import { GitBranch, Plus, Puzzle, Rss, Webhook } from "lucide-react";
-import { AdaptiveOverlay } from "../dialog";
+import { GitBranch, Puzzle, Rss, Webhook } from "lucide-react";
+import { CapabilityActions, ManagePlugin } from "./capability-actions";
 import { Note } from "../page";
-import { WorkbenchSurface } from "./workbench";
+import { WorkbenchSearch, WorkbenchSurface } from "./workbench";
 import { eventCatalog } from "./event-catalog";
 import { useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,107 +32,140 @@ const labels = new Map([
   ["webhook", "Webhook"],
 ]);
 
-export function EventsWorkbench({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
-  const [adding, setAdding] = useState(false);
+export function EventsWorkbench({
+  heading,
+  adding,
+  close,
+  target,
+}: {
+  heading: RefObject<HTMLHeadingElement | null>;
+  adding: boolean;
+  close: () => void;
+  target?: string;
+}) {
+  const [search, setSearch] = useState("");
+  const subscriptions = useQuery({ ...listEventSubscriptionsOptions(), refetchInterval: 10000 });
+  const term = search.trim().toLowerCase();
+
+  const rows = subscriptions.data?.events.filter((item) =>
+    [item.name, item.plugin, item.botId].some((value) => value.toLowerCase().includes(term)),
+  );
+
   const [choice, setChoice] = useState<ReturnType<typeof eventCatalog>[number]>();
-  const plugins = useQuery({ ...listPluginsOptions(), enabled: adding });
+  const plugins = useQuery({ ...listPluginsOptions(), enabled: adding || !!term });
   const choices = plugins.data ? eventCatalog(plugins.data) : [];
 
   return (
     <div className="space-y-4 pb-20">
-      <div className="flex items-center justify-between gap-3">
-        <h2 tabIndex={-1} ref={heading} className="text-sm font-semibold">
-          Events
-        </h2>
-        <Button size="sm" onClick={() => setAdding(true)}>
-          <Plus aria-hidden />
-          Add Event
-        </Button>
+      <h2 ref={heading} tabIndex={-1} className="sr-only">
+        Events
+      </h2>
+      <div className="flex flex-wrap justify-between gap-2">
+        <WorkbenchSearch
+          id="events-search"
+          label="Search events"
+          placeholder="Search events…"
+          value={search}
+          onChange={setSearch}
+          className="sm:max-w-72"
+        />
+        <ManagePlugin target={target} />
       </div>
-      <WorkbenchSurface className="px-4 py-2">
-        <EventRows />
-      </WorkbenchSurface>
-      {adding ? (
-        <AdaptiveOverlay
-          title="Add Event"
-          description="Choose what you want to connect."
-          onClose={() => setAdding(false)}
-          footer={
-            <Button variant="secondary" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-          }
-        >
-          {plugins.isPending ? (
-            <Loading rows={3} />
-          ) : plugins.isError ? (
-            <Failure
-              title="Could not load connections"
-              error={plugins.error}
-              retry={() => void plugins.refetch()}
-            />
-          ) : !plugins.data.available ? (
-            <Note>The plugin host is unavailable.</Note>
-          ) : choices.length ? (
-            <div className="space-y-2">
-              {choices.map((item) => {
-                const name = item.manifest.name;
-
-                const Icon =
-                  name === "rss"
-                    ? Rss
-                    : name === "github"
-                      ? GitBranch
-                      : name === "webhook"
-                        ? Webhook
-                        : Puzzle;
-
-                return (
-                  <Button
-                    key={name}
-                    variant="outline"
-                    className="h-auto min-h-11 w-full justify-start whitespace-normal break-all"
-                    disabled={item.disabled}
-                    onClick={() => {
-                      setAdding(false);
-                      setChoice(item);
-                    }}
-                  >
-                    <Icon aria-hidden />
-                    {labels.get(name) ?? name}
-                    {item.disabled ? " (disabled in Plugins)" : null}
-                  </Button>
-                );
-              })}
-            </div>
-          ) : (
-            <Note>No connections available.</Note>
-          )}
-        </AdaptiveOverlay>
+      {subscriptions.isError ? (
+        <Failure
+          title="Could not load Events"
+          error={subscriptions.error}
+          retry={() => void subscriptions.refetch()}
+        />
+      ) : !rows ? (
+        <Loading rows={1} />
+      ) : rows.length || !term ? (
+        <WorkbenchSurface className="px-4 py-2">
+          <EventRows rows={rows} />
+        </WorkbenchSurface>
       ) : null}
+      {term && !rows?.length && !adding
+        ? choices
+            .filter((item) => item.manifest.name.toLowerCase().includes(term))
+            .map((item) => (
+              <Button
+                key={item.manifest.name}
+                variant="outline"
+                disabled={item.disabled}
+                onClick={() => setChoice(item)}
+              >
+                Add {labels.get(item.manifest.name) ?? item.manifest.name}
+              </Button>
+            ))
+        : null}
+      <CapabilityActions
+        kind="Event"
+        target={target}
+        search={search}
+        empty={rows?.length === 0 && !choices.some((item) => item.manifest.name.toLowerCase().includes(term))}
+        adding={adding}
+        close={close}
+        onInstalled={(item) => {
+          setSearch("");
+          setChoice({ manifest: item.manifest, builtin: false, disabled: !item.enabled });
+        }}
+      >
+        {plugins.isPending ? (
+          <Loading rows={3} />
+        ) : plugins.isError ? (
+          <Failure
+            title="Could not load connections"
+            error={plugins.error}
+            retry={() => void plugins.refetch()}
+          />
+        ) : !plugins.data.available ? (
+          <Note>The plugin host is unavailable.</Note>
+        ) : choices.length ? (
+          <div className="space-y-2">
+            {choices.map((item) => {
+              const name = item.manifest.name;
+
+              const Icon =
+                name === "rss" ? Rss : name === "github" ? GitBranch : name === "webhook" ? Webhook : Puzzle;
+
+              return (
+                <Button
+                  key={name}
+                  variant="outline"
+                  className="h-auto min-h-11 w-full justify-start whitespace-normal break-all"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    close();
+                    setChoice(item);
+                  }}
+                >
+                  <Icon aria-hidden />
+                  {labels.get(name) ?? name}
+                  {item.disabled ? " (disabled)" : null}
+                </Button>
+              );
+            })}
+          </div>
+        ) : (
+          <Note>No connections available.</Note>
+        )}
+      </CapabilityActions>
       {choice ? (
-        <EventEditor plugin={choice} builtin={choice.builtin} close={() => setChoice(undefined)} />
+        <EventEditor
+          plugin={choice}
+          target={target}
+          builtin={choice.builtin}
+          close={() => {
+            setSearch("");
+            setChoice(undefined);
+          }}
+        />
       ) : null}
     </div>
   );
 }
 
-function EventRows() {
-  const subscriptions = useQuery({ ...listEventSubscriptionsOptions(), refetchInterval: 10000 });
-
-  if (subscriptions.isError)
-    return (
-      <Failure
-        title="Could not load Events"
-        error={subscriptions.error}
-        retry={() => void subscriptions.refetch()}
-      />
-    );
-
-  if (!subscriptions.data) return <Loading bare rows={1} />;
-
-  const rows = subscriptions.data.events;
-
+function EventRows({ rows }: { rows: EventSubscription[] }) {
   return rows.length ? (
     <ul className="divide-y divide-border">
       {rows.map((subscription) => (
@@ -192,21 +225,27 @@ export function EventStatus({ subscription }: { subscription: EventSubscription 
 export function EventEditor({
   plugin,
   builtin,
+  target,
   subscription,
   close,
 }: {
   plugin: PluginPackageView;
   builtin: boolean;
+  target?: string;
   subscription?: EventSubscription;
   close: () => void;
 }) {
   const bots = useQuery({ ...listBotsOptions(), enabled: !subscription });
-  const [pickedBot, setPickedBot] = useState("");
+  const [pickedBot, setPickedBot] = useState(target);
 
   const botId =
     subscription?.botId ??
-    (pickedBot || bots.data?.bots.find((bot) => bot.id === "default")?.id || bots.data?.bots[0]?.id || "");
+    pickedBot ??
+    bots.data?.bots.find((bot) => bot.id === "default")?.id ??
+    bots.data?.bots[0]?.id ??
+    "";
 
+  const available = bots.data?.bots.some((bot) => bot.id === botId);
   const [name, setName] = useState(subscription?.name ?? "");
   const [enabled, setEnabled] = useState(subscription?.enabled ?? true);
   const turningOn = builtin && enabled && !subscription?.enabled;
@@ -250,7 +289,13 @@ export function EventEditor({
       label="Save Event"
       pending={save.isPending}
       error={save.error}
-      disabled={!valid || !name.trim() || !botId || (mode === "scheduled" && !validInterval)}
+      disabled={
+        !valid ||
+        !name.trim() ||
+        !botId ||
+        (!subscription && !available) ||
+        (mode === "scheduled" && !validInterval)
+      }
       onClose={close}
       onSave={() => save.mutate()}
     >
@@ -265,10 +310,14 @@ export function EventEditor({
             <Select
               id={id}
               aria-describedby={describedBy}
-              value={botId}
+              value={available ? botId : ""}
               onChange={(event) => setPickedBot(event.target.value)}
             >
-              {!botId ? <option value="">Select a Bot</option> : null}
+              {!available ? (
+                <option value="" disabled>
+                  Select a Bot
+                </option>
+              ) : null}
               {bots.data?.bots.map((bot) => (
                 <option key={bot.id} value={bot.id}>
                   {bot.name}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -92,22 +92,6 @@ const authOptions = [
   { value: "oauth", label: "Browser OAuth" },
 ] as const;
 
-function useDebouncedSearch() {
-  const [text, setText] = useState("");
-  const [q, setQuery] = useState("");
-  const trimmed = text.trim();
-
-  useEffect(() => {
-    if (trimmed === q) return;
-
-    const timer = setTimeout(() => setQuery(trimmed), 300);
-
-    return () => clearTimeout(timer);
-  }, [trimmed, q]);
-
-  return { text, setText, q, settled: trimmed === q };
-}
-
 function isMcpAttention(server: McpServer) {
   return (
     server.state === "failed" ||
@@ -188,15 +172,25 @@ export function McpWorkbench({
   servers,
   onAdd,
   extraActions,
+  renderServices,
 }: {
   scope: McpWorkbenchScope;
   heading?: Ref<HTMLHeadingElement>;
   servers?: McpServer[];
   onAdd?: AddMcpPreset;
   extraActions?: ReactNode;
+  renderServices?: (text: string, hasServers: boolean, clear: () => void) => ReactNode;
 }) {
   const botId = scope.kind === "bot" ? scope.botId : undefined;
-  const search = useDebouncedSearch();
+  const [search, setSearch] = useState("");
+  // Keep local tool names and Agent requests out of the public registry.
+  const [registryTerm, setRegistryTerm] = useState("");
+
+  function changeSearch(value: string) {
+    setSearch(value);
+    setRegistryTerm("");
+  }
+
   const inputRef = useRef<HTMLInputElement>(null);
   const list = useListKeyboard({ search: inputRef, enabled: scope.kind === "shared" });
   const [filter, setFilter] = useState("All");
@@ -205,12 +199,12 @@ export function McpWorkbench({
   const [selectedName, setSelectedName] = useState<string>();
 
   const registryQuery = useInfiniteQuery({
-    queryKey: ["mcpCatalog", search.q],
-    enabled: scope.kind === "shared" && !!search.q && search.settled,
+    queryKey: ["mcpCatalog", registryTerm],
+    enabled: scope.kind === "shared" && !!registryTerm,
     initialPageParam: "",
     queryFn: async ({ pageParam, signal }) => {
       const { data } = await searchMcpCatalog({
-        query: { q: search.q, cursor: pageParam || undefined },
+        query: { q: registryTerm, cursor: pageParam || undefined },
         signal,
         throwOnError: true,
       });
@@ -221,7 +215,7 @@ export function McpWorkbench({
   });
 
   const configured = useMemo(() => servers ?? [], [servers]);
-  const terms = search.text.trim().toLowerCase();
+  const terms = search.trim().toLowerCase();
 
   const matchingConfigured = useMemo(() => {
     const filtered = terms
@@ -297,7 +291,7 @@ export function McpWorkbench({
   return (
     <div ref={list} className="space-y-5 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
-        MCP
+        {renderServices ? "Tools" : "MCP"}
       </h2>
 
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -306,13 +300,13 @@ export function McpWorkbench({
             <WorkbenchSearch
               inputRef={inputRef}
               id="mcp-catalog-search"
-              label={scope.kind === "shared" ? "Search MCP Registry" : "Search MCP servers"}
-              placeholder={scope.kind === "shared" ? "Search servers & registry…" : "Filter Bot MCP servers…"}
-              value={search.text}
-              onChange={search.setText}
+              label={scope.kind === "shared" ? "Search tools" : "Search MCP servers"}
+              placeholder={scope.kind === "shared" ? "Search tools and services…" : "Filter Bot MCP servers…"}
+              value={search}
+              onChange={changeSearch}
             />
           </div>
-          {scope.kind === "shared" && presetsExpanded ? (
+          {scope.kind === "shared" && presetsExpanded && !terms ? (
             <Select
               aria-label="MCP category"
               className="h-8 rounded-lg border-input bg-popover text-xs sm:w-48"
@@ -341,6 +335,7 @@ export function McpWorkbench({
         </div>
       </div>
 
+      {renderServices?.(search, visibleServers.length > 0, () => changeSearch(""))}
       {failedServers.length > 0 && statusFilter !== "ready" && statusFilter !== "off" ? (
         <AttentionBanner
           tone="negative"
@@ -380,7 +375,7 @@ export function McpWorkbench({
               ))}
             </ul>
           </WorkbenchSurface>
-        ) : servers ? (
+        ) : servers && !renderServices ? (
           <WorkbenchEmpty
             icon={<Plug className="size-4" />}
             title={
@@ -413,7 +408,7 @@ export function McpWorkbench({
                   className="rounded-lg px-3"
                   onClick={() => {
                     setStatusFilter("all");
-                    search.setText("");
+                    changeSearch("");
                   }}
                 >
                   Clear filters
@@ -426,26 +421,30 @@ export function McpWorkbench({
 
       {scope.kind === "shared" && onAdd ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <div>
-              <h3 className="text-sm font-medium text-foreground">Official presets</h3>
-              <p className="text-xs text-muted-foreground">
-                {presetCount} preconfigured servers, or search the MCP Registry above.
-              </p>
+          {terms ? (
+            <Button size="sm" variant="outline" onClick={() => setRegistryTerm(search.trim())}>
+              Search MCP Registry
+            </Button>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <div>
+                <h3 className="text-sm font-medium text-foreground">Official presets</h3>
+                <p className="text-xs text-muted-foreground">{presetCount} preconfigured MCP servers.</p>
+              </div>
+              {filter === "All" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-lg px-3 text-xs"
+                  aria-expanded={presetsExpanded}
+                  onClick={() => setShowPresets((open) => !open)}
+                >
+                  {presetsExpanded ? "Hide presets" : `Browse official presets (${presetCount})`}
+                </Button>
+              ) : null}
             </div>
-            {!terms && filter === "All" ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-lg px-3 text-xs"
-                aria-expanded={presetsExpanded}
-                onClick={() => setShowPresets((open) => !open)}
-              >
-                {presetsExpanded ? "Hide presets" : `Browse official presets (${presetCount})`}
-              </Button>
-            ) : null}
-          </div>
+          )}
 
           {presetsExpanded && groups.length ? (
             <section className="space-y-5" aria-label="Official presets">
@@ -520,7 +519,7 @@ export function McpWorkbench({
             </section>
           ) : null}
 
-          {search.settled && search.q ? (
+          {registryTerm ? (
             <section className="space-y-3" aria-label="MCP Registry results">
               <h3 className="dex-section-label font-display text-base font-semibold text-foreground">
                 MCP Registry
@@ -620,6 +619,9 @@ function McpServerRow({
               <span className="font-mono text-sm font-medium text-foreground">{server.name}</span>
               {botId || server.overrides ? (
                 <ScopeBadge scope={server.scope} overrides={server.overrides} />
+              ) : null}
+              {!botId ? (
+                <span className="text-xs text-muted-foreground">MCP · {server.tools.length} tools</span>
               ) : null}
               {server.transport ? <Mono>{server.transport}</Mono> : null}
             </span>

@@ -37,7 +37,52 @@ import { useConfigEditor } from "./config-editor";
 import { PluginSourceViewer, readPluginUpload } from "./plugin-source";
 import { WorkbenchEmpty, WorkbenchSearch, WorkbenchSurface } from "./workbench";
 
-function useRefreshPlugins() {
+export function UploadButtons({ pending, upload }: { pending: boolean; upload: (files: File[]) => void }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const directoryInput = useRef<HTMLInputElement>(null);
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {(
+        [
+          { label: "file", ref: fileInput, Icon: Upload },
+          { label: "directory", ref: directoryInput, Icon: FolderOpen },
+        ] as const
+      ).map(({ label, ref, Icon }) => (
+        <div key={label}>
+          <Button
+            aria-label={`Upload ${label}`}
+            variant="outline"
+            size="sm"
+            className="rounded-lg max-sm:min-h-11"
+            disabled={pending}
+            onClick={() => ref.current?.click()}
+          >
+            <Icon aria-hidden />
+            Upload {label}
+          </Button>
+          <input
+            ref={ref}
+            aria-label={`Upload a plugin ${label}`}
+            type="file"
+            accept={label === "file" ? ".ts,.js" : undefined}
+            webkitdirectory={label === "directory" ? "" : undefined}
+            disabled={pending}
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = "";
+
+              if (files.length) upload(files);
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function useRefreshPlugins() {
   const client = useQueryClient();
 
   return () =>
@@ -50,14 +95,18 @@ function useRefreshPlugins() {
     ]);
 }
 
-export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingElement | null> }) {
+export function PluginsWorkbench({
+  heading,
+  initialSearch,
+}: {
+  initialSearch?: string;
+  heading?: RefObject<HTMLHeadingElement | null>;
+}) {
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const refresh = useRefreshPlugins();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch ?? "");
   const inputRef = useRef<HTMLInputElement>(null);
   const list = useListKeyboard({ search: inputRef });
-  const fileInput = useRef<HTMLInputElement>(null);
-  const directoryInput = useRef<HTMLInputElement>(null);
 
   const install = useMutation({
     mutationFn: async (source: PluginPackageInput | File[]) =>
@@ -84,8 +133,8 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
 
   return (
     <div ref={list} className="space-y-5 pb-20">
-      <h2 ref={heading} tabIndex={-1} className="sr-only">
-        Plugins
+      <h2 ref={heading} tabIndex={-1} className="text-sm font-semibold">
+        Manage Plugin
       </h2>
       {query.isPending ? <Loading rows={3} /> : null}
       {query.isError ? (
@@ -104,43 +153,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
               onChange={setSearch}
               className="max-w-72"
             />
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { label: "file", ref: fileInput, Icon: Upload },
-                  { label: "directory", ref: directoryInput, Icon: FolderOpen },
-                ] as const
-              ).map(({ label, ref, Icon }) => (
-                <div key={label}>
-                  <Button
-                    aria-label={`Upload ${label}`}
-                    variant="outline"
-                    size="sm"
-                    className="rounded-lg max-sm:min-h-11"
-                    disabled={install.isPending}
-                    onClick={() => ref.current?.click()}
-                  >
-                    <Icon aria-hidden />
-                    Upload {label}
-                  </Button>
-                  <input
-                    ref={ref}
-                    aria-label={`Upload a plugin ${label}`}
-                    type="file"
-                    accept={label === "file" ? ".ts,.js" : undefined}
-                    webkitdirectory={label === "directory" ? "" : undefined}
-                    disabled={install.isPending}
-                    hidden
-                    onChange={(event) => {
-                      const files = Array.from(event.target.files ?? []);
-                      event.target.value = "";
-
-                      if (files.length) install.mutate(files);
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
+            <UploadButtons pending={install.isPending} upload={(files) => install.mutate(files)} />
           </div>
           {install.isPending ? <Loading label="Installing plugin" bare rows={1} /> : null}
           {install.isError ? <Failure title="Could not install plugin" error={install.error} /> : null}

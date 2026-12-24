@@ -41,6 +41,7 @@ import { newId } from "../lib/utils";
 import { GoogleMcpClientFields, reusedClientSecret, type GoogleClientForm } from "./google-mcp-client";
 import { McpWorkbench } from "../components/integrations/mcp-workbench";
 import { EventsWorkbench } from "../components/integrations/events-workbench";
+import { ToolServices } from "../components/integrations/tool-services";
 import { PluginsWorkbench } from "../components/integrations/plugins-workbench";
 import { SecretsWorkbench } from "../components/integrations/secrets-workbench";
 import { SkillsWorkbench } from "../components/integrations/skills-workbench";
@@ -51,9 +52,15 @@ const vaultName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 type AddIntegration = "mcp" | "skill";
 
-export type IntegrationsSearch = { section?: IntegrationSection; add?: AddIntegration; target?: string };
+export type IntegrationsSearch = {
+  section?: IntegrationSection;
+  add?: AddIntegration;
+  target?: string;
+  plugin?: string;
+};
 
 export function IntegrationsPage({
+  plugin,
   section,
   add,
   target,
@@ -65,11 +72,15 @@ export function IntegrationsPage({
   onAdd: () => void;
   onClose: () => void;
 }) {
-  const mode: IntegrationSection = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "mcp");
+  const mode =
+    add === "skill" ? "skills" : add === "mcp" || !section || section === "mcp" ? "tools" : section;
+
+  const [adding, setAdding] = useState(false);
+  const addLabel = mode === "events" ? "Add Event" : "Add Tool";
 
   const query = useQuery({
     ...getSharedIntegrationsOptions(),
-    enabled: mode === "mcp" || mode === "skills",
+    enabled: mode === "tools" || mode === "skills",
     refetchOnMount: "always",
   });
 
@@ -120,46 +131,37 @@ export function IntegrationsPage({
     onAdd();
   }
 
-  const sharedServers = query.data?.servers ?? [];
-  const sharedSkills = query.data?.skills ?? [];
-
-  const mcpAttention = sharedServers.filter(
-    (server) =>
-      server.state === "failed" ||
-      Boolean(server.error) ||
-      (server.state !== "disabled" && (server.oauth === "reauthorize" || server.oauth === "authorize")),
-  ).length;
-
-  const pageDescription =
-    mode === "mcp"
-      ? query.data
-        ? `${sharedServers.length} shared ${sharedServers.length === 1 ? "server" : "servers"}${mcpAttention ? ` · ${mcpAttention} ${mcpAttention === 1 ? "needs" : "need"} attention` : ""}`
-        : "Shared Streamable HTTP MCP servers, presets, and browser OAuth grants."
-      : mode === "skills"
-        ? query.data
-          ? `${sharedSkills.length} shared ${sharedSkills.length === 1 ? "skill" : "skills"} · Inspect SKILL.md files or install from the catalog.`
-          : "Shared skills and Skill catalog."
-        : mode === "events"
-          ? "Connect a feed, repository, or webhook to a Bot."
-          : mode === "plugins"
-            ? "Manage Event and Tool plugins, shared Tool settings, and credentials."
-            : "Shared encrypted vault secrets and 1Password CLI configuration.";
-
   return (
     <FramedPage
       headerTitle="Integrations"
       title="Integrations"
-      description={pageDescription}
+      description={
+        mode === "plugins"
+          ? "Manage shared plugins. Upload a new version to update an existing plugin."
+          : undefined
+      }
       wide
-      toolbar={<IntegrationTabs shared mode={mode} onSectionChange={onSectionChange} />}
+      toolbar={
+        <IntegrationTabs
+          shared
+          mode={mode === "plugins" ? "tools" : mode}
+          onSectionChange={(next) => {
+            setAdding(false);
+            onSectionChange(next);
+          }}
+        />
+      }
       actions={
-        mode === "mcp" ? (
+        mode === "tools" || mode === "events" ? (
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Add MCP server"
+            aria-label={addLabel}
             className="size-11 rounded-lg sm:hidden"
-            onClick={(event) => openMcp(event.currentTarget)}
+            onClick={(event) => {
+              mcpTrigger.current = event.currentTarget;
+              setAdding(true);
+            }}
           >
             <Plus aria-hidden />
           </Button>
@@ -173,7 +175,7 @@ export function IntegrationsPage({
           >
             <Plus aria-hidden />
           </Button>
-        ) : mode === "plugins" || mode === "events" ? null : (
+        ) : mode === "plugins" ? null : (
           <Button
             variant="ghost"
             size="icon"
@@ -186,15 +188,18 @@ export function IntegrationsPage({
         )
       }
       contentActions={
-        mode === "mcp" ? (
+        mode === "tools" || mode === "events" ? (
           <Button
             size="sm"
-            aria-label="Add MCP server"
+            aria-label={addLabel}
             className="rounded-lg px-3"
-            onClick={(event) => openMcp(event.currentTarget)}
+            onClick={(event) => {
+              mcpTrigger.current = event.currentTarget;
+              setAdding(true);
+            }}
           >
             <Plus aria-hidden />
-            <span>Add MCP server</span>
+            <span>{addLabel}</span>
           </Button>
         ) : mode === "skills" ? (
           <Button
@@ -206,7 +211,7 @@ export function IntegrationsPage({
             <Plus aria-hidden />
             <span>New skill</span>
           </Button>
-        ) : mode === "plugins" || mode === "events" ? null : (
+        ) : mode === "plugins" ? null : (
           <Button
             size="sm"
             aria-label="Add secret"
@@ -220,9 +225,14 @@ export function IntegrationsPage({
       }
     >
       {mode === "events" ? (
-        <EventsWorkbench heading={eventsHeading} />
+        <EventsWorkbench
+          heading={eventsHeading}
+          adding={adding}
+          close={() => setAdding(false)}
+          target={target}
+        />
       ) : mode === "plugins" ? (
-        <PluginsWorkbench heading={pluginsHeading} />
+        <PluginsWorkbench key={plugin} initialSearch={plugin} heading={pluginsHeading} />
       ) : mode === "secrets" ? (
         <SecretsWorkbench
           scope={{ kind: "shared" }}
@@ -241,12 +251,27 @@ export function IntegrationsPage({
           ) : null}
           {query.data ? <Configuration extensions={{ warnings: query.data.errors, errors: [] }} /> : null}
           {query.isPending ? <Loading /> : null}
-          {mode === "mcp" ? (
+          {mode === "tools" ? (
             <McpWorkbench
               scope={{ kind: "shared" }}
               heading={mcpHeading}
               servers={query.data?.servers}
               onAdd={openMcp}
+              renderServices={(search, hasServers, clear) => (
+                <ToolServices
+                  search={search}
+                  hasServers={hasServers}
+                  clear={clear}
+                  adding={adding}
+                  close={() => setAdding(false)}
+                  target={target}
+                  onMcp={() => {
+                    setAdding(false);
+                    setDraft(undefined);
+                    onAdd();
+                  }}
+                />
+              )}
             />
           ) : (
             <SkillsWorkbench

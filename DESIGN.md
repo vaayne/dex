@@ -739,8 +739,9 @@ sets the order of the shell and workspace changes.
   together. Place Quick Connect below each list. Open add and edit forms in
   a 480px right drawer. Below 40 rem, use a full-screen sheet.
   Keep Bot defaults and a compact Workspace row in native clients.
-- **Integrations.** Use `MCP | Skills | Events | Plugins | Secrets` in shared
+- **Integrations.** Use `Tools | Events | Skills | Secrets` in shared
   Integrations. Keep the four Bot tabs for MCP, Skills, Plugins, and Secrets.
+  Group MCP and plugin services in Tools. Open Manage Plugin from Tools or Events.
   Use Events for subscriptions
   and Tools for operations that Bots can call. Label subscription actions
   `Add Event`, `Edit Event`, and `View Event`. Keep `/settings/secrets` and

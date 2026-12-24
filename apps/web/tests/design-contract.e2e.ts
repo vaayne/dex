@@ -1733,7 +1733,7 @@ test("Integration section buttons support keyboard navigation and preserve the r
   await browser.keyboard.press("Space");
   await expect(skills).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => new URL(await browser.url()).searchParams.get("section")).toBe("skills");
-  await expect(sections.getByRole("button", "MCP")).toHaveAttribute("aria-pressed", "false");
+  await expect(sections.getByRole("button", "Tools")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("Integrations pages use flat single-layer cards and aligned controls across all four tabs", async ({
@@ -1743,9 +1743,9 @@ test("Integrations pages use flat single-layer cards and aligned controls across
   await browser.setViewport({ width: 1280, height: 800 });
 
   const tabs = [
-    { section: "mcp", buttonLabel: "Add MCP server" },
+    { section: "tools", buttonLabel: "Add Tool" },
     { section: "skills", buttonLabel: "New skill" },
-    { section: "plugins", buttonLabel: "Upload directory" },
+    { section: "events", buttonLabel: "Add Event" },
     { section: "secrets", buttonLabel: "Add secret" },
   ] as const;
 
@@ -1798,7 +1798,7 @@ test("Integrations pages use flat single-layer cards and aligned controls across
       };
     }, buttonLabel);
 
-    if (section === "plugins") expect(metrics.surfaces, "plugins share one list surface").toBe(1);
+    if (section === "events") expect(metrics.surfaces, "events share one list surface").toBe(1);
     expect(metrics.nestedTrays, `${section} has no nested Tray wrappers`).toBe(0);
     expect(metrics.nestedInsetCards, `${section} has no nested InsetCard inside WorkbenchSurface`).toBe(0);
     expect(metrics.ctaInTitlebar, `${section} desktop CTA sits in content header, not pane titlebar`).toBe(
@@ -1847,7 +1847,7 @@ test("Integrations pages use flat single-layer cards and aligned controls across
   await app.open("/integrations?section=mcp");
 
   const mobile = await browser.evaluate(() => {
-    const btn = [...document.querySelectorAll<HTMLElement>('button[aria-label="Add MCP server"]')].find(
+    const btn = [...document.querySelectorAll<HTMLElement>('button[aria-label="Add Tool"]')].find(
       (el) => el.getBoundingClientRect().width > 0,
     );
 
