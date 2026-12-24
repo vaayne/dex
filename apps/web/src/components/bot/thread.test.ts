@@ -738,8 +738,10 @@ test("child, Task, and Artifact cards stay outside a running or completed proces
   for (const { running, html } of states) {
     const endOfPanel = html.indexOf("dex-process-collapse");
 
-    expect(html.match(/data-slot="process-card"/g)).toHaveLength(1);
-    expect(html).toContain(running ? "Thinking next step…" : "Worked · 3 steps");
+    expect(html.match(/data-slot="process-card"/g)).toHaveLength(2);
+    expect(html).toContain("The checks are complete.");
+    expect(html).toContain("Worked · 1 step");
+    expect(html).toContain(running ? "Thinking next step…" : "Worked · 2 steps");
 
     for (const label of [
       'aria-label="Child session: Inspect checks"',
