@@ -167,7 +167,8 @@ type Service struct {
 	rebind         map[string]*sync.RWMutex // One fence per bot; see botFence.
 	coordinationMu sync.Mutex               // delivery registry, worker registration, and Run shutdown
 
-	dispatchRetry retryBackoff
+	admissionTimeout time.Duration
+	dispatchRetry    retryBackoff
 
 	maintenanceMu    sync.Mutex
 	maintenanceTimer *time.Timer
@@ -866,10 +867,26 @@ func forkOrigin(r sqlc.GetSessionDetailsRow) *Origin {
 }
 
 // admit crosses the durable admission boundary with a stable request ID.
-func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (resultErr error) {
+func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow) (resultErr error) {
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(parent, cmp.Or(s.admissionTimeout, 90*time.Second))
+	defer cancel()
+	startedAt := time.Now()
+	var stage atomic.Value
+	stage.Store("prepare")
+	logAttempt := func(phase, reason string) {
+		receiptTrace(p.SessionID, p.ID).WarnContext(ctx, "session input", "agent", p.BotID, "phase", phase, "stage", stage.Load(), "reason", reason, "elapsed_ms", time.Since(startedAt).Milliseconds())
+	}
+	slow := time.AfterFunc(5*time.Second, func() { logAttempt("admission_slow", "in_progress") })
+	defer func() {
+		slow.Stop()
+		if ctx.Err() == context.DeadlineExceeded && parent.Err() == nil {
+			logAttempt("admission_timeout", "deadline")
+		}
+	}()
+
 	// The fence covers the bot read, native creation, preparation, and the admission marker, so
 	// a change of the default Runner never sees this input half admitted. The retry after a
 	// change wakes it again.
@@ -898,11 +915,10 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		case !conv.ExecutionID.Valid:
 			reason = "initialization"
 		}
-		started := time.Now()
 		trace.InfoContext(ctx, "session input", "phase", "admission_attempt", "reason", reason, "queued_ms", max(0, s.now().UnixMilli()-p.CreatedAt))
 		defer func() {
 			err := cmp.Or(admissionErr, resultErr)
-			trace.InfoContext(ctx, "session input", "phase", "admission_attempt_ended", "reason", admissionRetryReason(err), "elapsed_ms", time.Since(started).Milliseconds())
+			trace.InfoContext(ctx, "session input", "phase", "admission_attempt_ended", "reason", admissionRetryReason(err), "elapsed_ms", time.Since(startedAt).Milliseconds())
 		}()
 	}
 	if conv.AbortPending != 0 {
@@ -914,7 +930,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	var eventModelErr error
 	if eventOrigin != "" {
 		if err := checkSortingInput(ctx, s.q, conv, originReceipt); err != nil {
-			return s.admissionError(ctx, p.ID, err)
+			return s.admissionError(parent, p.ID, err)
 		}
 		options, err = s.eventOptions(ctx, s.q, bot, conv)
 		if errors.Is(err, ErrNoModel) || errors.Is(err, engine.ErrModelsPending) {
@@ -929,18 +945,20 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		options, err = s.admissionOptions(ctx, s.q, bot, conv)
 	}
 	if err != nil {
-		return s.admissionError(ctx, p.ID, err)
+		return s.admissionError(parent, p.ID, err)
 	}
 	if p.Source == db.SourceDream {
 		options.Instructions = dream.Instructions(p.BotID, bot.Instructions)
 	}
 	ref := engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}
 	if !conv.ExecutionID.Valid {
+		stage.Store("create_execution")
 		ref, err = s.createExecution(ctx, conv.ID, conv.BotID, options)
 		if err != nil {
 			return err
 		}
 	}
+	stage.Store("prepare_input")
 	current, err := pendingInput(ctx, s.q, p.ID)
 	if errors.Is(err, errInputSettled) {
 		return nil
@@ -949,13 +967,14 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return err
 	}
 	if p.Source == db.SourceReset {
+		stage.Store("reset")
 		if err = s.engine.Reset(ctx, ref, p.ID, current.Content); err != nil {
-			return s.admissionError(ctx, p.ID, err)
+			return s.admissionError(parent, p.ID, err)
 		}
 		if err = s.markAdmitted(ctx, p.ID); err != nil {
 			return err
 		}
-		return s.settle(ctx, p.ID, engine.Outcome{Status: "done"})
+		return s.settle(parent, p.ID, engine.Outcome{Status: "done"})
 	}
 	if current.Source == db.SourceUser && current.Content == "" && current.Attachments == "null" && current.AdmittedAt.Valid {
 		recovered, err := s.engine.RecoveryOutcome(ctx, ref, p.ID)
@@ -963,12 +982,12 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return err
 		}
 		if recovered.State == engine.RecoveryAbsent {
-			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: "interrupted"})
+			return s.settle(parent, p.ID, engine.Outcome{Status: "unanswered", Reason: "interrupted"})
 		}
 	}
 	var attachments []engine.Attachment
 	if err = json.Unmarshal([]byte(current.Attachments), &attachments); err != nil {
-		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
+		return s.settle(parent, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	input, err := inputForSession(ctx, s.q, conv, options)
 	if err != nil {
@@ -1069,21 +1088,33 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			if errors.Is(err, errInputSettled) {
 				return nil
 			}
-			return s.admissionError(ctx, p.ID, err)
+			return s.admissionError(parent, p.ID, err)
 		}
+		stage.Store("steer")
 		outcome, steerErr := s.engine.SteerDexOARInput(ctx, ref, input)
-		if steerErr == nil && outcome.Kind == "accepted" {
+		accepted := steerErr == nil && outcome.Kind == "accepted"
+		if accepted {
 			if err := s.engine.RecordCLISteer(ctx, ref, input); err != nil {
-				slog.WarnContext(ctx, "record CLI steer", "session", conv.ID, "id", p.ID, "reason", err.Error())
+				slog.WarnContext(ctx, "record CLI steer", "session", conv.ID, "reason", err.Error())
 			}
-			if err := s.markAdmitted(ctx, p.ID); err != nil {
+		}
+		// A shutdown can cancel the attempt after the CLI receives the input.
+		receiptCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer finish()
+		if errors.Is(steerErr, engine.ErrSteerUnknown) {
+			admissionErr = steerErr
+			return s.settle(receiptCtx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.ErrSteerUnknown.Error()})
+		}
+		if accepted {
+			if err := s.markAdmitted(receiptCtx, p.ID); err != nil {
 				return err
 			}
 			s.activityChanged()
-			return s.settle(ctx, p.ID, engine.Outcome{Status: "done"})
+			return s.settle(receiptCtx, p.ID, engine.Outcome{Status: "done"})
 		}
 		input.WhenBusy = "followUp"
 	}
+	stage.Store("submit")
 	sub, err := s.engine.Submit(ctx, ref, input)
 	if errors.Is(err, engine.ErrCLIQueueFull) {
 		admissionErr = err
@@ -1096,15 +1127,16 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return nil
 		}
 		if taskWake && errors.Is(err, ErrNoModel) {
-			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: tasksvc.DeliveryModelMissing})
+			return s.settle(parent, p.ID, engine.Outcome{Status: "unanswered", Reason: tasksvc.DeliveryModelMissing})
 		}
 		// Other busy inputs stay pending for settlement or the delivery backoff.
 		if eventOrigin == "" && !taskWake && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
 			// A rejected input is final. Retrying it would run it after the current run.
-			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: rejectedBusy})
+			return s.settle(parent, p.ID, engine.Outcome{Status: "unanswered", Reason: rejectedBusy})
 		}
-		return s.admissionError(ctx, p.ID, err)
+		return s.admissionError(parent, p.ID, err)
 	}
+	stage.Store("record_receipt")
 	if !taskWake && s.channelAdmission != nil {
 		s.channelAdmission(p.BotID, current.Origin, p.ID, sub)
 	}

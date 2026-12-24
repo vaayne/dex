@@ -13,7 +13,8 @@ import { Field, Input, Select } from "../form";
 import { buttonVariants } from "../ui/button";
 import { StatusBadge } from "../ui/status-badge";
 import { Switch } from "../ui/switch";
-import { ConfigField, ConfigSchema, parseConfig, PluginEditDialog } from "./plugin-form";
+import { PluginEditDialog } from "./plugin-form";
+import { useConfigEditor } from "./config-editor";
 
 export function SourceRows({ plugin }: { plugin: string }) {
   const sources = useQuery({ ...listSourcesOptions(), refetchInterval: 10000 });
@@ -95,7 +96,8 @@ export function SourceEditor({
 
   const [name, setName] = useState(source?.name ?? "");
   const [enabled, setEnabled] = useState(source?.enabled ?? true);
-  const [config, setConfig] = useState(JSON.stringify(source?.config ?? {}, null, 2));
+  const settings = plugin.manifest.sources?.config;
+  const { config, valid, editor } = useConfigEditor(settings?.schema, source?.config);
   const [mode, setMode] = useState<SourceProcessing["mode"]>(source?.processing.mode ?? "collect");
   const [seconds, setSeconds] = useState(source?.processing.intervalSeconds ?? 1800);
   const client = useQueryClient();
@@ -106,7 +108,7 @@ export function SourceEditor({
       const processing: SourceProcessing =
         mode === "scheduled" ? { mode, intervalSeconds: seconds } : { mode };
 
-      const body = { name: name.trim(), enabled, config: parseConfig(config), processing };
+      const body = { name: name.trim(), enabled, config, processing };
 
       return source
         ? updateSource({ path: { sourceId: source.id }, body, throwOnError: true })
@@ -125,7 +127,7 @@ export function SourceEditor({
       label="Save Source"
       pending={save.isPending}
       error={save.error}
-      disabled={!name.trim() || !botId || (mode === "scheduled" && !validInterval)}
+      disabled={!valid || !name.trim() || !botId || (mode === "scheduled" && !validInterval)}
       onClose={close}
       onSave={() => save.mutate()}
     >
@@ -135,7 +137,7 @@ export function SourceEditor({
         )}
       </Field>
       {!source ? (
-        <Field label="Bot" hint="Dex creates a dedicated Event Session for this Bot.">
+        <Field label="Bot">
           {({ id, describedBy }) => (
             <Select
               id={id}
@@ -156,13 +158,17 @@ export function SourceEditor({
       {bots.isError ? (
         <Failure title="Could not load Bots" error={bots.error} retry={() => void bots.refetch()} />
       ) : null}
+      {editor}
+      {settings?.secrets.length ? (
+        <p className="break-words rounded-lg bg-muted p-3 text-sm">
+          {source ? "Close this editor" : "Save, then select View Source"} to set credentials separately (
+          {settings.secrets.join(", ")}).
+        </p>
+      ) : null}
       <label className="flex items-center gap-2 text-sm dex-touch-row">
         <Switch checked={enabled} onCheckedChange={setEnabled} /> Enable subscription
       </label>
-      <Field
-        label="Event processing"
-        hint="Processing runs in the Event Session and can report relevant events to Main."
-      >
+      <Field label="Event processing" hint="Choose when the Bot processes new events.">
         {({ id, describedBy }) => (
           <Select
             id={id}
@@ -193,12 +199,6 @@ export function SourceEditor({
           )}
         </Field>
       ) : null}
-      <ConfigField
-        value={config}
-        change={setConfig}
-        hint="Store credentials separately after saving the subscription."
-      />
-      <ConfigSchema schema={plugin.manifest.sources?.config.schema} />
     </PluginEditDialog>
   );
 }

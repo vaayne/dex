@@ -62,6 +62,8 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		return nil, err
 	}
 	defer release()
+	slow := warnSlow(ref, "lookup_request")
+	defer func() { slow.Stop() }()
 	// Replay must not change settings or reclassify an existing execution.
 	var existing *durable.SubmissionRecord
 	var agent *harness.AgentState
@@ -118,10 +120,14 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		if input.CLI && eventExtension(input.Origin) != "" {
 			return nil, fmt.Errorf("%w: event inputs require a native model", ErrInvalidInput)
 		}
+		slow.Stop()
+		slow = warnSlow(ref, "prepare_input")
 		inputDirectory, err := a.prepareInput(ctx, ref, &input)
 		if err != nil {
 			return nil, err
 		}
+		slow.Stop()
+		slow = warnSlow(ref, "native_admit")
 		kind := inputEntryKind(input)
 		whenBusy := durable.WhenBusy(cmp.Or(input.WhenBusy, string(durable.WhenBusyFollowUp)))
 		edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
@@ -231,6 +237,8 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			return nil, err
 		}
 	}
+	slow.Stop()
+	slow = warnSlow(ref, "activity_watch")
 	return a.settleSubmission(ctx, ref, conversation, input, native), nil
 }
 
@@ -419,6 +427,7 @@ func (a *Bots) clearMissingThinking(input *Input) {
 
 // An action keeps the saved selection unless it switches from CLI.
 func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) error {
+	defer warnSlow(ref, "configure_api").Stop()
 	a.clearMissingThinking(&input)
 	change := a.botChange(ctx, ref, input.Options)
 	edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))

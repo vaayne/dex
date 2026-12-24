@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Pi-in-Go/PiG/ai"
@@ -517,6 +518,13 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 		errs := []string{}
 		return skillsText(target.skillsContext(renderCtx, input.Env, cwd, &errs, synced)), nil
 	}}}
+	// Leave time for native recovery even if several servers stall in sequence.
+	budget := time.Minute
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)*2/3)
+	}
+	mcpCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	names := map[string]bool{}
 	for index, entry := range s.servers {
 		if ctx.Err() != nil {
@@ -526,7 +534,12 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 		if entry.config.Disabled {
 			continue
 		}
-		client, tools, err := a.connect(ctx, entry, s.env, secrets)
+		if mcpCtx.Err() != nil {
+			loaded.Servers[index].State = "failed"
+			loaded.Servers[index].Error = "MCP startup timed out; reload to connect again"
+			continue
+		}
+		client, tools, err := a.connect(mcpCtx, entry, s.env, secrets)
 		if err != nil {
 			loaded.Servers[index].State = "failed"
 			loaded.Servers[index].Error = mcpFailure(err)
@@ -558,6 +571,9 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 	return loaded, nil
 }
 func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[string]string, secrets vault.Snapshot) (*mcp.Client, []*durable.ToolRegistration, error) {
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	defer warnSlow(Ref{BotID: a.botID}, "mcp_connect", "server", entry.info.Name).Stop()
 	c := entry.config
 	client := mcp.NewClient(mcp.ClientOptions{Name: "dex", Version: "1", RequestTimeoutMs: 30000})
 	var transport mcp.Transport
@@ -624,7 +640,18 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		}
 		transport = mcp.NewStdioTransport(mcp.StdioTransportOptions{Command: c.Command, Args: c.Args, Cwd: cwd, Env: vars, InheritEnv: new(false), Stderr: "pipe"})
 	}
-	if _, err := client.Connect(ctx, transport); err != nil {
+	// PiG sends notifications/initialized synchronously with a background
+	// context. Close the transport to interrupt that send during startup.
+	// Stdio must finish starting its child before Close can reap it.
+	var stop func() bool
+	if httpTransport, ok := transport.(*mcp.StreamableHTTPTransport); ok {
+		stop = context.AfterFunc(ctx, func() { _ = httpTransport.Close() })
+	}
+	_, err := client.Connect(ctx, transport)
+	if stop != nil && !stop() {
+		err = ctx.Err()
+	}
+	if err != nil {
 		_ = client.Close()
 		return nil, nil, err
 	}

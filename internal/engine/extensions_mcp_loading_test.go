@@ -2,7 +2,11 @@ package engine
 
 import (
 	"context"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,5 +154,80 @@ func waitMCPLoadingFile(ctx context.Context, path string) error {
 			return fmt.Errorf("wait for %s: %w (last observation: %w)", path, context.Cause(ctx), err)
 		case <-time.After(5 * time.Millisecond):
 		}
+	}
+}
+
+func TestUserCancelledMCPReloadReleasesBot(t *testing.T) {
+	t.Parallel()
+	// Given an HTTP server that accepts initialize but never acknowledges the notification.
+	entered, release := make(chan struct{}, 2), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var msg struct {
+			Method string `json:"method"`
+			ID     int    `json:"id"`
+		}
+		if err := json.UnmarshalRead(r.Body, &msg); err != nil {
+			t.Error(err)
+			return
+		}
+		switch msg.Method {
+		case "initialize":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"slow","version":"1"}}}`, msg.ID)
+		case "notifications/initialized":
+			entered <- struct{}{}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+			w.WriteHeader(http.StatusAccepted)
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	dir := t.TempDir()
+	store := testMCPStore(t, dir)
+	bots := coreEngine(t, Config{DataDir: dir, MCPServers: store})
+	ref := coreCreate(t, bots, "alpha", coreOptions("echo"))
+	testSetMCP(t, store, "alpha", "slow", serverConfig{Type: "http", URL: server.URL})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- bots.Reload(ctx, "alpha") }()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("reload missed initialization: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("initialize did not arrive")
+	}
+	// When the caller cancels during the stalled notification.
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("reload: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled reload still owns the bot")
+	}
+	// Then another reload can publish the Bot even with multiple stalled servers.
+	testSetMCP(t, store, "alpha", "slow2", serverConfig{Type: "http", URL: server.URL})
+	retry, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	if err := bots.Reload(retry, "alpha"); err != nil {
+		t.Fatalf("reload with slow servers: %v", err)
+	}
+	info, err := bots.Extensions(t.Context(), "alpha")
+	if err != nil || len(info.Servers) != 2 || info.Servers[0].State != "failed" || info.Servers[1].State != "failed" {
+		t.Fatalf("MCP status: %+v %v", info.Servers, err)
+	}
+	sub := coreSubmit(t, bots, ref, "after-reload", "hello", "echo")
+	if out, err := sub.Wait(t.Context()); err != nil || out.Status != "done" {
+		t.Fatalf("after reload: %+v %v", out, err)
 	}
 }

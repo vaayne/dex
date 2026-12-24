@@ -6,6 +6,9 @@ export default definePlugin({
     config: {
       schema: {
         type: "object",
+        properties: {
+          limit: { title: "Result limit", type: "integer", minimum: 1, maximum: 10, default: 3 },
+        },
       },
       secrets: ["token"],
     },
