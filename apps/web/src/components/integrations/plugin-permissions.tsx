@@ -23,7 +23,6 @@ function capabilities(view: PermissionView | undefined, module: ModuleName): str
       sources?.fetch?.origins.flatMap((origin) => [`GET ${origin}`, `HEAD ${origin}`]) ??
       []),
     ...((fetch ?? sources?.fetch)?.allowPrivateNetwork ? ["Private network access"] : []),
-    ...(settings?.artifacts?.write ? ["Publish Artifacts"] : []),
     ...(tools?.tools.map(
       (name) =>
         `Tool ${name} · ${tools.alwaysApprove?.includes(name) ? "Approval on every call" : "Runs with a Bot grant"}`,

@@ -302,16 +302,6 @@ export function SourceEventRow({ event }: { event: SourceEventData }) {
         <p className="font-medium">{event.objects.map(({ type, key }) => `${type} ${key}`).join(" · ")}</p>
       ) : null}
       {event.summary ? <p className="whitespace-pre-wrap">{event.summary}</p> : null}
-      {event.artifacts?.map(({ id, version, title }) => (
-        <Link
-          key={`${id}:${version}`}
-          to="/artifacts"
-          search={{ artifact: id, version }}
-          className="flex items-center underline dex-touch-row"
-        >
-          {title} · v{version}
-        </Link>
-      ))}
       {url?.protocol === "https:" && !url.username && !url.password ? (
         <a
           href={url.href}

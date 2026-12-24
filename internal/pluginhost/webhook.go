@@ -49,15 +49,14 @@ type webhookEffect struct {
 }
 
 type triggerEvent struct {
-	Type       string                    `json:"type"`
-	ChangeKey  string                    `json:"changeKey"`
-	Objects    []event.Object            `json:"objects"`
-	Revision   string                    `json:"revision"`
-	Title      string                    `json:"title"`
-	Summary    string                    `json:"summary"`
-	URL        string                    `json:"url"`
-	OccurredAt string                    `json:"occurredAt"`
-	Artifacts  []event.ArtifactReference `json:"artifacts"`
+	Type       string         `json:"type"`
+	ChangeKey  string         `json:"changeKey"`
+	Objects    []event.Object `json:"objects"`
+	Revision   string         `json:"revision"`
+	Title      string         `json:"title"`
+	Summary    string         `json:"summary"`
+	URL        string         `json:"url"`
+	OccurredAt string         `json:"occurredAt"`
 	// Author is upstream data for the Timeline. It grants no right.
 	Author *struct {
 		Login       string `json:"login"`
@@ -138,7 +137,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A public request must not make Dex call other hosts, so a webhook has no dex.fetch.
-	vmCtx := artifactContext(callContext(ctx, manifest.Name, in.secrets, nil), s.sourceArtifactCall(state, manifest))
+	vmCtx := callContext(ctx, manifest.Name, in.secrets, nil)
 	result, err := s.execute(vmCtx, in.script, callWebhook, data, webhookTimeout)
 	if isBudgetError(err) {
 		http.Error(w, vmbudget.ErrFull.Error(), http.StatusServiceUnavailable)
@@ -157,10 +156,6 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 	if effect.Response.Status < 300 {
 		entries, err := normalizeAll(effect.Events, state.Source, effect.ReceiptKey)
 		if err != nil {
-			s.failHook(w, r, state, err.Error(), nil)
-			return
-		}
-		if err := s.checkEventArtifacts(ctx, manifest, entries); err != nil {
 			s.failHook(w, r, state, err.Error(), nil)
 			return
 		}
@@ -320,7 +315,7 @@ func (e triggerEvent) normalize(source sqlc.Source, deliveryKey string) (event.E
 		SourceID: source.ID, BotID: source.BotID, ReceiptKey: hex.EncodeToString(digest[:]),
 		ChangeKey: e.ChangeKey, Type: e.Type, Objects: e.Objects, Revision: e.Revision,
 		Title: title, Summary: summary, URL: e.URL, OccurredAt: at.UnixMilli(),
-		AuthorLogin: login, AuthorAssociation: association, Artifacts: e.Artifacts,
+		AuthorLogin: login, AuthorAssociation: association,
 	}, nil
 }
 

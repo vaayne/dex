@@ -260,7 +260,7 @@ func (s *Service) runTool(ctx context.Context, c engine.TaskContext, grant toolG
 		return refuse("Dex could not confirm the tool grant and configuration.")
 	}
 
-	vmCtx := artifactContext(callContext(callCtx, grant.plugin, secrets, targets), s.toolArtifactCall(c.BotID, grant))
+	vmCtx := callContext(callCtx, grant.plugin, secrets, targets)
 	raw, err := s.execute(vmCtx, script, callTool, data, toolTimeout)
 	result := failedTool(toolUncertain)
 	switch {

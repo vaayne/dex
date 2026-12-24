@@ -153,9 +153,6 @@ func (s *Service) runPoll(ctx context.Context, state sqlc.GetSourceStateRow, man
 	info := newCallInfo(manifest.Name, in.secrets, targets)
 	info.preview = preview
 	vmCtx := context.WithValue(ctx, callContextKey{}, info)
-	if !preview {
-		vmCtx = artifactContext(vmCtx, s.sourceArtifactCall(state, manifest))
-	}
 	result, err := s.execute(vmCtx, in.script, callPoll, data, pollTimeout)
 	if err != nil {
 		return pollEffect{}, err
@@ -215,9 +212,6 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state sqlc.GetSourceState
 	}
 	entries, err := normalizeAll(effect.Events, state.Source, "")
 	if err != nil {
-		return fail(err.Error())
-	}
-	if err := s.checkEventArtifacts(ctx, manifest, entries); err != nil {
 		return fail(err.Error())
 	}
 	if effect.authorizedGitHubRead {

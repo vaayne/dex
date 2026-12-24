@@ -17,7 +17,6 @@ import (
 
 	"github.com/Pi-in-Go/PiG/codemode"
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
@@ -39,7 +38,6 @@ type Service struct {
 	db                     *sql.DB
 	q                      *sqlc.Queries
 	events                 *event.Service
-	artifacts              *artifact.Service
 	vault                  *vault.Store
 	sandbox                *codemode.Sandbox
 	inspectSandbox         *codemode.Sandbox

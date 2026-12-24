@@ -172,7 +172,6 @@ func TestUserConfirmsEachKindOfPermissionExpansion(t *testing.T) {
 		{"method", `["GET"]`, `["GET", "POST"]`},
 		{"private network", `fetch: [`, `allowPrivateNetwork: true, fetch: [`},
 		{"credentials", `secrets: []`, `secrets: ["TOKEN"]`},
-		{"artifact", `fetch: [`, `artifacts: { write: true }, fetch: [`},
 		{"tool", `approval: "always" }]`, `approval: "always" }, { name: "another", description: "Another tool", parameters: { type: "object" } }]`},
 		{"less approval", `, approval: "always"`, ""},
 	} {

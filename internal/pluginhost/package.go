@@ -322,13 +322,12 @@ func permissions(m api.PluginManifest) api.PluginPermissions {
 	var out api.PluginPermissions
 	if module := m.Sources; module != nil {
 		out.Sources = &struct {
-			Artifacts *api.PluginArtifactPermission `json:"artifacts,omitempty"`
-			Fetch     *api.PluginSourcesFetch       `json:"fetch,omitempty"`
-			Secrets   []string                      `json:"secrets"`
-		}{Fetch: module.Fetch, Secrets: module.Config.Secrets, Artifacts: module.Artifacts}
+			Fetch   *api.PluginSourcesFetch `json:"fetch,omitempty"`
+			Secrets []string                `json:"secrets"`
+		}{Fetch: module.Fetch, Secrets: module.Config.Secrets}
 	}
 	if module := m.Tools; module != nil {
-		out.Tools = &api.PluginToolsPermissions{Fetch: module.Fetch, Secrets: module.Config.Secrets, Artifacts: module.Artifacts, Tools: []string{}}
+		out.Tools = &api.PluginToolsPermissions{Fetch: module.Fetch, Secrets: module.Config.Secrets, Tools: []string{}}
 		var approvals []string
 		for _, tool := range tools(m) {
 			out.Tools.Tools = append(out.Tools.Tools, tool.Name)
@@ -347,15 +346,13 @@ func samePermissions(a, b api.PluginPermissions) bool {
 	return subsetSources(a, b) && subsetSources(b, a) && subsetTools(a, b) && subsetTools(b, a)
 }
 
-func artifactWrite(p *api.PluginArtifactPermission) bool { return p != nil && p.Write }
-func privateNetwork(p *bool) bool                        { return p != nil && *p }
+func privateNetwork(p *bool) bool { return p != nil && *p }
 
 func subsetSources(a, b api.PluginPermissions) bool {
 	if a.Sources == nil {
 		return true
 	}
-	if b.Sources == nil || !subset(a.Sources.Secrets, b.Sources.Secrets) ||
-		artifactWrite(a.Sources.Artifacts) && !artifactWrite(b.Sources.Artifacts) {
+	if b.Sources == nil || !subset(a.Sources.Secrets, b.Sources.Secrets) {
 		return false
 	}
 	return subsetFetch(sourceFetch(a.Sources.Fetch), sourceFetch(b.Sources.Fetch))
@@ -382,8 +379,7 @@ func subsetTools(a, b api.PluginPermissions) bool {
 	if a.Tools == nil {
 		return true
 	}
-	if b.Tools == nil || !subset(a.Tools.Secrets, b.Tools.Secrets) || !subset(a.Tools.Tools, b.Tools.Tools) ||
-		artifactWrite(a.Tools.Artifacts) && !artifactWrite(b.Tools.Artifacts) {
+	if b.Tools == nil || !subset(a.Tools.Secrets, b.Tools.Secrets) || !subset(a.Tools.Tools, b.Tools.Tools) {
 		return false
 	}
 	if b.Tools.AlwaysApprove != nil {

@@ -36,7 +36,7 @@ type fetchFunc func(ctx context.Context, info callInfo, a fetchRequest) (fetchRe
 func (s *Service) newSandbox(dataDir string, fetch fetchFunc) (*codemode.Sandbox, error) {
 	opts := vmbudget.PluginOptions(dataDir)
 	opts.TimeoutMs = float64(webhookTimeout.Milliseconds())
-	opts.Globals = append(globals(fetch), global("dexHost.data", s.pluginData), global("dexHost.log", s.writeLog), global("dexHost.publishArtifact", s.publishArtifact))
+	opts.Globals = append(globals(fetch), global("dexHost.data", s.pluginData), global("dexHost.log", s.writeLog))
 	return codemode.NewSandbox(opts)
 }
 
@@ -49,7 +49,6 @@ type callInfo struct {
 	credentials map[string]string
 	targets     []fetchTarget
 	sign        bool
-	artifact    artifactCall
 	redactor    *strings.Replacer
 }
 

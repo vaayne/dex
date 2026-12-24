@@ -20,7 +20,6 @@ export interface SourceModule {
   config: ModuleConfig;
   fetch?: FetchPermission[] | { origins: string[]; allowPrivateNetwork?: boolean };
   allowPrivateNetwork?: boolean;
-  artifacts?: { write: boolean };
   webhook?: { maxBody: number };
   /** Dex polls each Source at least 60 seconds apart. */
   poll?: { intervalSeconds: number };
@@ -30,7 +29,6 @@ export interface ToolModule {
   config: ModuleConfig;
   fetch?: FetchPermission[] | { origins: FetchPermission[]; allowPrivateNetwork?: boolean };
   allowPrivateNetwork?: boolean;
-  artifacts?: { write: boolean };
   /** Each package can declare up to 16 tools. */
   definitions: ToolDefinition[];
 }
@@ -73,7 +71,6 @@ export interface SourceEvent {
   summary?: string;
   /** Upstream author metadata. Host rules determine Monitor eligibility. */
   author?: { login: string; association: string };
-  artifacts?: { id: string; version: number; title: string }[];
 }
 
 export interface WebhookResult {
@@ -178,16 +175,6 @@ export interface KeyEntry {
 declare global {
   function definePlugin(declaration: PluginDeclaration): PluginDeclaration;
   const dex: {
-    artifacts: {
-      /** Up to 10 MiB. Requires the module's approved Artifact write permission. */
-      publish(input: {
-        title: string;
-        filename: string;
-        contentType?: string;
-        artifactId?: string;
-      } & ({ content: string; contentBase64?: never } | { content?: never; contentBase64: string })):
-        Promise<{ id: string; version: number; url: string }>;
-    };
     fs: {
       readText(path: string): Promise<string>;
       writeText(path: string, text: string): Promise<null>;

@@ -66,17 +66,12 @@ export type PluginToolsFetch = {
     }>;
 };
 
-export type PluginArtifactPermission = {
-    write: boolean;
-};
-
 /**
  * One Source type from which the Owner can create multiple subscriptions.
  */
 export type PluginSourcesModule = {
     config: PluginModuleConfig;
     fetch?: PluginSourcesFetch;
-    artifacts?: PluginArtifactPermission;
     webhook?: {
         maxBody: number;
     };
@@ -98,7 +93,6 @@ export type PluginToolDefinition = {
 export type PluginToolsModule = {
     config: PluginModuleConfig;
     fetch?: PluginToolsFetch;
-    artifacts?: PluginArtifactPermission;
     definitions: Array<PluginToolDefinition>;
 };
 
@@ -120,7 +114,6 @@ export type PluginPermissions = {
     sources?: {
         secrets: Array<string>;
         fetch?: PluginSourcesFetch;
-        artifacts?: PluginArtifactPermission;
     };
     tools?: PluginToolsPermissions;
 };
@@ -128,7 +121,6 @@ export type PluginPermissions = {
 export type PluginToolsPermissions = {
     secrets: Array<string>;
     fetch?: PluginToolsFetch;
-    artifacts?: PluginArtifactPermission;
     alwaysApprove?: Array<string>;
     tools: Array<string>;
 };
@@ -300,17 +292,10 @@ export type SourceEventData = {
      */
     url?: string;
     summary?: string;
-    artifacts?: Array<PluginArtifactReference>;
     author?: {
         login?: string;
         association?: string;
     };
-};
-
-export type PluginArtifactReference = {
-    id: string;
-    version: number;
-    title: string;
 };
 
 export type SourceEvent = SourceEventData & {

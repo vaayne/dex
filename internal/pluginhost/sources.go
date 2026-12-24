@@ -322,13 +322,6 @@ func sourceEventData(e event.Event) api.SourceEventData {
 			Type string `json:"type"`
 		}{Key: object.Key, Type: object.Type})
 	}
-	if len(e.Artifacts) != 0 {
-		refs := make([]api.PluginArtifactReference, 0, len(e.Artifacts))
-		for _, ref := range e.Artifacts {
-			refs = append(refs, api.PluginArtifactReference{Id: ref.ID, Version: ref.Version, Title: ref.Title})
-		}
-		out.Artifacts = &refs
-	}
 	if e.AuthorLogin != "" || e.AuthorAssociation != "" {
 		out.Author = &struct {
 			Association *string `json:"association,omitempty"`
@@ -368,19 +361,13 @@ func (s *Service) ListSourceEvents(ctx context.Context, req api.ListSourceEvents
 		if err := json.Unmarshal([]byte(row.Objects), &objects); err != nil {
 			return nil, err
 		}
-		var artifacts []event.ArtifactReference
-		if err := json.Unmarshal([]byte(row.Artifacts), &artifacts); err != nil {
-			return nil, err
-		}
 		item := sourceEventData(event.Event{
-			Artifacts: artifacts,
 			ChangeKey: row.ChangeKey.String, Type: row.EventType, Objects: objects, Revision: row.Revision,
 			Title: row.Title, Summary: row.Summary, URL: row.SourceUrl, OccurredAt: row.OccurredAt,
 			AuthorLogin: row.AuthorLogin, AuthorAssociation: row.AuthorAssociation,
 		})
 		out.Events = append(out.Events, api.SourceEvent{
-			Artifacts: item.Artifacts,
-			Id:        row.ID, Namespace: row.Namespace, ReceiveSeq: row.ReceivedSeq.Int64, ReceivedAt: row.ReceivedAt,
+			Id: row.ID, Namespace: row.Namespace, ReceiveSeq: row.ReceivedSeq.Int64, ReceivedAt: row.ReceivedAt,
 			ChangeKey: item.ChangeKey, Type: item.Type, Objects: item.Objects, Revision: item.Revision,
 			Title: item.Title, Summary: item.Summary, Url: item.Url, OccurredAt: item.OccurredAt, Author: item.Author,
 		})
@@ -409,9 +396,6 @@ func (s *Service) PreviewSource(ctx context.Context, req api.PreviewSourceReques
 	}
 	entries, err := normalizeAll(effect.Events, row.Source, "")
 	if err != nil {
-		return nil, invalid(err.Error())
-	}
-	if err := s.checkEventArtifacts(ctx, m, entries); err != nil {
 		return nil, invalid(err.Error())
 	}
 	out := api.SourcePreview{Events: make([]api.SourceEventData, 0, len(entries))}

@@ -30,9 +30,9 @@ func (q *Queries) ClaimEventReceipt(ctx context.Context, arg ClaimEventReceiptPa
 }
 
 const clearExpiredEventBodies = `-- name: ClearExpiredEventBodies :execrows
-UPDATE events SET title = '', summary = '', source_url = '', author_login = '', author_association = '', artifacts = '[]'
+UPDATE events SET title = '', summary = '', source_url = '', author_login = '', author_association = ''
 WHERE source_id IS NOT NULL AND received_at <= CAST(?1 AS INTEGER)
-  AND (title <> '' OR summary <> '' OR source_url <> '' OR author_login <> '' OR author_association <> '' OR artifacts <> '[]')
+  AND (title <> '' OR summary <> '' OR source_url <> '' OR author_login <> '' OR author_association <> '')
   AND task_id IS NULL AND NOT EXISTS (SELECT 1 FROM event_holds h WHERE h.event_id = events.id)
   AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.matched_event_id = events.id)
   AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.id = events.source_id AND events.received_seq > s.consumed_seq
@@ -70,7 +70,7 @@ func (q *Queries) DecideEventHold(ctx context.Context, arg DecideEventHoldParams
 }
 
 const getEvent = `-- name: GetEvent :one
-SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, source_id, received_seq, title, summary, artifacts FROM events WHERE id = ?
+SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, source_id, received_seq, title, summary FROM events WHERE id = ?
 `
 
 func (q *Queries) GetEvent(ctx context.Context, id string) (Event, error) {
@@ -96,13 +96,12 @@ func (q *Queries) GetEvent(ctx context.Context, id string) (Event, error) {
 		&i.ReceivedSeq,
 		&i.Title,
 		&i.Summary,
-		&i.Artifacts,
 	)
 	return i, err
 }
 
 const getEventByChange = `-- name: GetEventByChange :one
-SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, source_id, received_seq, title, summary, artifacts FROM events WHERE namespace = ? AND change_key = ?
+SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, source_id, received_seq, title, summary FROM events WHERE namespace = ? AND change_key = ?
 `
 
 type GetEventByChangeParams struct {
@@ -133,13 +132,12 @@ func (q *Queries) GetEventByChange(ctx context.Context, arg GetEventByChangePara
 		&i.ReceivedSeq,
 		&i.Title,
 		&i.Summary,
-		&i.Artifacts,
 	)
 	return i, err
 }
 
 const getEventByReceipt = `-- name: GetEventByReceipt :one
-SELECT e.id, e.namespace, e.change_key, e.event_type, e.objects, e.revision, e.content, e.source_url, e.occurred_at, e.received_at, e.task_id, e.disposition, e.author_login, e.author_association, e.trusted_bot_id, e.source_id, e.received_seq, e.title, e.summary, e.artifacts FROM events e JOIN event_receipts r ON r.event_id = e.id
+SELECT e.id, e.namespace, e.change_key, e.event_type, e.objects, e.revision, e.content, e.source_url, e.occurred_at, e.received_at, e.task_id, e.disposition, e.author_login, e.author_association, e.trusted_bot_id, e.source_id, e.received_seq, e.title, e.summary FROM events e JOIN event_receipts r ON r.event_id = e.id
 WHERE r.namespace = ? AND r.receipt_key = ?
 `
 
@@ -171,7 +169,6 @@ func (q *Queries) GetEventByReceipt(ctx context.Context, arg GetEventByReceiptPa
 		&i.ReceivedSeq,
 		&i.Title,
 		&i.Summary,
-		&i.Artifacts,
 	)
 	return i, err
 }
@@ -250,7 +247,7 @@ func (q *Queries) ListHeldEvents(ctx context.Context) ([]ListHeldEventsRow, erro
 }
 
 const listSourceEventHistory = `-- name: ListSourceEventHistory :many
-SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, source_id, received_seq, title, summary, artifacts FROM events WHERE source_id = ?1 AND received_seq < coalesce(nullif(CAST(?2 AS INTEGER), 0), 9223372036854775807)
+SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, source_id, received_seq, title, summary FROM events WHERE source_id = ?1 AND received_seq < coalesce(nullif(CAST(?2 AS INTEGER), 0), 9223372036854775807)
 ORDER BY received_seq DESC LIMIT ?3
 `
 
@@ -289,7 +286,6 @@ func (q *Queries) ListSourceEventHistory(ctx context.Context, arg ListSourceEven
 			&i.ReceivedSeq,
 			&i.Title,
 			&i.Summary,
-			&i.Artifacts,
 		); err != nil {
 			return nil, err
 		}
@@ -337,13 +333,13 @@ const storeEvent = `-- name: StoreEvent :one
 INSERT INTO events (
     id, source_id, namespace, change_key, event_type, objects, revision, content,
     source_url, occurred_at, received_at, disposition, author_login, author_association,
-    trusted_bot_id, title, summary, artifacts, received_seq
+    trusted_bot_id, title, summary, received_seq
 )
 VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6, ?7, '',
     ?8, ?9, ?10, 'unmatched', ?11, ?12,
-    ?13, ?14, ?15, coalesce(nullif(?16, ''), '[]'), (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL)
-) RETURNING id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, source_id, received_seq, title, summary, artifacts
+    ?13, ?14, ?15, (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL)
+) RETURNING id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, source_id, received_seq, title, summary
 `
 
 type StoreEventParams struct {
@@ -362,7 +358,6 @@ type StoreEventParams struct {
 	TrustedBotID      sql.NullString `json:"trusted_bot_id"`
 	Title             string         `json:"title"`
 	Summary           string         `json:"summary"`
-	Artifacts         interface{}    `json:"artifacts"`
 }
 
 // SQLite serializes writers. Event rows stay after their display fields expire.
@@ -383,7 +378,6 @@ func (q *Queries) StoreEvent(ctx context.Context, arg StoreEventParams) (Event, 
 		arg.TrustedBotID,
 		arg.Title,
 		arg.Summary,
-		arg.Artifacts,
 	)
 	var i Event
 	err := row.Scan(
@@ -406,7 +400,6 @@ func (q *Queries) StoreEvent(ctx context.Context, arg StoreEventParams) (Event, 
 		&i.ReceivedSeq,
 		&i.Title,
 		&i.Summary,
-		&i.Artifacts,
 	)
 	return i, err
 }

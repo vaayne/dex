@@ -10,7 +10,6 @@ for (const level of ["info","warn","error"]) {
 globalThis.dex = {
  ...dexHost,
  log: pluginLog,
- artifacts: { publish: args => dexHost.publishArtifact(args) },
  fs: {
   readText: path => dexHost.data({op:"readText", path}),
   readBytes: path => dexHost.data({op:"readBytes", path}),

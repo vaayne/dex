@@ -2583,18 +2583,6 @@ type OnePasswordInput struct {
 // OnePasswordMode defines model for OnePasswordMode.
 type OnePasswordMode string
 
-// PluginArtifactPermission defines model for PluginArtifactPermission.
-type PluginArtifactPermission struct {
-	Write bool `json:"write"`
-}
-
-// PluginArtifactReference defines model for PluginArtifactReference.
-type PluginArtifactReference struct {
-	Id      string `json:"id"`
-	Title   string `json:"title"`
-	Version int64  `json:"version"`
-}
-
 // PluginConfig defines model for PluginConfig.
 type PluginConfig map[string]any
 
@@ -2676,9 +2664,8 @@ type PluginPackageView struct {
 // PluginPermissions The module permissions to confirm for this package digest.
 type PluginPermissions struct {
 	Sources *struct {
-		Artifacts *PluginArtifactPermission `json:"artifacts,omitempty"`
-		Fetch     *PluginSourcesFetch       `json:"fetch,omitempty"`
-		Secrets   []string                  `json:"secrets"`
+		Fetch   *PluginSourcesFetch `json:"fetch,omitempty"`
+		Secrets []string            `json:"secrets"`
 	} `json:"sources,omitempty"`
 	Tools *PluginToolsPermissions `json:"tools,omitempty"`
 }
@@ -2722,10 +2709,9 @@ type PluginSourcesFetch struct {
 
 // PluginSourcesModule One Source type from which the Owner can create multiple subscriptions.
 type PluginSourcesModule struct {
-	Artifacts *PluginArtifactPermission `json:"artifacts,omitempty"`
-	Config    PluginModuleConfig        `json:"config"`
-	Fetch     *PluginSourcesFetch       `json:"fetch,omitempty"`
-	Poll      *struct {
+	Config PluginModuleConfig  `json:"config"`
+	Fetch  *PluginSourcesFetch `json:"fetch,omitempty"`
+	Poll   *struct {
 		IntervalSeconds int `json:"intervalSeconds"`
 	} `json:"poll,omitempty"`
 	Webhook *struct {
@@ -2762,19 +2748,17 @@ type PluginToolsFetchOriginsMethods string
 
 // PluginToolsModule defines model for PluginToolsModule.
 type PluginToolsModule struct {
-	Artifacts   *PluginArtifactPermission `json:"artifacts,omitempty"`
-	Config      PluginModuleConfig        `json:"config"`
-	Definitions []PluginToolDefinition    `json:"definitions"`
-	Fetch       *PluginToolsFetch         `json:"fetch,omitempty"`
+	Config      PluginModuleConfig     `json:"config"`
+	Definitions []PluginToolDefinition `json:"definitions"`
+	Fetch       *PluginToolsFetch      `json:"fetch,omitempty"`
 }
 
 // PluginToolsPermissions defines model for PluginToolsPermissions.
 type PluginToolsPermissions struct {
-	AlwaysApprove *[]string                 `json:"alwaysApprove,omitempty"`
-	Artifacts     *PluginArtifactPermission `json:"artifacts,omitempty"`
-	Fetch         *PluginToolsFetch         `json:"fetch,omitempty"`
-	Secrets       []string                  `json:"secrets"`
-	Tools         []string                  `json:"tools"`
+	AlwaysApprove *[]string         `json:"alwaysApprove,omitempty"`
+	Fetch         *PluginToolsFetch `json:"fetch,omitempty"`
+	Secrets       []string          `json:"secrets"`
+	Tools         []string          `json:"tools"`
 }
 
 // PluginToolsStatus defines model for PluginToolsStatus.
@@ -3400,8 +3384,7 @@ type SourceProcessingStatus string
 
 // SourceEvent defines model for SourceEvent.
 type SourceEvent struct {
-	Artifacts *[]PluginArtifactReference `json:"artifacts,omitempty"`
-	Author    *struct {
+	Author *struct {
 		Association *string `json:"association,omitempty"`
 		Login       *string `json:"login,omitempty"`
 	} `json:"author,omitempty"`
@@ -3426,8 +3409,7 @@ type SourceEvent struct {
 
 // SourceEventData Untrusted data from the Source. Render title and summary as plain text.
 type SourceEventData struct {
-	Artifacts *[]PluginArtifactReference `json:"artifacts,omitempty"`
-	Author    *struct {
+	Author *struct {
 		Association *string `json:"association,omitempty"`
 		Login       *string `json:"login,omitempty"`
 	} `json:"author,omitempty"`

@@ -74,7 +74,7 @@ Await each call. Check its result before you report success.
   Use `get`, `list`, and `delete` on `dex.kv`. A missing or expired key
   returns `null`. The default store limit is 10 MiB.
 
-## Edit and check a Plugin
+## Edit a Plugin
 
 1. Use `plugin_list` to check the active version, approved permissions, Tools,
    and last reload result. Read the source and SDK with `plugin_read`. Built-in
@@ -82,15 +82,6 @@ Await each call. Check its result before you report success.
 2. Use `plugin_write` to create or replace a file. Use `plugin_edit` for an
    exact `oldText` replacement. Keep secrets in the Vault. Use credential
    names in source code.
-3. Check the reload result. If compilation or validation fails, correct the
-   draft at the reported location. The last working version stays active.
-   A successful call to that version does not prove that the draft works.
-4. If the change needs approval, show the Owner the permission changes.
-   The Owner controls module activation, credentials, and each Bot's Tool
-   grants. Adding a Tool does not grant it to a Bot.
-5. Check the active version again before you test the change. Get permission
-   for external effects. Use `plugin_delete` only when authorized to remove
-   the specified file or Plugin.
 
 ## Feed content and storage
 
@@ -105,28 +96,63 @@ key-value store for indexes and expiring cache entries. Use
 `plugin_data_delete` with `kind` set to `fs` or `kv`. Read long files in
 segments with `offset` and `limit`. Use `ttlSeconds` for expiring keys.
 These tools share the Plugin's storage limits. They cannot read the Vault.
-Poll previews can read stored data. They cannot change files or keys, or
-publish Artifacts.
+Poll previews can read stored data. They cannot change files or keys.
+If the Owner needs a report, the Bot can use its own `artifact_publish` tool
+with permission to publish the file.
 
-Use `dex.artifacts.publish` for a deliverable that people or other Bots need
-to read. The module must declare `artifacts: { write: true }` and receive
-Owner approval. Keep the Artifact ID for later versions. Attach only the
-ID, version, and title to the Event. A recipient can use `artifact_get`
-to read that version.
+## Verification and testing
 
-```ts
-const title = "Weekly report";
-const { id, version, url } = await dex.artifacts.publish({
-  title,
-  filename: "report.txt",
-  contentType: "text/plain",
-  content: report,
-});
-const artifacts = [{ id, version, title }];
-```
+### Check the reload
 
-Set the Event's `artifacts` field to this array. The Web viewer opens the
-specified version. For binary files, use `contentBase64` in place of
-`content`. To update a report, pass `artifactId: id`. If the content and
-metadata match an existing version, Dex returns that version. Each file
-can contain up to 10 MiB. A Plugin can retain up to 50 MiB and 256 versions.
+1. Read the result of `plugin_write` or `plugin_edit`. Run `plugin_list` and
+   find the draft by name. If the status is `error`, check the file and line
+   number in the error, if available. For `missing`, check the entry path.
+2. If the status is `pending`, compare `candidate.permissions` with
+   `approvedPermissions`. Show the Owner the new Tools, handlers, credentials,
+   network access, and changes to call approval. Wait for approval of that
+   candidate. Check the status again after approval.
+3. Require `active`. Check the installed version against the version in the
+   draft. Match `activeDigest` to the candidate digest from the save. Two
+   builds can have the same version. A failed or pending edit can leave the
+   previous build active. A call to that build cannot verify the edit.
+
+### Test a Tool
+
+1. Check that the Owner enabled the Tools module, configured its credentials,
+   and granted the Tool to the test Bot. In that Bot's Session, use
+   `tool_search` to check the updated name, description, and parameters.
+2. Start with a read-only call and the smallest valid input. For example,
+   call `greeting_hello` with `{}`. Expect `Hello` and no true `isError` flag.
+   Get Owner confirmation before any external effect. For
+   `approval: "always"`, wait for the Owner to approve each exact call.
+3. Use a unique test path or key. Use `plugin_data_list` and `plugin_data_read`
+   with `kind: "fs"` or `kind: "kv"` to check the stored value. With permission,
+   use `plugin_data_delete` to remove only the test data. List it again to
+   confirm removal.
+
+### Test a Source
+
+- For a poll, use **Read preview** in Sources with an approved test feed.
+  Check the expected Event count, stable `changeKey`, and plain-text `summary`.
+  Preview rejects writes to `dex.fs` and `dex.kv`. The feed item's `content`
+  is separate from the Event. Check its length with `dex.log.info` in the
+  handler. If the Plugin saves the full text, compare the stored text with
+  the test feed after an authorized regular poll.
+- For a signed webhook, use an isolated test Source. Send a test request with
+  an invalid signature. Check that the handler rejects it and creates no
+  Event. Send a valid signed request and check the response and Event history.
+  Repeat the same delivery with the same `receiptKey`. Check that the history
+  contains only one Event for that change.
+
+### Diagnose a failure
+
+Use `await dex.log.info("Parsed feed", { count })` in a handler. Run
+`plugin_list` with `logsFor` set to the Plugin name or open its logs in
+Integrations. Match the timestamp and level to the test call. Keep credentials
+and full payloads out of logs.
+
+If inspection fails, match the file stem or directory name to `name`.
+Do not call `dex.*` at the top level. Inspection has 2 seconds and a 16 MiB
+heap. Each handler has a 32 MiB heap. Tools and polls have 30 seconds.
+Webhooks have 1 second. Keep Tool output within 64 KiB. Store large results
+in Plugin files and return a short summary and the path.

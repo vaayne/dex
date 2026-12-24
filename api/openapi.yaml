@@ -3729,12 +3729,6 @@ components:
                   type: string,
                   enum: [GET, HEAD, POST, PUT, PATCH, DELETE],
                 }
-    PluginArtifactPermission:
-      type: object
-      additionalProperties: false
-      required: [write]
-      properties:
-        write: { type: boolean }
     PluginSourcesModule:
       type: object
       additionalProperties: false
@@ -3748,7 +3742,6 @@ components:
       properties:
         config: { $ref: "#/components/schemas/PluginModuleConfig" }
         fetch: { $ref: "#/components/schemas/PluginSourcesFetch" }
-        artifacts: { $ref: "#/components/schemas/PluginArtifactPermission" }
         webhook:
           type: object
           additionalProperties: false
@@ -3780,7 +3773,6 @@ components:
       properties:
         config: { $ref: "#/components/schemas/PluginModuleConfig" }
         fetch: { $ref: "#/components/schemas/PluginToolsFetch" }
-        artifacts: { $ref: "#/components/schemas/PluginArtifactPermission" }
         definitions:
           type: array
           minItems: 1
@@ -3812,7 +3804,6 @@ components:
               type: array
               items: { type: string }
             fetch: { $ref: "#/components/schemas/PluginSourcesFetch" }
-            artifacts: { $ref: "#/components/schemas/PluginArtifactPermission" }
         tools: { $ref: "#/components/schemas/PluginToolsPermissions" }
     PluginToolsPermissions:
       type: object
@@ -3823,7 +3814,6 @@ components:
           type: array
           items: { type: string }
         fetch: { $ref: "#/components/schemas/PluginToolsFetch" }
-        artifacts: { $ref: "#/components/schemas/PluginArtifactPermission" }
         alwaysApprove:
           type: array
           items: { type: string }
@@ -4041,22 +4031,11 @@ components:
           description: At most 2048 bytes.,
         }
         summary: { type: string, maxLength: 2000 }
-        artifacts:
-          type: array
-          items: { $ref: "#/components/schemas/PluginArtifactReference" }
         author:
           type: object
           properties:
             login: { type: string }
             association: { type: string }
-    PluginArtifactReference:
-      type: object
-      additionalProperties: false
-      required: [id, version, title]
-      properties:
-        id: { type: string }
-        version: { type: integer, format: int64, minimum: 1 }
-        title: { type: string }
     SourceEvent:
       allOf:
         - $ref: "#/components/schemas/SourceEventData"

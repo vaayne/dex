@@ -56,8 +56,7 @@ signatures in the host. For the settings groups under `/api/settings/plugins`
 and `/api/settings/sources`, use the [OpenAPI document](../../api/openapi.yaml).
 Source settings cover subscription configuration, preview, Event history,
 and triage preferences.
-A poll preview can read Plugin files and keys. Dex rejects writes, deletions,
-and Artifact publication during a preview.
+A poll preview can read Plugin files and keys. Dex rejects writes and deletions.
 
 Scripts emit `type`, `changeKey`, `objects`, `revision`, `occurredAt`,
 `title`, `url`, `summary`, and `author`. The host assigns the Event ID,
@@ -124,12 +123,7 @@ parent paths. The default limits are 50 MiB and 4096 entries per Plugin.
 SQLite stores JSON values in `plugin_kv`. The default limits are 10 MiB,
 4096 keys, and 256 KiB per value. Reads and lists exclude expired keys.
 The host removes expired rows on the next write.
-Uninstalling a Plugin removes its files and keys. A new installation with
-the same name cannot update or cite the previous installation's Artifacts.
-
-A module needs the approved `artifacts: { write: true }` permission to
-publish a file of up to 10 MiB. Events contain references to specific
-versions. Dex checks ownership before it accepts the references.
+Uninstalling a Plugin removes its files and keys.
 
 The Sources and Tools modules of a Plugin share its files and keys. Do not
 use them to store credentials. The host resolves credential handles for

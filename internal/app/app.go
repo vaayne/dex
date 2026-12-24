@@ -406,7 +406,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 	pluginHost = a.pluginHost
-	pluginHost.ConfigureArtifacts(artifacts)
 	pluginHost.EventSessionModelReady = sessions.EventSessionModelReady
 	events.OnSource = func(ctx context.Context, id string) {
 		if err := sessions.WakeEventSource(ctx, id); err != nil && ctx.Err() == nil {

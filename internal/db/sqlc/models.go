@@ -180,7 +180,6 @@ type Event struct {
 	ReceivedSeq       sql.NullInt64  `json:"received_seq"`
 	Title             string         `json:"title"`
 	Summary           string         `json:"summary"`
-	Artifacts         string         `json:"artifacts"`
 }
 
 type EventHold struct {
@@ -352,11 +351,6 @@ type Plugin struct {
 	ToolsConfig    string `json:"tools_config"`
 	Generation     int64  `json:"generation"`
 	Script         []byte `json:"script"`
-}
-
-type PluginArtifactOwner struct {
-	PluginName string `json:"plugin_name"`
-	Owner      string `json:"owner"`
 }
 
 type PluginDraft struct {

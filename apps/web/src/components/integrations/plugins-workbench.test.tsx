@@ -74,7 +74,6 @@ test("the Owner sees the scope of a permission expansion before approving", () =
       secrets: ["token"],
       tools: ["lookup"],
       fetch: { origins: [{ origin, methods: ["GET", "POST"] }], allowPrivateNetwork: true },
-      artifacts: { write: true },
     },
   } satisfies PluginPermissions;
 
@@ -89,7 +88,6 @@ test("the Owner sees the scope of a permission expansion before approving", () =
   expect(html).not.toContain("GET https://api.example.com");
   expect(html).toContain("Private network access");
   expect(html).toContain("Credential token");
-  expect(html).toContain("Publish Artifacts");
   expect(html).toContain("Runs with a Bot grant");
   expect(html).toContain("Approval on every call");
 });
