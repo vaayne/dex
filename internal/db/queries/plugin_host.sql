@@ -113,11 +113,5 @@ SELECT p.name, p.digest, p.manifest, p.generation, g.tool_name, g.grant_token
 FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ? AND p.tools_enabled = 1 ORDER BY p.name, g.tool_name;
 
--- name: ListLegacyPluginPackages :many
-SELECT name, package, digest, manifest FROM plugins WHERE script IS NULL ORDER BY name;
-
--- name: SaveLegacyPluginScript :exec
-UPDATE plugins SET script = @script, manifest = @manifest, digest = @digest WHERE name = @name;
-
 -- name: BumpPluginGeneration :exec
 UPDATE plugins SET generation = generation + 1 WHERE name = ?;

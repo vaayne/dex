@@ -19,14 +19,6 @@ func (s *Service) WritePluginSource(ctx context.Context, req api.WritePluginSour
 	return api.WritePluginSource200JSONResponse(state), err
 }
 
-func (s *Service) WritePluginSources(ctx context.Context, req api.WritePluginSourcesRequestObject) (api.WritePluginSourcesResponseObject, error) {
-	if req.Body == nil {
-		return nil, invalid("source files are required")
-	}
-	state, err := s.writeSourceDirectory(ctx, req.Name, req.Body.Files)
-	return api.WritePluginSources200JSONResponse(state), err
-}
-
 func (s *Service) DeletePluginSource(ctx context.Context, req api.DeletePluginSourceRequestObject) (api.DeletePluginSourceResponseObject, error) {
 	state, err := s.DeleteSourceFile(ctx, req.Params.Path)
 	return api.DeletePluginSource200JSONResponse(state), err

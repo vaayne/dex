@@ -1,7 +1,7 @@
 import { useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FolderOpen, Plus, Puzzle, Upload } from "lucide-react";
+import { FolderOpen, Puzzle, Upload } from "lucide-react";
 import {
   listBotPluginToolsOptions,
   listPluginsOptions,
@@ -24,8 +24,8 @@ import type {
 } from "../../api/generated/types.gen";
 import { Confirm } from "../confirm";
 import { Failure, Loading } from "../feedback";
-import { NewPluginDialog, readPluginUpload } from "./plugin-source";
-import { PluginDraft, PluginSourceEditor } from "./plugin-draft";
+import { readPluginUpload } from "./plugin-source";
+import { PluginDraft, PluginSourceViewer } from "./plugin-draft";
 import { PluginLogs } from "./plugin-logs";
 import { ModulePermissions, PermissionChanges } from "./plugin-permissions";
 import { Note, Section } from "../page";
@@ -54,7 +54,6 @@ function useRefreshPlugins() {
 }
 
 export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingElement | null> }) {
-  const [createOpen, setCreateOpen] = useState(false);
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const refresh = useRefreshPlugins();
   const [candidate, setCandidate] = useState<Candidate>();
@@ -81,7 +80,6 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
       }),
     onSuccess: async () => {
       await refresh();
-      setCreateOpen(false);
       setCandidate(undefined);
     },
   });
@@ -156,23 +154,10 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                   />
                 </div>
               ))}
-              <Button
-                aria-label="New plugin"
-                size="sm"
-                className="rounded-lg max-sm:min-h-11"
-                disabled={inspect.isPending || install.isPending}
-                onClick={() => {
-                  inspect.reset();
-                  setCreateOpen(true);
-                }}
-              >
-                <Plus aria-hidden />
-                New plugin
-              </Button>
             </div>
           </div>
-          {!createOpen && inspect.isPending ? <Loading label="Checking source" bare rows={1} /> : null}
-          {!createOpen && inspect.isError ? (
+          {inspect.isPending ? <Loading label="Checking source" bare rows={1} /> : null}
+          {inspect.isError ? (
             <Failure title="Could not inspect the source" error={inspect.error} />
           ) : null}
           {drafts.length ? (
@@ -227,7 +212,7 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => setBuiltinSource(`builtin/${name}/index.ts`)}
+                            onClick={() => setBuiltinSource(`builtin/${name}.ts`)}
                           >
                             View source
                           </Button>
@@ -259,27 +244,8 @@ export function PluginsWorkbench({ heading }: { heading?: RefObject<HTMLHeadingE
           </Section>
         </>
       ) : null}
-      {createOpen && query.data?.available ? (
-        <NewPluginDialog
-          pending={inspect.isPending}
-          reviewing={Boolean(candidate)}
-          error={inspect.error}
-          close={() => {
-            inspect.reset();
-            setCreateOpen(false);
-          }}
-          review={(input) => {
-            install.reset();
-            inspect.mutate(input);
-          }}
-        />
-      ) : null}
       {builtinSource ? (
-        <PluginSourceEditor
-          path={builtinSource}
-          close={() => setBuiltinSource(undefined)}
-          refresh={refresh}
-        />
+        <PluginSourceViewer path={builtinSource} close={() => setBuiltinSource(undefined)} />
       ) : null}
       {candidate ? (
         <PluginEditDialog

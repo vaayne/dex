@@ -1,15 +1,12 @@
 package pluginhost
 
 import (
-	"archive/zip"
-	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"regexp"
 	"slices"
@@ -23,7 +20,6 @@ import (
 
 const (
 	maxPackage = 5 << 20
-	maxZip     = maxPackage + 128<<10
 	// PackageRequestLimit includes JSON escaping, file paths, and confirmed permissions.
 	PackageRequestLimit = 6*maxPackage + 1<<20
 	maxBody             = 1 << 20
@@ -48,40 +44,19 @@ type Builtin struct {
 }
 
 type bundle struct {
-	view                      api.PluginPackageView
-	archive, manifest, script []byte
+	view             api.PluginPackageView
+	manifest, script []byte
 }
 
-func (b Builtin) zip() ([]byte, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for _, file := range []struct {
-		name string
-		data []byte
-	}{{"plugin.json", b.Manifest}, {"index.js", b.Script}} {
-		w, err := zw.Create(file.name)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := w.Write(file.data); err != nil {
-			return nil, err
-		}
+func (b Builtin) bundle() (bundle, error) {
+	if len(b.Manifest) == 0 || len(b.Script) == 0 || len(b.Manifest)+len(b.Script) > maxPackage {
+		return bundle{}, errors.New("package must contain non-empty manifest and script within 5 MiB")
 	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func unpack(archive []byte) (bundle, error) {
-	manifest, script, err := packageFiles(archive)
-	if err != nil {
-		return bundle{}, err
-	}
-	digest := sha256.Sum256(archive)
-	pkg, err := validatedBundle(manifest, script, hex.EncodeToString(digest[:]))
-	pkg.archive = archive
-	return pkg, err
+	h := sha256.New()
+	_, _ = h.Write(b.Manifest)
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(b.Script)
+	return validatedBundle(b.Manifest, b.Script, hex.EncodeToString(h.Sum(nil)))
 }
 
 func validatedBundle(manifest, script []byte, digest string) (bundle, error) {
@@ -112,51 +87,6 @@ func validatedBundle(manifest, script []byte, digest string) (bundle, error) {
 		}
 	}
 	return bundle{view: api.PluginPackageView{Manifest: m, Digest: digest, Permissions: permissions(m)}, manifest: manifest, script: script}, nil
-}
-
-func packageFiles(archive []byte) (manifest, script []byte, err error) {
-	if len(archive) > maxZip {
-		return nil, nil, errors.New("ZIP exceeds the upload limit")
-	}
-	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil {
-		return nil, nil, fmt.Errorf("open ZIP: %w", err)
-	}
-	if len(zr.File) != 2 {
-		return nil, nil, errors.New("ZIP must contain only plugin.json and index.js")
-	}
-	remaining := int64(maxPackage)
-	for _, f := range zr.File {
-		var dst *[]byte
-		switch f.Name {
-		case "plugin.json":
-			dst = &manifest
-		case "index.js":
-			dst = &script
-		default:
-			return nil, nil, errors.New("ZIP must contain only plugin.json and index.js")
-		}
-		if *dst != nil || !f.Mode().IsRegular() || f.UncompressedSize64 == 0 {
-			return nil, nil, fmt.Errorf("ZIP must contain one non-empty regular %s", f.Name)
-		}
-		if f.UncompressedSize64 > uint64(remaining) {
-			return nil, nil, errors.New("unpacked package exceeds 5 MiB")
-		}
-		r, err := f.Open()
-		if err != nil {
-			return nil, nil, err
-		}
-		data, readErr := io.ReadAll(io.LimitReader(r, remaining+1))
-		if err := errors.Join(readErr, r.Close()); err != nil {
-			return nil, nil, err
-		}
-		remaining -= int64(len(data))
-		if remaining < 0 {
-			return nil, nil, errors.New("unpacked package exceeds 5 MiB")
-		}
-		*dst = data
-	}
-	return manifest, script, nil
 }
 
 func decodeBase64(encoded string, limit int) ([]byte, error) {

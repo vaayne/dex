@@ -41,11 +41,7 @@ func TestUserPollRequiresAnAuthorizedGitHubReadForMonitorTrust(t *testing.T) {
 			return {events: [event]};
 		}};`),
 	}
-	archive, err := pkg.zip()
-	if err != nil {
-		t.Fatal(err)
-	}
-	github, err := unpack(archive)
+	github, err := pkg.bundle()
 	if err != nil {
 		t.Fatal(err)
 	}

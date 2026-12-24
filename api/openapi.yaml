@@ -545,34 +545,6 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/PluginReloadStatus" }
         default: { $ref: "#/components/responses/Error" }
-  /api/settings/plugins/{name}/source:
-    parameters:
-      - $ref: "#/components/parameters/PluginName"
-    put:
-      operationId: writePluginSources
-      tags: [plugin-host]
-      description: Replace the complete managed source directory and reload it once.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [files]
-              properties:
-                files:
-                  type: object
-                  minProperties: 1
-                  maxProperties: 128
-                  description: Map of paths relative to the plugin directory to UTF-8 source. Include exactly one of index.ts or index.js. Omitted files are removed from the draft.
-                  additionalProperties: { type: string }
-      responses:
-        "200":
-          description: The draft reload result.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/PluginReloadStatus" }
-        default: { $ref: "#/components/responses/Error" }
   /api/settings/plugins/{name}/approve:
     parameters:
       - $ref: "#/components/parameters/PluginName"

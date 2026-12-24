@@ -518,45 +518,6 @@ func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]ListInstalledPlug
 	return items, nil
 }
 
-const listLegacyPluginPackages = `-- name: ListLegacyPluginPackages :many
-SELECT name, package, digest, manifest FROM plugins WHERE script IS NULL ORDER BY name
-`
-
-type ListLegacyPluginPackagesRow struct {
-	Name     string `json:"name"`
-	Package  []byte `json:"package"`
-	Digest   string `json:"digest"`
-	Manifest string `json:"manifest"`
-}
-
-func (q *Queries) ListLegacyPluginPackages(ctx context.Context) ([]ListLegacyPluginPackagesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLegacyPluginPackages)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListLegacyPluginPackagesRow{}
-	for rows.Next() {
-		var i ListLegacyPluginPackagesRow
-		if err := rows.Scan(
-			&i.Name,
-			&i.Package,
-			&i.Digest,
-			&i.Manifest,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPluginSources = `-- name: ListPluginSources :many
 SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM sources WHERE plugin_name = ? ORDER BY name, id
 `
@@ -703,27 +664,6 @@ func (q *Queries) ListSources(ctx context.Context) ([]Source, error) {
 		return nil, err
 	}
 	return items, nil
-}
-
-const saveLegacyPluginScript = `-- name: SaveLegacyPluginScript :exec
-UPDATE plugins SET script = ?1, manifest = ?2, digest = ?3 WHERE name = ?4
-`
-
-type SaveLegacyPluginScriptParams struct {
-	Script   []byte `json:"script"`
-	Manifest string `json:"manifest"`
-	Digest   string `json:"digest"`
-	Name     string `json:"name"`
-}
-
-func (q *Queries) SaveLegacyPluginScript(ctx context.Context, arg SaveLegacyPluginScriptParams) error {
-	_, err := q.db.ExecContext(ctx, saveLegacyPluginScript,
-		arg.Script,
-		arg.Manifest,
-		arg.Digest,
-		arg.Name,
-	)
-	return err
 }
 
 const savePluginPackage = `-- name: SavePluginPackage :exec

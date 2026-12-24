@@ -3614,40 +3614,6 @@ export type WritePluginSourceResponses = {
 
 export type WritePluginSourceResponse = WritePluginSourceResponses[keyof WritePluginSourceResponses];
 
-export type WritePluginSourcesData = {
-    body: {
-        /**
-         * Map of paths relative to the plugin directory to UTF-8 source. Include exactly one of index.ts or index.js. Omitted files are removed from the draft.
-         */
-        files: {
-            [key: string]: string;
-        };
-    };
-    path: {
-        name: string;
-    };
-    query?: never;
-    url: '/api/settings/plugins/{name}/source';
-};
-
-export type WritePluginSourcesErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type WritePluginSourcesError = WritePluginSourcesErrors[keyof WritePluginSourcesErrors];
-
-export type WritePluginSourcesResponses = {
-    /**
-     * The draft reload result.
-     */
-    200: PluginReloadStatus;
-};
-
-export type WritePluginSourcesResponse = WritePluginSourcesResponses[keyof WritePluginSourcesResponses];
-
 export type ApprovePluginDraftData = {
     body: {
         digest: string;

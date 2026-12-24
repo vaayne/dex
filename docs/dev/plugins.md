@@ -26,10 +26,8 @@ return the reload result directly. Dex keeps reload status in memory and
 rebuilds it at startup from the source files and installed Plugins. Dex keeps the last
 approved manifest and script if compilation fails or a draft adds permissions.
 The Owner confirms the exact candidate digest to activate an expanded draft.
-New modules start disabled and new Tools require separate Bot grants. For
-existing installations, Dex checks the stored ZIP once to initialize the
-approved snapshot. The built-in Sources ship with Dex and use the same
-compiler.
+New modules start disabled and new Tools require separate Bot grants. The
+built-in Sources ship with Dex in `plugins/` and use the same compiler.
 
 Each module declares its own configuration, credentials, and network targets.
 A Source has a separate cursor and credential set. All Bots granted a Tool in

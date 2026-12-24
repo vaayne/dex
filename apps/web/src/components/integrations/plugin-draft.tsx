@@ -1,16 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { readPluginSourceOptions } from "../../api/generated/@tanstack/react-query.gen";
-import { approvePluginDraft, deletePluginSource, writePluginSource } from "../../api/generated/sdk.gen";
-import type { PluginPackageView, PluginReloadStatus, PluginSourceFile } from "../../api/generated/types.gen";
-import { Confirm } from "../confirm";
+import { approvePluginDraft } from "../../api/generated/sdk.gen";
+import type { PluginPackageView, PluginReloadStatus } from "../../api/generated/types.gen";
 import { AdaptiveOverlay } from "../dialog";
 import { Failure, Loading } from "../feedback";
 import { Button } from "../ui/button";
 import { StatusBadge, type StatusBadgeStatus } from "../ui/status-badge";
 import { PluginEditDialog } from "./plugin-form";
 import { PermissionChanges } from "./plugin-permissions";
-import { SourceCodeField } from "./plugin-source";
 import { WorkbenchSurface } from "./workbench";
 
 const reloadLabels: Record<PluginReloadStatus["status"], { status: StatusBadgeStatus; label: string }> = {
@@ -90,10 +88,10 @@ export function PluginDraft({
                 size="sm"
                 variant="ghost"
                 className="min-h-11"
-                aria-label={`Edit ${path}`}
+                aria-label={`View ${path}`}
                 onClick={() => setFile(path)}
               >
-                Edit
+                View
               </Button>
             </li>
           ))}
@@ -112,9 +110,7 @@ export function PluginDraft({
           Review changes
         </Button>
       ) : null}
-      {file ? (
-        <PluginSourceEditor key={file} path={file} close={() => setFile(undefined)} refresh={refresh} />
-      ) : null}
+      {file ? <PluginSourceViewer key={file} path={file} close={() => setFile(undefined)} /> : null}
       {review ? (
         <PluginEditDialog
           title={`Review ${draft.name} update`}
@@ -148,15 +144,7 @@ export function PluginDraft({
   );
 }
 
-export function PluginSourceEditor({
-  path,
-  close,
-  refresh,
-}: {
-  path: string;
-  close: () => void;
-  refresh: Refresh;
-}) {
+export function PluginSourceViewer({ path, close }: { path: string; close: () => void }) {
   const query = useQuery({
     ...readPluginSourceOptions({ query: { path } }),
     refetchOnMount: "always",
@@ -164,97 +152,21 @@ export function PluginSourceEditor({
     refetchOnReconnect: false,
   });
 
-  if (query.isError || !query.data || (query.isFetching && !query.isFetchedAfterMount)) {
-    return (
-      <AdaptiveOverlay
-        title={`Source file: ${path}`}
-        onClose={close}
-        footer={<Button onClick={close}>Done</Button>}
-      >
-        {query.isError ? <Failure error={query.error} retry={() => void query.refetch()} /> : <Loading />}
-      </AdaptiveOverlay>
-    );
-  }
-
-  return <SourceFileForm file={query.data} close={close} refresh={refresh} />;
-}
-
-function SourceFileForm({
-  file,
-  close,
-  refresh,
-}: {
-  file: PluginSourceFile;
-  close: () => void;
-  refresh: Refresh;
-}) {
-  const [content, setContent] = useState(file.content);
-  const [saved, setSaved] = useState(file.content);
-  const [deleting, setDeleting] = useState(false);
-  const query = { path: file.path };
-
-  const save = useMutation({
-    mutationFn: (value: string) => writePluginSource({ query, body: { content: value }, throwOnError: true }),
-    onSuccess: async (_result, value) => {
-      setSaved(value);
-      await refresh();
-    },
-  });
-
-  const remove = useMutation({
-    mutationFn: () => deletePluginSource({ query, throwOnError: true }),
-    onSuccess: async () => {
-      await refresh();
-      close();
-    },
-  });
-
-  const changed = content !== saved;
-
-  if (deleting) {
-    return (
-      <Confirm
-        title="Delete source file"
-        description={file.path}
-        confirmLabel="Delete file"
-        pending={remove.isPending}
-        error={remove.error}
-        onCancel={() => setDeleting(false)}
-        onConfirm={() => remove.mutate()}
-      />
-    );
-  }
-
   return (
-    <PluginEditDialog
-      title={`Source file: ${file.path}`}
-      description={file.readOnly ? "Built-in source is read-only." : undefined}
-      label={changed ? "Save source" : "Done"}
-      pending={save.isPending}
-      error={save.error}
+    <AdaptiveOverlay
+      title={`Source file: ${path}`}
       onClose={close}
-      onSave={() => (changed ? save.mutate(content) : close())}
+      footer={<Button onClick={close}>Done</Button>}
     >
-      <SourceCodeField
-        content={content}
-        setContent={setContent}
-        disabled={save.isPending}
-        readOnly={file.readOnly}
-      />
-      {save.data?.data && !changed ? <ReloadResult draft={save.data.data} /> : null}
-      {!file.readOnly ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={save.isPending}
-          onClick={() => {
-            remove.reset();
-            setDeleting(true);
-          }}
-        >
-          Delete file
-        </Button>
-      ) : null}
-    </PluginEditDialog>
+      {query.isError ? (
+        <Failure error={query.error} retry={() => void query.refetch()} />
+      ) : !query.data || (query.isFetching && !query.isFetchedAfterMount) ? (
+        <Loading />
+      ) : (
+        <pre className="max-h-96 overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-words">
+          {query.data.content}
+        </pre>
+      )}
+    </AdaptiveOverlay>
   );
 }

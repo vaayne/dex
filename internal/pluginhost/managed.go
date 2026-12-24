@@ -523,53 +523,6 @@ func (s *Service) DeleteSourceFile(ctx context.Context, file string) (api.Plugin
 	return s.reloadDraft(ctx, name, "", nil)
 }
 
-func (s *Service) writeSourceDirectory(ctx context.Context, name string, files map[string]string) (api.PluginReloadStatus, error) {
-	var zero api.PluginReloadStatus
-	if err := s.require(); err != nil {
-		return zero, err
-	}
-	if !pluginName.MatchString(name) || name == "builtin" {
-		return zero, invalid("use a managed plugin name")
-	}
-	_, ts := files["index.ts"]
-	_, js := files["index.js"]
-	if ts == js || len(files) > maxSourceFiles {
-		return zero, invalid("supply up to 128 files with exactly one index.ts or index.js")
-	}
-	dirs := map[string]bool{}
-	total := 0
-	for file, body := range files {
-		total += len(body)
-		_, supported := sourceLoader(file)
-		if !validSourcePath(name+"/"+file) || !supported || !utf8.ValidString(body) || total > maxPackage {
-			return zero, invalid("source requires relative .ts or .js paths and up to 5 MiB of UTF-8 text")
-		}
-		for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
-			if _, conflict := files[dir]; conflict {
-				return zero, invalid("a source path cannot be both a file and a directory")
-			}
-			dirs[dir] = true
-		}
-	}
-	if 1+len(files)+len(dirs) > 2*maxSourceFiles {
-		return zero, invalid("plugin tree exceeds its size limit")
-	}
-	s.draftMu.Lock()
-	defer s.draftMu.Unlock()
-	if s.sourceRoot == nil {
-		return zero, ErrUnavailable
-	}
-	if _, reserved := s.builtins[name]; reserved {
-		return zero, invalid("built-in sources are read-only")
-	}
-	finish, err := s.replaceSourceTree(name, name, files)
-	if err != nil {
-		return zero, err
-	}
-	status, err := s.reloadDraft(ctx, name, "", nil)
-	return status, errors.Join(err, finish(err == nil))
-}
-
 // stageSourceRemoval hides the draft from the watcher until the database change commits.
 func (s *Service) stageSourceRemoval(name string) (func(bool) error, error) {
 	root := s.sourceRoot

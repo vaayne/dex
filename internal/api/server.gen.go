@@ -4223,12 +4223,6 @@ type ApprovePluginDraftJSONBody struct {
 	Digest string `json:"digest"`
 }
 
-// WritePluginSourcesJSONBody defines body for WritePluginSources for application/json ContentType.
-type WritePluginSourcesJSONBody struct {
-	// Files Map of paths relative to the plugin directory to UTF-8 source. Include exactly one of index.ts or index.js. Omitted files are removed from the draft.
-	Files map[string]string `json:"files"`
-}
-
 // GetProviderQuotaParams defines parameters for GetProviderQuota.
 type GetProviderQuotaParams struct {
 	Mode       *GetProviderQuotaParamsMode `form:"mode,omitempty" json:"mode,omitempty"`
@@ -4438,9 +4432,6 @@ type ApprovePluginDraftJSONRequestBody ApprovePluginDraftJSONBody
 
 // SetPluginModuleEnabledJSONRequestBody defines body for SetPluginModuleEnabled for application/json ContentType.
 type SetPluginModuleEnabledJSONRequestBody = PluginModuleEnableInput
-
-// WritePluginSourcesJSONRequestBody defines body for WritePluginSources for application/json ContentType.
-type WritePluginSourcesJSONRequestBody WritePluginSourcesJSONBody
 
 // SetPluginToolsConfigJSONRequestBody defines body for SetPluginToolsConfig for application/json ContentType.
 type SetPluginToolsConfigJSONRequestBody = PluginConfig
@@ -5558,9 +5549,6 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/plugins/{name}/modules/{module}/enabled)
 	SetPluginModuleEnabled(w http.ResponseWriter, r *http.Request, name PluginName, module PluginModuleName)
-
-	// (PUT /api/settings/plugins/{name}/source)
-	WritePluginSources(w http.ResponseWriter, r *http.Request, name PluginName)
 
 	// (PUT /api/settings/plugins/{name}/tools/config)
 	SetPluginToolsConfig(w http.ResponseWriter, r *http.Request, name PluginName)
@@ -9521,32 +9509,6 @@ func (siw *ServerInterfaceWrapper) SetPluginModuleEnabled(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
-// WritePluginSources operation middleware
-func (siw *ServerInterfaceWrapper) WritePluginSources(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "name" -------------
-	var name PluginName
-
-	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.WritePluginSources(w, r, name)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // SetPluginToolsConfig operation middleware
 func (siw *ServerInterfaceWrapper) SetPluginToolsConfig(w http.ResponseWriter, r *http.Request) {
 
@@ -10841,7 +10803,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/plugins/source/file", wrapper.DeletePluginSource)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins/source/file", wrapper.ReadPluginSource)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/source/file", wrapper.WritePluginSource)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/source", wrapper.WritePluginSources)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/plugins/{name}/approve", wrapper.ApprovePluginDraft)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins/{name}/logs", wrapper.ListPluginLogs)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/plugins/{name}", wrapper.DeletePlugin)
@@ -18577,46 +18538,6 @@ func (response SetPluginModuleEnableddefaultJSONResponse) VisitSetPluginModuleEn
 	return err
 }
 
-type WritePluginSourcesRequestObject struct {
-	Name PluginName `json:"name"`
-	Body *WritePluginSourcesJSONRequestBody
-}
-
-type WritePluginSourcesResponseObject interface {
-	VisitWritePluginSourcesResponse(w http.ResponseWriter) error
-}
-
-type WritePluginSources200JSONResponse PluginReloadStatus
-
-func (response WritePluginSources200JSONResponse) VisitWritePluginSourcesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type WritePluginSourcesdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response WritePluginSourcesdefaultJSONResponse) VisitWritePluginSourcesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type SetPluginToolsConfigRequestObject struct {
 	Name PluginName `json:"name"`
 	Body *SetPluginToolsConfigJSONRequestBody
@@ -21049,9 +20970,6 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/plugins/{name}/modules/{module}/enabled)
 	SetPluginModuleEnabled(ctx context.Context, request SetPluginModuleEnabledRequestObject) (SetPluginModuleEnabledResponseObject, error)
-
-	// (PUT /api/settings/plugins/{name}/source)
-	WritePluginSources(ctx context.Context, request WritePluginSourcesRequestObject) (WritePluginSourcesResponseObject, error)
 
 	// (PUT /api/settings/plugins/{name}/tools/config)
 	SetPluginToolsConfig(ctx context.Context, request SetPluginToolsConfigRequestObject) (SetPluginToolsConfigResponseObject, error)
@@ -24927,39 +24845,6 @@ func (sh *strictHandler) SetPluginModuleEnabled(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetPluginModuleEnabledResponseObject); ok {
 		if err := validResponse.VisitSetPluginModuleEnabledResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// WritePluginSources operation middleware
-func (sh *strictHandler) WritePluginSources(w http.ResponseWriter, r *http.Request, name PluginName) {
-	var request WritePluginSourcesRequestObject
-
-	request.Name = name
-
-	var body WritePluginSourcesJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.WritePluginSources(ctx, request.(WritePluginSourcesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "WritePluginSources")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(WritePluginSourcesResponseObject); ok {
-		if err := validResponse.VisitWritePluginSourcesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -88,8 +88,8 @@ func TestUserReviewDiffReadsOnlyTheBoundGitHubRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := s.builtins["github"]
-	exec(`INSERT INTO plugins(name, package, digest, manifest, sources_enabled) VALUES ('github', ?, ?, ?, 1)`,
-		pkg.archive, pkg.view.Digest, string(pkg.manifest))
+	exec(`INSERT INTO plugins(name, package, script, digest, manifest, sources_enabled) VALUES ('github', ?, ?, ?, ?, 1)`,
+		[]byte{}, pkg.script, pkg.view.Digest, string(pkg.manifest))
 	exec(`INSERT INTO sources(id, plugin_name, name, enabled, config, bot_id, mode)
 		VALUES ('source', 'github', 'GitHub', 1, '{"repository":"owner/repo"}', 'bot', 'realtime')`)
 	exec(`INSERT INTO events(id, source_id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, disposition)

@@ -122,25 +122,14 @@ func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *
 				_ = s.Close()
 				return nil, fmt.Errorf("compile built-in plugin: %w", err)
 			}
-			archive, err := (Builtin{Manifest: compiled.manifest, Script: compiled.script}).zip()
-			if err != nil {
-				_ = s.Close()
-				return nil, err
-			}
-			compiled.archive = archive
 			pkg = compiled
 			s.builtinSources[pkg.view.Manifest.Name] = string(b.Source)
 		} else {
-			archive, err := b.zip()
-			if err != nil {
+			var errBundle error
+			pkg, errBundle = b.bundle()
+			if errBundle != nil {
 				_ = s.Close()
-				return nil, err
-			}
-			var errUnpack error
-			pkg, errUnpack = unpack(archive)
-			if errUnpack != nil {
-				_ = s.Close()
-				return nil, fmt.Errorf("built-in plugin: %w", errUnpack)
+				return nil, fmt.Errorf("built-in plugin: %w", errBundle)
 			}
 		}
 		name := pkg.view.Manifest.Name
@@ -149,12 +138,6 @@ func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *
 			return nil, fmt.Errorf("duplicate built-in plugin %q", name)
 		}
 		s.builtins[name] = pkg
-	}
-	if s.available() && conn != nil {
-		if err := s.upgradeLegacy(ctx); err != nil {
-			_ = s.Close()
-			return nil, err
-		}
 	}
 	return s, nil
 }
