@@ -4,6 +4,7 @@ package pluginhost
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
@@ -24,6 +25,11 @@ import (
 	"github.com/vaayne/dex/internal/vmbudget"
 	"github.com/vaayne/dex/plugins"
 )
+
+// builtinCompileCache caches compiled built-in bundles by source digest so
+// repeated host startups (e.g. in tests or embedded apps) do not spin up a
+// QuickJS inspection VM for unchanged embedded TypeScript sources every time.
+var builtinCompileCache sync.Map
 
 // DefaultBuiltins returns the embedded built-in plugins discovered from plugins/.
 func DefaultBuiltins() []Builtin {
@@ -116,12 +122,18 @@ func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *
 			if s.inspectSandbox == nil {
 				continue
 			}
-			compiled, err := s.compileSource(ctx, "index.ts", map[string]string{"index.ts": string(b.Source)})
-			if err != nil {
-				_ = s.Close()
-				return nil, fmt.Errorf("compile built-in plugin: %w", err)
+			key := sha256.Sum256(b.Source)
+			if cached, ok := builtinCompileCache.Load(key); ok {
+				pkg = cached.(bundle)
+			} else {
+				compiled, err := s.compileSource(ctx, "index.ts", map[string]string{"index.ts": string(b.Source)})
+				if err != nil {
+					_ = s.Close()
+					return nil, fmt.Errorf("compile built-in plugin: %w", err)
+				}
+				builtinCompileCache.Store(key, compiled)
+				pkg = compiled
 			}
-			pkg = compiled
 			s.builtinSources[pkg.view.Manifest.Name] = string(b.Source)
 		} else {
 			var errBundle error
