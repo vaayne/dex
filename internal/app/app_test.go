@@ -24,8 +24,8 @@ import (
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/mcptest"
-	"github.com/vaayne/dex/internal/runner/runnertest"
 	"github.com/vaayne/dex/internal/pluginhost"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 // These tests run the native runtime with pi-ai's faux provider: model faux/echo answers
