@@ -5,7 +5,6 @@ import { AdaptiveOverlay } from "../dialog";
 import { Failure } from "../feedback";
 import { Field, Input } from "../form";
 import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
 
 export function PluginSecretDialog({
   secret,
@@ -88,31 +87,6 @@ export function PluginEditDialog({
   );
 }
 
-export function ConfigField({
-  value,
-  change,
-  hint,
-}: {
-  value: string;
-  change: (value: string) => void;
-  hint: string;
-}) {
-  return (
-    <Field label="Config (JSON)" hint={hint}>
-      {({ id, describedBy }) => (
-        <Textarea
-          id={id}
-          aria-describedby={describedBy}
-          rows={5}
-          className="font-mono text-xs"
-          value={value}
-          onChange={(event) => change(event.target.value)}
-        />
-      )}
-    </Field>
-  );
-}
-
 export function parseConfig(text: string): PluginConfig {
   const config: unknown = JSON.parse(text);
 
@@ -122,15 +96,4 @@ export function parseConfig(text: string): PluginConfig {
 
   // SAFETY: PluginConfig is an object with arbitrary JSON values.
   return config as PluginConfig;
-}
-
-export function ConfigSchema({ schema }: { schema: unknown }) {
-  return (
-    <details className="rounded-lg border border-border p-3 text-sm">
-      <summary className="cursor-pointer font-medium">Config schema</summary>
-      <pre className="mt-2 overflow-auto text-xs text-muted-foreground">
-        {JSON.stringify(schema, null, 2)}
-      </pre>
-    </details>
-  );
 }

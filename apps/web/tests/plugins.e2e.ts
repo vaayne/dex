@@ -118,6 +118,17 @@ test("uploads a tools-only source file and grants one tool to a Bot", async ({ a
   await expect(screen.getByText("browsertools_lookup", { exact: true })).toBeVisible();
   await expect(screen.getByRole("button", "Create Source", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("switch", "Enable browsertools", { exact: true })).toBeChecked();
+  const toolsConfig = screen.getByRole("button", "Tools config", { exact: true });
+  await toolsConfig.tap();
+  const limit = screen.getByLabel("Result limit");
+  const save = screen.getByRole("button", "Save config", { exact: true });
+  await limit.fill("11");
+  await expect(save).toBeDisabled();
+  await limit.fill("5");
+  await save.tap();
+  await toolsConfig.tap();
+  await expect(limit).toHaveValue("5");
+  await screen.getByRole("button", "Cancel", { exact: true }).tap();
   await app.open("/b/default/integrations?section=plugins");
   await expect(screen.getByText("Identity: Shared browsertools Tools credentials").first()).toBeVisible();
   const lookup = screen.getByRole("switch", "Use browsertools_lookup", { exact: true });
@@ -182,4 +193,33 @@ test("previews a poll without changing recorded history or the cursor", async ({
   await screen.getByRole("button", "Refresh events", { exact: true }).tap();
   await expect(screen.getByText("First poll page", { exact: true })).toBeVisible();
   await expect(screen.getByText("Next poll page", { exact: true })).toHaveCount(0);
+});
+
+test("validates and saves the built-in RSS feed URL from the form", async ({ app, screen }) => {
+  await app.open("/integrations?section=plugins");
+  await screen.getByLabel("Search plugins").fill("rss");
+  await screen.getByRole("button", "Install rss", { exact: true }).tap();
+  await screen.getByRole("button", "Create Source", { exact: true }).tap();
+  await screen.getByLabel("Source name").fill("Engineering blog");
+  await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
+  const url = screen.getByLabel("URL");
+  const save = screen.getByRole("button", "Save Source", { exact: true });
+  const feed = "https://example.org/feed.xml";
+
+  await expect(save).toBeDisabled();
+  await url.fill("http://example.org/feed.xml");
+  await expect(save).toBeDisabled();
+  await url.fill(feed);
+  await screen.getByRole("button", "JSON", { exact: true }).tap();
+  const json = screen.getByLabel("Config (JSON)");
+  await expect(json).toHaveValue(JSON.stringify({ url: feed }, null, 2));
+  await json.fill("{");
+  await expect(save).toBeDisabled();
+  await json.fill(JSON.stringify({ url: feed }));
+  await screen.getByRole("button", "Form", { exact: true }).tap();
+  await expect(url).toHaveValue(feed);
+  await save.tap();
+  await screen.getByRole("link", "View events for Engineering blog", { exact: true }).tap();
+  await screen.getByRole("button", "Edit Source", { exact: true }).tap();
+  await expect(url).toHaveValue(feed);
 });
