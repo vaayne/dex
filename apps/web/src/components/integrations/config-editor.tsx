@@ -256,6 +256,12 @@ export function useConfigEditor(schema: PluginConfig | undefined, initial?: Plug
     jsonError = error instanceof SyntaxError ? "Enter valid JSON." : "Config must be a JSON object.";
   }
 
+  if (!group && !jsonError) {
+    const missing = stringArray.safeParse(schema?.required).data?.find((key) => !Object.hasOwn(config, key));
+
+    if (missing !== undefined) jsonError = `Missing required field: ${missing}`;
+  }
+
   const check = group && !jsonError ? inspect(group, config) : undefined;
 
   const valid = !jsonError && !check?.summary;
@@ -308,6 +314,14 @@ export function useConfigEditor(schema: PluginConfig | undefined, initial?: Plug
           )}
         </Field>
       )}
+      {!group && schema ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer">View configuration schema</summary>
+          <pre className="mt-2 whitespace-pre-wrap break-all text-xs text-muted-foreground">
+            {JSON.stringify(schema, null, 2)}
+          </pre>
+        </details>
+      ) : null}
     </div>
   );
 
@@ -428,13 +442,34 @@ function ConfigFields({
                       {items.map((item, index) => (
                         // eslint-disable-next-line react/no-array-index-key -- The editable values may be duplicates.
                         <div key={index} className="flex gap-2">
-                          <Input
-                            aria-label={`${name}, item ${index + 1}`}
-                            aria-describedby={describedBy}
-                            aria-invalid={Boolean(stringError(field.items, item))}
-                            value={item}
-                            onChange={(event) => change(items.with(index, event.target.value))}
-                          />
+                          {field.items.enum ? (
+                            <Select
+                              aria-label={`${name}, item ${index + 1}`}
+                              aria-describedby={describedBy}
+                              aria-invalid={!field.items.enum.includes(item)}
+                              value={item}
+                              onChange={(event) => change(items.with(index, event.target.value))}
+                            >
+                              {!field.items.enum.includes(item) ? (
+                                <option disabled value={item}>
+                                  {item}
+                                </option>
+                              ) : null}
+                              {field.items.enum.map((option) => (
+                                <option key={option} value={option}>
+                                  {option || "(empty)"}
+                                </option>
+                              ))}
+                            </Select>
+                          ) : (
+                            <Input
+                              aria-label={`${name}, item ${index + 1}`}
+                              aria-describedby={describedBy}
+                              aria-invalid={Boolean(stringError(field.items, item))}
+                              value={item}
+                              onChange={(event) => change(items.with(index, event.target.value))}
+                            />
+                          )}
                           <Button
                             type="button"
                             variant="outline"
@@ -452,7 +487,7 @@ function ConfigFields({
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => change([...items, ""])}
+                        onClick={() => change([...items, field.items.enum?.[0] ?? ""])}
                       >
                         Add item
                       </Button>
@@ -514,7 +549,9 @@ function ConfigFields({
                       {...props}
                       inputMode={field.format ? "url" : undefined}
                       value={text ?? ""}
-                      onChange={(event) => change(event.target.value || undefined)}
+                      onChange={(event) =>
+                        change(required ? event.target.value : event.target.value || undefined)
+                      }
                     />
                   );
                 }

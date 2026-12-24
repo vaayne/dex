@@ -358,7 +358,13 @@ function PluginRow({
 
 function ToolsConfig({ plugin, close }: { plugin: InstalledPlugin; close: () => void }) {
   const settings = plugin.manifest.tools?.config;
-  const { editor, valid, config } = useConfigEditor(settings?.schema, plugin.tools?.config);
+  const stored = plugin.tools?.config;
+
+  const { editor, valid, config } = useConfigEditor(
+    settings?.schema,
+    stored && Object.keys(stored).length ? stored : undefined,
+  );
+
   const refresh = useRefreshPlugins();
 
   const save = useMutation({

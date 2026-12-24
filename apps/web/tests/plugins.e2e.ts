@@ -105,6 +105,9 @@ test("installs the GitHub Source directly from the plugin list", async ({ app, s
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
   await expect(screen.getByRole("button", "Create Source", { exact: true })).toBeVisible();
   await expect(screen.getByRole("button", "Tools config", { exact: true })).toHaveCount(0);
+  await screen.getByRole("button", "Create Source", { exact: true }).tap();
+  await expect(screen.getByText("Missing required field: repository")).toBeVisible();
+  await expect(screen.getByText("View configuration schema")).toBeVisible();
 });
 
 test("uploads a tools-only source file and grants one tool to a Bot", async ({ app, browser, screen }) => {
@@ -122,6 +125,7 @@ test("uploads a tools-only source file and grants one tool to a Bot", async ({ a
   await toolsConfig.tap();
   const limit = screen.getByLabel("Result limit");
   const save = screen.getByRole("button", "Save config", { exact: true });
+  await expect(limit).toHaveValue("3");
   await limit.fill("11");
   await expect(save).toBeDisabled();
   await limit.fill("5");
