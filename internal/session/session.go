@@ -30,7 +30,9 @@ import (
 
 // Session is one conversation on one channel.
 type Session struct {
-	Cwd string
+	SubscriptionID string
+	ReadOnly       bool
+	Cwd            string
 	// RunnerID is the explicit environment of the session, or empty when it follows its bot.
 	RunnerID       string
 	RunnerEditable bool
@@ -850,6 +852,13 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	}
 	if isolatedEventSession(c.ChannelKey) {
 		c.RunnerEditable = false
+	}
+	if id, ok := strings.CutPrefix(c.ChannelKey, eventSessionPrefix); ok {
+		_, err := s.q.GetEventSubscription(ctx, id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return Session{}, err
+		}
+		c.SubscriptionID, c.ReadOnly = id, errors.Is(err, sql.ErrNoRows)
 	}
 	c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 	c.ParentBotID, c.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)

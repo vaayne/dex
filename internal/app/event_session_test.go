@@ -37,6 +37,15 @@ func TestUserTunesAnIsolatedEventSession(t *testing.T) {
 	subscriptionPath := "/api/settings/events/" + subscription
 	var view api.EventSubscriptionSession
 	d.must(t, http.MethodGet, subscriptionPath+"/session", nil, &view)
+	checkSession := func(readOnly bool) {
+		t.Helper()
+		var detail api.Session
+		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", view.SessionId), nil, &detail)
+		if detail.SubscriptionId == nil || *detail.SubscriptionId != subscription || detail.ReadOnly == nil || *detail.ReadOnly != readOnly {
+			t.Fatalf("want subscription %s and readOnly=%t, got %+v", subscription, readOnly, detail)
+		}
+	}
+	checkSession(false)
 	id := d.send(t, view.SessionId, "Show tools for this tuning turn")
 
 	// Then the model sees the Event tools and the Session stays out of the switcher.
@@ -57,6 +66,7 @@ func TestUserTunesAnIsolatedEventSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.must(t, http.MethodGet, subscriptionPath+"/session", nil, &view)
+	checkSession(true)
 	if !view.ReadOnly {
 		t.Fatal("deleted subscription history did not become read-only")
 	}
