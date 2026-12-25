@@ -58,7 +58,7 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		Entries:   make([]api.TaskEntry, len(detail.Entries)),
 		Sessions:  make([]api.TaskSession, len(detail.Sessions)),
 		Questions: make([]api.TaskQuestion, len(detail.Questions)),
-		Blockers:  make([]api.TaskBlocker, len(detail.Blockers)), Links: taskLinks(detail),
+		Blockers:  taskBlockers(detail.Blockers), Links: taskLinks(detail),
 	}
 	for i, e := range detail.Entries {
 		entry, err := taskEntry(e)
@@ -69,14 +69,6 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 	}
 	for i, s := range detail.Sessions {
 		out.Sessions[i] = taskSession(s)
-	}
-	for i, b := range detail.Blockers {
-		out.Blockers[i] = api.TaskBlocker{
-			Kind: api.TaskBlockerKind(b.Kind), MonitorId: optional(b.MonitorID),
-			Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),
-			ObjectKey: optional(b.ObjectKey), EventType: optional(b.EventType),
-			QuestionId: optional(b.QuestionID), Question: optional(b.Question),
-		}
 	}
 	for i, q := range detail.Questions {
 		var options []string
@@ -100,6 +92,7 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 		return nil, errInvalid
 	}
 	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
+		ExternalWait: (*tasksvc.ExternalWait)(b.ExternalWait), ResumeExternal: b.ResumeExternal != nil && *b.ResumeExternal,
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
 		Revision:       rev,
 		DeliveryAction: stringValue(b.DeliveryAction),
@@ -141,7 +134,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		Id: t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
 		AssigneeBotId: t.AssigneeBotID,
 		Revision:      t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
-		Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
+		Blockers: new(taskBlockers(row.Blockers)), Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
 	}
 	out.ResponsibleSessionId = nonzero(t.ResponsibleSessionID.Int64)
 	out.NextCheckAt = nonzero(t.NextCheckAt.Int64)
@@ -223,4 +216,18 @@ func taskLinks(detail tasksvc.Detail) []api.TaskLink {
 		links = append(links, api.TaskLink{Namespace: o.Namespace, Type: o.ObjectType, Key: o.ObjectKey})
 	}
 	return links
+}
+
+func taskBlockers(blocks []tasksvc.Blocker) []api.TaskBlocker {
+	out := make([]api.TaskBlocker, len(blocks))
+	for i, b := range blocks {
+		out[i] = api.TaskBlocker{
+			ExternalWait: (*api.ExternalWait)(b.ExternalWait), NextCheckAt: nonzero(b.NextCheckAt), CheckError: optional(b.CheckError),
+			Kind: api.TaskBlockerKind(b.Kind), MonitorId: optional(b.MonitorID),
+			Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),
+			ObjectKey: optional(b.ObjectKey), EventType: optional(b.EventType),
+			QuestionId: optional(b.QuestionID), Question: optional(b.Question),
+		}
+	}
+	return out
 }

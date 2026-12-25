@@ -49,6 +49,8 @@ import { useAttachments } from "../lib/attachments";
 import { BotContext } from "../lib/bot-scope";
 import { invalidateTasks } from "../lib/change-stream";
 import {
+  waitLabel,
+  waitDescription,
   boardState,
   isClosed,
   isLongBrief,
@@ -200,6 +202,14 @@ function TaskWorkspace({
   const mainColumn = (
     <div className="min-w-0 space-y-6">
       <BlockerActionCard detail={detail} />
+      {task.status === "in_progress" && task.responsibleSessionId ? (
+        <ExternalWaitForm
+          key={task.key}
+          task={task}
+          pending={patchTask.isPending}
+          save={(changes) => patchTask.mutateAsync(changes)}
+        />
+      ) : null}
 
       <TaskBriefCard task={task} />
 
@@ -317,7 +327,7 @@ function taskPrimaryStatus(task: TaskSummary): TaskPrimaryStatus {
   // Closed states win over live work states, and blocked work becomes the primary status tone.
   if (isClosed(task.status)) return { status: task.status, label: statusLabel[task.status] };
 
-  if (task.blocked) return { status: "blocked", label: "Blocked" };
+  if (task.blocked) return { status: "blocked", label: waitLabel(task) };
 
   if (task.workState) {
     const label = boardState(task.workState);
@@ -567,6 +577,129 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
           </div>
         ) : null}
       </Panel>
+    </section>
+  );
+}
+
+function ExternalWaitForm({
+  task,
+  pending,
+  save,
+}: {
+  task: TaskSummary;
+  pending: boolean;
+  save: (changes: TaskUpdate) => Promise<void>;
+}) {
+  const blocker = task.blockers?.find((b) => b.kind === "external");
+  const wait = blocker?.externalWait;
+  const [editing, setEditing] = useState(false);
+  const [policy, setPolicy] = useState(wait?.namespace ? "event" : wait?.pullRequest ? "pr" : "manual");
+
+  return (
+    <section aria-label="External wait" className="space-y-3 text-sm">
+      {blocker ? <p className="wrap-anywhere">{waitDescription(blocker)}</p> : null}
+      {!editing ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            disabled={pending}
+            onClick={() => {
+              setPolicy(wait?.namespace ? "event" : wait?.pullRequest ? "pr" : "manual");
+              setEditing(true);
+            }}
+          >
+            {wait ? "Edit wait" : "Wait for external progress"}
+          </Button>
+          {wait ? (
+            <Button disabled={pending} onClick={() => void save({ resumeExternal: true }).catch(() => {})}>
+              Resume delivery
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            const value = (key: string) => String(data.get(key) ?? "").trim();
+
+            const source =
+              policy === "event"
+                ? {
+                    namespace: value("namespace"),
+                    eventType: value("eventType"),
+                    objectKey: value("objectKey"),
+                    objectType: value("objectType"),
+                    revision: value("revision"),
+                  }
+                : policy === "pr"
+                  ? { pullRequest: value("pullRequest"), intervalHours: Number(value("intervalHours")) }
+                  : {};
+
+            void save({ externalWait: { target: value("target"), reason: value("reason"), ...source } }).then(
+              () => setEditing(false),
+              () => {},
+            );
+          }}
+        >
+          <label>
+            Waiting for
+            <Input name="target" required maxLength={512} defaultValue={wait?.target} />
+          </label>
+          <label>
+            Reason
+            <Input name="reason" required maxLength={2048} defaultValue={wait?.reason} />
+          </label>
+          <label>
+            Follow-up
+            <select
+              className="block w-full rounded-md border border-input bg-background p-2 dex-touch-row"
+              value={policy}
+              onChange={(e) => setPolicy(e.target.value)}
+            >
+              <option value="manual">Manual</option>
+              <option value="event">Trusted event</option>
+              <option value="pr">Public GitHub PR</option>
+            </select>
+          </label>
+          {policy === "pr" ? (
+            <>
+              <label>
+                Pull request URL
+                <Input name="pullRequest" type="url" required defaultValue={wait?.pullRequest} />
+              </label>
+              <label>
+                Hours between checks (0 turns checks off)
+                <Input
+                  name="intervalHours"
+                  type="number"
+                  required
+                  min={0}
+                  max={8760}
+                  defaultValue={wait?.intervalHours ?? 24}
+                />
+              </label>
+            </>
+          ) : null}
+          {policy === "event"
+            ? (["namespace", "eventType", "objectType", "objectKey", "revision"] as const).map((key) => (
+                <label key={key}>
+                  {key}
+                  <Input name={key} required maxLength={512} defaultValue={wait?.[key]} />
+                </label>
+              ))
+            : null}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={pending}>
+              Save wait
+            </Button>
+            <Button type="button" variant="ghost" disabled={pending} onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

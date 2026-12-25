@@ -138,7 +138,7 @@ SELECT CAST(id AS INTEGER) AS id FROM tree;
 
 -- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL,
-    next_check_at = NULL, attention_reason = '', acceptance_result = ''
+    external_wait = '', next_check_at = NULL, attention_reason = '', acceptance_result = ''
 WHERE id = @id RETURNING *;
 
 -- name: SetTaskAcceptance :one
@@ -153,5 +153,25 @@ WHERE id = @id AND generation = @generation RETURNING *;
 -- name: TouchTaskMilestone :one
 UPDATE tasks SET last_milestone_at = max(last_milestone_at, CAST(@at AS INTEGER)),
     attention_reason = CASE WHEN attention_reason = 'legacy_scope_unknown' THEN attention_reason ELSE '' END,
-    next_check_at = CASE WHEN status = 'in_progress' THEN CAST(@next_check_at AS INTEGER) ELSE next_check_at END
+    next_check_at = CASE WHEN status = 'in_progress' AND external_wait = '' THEN CAST(@next_check_at AS INTEGER) ELSE next_check_at END
 WHERE tasks.id = @id AND tasks.generation = @generation RETURNING *;
+
+-- name: SetExternalWait :one
+UPDATE tasks SET external_wait = @external_wait, attention_reason = '',
+    next_check_at = CAST(sqlc.narg(next_check_at) AS INTEGER)
+WHERE id = @id AND generation = @generation AND status = 'in_progress'
+RETURNING *;
+
+-- name: MatchExternalWait :exec
+UPDATE tasks SET next_check_at = @now
+WHERE status = 'in_progress' AND external_wait <> '' AND next_check_at IS NULL
+AND EXISTS (
+    SELECT 1 FROM events e, json_each(e.objects) o
+    WHERE e.id = @event_id AND e.trusted_bot_id = tasks.assignee_bot_id
+    AND e.namespace = (tasks.external_wait ->> 'namespace')
+    AND e.event_type = (tasks.external_wait ->> 'eventType')
+    AND e.revision = (tasks.external_wait ->> 'revision')
+    AND e.occurred_at > 0
+    AND (o.value ->> 'type') = (tasks.external_wait ->> 'objectType')
+    AND (o.value ->> 'key') = (tasks.external_wait ->> 'objectKey')
+);

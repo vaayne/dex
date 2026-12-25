@@ -67,6 +67,21 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 		return toolCall(bot, execution, request, toolKey)
 	}
 
+	wait := TaskUpdateArgs{ID: active, ExternalWait: &tasksvc.ExternalWait{Target: "Maintainer", Reason: "Review"}}
+	for _, actor := range []engine.TaskContext{main("auto-turn", "auto-wait"), toolCall("assignee", 7, "worker-turn", "child-wait"), toolCall("reviewer", 2, "rev-user-live", "other-wait")} {
+		if err := update(actor, wait); !errors.Is(err, tasksvc.ErrForbidden) {
+			t.Fatalf("unexpected wait permission: %v", err)
+		}
+	}
+	if err := update(decision(active, "assignee", "set-wait"), wait); err != nil {
+		t.Fatal(err)
+	}
+	if err := update(main("user", "edit-wait"), wait); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Post(ctx, main("user", "resume-wait"), TaskPostArgs{ID: active, Content: "Approved"}); err != nil {
+		t.Fatal(err)
+	}
 	// Only the assignee Main can close, and only the active responsible Session can submit a result.
 	for _, tc := range []struct {
 		name string

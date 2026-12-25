@@ -262,6 +262,12 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	if role != RoleManager {
 		return entry, nil
 	}
+	if updated.ExternalWait != "" {
+		updated, err = l.clearWait(ctx, updated)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+	}
 	// Manager Timeline entries steer an active delivery Session.
 	if updated.Status == StatusInReview && updated.ResponsibleSessionID.Valid {
 		updated, err = l.q.ClearTaskAcceptance(ctx, sqlc.ClearTaskAcceptanceParams{ID: updated.ID, Generation: updated.Generation})

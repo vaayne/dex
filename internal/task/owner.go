@@ -95,6 +95,8 @@ func checkRevision(task sqlc.Task, expected *int64) error {
 }
 
 type UpdateParams struct {
+	ExternalWait                 *ExternalWait
+	ResumeExternal               bool
 	Title, Status, AssigneeBotID *string
 	Revision                     *int64
 	DeliveryAction               string
@@ -121,7 +123,7 @@ func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (o
 
 func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams, now int64) (sqlc.Task, error) {
 	if p.DeliveryAction != "" {
-		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil {
+		if p.ExternalWait != nil || p.ResumeExternal || p.Title != nil || p.Status != nil || p.AssigneeBotID != nil {
 			return task, ErrInvalid
 		}
 		return l.deliveryAction(ctx, task, p.DeliveryAction, Owner, now)
@@ -143,6 +145,12 @@ func (l *Ledger) UpdateFromBot(ctx context.Context, actor Actor, source string, 
 }
 
 func (l *Ledger) updateFields(ctx context.Context, actor Actor, source string, task sqlc.Task, p UpdateParams, result string, now int64) (sqlc.Task, error) {
+	if p.ExternalWait != nil || p.ResumeExternal {
+		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil || result != "" {
+			return task, ErrInvalid
+		}
+		return l.changeWait(ctx, actor, source, task, p, now)
+	}
 	assignee := task.AssigneeBotID
 	if p.AssigneeBotID != nil {
 		assignee = *p.AssigneeBotID

@@ -691,3 +691,46 @@ test("collapses a long Task brief by default and expands it on demand", async ({
     await updateTask({ client, path: { taskKey: task.key }, body: { status: "cancelled" } });
   }
 });
+
+test("waits for external progress and resumes the original delivery", async ({ app, browser, screen }) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: `External review ${randomUUID()}`, assigneeBotId: "default", status: "in_progress" },
+    throwOnError: true,
+  });
+
+  try {
+    // The Owner can wait for a review and resume the same delivery.
+    await app.open(`/board/${task.key}`);
+    await screen.getByRole("button", "Wait for external progress").click();
+    await browser.locator('input[name="target"]').fill("Maintainer");
+    await browser.locator('input[name="reason"]').fill("Review PR");
+    await screen.getByRole("button", "Save wait").click();
+    await expect(screen.getByRole("button", "Resume delivery")).toBeVisible();
+    await app.open("/board");
+    const waiting = screen.getByRole("region", "Waiting", { exact: true });
+    await expect(waiting.getByRole("link", /Maintainer.*Review PR.*Manual/)).toBeVisible();
+    await expect(
+      screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
+    ).toHaveCount(0);
+    const filter = screen.getByRole("combobox", "Filter waiting tasks");
+    await filter.selectOption({ value: "question" });
+    await expect(waiting.getByRole("link", /Maintainer/)).toHaveCount(0);
+    await filter.selectOption({ value: "external" });
+    await waiting.getByRole("link", /Maintainer/).click();
+    await screen.getByRole("button", "Resume delivery").click();
+    await expect(screen.getByRole("button", "Wait for external progress")).toBeVisible();
+    const resumed = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
+    expect(resumed.data.task.responsibleSessionId).toBe(task.responsibleSessionId);
+  } finally {
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+  }
+});

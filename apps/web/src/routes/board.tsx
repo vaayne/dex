@@ -27,7 +27,14 @@ import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
 import { cn } from "../lib/utils";
-import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
+import {
+  waitLabel,
+  waitDescription,
+  boardState,
+  isClosed,
+  partitionBoardTasks,
+  statusLabel,
+} from "../lib/tasks";
 
 const LazyTaskDetailPane = lazy(() =>
   import("./task-detail").then((module) => ({ default: module.TaskDetailPane })),
@@ -128,7 +135,13 @@ export function BoardPage({
     setup.length +
     (heldEvents?.total ?? 0);
 
-  const upNextPrimary = [...groups.upNextPinned, ...groups.upNextReady];
+  const upNextPrimary = groups.upNextReady;
+  const [waitFilter, setWaitFilter] = useState("");
+
+  const waiting = groups.waiting.filter(
+    (item) => !waitFilter || item.blockers?.some((b) => b.kind === waitFilter),
+  );
+
   const upNextCount = upNextPrimary.length;
   const openColumnCount = (groups.inProgress.length > 0 ? 1 : 0) + (upNextCount > 0 ? 1 : 0);
 
@@ -138,6 +151,7 @@ export function BoardPage({
     groups.inReview[0]?.key ??
     groups.needsAttention[0]?.key ??
     groups.inProgress[0]?.key ??
+    waiting[0]?.key ??
     upNextPrimary[0]?.key ??
     groups.completed[0]?.key;
 
@@ -165,6 +179,7 @@ export function BoardPage({
   const hasAnyContent =
     boardNeedsYouCount > 0 ||
     results.length > 0 ||
+    groups.waiting.length > 0 ||
     groups.inProgress.length > 0 ||
     upNextCount > 0 ||
     groups.completed.length > 0;
@@ -296,6 +311,32 @@ export function BoardPage({
               </p>
             ) : null}
 
+            {groups.waiting.length > 0 ? (
+              <BoardSection title="Waiting" count={waiting.length}>
+                <li>
+                  <select
+                    className="rounded-md border border-input bg-background p-2 text-sm dex-touch-row"
+                    aria-label="Filter waiting tasks"
+                    value={waitFilter}
+                    onChange={(e) => setWaitFilter(e.target.value)}
+                  >
+                    <option value="">All waits</option>
+                    <option value="external">External</option>
+                    <option value="question">Owner</option>
+                    <option value="wait">Event</option>
+                  </select>
+                </li>
+                {waiting.map((item) => (
+                  <TaskRow
+                    key={item.id}
+                    task={item}
+                    bot={botOf(item.assigneeBotId)}
+                    selected={selectedTaskKey === item.key}
+                    onSelectTask={selectTaskOnDesktop}
+                  />
+                ))}
+              </BoardSection>
+            ) : null}
             {openColumnCount > 0 ? (
               <div className={openLaneGridClass}>
                 {groups.inProgress.length > 0 ? (
@@ -684,6 +725,7 @@ function TaskRow({
         data-board-row
         className={cn(
           rowLinkClass,
+          task.blocked && "flex-wrap",
           "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
           selected && "lg:bg-sidebar-accent/70 lg:text-sidebar-accent-foreground lg:hover:bg-sidebar-accent",
         )}
@@ -714,6 +756,14 @@ function TaskRow({
           <RowBot bot={bot} />
           <RowTime at={task.updatedAt} />
         </span>
+        {task.blockers?.map((b, i) => (
+          <span
+            key={b.questionId ?? b.monitorId ?? i}
+            className="order-4 basis-full text-xs wrap-anywhere text-muted-foreground"
+          >
+            {waitDescription(b)}
+          </span>
+        ))}
       </Link>
     </li>
   );
@@ -727,7 +777,7 @@ function taskStatusHint(task: TaskSummary): TaskHint {
   }
 
   if (task.blocked) {
-    return { label: "Blocked", status: "blocked", urgent: true };
+    return { label: waitLabel(task), status: "blocked", urgent: true };
   }
 
   if (task.workState) {

@@ -45,11 +45,13 @@ type TaskNewArgs struct {
 }
 
 type TaskUpdateArgs struct {
-	AssigneeBotID *string `json:"assigneeBotId,omitzero"`
-	Result        string  `json:"result,omitempty"`
-	ID            string  `json:"id"`
-	Title         string  `json:"title,omitempty"`
-	Status        string  `json:"status,omitempty"`
+	ExternalWait   *tasksvc.ExternalWait `json:"externalWait,omitempty"`
+	ResumeExternal bool                  `json:"resumeExternal,omitzero"`
+	AssigneeBotID  *string               `json:"assigneeBotId,omitzero"`
+	Result         string                `json:"result,omitempty"`
+	ID             string                `json:"id"`
+	Title          string                `json:"title,omitempty"`
+	Status         string                `json:"status,omitempty"`
 }
 
 type TaskPostArgs struct {
@@ -150,7 +152,7 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
 	tools := []*durable.ToolRegistration{
 		readTool(handlers).CLINative(botID, cli, false),
-		engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact on any Task. Posts from the assignee Main on user, wake, or child input steer active delivery and return in_review to in_progress. On those inputs, use answersQuestionId from task_read to answer an ordinary question.",
+		engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact on any Task. Posts from the assignee Main on user, wake, or child input clear the external wait, steer active delivery and return in_review to in_progress. On those inputs, use answersQuestionId from task_read to answer an ordinary question.",
 			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post).CLINative(botID, cli, false),
 	}
 	tools = append(tools,
@@ -158,11 +160,13 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...), "assigneeBotId": str}), handlers.List != nil, handlers.List).CLINative(botID, cli, true),
 		engine.NewContextJSONTool("task_new", "Create a Task. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle.",
 			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...), "assigneeBotId": str}), handlers.New != nil, handlers.New).CLINative(botID, cli, false),
-		engine.NewContextJSONTool("task_update", "Update any Task title, assigneeBotId, or status. Set in_progress to start delivery, ready to leave it idle, or cancelled to cancel it. Only the assignee Main can set done. Only the current delivery Session on an input bound to the current Task generation can set in_review. Supply verified evidence in result after all blockers and other live work clear. Submit done and in_review separately from title or assignee changes.",
+		engine.NewContextJSONTool("task_update", "Assignee Main on user, wake or child input and current delivery may set externalWait alone during in_progress. Give target and reason. Optional public GitHub pullRequest URL defaults to 24 hours, intervalHours 0 disables checks. A trusted event needs namespace, eventType, objectType, objectKey and revision. Only authorized Main may resumeExternal. Update any Task title, assigneeBotId, or status. Set in_progress to start delivery, ready to leave it idle, or cancelled to cancel it. Only the assignee Main can set done. Only the current delivery Session on an input bound to the current Task generation can set in_review. Supply verified evidence in result after all blockers and other live work clear. Submit done and in_review separately from title or assignee changes.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
-				"id":     id,
-				"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
-				"status": enum(statuses...), "result": str, "assigneeBotId": str,
+				"id":             id,
+				"title":          map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
+				"externalWait":   engine.ObjectSchema([]string{"target", "reason"}, map[string]any{"target": str, "reason": str, "pullRequest": str, "intervalHours": map[string]any{"type": "integer", "minimum": 0, "maximum": 8760}, "namespace": str, "objectType": str, "objectKey": str, "eventType": str, "revision": str}),
+				"resumeExternal": map[string]any{"type": "boolean"},
+				"status":         enum(statuses...), "result": str, "assigneeBotId": str,
 			}), handlers.Update != nil, handlers.Update).WithRunInputs().CLINative(botID, cli, false),
 	)
 	return &durable.Extension{Name: "tasks", Tools: tools}

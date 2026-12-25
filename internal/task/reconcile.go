@@ -123,6 +123,9 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 		return err
 	}
 	return scheduler.DispatchDue(ctx, tasks, func(ctx context.Context, snapshot sqlc.Task) error {
+		if snapshot.ExternalWait != "" {
+			return s.checkWait(ctx, snapshot, at)
+		}
 		// Commit each Task independently. A new generation or progress update
 		// can move the check between the indexed scan and this writer.
 		err := s.write(ctx, func(l *Ledger, _ int64) error {
@@ -133,7 +136,7 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 			if err != nil {
 				return err
 			}
-			if current.Generation != snapshot.Generation || !current.NextCheckAt.Valid || current.NextCheckAt.Int64 > at {
+			if current.ExternalWait != "" || current.Generation != snapshot.Generation || !current.NextCheckAt.Valid || current.NextCheckAt.Int64 > at {
 				return nil
 			}
 			return l.reconcile(ctx, current, at, true, "")

@@ -19,6 +19,21 @@ Read before using the Task Timeline for instructions, decisions or results.
   If the Task is `in_review`, a steering post
   returns it to `in_progress` on the same Session without fencing. Ask the
   Owner in your own channel, not on the Timeline.
+- **External wait**: During `in_progress`, the Owner, the Assignee Main on user,
+  wake or child input, or the current bound delivery can set or replace
+  `externalWait` alone with `task_update` or HTTP PATCH. Give `target` and
+  `reason`. Read `blockers` with `task_read`. End the turn after registration.
+  An Owner or authorized Main post clears this wait and steers the same
+  Session. They can also set `resumeExternal: true` alone. Other blockers stay.
+  - Without a source, the wait has no deadline or scheduled check.
+  - For a trusted Event, give `namespace`, `eventType`, `objectType`,
+    `objectKey` and `revision`. A new matching trusted receipt for this Bot
+    schedules delivery. This condition takes precedence over a PR URL.
+  - For a public GitHub PR, set `pullRequest` to its HTTPS URL. The first
+    check records a baseline. Set `intervalHours` to 1–8760 (default 24)
+    or 0 to disable checks. A changed head, comment count, latest review ID,
+    or a closed or merged PR resumes delivery. Failures appear as `checkError`.
+    Dex retries at the same interval without a model turn.
 - **Main wakes**: Dex wakes Main when a Task enters `in_review`, asks a
   question, stops with no blockers or live work (`stopped`), or runs 2 hours
   without progress (`stalled`). Inspect with `task_read`. Accept verified work

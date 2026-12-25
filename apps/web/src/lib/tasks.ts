@@ -101,8 +101,37 @@ export function sortTimelineNewestFirst<T extends { seq: number }>(entries: read
   return [...entries].sort((a, b) => b.seq - a.seq);
 }
 
-export function isTaskHalted(task: Pick<TaskSummary, "blocked">): boolean {
-  return Boolean(task.blocked);
+export function waitLabel(task: TaskSummary) {
+  const kinds = new Set(task.blockers?.map((b) => b.kind));
+
+  return (
+    [kinds.has("question") && "Owner", kinds.has("external") && "External", kinds.has("wait") && "Event"]
+      .filter(Boolean)
+      .join(" + ") || "Blocked"
+  );
+}
+
+export function waitDescription(b: NonNullable<TaskSummary["blockers"]>[number]) {
+  const w = b.externalWait;
+
+  if (!w) return b.question ?? [b.eventType, b.objectType, b.objectKey].filter(Boolean).join(" ");
+
+  const policy = w.namespace
+    ? [w.namespace, w.eventType, w.objectType, w.objectKey, w.revision].join(" ")
+    : w.intervalHours
+      ? `Every ${w.intervalHours} h`
+      : "Manual";
+
+  return [
+    w.target,
+    w.reason,
+    w.pullRequest,
+    policy,
+    b.nextCheckAt && "Next check " + new Date(b.nextCheckAt).toLocaleString(),
+    b.checkError,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export type BoardTaskGroups = {
@@ -110,10 +139,10 @@ export type BoardTaskGroups = {
   inReview: TaskSummary[];
   /** Open non-review tasks whose workState is needs_attention. */
   needsAttention: TaskSummary[];
-  /** Active in_progress tasks, with blocked tasks pinned first. */
+  /** Active tasks without blockers. */
   inProgress: TaskSummary[];
-  /** Blocked ready tasks, pinned at the top of Up Next. */
-  upNextPinned: TaskSummary[];
+  /** Open tasks with blockers. */
+  waiting: TaskSummary[];
   /** Non-blocked ready tasks in Up Next. */
   upNextReady: TaskSummary[];
   /** Closed (done or cancelled) tasks. */
@@ -126,9 +155,8 @@ export type BoardTaskGroups = {
 export function partitionBoardTasks(tasks: readonly TaskSummary[]): BoardTaskGroups {
   const inReview: TaskSummary[] = [];
   const needsAttention: TaskSummary[] = [];
-  const inProgressPinned: TaskSummary[] = [];
-  const inProgressNormal: TaskSummary[] = [];
-  const upNextPinned: TaskSummary[] = [];
+  const inProgress: TaskSummary[] = [];
+  const waiting: TaskSummary[] = [];
   const upNextReady: TaskSummary[] = [];
   const completed: TaskSummary[] = [];
 
@@ -137,22 +165,22 @@ export function partitionBoardTasks(tasks: readonly TaskSummary[]): BoardTaskGro
       completed.push(task);
     } else if (task.status === "in_review") {
       inReview.push(task);
+    } else if (task.blocked) {
+      waiting.push(task);
     } else if (task.workState === "needs_attention") {
       needsAttention.push(task);
     } else if (task.status === "in_progress") {
-      if (isTaskHalted(task)) inProgressPinned.push(task);
-      else inProgressNormal.push(task);
+      inProgress.push(task);
     } else if (task.status === "ready") {
-      if (isTaskHalted(task)) upNextPinned.push(task);
-      else upNextReady.push(task);
+      upNextReady.push(task);
     }
   }
 
   return {
     inReview,
     needsAttention,
-    inProgress: [...inProgressPinned, ...inProgressNormal],
-    upNextPinned,
+    inProgress,
+    waiting,
     upNextReady,
     completed,
   };

@@ -17,17 +17,41 @@ Board (`/board`) groups work in three layers across Bots. Use `/board?bot=<id>`
 to filter it. **Needs you** sits full-width at the top when items wait on the
 Owner (all **In Review** Tasks, open `needs_attention` Tasks, pending questions,
 unconfigured Automations, and held events). Below it, open work
-uses up to two columns: **In Progress** for active delivery and **Up Next** for
-**Ready** Tasks. Blocked Tasks stay at the top of their own column instead of a
-separate strip. **Completed** stays collapsed at the bottom. Quick add creates
+has three groups. **Waiting** shows blockers with an Owner, External, or
+Event filter. **In Progress** shows active delivery. **Up Next** shows Ready
+Tasks. **Completed** stays collapsed at the bottom. Quick add creates
 a Ready Task without starting a Session. Ready stays idle. Creating a Task in
 progress or moving it to **In Progress** starts delivery. The Task stores the
 goal and acceptance criteria. The initial decision and binding commit together.
 
 The Board displays four user-facing states mapped from the derived `workState`
 values: **In progress** (`working`, `deciding`, `queued`), **Blocked**
-(`needs_input` with question text, `waiting` with an active event Monitor), **In review**
+(`needs_input` with question text, `waiting` with an event Monitor or external wait), **In review**
 (`review`), and **Needs attention** (`needs_attention`).
+
+## External waits
+
+- **External wait**: During `in_progress`, the Owner, the Assignee Main on user,
+  wake or child input, or the current bound delivery can set or replace
+  `externalWait` alone with `task_update` or HTTP PATCH. Give `target` and
+  `reason`. Read `blockers` with `task_read`. End the turn after registration.
+  An Owner or authorized Main post clears this wait and steers the same
+  Session. They can also set `resumeExternal: true` alone. Other blockers stay.
+  - Without a source, the wait has no deadline or scheduled check.
+  - For a trusted Event, give `namespace`, `eventType`, `objectType`,
+    `objectKey` and `revision`. A new matching trusted receipt for this Bot
+    schedules delivery. This condition takes precedence over a PR URL.
+  - For a public GitHub PR, set `pullRequest` to its HTTPS URL. The first
+    check records a baseline. Set `intervalHours` to 1–8760 (default 24)
+    or 0 to disable checks. A changed head, comment count, latest review ID,
+    or a closed or merged PR resumes delivery. Failures appear as `checkError`.
+    Dex retries at the same interval without a model turn.
+
+The Task stores the wait and its next check. Trusted Event intake marks an
+exact match due in the same transaction. The scheduler reads GitHub outside
+the writer. It compares the generation, wait and due time before it commits
+the result. A new wait has a unique ID. A generation change clears the wait.
+No Monitor expiry or run limit applies.
 
 ## Delivery and review
 

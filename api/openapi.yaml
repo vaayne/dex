@@ -4179,6 +4179,9 @@ components:
         assigneeBotId: { type: string }
         revision: { type: integer, format: int64 }
         blocked: { type: boolean }
+        blockers:
+          type: array
+          items: { $ref: "#/components/schemas/TaskBlocker" }
         blockerCount: { type: integer, format: int64 }
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
@@ -4227,9 +4230,33 @@ components:
         assigneeBotId: { type: string }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
+    ExternalWait:
+      type: object
+      required: [target, reason]
+      properties:
+        target: { type: string, minLength: 1, maxLength: 512 }
+        reason: { type: string, minLength: 1, maxLength: 2048 }
+        pullRequest: {
+          type: string,
+          description: Public GitHub pull request URL,
+        }
+        intervalHours: {
+          type: integer,
+          format: int64,
+          minimum: 0,
+          maximum: 8760,
+          description: Default 24 for a PR. Zero disables checks.,
+        }
+        namespace: { type: string }
+        eventType: { type: string }
+        revision: { type: string }
+        objectType: { type: string }
+        objectKey: { type: string }
     TaskUpdate:
       type: object
       properties:
+        externalWait: { $ref: "#/components/schemas/ExternalWait" }
+        resumeExternal: { type: boolean }
         deliveryAction: { type: string, enum: [stop] }
         title: { type: string, minLength: 1, maxLength: 160 }
         status:
@@ -4336,7 +4363,10 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [wait, question] }
+        kind: { type: string, enum: [wait, question, external] }
+        externalWait: { $ref: "#/components/schemas/ExternalWait" }
+        checkError: { type: string }
+        nextCheckAt: { type: integer, format: int64 }
         monitorId: { type: string }
         namespace: { type: string }
         objectType: { type: string }

@@ -9,14 +9,17 @@ import (
 
 // Blocker describes an unresolved wait or an open Task question.
 type Blocker struct {
-	Kind       string `json:"kind"`
-	MonitorID  string `json:"monitorId,omitempty"`
-	Namespace  string `json:"namespace,omitempty"`
-	ObjectType string `json:"objectType,omitempty"`
-	ObjectKey  string `json:"objectKey,omitempty"`
-	EventType  string `json:"eventType,omitempty"`
-	QuestionID string `json:"questionId,omitempty"`
-	Question   string `json:"question,omitempty"`
+	ExternalWait *ExternalWait `json:"externalWait,omitempty"`
+	NextCheckAt  int64         `json:"nextCheckAt,omitzero"`
+	CheckError   string        `json:"checkError,omitempty"`
+	Kind         string        `json:"kind"`
+	MonitorID    string        `json:"monitorId,omitempty"`
+	Namespace    string        `json:"namespace,omitempty"`
+	ObjectType   string        `json:"objectType,omitempty"`
+	ObjectKey    string        `json:"objectKey,omitempty"`
+	EventType    string        `json:"eventType,omitempty"`
+	QuestionID   string        `json:"questionId,omitempty"`
+	Question     string        `json:"question,omitempty"`
 }
 
 // ComputeBlockers derives the current blockers without changing the Task.
@@ -34,6 +37,13 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 		return nil, err
 	}
 	blockers := make([]Blocker, 0, len(monitors)+len(questions))
+	if task.ExternalWait != "" {
+		var state waitState
+		if err := json.Unmarshal([]byte(task.ExternalWait), &state); err != nil {
+			return nil, err
+		}
+		blockers = append(blockers, Blocker{Kind: "external", ExternalWait: &state.ExternalWait, NextCheckAt: task.NextCheckAt.Int64, CheckError: state.CheckError})
+	}
 	for _, m := range monitors {
 		var filter struct {
 			Namespace  string `json:"namespace"`

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TaskSummary } from "../api/generated/types.gen";
 import {
+  waitLabel,
+  waitDescription,
   boardState,
   briefPreview,
   isLongBrief,
@@ -99,7 +101,7 @@ describe("partitionBoardTasks", () => {
     expect(groups.inProgress.map((t) => t.key)).toEqual(["T-6"]);
   });
 
-  it("pins blocked tasks to the top of their own column in In Progress and Up Next", () => {
+  it("groups waiting tasks separately from active and ready tasks", () => {
     const tasks = [
       makeTask({ key: "T-1", status: "in_progress", workState: "working" }),
       makeTask({ key: "T-2", status: "in_progress", blocked: true, workState: "waiting" }),
@@ -111,11 +113,31 @@ describe("partitionBoardTasks", () => {
 
     const groups = partitionBoardTasks(tasks);
 
-    expect(groups.inProgress.map((t) => t.key)).toEqual(["T-2", "T-1"]);
-    expect(groups.upNextPinned.map((t) => t.key)).toEqual(["T-7"]);
+    expect(groups.inProgress.map((t) => t.key)).toEqual(["T-1"]);
+    expect(groups.waiting.map((t) => t.key)).toEqual(["T-2", "T-7"]);
     expect(groups.upNextReady.map((t) => t.key)).toEqual(["T-5"]);
     expect(groups.completed.map((t) => t.key)).toEqual(["T-8", "T-9"]);
   });
+});
+
+it("shows each wait and the next external check on the card", () => {
+  const external = {
+    kind: "external" as const,
+    externalWait: { target: "Maintainer", reason: "Review", intervalHours: 12 },
+    nextCheckAt: 100000,
+    checkError: "GitHub returned HTTP 503",
+  };
+
+  const task = makeTask({
+    key: "T-10",
+    status: "in_progress",
+    blocked: true,
+    blockers: [external, { kind: "question" }, { kind: "wait" }],
+  });
+
+  expect(waitLabel(task)).toBe("Owner + External + Event");
+  expect(waitDescription(external)).toContain("Maintainer · Review · Every 12 h · Next check");
+  expect(waitDescription(external)).toContain("GitHub returned HTTP 503");
 });
 
 describe("nextStatuses", () => {

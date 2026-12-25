@@ -366,6 +366,14 @@ async function seed() {
     });
   }
 
+  if (featuredTaskKey) {
+    const path = `/api/tasks/${featuredTaskKey}`;
+    await j("PATCH", path, { status: "in_progress" });
+    await j("PATCH", path, {
+      externalWait: { target: "Android maintainers", reason: "Review the test changes" },
+    });
+  }
+
   return { featuredTaskKey, childTitle, treePath: "/b/default" };
 }
 

@@ -1110,16 +1110,19 @@ func (e SystemUpdateChannel) Valid() bool {
 
 // Defines values for TaskBlockerKind.
 const (
-	Question TaskBlockerKind = "question"
-	Wait     TaskBlockerKind = "wait"
+	TaskBlockerKindExternal TaskBlockerKind = "external"
+	TaskBlockerKindQuestion TaskBlockerKind = "question"
+	TaskBlockerKindWait     TaskBlockerKind = "wait"
 )
 
 // Valid indicates whether the value is a known member of the TaskBlockerKind enum.
 func (e TaskBlockerKind) Valid() bool {
 	switch e {
-	case Question:
+	case TaskBlockerKindExternal:
 		return true
-	case Wait:
+	case TaskBlockerKindQuestion:
+		return true
+	case TaskBlockerKindWait:
 		return true
 	default:
 		return false
@@ -2303,6 +2306,23 @@ type EventSubscriptionSettings struct {
 
 	// Processing Omit to use collect mode.
 	Processing *EventSubscriptionProcessing `json:"processing,omitempty"`
+}
+
+// ExternalWait defines model for ExternalWait.
+type ExternalWait struct {
+	EventType *string `json:"eventType,omitempty"`
+
+	// IntervalHours Default 24 for a PR. Zero disables checks.
+	IntervalHours *int64  `json:"intervalHours,omitempty"`
+	Namespace     *string `json:"namespace,omitempty"`
+	ObjectKey     *string `json:"objectKey,omitempty"`
+	ObjectType    *string `json:"objectType,omitempty"`
+
+	// PullRequest Public GitHub pull request URL
+	PullRequest *string `json:"pullRequest,omitempty"`
+	Reason      string  `json:"reason"`
+	Revision    *string `json:"revision,omitempty"`
+	Target      string  `json:"target"`
 }
 
 // Feishu defines model for Feishu.
@@ -3607,14 +3627,17 @@ type SystemUpdateChannel string
 
 // TaskBlocker defines model for TaskBlocker.
 type TaskBlocker struct {
-	EventType  *string         `json:"eventType,omitempty"`
-	Kind       TaskBlockerKind `json:"kind"`
-	MonitorId  *string         `json:"monitorId,omitempty"`
-	Namespace  *string         `json:"namespace,omitempty"`
-	ObjectKey  *string         `json:"objectKey,omitempty"`
-	ObjectType *string         `json:"objectType,omitempty"`
-	Question   *string         `json:"question,omitempty"`
-	QuestionId *string         `json:"questionId,omitempty"`
+	CheckError   *string         `json:"checkError,omitempty"`
+	EventType    *string         `json:"eventType,omitempty"`
+	ExternalWait *ExternalWait   `json:"externalWait,omitempty"`
+	Kind         TaskBlockerKind `json:"kind"`
+	MonitorId    *string         `json:"monitorId,omitempty"`
+	Namespace    *string         `json:"namespace,omitempty"`
+	NextCheckAt  *int64          `json:"nextCheckAt,omitempty"`
+	ObjectKey    *string         `json:"objectKey,omitempty"`
+	ObjectType   *string         `json:"objectType,omitempty"`
+	Question     *string         `json:"question,omitempty"`
+	QuestionId   *string         `json:"questionId,omitempty"`
 }
 
 // TaskBlockerKind defines model for TaskBlocker.Kind.
@@ -3730,6 +3753,7 @@ type TaskSummary struct {
 	AttentionReason      *string        `json:"attentionReason,omitempty"`
 	Blocked              bool           `json:"blocked"`
 	BlockerCount         int64          `json:"blockerCount"`
+	Blockers             *[]TaskBlocker `json:"blockers,omitempty"`
 	CreatedAt            int64          `json:"createdAt"`
 	Goal                 *string        `json:"goal,omitempty"`
 	Id                   string         `json:"id"`
@@ -3750,6 +3774,8 @@ type TaskSummary struct {
 type TaskUpdate struct {
 	AssigneeBotId  *string                   `json:"assigneeBotId,omitempty"`
 	DeliveryAction *TaskUpdateDeliveryAction `json:"deliveryAction,omitempty"`
+	ExternalWait   *ExternalWait             `json:"externalWait,omitempty"`
+	ResumeExternal *bool                     `json:"resumeExternal,omitempty"`
 	Status         *TaskUpdateStatus         `json:"status,omitempty"`
 	Title          *string                   `json:"title,omitempty"`
 }

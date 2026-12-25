@@ -21,7 +21,7 @@ import { invalidateTasks } from "../../lib/change-stream";
 import { artifactVersionUrlsIn, playHaptic } from "../../lib/native-host";
 import { errorText } from "../../lib/queries";
 import { extractPrLink, summarizeTask, type PrLink, type TaskCardRef } from "../../lib/task-card";
-import { boardState, latestTaskSession, statusLabel } from "../../lib/tasks";
+import { waitLabel, boardState, latestTaskSession, statusLabel } from "../../lib/tasks";
 import { cn } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { Button } from "../ui/button";
@@ -357,7 +357,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className={cn("inline-flex shrink-0 items-center gap-1.5 font-medium", meta.textClass)}>
             <StatusLead status={status} beaconTone={meta.beaconTone} />
-            <span>{meta.label}</span>
+            <span>{blocked && liveTask ? waitLabel(liveTask) : meta.label}</span>
           </span>
 
           <span className="shrink-0 font-mono font-semibold text-muted-foreground tabular-nums">{key}</span>

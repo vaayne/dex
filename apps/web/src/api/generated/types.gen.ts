@@ -395,6 +395,7 @@ export type TaskSummary = {
     assigneeBotId: string;
     revision: number;
     blocked: boolean;
+    blockers?: Array<TaskBlocker>;
     blockerCount: number;
     createdAt: number;
     updatedAt: number;
@@ -429,7 +430,27 @@ export type TaskCreate = {
     note?: string;
 };
 
+export type ExternalWait = {
+    target: string;
+    reason: string;
+    /**
+     * Public GitHub pull request URL
+     */
+    pullRequest?: string;
+    /**
+     * Default 24 for a PR. Zero disables checks.
+     */
+    intervalHours?: number;
+    namespace?: string;
+    eventType?: string;
+    revision?: string;
+    objectType?: string;
+    objectKey?: string;
+};
+
 export type TaskUpdate = {
+    externalWait?: ExternalWait;
+    resumeExternal?: boolean;
     deliveryAction?: 'stop';
     title?: string;
     status?: 'ready' | 'in_progress' | 'done' | 'cancelled';
@@ -479,7 +500,10 @@ export type TaskEntry = {
 };
 
 export type TaskBlocker = {
-    kind: 'wait' | 'question';
+    kind: 'wait' | 'question' | 'external';
+    externalWait?: ExternalWait;
+    checkError?: string;
+    nextCheckAt?: number;
     monitorId?: string;
     namespace?: string;
     objectType?: string;

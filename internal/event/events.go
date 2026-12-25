@@ -185,6 +185,9 @@ func accept(ctx context.Context, q *sqlc.Queries, event Event, refs string) (Rec
 		return Receipt{}, err
 	}
 	if event.TrustedMonitor {
+		if err := q.MatchExternalWait(ctx, sqlc.MatchExternalWaitParams{EventID: id, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
+			return Receipt{}, err
+		}
 		if err := q.MatchSourceMonitors(ctx, sqlc.MatchSourceMonitorsParams{BotID: event.BotID, Now: now}); err != nil {
 			return Receipt{}, err
 		}
