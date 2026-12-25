@@ -1,8 +1,10 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"uuid"
 
@@ -31,6 +33,15 @@ func (rt *Runners) Previews() []Preview {
 			list = append(list, p.Preview)
 		}
 	}
+	slices.SortFunc(list, func(a, b Preview) int {
+		return cmp.Or(
+			cmp.Compare(a.Source, b.Source),
+			cmp.Compare(a.Port, b.Port),
+			cmp.Compare(a.Target, b.Target),
+			cmp.Compare(a.LocalPort, b.LocalPort),
+			cmp.Compare(a.ID, b.ID),
+		)
+	})
 	return list
 }
 

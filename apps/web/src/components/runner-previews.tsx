@@ -26,6 +26,7 @@ export function RunnerPreviews({ runners }: { runners: Runner[] }) {
   const refresh = () => void list.refetch();
   const start = useMutation({ ...createPreviewMutation(), onSuccess: refresh });
   const stop = useMutation({ ...stopPreviewMutation(), onSuccess: refresh });
+  const pending = start.isPending || stop.isPending;
   const online = runners.filter((r) => r.kind === "runner" && r.runner?.online);
   const available = online.filter((r) => r.runner?.preview);
   const name = (id: string) => runners.find((r) => r.id === id)?.name ?? id;
@@ -52,6 +53,9 @@ export function RunnerPreviews({ runners }: { runners: Runner[] }) {
           className="grid items-end gap-2 sm:grid-cols-[1fr_6rem_1fr_auto]"
           onSubmit={(event) => {
             event.preventDefault();
+
+            if (pending) return;
+
             stop.reset();
             start.mutate({
               body: { source, target, port: Number(new FormData(event.currentTarget).get("port")) },
@@ -91,9 +95,7 @@ export function RunnerPreviews({ runners }: { runners: Runner[] }) {
           <Button
             type="submit"
             disabled={
-              start.isPending ||
-              !available.some((r) => r.id === source) ||
-              !available.some((r) => r.id === target)
+              pending || !available.some((r) => r.id === source) || !available.some((r) => r.id === target)
             }
           >
             Start preview
@@ -140,8 +142,10 @@ export function RunnerPreviews({ runners }: { runners: Runner[] }) {
             <Button
               size="sm"
               variant="outline"
-              disabled={stop.isPending}
+              disabled={pending}
               onClick={() => {
+                if (pending) return;
+
                 start.reset();
                 stop.mutate({ path: { id: p.id } });
               }}

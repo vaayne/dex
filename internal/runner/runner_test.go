@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -419,26 +421,28 @@ func TestPreviewLifetime(t *testing.T) {
 			rt := f.mgr.Runners()
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			if _, err := f.q.CreateRunner(ctx, sqlc.CreateRunnerParams{ID: "target", Name: "Target", Kind: "runner", Config: "{}"}); err != nil {
-				t.Fatal(err)
-			}
-			code, err := rt.IssueCode(ctx, "target")
-			if err != nil {
-				t.Fatal(err)
-			}
-			token, err := rt.Enroll(ctx, "target", code)
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.connectAs("target", token)
+			f.connectTarget()
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/half" {
+					conn, buf, err := http.NewResponseController(w).Hijack()
+					if err != nil {
+						return
+					}
+					defer func() { _ = conn.Close() }()
+					_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+					if _, err := io.Copy(io.Discard, buf); err == nil {
+						_, _ = io.WriteString(conn, "ok")
+						<-ctx.Done()
+					}
+					return
+				}
 				s, err := websocket.Accept(w, r, nil)
 				if err != nil {
 					return
 				}
 				defer func() { _ = s.CloseNow() }()
-				_ = s.Write(r.Context(), websocket.MessageText, []byte("ready"))
-				_, _, _ = s.Read(r.Context())
+				_ = s.Write(ctx, websocket.MessageText, []byte("ready"))
+				_, _, _ = s.Read(ctx)
 			}))
 			defer server.Close()
 			port := server.Listener.Addr().(*net.TCPAddr).Port
@@ -466,6 +470,12 @@ func TestPreviewLifetime(t *testing.T) {
 			if _, msg, err := ws.Read(ctx); err != nil || string(msg) != "ready" {
 				t.Fatalf("missing greeting: %s %v", msg, err)
 			}
+			half := sendHalfRequest(t, addr, "GET /half HTTP/1.1\r\nHost: localhost\r\n\r\n")
+			defer func() { _ = half.Close() }()
+			var ready [2]byte
+			if _, err := io.ReadFull(half, ready[:]); err != nil || string(ready[:]) != "ok" {
+				t.Fatalf("half-open stream: %v", err)
+			}
 			client, err := rt.Connection(ctx, "target")
 			if err != nil {
 				t.Fatal(err)
@@ -490,6 +500,9 @@ func TestPreviewLifetime(t *testing.T) {
 			}
 			if _, _, err := ws.Read(ctx); err == nil || ctx.Err() != nil {
 				t.Fatalf("connection remained open: %v", err)
+			}
+			if _, err := half.Read(ready[:]); !errors.Is(err, io.EOF) {
+				t.Fatalf("half-open stream not closed: %v", err)
 			}
 			for len(rt.Previews()) != 0 {
 				if ctx.Err() != nil {
@@ -533,7 +546,7 @@ func (f *machineFixture) rejectThirdMachine(ctx context.Context, id string, port
 	}
 	c := jsonrpc2.NewConn(ctx, outbound.NewStream(ctx, s), legacyMachine{})
 	defer c.Close()
-	if err := c.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux"}); err != nil {
+	if err := c.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux", Capabilities: []string{"loopback-preview"}}); err != nil {
 		t.Fatal(err)
 	}
 	for !rt.Status("legacy").Online {
@@ -549,4 +562,122 @@ func (f *machineFixture) rejectThirdMachine(ctx context.Context, id string, port
 	if err := c.Call(ctx, outbound.CapPreview, frame, nil); err == nil || ctx.Err() != nil {
 		t.Fatalf("third machine: %v", err)
 	}
+}
+
+func (f *machineFixture) connectTarget() {
+	t := f.t
+	ctx := t.Context()
+	rt := f.mgr.Runners()
+	if _, err := f.q.CreateRunner(ctx, sqlc.CreateRunnerParams{ID: "target", Name: "Target", Kind: "runner", Config: "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	code, err := rt.IssueCode(ctx, "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := rt.Enroll(ctx, "target", code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.connectAs("target", token)
+}
+
+func TestPreviewOrder(t *testing.T) {
+	f := newMachineFixture(t)
+	f.connect()
+	f.connectTarget()
+	rt := f.mgr.Runners()
+	for _, port := range []int{5173, 3000, 5173} {
+		p, err := rt.CreatePreview(t.Context(), "laptop", "target", port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rt.StopPreview(t.Context(), p.ID)
+	}
+	first := rt.Previews()
+	if len(first) != 3 || first[0].Port != 3000 || first[1].LocalPort >= first[2].LocalPort {
+		t.Fatalf("unexpected order: %v", first)
+	}
+	for range 64 {
+		if !slices.Equal(first, rt.Previews()) {
+			t.Fatal("preview order changed between polls")
+		}
+	}
+}
+
+func TestPreviewHalfClose(t *testing.T) {
+	f := newMachineFixture(t)
+	f.connect()
+	f.connectTarget()
+	rt := f.mgr.Runners()
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	const request = "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+	response := "HTTP/1.1 200 OK\r\nContent-Length: 65536\r\n\r\n" + strings.Repeat("x", 65536)
+	go func() {
+		for {
+			c, err := ln.AcceptTCP()
+			if err != nil {
+				return
+			}
+			_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+			if data, err := io.ReadAll(c); err == nil && string(data) == request {
+				_, _ = io.WriteString(c, response)
+			}
+			_ = c.Close()
+		}
+	}()
+	check := func(t *testing.T, addr string) {
+		t.Helper()
+		c := sendHalfRequest(t, addr, request)
+		defer func() { _ = c.Close() }()
+		got, err := io.ReadAll(c)
+		if err != nil || string(got) != response {
+			t.Fatalf("%s: received %d of %d bytes after CloseWrite: %v", addr, len(got), len(response), err)
+		}
+	}
+	check(t, ln.Addr().String())
+	t.Log("direct response complete")
+	addr, _ := ln.Addr().(*net.TCPAddr)
+	p, err := rt.CreatePreview(t.Context(), "laptop", "target", addr.Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.StopPreview(t.Context(), p.ID)
+	for range 5 {
+		t.Run("batch", func(t *testing.T) {
+			for range 8 {
+				t.Run("request", func(t *testing.T) {
+					t.Parallel()
+					check(t, "127.0.0.1:"+strconv.Itoa(p.LocalPort))
+				})
+			}
+		})
+	}
+}
+
+func sendHalfRequest(t *testing.T, addr, request string) net.Conn {
+	t.Helper()
+	c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := io.WriteString(c, request); err != nil {
+		_ = c.Close()
+		t.Fatal(err)
+	}
+	tcp, ok := c.(*net.TCPConn)
+	if !ok {
+		_ = c.Close()
+		t.Fatal("expected TCP")
+	}
+	if err := tcp.CloseWrite(); err != nil {
+		_ = c.Close()
+		t.Fatal(err)
+	}
+	return c
 }

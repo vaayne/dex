@@ -3,6 +3,7 @@ package outbound
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -12,7 +13,7 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 )
 
-const CapPreview = "loopback-preview"
+const CapPreview = "loopback-preview-v2"
 const MaxPreviews = 16
 const maxStreams = 32
 const chunkSize = 32 << 10
@@ -45,7 +46,8 @@ type Preview struct {
 	id             string
 	source, target *Client
 	mu             sync.Mutex
-	streams        map[string]bool
+	// A nil value means both directions are open. Otherwise the client sent EOF.
+	streams map[string]*Client
 }
 
 func NewPreview(id string, source, target *Client) *Preview {
@@ -65,7 +67,7 @@ func (p *Preview) Start(ctx context.Context, port int) error {
 	if err := (previewFrame{ID: p.id, Op: "source", Port: port}).call(ctx, p.source.conn, nil); err != nil {
 		return err
 	}
-	p.streams = make(map[string]bool)
+	p.streams = make(map[string]*Client)
 	p.source.previews.Store(p.id, p)
 	p.target.previews.Store(p.id, p)
 	return nil
@@ -121,13 +123,19 @@ func (p *Preview) forward(ctx context.Context, from *Client, f previewFrame) err
 		to = p.target
 	}
 	p.mu.Lock()
-	active := p.streams[f.Stream]
+	ended, active := p.streams[f.Stream]
 	switch {
 	case f.Op == "open" && from == p.target && !active && len(p.streams) < maxStreams:
-		p.streams[f.Stream] = true
+		p.streams[f.Stream] = nil
 	case f.Op == "close" && active:
 		delete(p.streams, f.Stream)
-	case f.Op == "data" && active && len(f.Data) > 0:
+	case f.Op == "eof" && active && ended != from:
+		if ended == nil {
+			p.streams[f.Stream] = from
+		} else {
+			delete(p.streams, f.Stream)
+		}
+	case f.Op == "data" && active && ended != from && len(f.Data) > 0:
 	default:
 		p.mu.Unlock()
 		return errProtocol
@@ -154,7 +162,22 @@ type endpoint struct {
 	cancel   context.CancelFunc
 	listener net.Listener
 	address  string
-	streams  map[string]net.Conn
+	streams  map[string]*previewStream
+}
+
+type previewStream struct {
+	net.Conn
+	halfClosed bool
+}
+
+// Both the local reader and the remote sender report EOF once under m.mu.
+func (e *endpoint) endDirection(id string, s *previewStream) {
+	if s.halfClosed {
+		delete(e.streams, id)
+		_ = s.Close()
+	} else {
+		s.halfClosed = true
+	}
 }
 
 func (e *endpoint) close() {
@@ -204,7 +227,7 @@ func (m *previewEndpoints) handle(ctx context.Context, c *jsonrpc2.Conn, req *js
 			err = errProtocol
 			break
 		}
-		e = &endpoint{streams: make(map[string]net.Conn)}
+		e = &endpoint{streams: make(map[string]*previewStream)}
 		if f.Op == "listen" {
 			e.listener, err = (&net.ListenConfig{}).Listen(ctx, "tcp4", loopback(0))
 			if err != nil {
@@ -240,6 +263,14 @@ func (m *previewEndpoints) handle(ctx context.Context, c *jsonrpc2.Conn, req *js
 			if s != nil {
 				_ = s.Close()
 			}
+		case f.Op == "eof" && s != nil:
+			err = s.Conn.(*net.TCPConn).CloseWrite() //nolint:forcetypeassert // Only tcp4 connections enter the stream table.
+			if err != nil {
+				delete(e.streams, f.Stream)
+				_ = s.Close()
+			} else {
+				e.endDirection(f.Stream, s)
+			}
 		case f.Op == "data" && s != nil:
 			go func() {
 				_ = s.SetWriteDeadline(time.Now().Add(15 * time.Second))
@@ -266,7 +297,7 @@ func (m *previewEndpoints) dial(c *jsonrpc2.Conn, req *jsonrpc2.Request, e *endp
 	if err != nil {
 		delete(e.streams, f.Stream)
 	} else {
-		e.streams[f.Stream] = s
+		e.streams[f.Stream] = &previewStream{Conn: s}
 	}
 	m.mu.Unlock()
 	replyPreview(e.ctx, c, req, 0, err)
@@ -288,7 +319,7 @@ func (m *previewEndpoints) accept(c *jsonrpc2.Conn, id string, e *endpoint) {
 			_ = s.Close()
 			continue
 		}
-		e.streams[f.Stream] = s
+		e.streams[f.Stream] = &previewStream{Conn: s}
 		m.mu.Unlock()
 		go func() {
 			if f.call(e.ctx, c, nil) == nil {
@@ -301,19 +332,31 @@ func (m *previewEndpoints) accept(c *jsonrpc2.Conn, id string, e *endpoint) {
 }
 
 func (m *previewEndpoints) read(c *jsonrpc2.Conn, e *endpoint, s net.Conn, f previewFrame) {
-	defer m.finish(c, e, s, f)
 	buf := make([]byte, chunkSize)
 	f.Op = "data"
 	for {
 		n, err := s.Read(buf)
 		f.Data = buf[:n]
 		if n > 0 && f.call(e.ctx, c, nil) != nil {
-			return
+			break
+		}
+		if errors.Is(err, io.EOF) {
+			f.Op = "eof"
+			f.Data = nil
+			if f.call(e.ctx, c, nil) == nil {
+				m.mu.Lock()
+				if stream := e.streams[f.Stream]; stream != nil {
+					e.endDirection(f.Stream, stream)
+				}
+				m.mu.Unlock()
+				return
+			}
 		}
 		if err != nil {
-			return
+			break
 		}
 	}
+	m.finish(c, e, s, f)
 }
 
 func (m *previewEndpoints) finish(c *jsonrpc2.Conn, e *endpoint, s net.Conn, f previewFrame) {

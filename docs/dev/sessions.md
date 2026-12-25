@@ -925,11 +925,13 @@ missing final result as unknown.
 
 [Local previews](../remote-machines.md#preview-a-local-service-on-another-machine)
 use a separate set of JSON-RPC calls on the same WebSocket. Both agents must
-advertise `loopback-preview`. Only the authenticated admin API can create a
+advertise `loopback-preview-v2`. Only the authenticated admin API can create a
 mapping. Dex associates the mapping with the two live clients. The target
 agent accepts a TCP connection on loopback and requests a stream. The source
 agent connects to the fixed loopback port. Each direction waits for the peer
-to write up to 32 KiB before it sends more data. Stop or loss of either
+to write up to 32 KiB before it sends more data. A TCP EOF closes only the
+corresponding write direction. The reverse direction can still carry the
+response. Both EOFs or a stream error end the connection. Stop or loss of either
 session closes the mapping, its streams and the target listener.
 
 The `runner RPC` control log correlates connection wait, slot wait, send,
