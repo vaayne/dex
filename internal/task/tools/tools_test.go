@@ -109,6 +109,7 @@ func TestUserReadsTaskAndPostsTrustedTimelineEntriesFromTaskTools(t *testing.T) 
 	deliveryCall := delivery("wait-monitor")
 	if n, err := sqlc.New(conn).CreateMonitor(ctx, sqlc.CreateMonitorParams{
 		ID: "mon-review", OperationKey: "op-mon-review", BotID: "assignee", SessionID: task.ResponsibleSessionID,
+		WaitFor:       1,
 		RootRequestID: deliveryCall.SourceRequestID, SourceSubmissionID: deliveryCall.SourceRequestID,
 		DueAt: 9999999999999, TimeZone: "UTC", Prompt: "review", CreatedAt: 1, UpdatedAt: 1,
 		CheckEnv: "{}", EventFilter: `{"namespace":"fixture","objectType":"pull","objectKey":"9","eventType":"review","revision":"r1","deadlineAt":9999999999999}`,

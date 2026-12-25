@@ -30,6 +30,7 @@ const (
 // process; a timer reports its schedule and whether it carries a command of its own.
 func monitorInfo(row sqlc.Monitor) MonitorInfo {
 	info := MonitorInfo{
+		Wait:            row.WaitFor == 1,
 		ID:              "schedule-" + row.ID,
 		Type:            "reminder",
 		State:           row.State,
@@ -55,6 +56,14 @@ func monitorInfo(row sqlc.Monitor) MonitorInfo {
 	case row.Command != "":
 		info.Type = "check"
 	}
+	if info.Wait {
+		info.MaxRuns = 0
+		info.Runs = int(row.WaitAttempt)
+		if row.Kind == "event" && row.ExpiresAt == tasksvc.NoEventDeadline {
+			info.ExpiresAt = 0
+			info.DueAt = 0
+		}
+	}
 	if row.EndedAt.Valid {
 		info.EndedAt = new(row.EndedAt.Int64)
 	}
@@ -71,7 +80,11 @@ func monitorCaller(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, k
 	prior, err := q.GetMonitorByOperationKey(ctx, r.Key)
 	if err == nil {
 		info := monitorInfo(prior)
-		if prior.SessionID != conv.ID || prior.SourceSubmissionID != source.ID || info.Type != kind {
+		if prior.WaitCreator != "" {
+			if prior.WaitCreator != source.ID || info.Type != kind {
+				return conv, source, nil, ErrOperationID
+			}
+		} else if prior.SessionID != conv.ID || prior.SourceSubmissionID != source.ID || info.Type != kind {
 			return conv, source, nil, ErrOperationID
 		}
 		return conv, source, &info, nil
@@ -106,7 +119,47 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	}
 	now := s.now()
 	var params sqlc.CreateMonitorParams
-	if e := a.Event; e != nil {
+	if a.Wait {
+		var t sqlc.Task
+		if a.TaskID != "" {
+			t, err = tasksvc.Lookup(ctx, q, a.TaskID)
+		} else {
+			t, err = q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
+		}
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+		actor, err := tasksvc.BotForInput(ctx, q, conv, source)
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+		role, err := tasksvc.CanAct(ctx, q, actor, ToolInput(source, s.UserOrigin), t)
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+		creator := source.ID
+		switch role {
+		case tasksvc.RoleManager:
+			if a.Command != "" {
+				return MonitorInfo{}, tasksvc.ErrForbidden
+			}
+			conv, source, err = waitTarget(ctx, q, t)
+			if err != nil {
+				return MonitorInfo{}, err
+			}
+		case tasksvc.RoleDelivery:
+			if conv.ID != t.ResponsibleSessionID.Int64 || t.Status != tasksvc.StatusInProgress {
+				return MonitorInfo{}, tasksvc.ErrForbidden
+			}
+		case tasksvc.RoleNone:
+			return MonitorInfo{}, tasksvc.ErrForbidden
+		}
+		params, err = waitParams(a, now)
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+		params.WaitCreator = creator
+	} else if e := a.Event; e != nil {
 		if dreaming, err := InDream(ctx, q, conv); err != nil || dreaming || conv.ParentID.Valid {
 			return MonitorInfo{}, cmp.Or(err, errMonitorTarget)
 		}
@@ -129,13 +182,15 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		return MonitorInfo{}, err
 	}
 	params.OperationKey, params.CreatedAt = r.Key, now.UnixMilli()
-	info, err := s.registerMonitor(ctx, q, conv, source, params)
+	ledger := tasksvc.NewLedger(q)
+	info, err := s.registerMonitor(ctx, q, ledger, conv, source, params)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return MonitorInfo{}, err
 	}
+	s.tasks.Notify(ledger)
 	s.activityChanged()
 	return info, nil
 }
@@ -218,7 +273,7 @@ func monitorSchedule(a MonitorSetArgs, now time.Time) (sqlc.CreateMonitorParams,
 	}, nil
 }
 
-func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission, params sqlc.CreateMonitorParams) (MonitorInfo, error) {
+func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, conv sqlc.Session, source sqlc.Submission, params sqlc.CreateMonitorParams) (MonitorInfo, error) {
 	rootRequestID, chainDepth, err := s.monitorChain(ctx, q, source)
 	if err != nil {
 		return MonitorInfo{}, err
@@ -258,6 +313,11 @@ func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, conv sql
 	row, err := q.GetMonitor(ctx, params.ID)
 	if err != nil {
 		return MonitorInfo{}, err
+	}
+	if row.WaitFor == 1 {
+		if _, err := ledger.ReconcileReceipt(ctx, source.ID, params.CreatedAt); err != nil {
+			return MonitorInfo{}, err
+		}
 	}
 	return monitorInfo(row), nil
 }
@@ -439,7 +499,7 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 		return MonitorInfo{}, err
 	}
 	var ledger *tasksvc.Ledger
-	if changed > 0 {
+	if changed > 0 && row.WaitFor == 1 {
 		ledger = tasksvc.NewLedger(q)
 		if _, err := ledger.ReconcileReceipt(ctx, row.SourceSubmissionID, now); err != nil {
 			return MonitorInfo{}, err

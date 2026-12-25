@@ -4,12 +4,12 @@ INSERT INTO monitors (
     id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
     chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,
     command, check_env, check_vault, event_filter, interval_seconds, max_runs, expires_at,
-    target_execution_id, target_runner_id, target_runner_revision, target_cwd, kind
+    target_execution_id, target_runner_id, target_runner_revision, target_cwd, wait_for, wait_creator, kind
 ) VALUES (
     @id, @operation_key, @bot_id, @session_id, @root_request_id, @source_submission_id,
     @chain_depth, @due_at, @time_zone, @prompt, 'scheduled', @created_at, @updated_at,
     @command, @check_env, @check_vault, @event_filter, @interval_seconds, @max_runs, @expires_at,
-    @target_execution_id, @target_runner_id, @target_runner_revision, @target_cwd,
+    @target_execution_id, @target_runner_id, @target_runner_revision, @target_cwd, @wait_for, @wait_creator,
     CASE WHEN @event_filter <> '' THEN 'event' ELSE 'timer' END
 )
 ON CONFLICT (operation_key) DO NOTHING;
@@ -37,19 +37,20 @@ SELECT * FROM monitors WHERE operation_key = ?;
 
 -- name: ListDueMonitors :many
 SELECT * FROM monitors
-WHERE state = 'scheduled' AND (running = 1 OR due_at <= @now OR (expires_at > 0 AND expires_at <= @now))
+WHERE state = 'scheduled' AND (running = 1 OR (due_at > 0 AND due_at <= @now) OR (expires_at > 0 AND expires_at <= @now))
 ORDER BY due_at ASC, rowid ASC;
 
 -- name: ClaimMonitor :execrows
-UPDATE monitors SET running = 1, runs = runs + 1, updated_at = @now
+UPDATE monitors SET running = 1, runs = runs + 1 - wait_for, wait_attempt = wait_attempt + wait_for, updated_at = @now
 WHERE id = @id AND state = 'scheduled' AND running = 0 AND runs < max_runs;
 
 -- name: FinishMonitor :execrows
 UPDATE monitors
 SET state = @state, fire_submission_id = coalesce(sqlc.narg(fire_submission_id), fire_submission_id),
+    interval_seconds = CASE WHEN wait_for = 1 AND @due_at = 0 THEN 0 ELSE interval_seconds END,
     due_at = @due_at, runs = @new_runs, output_hash = @output_hash, outcome = @outcome, running = 0,
     updated_at = @updated_at, ended_at = sqlc.narg(ended_at)
-WHERE id = @id AND state = 'scheduled' AND runs = @runs;
+WHERE id = @id AND state = 'scheduled' AND runs = @runs AND wait_attempt = @wait_attempt;
 
 -- name: CancelMonitor :execrows
 UPDATE monitors
@@ -144,3 +145,12 @@ ORDER BY s.rowid;
 -- preventing a redundant post-turn wake.
 DELETE FROM submissions
 WHERE id = @id AND session_id = @session_id AND status = 'pending' AND admitted_at IS NULL;
+
+-- name: WaitDeliveryInput :one
+SELECT s.* FROM submissions s JOIN task_inputs i ON i.submission_id=s.id
+WHERE i.task_id=@task_id AND i.generation=@generation AND s.session_id=@session_id
+AND s.source='task' ORDER BY s.rowid LIMIT 1;
+
+-- name: ScheduleWaitCheck :execrows
+UPDATE monitors SET interval_seconds=@interval_seconds, due_at=@due_at, updated_at=@updated_at
+WHERE id=@id AND wait_for=1 AND state='scheduled' AND running=0 AND command<>'';

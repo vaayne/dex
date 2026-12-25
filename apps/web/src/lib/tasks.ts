@@ -18,15 +18,15 @@ export const workLabel: Record<TaskWorkState, string> = {
   queued: "Queued",
 };
 
-export type BoardState = "In progress" | "Blocked" | "In review" | "Needs attention";
+export type BoardState = "Running" | "Queued" | "Blocked" | "In review" | "Needs attention";
 
-/** Maps the 7 stored TaskWorkState values into the 4 Board labels. */
 export function boardState(workState: TaskWorkState): BoardState {
   switch (workState) {
     case "working":
     case "deciding":
+      return "Running";
     case "queued":
-      return "In progress";
+      return "Queued";
     case "needs_input":
     case "waiting":
       return "Blocked";
@@ -35,6 +35,31 @@ export function boardState(workState: TaskWorkState): BoardState {
     case "needs_attention":
       return "Needs attention";
   }
+}
+
+type TaskPrimaryStatus = {
+  status: TaskStatus | "blocked" | "needs_attention";
+  label: string;
+};
+
+export function taskPrimaryStatus(task: TaskSummary): TaskPrimaryStatus {
+  if (isClosed(task.status) || !task.workState)
+    return { status: task.status, label: statusLabel[task.status] };
+  const label = boardState(task.workState);
+
+  if (label === "Running" || label === "Queued") {
+    return {
+      status: "in_progress",
+      label: task.attentionReason === "stalled" ? label + " · Stalled" : label,
+    };
+  }
+
+  if (label === "Blocked")
+    return { status: "blocked", label: task.workState === "waiting" ? "Waiting" : "Needs you" };
+
+  if (label === "In review") return { status: "in_review", label };
+
+  return { status: "needs_attention", label };
 }
 
 export function nextStatuses(status: TaskStatus): TaskStatus[] {
@@ -101,8 +126,31 @@ export function sortTimelineNewestFirst<T extends { seq: number }>(entries: read
   return [...entries].sort((a, b) => b.seq - a.seq);
 }
 
-export function isTaskHalted(task: Pick<TaskSummary, "blocked">): boolean {
-  return Boolean(task.blocked);
+type Blocker = NonNullable<TaskSummary["blockers"]>[number];
+
+export function waitDescription(b: Blocker) {
+  if (b.kind === "question") return b.question;
+  const seconds = b.intervalSeconds;
+
+  const policy = b.check
+    ? !seconds
+      ? "Checks off"
+      : seconds === 86400
+        ? "Daily"
+        : seconds % 3600 === 0
+          ? `Every ${seconds / 3600} h`
+          : `Every ${seconds / 60} min`
+    : undefined;
+
+  return [
+    b.reason,
+    policy,
+    b.expiresAt && "Expires " + new Date(b.expiresAt).toLocaleString(),
+    b.nextCheckAt && "Next check " + new Date(b.nextCheckAt).toLocaleString(),
+    b.checkError,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export type BoardTaskGroups = {
@@ -110,10 +158,10 @@ export type BoardTaskGroups = {
   inReview: TaskSummary[];
   /** Open non-review tasks whose workState is needs_attention. */
   needsAttention: TaskSummary[];
-  /** Active in_progress tasks, with blocked tasks pinned first. */
+  /** Running and queued tasks, including those with dependencies. */
   inProgress: TaskSummary[];
-  /** Blocked ready tasks, pinned at the top of Up Next. */
-  upNextPinned: TaskSummary[];
+  /** Idle deliveries with a dependency. */
+  waiting: TaskSummary[];
   /** Non-blocked ready tasks in Up Next. */
   upNextReady: TaskSummary[];
   /** Closed (done or cancelled) tasks. */
@@ -126,9 +174,8 @@ export type BoardTaskGroups = {
 export function partitionBoardTasks(tasks: readonly TaskSummary[]): BoardTaskGroups {
   const inReview: TaskSummary[] = [];
   const needsAttention: TaskSummary[] = [];
-  const inProgressPinned: TaskSummary[] = [];
-  const inProgressNormal: TaskSummary[] = [];
-  const upNextPinned: TaskSummary[] = [];
+  const inProgress: TaskSummary[] = [];
+  const waiting: TaskSummary[] = [];
   const upNextReady: TaskSummary[] = [];
   const completed: TaskSummary[] = [];
 
@@ -137,22 +184,22 @@ export function partitionBoardTasks(tasks: readonly TaskSummary[]): BoardTaskGro
       completed.push(task);
     } else if (task.status === "in_review") {
       inReview.push(task);
+    } else if (task.workState === "waiting") {
+      waiting.push(task);
     } else if (task.workState === "needs_attention") {
       needsAttention.push(task);
-    } else if (task.status === "in_progress") {
-      if (isTaskHalted(task)) inProgressPinned.push(task);
-      else inProgressNormal.push(task);
+    } else if (task.status === "in_progress" && task.workState !== "needs_input") {
+      inProgress.push(task);
     } else if (task.status === "ready") {
-      if (isTaskHalted(task)) upNextPinned.push(task);
-      else upNextReady.push(task);
+      upNextReady.push(task);
     }
   }
 
   return {
     inReview,
     needsAttention,
-    inProgress: [...inProgressPinned, ...inProgressNormal],
-    upNextPinned,
+    inProgress,
+    waiting,
     upNextReady,
     completed,
   };

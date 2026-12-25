@@ -243,6 +243,6 @@ test("summarizeTask respects priority and extracts PR chip", () => {
       { key: "T-44" },
     ),
   ).toEqual({
-    text: "In progress",
+    text: "Running",
   });
 });

@@ -20,14 +20,14 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
+import { StatusBadge } from "../components/ui/status-badge";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
 import { cn } from "../lib/utils";
-import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
+import { taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
 
 const LazyTaskDetailPane = lazy(() =>
   import("./task-detail").then((module) => ({ default: module.TaskDetailPane })),
@@ -128,7 +128,9 @@ export function BoardPage({
     setup.length +
     (heldEvents?.total ?? 0);
 
-  const upNextPrimary = [...groups.upNextPinned, ...groups.upNextReady];
+  const upNextPrimary = groups.upNextReady;
+  const waiting = groups.waiting;
+
   const upNextCount = upNextPrimary.length;
   const openColumnCount = (groups.inProgress.length > 0 ? 1 : 0) + (upNextCount > 0 ? 1 : 0);
 
@@ -138,6 +140,7 @@ export function BoardPage({
     groups.inReview[0]?.key ??
     groups.needsAttention[0]?.key ??
     groups.inProgress[0]?.key ??
+    waiting[0]?.key ??
     upNextPrimary[0]?.key ??
     groups.completed[0]?.key;
 
@@ -165,6 +168,7 @@ export function BoardPage({
   const hasAnyContent =
     boardNeedsYouCount > 0 ||
     results.length > 0 ||
+    groups.waiting.length > 0 ||
     groups.inProgress.length > 0 ||
     upNextCount > 0 ||
     groups.completed.length > 0;
@@ -296,6 +300,19 @@ export function BoardPage({
               </p>
             ) : null}
 
+            {groups.waiting.length > 0 ? (
+              <BoardSection title="Waiting" count={waiting.length}>
+                {waiting.map((item) => (
+                  <TaskRow
+                    key={item.id}
+                    task={item}
+                    bot={botOf(item.assigneeBotId)}
+                    selected={selectedTaskKey === item.key}
+                    onSelectTask={selectTaskOnDesktop}
+                  />
+                ))}
+              </BoardSection>
+            ) : null}
             {openColumnCount > 0 ? (
               <div className={openLaneGridClass}>
                 {groups.inProgress.length > 0 ? (
@@ -672,7 +689,7 @@ function TaskRow({
   selected?: boolean;
   onSelectTask?: (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const hint = taskStatusHint(task);
+  const hint = taskPrimaryStatus(task);
 
   return (
     <li>
@@ -684,6 +701,7 @@ function TaskRow({
         data-board-row
         className={cn(
           rowLinkClass,
+          task.blocked && "flex-wrap",
           "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
           selected && "lg:bg-sidebar-accent/70 lg:text-sidebar-accent-foreground lg:hover:bg-sidebar-accent",
         )}
@@ -705,7 +723,7 @@ function TaskRow({
           {task.title}
         </span>
         {/* The section already names the normal state. Show only what differs from it. */}
-        {hint.urgent || isClosed(task.status) ? (
+        {task.status !== "ready" && task.workState !== "waiting" ? (
           <span className="max-sm:order-2 dex-touch:order-2 lg:order-2">
             <StatusBadge status={hint.status} label={hint.label} size="sm" />
           </span>
@@ -714,43 +732,19 @@ function TaskRow({
           <RowBot bot={bot} />
           <RowTime at={task.updatedAt} />
         </span>
+        {task.blockers
+          ?.filter((b) => b.kind === "wait")
+          .map((b, i) => (
+            <span
+              key={b.questionId ?? b.monitorId ?? i}
+              className="order-4 basis-full text-xs wrap-anywhere text-muted-foreground"
+            >
+              {waitDescription(b)}
+            </span>
+          ))}
       </Link>
     </li>
   );
-}
-
-type TaskHint = { label: string; status: StatusBadgeStatus; urgent?: boolean };
-
-function taskStatusHint(task: TaskSummary): TaskHint {
-  if (isClosed(task.status)) {
-    return { label: statusLabel[task.status], status: task.status };
-  }
-
-  if (task.blocked) {
-    return { label: "Blocked", status: "blocked", urgent: true };
-  }
-
-  if (task.workState) {
-    const label = boardState(task.workState);
-    const urgent = label !== "In progress";
-
-    const status: StatusBadgeStatus =
-      label === "In progress"
-        ? "in_progress"
-        : label === "In review"
-          ? "in_review"
-          : label === "Blocked"
-            ? "blocked"
-            : "needs_attention";
-
-    return { label, status, urgent };
-  }
-
-  if (task.status === "in_review") {
-    return { label: "In review", status: "in_review", urgent: true };
-  }
-
-  return { label: statusLabel[task.status], status: task.status };
 }
 
 function taskStatusDotClass(task: TaskSummary) {
@@ -761,7 +755,7 @@ function taskStatusDotClass(task: TaskSummary) {
   }
 
   if (
-    task.blocked ||
+    task.workState === "waiting" ||
     task.workState === "needs_attention" ||
     task.workState === "needs_input" ||
     task.status === "in_review"

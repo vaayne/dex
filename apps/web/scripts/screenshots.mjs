@@ -366,6 +366,16 @@ async function seed() {
     });
   }
 
+  if (featuredTaskKey) {
+    const path = `/api/tasks/${featuredTaskKey}`;
+    const active = await j("PATCH", path, { status: "in_progress" });
+    await j("POST", `/api/bots/${active.assigneeBotId}/sessions/${active.responsibleSessionId}/monitors`, {
+      wait: true,
+      taskId: featuredTaskKey,
+      prompt: "Android maintainers to review the test changes",
+    });
+  }
+
   return { featuredTaskKey, childTitle, treePath: "/b/default" };
 }
 
@@ -394,7 +404,19 @@ async function stock() {
   const { featuredTaskKey, childTitle, treePath } = await seed();
 
   const shots = featuredTaskKey
-    ? [...baseShots, ["task-detail", `/board/${featuredTaskKey}`, "light", desktop]]
+    ? [
+        ...baseShots,
+        ...["light", "dark"].flatMap((theme) => [
+          [
+            theme === "light" ? "task-detail" : "task-detail-dark",
+            `/board/${featuredTaskKey}`,
+            theme,
+            desktop,
+          ],
+          [`mobile-board-${theme}`, "/board", theme, { width: 390, height: 844 }],
+          [`mobile-task-detail-${theme}`, `/board/${featuredTaskKey}`, theme, { width: 390, height: 844 }],
+        ]),
+      ]
     : baseShots;
 
   const browser = await chromium.launch();
@@ -414,7 +436,7 @@ async function stock() {
       await page.getByRole("main").waitFor();
 
       if (path === "/b/default") await page.getByText(/echo: Summarize the/).waitFor();
-      else if (name === "task-detail")
+      else if (name.includes("task-detail"))
         await page.getByRole("heading", { name: "Fix flaky e2e test on Android", exact: true }).waitFor();
       else if (name === "bot-settings")
         await page.getByRole("heading", { name: "Bot settings", exact: true }).waitFor();

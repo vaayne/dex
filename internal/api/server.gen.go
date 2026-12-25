@@ -627,22 +627,43 @@ func (e MonitorState) Valid() bool {
 
 // Defines values for MonitorType.
 const (
-	Check    MonitorType = "check"
-	Event    MonitorType = "event"
-	Process  MonitorType = "process"
-	Reminder MonitorType = "reminder"
+	MonitorTypeCheck    MonitorType = "check"
+	MonitorTypeEvent    MonitorType = "event"
+	MonitorTypeProcess  MonitorType = "process"
+	MonitorTypeReminder MonitorType = "reminder"
 )
 
 // Valid indicates whether the value is a known member of the MonitorType enum.
 func (e MonitorType) Valid() bool {
 	switch e {
-	case Check:
+	case MonitorTypeCheck:
 		return true
-	case Event:
+	case MonitorTypeEvent:
 		return true
-	case Process:
+	case MonitorTypeProcess:
 		return true
-	case Reminder:
+	case MonitorTypeReminder:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorUpdateAction.
+const (
+	MonitorUpdateActionCheck     MonitorUpdateAction = "check"
+	MonitorUpdateActionFrequency MonitorUpdateAction = "frequency"
+	MonitorUpdateActionResume    MonitorUpdateAction = "resume"
+)
+
+// Valid indicates whether the value is a known member of the MonitorUpdateAction enum.
+func (e MonitorUpdateAction) Valid() bool {
+	switch e {
+	case MonitorUpdateActionCheck:
+		return true
+	case MonitorUpdateActionFrequency:
+		return true
+	case MonitorUpdateActionResume:
 		return true
 	default:
 		return false
@@ -2635,6 +2656,7 @@ type Monitor struct {
 	Runs    *int         `json:"runs,omitempty"`
 	State   MonitorState `json:"state"`
 	Type    MonitorType  `json:"type"`
+	Wait    *bool        `json:"wait,omitempty"`
 }
 
 // MonitorState defines model for Monitor.State.
@@ -2652,10 +2674,26 @@ type MonitorCommand struct {
 	Output *string `json:"output,omitempty"`
 }
 
+// MonitorCreate defines model for MonitorCreate.
+type MonitorCreate struct {
+	Prompt string `json:"prompt"`
+	TaskId string `json:"taskId"`
+	Wait   bool   `json:"wait"`
+}
+
 // MonitorList defines model for MonitorList.
 type MonitorList struct {
 	Monitors []Monitor `json:"monitors"`
 }
+
+// MonitorUpdate defines model for MonitorUpdate.
+type MonitorUpdate struct {
+	Action          MonitorUpdateAction `json:"action"`
+	IntervalSeconds *int                `json:"intervalSeconds,omitempty"`
+}
+
+// MonitorUpdateAction defines model for MonitorUpdate.Action.
+type MonitorUpdateAction string
 
 // NewSession defines model for NewSession.
 type NewSession struct {
@@ -3609,14 +3647,21 @@ type SystemUpdateChannel string
 
 // TaskBlocker defines model for TaskBlocker.
 type TaskBlocker struct {
-	EventType  *string         `json:"eventType,omitempty"`
-	Kind       TaskBlockerKind `json:"kind"`
-	MonitorId  *string         `json:"monitorId,omitempty"`
-	Namespace  *string         `json:"namespace,omitempty"`
-	ObjectKey  *string         `json:"objectKey,omitempty"`
-	ObjectType *string         `json:"objectType,omitempty"`
-	Question   *string         `json:"question,omitempty"`
-	QuestionId *string         `json:"questionId,omitempty"`
+	Check           *bool           `json:"check,omitempty"`
+	CheckError      *string         `json:"checkError,omitempty"`
+	EventType       *string         `json:"eventType,omitempty"`
+	ExpiresAt       *int64          `json:"expiresAt,omitempty"`
+	IntervalSeconds *int            `json:"intervalSeconds,omitempty"`
+	Kind            TaskBlockerKind `json:"kind"`
+	MonitorId       *string         `json:"monitorId,omitempty"`
+	Namespace       *string         `json:"namespace,omitempty"`
+	NextCheckAt     *int64          `json:"nextCheckAt,omitempty"`
+	ObjectKey       *string         `json:"objectKey,omitempty"`
+	ObjectType      *string         `json:"objectType,omitempty"`
+	Question        *string         `json:"question,omitempty"`
+	QuestionId      *string         `json:"questionId,omitempty"`
+	Reason          *string         `json:"reason,omitempty"`
+	SessionId       *int64          `json:"sessionId,omitempty"`
 }
 
 // TaskBlockerKind defines model for TaskBlocker.Kind.
@@ -3732,6 +3777,7 @@ type TaskSummary struct {
 	AttentionReason      *string        `json:"attentionReason,omitempty"`
 	Blocked              bool           `json:"blocked"`
 	BlockerCount         int64          `json:"blockerCount"`
+	Blockers             *[]TaskBlocker `json:"blockers,omitempty"`
 	CreatedAt            int64          `json:"createdAt"`
 	Goal                 *string        `json:"goal,omitempty"`
 	Id                   string         `json:"id"`
@@ -4409,6 +4455,12 @@ type ForkSessionJSONRequestBody ForkSessionJSONBody
 
 // SendMessageJSONRequestBody defines body for SendMessage for application/json ContentType.
 type SendMessageJSONRequestBody = MessageInput
+
+// CreateSessionMonitorJSONRequestBody defines body for CreateSessionMonitor for application/json ContentType.
+type CreateSessionMonitorJSONRequestBody = MonitorCreate
+
+// UpdateSessionMonitorJSONRequestBody defines body for UpdateSessionMonitor for application/json ContentType.
+type UpdateSessionMonitorJSONRequestBody = MonitorUpdate
 
 // SetSessionProjectJSONRequestBody defines body for SetSessionProject for application/json ContentType.
 type SetSessionProjectJSONRequestBody SetSessionProjectJSONBody
@@ -5443,11 +5495,17 @@ type ServerInterface interface {
 	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors)
 	ListSessionMonitors(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
+	// (POST /api/bots/{botId}/sessions/{sessionId}/monitors)
+	CreateSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	StopSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
 
 	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	GetSessionMonitorCommand(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
+
+	// (PATCH /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
+	UpdateSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/project)
 	SetSessionProject(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -8211,6 +8269,41 @@ func (siw *ServerInterfaceWrapper) ListSessionMonitors(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// CreateSessionMonitor operation middleware
+func (siw *ServerInterfaceWrapper) CreateSessionMonitor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSessionMonitor(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StopSessionMonitor operation middleware
 func (siw *ServerInterfaceWrapper) StopSessionMonitor(w http.ResponseWriter, r *http.Request) {
 
@@ -8290,6 +8383,50 @@ func (siw *ServerInterfaceWrapper) GetSessionMonitorCommand(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSessionMonitorCommand(w, r, botId, sessionId, monitorId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateSessionMonitor operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSessionMonitor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "monitorId" -------------
+	var monitorId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "monitorId", r.PathValue("monitorId"), &monitorId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "monitorId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSessionMonitor(w, r, botId, sessionId, monitorId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10983,8 +11120,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/abort", wrapper.AbortSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/seen", wrapper.MarkSessionSeen)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.ListSessionMonitors)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.CreateSessionMonitor)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.StopSessionMonitor)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.GetSessionMonitorCommand)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.UpdateSessionMonitor)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/events", wrapper.WatchSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/uploads", wrapper.CreateUpload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/uploads/{uploadId}", wrapper.GetUpload)
@@ -15721,6 +15860,47 @@ func (response ListSessionMonitorsdefaultJSONResponse) VisitListSessionMonitorsR
 	return err
 }
 
+type CreateSessionMonitorRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	Body      *CreateSessionMonitorJSONRequestBody
+}
+
+type CreateSessionMonitorResponseObject interface {
+	VisitCreateSessionMonitorResponse(w http.ResponseWriter) error
+}
+
+type CreateSessionMonitor201JSONResponse Monitor
+
+func (response CreateSessionMonitor201JSONResponse) VisitCreateSessionMonitorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSessionMonitordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSessionMonitordefaultJSONResponse) VisitCreateSessionMonitorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StopSessionMonitorRequestObject struct {
 	BotId     string    `json:"botId"`
 	SessionId SessionId `json:"sessionId"`
@@ -15876,6 +16056,48 @@ type GetSessionMonitorCommanddefaultJSONResponse struct {
 }
 
 func (response GetSessionMonitorCommanddefaultJSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSessionMonitorRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	MonitorId string    `json:"monitorId"`
+	Body      *UpdateSessionMonitorJSONRequestBody
+}
+
+type UpdateSessionMonitorResponseObject interface {
+	VisitUpdateSessionMonitorResponse(w http.ResponseWriter) error
+}
+
+type UpdateSessionMonitor200JSONResponse Monitor
+
+func (response UpdateSessionMonitor200JSONResponse) VisitUpdateSessionMonitorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSessionMonitordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateSessionMonitordefaultJSONResponse) VisitUpdateSessionMonitorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -20966,11 +21188,17 @@ type StrictServerInterface interface {
 	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors)
 	ListSessionMonitors(ctx context.Context, request ListSessionMonitorsRequestObject) (ListSessionMonitorsResponseObject, error)
 
+	// (POST /api/bots/{botId}/sessions/{sessionId}/monitors)
+	CreateSessionMonitor(ctx context.Context, request CreateSessionMonitorRequestObject) (CreateSessionMonitorResponseObject, error)
+
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	StopSessionMonitor(ctx context.Context, request StopSessionMonitorRequestObject) (StopSessionMonitorResponseObject, error)
 
 	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	GetSessionMonitorCommand(ctx context.Context, request GetSessionMonitorCommandRequestObject) (GetSessionMonitorCommandResponseObject, error)
+
+	// (PATCH /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
+	UpdateSessionMonitor(ctx context.Context, request UpdateSessionMonitorRequestObject) (UpdateSessionMonitorResponseObject, error)
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/project)
 	SetSessionProject(ctx context.Context, request SetSessionProjectRequestObject) (SetSessionProjectResponseObject, error)
@@ -23539,6 +23767,40 @@ func (sh *strictHandler) ListSessionMonitors(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// CreateSessionMonitor operation middleware
+func (sh *strictHandler) CreateSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request CreateSessionMonitorRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	var body CreateSessionMonitorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSessionMonitor(ctx, request.(CreateSessionMonitorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSessionMonitor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSessionMonitorResponseObject); ok {
+		if err := validResponse.VisitCreateSessionMonitorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // StopSessionMonitor operation middleware
 func (sh *strictHandler) StopSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string) {
 	var request StopSessionMonitorRequestObject
@@ -23588,6 +23850,41 @@ func (sh *strictHandler) GetSessionMonitorCommand(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionMonitorCommandResponseObject); ok {
 		if err := validResponse.VisitGetSessionMonitorCommandResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSessionMonitor operation middleware
+func (sh *strictHandler) UpdateSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string) {
+	var request UpdateSessionMonitorRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+	request.MonitorId = monitorId
+
+	var body UpdateSessionMonitorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateSessionMonitor(ctx, request.(UpdateSessionMonitorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSessionMonitor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSessionMonitorResponseObject); ok {
+		if err := validResponse.VisitUpdateSessionMonitorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

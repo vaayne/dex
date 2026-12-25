@@ -494,6 +494,15 @@ func TestUserStalledTaskWakesMainOnce(t *testing.T) {
 	run.waitStarted(t)
 	t.Cleanup(run.open)
 
+	// A dependency must not hide active delivery or its stall deadline.
+	var monitor api.Monitor
+	monitors := fmt.Sprintf("/api/bots/default/sessions/%d/monitors", sid)
+	d.must(t, http.MethodPost, monitors, map[string]any{"taskId": task.Key, "wait": true, "prompt": "Review"}, &monitor, http.StatusCreated)
+	var active api.TaskDetail
+	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &active)
+	if *active.Task.WorkState != "deciding" || len(active.Blockers) != 1 {
+		t.Fatalf("active delivery: %+v", active.Task)
+	}
 	// Simulate +2h since last_milestone_at with due next_check_at.
 	twoHoursAgo := time.Now().Add(-2*time.Hour - time.Second).UnixMilli()
 	if _, err := conn.ExecContext(t.Context(), `UPDATE tasks SET last_milestone_at = ?, next_check_at = 1 WHERE id = ?`, twoHoursAgo, task.Id); err != nil {
@@ -552,6 +561,7 @@ func TestUserStalledTaskWakesMainOnce(t *testing.T) {
 		return err == nil && wakes == 2 && secondWakeID != firstWakeID, fmt.Sprintf("wakes=%d second=%q first=%q err=%v", wakes, secondWakeID, firstWakeID, err)
 	})
 
+	d.must(t, http.MethodDelete, monitors+"/"+monitor.Id, nil, nil)
 	// When the running turn settles with 0 live work, stalled clears and reconciles to stopped.
 	d.setModel(t, "echo")
 	run.open()

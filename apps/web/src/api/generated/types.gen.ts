@@ -395,6 +395,7 @@ export type TaskSummary = {
     assigneeBotId: string;
     revision: number;
     blocked: boolean;
+    blockers?: Array<TaskBlocker>;
     blockerCount: number;
     createdAt: number;
     updatedAt: number;
@@ -480,6 +481,13 @@ export type TaskEntry = {
 
 export type TaskBlocker = {
     kind: 'wait' | 'question';
+    reason?: string;
+    check?: boolean;
+    intervalSeconds?: number;
+    sessionId?: number;
+    expiresAt?: number;
+    checkError?: string;
+    nextCheckAt?: number;
     monitorId?: string;
     namespace?: string;
     objectType?: string;
@@ -2636,8 +2644,20 @@ export type MonitorCommand = {
     output?: string;
 };
 
+export type MonitorCreate = {
+    taskId: string;
+    wait: boolean;
+    prompt: string;
+};
+
+export type MonitorUpdate = {
+    action: 'resume' | 'check' | 'frequency';
+    intervalSeconds?: number;
+};
+
 export type Monitor = {
     id: string;
+    wait?: boolean;
     type: 'reminder' | 'check' | 'process' | 'event';
     state: 'scheduled' | 'fired' | 'cancelled' | 'expired' | 'starting' | 'running' | 'exited' | 'stopped' | 'timed_out' | 'unknown';
     createdAt: number;
@@ -6731,6 +6751,34 @@ export type ListSessionMonitorsResponses = {
 
 export type ListSessionMonitorsResponse = ListSessionMonitorsResponses[keyof ListSessionMonitorsResponses];
 
+export type CreateSessionMonitorData = {
+    body: MonitorCreate;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/monitors';
+};
+
+export type CreateSessionMonitorErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreateSessionMonitorError = CreateSessionMonitorErrors[keyof CreateSessionMonitorErrors];
+
+export type CreateSessionMonitorResponses = {
+    /**
+     * The wait Monitor.
+     */
+    201: Monitor;
+};
+
+export type CreateSessionMonitorResponse = CreateSessionMonitorResponses[keyof CreateSessionMonitorResponses];
+
 export type StopSessionMonitorData = {
     body?: never;
     path: {
@@ -6808,6 +6856,35 @@ export type GetSessionMonitorCommandResponses = {
 };
 
 export type GetSessionMonitorCommandResponse = GetSessionMonitorCommandResponses[keyof GetSessionMonitorCommandResponses];
+
+export type UpdateSessionMonitorData = {
+    body: MonitorUpdate;
+    path: {
+        botId: string;
+        sessionId: number;
+        monitorId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}';
+};
+
+export type UpdateSessionMonitorErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdateSessionMonitorError = UpdateSessionMonitorErrors[keyof UpdateSessionMonitorErrors];
+
+export type UpdateSessionMonitorResponses = {
+    /**
+     * The wait Monitor.
+     */
+    200: Monitor;
+};
+
+export type UpdateSessionMonitorResponse = UpdateSessionMonitorResponses[keyof UpdateSessionMonitorResponses];
 
 export type WatchSessionData = {
     body?: never;

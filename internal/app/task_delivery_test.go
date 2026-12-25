@@ -370,6 +370,9 @@ func TestUserReassignsTaskAwayAndBackToTheOriginalSession(t *testing.T) {
 		waitQuiet(t, conn)
 		return *moved.ResponsibleSessionId
 	}
+	monitors := fmt.Sprintf("/api/bots/default/sessions/%d/monitors", id)
+	var wait api.Monitor
+	d.must(t, http.MethodPost, monitors, map[string]any{"taskId": task.Key, "wait": true, "prompt": "Review"}, &wait, http.StatusCreated)
 	otherID := reassign(coder.ID)
 	if otherID == id {
 		t.Fatalf("reassigning to Coder reused the old Bot Session %d", id)
@@ -379,6 +382,12 @@ func TestUserReassignsTaskAwayAndBackToTheOriginalSession(t *testing.T) {
 	}
 	if back := reassign("default"); back != id {
 		t.Fatalf("returning to default reused Session %d, want %d", back, id)
+	}
+	// Reusing a Session must not authorize a release from the retired generation.
+	d.must(t, http.MethodPatch, monitors+"/"+wait.Id, map[string]string{"action": "resume"}, nil, http.StatusConflict)
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if len(detail.Blockers) != 0 {
+		t.Fatalf("retired wait followed reassignment: %+v", detail.Blockers)
 	}
 	got, err := q.GetSession(ctx, id)
 	if err != nil || got.Cwd != project || got.ModelID != "think" || got.ThinkingLevel != "high" {

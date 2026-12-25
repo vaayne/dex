@@ -2481,6 +2481,20 @@ paths:
         required: true
         schema: { type: string }
       - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: createSessionMonitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MonitorCreate" }
+      responses:
+        "201":
+          description: The wait Monitor.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        default: { $ref: "#/components/responses/Error" }
     get:
       operationId: listSessionMonitors
       description: List active Monitors, unknown Processes and the latest three completions.
@@ -2504,6 +2518,20 @@ paths:
         name: monitorId
         required: true
         schema: { type: string }
+    patch:
+      operationId: updateSessionMonitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MonitorUpdate" }
+      responses:
+        "200":
+          description: The wait Monitor.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: stopSessionMonitor
       description: Stop a Monitor in a writable Session.
@@ -4182,6 +4210,9 @@ components:
         assigneeBotId: { type: string }
         revision: { type: integer, format: int64 }
         blocked: { type: boolean }
+        blockers:
+          type: array
+          items: { $ref: "#/components/schemas/TaskBlocker" }
         blockerCount: { type: integer, format: int64 }
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
@@ -4340,6 +4371,13 @@ components:
       required: [kind]
       properties:
         kind: { type: string, enum: [wait, question] }
+        reason: { type: string }
+        check: { type: boolean }
+        intervalSeconds: { type: integer }
+        sessionId: { type: integer, format: int64 }
+        expiresAt: { type: integer, format: int64 }
+        checkError: { type: string }
+        nextCheckAt: { type: integer, format: int64 }
         monitorId: { type: string }
         namespace: { type: string }
         objectType: { type: string }
@@ -7084,11 +7122,25 @@ components:
           masked against Vault secrets.,
         }
 
+    MonitorCreate:
+      type: object
+      required: [taskId, wait, prompt]
+      properties:
+        taskId: { type: string }
+        wait: { type: boolean }
+        prompt: { type: string }
+    MonitorUpdate:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [resume, check, frequency] }
+        intervalSeconds: { type: integer, minimum: 0, maximum: 604800 }
     Monitor:
       type: object
       required: [id, type, state, createdAt]
       properties:
         id: { type: string }
+        wait: { type: boolean }
         type: { type: string, enum: [reminder, check, process, event] }
         state:
           type: string

@@ -138,7 +138,7 @@ SELECT
     AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors m ON m.source_submission_id = source.submission_id
     WHERE source.task_id = ?1 AND source.generation = ?2
-    AND m.state = 'scheduled') AS INTEGER) AS monitors
+    AND m.state = 'scheduled' AND (m.kind <> 'event' OR m.wait_for = 1)) AS INTEGER) AS monitors
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = ?1 AND i.generation = ?2 AND s.status = 'pending' AND s.stop_requested = 0
     AND s.id NOT IN (SELECT value FROM json_each(?3))
@@ -272,17 +272,55 @@ func (q *Queries) ListDueTasks(ctx context.Context, at sql.NullInt64) ([]Task, e
 	return items, nil
 }
 
-const listTaskEventMonitors = `-- name: ListTaskEventMonitors :many
-SELECT m.id, m.operation_key, m.bot_id, m.session_id, m.root_request_id, m.source_submission_id, m.chain_depth, m.due_at, m.time_zone, m.prompt, m.state, m.fire_submission_id, m.created_at, m.updated_at, m.command, m.interval_seconds, m.max_runs, m.runs, m.expires_at, m.target_execution_id, m.target_runner_id, m.target_runner_revision, m.target_cwd, m.output_hash, m.outcome, m.running, m.check_env, m.check_vault, m.event_filter, m.kind, m.label, m.cwd, m.output_path, m.pid, m.pgid, m.process_started_at, m.timeout_ms, m.exit_status, m.reason, m.wake, m.ended_at, m.matched_event_id FROM monitors m
+const listTaskScopeSessions = `-- name: ListTaskScopeSessions :many
+WITH RECURSIVE tree(id) AS (
+    SELECT t.responsible_session_id FROM tasks t WHERE t.id = ?1 AND t.responsible_session_id IS NOT NULL
+    UNION
+    SELECT s.session_id
+    FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+    JOIN submissions s ON s.id = i.submission_id
+    WHERE i.task_id = ?1 AND s.session_sender_id IS NOT NULL
+    UNION
+    SELECT c.id FROM sessions c JOIN tree ON c.parent_id = tree.id
+)
+SELECT CAST(id AS INTEGER) AS id FROM tree
+`
+
+// Read it before the fence clears the responsible Session.
+func (q *Queries) ListTaskScopeSessions(ctx context.Context, taskID string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listTaskScopeSessions, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaskWaitMonitors = `-- name: ListTaskWaitMonitors :many
+SELECT m.id, m.operation_key, m.bot_id, m.session_id, m.root_request_id, m.source_submission_id, m.chain_depth, m.due_at, m.time_zone, m.prompt, m.state, m.fire_submission_id, m.created_at, m.updated_at, m.command, m.interval_seconds, m.max_runs, m.runs, m.expires_at, m.target_execution_id, m.target_runner_id, m.target_runner_revision, m.target_cwd, m.output_hash, m.outcome, m.running, m.check_env, m.check_vault, m.event_filter, m.kind, m.label, m.cwd, m.output_path, m.pid, m.pgid, m.process_started_at, m.timeout_ms, m.exit_status, m.reason, m.wake, m.ended_at, m.matched_event_id, m.wait_for, m.wait_attempt, m.wait_creator FROM monitors m
 JOIN task_inputs i ON i.submission_id = m.source_submission_id
 WHERE i.task_id = ?1
   AND i.generation = (SELECT generation FROM tasks WHERE id = ?1)
-  AND m.kind = 'event' AND m.state = 'scheduled'
+  AND m.wait_for = 1 AND m.state = 'scheduled'
 ORDER BY m.id
 `
 
-func (q *Queries) ListTaskEventMonitors(ctx context.Context, taskID string) ([]Monitor, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskEventMonitors, taskID)
+func (q *Queries) ListTaskWaitMonitors(ctx context.Context, taskID string) ([]Monitor, error) {
+	rows, err := q.db.QueryContext(ctx, listTaskWaitMonitors, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -333,48 +371,13 @@ func (q *Queries) ListTaskEventMonitors(ctx context.Context, taskID string) ([]M
 			&i.Wake,
 			&i.EndedAt,
 			&i.MatchedEventID,
+			&i.WaitFor,
+			&i.WaitAttempt,
+			&i.WaitCreator,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTaskScopeSessions = `-- name: ListTaskScopeSessions :many
-WITH RECURSIVE tree(id) AS (
-    SELECT t.responsible_session_id FROM tasks t WHERE t.id = ?1 AND t.responsible_session_id IS NOT NULL
-    UNION
-    SELECT s.session_id
-    FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-    JOIN submissions s ON s.id = i.submission_id
-    WHERE i.task_id = ?1 AND s.session_sender_id IS NOT NULL
-    UNION
-    SELECT c.id FROM sessions c JOIN tree ON c.parent_id = tree.id
-)
-SELECT CAST(id AS INTEGER) AS id FROM tree
-`
-
-// Read it before the fence clears the responsible Session.
-func (q *Queries) ListTaskScopeSessions(ctx context.Context, taskID string) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskScopeSessions, taskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

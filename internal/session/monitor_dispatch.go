@@ -89,7 +89,7 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 		if err != nil {
 			return err
 		}
-		if current.State != "scheduled" || current.Runs != row.Runs {
+		if current.State != "scheduled" || current.Running != row.Running || current.Runs != row.Runs || current.WaitAttempt != row.WaitAttempt {
 			return errMonitorTarget
 		}
 		if s.leaseUntil.Load() != 0 || (row.ExpiresAt > 0 && s.now().UnixMilli() >= row.ExpiresAt) {
@@ -136,11 +136,14 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 		params.State, params.Outcome = "cancelled", errMonitorTarget.Error()
 	case err != nil:
 		return row, sqlc.Session{}, err
+	case row.Running != 0 && row.WaitFor != 0:
+		params.Outcome = "check failed: interrupted, verify the result before retrying"
+		params.DueAt = 0
 	case row.Running != 0:
 		params.State, params.Outcome = "cancelled", "check interrupted before a result was saved"
 	case monitorExpired(row, now):
 		params.State, params.Outcome = "expired", "time limit reached"
-	case row.DueAt > now.UnixMilli() || s.leaseUntil.Load() != 0:
+	case row.WaitFor == 1 && row.DueAt == 0, row.DueAt > now.UnixMilli() || s.leaseUntil.Load() != 0:
 		return row, sqlc.Session{}, nil
 	default:
 		if row.Command != "" {
@@ -148,12 +151,13 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 			if err != nil || n != 1 {
 				return row, sqlc.Session{}, err
 			}
-			row.Runs++
+			row.Runs += 1 - row.WaitFor
+			row.WaitAttempt += row.WaitFor
 			row.Running = 1
 		}
 		return row, target, tx.Commit()
 	}
-	ledger, err := s.finishMonitorIn(ctx, q, row, settled(params), params.State == "expired")
+	ledger, err := s.finishMonitorIn(ctx, q, row, settled(params), row.WaitFor == 1 && (params.State == "expired" || params.State == "cancelled"))
 	if err != nil {
 		return row, sqlc.Session{}, err
 	}
@@ -172,7 +176,7 @@ func monitorExpired(row sqlc.Monitor, now time.Time) bool {
 }
 
 func monitorResultParams(row sqlc.Monitor, now time.Time) sqlc.FinishMonitorParams {
-	return sqlc.FinishMonitorParams{ID: row.ID, Runs: row.Runs, NewRuns: row.Runs, State: row.State, DueAt: row.DueAt, OutputHash: row.OutputHash, UpdatedAt: now.UnixMilli()}
+	return sqlc.FinishMonitorParams{ID: row.ID, WaitAttempt: row.WaitAttempt, Runs: row.Runs, NewRuns: row.Runs, State: row.State, DueAt: row.DueAt, OutputHash: row.OutputHash, UpdatedAt: now.UnixMilli()}
 }
 
 // settled marks when a Monitor stopped being active, so a list reads its end without guessing it.
@@ -200,7 +204,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 	}
 	defer func() { _ = tx.Rollback() }()
 	current, err := q.GetMonitor(ctx, row.ID)
-	if err != nil || current.State != "scheduled" || current.Runs != row.Runs {
+	if err != nil || current.State != "scheduled" || current.Running != row.Running || current.Runs != row.Runs || current.WaitAttempt != row.WaitAttempt {
 		return err
 	}
 	now := s.now()
@@ -222,6 +226,15 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			return nil
 		}
 		params.State, params.Outcome = "cancelled", "check interrupted by maintenance"
+	case result.err != nil && row.WaitFor == 1:
+		params.Outcome = "check failed: verify the result before retrying"
+		params.DueAt = 0
+		if errors.Is(result.err, engine.ErrTemporaryCheck) || errors.Is(result.err, runner.ErrUnavailable) {
+			params.Outcome = monitorFailure(result.err)
+			if row.IntervalSeconds > 0 {
+				params.DueAt = now.UnixMilli() + row.IntervalSeconds*1000
+			}
+		}
 	case result.err != nil:
 		params.State, params.Outcome = "cancelled", monitorFailure(result.err)
 	default:
@@ -229,7 +242,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			params.NewRuns++
 		}
 		switch {
-		case row.ExpiresAt == 0 && row.MaxRuns == 1 && now.Sub(time.UnixMilli(row.DueAt)) > monitorFireGraceWindow:
+		case row.WaitFor == 0 && row.ExpiresAt == 0 && row.MaxRuns == 1 && now.Sub(time.UnixMilli(row.DueAt)) > monitorFireGraceWindow:
 			params.State, params.Outcome = "expired", "missed the 1h grace window"
 			content = fmt.Sprintf("[Monitor expired past 1h grace window: %s]\nOriginal prompt: %s", row.ID, row.Prompt)
 		case row.EventFilter != "":
@@ -250,7 +263,16 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			params.Outcome = "no change"
 		}
 		params.OutputHash = result.hash
-		if params.State == "scheduled" {
+		if row.WaitFor == 1 && row.Command != "" {
+			switch {
+			case content != "":
+				params.State = "fired"
+			case row.IntervalSeconds == 0:
+				params.DueAt = 0
+			default:
+				params.DueAt = now.UnixMilli() + row.IntervalSeconds*1000
+			}
+		} else if params.State == "scheduled" {
 			if params.NewRuns >= row.MaxRuns {
 				params.State = "fired"
 			} else {
@@ -270,7 +292,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			}
 		}
 	}
-	ledger, err := s.finishMonitorIn(ctx, q, row, settled(params), recheck && content == "" && params.State != "scheduled" && !scoped)
+	ledger, err := s.finishMonitorIn(ctx, q, row, settled(params), params.State != "scheduled" && (recheck && content == "" && !scoped || !recheck && row.WaitFor == 1))
 	if err != nil {
 		return err
 	}
@@ -294,7 +316,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 	if params.FireSubmissionID.Valid && !scoped {
 		s.WakeSession(row.SessionID)
 	} else {
-		if params.State != "scheduled" {
+		if params.State != "scheduled" || row.WaitFor == 1 {
 			s.activityChanged()
 		}
 		s.signal(row.SessionID)

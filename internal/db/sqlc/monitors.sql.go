@@ -52,7 +52,7 @@ func (q *Queries) CancelMonitorsBySession(ctx context.Context, arg CancelMonitor
 }
 
 const claimMonitor = `-- name: ClaimMonitor :execrows
-UPDATE monitors SET running = 1, runs = runs + 1, updated_at = ?1
+UPDATE monitors SET running = 1, runs = runs + 1 - wait_for, wait_attempt = wait_attempt + wait_for, updated_at = ?1
 WHERE id = ?2 AND state = 'scheduled' AND running = 0 AND runs < max_runs
 `
 
@@ -174,12 +174,12 @@ INSERT INTO monitors (
     id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
     chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,
     command, check_env, check_vault, event_filter, interval_seconds, max_runs, expires_at,
-    target_execution_id, target_runner_id, target_runner_revision, target_cwd, kind
+    target_execution_id, target_runner_id, target_runner_revision, target_cwd, wait_for, wait_creator, kind
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6,
     ?7, ?8, ?9, ?10, 'scheduled', ?11, ?12,
     ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-    ?20, ?21, ?22, ?23,
+    ?20, ?21, ?22, ?23, ?24, ?25,
     CASE WHEN ?16 <> '' THEN 'event' ELSE 'timer' END
 )
 ON CONFLICT (operation_key) DO NOTHING
@@ -209,6 +209,8 @@ type CreateMonitorParams struct {
 	TargetRunnerID       string `json:"target_runner_id"`
 	TargetRunnerRevision int64  `json:"target_runner_revision"`
 	TargetCwd            string `json:"target_cwd"`
+	WaitFor              int64  `json:"wait_for"`
+	WaitCreator          string `json:"wait_creator"`
 }
 
 // A timer Monitor. state is scheduled: the dispatcher claims it when due.
@@ -237,6 +239,8 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (i
 		arg.TargetRunnerID,
 		arg.TargetRunnerRevision,
 		arg.TargetCwd,
+		arg.WaitFor,
+		arg.WaitCreator,
 	)
 	if err != nil {
 		return 0, err
@@ -286,9 +290,10 @@ func (q *Queries) FinishCommand(ctx context.Context, arg FinishCommandParams) (i
 const finishMonitor = `-- name: FinishMonitor :execrows
 UPDATE monitors
 SET state = ?1, fire_submission_id = coalesce(?2, fire_submission_id),
+    interval_seconds = CASE WHEN wait_for = 1 AND ?3 = 0 THEN 0 ELSE interval_seconds END,
     due_at = ?3, runs = ?4, output_hash = ?5, outcome = ?6, running = 0,
     updated_at = ?7, ended_at = ?8
-WHERE id = ?9 AND state = 'scheduled' AND runs = ?10
+WHERE id = ?9 AND state = 'scheduled' AND runs = ?10 AND wait_attempt = ?11
 `
 
 type FinishMonitorParams struct {
@@ -302,6 +307,7 @@ type FinishMonitorParams struct {
 	EndedAt          sql.NullInt64  `json:"ended_at"`
 	ID               string         `json:"id"`
 	Runs             int64          `json:"runs"`
+	WaitAttempt      int64          `json:"wait_attempt"`
 }
 
 func (q *Queries) FinishMonitor(ctx context.Context, arg FinishMonitorParams) (int64, error) {
@@ -316,6 +322,7 @@ func (q *Queries) FinishMonitor(ctx context.Context, arg FinishMonitorParams) (i
 		arg.EndedAt,
 		arg.ID,
 		arg.Runs,
+		arg.WaitAttempt,
 	)
 	if err != nil {
 		return 0, err
@@ -324,7 +331,7 @@ func (q *Queries) FinishMonitor(ctx context.Context, arg FinishMonitorParams) (i
 }
 
 const getMonitor = `-- name: GetMonitor :one
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id FROM monitors WHERE id = ?
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id, wait_for, wait_attempt, wait_creator FROM monitors WHERE id = ?
 `
 
 func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
@@ -373,12 +380,15 @@ func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
 		&i.Wake,
 		&i.EndedAt,
 		&i.MatchedEventID,
+		&i.WaitFor,
+		&i.WaitAttempt,
+		&i.WaitCreator,
 	)
 	return i, err
 }
 
 const getMonitorByOperationKey = `-- name: GetMonitorByOperationKey :one
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id FROM monitors WHERE operation_key = ?
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id, wait_for, wait_attempt, wait_creator FROM monitors WHERE operation_key = ?
 `
 
 func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey string) (Monitor, error) {
@@ -427,6 +437,9 @@ func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey str
 		&i.Wake,
 		&i.EndedAt,
 		&i.MatchedEventID,
+		&i.WaitFor,
+		&i.WaitAttempt,
+		&i.WaitCreator,
 	)
 	return i, err
 }
@@ -521,8 +534,8 @@ func (q *Queries) ListActiveMonitorSessions(ctx context.Context) ([]ListActiveMo
 }
 
 const listDueMonitors = `-- name: ListDueMonitors :many
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id FROM monitors
-WHERE state = 'scheduled' AND (running = 1 OR due_at <= ?1 OR (expires_at > 0 AND expires_at <= ?1))
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id, wait_for, wait_attempt, wait_creator FROM monitors
+WHERE state = 'scheduled' AND (running = 1 OR (due_at > 0 AND due_at <= ?1) OR (expires_at > 0 AND expires_at <= ?1))
 ORDER BY due_at ASC, rowid ASC
 `
 
@@ -578,6 +591,9 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now int64) ([]Monitor, er
 			&i.Wake,
 			&i.EndedAt,
 			&i.MatchedEventID,
+			&i.WaitFor,
+			&i.WaitAttempt,
+			&i.WaitCreator,
 		); err != nil {
 			return nil, err
 		}
@@ -605,7 +621,7 @@ WITH scoped AS (
     SELECT id FROM scoped WHERE state = 'unknown'
     ORDER BY ended_sort DESC, id DESC LIMIT 3
 )
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id FROM monitors WHERE id IN (
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at, matched_event_id, wait_for, wait_attempt, wait_creator FROM monitors WHERE id IN (
     SELECT id FROM active UNION ALL SELECT id FROM recent UNION ALL SELECT id FROM unknown
 )
 ORDER BY CASE WHEN state IN ('scheduled', 'starting', 'running') THEN 0 ELSE 1 END,
@@ -666,6 +682,9 @@ func (q *Queries) ListMonitorsBySession(ctx context.Context, sessionID int64) ([
 			&i.Wake,
 			&i.EndedAt,
 			&i.MatchedEventID,
+			&i.WaitFor,
+			&i.WaitAttempt,
+			&i.WaitCreator,
 		); err != nil {
 			return nil, err
 		}
@@ -768,4 +787,74 @@ type MatchSourceMonitorsParams struct {
 func (q *Queries) MatchSourceMonitors(ctx context.Context, arg MatchSourceMonitorsParams) error {
 	_, err := q.db.ExecContext(ctx, matchSourceMonitors, arg.Now, arg.BotID)
 	return err
+}
+
+const scheduleWaitCheck = `-- name: ScheduleWaitCheck :execrows
+UPDATE monitors SET interval_seconds=?1, due_at=?2, updated_at=?3
+WHERE id=?4 AND wait_for=1 AND state='scheduled' AND running=0 AND command<>''
+`
+
+type ScheduleWaitCheckParams struct {
+	IntervalSeconds int64  `json:"interval_seconds"`
+	DueAt           int64  `json:"due_at"`
+	UpdatedAt       int64  `json:"updated_at"`
+	ID              string `json:"id"`
+}
+
+func (q *Queries) ScheduleWaitCheck(ctx context.Context, arg ScheduleWaitCheckParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, scheduleWaitCheck,
+		arg.IntervalSeconds,
+		arg.DueAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const waitDeliveryInput = `-- name: WaitDeliveryInput :one
+SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.reported_final, s.source, s.session_sender_id FROM submissions s JOIN task_inputs i ON i.submission_id=s.id
+WHERE i.task_id=?1 AND i.generation=?2 AND s.session_id=?3
+AND s.source='task' ORDER BY s.rowid LIMIT 1
+`
+
+type WaitDeliveryInputParams struct {
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+	SessionID  int64  `json:"session_id"`
+}
+
+func (q *Queries) WaitDeliveryInput(ctx context.Context, arg WaitDeliveryInputParams) (Submission, error) {
+	row := q.db.QueryRowContext(ctx, waitDeliveryInput, arg.TaskID, arg.Generation, arg.SessionID)
+	var i Submission
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.Content,
+		&i.Status,
+		&i.Answer,
+		&i.Reason,
+		&i.CreatedAt,
+		&i.SettledAt,
+		&i.SourceKey,
+		&i.Attachments,
+		&i.Origin,
+		&i.AdmittedAt,
+		&i.WhenBusy,
+		&i.ParentRequestID,
+		&i.ResultChildID,
+		&i.NativeAnswerID,
+		&i.ChannelContext,
+		&i.ChannelRevoked,
+		&i.RequiredReplyID,
+		&i.StopRequested,
+		&i.ExitAction,
+		&i.ReceivedAt,
+		&i.ReportedFinal,
+		&i.Source,
+		&i.SessionSenderID,
+	)
+	return i, err
 }

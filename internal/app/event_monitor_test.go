@@ -90,7 +90,7 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {
 				return err == nil && state == "fired" && endedAt > when, fmt.Sprintf("state=%q endedAt=%d err=%v", state, endedAt, err)
 			})
 
-			// A pending wait shows up in monitor_list and as a wait blocker on the Task until stopped.
+			// An ordinary subscription stays visible without blocking delivery.
 			args["eventType"] = "lint.success"
 			pending := create()
 			if got := call("monitor_list", nil); !strings.Contains(got, alreadyObserved.Id) || !strings.Contains(got, pending.Id) {
@@ -98,9 +98,10 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {
 			}
 			var detail api.TaskDetail
 			d.must(t, http.MethodGet, "/api/tasks/"+target.Key, nil, &detail)
-			if len(detail.Blockers) != 1 || string(detail.Blockers[0].Kind) != "wait" || detail.Blockers[0].MonitorId == nil || *detail.Blockers[0].MonitorId != pending.Id {
-				t.Fatalf("want wait blocker %s, got %+v", pending.Id, detail.Blockers)
+			if len(detail.Blockers) != 0 || detail.Task.Blocked {
+				t.Fatalf("ordinary event blocked delivery: %+v", detail.Blockers)
 			}
+			d.must(t, http.MethodPatch, fmt.Sprintf("/api/bots/default/sessions/%d/monitors/%s", *target.ResponsibleSessionId, pending.Id), map[string]string{"action": "resume"}, nil, http.StatusNotFound)
 			if got := call("monitor_stop", map[string]any{"id": pending.Id}); !strings.Contains(got, "cancelled") {
 				t.Fatalf("stop: %s", got)
 			}
@@ -168,11 +169,10 @@ func TestUserTaskWaitClearsWhenEventArrives(t *testing.T) {
 	}, &target, http.StatusCreated)
 	waitQuiet(t, sessionDB(t, d))
 	sid := *target.ResponsibleSessionId
-	deadline := time.Now().Add(time.Hour).UnixMilli()
 	var m api.Monitor
 	taskToolJSON(t, d, sid, "monitor_create", map[string]any{
 		"namespace": "source:ci-local", "objectType": "pull", "objectKey": "42",
-		"eventType": "check.success", "revision": "sha-1", "deadlineAt": deadline,
+		"eventType": "check.success", "revision": "sha-1", "wait": true, "prompt": "CI success",
 	}, &m)
 	monID := strings.TrimPrefix(m.Id, "schedule-")
 
@@ -263,11 +263,11 @@ func TestUserCancelledTaskMonitorReconcilesPromptly(t *testing.T) {
 	}, &target, http.StatusCreated)
 	waitQuiet(t, sessionDB(t, d))
 	sid := *target.ResponsibleSessionId
-	deadline := time.Now().Add(time.Hour).UnixMilli()
+
 	var m api.Monitor
 	taskToolJSON(t, d, sid, "monitor_create", map[string]any{
 		"namespace": "source:ci-local", "objectType": "pull", "objectKey": "55",
-		"eventType": "check.success", "revision": "sha-55", "deadlineAt": deadline,
+		"eventType": "check.success", "revision": "sha-55", "wait": true, "prompt": "CI success",
 	}, &m)
 	d.setModel(t, "echo")
 	waitQuiet(t, sessionDB(t, d))

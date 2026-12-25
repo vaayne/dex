@@ -727,6 +727,8 @@ function MonitorItem({
                 Process <code>{item.id.slice(-8)}</code>
               </>
             )
+          ) : item.wait ? (
+            "Waiting"
           ) : item.type === "check" ? (
             "Check"
           ) : item.type === "event" ? (
@@ -751,7 +753,7 @@ function MonitorItem({
       {item.prompt && <p className="whitespace-pre-wrap wrap-anywhere">{item.prompt}</p>}
       {item.type === "check" && (
         <p className="text-muted-foreground tabular-nums">
-          {item.runs}/{item.maxRuns} checks
+          {item.wait ? item.runs : `${item.runs}/${item.maxRuns}`} checks
           {item.intervalSeconds ? ` · every ${formatElapsed(item.intervalSeconds * 1000)}` : null}
         </p>
       )}

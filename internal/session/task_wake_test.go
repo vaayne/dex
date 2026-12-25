@@ -251,3 +251,70 @@ func TestUserSessionDetailsAndListExposeActiveAndHistoricalTaskLink(t *testing.T
 		t.Fatalf("closed Get = %+v, %v; want %s", gotAfter, err, wantKey)
 	}
 }
+
+func TestUserMainCannotScheduleWaitCommandsOrManageAnotherBot(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "echo")
+	ctx := t.Context()
+	tasks := tasksvc.New(r.conn, nil)
+	_, call := taskParent(t, r)
+	warmOtherBot(t, r)
+	for _, bot := range []string{"bot", "other"} {
+		// Given deliveries under two Bots.
+		delivery, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: bot, Title: "Dependency", Status: tasksvc.StatusInProgress})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// When Main supplies a command or names a different assignee.
+		a := MonitorSetArgs{Wait: true, Prompt: "Build", TaskID: delivery.ID}
+		if bot == "bot" {
+			a.Command = "printf ready"
+		}
+		// Then neither request registers a Monitor.
+		if _, err := r.service.ToolMonitorSet(ctx, call, a); !errors.Is(err, tasksvc.ErrForbidden) {
+			t.Fatalf("Main wait for %s: %v", bot, err)
+		}
+	}
+}
+
+func TestUserLateWaitFailureCannotReplaceSuccess(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "echo")
+	ctx := t.Context()
+	tasks := tasksvc.New(r.conn, nil)
+	delivery, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Build", Status: tasksvc.StatusInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := delivery.ResponsibleSessionID.Int64
+	wake, err := r.q.GetUnadmittedTaskWake(ctx, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := r.service.createExecution(ctx, sid, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Given a check that has saved its baseline.
+	info, err := r.service.ToolMonitorSet(ctx, engine.TaskContext{BotID: "bot", ConversationID: ref.ID, SourceRequestID: wake.ID, Key: "check-build"}, MonitorSetArgs{Wait: true, Command: "printf pending", Prompt: "Build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimPrefix(info.ID, "schedule-")
+	claim, _, err := r.service.claimMonitor(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.service.finishMonitor(ctx, claim, monitorResult{hash: "baseline"}); err != nil {
+		t.Fatal(err)
+	}
+	// When a late failure arrives for the settled attempt.
+	if err := r.service.finishMonitor(ctx, claim, monitorResult{err: context.DeadlineExceeded}); err != nil {
+		t.Fatal(err)
+	}
+	// Then it cannot disable the next check or replace the baseline.
+	row, err := r.q.GetMonitor(ctx, id)
+	if err != nil || row.Outcome != "baseline recorded" || row.IntervalSeconds != 86400 || row.OutputHash != "baseline" {
+		t.Fatalf("late failure changed check: %+v, %v", row, err)
+	}
+}

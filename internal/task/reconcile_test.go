@@ -31,12 +31,32 @@ func TestUserSeesOnlyCurrentTaskWorkWithoutDuplicateCounts(t *testing.T) {
 			source+"-cmd", source+"-cmd", row.AssigneeBotID, initial.SessionID, source, source)
 		if _, err := q.CreateMonitor(ctx, sqlc.CreateMonitorParams{ID: source, OperationKey: source, BotID: row.AssigneeBotID,
 			SessionID: initial.SessionID, RootRequestID: source, SourceSubmissionID: source, ChainDepth: 1,
-			CheckEnv: "{}", MaxRuns: 1, DueAt: 20, CreatedAt: 10, UpdatedAt: 10}); err != nil {
+			WaitFor: 1, Prompt: "Review", CheckEnv: "{}", MaxRuns: 1, CreatedAt: 10, UpdatedAt: 10}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	card, err := svc.Detail(ctx, row.ID)
-	if err != nil || card.Decisions != 1 || card.Queued != 1 || card.Processes != 2 || card.Monitors != 2 || card.State(card.Task) != "deciding" {
+	if err != nil || card.Decisions != 1 || card.Queued != 1 || card.Processes != 2 || card.Monitors != 2 || len(card.Blockers) != 2 || card.State(card.Task) != "deciding" {
 		t.Fatalf("the Board must count each current effect once and ignore old receipts: %+v, %v", card.Work, err)
+	}
+
+	// Once active work settles, the queued input still takes priority over waits.
+	boardExec(t, conn, "UPDATE monitors SET state='cancelled' WHERE kind='command'")
+	boardExec(t, conn, "UPDATE submissions SET status='done' WHERE id=?", initial.ID)
+	boardExec(t, conn, `INSERT INTO submissions (id, session_id, content, status, created_at,admitted_at) VALUES ('worker',3,'','pending',10,10)`)
+	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id,generation) VALUES ('worker',?,?)`, row.ID, row.Generation)
+	card, err = svc.Detail(ctx, row.ID)
+	if err != nil || card.Workers != 1 || card.State(card.Task) != "working" {
+		t.Fatalf("wait hid child: %+v, %v", card.Work, err)
+	}
+	boardExec(t, conn, "UPDATE submissions SET status='done' WHERE id='worker'")
+	card, err = svc.Detail(ctx, row.ID)
+	if err != nil || card.State(card.Task) != "queued" {
+		t.Fatalf("queue hidden: %+v, %v", card.Work, err)
+	}
+	boardExec(t, conn, "UPDATE submissions SET status='done' WHERE id='queued'")
+	card, err = svc.Detail(ctx, row.ID)
+	if err != nil || card.State(card.Task) != "waiting" {
+		t.Fatalf("missing wait: %+v, %v", card.Work, err)
 	}
 }

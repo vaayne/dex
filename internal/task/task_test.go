@@ -337,8 +337,8 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 		t.Helper()
 		filter := `{"namespace":"github","objectType":"pull","objectKey":"` + objectKey + `","eventType":"merged","revision":"r1","deadlineAt":9999}`
 		boardExec(t, conn, `INSERT INTO monitors (id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
-			chain_depth, due_at, time_zone, prompt, state, created_at, updated_at, event_filter, max_runs, expires_at, kind)
-			VALUES (?, ?, 'assignee', ?, ?, ?, 0, 9999, 'UTC', 'merged', ?, 1, 1, ?, 1, 9999, 'event')`,
+			chain_depth, due_at, time_zone, prompt, state, created_at, updated_at, event_filter, max_runs, expires_at, kind, wait_for)
+			VALUES (?, ?, 'assignee', ?, ?, ?, 0, 9999, 'UTC', 'merged', ?, 1, 1, ?, 1, 9999, 'event',1)`,
 			id, "op-"+id, sessionID, subID, subID, state, filter)
 	}
 	seedEventMonitor("wait-open", wake.ID, "scheduled", "10", task.ResponsibleSessionID.Int64)

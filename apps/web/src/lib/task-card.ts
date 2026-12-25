@@ -1,7 +1,7 @@
 // Tool outputs arrive as untrusted JSON values of any type.
 /* eslint-disable anti-slop/no-runtime-typeof */
 import type { TaskEntry, TaskStatus, TaskSummary, TaskWorkState, ToolItem } from "../api/generated/types.gen";
-import { boardState, statusLabel } from "./tasks";
+import { waitDescription, boardState, statusLabel } from "./tasks";
 import { arg, resultPayloads, toolCalls, wrappedToolNames, type Step } from "./tools";
 
 export type TaskCardRef = {
@@ -262,7 +262,13 @@ export function summarizeTask(
   const workState = task?.workState ?? ref.workState;
 
   const text =
-    entryText || blockedText || acceptance || goal || note || fallbackStatusSummary(status, workState);
+    task?.blockers?.map(waitDescription).join(" · ") ||
+    entryText ||
+    blockedText ||
+    acceptance ||
+    goal ||
+    note ||
+    fallbackStatusSummary(status, workState);
 
   const pr =
     extractPrLink(text) ??

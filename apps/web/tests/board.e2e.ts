@@ -583,7 +583,7 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
     await sendDeliveryCommand(
       client,
       activeInProgress,
-      'monitor_create {"prompt":"Check the pending deliverable.","delaySeconds":600}',
+      'monitor_create {"command":"tail -f /dev/null","wake":"none"}',
     );
     await expect
       .poll(
@@ -689,5 +689,96 @@ test("collapses a long Task brief by default and expands it on demand", async ({
     await expect(collapse).toHaveAttribute("aria-expanded", "true");
   } finally {
     await updateTask({ client, path: { taskKey: task.key }, body: { status: "cancelled" } });
+  }
+});
+
+test("waits for external progress and resumes the original delivery", async ({ app, browser, screen }) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: `External review ${randomUUID()}`, assigneeBotId: "default", status: "in_progress" },
+    throwOnError: true,
+  });
+
+  try {
+    // The Owner can wait for a review and resume the same delivery.
+    await app.open(`/board/${task.key}`);
+    await screen.getByRole("button", "Add wait").click();
+    await browser.locator('input[name="reason"]').fill("Maintainer review");
+    await screen.getByRole("button", "Save wait").click();
+    await expect(screen.getByRole("button", "Resume")).toBeVisible();
+    await app.open("/board");
+    const waiting = screen.getByRole("region", "Waiting", { exact: true });
+    await expect(waiting.getByRole("link", /Maintainer review/)).toBeVisible();
+    await expect(
+      screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
+    ).toHaveCount(0);
+    await expect(waiting.getByRole("combobox")).toHaveCount(0);
+    await expect(waiting.getByText("Manual")).toHaveCount(0);
+    await waiting.getByRole("link", /Maintainer/).click();
+    await screen.getByRole("button", "Resume").click();
+    await expect(screen.getByRole("button", "Resume")).toHaveCount(0);
+    const resumed = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
+    expect(resumed.data.task.responsibleSessionId).toBe(task.responsibleSessionId);
+  } finally {
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+  }
+});
+
+test("controls a delivery check without resuming the task", async ({ app, browser, screen }) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Check fixture", provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Check " + randomUUID(), assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  try {
+    await sendDeliveryCommand(
+      client,
+      task,
+      'monitor_create {"prompt":"Build result","command":"printf pending","wait":true,"paused":true}',
+    );
+    await app.open(`/board/${task.key}`);
+    const more = screen.getByRole("button", "More wait actions");
+
+    await more.click();
+    await screen.getByRole("menuitem", "Check daily").click();
+    await expect(screen.getByText(/Build result.*Daily.*Next check/).first()).toBeVisible();
+    await more.click();
+    await screen.getByRole("menuitem", "Turn checks off").click();
+    await expect(screen.getByText(/Build result.*Checks off/).first()).toBeVisible();
+    await more.click();
+    await screen.getByRole("menuitem", "Custom frequency").click();
+    await browser.locator('input[name="minutes"]').fill("90");
+    await screen.getByRole("button", "Save frequency").click();
+    await expect(screen.getByText(/Build result.*90 min.*Next check/).first()).toBeVisible();
+    await more.click();
+    await screen.getByRole("menuitem", "Check now").click();
+    await more.click();
+    await screen.getByRole("menuitem", "Stop waiting without resuming").click();
+    await expect(more).toHaveCount(0);
+  } finally {
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
   }
 });
