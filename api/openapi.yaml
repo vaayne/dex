@@ -993,6 +993,28 @@ paths:
               schema: { $ref: "#/components/schemas/OarEvent" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/preview:
+    get:
+      operationId: getPreviewSettings
+      responses:
+        "200":
+          description: The preview domain. Empty disables previews.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviewSettings" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setPreviewSettings
+      description: Set the wildcard base domain from the authenticated HTTPS console.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreviewSettings" }
+      responses:
+        "204": { description: Saved. }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners:
     get:
       operationId: listRunners
@@ -5828,6 +5850,12 @@ components:
           type: string
           description: Viewer address for direct connection from the viewing device. Dex never relays it.
 
+    PreviewSettings:
+      type: object
+      additionalProperties: false
+      required: [domain]
+      properties:
+        domain: { type: string }
     RunnerStatus:
       type: object
       required: [online]

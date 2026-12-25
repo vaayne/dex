@@ -33,3 +33,8 @@ func (s *Service) PluginToolCaller(ctx context.Context, r engine.TaskContext) er
 	_, err := s.ownerToolCaller(ctx, r, errPluginToolCaller)
 	return err
 }
+
+func (s *Service) PreviewCaller(ctx context.Context, r engine.TaskContext) error {
+	_, err := s.ownerToolCaller(ctx, r, errors.New("expose requires a live Owner request"))
+	return err
+}

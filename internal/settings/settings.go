@@ -22,6 +22,7 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/notify"
+	"github.com/vaayne/dex/internal/preview"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/speech"
@@ -82,7 +83,8 @@ type Provider struct {
 
 // Service reads and changes settings.
 type Service struct {
-	Changes *change.Broker // Set before use.
+	Previews *preview.Service
+	Changes  *change.Broker // Set before use.
 
 	q       *sqlc.Queries
 	catalog *engine.Catalog

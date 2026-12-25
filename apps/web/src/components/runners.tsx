@@ -29,6 +29,7 @@ import { Failure, Loading } from "./feedback";
 import { Field, Select } from "./form";
 import { Panel } from "./page";
 import { RunnerDesktop } from "./runner-desktop";
+import { RunnerPreviews } from "./runner-previews";
 import { RunnerDialog, runnerChoices } from "./runner-dialog";
 import { SettingsPage } from "./settings-switcher";
 import { Button } from "./ui/button";
@@ -114,6 +115,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         <Failure title="Could not load Runners" error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
+          <RunnerPreviews />
           <Panel className="divide-y divide-border">
             <div className="flex min-h-13 flex-wrap items-center gap-x-3 px-3 py-1.5">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg">
