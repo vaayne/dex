@@ -1661,12 +1661,27 @@ export type DesktopAddress = {
     url: string;
 };
 
+export type PreviewInput = {
+    source: string;
+    target: string;
+    port: number;
+};
+
+export type Preview = {
+    id: string;
+    source: string;
+    target: string;
+    port: number;
+    localPort: number;
+};
+
 export type RunnerStatus = {
     path?: string;
     online: boolean;
     os?: string;
     arch?: string;
     version?: string;
+    preview?: boolean;
     canSelfUpdate?: boolean;
     selfUpdateReason?: string;
 };
@@ -4434,6 +4449,83 @@ export type SetupOarResponses = {
 };
 
 export type SetupOarResponse = SetupOarResponses[keyof SetupOarResponses];
+
+export type ListPreviewsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/previews';
+};
+
+export type ListPreviewsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListPreviewsError = ListPreviewsErrors[keyof ListPreviewsErrors];
+
+export type ListPreviewsResponses = {
+    /**
+     * Active loopback listeners.
+     */
+    200: Array<Preview>;
+};
+
+export type ListPreviewsResponse = ListPreviewsResponses[keyof ListPreviewsResponses];
+
+export type CreatePreviewData = {
+    body: PreviewInput;
+    path?: never;
+    query?: never;
+    url: '/api/settings/previews';
+};
+
+export type CreatePreviewErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreatePreviewError = CreatePreviewErrors[keyof CreatePreviewErrors];
+
+export type CreatePreviewResponses = {
+    /**
+     * The target now listens on its loopback address.
+     */
+    201: Preview;
+};
+
+export type CreatePreviewResponse = CreatePreviewResponses[keyof CreatePreviewResponses];
+
+export type StopPreviewData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/settings/previews/{id}';
+};
+
+export type StopPreviewErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type StopPreviewError = StopPreviewErrors[keyof StopPreviewErrors];
+
+export type StopPreviewResponses = {
+    /**
+     * Stopped.
+     */
+    204: void;
+};
+
+export type StopPreviewResponse = StopPreviewResponses[keyof StopPreviewResponses];
 
 export type ListRunnersData = {
     body?: never;

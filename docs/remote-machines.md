@@ -326,3 +326,27 @@ machine, and each bot that uses it reloads.
 A connection can execute up to 16 operations at a time. These operations share the target filesystem. Wait for a
 write or rename to finish before starting work that depends on it. A file transfer is limited to
 16 MiB. Use an SSH Machine when you need larger transfers.
+
+## Preview a local service on another machine
+
+Use two different online Outbound Machines on the same Dex server.
+Update both agents. Enable the Dex access token. On a loopback server,
+use `--require-token`. Only an administrator can manage previews.
+
+1. On machine A, start a trusted HTTP service on `127.0.0.1`, for example on port 5173.
+2. In **Settings > Runners > Local previews**, select A as the source.
+3. Enter the service port and select machine B as the target.
+4. Select **Start preview**. **Listening** means that B has a local port.
+5. Select **Copy address**. Open the address on B in a separate browser profile.
+6. Select **Stop** to close the listener and all connections.
+
+All processes on B can use the address. Browser cookies apply across ports
+on the same host. A separate profile keeps the Dex session cookie away from
+the development service. Use relative links and WebSocket URLs that follow
+the page host and port. Dex does not change HTTP headers or URLs.
+
+Dex relays TCP data through the two current agent sessions. B listens only
+on IPv4 loopback at a port that the OS selects. A connects only to the selected
+IPv4 loopback port. Each preview supports up to 32 connections. Dex permits
+16 previews at a time. If either session ends or an administrator revokes
+a machine, the preview ends. Start a new preview after a reconnect.

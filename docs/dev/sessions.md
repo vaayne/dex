@@ -914,7 +914,7 @@ them: all bots on
 one SSH Machine share a connection until its configuration changes. The socket carries JSON-RPC 2.0 calls from
 [`sourcegraph/jsonrpc2`](https://github.com/sourcegraph/jsonrpc2): one call per
 operation. Both sides use the `dex-agent.v2` subprotocol and limit each
-connection to 16 active calls. A call waits for a slot before Dex sends it. Responses, stdout, stderr, and `cancel` are scoped to the call.
+connection to 16 active execution calls. A call waits for a slot before Dex sends it. Responses, stdout, stderr, and `cancel` are scoped to the call.
 Dex holds a canceled call's slot until the Runner responds, or closes the session
 if it does not respond in time. A slow output consumer can fill its bounded
 buffer. Dex stops that command and reports the error without blocking other
@@ -922,6 +922,15 @@ calls. On disconnect, the Runner cancels its calls and waits for them before
 releasing the call resources. Self-update remains outside the serving
 loop. A session does not replay calls after connection loss. Dex reports a
 missing final result as unknown.
+
+[Local previews](../remote-machines.md#preview-a-local-service-on-another-machine)
+use a separate set of JSON-RPC calls on the same WebSocket. Both agents must
+advertise `loopback-preview`. Only the authenticated admin API can create a
+mapping. Dex associates the mapping with the two live clients. The target
+agent accepts a TCP connection on loopback and requests a stream. The source
+agent connects to the fixed loopback port. Each direction waits for the peer
+to write up to 32 KiB before it sends more data. Stop or loss of either
+session closes the mapping, its streams and the target listener.
 
 The `runner RPC` control log correlates connection wait, slot wait, send,
 remote start, and completion by `call_id`, Runner ID, and method. Slow slot

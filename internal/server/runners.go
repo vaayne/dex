@@ -238,6 +238,7 @@ func (h *handler) runnerView(env settings.Runner) (api.Runner, error) {
 				runnerStatus.Path = optional(h.Runners.TailcatPath(env.ID))
 			}
 			runnerStatus.CanSelfUpdate = new(st.CanSelfUpdate)
+			runnerStatus.Preview = new(st.Preview)
 		}
 		out.Runner = &runnerStatus
 	}

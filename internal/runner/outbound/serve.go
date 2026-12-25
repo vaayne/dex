@@ -53,6 +53,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 	home, _ := os.UserHomeDir()
 	path := cmp.Or(loginPath, os.Getenv("PATH"))
 	m := &machine{
+		previews:        previewEndpoints{sessions: make(map[string]*endpoint)},
 		local:           local,
 		home:            home,
 		path:            path,
@@ -67,6 +68,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 	defer func() {
 		cancel()
 		_ = conn.Close()
+		m.previews.shutdown()
 		// Prevent WaitGroup registration from racing the drain and cleanup.
 		m.mu.Lock()
 		m.draining = true
@@ -87,7 +89,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR}, meta.Capabilities...),
+		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR, CapPreview}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -106,6 +108,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 
 // machine answers the calls of one session.
 type machine struct {
+	previews        previewEndpoints
 	local           env.ExecutionEnv
 	home            string
 	path            string
@@ -123,6 +126,10 @@ type machine struct {
 }
 
 func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
+	if req.Method == CapPreview {
+		m.previews.handle(ctx, conn, req)
+		return
+	}
 	var id Identity
 	if err := decode(req.Params, &id); err != nil || id.Tag == 0 {
 		if !req.Notif {

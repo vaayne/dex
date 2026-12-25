@@ -6,17 +6,21 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
+	"github.com/sourcegraph/jsonrpc2"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner"
@@ -56,7 +60,7 @@ func newMachineFixture(t *testing.T) *machineFixture {
 		if err != nil {
 			return
 		}
-		_ = mgr.Runners().Accept(r.Context(), "laptop", token, c)
+		_ = mgr.Runners().Accept(r.Context(), strings.TrimPrefix(r.URL.Path, "/"), token, c)
 	}))
 	t.Cleanup(server.Close)
 	f := &machineFixture{t: t, mgr: mgr, q: q, url: "ws" + strings.TrimPrefix(server.URL, "http"), work: t.TempDir()}
@@ -80,8 +84,14 @@ func (f *machineFixture) enroll() {
 // drops the socket without a close handshake.
 func (f *machineFixture) connect() func() {
 	f.t.Helper()
-	header := http.Header{"Authorization": []string{"Bearer " + f.token}}
-	socket, _, err := websocket.Dial(f.t.Context(), f.url, &websocket.DialOptions{HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
+	drop := f.connectAs("laptop", f.token)
+	f.waitStatus("available")
+	return drop
+}
+
+func (f *machineFixture) connectAs(id, token string) func() {
+	header := http.Header{"Authorization": []string{"Bearer " + token}}
+	socket, _, err := websocket.Dial(f.t.Context(), f.url+"/"+id, &websocket.DialOptions{HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -92,7 +102,13 @@ func (f *machineFixture) connect() func() {
 	}()
 	drop := func() { _ = socket.CloseNow(); <-served }
 	f.t.Cleanup(drop)
-	f.waitStatus("available")
+	deadline := time.Now().Add(10 * time.Second)
+	for !f.mgr.Runners().Status(id).Online {
+		if time.Now().After(deadline) {
+			f.t.Fatal("offline", id)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	return drop
 }
 
@@ -392,5 +408,145 @@ func TestUserChoosesMachineTransport(t *testing.T) {
 		} else if err != nil || got != s {
 			t.Errorf("config %s returned %s, %v", s, got, err)
 		}
+	}
+}
+
+func TestPreviewLifetime(t *testing.T) {
+	for _, action := range []string{"stop", "disconnect", "replace", "revoke"} {
+		t.Run(action, func(t *testing.T) {
+			f := newMachineFixture(t)
+			drop := f.connect()
+			rt := f.mgr.Runners()
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			if _, err := f.q.CreateRunner(ctx, sqlc.CreateRunnerParams{ID: "target", Name: "Target", Kind: "runner", Config: "{}"}); err != nil {
+				t.Fatal(err)
+			}
+			code, err := rt.IssueCode(ctx, "target")
+			if err != nil {
+				t.Fatal(err)
+			}
+			token, err := rt.Enroll(ctx, "target", code)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.connectAs("target", token)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				s, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer func() { _ = s.CloseNow() }()
+				_ = s.Write(r.Context(), websocket.MessageText, []byte("ready"))
+				_, _, _ = s.Read(r.Context())
+			}))
+			defer server.Close()
+			port := server.Listener.Addr().(*net.TCPAddr).Port
+			for _, bad := range []int{0, -1, 65536} {
+				if _, err := rt.CreatePreview(ctx, "laptop", "target", bad); err == nil {
+					t.Fatal("accepted invalid port")
+				}
+			}
+			p, err := rt.CreatePreview(ctx, "laptop", "target", port)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.LocalPort == port {
+				t.Fatal("used busy port")
+			}
+			if _, err := rt.CreatePreview(ctx, "target", "laptop", p.LocalPort); err == nil {
+				t.Fatal("chained preview")
+			}
+			addr := "127.0.0.1:" + strconv.Itoa(p.LocalPort)
+			ws, _, err := websocket.Dial(ctx, "ws://"+addr, nil) //nolint:bodyclose
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ws.CloseNow() }()
+			if _, msg, err := ws.Read(ctx); err != nil || string(msg) != "ready" {
+				t.Fatalf("missing greeting: %s %v", msg, err)
+			}
+			client, err := rt.Connection(ctx, "target")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := client.Call(ctx, outbound.MethodStat, &outbound.PathParams{Path: f.work}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if action == "stop" {
+				f.rejectThirdMachine(ctx, p.ID, port)
+			}
+			switch action {
+			case "stop":
+				rt.StopPreview(ctx, p.ID)
+			case "disconnect":
+				drop()
+			case "replace":
+				f.connect()
+			case "revoke":
+				if err := rt.Revoke(ctx, "laptop"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, _, err := ws.Read(ctx); err == nil || ctx.Err() != nil {
+				t.Fatalf("connection remained open: %v", err)
+			}
+			for len(rt.Previews()) != 0 {
+				if ctx.Err() != nil {
+					t.Fatal("preview not removed")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = ln.Close()
+			if !rt.Status("target").Online {
+				t.Fatal("target session lost")
+			}
+		})
+	}
+}
+
+type legacyMachine struct{}
+
+func (legacyMachine) Handle(context.Context, *jsonrpc2.Conn, *jsonrpc2.Request) {}
+
+func (f *machineFixture) rejectThirdMachine(ctx context.Context, id string, port int) {
+	t := f.t
+	rt := f.mgr.Runners()
+	if _, err := f.q.CreateRunner(ctx, sqlc.CreateRunnerParams{ID: "legacy", Name: "Legacy", Kind: "runner", Config: "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	code, err := rt.IssueCode(ctx, "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := rt.Enroll(ctx, "legacy", code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, err := websocket.Dial(ctx, f.url+"/legacy", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := jsonrpc2.NewConn(ctx, outbound.NewStream(ctx, s), legacyMachine{})
+	defer c.Close()
+	if err := c.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	for !rt.Status("legacy").Online {
+		if ctx.Err() != nil {
+			t.Fatal(ctx.Err())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := rt.CreatePreview(ctx, "laptop", "legacy", port); err == nil || !strings.Contains(err.Error(), "upgrade") {
+		t.Fatalf("old agent: %v", err)
+	}
+	frame := map[string]any{"ID": id, "Stream": uuid.NewV4().String(), "Op": "open"}
+	if err := c.Call(ctx, outbound.CapPreview, frame, nil); err == nil || ctx.Err() != nil {
+		t.Fatalf("third machine: %v", err)
 	}
 }
