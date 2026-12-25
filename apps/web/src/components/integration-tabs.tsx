@@ -24,8 +24,8 @@ export function IntegrationTabs(
       label={label}
       value={props.mode}
       options={[
-        { id: "tools", label: "Tools" },
-        { id: "events", label: "Events" },
+        { id: "plugins", label: "Plugins" },
+        { id: "mcp", label: "MCP" },
         { id: "skills", label: "Skills" },
         { id: "secrets", label: "Secrets" },
       ]}

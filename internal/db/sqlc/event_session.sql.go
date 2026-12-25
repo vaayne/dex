@@ -56,28 +56,26 @@ func (q *Queries) FinishSortingBatch(ctx context.Context, arg FinishSortingBatch
 }
 
 const getEventSessionEventSubscription = `-- name: GetEventSessionEventSubscription :one
-SELECT s.id, s.plugin_name, s.name, s.enabled, s.config, s.generation, s.bot_id, s.mode, s.interval_seconds, s.preferences, s.consumed_seq, s.last_run, s.last_error, s.poll_cursor, s.polled_at, p.enabled AS module_enabled
+SELECT s.id, s.name, s.enabled, s.mode, s.generation, s.interval_seconds, s.consumed_seq,
+    s.bot_id AS owner_id, CAST(coalesce(s.notify_bot_id,s.bot_id) AS TEXT) AS bot_id,
+    CAST(CASE WHEN s.notify_bot_id IS NULL THEN s.preferences ELSE '' END AS TEXT) AS preferences,
+    p.enabled AS module_enabled
 FROM event_subscriptions s JOIN plugins p ON p.name = s.plugin_name
 WHERE s.id = ?
 `
 
 type GetEventSessionEventSubscriptionRow struct {
-	ID              string         `json:"id"`
-	PluginName      string         `json:"plugin_name"`
-	Name            string         `json:"name"`
-	Enabled         int64          `json:"enabled"`
-	Config          string         `json:"config"`
-	Generation      int64          `json:"generation"`
-	BotID           string         `json:"bot_id"`
-	Mode            string         `json:"mode"`
-	IntervalSeconds int64          `json:"interval_seconds"`
-	Preferences     string         `json:"preferences"`
-	ConsumedSeq     int64          `json:"consumed_seq"`
-	LastRun         sql.NullInt64  `json:"last_run"`
-	LastError       string         `json:"last_error"`
-	PollCursor      sql.NullString `json:"poll_cursor"`
-	PolledAt        sql.NullInt64  `json:"polled_at"`
-	ModuleEnabled   int64          `json:"module_enabled"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Enabled         int64  `json:"enabled"`
+	Mode            string `json:"mode"`
+	Generation      int64  `json:"generation"`
+	IntervalSeconds int64  `json:"interval_seconds"`
+	ConsumedSeq     int64  `json:"consumed_seq"`
+	OwnerID         string `json:"owner_id"`
+	BotID           string `json:"bot_id"`
+	Preferences     string `json:"preferences"`
+	ModuleEnabled   int64  `json:"module_enabled"`
 }
 
 func (q *Queries) GetEventSessionEventSubscription(ctx context.Context, id string) (GetEventSessionEventSubscriptionRow, error) {
@@ -85,20 +83,15 @@ func (q *Queries) GetEventSessionEventSubscription(ctx context.Context, id strin
 	var i GetEventSessionEventSubscriptionRow
 	err := row.Scan(
 		&i.ID,
-		&i.PluginName,
 		&i.Name,
 		&i.Enabled,
-		&i.Config,
-		&i.Generation,
-		&i.BotID,
 		&i.Mode,
+		&i.Generation,
 		&i.IntervalSeconds,
-		&i.Preferences,
 		&i.ConsumedSeq,
-		&i.LastRun,
-		&i.LastError,
-		&i.PollCursor,
-		&i.PolledAt,
+		&i.OwnerID,
+		&i.BotID,
+		&i.Preferences,
 		&i.ModuleEnabled,
 	)
 	return i, err
@@ -353,14 +346,16 @@ func (q *Queries) SaveSortingReport(ctx context.Context, arg SaveSortingReportPa
 const stopSortingBatch = `-- name: StopSortingBatch :exec
 UPDATE event_batches SET last_error = ?1, report_event_ids = NULL, report_reason = ''
 WHERE subscription_id = ?2 AND settled_at IS NULL
+  AND submission_id IN (SELECT id FROM submissions WHERE session_id = ?3)
 `
 
 type StopSortingBatchParams struct {
 	LastError      string `json:"last_error"`
 	SubscriptionID string `json:"subscription_id"`
+	SessionID      int64  `json:"session_id"`
 }
 
 func (q *Queries) StopSortingBatch(ctx context.Context, arg StopSortingBatchParams) error {
-	_, err := q.db.ExecContext(ctx, stopSortingBatch, arg.LastError, arg.SubscriptionID)
+	_, err := q.db.ExecContext(ctx, stopSortingBatch, arg.LastError, arg.SubscriptionID, arg.SessionID)
 	return err
 }

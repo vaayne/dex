@@ -491,6 +491,11 @@ async function stock() {
       await intDesktop.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
       const idp = await intDesktop.newPage();
 
+      await idp.goto(`${origin}/integrations?section=plugins&plugin=rss`);
+      await idp.getByLabel("Feed URL").waitFor();
+      await idp.evaluate(() => document.fonts.ready.then(() => undefined));
+      await idp.screenshot({ path: `${out}/rss-desktop-${theme}.png` });
+
       for (const [tab, marker] of [
         ["mcp", "notion"],
         ["skills", "release-checklist"],
@@ -528,6 +533,11 @@ async function stock() {
 
       await intMobile.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
       const imp = await intMobile.newPage();
+
+      await imp.goto(`${origin}/integrations?section=plugins&plugin=rss`);
+      await imp.getByLabel("Feed URL").waitFor();
+      await imp.evaluate(() => document.fonts.ready.then(() => undefined));
+      await imp.screenshot({ path: `${out}/rss-mobile-${theme}.png` });
 
       for (const [tab, marker] of [
         ["mcp", "notion"],

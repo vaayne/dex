@@ -61,7 +61,7 @@ export function EventPage({ subscriptionId }: { subscriptionId: string }) {
           <EventSessionLink subscriptionId={subscriptionId} session={session.data} />
         </Panel>
       ) : query.data && session.isSuccess ? (
-        <EventDetails key={subscriptionId} subscription={query.data} />
+        <EventDetails key={subscriptionId} subscription={query.data} session={session.data} />
       ) : query.isPending || session.isPending ? (
         <Loading />
       ) : (
@@ -102,7 +102,13 @@ function EventSessionLink({
   );
 }
 
-function EventDetails({ subscription }: { subscription: EventSubscription }) {
+function EventDetails({
+  subscription,
+  session,
+}: {
+  subscription: EventSubscription;
+  session: EventSubscriptionSession;
+}) {
   const path = { subscriptionId: subscription.id };
   const plugins = useQuery(listPluginsOptions());
   const plugin = plugins.data?.installed.find((item) => item.manifest.name === subscription.plugin);
@@ -138,7 +144,7 @@ function EventDetails({ subscription }: { subscription: EventSubscription }) {
       <Panel className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <EventStatus subscription={subscription} />
-          <EventSessionLink subscriptionId={subscription.id} session={subscription} />
+          <EventSessionLink subscriptionId={subscription.id} session={session} />
         </div>
         {subscription.lastError ? <Note tone="warn">{subscription.lastError}</Note> : null}
         {subscription.processingReason ? <Note tone="warn">{subscription.processingReason}</Note> : null}

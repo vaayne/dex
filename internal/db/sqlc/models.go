@@ -237,6 +237,7 @@ type EventSubscription struct {
 	LastError       string         `json:"last_error"`
 	PollCursor      sql.NullString `json:"poll_cursor"`
 	PolledAt        sql.NullInt64  `json:"polled_at"`
+	NotifyBotID     sql.NullString `json:"notify_bot_id"`
 }
 
 type FeishuSetting struct {
@@ -519,6 +520,17 @@ type Submission struct {
 	ReportedFinal   int64          `json:"reported_final"`
 	Source          string         `json:"source"`
 	SessionSenderID sql.NullInt64  `json:"session_sender_id"`
+}
+
+type SubscriptionArticle struct {
+	SubscriptionID string `json:"subscription_id"`
+	ArticleID      string `json:"article_id"`
+	Title          string `json:"title"`
+	Url            string `json:"url"`
+	Summary        string `json:"summary"`
+	Published      int64  `json:"published"`
+	Body           string `json:"body"`
+	Status         string `json:"status"`
 }
 
 type SystemSetting struct {

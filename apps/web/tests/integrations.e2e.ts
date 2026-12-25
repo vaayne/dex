@@ -177,18 +177,18 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   expect(layout.bottom <= layout.height).toBe(true);
   expect(layout.botsScroll).toBe("auto");
 
-  // Integrations opens in MCP mode. The Skills control opens the other directory.
+  // Integrations opens in Plugins. The Skills control opens the other directory.
   await workspace.getByRole("link", "Integrations", { exact: true }).tap();
   await expect(browser).toHaveURL("/integrations");
   await expect(screen.getByRole("heading", "Integrations", { exact: true })).toBeVisible();
   const tabs = screen.getByRole("group", "Integration section");
   await expect(tabs.getByRole("button")).toHaveCount(4);
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("heading", "Tools", { exact: true })).toBeVisible();
-  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("Tools");
+  await expect(screen.getByRole("heading", "Plugins", { exact: true })).toBeVisible();
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("Plugins");
   await screen.getByRole("button", "Skills", { exact: true }).tap();
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "Tools", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("heading", "Plugins", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("combobox")).toHaveCount(0);
   await expect(screen.getByRole("heading", "Events", { exact: true })).toHaveCount(0);
 
@@ -206,9 +206,8 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   await expect(primaryTabs.getByRole("link", /^Settings/)).toBeVisible();
 
   // On the narrow window, Add MCP server fits without clipped choices, even with Advanced options open.
-  await app.open("/integrations?bot=default");
-  await screen.getByRole("button", "Add Tool", { exact: true }).tap();
-  await screen.getByRole("button", "Connect MCP Server", { exact: true }).tap();
+  await app.open("/integrations?section=mcp&bot=default");
+  await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
 
   const dialog = screen.getByRole("dialog", "Add MCP server");
 
@@ -361,15 +360,13 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
 
   try {
     // An old Bot parameter does not select a Bot. A target on the dialog does.
-    await app.open(`/integrations?bot=${id}`);
-    await expect(screen.getByRole("heading", "Tools", { exact: true })).toBeVisible();
+    await app.open(`/integrations?section=mcp&bot=${id}`);
+    await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
     // Browsing presets reveals the category picker. The dialog owns the Bot picker.
-    await expect(screen.getByRole("combobox")).toHaveCount(0);
+    await expect(screen.getByRole("combobox", "MCP category", { exact: true })).toHaveCount(0);
     await screen.getByRole("button", /^Browse official presets/).tap();
-    await expect(screen.getByRole("combobox")).toHaveCount(1);
     await expect(screen.getByRole("combobox", "MCP category", { exact: true })).toHaveCount(1);
-    await screen.getByRole("button", "Add Tool", { exact: true }).tap();
-    await screen.getByRole("button", "Connect MCP Server", { exact: true }).tap();
+    await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
 
     let dialog = screen.getByRole("dialog", "Add MCP server");
 
@@ -517,7 +514,7 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
     await expect(inherited.getByRole("button", /authorize/i)).toHaveCount(0);
     await inherited.getByRole("link", "Manage in Integrations").tap();
     await expect(browser).toHaveURL("/integrations?section=mcp");
-    await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("Tools");
+    await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
   } finally {
     held.resolve();
     statusGate.resolve();
@@ -537,9 +534,9 @@ test("switches directories without losing the target and searches all presets", 
 
   await expect.poll(focus).toBe("skill-catalog-search");
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "Tools", { exact: true }).tap();
-  await expect(browser).toHaveURL("/integrations?section=tools&target=default");
-  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("Tools");
+  await screen.getByRole("button", "MCP", { exact: true }).tap();
+  await expect(browser).toHaveURL("/integrations?section=mcp&target=default");
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
   await browser.keyboard.press("Tab");
   await expect.poll(focus).toBe("mcp-catalog-search");
   await screen.getByRole("button", /^Browse official presets/).tap();
@@ -631,14 +628,13 @@ test("returns focus to the MCP dialog trigger or the directory heading", async (
   await screen.getByRole("button", "Add Notion", { exact: true }).click();
   await dialog.getByRole("button", "Cancel", { exact: true }).click();
   await expect.poll(focusedLabel).toBe("Add Notion");
-  await screen.getByRole("button", "Add Tool", { exact: true }).click();
-  await screen.getByRole("button", "Connect MCP Server", { exact: true }).click();
+  await screen.getByRole("button", "Add MCP server", { exact: true }).click();
   await dialog.press("Escape");
-  await expect.poll(focusedLabel).toBe("Add Tool");
+  await expect.poll(focusedLabel).toBe("Add MCP server");
   await app.open("/integrations?add=mcp&target=default");
   await dialog.getByRole("button", "Cancel", { exact: true }).click();
   await expect(browser).toHaveURL("/integrations?target=default");
-  await expect.poll(focusedLabel).toBe("Tools");
+  await expect.poll(focusedLabel).toBe("Plugins");
 });
 
 test("refreshes shared skills when returning to Integrations", async ({ app, browser, screen }) => {
@@ -678,7 +674,7 @@ test("does not redirect for an OAuth start after Back closes the add dialog", as
   browser,
   screen,
 }) => {
-  await app.open("/integrations");
+  await app.open("/integrations?section=mcp");
   const dex = new URL(await browser.url()).origin;
   const { server, url } = await localOAuthServer(dex);
   const name = `back_${Date.now()}`;
@@ -688,8 +684,7 @@ test("does not redirect for an OAuth start after Back closes the add dialog", as
 
   try {
     // Given a new shared declaration and a successful start response that the browser cannot read yet.
-    await screen.getByRole("button", "Add Tool", { exact: true }).tap();
-    await screen.getByRole("button", "Connect MCP Server", { exact: true }).tap();
+    await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "Add MCP server");
 
     await dialog.getByLabel("Name", { exact: true }).fill(name);
@@ -714,7 +709,7 @@ test("does not redirect for an OAuth start after Back closes the add dialog", as
 
     // When Back unmounts the dialog before the response arrives, then the URL stays unchanged.
     await browser.back();
-    await expect(browser).toHaveURL("/integrations");
+    await expect(browser).toHaveURL("/integrations?section=mcp");
     await expect(added).toHaveCount(0);
     const delivered = browser.waitForResponse(startPath);
 
@@ -727,11 +722,11 @@ test("does not redirect for an OAuth start after Back closes the add dialog", as
       .poll(async () => {
         const current = await browser.url();
 
-        if (current !== `${dex}/integrations`) unexpectedUrl ??= current;
+        if (current !== `${dex}/integrations?section=mcp`) unexpectedUrl ??= current;
 
         return unexpectedUrl ?? (Date.now() >= deadline ? current : undefined);
       })
-      .toBe(`${dex}/integrations`);
+      .toBe(`${dex}/integrations?section=mcp`);
   } finally {
     held.resolve();
     server.close();

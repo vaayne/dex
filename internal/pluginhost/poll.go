@@ -33,6 +33,7 @@ type pollRequest struct {
 }
 
 type pollEffect struct {
+	articles             []sqlc.SaveArticleParams
 	authorizedGitHubRead bool
 	Events               []triggerEvent `json:"events"`
 	Cursor               jsontext.Value `json:"cursor"`
@@ -63,6 +64,9 @@ func (s *Service) PollDue(ctx context.Context) {
 }
 
 func (s *Service) poll(ctx context.Context, id string) error {
+	return s.pollNow(ctx, id, false)
+}
+func (s *Service) pollNow(ctx context.Context, id string, force bool) error {
 	state, err := s.readSubscriptionState(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -77,6 +81,9 @@ func (s *Service) poll(ctx context.Context, id string) error {
 	now := s.now()
 	interval := time.Duration(manifest.Events.Poll.IntervalSeconds) * time.Second
 	dueBefore := now.Add(-interval).UnixMilli()
+	if force {
+		dueBefore = now.UnixMilli()
+	}
 	if state.Subscription.PolledAt.Valid && state.Subscription.PolledAt.Int64 > dueBefore || !vmbudget.PluginAvailable() {
 		return nil
 	}
@@ -153,6 +160,10 @@ func (s *Service) runPoll(ctx context.Context, state subscriptionState, cursor s
 	}
 	info := newCallInfo(manifest.Name, in.secrets, targets)
 	info.preview = preview
+	var items []feedEntry
+	if !preview && s.isBuiltin(state, "rss") {
+		info.archive = &items
+	}
 	vmCtx := context.WithValue(ctx, callContextKey{}, info)
 	result, err := s.execute(vmCtx, in.script, callPoll, data, pollTimeout)
 	if err != nil {
@@ -164,6 +175,12 @@ func (s *Service) runPoll(ctx context.Context, state subscriptionState, cursor s
 		return pollEffect{}, errors.New("invalid poll result")
 	}
 	effect.authorizedGitHubRead = authorizedGitHubRead.Load()
+	if items != nil {
+		effect.articles, err = s.articles(ctx, state.Subscription, items)
+		if err != nil {
+			return pollEffect{}, err
+		}
+	}
 	return effect, nil
 }
 
@@ -227,6 +244,11 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state subscriptionState, 
 	_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
 		if err := claimPoll(q); err != nil {
 			return err
+		}
+		for _, article := range effect.articles {
+			if err := q.SaveArticle(ctx, article); err != nil {
+				return err
+			}
 		}
 		n, err := q.FinishPluginPoll(ctx, sqlc.FinishPluginPollParams{
 			PollCursor: next, LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}, ID: state.Subscription.ID,

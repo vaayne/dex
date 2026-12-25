@@ -1734,7 +1734,7 @@ test("Integration section buttons support keyboard navigation and preserve the r
   await browser.keyboard.press("Space");
   await expect(skills).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => new URL(await browser.url()).searchParams.get("section")).toBe("skills");
-  await expect(sections.getByRole("button", "Tools")).toHaveAttribute("aria-pressed", "false");
+  await expect(sections.getByRole("button", "MCP")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("Integrations pages use flat single-layer cards and aligned controls across all four tabs", async ({
@@ -1848,7 +1848,7 @@ test("Integrations pages use flat single-layer cards and aligned controls across
   await app.open("/integrations?section=mcp");
 
   const mobile = await browser.evaluate(() => {
-    const btn = [...document.querySelectorAll<HTMLElement>('button[aria-label="Add Tool"]')].find(
+    const btn = [...document.querySelectorAll<HTMLElement>('button[aria-label="Add MCP server"]')].find(
       (el) => el.getBoundingClientRect().width > 0,
     );
 

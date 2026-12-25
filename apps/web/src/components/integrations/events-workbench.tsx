@@ -165,7 +165,7 @@ export function EventsWorkbench({
   );
 }
 
-function EventRows({ rows }: { rows: EventSubscription[] }) {
+export function EventRows({ rows }: { rows: EventSubscription[] }) {
   return rows.length ? (
     <ul className="divide-y divide-border">
       {rows.map((subscription) => (
@@ -235,7 +235,15 @@ export function EventEditor({
   subscription?: EventSubscription;
   close: () => void;
 }) {
-  const bots = useQuery({ ...listBotsOptions(), enabled: !subscription });
+  const archive = !!subscription && builtin && plugin.manifest.events?.view?.layout === "archive";
+
+  const [notifyBotId, chooseTarget] = useState(
+    subscription?.processing.mode === "realtime"
+      ? (subscription.processing.notifyBotId ?? subscription.botId)
+      : "",
+  );
+
+  const bots = useQuery({ ...listBotsOptions(), enabled: !subscription || archive });
   const [pickedBot, setPickedBot] = useState(target);
 
   const botId =
@@ -263,7 +271,11 @@ export function EventEditor({
   const save = useMutation({
     mutationFn: () => {
       const processing: EventSubscriptionProcessing =
-        mode === "scheduled" ? { mode, intervalSeconds: seconds } : { mode };
+        mode === "scheduled"
+          ? { mode, intervalSeconds: seconds }
+          : archive && mode === "realtime"
+            ? { mode, notifyBotId }
+            : { mode };
 
       const body = { name: name.trim(), enabled, config, processing };
 
@@ -279,6 +291,7 @@ export function EventEditor({
 
       client.setQueryData(getEventSubscriptionOptions({ path: { subscriptionId: data.id } }).queryKey, data);
       await client.invalidateQueries({ queryKey: listEventSubscriptionsOptions().queryKey });
+      await client.invalidateQueries({ queryKey: [{ _id: "getEventSubscriptionSession" }] });
       close();
     },
   });
@@ -294,6 +307,7 @@ export function EventEditor({
         !name.trim() ||
         !botId ||
         (!subscription && !available) ||
+        (archive && mode === "realtime" && !bots.data?.bots.some((b) => b.id === notifyBotId)) ||
         (mode === "scheduled" && !validInterval)
       }
       onClose={close}
@@ -364,6 +378,20 @@ export function EventEditor({
           </Select>
         )}
       </Field>
+      {archive && mode === "realtime" ? (
+        <Field label="Event Session Bot">
+          {({ id }) => (
+            <Select id={id} value={notifyBotId} onChange={(e) => chooseTarget(e.target.value)}>
+              <option value="">Select a Bot</option>
+              {bots.data?.bots.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
       {mode === "scheduled" ? (
         <Field label="Interval (seconds)">
           {({ id }) => (

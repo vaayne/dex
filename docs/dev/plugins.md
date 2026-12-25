@@ -1,22 +1,51 @@
 # Plugins
 
-Use **Integrations → Events → Add Event** to select a connection and a Bot.
+Open **Integrations → Plugins**. Select a service and use **Add subscription** to select a Bot. For RSS, enter the feed URL directly.
 Dex installs a missing built-in plugin when you save. Saving a subscription that is off leaves a disabled plugin off.
 Creating an enabled subscription or switching one on can resume other enabled subscriptions for the same built-in plugin across all Bots.
 For a custom plugin, enable it in Plugins first. Open **View Event** to set credentials.
 
 An Event Plugin receives external Events. A Tool Plugin exposes operations
 that Bots can call. A TypeScript or JavaScript package can declare an `events` module, a `tools`
-module, or both. In **Integrations → Tools → Manage Plugin**, the Owner can upload a package,
+module, or both. In **Integrations → Plugins**, the Owner can upload a package,
 toggle it, view source and logs, configure Tools credentials, or uninstall it.
 In a Bot's **Integrations**, the Owner selects individual Tools.
 
-Use **Add Tool** or **Add Event** to install a trusted file or directory. A package with both modules appears in both places. Uploading a replacement updates the shared package.
+Use **Add Plugin** to install a trusted file or directory. A package with both modules appears in both places. Uploading a replacement updates the shared package.
 Use **Create with Agent** to send a request to a regular Session for the selected Bot. The request asks the Agent to check existing services, test in isolation and wait for confirmation before writing managed files. This instruction does not add a server approval gate. Enter secrets only in the configuration UI.
 
 ![Event and Tool Plugins execution paths](../assets/plugins.png)
 
 [Diagram source](../assets/src/plugins.puml)
+
+## Feed archive
+
+Open **Integrations → Plugins → RSS** and enter a public HTTPS feed URL.
+Select a source to search all its saved titles. Open a title to read it.
+Use **Notifications** to change delivery for this source. Open **Plugin settings** to manage read access.
+Dex checks the feed and stores the visible articles and cursor together.
+The default Bot owns a new archive. To notify another Bot, select it in
+**Advanced** when you subscribe or open **Notifications** later. Select a
+Bot and confirm. Dex sends only new events to that Bot’s separate Event
+Session. The original Bot keeps the archive and its session history.
+The destination receives no new tool grants or direct messages.
+Turn off notifications to keep collecting. A change from collect to
+real time skips old entries. Scheduled subscriptions keep their schedule.
+
+The host renders a fixed archive layout from `events.view`. The primary field
+must refer to a string in the configuration schema. The host permits archive
+queries only for the built-in RSS plugin. It renders article text as data.
+Dex checks the feed every five minutes. The parser accepts up to 900 items
+and 2 MiB per response. If the feed gives only a summary, Dex tries up to
+three public article links per poll. It does not forward credentials or follow
+redirects. Use **Retry full text** for a failed article.
+
+The archive uses the control database so a poll can commit the cursor and
+the article rows together. It does not consume the 10 MiB default plugin KV
+quota. Articles stay until the subscription or plugin is deleted.
+Grant the read tools separately. A shared tool still filters rows by the
+calling Bot. Use `rss_sources`, `rss_search` and `rss_read` in an Automation.
+Search times use Unix milliseconds. Read offsets count Unicode characters.
 
 ## Install and reload
 

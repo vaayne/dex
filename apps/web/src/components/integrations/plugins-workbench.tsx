@@ -1,3 +1,6 @@
+import { ArchiveView } from "./archive-view";
+import { EventEditor, EventRows } from "./events-workbench";
+import { ArrowLeft, ChevronRight, Rss } from "lucide-react";
 import { botLabel, toolAudience, ScopePicker, toolScope, ManageScope } from "./plugin-scope";
 import { useListKeyboard } from "../../lib/use-list-keyboard";
 import { useRef, useState, type RefObject } from "react";
@@ -32,7 +35,7 @@ import { Confirm } from "../confirm";
 import { AdaptiveOverlay } from "../dialog";
 import { Failure, Loading } from "../feedback";
 import { Note, Section } from "../page";
-import { Button } from "../ui/button";
+import { Button, buttonVariants } from "../ui/button";
 import { StatusBadge } from "../ui/status-badge";
 import { Switch } from "../ui/switch";
 import { PluginEditDialog, PluginSecretDialog } from "./plugin-form";
@@ -101,14 +104,18 @@ export function useRefreshPlugins() {
 export function PluginsWorkbench({
   heading,
   initialSearch,
+  target,
 }: {
   initialSearch?: string;
+  target?: string;
   heading?: RefObject<HTMLHeadingElement | null>;
 }) {
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const [adding, setAdding] = useState(false);
   const events = useQuery({ ...listEventSubscriptionsOptions(), refetchInterval: 5000 });
   const [search, setSearch] = useState(initialSearch ?? "");
+  const refresh = useRefreshPlugins();
+  const [editing, edit] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const list = useListKeyboard({ search: inputRef });
 
@@ -117,7 +124,7 @@ export function PluginsWorkbench({
   const reloads = new Map(query.data?.reloads?.map((reload) => [reload.name, reload]));
   const filter = search.trim().toLowerCase();
 
-  const names = [...new Set([...installed.keys(), ...reloads.keys()])].filter((name) =>
+  const names = [...new Set([...installed.keys(), ...builtins.keys(), ...reloads.keys()])].filter((name) =>
     [
       name,
       ...((installed.get(name)?.manifest ?? builtins.get(name))?.tools?.definitions ?? []).map(
@@ -126,10 +133,86 @@ export function PluginsWorkbench({
     ].some((value) => value.toLowerCase().includes(filter)),
   );
 
+  const selected =
+    initialSearch && (installed.has(initialSearch) || builtins.has(initialSearch))
+      ? initialSearch
+      : undefined;
+
+  const active = selected ? installed.get(selected) : undefined;
+  const builtin = selected ? builtins.get(selected) : undefined;
+  const manifest = active?.manifest ?? builtin;
+  const view = builtin?.events?.view;
+
+  if (selected && manifest?.events)
+    return (
+      <div className="min-w-0 space-y-5 pb-20">
+        <div className="flex items-center gap-3">
+          <Link
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+            to="/integrations"
+            search={{ section: "plugins", target }}
+          >
+            <ArrowLeft />
+            Plugins
+          </Link>
+          <h2 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-xl font-semibold break-all">
+            {view ? <Rss className="size-5" /> : null}
+            {serviceName(selected)}
+          </h2>
+        </div>
+        {view ? (
+          <ArchiveView
+            name={selected}
+            primary={view.primary}
+            disabled={active?.enabled === false}
+            refresh={async () => {
+              await refresh();
+            }}
+          />
+        ) : (
+          <>
+            <Button disabled={!builtin && !active?.enabled} onClick={() => edit(true)}>
+              Add subscription
+            </Button>
+            {editing ? (
+              <EventEditor
+                plugin={{ manifest }}
+                builtin={!!builtin}
+                target={target}
+                close={() => edit(false)}
+              />
+            ) : null}
+            {events.isError ? (
+              <Failure title="Could not load subscriptions" error={events.error} />
+            ) : events.data ? (
+              <EventRows rows={events.data.events.filter((e) => e.plugin === selected)} />
+            ) : (
+              <Loading rows={1} />
+            )}
+          </>
+        )}
+        <details className="border-t py-3">
+          <summary className="cursor-pointer text-sm font-medium">Plugin settings</summary>
+          <ul>
+            <PluginRow
+              name={selected}
+              plugin={active}
+              builtin={builtin}
+              reload={reloads.get(selected)}
+              eventBots={events.data?.events
+                .filter((e) => e.plugin === selected && e.enabled)
+                .map((e) => e.botId)}
+              detail
+            />
+          </ul>
+        </details>
+      </div>
+    );
+
   return (
     <div ref={list} className="space-y-5 pb-20">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
-        Installed plugins
+        Plugins
       </h2>
       {query.isPending ? <Loading rows={3} /> : null}
       {query.isError ? (
@@ -160,6 +243,7 @@ export function PluginsWorkbench({
                 {names.map((name) => (
                   <PluginRow
                     key={name}
+                    target={target}
                     name={name}
                     plugin={installed.get(name)}
                     builtin={builtins.get(name)}
@@ -298,7 +382,19 @@ type PluginDialog =
   | { kind: "file"; path: string }
   | { kind: "secret"; name: string };
 
+function serviceName(name: string) {
+  return (
+    new Map([
+      ["rss", "RSS"],
+      ["github", "GitHub"],
+      ["webhook", "Webhook"],
+    ]).get(name) ?? name
+  );
+}
+
 function PluginRow({
+  detail = false,
+  target,
   name,
   plugin,
   builtin,
@@ -310,8 +406,10 @@ function PluginRow({
   builtin?: PluginManifest;
   reload?: PluginReloadStatus;
   eventBots?: string[];
+  detail?: boolean;
+  target?: string;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(detail);
   const access = plugin?.tools?.access ?? [];
 
   const varies = access.some(
@@ -349,18 +447,40 @@ function PluginRow({
     <li className="space-y-3 p-3 sm:p-4">
       <div className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
         <div className="min-w-0">
-          <h3 className="break-all font-medium">{name}</h3>
+          <h3 className="break-all font-medium">
+            {manifest?.events && !detail ? (
+              <Link
+                to="/integrations"
+                search={{ section: "plugins", plugin: name, target }}
+                className="inline-flex items-center gap-2 hover:underline"
+              >
+                {builtin?.events?.view ? <Rss className="size-4" /> : null}
+                {serviceName(name)}
+              </Link>
+            ) : (
+              serviceName(name)
+            )}
+          </h3>
           <p className="text-sm text-muted-foreground">
             {[
-              manifest?.tools && (access.length === 1 ? "1 tool" : access.length + " tools"),
-              manifest?.events && "Events",
+              manifest?.tools &&
+                (manifest.tools.definitions.length === 1
+                  ? "1 tool"
+                  : manifest.tools.definitions.length + " tools"),
+              builtin?.events?.view ? "Feed archive" : manifest?.events && "Events",
             ]
               .filter(Boolean)
               .join(" · ")}
           </p>
         </div>
         <div className="col-span-2 row-start-2 break-words text-sm text-muted-foreground sm:col-span-1 sm:col-start-2 sm:row-start-1">
-          {plugin?.enabled ? (
+          {!plugin && builtin ? (
+            builtin.events?.view ? (
+              "Subscribe to a feed"
+            ) : (
+              "Available"
+            )
+          ) : plugin?.enabled ? (
             <>
               {plugin.tools ? <p>Tools · {audience}</p> : null}
               {manifest?.events ? (
@@ -393,16 +513,28 @@ function PluginRow({
               />
             </>
           ) : null}
-          <Button
-            data-list-row
-            size="sm"
-            variant="ghost"
-            aria-label={"Details for " + name}
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            <ChevronDown aria-hidden className={expanded ? "rotate-180" : ""} />
-          </Button>
+          {detail ? null : manifest?.events ? (
+            <Link
+              data-list-row
+              aria-label={"Open " + serviceName(name)}
+              className={buttonVariants({ variant: "ghost", size: "icon" })}
+              to="/integrations"
+              search={{ section: "plugins", plugin: name, target }}
+            >
+              <ChevronRight />
+            </Link>
+          ) : (
+            <Button
+              data-list-row
+              size="sm"
+              variant="ghost"
+              aria-label={"Details for " + name}
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              <ChevronDown aria-hidden className={expanded ? "rotate-180" : ""} />
+            </Button>
+          )}
         </div>
       </div>
       {toggle.isError ? <Failure title="Could not change plugin status" error={toggle.error} /> : null}

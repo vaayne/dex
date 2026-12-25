@@ -2,6 +2,26 @@ import { createHmac, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import type { CreateBotInput, CreateEventSubscriptionInput } from "../src/api/generated/types.gen";
+
+test("shows the feed field before notification options and rejects private feeds", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/integrations");
+  await expect(screen.getByRole("button", "Events", { exact: true })).toHaveCount(0);
+  await screen.getByRole("link", "Open RSS", { exact: true }).tap();
+  await expect(screen.getByRole("button", "Install rss")).toHaveCount(0);
+  const url = screen.getByLabel("Feed URL");
+  await expect(url).toBeVisible();
+  await expect(screen.getByLabel("Event Session Bot")).toHaveCount(0);
+  await url.fill("https://127.0.0.1:1/private");
+  await screen.getByRole("button", "Subscribe", { exact: true }).tap();
+  await expect(screen.getByText("Could not load or add source")).toBeVisible();
+  await screen.getByText("Advanced", { exact: true }).tap();
+  await screen.getByRole("switch", "Notify on updates").tap();
+  await expect(screen.getByLabel("Event Session Bot")).toBeVisible();
+});
 
 test("installs a signed Webhook and opens its Event Session from the Event", async ({
   app,
@@ -9,9 +29,8 @@ test("installs a signed Webhook and opens its Event Session from the Event", asy
   screen,
 }) => {
   await app.open("/integrations");
-  await screen.getByRole("button", "Events", { exact: true }).tap();
-  await screen.getByRole("button", "Add Event", { exact: true }).tap();
-  await screen.getByRole("button", "Webhook", { exact: true }).tap();
+  await screen.getByRole("link", "Open Webhook", { exact: true }).tap();
+  await screen.getByRole("button", "Add subscription", { exact: true }).tap();
   await screen.getByLabel("Event name").fill("Build notifications");
   await screen.getByRole("button", "Save Event", { exact: true }).tap();
 
@@ -103,9 +122,8 @@ test("installs the GitHub plugin directly from the plugin list", async ({ app, s
   await screen.getByRole("switch", "Enable github", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).not.toBeChecked();
   await expect(screen.getByRole("button", "Tools config", { exact: true })).toHaveCount(0);
-  await screen.getByRole("button", "Events", { exact: true }).tap();
-  await screen.getByRole("button", "Add Event", { exact: true }).tap();
-  await screen.getByRole("button", "GitHub", { exact: true }).tap();
+  await screen.getByRole("link", "Open GitHub", { exact: true }).tap();
+  await screen.getByRole("button", "Add subscription", { exact: true }).tap();
   await expect(screen.getByRole("button", "Save Event", { exact: true })).toBeDisabled();
   await screen.getByLabel("Event name").fill("Repository updates");
   await screen.getByLabel("Repository").fill("vaayne/dex");
@@ -113,7 +131,7 @@ test("installs the GitHub plugin directly from the plugin list", async ({ app, s
   await screen.getByRole("switch", "Enable subscription", { exact: true }).tap();
   await screen.getByRole("button", "Save Event", { exact: true }).tap();
   await expect(screen.getByRole("link", "View Event for Repository updates")).toBeVisible();
-  await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
+  await screen.getByRole("link", "Plugins", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).not.toBeChecked();
 });
 
@@ -220,8 +238,7 @@ test("previews a poll without changing recorded history or the cursor", async ({
 });
 
 test("validates and saves the built-in RSS feed URL from the form", async ({ app, screen }) => {
-  await app.open("/integrations");
-  await screen.getByRole("button", "Events", { exact: true }).tap();
+  await app.open("/integrations?section=events");
   await screen.getByRole("button", "Add Event", { exact: true }).tap();
   await screen.getByRole("button", "RSS", { exact: true }).tap();
   await screen.getByLabel("Event name").fill("Engineering blog");
@@ -287,7 +304,7 @@ test("keeps RSS paused across Bots until the new subscription is enabled", async
   await expect(screen.getByRole("link", "View Event for First feed")).toBeVisible();
   await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
   await expect(rss).toBeChecked();
-  await button("Events").tap();
+  await app.open("/integrations?section=events");
   await start("Second feed", id);
   await expect(warning).toBeVisible();
 
@@ -307,7 +324,7 @@ test("keeps RSS paused across Bots until the new subscription is enabled", async
   await expect(second).toBeVisible();
   await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
   await expect(rss).not.toBeChecked();
-  await button("Events").tap();
+  await app.open("/integrations?section=events");
   await second.tap();
   await button("Edit Event").tap();
   await expect(enabled).not.toBeChecked();
@@ -379,16 +396,13 @@ test("one external installation supplies Tools and Events", async ({ app, browse
   await expect(screen.getByRole("link", "Manage browserdual")).toBeVisible();
   await expect(screen.getByText(/· All current and future Bots/).first()).toBeVisible();
   await expect(screen.getByRole("link", "Manage grants")).toBeVisible();
-  await button("Events").tap();
-  await button("Add Event").tap();
-  await button("browserdual").tap();
+  await screen.getByRole("link", "Manage browserdual").tap();
+  await button("Add subscription").tap();
   await screen.getByLabel("Event name").fill("Combined service");
   await button("Save Event").tap();
   await expect(screen.getByRole("link", "View Event for Combined service")).toBeVisible();
-  await screen.getByRole("link", "Manage Plugin", { exact: true }).tap();
+  await screen.getByText("Plugin settings", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable browserdual")).toHaveCount(1);
-  await screen.getByLabel("Search plugins").fill("browserdual");
-  await button("Details for browserdual").tap();
   await button("Change tool access").tap();
   await screen.getByLabel("Replace tool access for browserdual").selectOption({ value: "default" });
   await button("Replace tool access").tap();
@@ -469,4 +483,65 @@ test("limits a new plugin to the selected Bot before installation", async ({ app
   await expect(read).not.toBeChecked();
   await pick.selectOption({ value: id });
   await expect(read).toBeChecked();
+});
+
+test("requires an explicit notification Bot for a collected feed", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+
+  await app.open("/integrations");
+  const origin = new URL(await browser.url());
+
+  if (origin.hostname !== "127.0.0.1") throw new Error("Use the local E2E server");
+
+  const create = async (path: string, data: CreateBotInput | CreateEventSubscriptionInput) => {
+    const res = await fetch(new URL(path, origin), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+
+    expect(res.ok).toBe(true);
+
+    const result: { id: string } = await res.json();
+
+    return result;
+  };
+
+  const bot = await create("/api/bots", {
+    name: "Anna fixture",
+    provider: "faux",
+    modelId: "echo",
+    thinkingLevel: "off",
+  });
+
+  const feed = await create("/api/settings/events", {
+    plugin: "rss",
+    name: "Notification fixture",
+    activateBuiltin: true,
+    enabled: true,
+    botId: "default",
+    config: { url: "https://127.0.0.1:1/notification" },
+    processing: { mode: "collect" },
+  });
+
+  await app.open("/integrations");
+  await screen.getByRole("link", "Open RSS", { exact: true }).tap();
+  await screen.getByLabel("Source", { exact: true }).selectOption({ value: feed.id });
+  const off = screen.getByText("Notifications · Off");
+  await off.tap();
+  const picker = screen.getByLabel("Event Session Bot", { exact: true });
+  const enable = screen.getByRole("button", "Enable notifications", { exact: true });
+  await expect(picker).toHaveValue("");
+  await expect(enable).toBeDisabled();
+  await picker.selectOption({ value: bot.id });
+  const path = "/api/settings/events/" + feed.id;
+  const before = await fetch(new URL(path, origin));
+  expect(await before.json()).toMatchObject({ botId: "default", processing: { mode: "collect" } });
+  await enable.tap();
+  await expect(screen.getByText("Notifications · On")).toBeVisible();
+  const session = await fetch(new URL(path + "/session", origin));
+  expect(await session.json()).toMatchObject({ botId: bot.id });
+  await screen.getByRole("button", "Turn off notifications").tap();
+  await expect(off).toBeVisible();
+  await expect(picker).toHaveValue("");
 });

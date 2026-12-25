@@ -98,19 +98,20 @@ func (q *Queries) ClearSharedPluginTools(ctx context.Context, pluginName string)
 }
 
 const createEventSubscription = `-- name: CreateEventSubscription :one
-INSERT INTO event_subscriptions (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at
+INSERT INTO event_subscriptions (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds, notify_bot_id)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id
 `
 
 type CreateEventSubscriptionParams struct {
-	ID              string `json:"id"`
-	PluginName      string `json:"plugin_name"`
-	Name            string `json:"name"`
-	Enabled         int64  `json:"enabled"`
-	Config          string `json:"config"`
-	BotID           string `json:"bot_id"`
-	Mode            string `json:"mode"`
-	IntervalSeconds int64  `json:"interval_seconds"`
+	ID              string         `json:"id"`
+	PluginName      string         `json:"plugin_name"`
+	Name            string         `json:"name"`
+	Enabled         int64          `json:"enabled"`
+	Config          string         `json:"config"`
+	BotID           string         `json:"bot_id"`
+	Mode            string         `json:"mode"`
+	IntervalSeconds int64          `json:"interval_seconds"`
+	NotifyBotID     sql.NullString `json:"notify_bot_id"`
 }
 
 func (q *Queries) CreateEventSubscription(ctx context.Context, arg CreateEventSubscriptionParams) (EventSubscription, error) {
@@ -123,6 +124,7 @@ func (q *Queries) CreateEventSubscription(ctx context.Context, arg CreateEventSu
 		arg.BotID,
 		arg.Mode,
 		arg.IntervalSeconds,
+		arg.NotifyBotID,
 	)
 	var i EventSubscription
 	err := row.Scan(
@@ -141,6 +143,7 @@ func (q *Queries) CreateEventSubscription(ctx context.Context, arg CreateEventSu
 		&i.LastError,
 		&i.PollCursor,
 		&i.PolledAt,
+		&i.NotifyBotID,
 	)
 	return i, err
 }
@@ -254,7 +257,7 @@ func (q *Queries) FinishPluginPoll(ctx context.Context, arg FinishPluginPollPara
 }
 
 const getEventSubscription = `-- name: GetEventSubscription :one
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM event_subscriptions WHERE id = ?
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id FROM event_subscriptions WHERE id = ?
 `
 
 func (q *Queries) GetEventSubscription(ctx context.Context, id string) (EventSubscription, error) {
@@ -276,6 +279,7 @@ func (q *Queries) GetEventSubscription(ctx context.Context, id string) (EventSub
 		&i.LastError,
 		&i.PollCursor,
 		&i.PolledAt,
+		&i.NotifyBotID,
 	)
 	return i, err
 }
@@ -310,7 +314,7 @@ func (q *Queries) GetEventSubscriptionEventSession(ctx context.Context, subscrip
 }
 
 const getEventSubscriptionState = `-- name: GetEventSubscriptionState :one
-SELECT event_subscriptions.id, event_subscriptions.plugin_name, event_subscriptions.name, event_subscriptions.enabled, event_subscriptions.config, event_subscriptions.generation, event_subscriptions.bot_id, event_subscriptions.mode, event_subscriptions.interval_seconds, event_subscriptions.preferences, event_subscriptions.consumed_seq, event_subscriptions.last_run, event_subscriptions.last_error, event_subscriptions.poll_cursor, event_subscriptions.polled_at
+SELECT event_subscriptions.id, event_subscriptions.plugin_name, event_subscriptions.name, event_subscriptions.enabled, event_subscriptions.config, event_subscriptions.generation, event_subscriptions.bot_id, event_subscriptions.mode, event_subscriptions.interval_seconds, event_subscriptions.preferences, event_subscriptions.consumed_seq, event_subscriptions.last_run, event_subscriptions.last_error, event_subscriptions.poll_cursor, event_subscriptions.polled_at, event_subscriptions.notify_bot_id
 FROM event_subscriptions JOIN plugins ON plugins.name = event_subscriptions.plugin_name
 WHERE event_subscriptions.id = ? AND event_subscriptions.enabled = 1 AND plugins.enabled = 1
 `
@@ -334,6 +338,7 @@ func (q *Queries) GetEventSubscriptionState(ctx context.Context, id string) (Eve
 		&i.LastError,
 		&i.PollCursor,
 		&i.PolledAt,
+		&i.NotifyBotID,
 	)
 	return i, err
 }
@@ -435,7 +440,7 @@ func (q *Queries) ListBotToolPlugins(ctx context.Context, botID string) ([]ListB
 }
 
 const listEventSubscriptions = `-- name: ListEventSubscriptions :many
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM event_subscriptions ORDER BY plugin_name, name, id
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id FROM event_subscriptions ORDER BY plugin_name, name, id
 `
 
 func (q *Queries) ListEventSubscriptions(ctx context.Context) ([]EventSubscription, error) {
@@ -463,6 +468,7 @@ func (q *Queries) ListEventSubscriptions(ctx context.Context) ([]EventSubscripti
 			&i.LastError,
 			&i.PollCursor,
 			&i.PolledAt,
+			&i.NotifyBotID,
 		); err != nil {
 			return nil, err
 		}
@@ -505,7 +511,7 @@ func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]Plugin, error) {
 }
 
 const listPluginEventSubscriptions = `-- name: ListPluginEventSubscriptions :many
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at FROM event_subscriptions WHERE plugin_name = ? ORDER BY name, id
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id FROM event_subscriptions WHERE plugin_name = ? ORDER BY name, id
 `
 
 func (q *Queries) ListPluginEventSubscriptions(ctx context.Context, pluginName string) ([]EventSubscription, error) {
@@ -533,6 +539,7 @@ func (q *Queries) ListPluginEventSubscriptions(ctx context.Context, pluginName s
 			&i.LastError,
 			&i.PollCursor,
 			&i.PolledAt,
+			&i.NotifyBotID,
 		); err != nil {
 			return nil, err
 		}
@@ -734,18 +741,19 @@ func (q *Queries) UnsharePluginTool(ctx context.Context, arg UnsharePluginToolPa
 
 const updateEventSubscription = `-- name: UpdateEventSubscription :one
 UPDATE event_subscriptions SET name = ?1, enabled = ?2, config = ?3,
-    mode = ?4, interval_seconds = ?5, generation = generation + 1
-WHERE id = ?6 AND bot_id = ?7 RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at
+    mode = ?4, interval_seconds = ?5, notify_bot_id = ?6, generation = generation + 1
+WHERE id = ?7 AND bot_id = ?8 RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id
 `
 
 type UpdateEventSubscriptionParams struct {
-	Name            string `json:"name"`
-	Enabled         int64  `json:"enabled"`
-	Config          string `json:"config"`
-	Mode            string `json:"mode"`
-	IntervalSeconds int64  `json:"interval_seconds"`
-	ID              string `json:"id"`
-	BotID           string `json:"bot_id"`
+	Name            string         `json:"name"`
+	Enabled         int64          `json:"enabled"`
+	Config          string         `json:"config"`
+	Mode            string         `json:"mode"`
+	IntervalSeconds int64          `json:"interval_seconds"`
+	NotifyBotID     sql.NullString `json:"notify_bot_id"`
+	ID              string         `json:"id"`
+	BotID           string         `json:"bot_id"`
 }
 
 func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSubscriptionParams) (EventSubscription, error) {
@@ -755,6 +763,7 @@ func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSu
 		arg.Config,
 		arg.Mode,
 		arg.IntervalSeconds,
+		arg.NotifyBotID,
 		arg.ID,
 		arg.BotID,
 	)
@@ -775,6 +784,7 @@ func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSu
 		&i.LastError,
 		&i.PollCursor,
 		&i.PolledAt,
+		&i.NotifyBotID,
 	)
 	return i, err
 }

@@ -727,6 +727,21 @@ func (e OnePasswordMode) Valid() bool {
 	}
 }
 
+// Defines values for PluginEventsModuleViewLayout.
+const (
+	Archive PluginEventsModuleViewLayout = "archive"
+)
+
+// Valid indicates whether the value is a known member of the PluginEventsModuleViewLayout enum.
+func (e PluginEventsModuleViewLayout) Valid() bool {
+	switch e {
+	case Archive:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PluginLogEntryLevel.
 const (
 	PluginLogEntryLevelError PluginLogEntryLevel = "error"
@@ -1525,6 +1540,30 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
+// Defines values for QueryEventArchiveJSONBodyAction.
+const (
+	QueryEventArchiveJSONBodyActionList    QueryEventArchiveJSONBodyAction = "list"
+	QueryEventArchiveJSONBodyActionRead    QueryEventArchiveJSONBodyAction = "read"
+	QueryEventArchiveJSONBodyActionRefresh QueryEventArchiveJSONBodyAction = "refresh"
+	QueryEventArchiveJSONBodyActionRetry   QueryEventArchiveJSONBodyAction = "retry"
+)
+
+// Valid indicates whether the value is a known member of the QueryEventArchiveJSONBodyAction enum.
+func (e QueryEventArchiveJSONBodyAction) Valid() bool {
+	switch e {
+	case QueryEventArchiveJSONBodyActionList:
+		return true
+	case QueryEventArchiveJSONBodyActionRead:
+		return true
+	case QueryEventArchiveJSONBodyActionRefresh:
+		return true
+	case QueryEventArchiveJSONBodyActionRetry:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SetupOarJSONBodyAction.
 const (
 	Install SetupOarJSONBodyAction = "install"
@@ -1563,22 +1602,22 @@ func (e SetupOarJSONBodyLine) Valid() bool {
 
 // Defines values for GetProviderQuotaParamsMode.
 const (
-	Cached  GetProviderQuotaParamsMode = "cached"
-	Current GetProviderQuotaParamsMode = "current"
-	Other   GetProviderQuotaParamsMode = "other"
-	Refresh GetProviderQuotaParamsMode = "refresh"
+	GetProviderQuotaParamsModeCached  GetProviderQuotaParamsMode = "cached"
+	GetProviderQuotaParamsModeCurrent GetProviderQuotaParamsMode = "current"
+	GetProviderQuotaParamsModeOther   GetProviderQuotaParamsMode = "other"
+	GetProviderQuotaParamsModeRefresh GetProviderQuotaParamsMode = "refresh"
 )
 
 // Valid indicates whether the value is a known member of the GetProviderQuotaParamsMode enum.
 func (e GetProviderQuotaParamsMode) Valid() bool {
 	switch e {
-	case Cached:
+	case GetProviderQuotaParamsModeCached:
 		return true
-	case Current:
+	case GetProviderQuotaParamsModeCurrent:
 		return true
-	case Other:
+	case GetProviderQuotaParamsModeOther:
 		return true
-	case Refresh:
+	case GetProviderQuotaParamsModeRefresh:
 		return true
 	default:
 		return false
@@ -1594,6 +1633,17 @@ type AppendEvent struct {
 
 // AppendEventType defines model for AppendEvent.Type.
 type AppendEventType string
+
+// ArchiveArticle defines model for ArchiveArticle.
+type ArchiveArticle struct {
+	Content   string `json:"content"`
+	Id        string `json:"id"`
+	Published int64  `json:"published"`
+	Size      int64  `json:"size"`
+	Status    string `json:"status"`
+	Summary   string `json:"summary"`
+	Title     string `json:"title"`
+}
 
 // Artifact An Artifact with its latest Version.
 type Artifact struct {
@@ -2179,6 +2229,7 @@ type EventDeliveryPage struct {
 
 // EventSubscription defines model for EventSubscription.
 type EventSubscription struct {
+	ArticleCount      *int         `json:"articleCount,omitempty"`
 	BotId             string       `json:"botId"`
 	Config            PluginConfig `json:"config"`
 	ConfiguredSecrets []string     `json:"configuredSecrets"`
@@ -2227,6 +2278,9 @@ type EventSubscriptionProcessing struct {
 	// IntervalSeconds Interval between scheduled processing attempts. Required for scheduled mode.
 	IntervalSeconds *int                            `json:"intervalSeconds,omitempty"`
 	Mode            EventSubscriptionProcessingMode `json:"mode"`
+
+	// NotifyBotId RSS realtime destination. This does not grant archive access.
+	NotifyBotId *string `json:"notifyBotId,omitempty"`
 }
 
 // EventSubscriptionProcessingMode defines model for EventSubscriptionProcessing.Mode.
@@ -2699,10 +2753,17 @@ type PluginEventsModule struct {
 	Poll   *struct {
 		IntervalSeconds int `json:"intervalSeconds"`
 	} `json:"poll,omitempty"`
+	View *struct {
+		Layout  PluginEventsModuleViewLayout `json:"layout"`
+		Primary string                       `json:"primary"`
+	} `json:"view,omitempty"`
 	Webhook *struct {
 		MaxBody int `json:"maxBody"`
 	} `json:"webhook,omitempty"`
 }
+
+// PluginEventsModuleViewLayout defines model for PluginEventsModule.View.Layout.
+type PluginEventsModuleViewLayout string
 
 // PluginList defines model for PluginList.
 type PluginList struct {
@@ -4147,6 +4208,17 @@ type GetSharedSkillParams struct {
 	File *string `form:"file,omitempty" json:"file,omitempty"`
 }
 
+// QueryEventArchiveJSONBody defines body for QueryEventArchive for application/json ContentType.
+type QueryEventArchiveJSONBody struct {
+	Action  QueryEventArchiveJSONBodyAction `json:"action"`
+	Article string                          `json:"article"`
+	Offset  int                             `json:"offset"`
+	Search  *string                         `json:"search,omitempty"`
+}
+
+// QueryEventArchiveJSONBodyAction defines model for QueryEventArchiveJSONBody.Action.
+type QueryEventArchiveJSONBodyAction string
+
 // ListEventDeliveriesParams defines parameters for ListEventDeliveries.
 type ListEventDeliveriesParams struct {
 	// BeforeSeq Return events received before this sequence.
@@ -4386,6 +4458,9 @@ type CreateEventSubscriptionJSONRequestBody = CreateEventSubscriptionInput
 
 // UpdateEventSubscriptionJSONRequestBody defines body for UpdateEventSubscription for application/json ContentType.
 type UpdateEventSubscriptionJSONRequestBody = EventSubscriptionSettings
+
+// QueryEventArchiveJSONRequestBody defines body for QueryEventArchive for application/json ContentType.
+type QueryEventArchiveJSONRequestBody QueryEventArchiveJSONBody
 
 // SetEventSubscriptionPreferencesJSONRequestBody defines body for SetEventSubscriptionPreferences for application/json ContentType.
 type SetEventSubscriptionPreferencesJSONRequestBody = EventSubscriptionPreferences
@@ -5491,6 +5566,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/events/{subscriptionId})
 	UpdateEventSubscription(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
+
+	// (POST /api/settings/events/{subscriptionId}/archive)
+	QueryEventArchive(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId)
 
 	// (GET /api/settings/events/{subscriptionId}/deliveries)
 	ListEventDeliveries(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId, params ListEventDeliveriesParams)
@@ -9263,6 +9341,32 @@ func (siw *ServerInterfaceWrapper) UpdateEventSubscription(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// QueryEventArchive operation middleware
+func (siw *ServerInterfaceWrapper) QueryEventArchive(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueryEventArchive(w, r, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListEventDeliveries operation middleware
 func (siw *ServerInterfaceWrapper) ListEventDeliveries(w http.ResponseWriter, r *http.Request) {
 
@@ -10791,6 +10895,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/tools/secrets/{secret}", wrapper.SetPluginToolsSecret)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/events", wrapper.ListEventSubscriptions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/events", wrapper.CreateEventSubscription)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/archive", wrapper.QueryEventArchive)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/events/{subscriptionId}", wrapper.DeleteEventSubscription)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/events/{subscriptionId}", wrapper.GetEventSubscription)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/events/{subscriptionId}", wrapper.UpdateEventSubscription)
@@ -18122,6 +18227,49 @@ func (response UpdateEventSubscriptiondefaultJSONResponse) VisitUpdateEventSubsc
 	return err
 }
 
+type QueryEventArchiveRequestObject struct {
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+	Body           *QueryEventArchiveJSONRequestBody
+}
+
+type QueryEventArchiveResponseObject interface {
+	VisitQueryEventArchiveResponse(w http.ResponseWriter) error
+}
+
+type QueryEventArchive200JSONResponse struct {
+	Item  *ArchiveArticle   `json:"item,omitempty"`
+	Items *[]ArchiveArticle `json:"items,omitempty"`
+}
+
+func (response QueryEventArchive200JSONResponse) VisitQueryEventArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryEventArchivedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response QueryEventArchivedefaultJSONResponse) VisitQueryEventArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListEventDeliveriesRequestObject struct {
 	SubscriptionId SubscriptionId `json:"subscriptionId"`
 	Params         ListEventDeliveriesParams
@@ -20938,6 +21086,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/events/{subscriptionId})
 	UpdateEventSubscription(ctx context.Context, request UpdateEventSubscriptionRequestObject) (UpdateEventSubscriptionResponseObject, error)
+
+	// (POST /api/settings/events/{subscriptionId}/archive)
+	QueryEventArchive(ctx context.Context, request QueryEventArchiveRequestObject) (QueryEventArchiveResponseObject, error)
 
 	// (GET /api/settings/events/{subscriptionId}/deliveries)
 	ListEventDeliveries(ctx context.Context, request ListEventDeliveriesRequestObject) (ListEventDeliveriesResponseObject, error)
@@ -24574,6 +24725,39 @@ func (sh *strictHandler) UpdateEventSubscription(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateEventSubscriptionResponseObject); ok {
 		if err := validResponse.VisitUpdateEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QueryEventArchive operation middleware
+func (sh *strictHandler) QueryEventArchive(w http.ResponseWriter, r *http.Request, subscriptionId SubscriptionId) {
+	var request QueryEventArchiveRequestObject
+
+	request.SubscriptionId = subscriptionId
+
+	var body QueryEventArchiveJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.QueryEventArchive(ctx, request.(QueryEventArchiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QueryEventArchive")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QueryEventArchiveResponseObject); ok {
+		if err := validResponse.VisitQueryEventArchiveResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
