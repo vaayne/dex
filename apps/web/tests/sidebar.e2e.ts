@@ -317,7 +317,25 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
     for (const row of rows) expect(Math.abs(row.offset)).toBeLessThan(2);
   }
 
-  await checkRows(7);
+  const strip = await browser.evaluate(() => {
+    const group = document.querySelector('[aria-label="Bot scope"]')!;
+    const bounds = group.getBoundingClientRect();
+    const buttons = Array.from(group.querySelectorAll("button"), (button) => button.getBoundingClientRect());
+
+    return {
+      lines: new Set(buttons.map((rect) => Math.round(rect.top))).size,
+      height: bounds.height,
+      buttonHeight: Math.max(...buttons.map((rect) => rect.height)),
+      inside: buttons.every((rect) => rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1),
+      scrollable: group.scrollWidth > group.clientWidth,
+    };
+  });
+
+  expect(strip.lines).toBe(1);
+  expect(strip.height).toBeLessThanOrEqual(40);
+  expect(strip.buttonHeight).toBeLessThanOrEqual(40);
+  expect(strip.inside).toBe(true);
+  expect(strip.scrollable).toBe(true);
   const last = options.last();
   await last.click({ timeout: 5000 });
   await expect(last).toHaveAttribute("aria-pressed", "true");
