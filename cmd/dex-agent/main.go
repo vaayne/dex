@@ -28,12 +28,15 @@ import (
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/host/loginenv"
 	"github.com/vaayne/dex/internal/runner/outbound"
+	"tailscale.com/types/key"
 )
 
 // device is the enrolled state. Dex identifies this machine by the token that enrollment
 // returned, and stores only its digest. Mode describes the local install.
 type device struct {
-	Origin string `json:"origin"`
+	NodeKey *key.NodePrivate `json:"nodeKey,omitempty"`
+	Tailcat string           `json:"tailcat,omitempty"`
+	Origin  string           `json:"origin"`
 	// RunnerID is written by current enrollments; EnvironmentID is accepted as a
 	// fallback so machines enrolled before v0.20.0-rc.7 keep working across auto-updates.
 	RunnerID      string `json:"runnerId"`
@@ -73,9 +76,11 @@ func command(ctx context.Context, args []string, input io.Reader) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	state := flags.String("state", private, "private machine state directory")
 	origin, id, code, mode := new(string), new(string), new(string), new(string)
+	tunnel := false
 	noAutoUpdate := new(bool)
 	switch args[0] {
 	case "enroll":
+		flags.BoolVar(&tunnel, "tailcat", false, "read the Tailcat address and code from stdin")
 		origin = flags.String("url", "", "Dex address, for example https://dex.example.com")
 		id = flags.String("id", "", "Runner ID")
 		code = flags.String("code", "", "one-time enrollment code from the install command")
@@ -91,6 +96,17 @@ func command(ctx context.Context, args []string, input io.Reader) error {
 	}
 	switch args[0] {
 	case "enroll":
+		if tunnel {
+			if *origin != "" || *code != "" {
+				return errors.New("read both Tailcat enrollment values from stdin")
+			}
+			data, err := io.ReadAll(io.LimitReader(input, 65536))
+			fields := strings.Fields(string(data))
+			if err != nil || len(fields) != 2 {
+				return errors.New("expected Tailcat address and code")
+			}
+			return pair(ctx, *state, device{NodeKey: new(key.NewNode()), Tailcat: fields[0], RunnerID: *id, Mode: *mode}, fields[1])
+		}
 		if *code == "" {
 			line, err := bufio.NewReader(io.LimitReader(input, 4096)).ReadString('\n')
 			if err != nil && !errors.Is(err, io.EOF) {
@@ -133,6 +149,10 @@ func endpoint(origin, id, action string, tail ...string) (string, error) {
 	if err != nil || !secure || u.User != nil || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 		return "", errors.New("the machine address must be an HTTPS origin without a path or query")
 	}
+	return machineURL(u, id, action, tail...)
+}
+
+func machineURL(u *url.URL, id, action string, tail ...string) (string, error) {
 	if id == "" || strings.ContainsAny(id, "/\\?#.%") {
 		return "", errors.New("invalid Runner ID")
 	}
@@ -143,7 +163,11 @@ func endpoint(origin, id, action string, tail ...string) (string, error) {
 }
 
 func enroll(ctx context.Context, state, origin, id, code, mode string) error {
-	address, err := endpoint(origin, id, "pair")
+	return pair(ctx, state, device{Origin: origin, RunnerID: id, Mode: mode}, code)
+}
+func pair(ctx context.Context, state string, cfg device, code string) error {
+	mode := cfg.Mode
+	address, err := cfg.endpoint("pair")
 	if err != nil {
 		return err
 	}
@@ -175,7 +199,13 @@ func enroll(ctx context.Context, state, origin, id, code, mode string) error {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+code)
-	res, err := http.DefaultClient.Do(req) //nolint:gosec // The operator chooses the validated Dex address.
+	link, err := cfg.link()
+	if err != nil {
+		return err
+	}
+	defer link.close(ctx)
+	client := cmp.Or(link.client, http.DefaultClient)
+	res, err := client.Do(req) //nolint:gosec // The operator chooses the validated Dex address.
 	if err != nil {
 		return err
 	}
@@ -195,7 +225,8 @@ func enroll(ctx context.Context, state, origin, id, code, mode string) error {
 	if err := json.UnmarshalRead(io.LimitReader(res.Body, 4096), &issued); err != nil || issued.Token == "" {
 		return errors.New("the enrollment returned no machine token")
 	}
-	if err := json.MarshalWrite(file, device{Origin: origin, RunnerID: id, Token: issued.Token, Mode: mode}); err != nil {
+	cfg.Token = issued.Token
+	if err := json.MarshalWrite(file, cfg); err != nil {
 		return err
 	}
 	if err := file.Close(); err != nil {
@@ -244,7 +275,7 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 		return errors.New("the machine state is incomplete; run the install command again")
 	}
 	log.Printf("machine %s: %s", cfg.RunnerID, describeMode(cfg.Mode, currentAccount()))
-	address, err := endpoint(cfg.Origin, cfg.RunnerID, "connect")
+	address, err := cfg.endpoint("connect")
 	if err != nil {
 		return err
 	}
@@ -260,7 +291,7 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 	capInfo := probeSelfUpdate(selfVer, exePath, noAutoUpdate)
 	home, _ := os.UserHomeDir()
 	cliHostKey, _ := cliproc.HostKey(home)
-	mcpURL, _ := endpoint(cfg.Origin, cfg.RunnerID, "mcp") // The connect endpoint validated the same origin and ID.
+	mcpURL, _ := cfg.endpoint("mcp") // The connect endpoint validated the same origin and ID.
 	readyMeta := outbound.Ready{
 		Capabilities:     []string{outbound.CapCLIMCPFile},
 		CLIHostKey:       cliHostKey,
@@ -274,10 +305,23 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 	execution := runnerExecutionOptions(ctx, workspace)
 	delay := time.Second
 	backoff := updateBackoff{initialDelay: initialUpdateDelay}
+	var link *machineLink
+	defer func() {
+		if link != nil {
+			link.close(ctx)
+		}
+	}()
 	for ctx.Err() == nil {
+		if link != nil {
+			link.close(ctx)
+		}
+		link, err = cfg.link()
+		if err != nil {
+			return err
+		}
 		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
 		// websocket.Dial takes ownership of the response on a successful upgrade.
-		c, res, dialErr := websocket.Dial(attempt, address, &websocket.DialOptions{HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
+		c, res, dialErr := websocket.Dial(attempt, address, &websocket.DialOptions{HTTPClient: link.client, HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
 		cancel()
 		// A refused token is terminal, so the agent stops with success and the service manager leaves it stopped.
 		if res != nil && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
@@ -295,7 +339,7 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 				_ = c.CloseNow()
 			}
 			log.Printf("aligning dex-agent %s -> %s", selfVer, serverVer)
-			if err := selfUpdateTo(ctx, nil, cfg, capInfo.Executable, serverVer); err != nil {
+			if err := selfUpdateTo(ctx, link.client, cfg, capInfo.Executable, serverVer); err != nil {
 				if errors.Is(err, errUpdateRollback) {
 					return err
 				}
@@ -323,7 +367,7 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 					At:         backoff.until,
 					RetryDelay: initialUpdateDelay,
 					Attempt: func(attemptCtx context.Context) (time.Time, func()) {
-						path, err := stageSelfUpdate(attemptCtx, nil, cfg, capInfo.Executable, serverVer)
+						path, err := stageSelfUpdate(attemptCtx, link.client, cfg, capInfo.Executable, serverVer)
 						if err != nil {
 							if attemptCtx.Err() != nil {
 								return time.Time{}, nil
@@ -339,6 +383,11 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 					},
 				}
 			}
+			readyMeta.CLIMCPURL, err = link.mcp(ctx, mcpURL)
+			if err != nil {
+				_ = c.CloseNow()
+				return err
+			}
 			log.Print("connected to Dex")
 			_ = outbound.ServeWithIdleTask(ctx, c, node.NewNodeExecutionEnv(execution), readyMeta, execution.ShellEnv["PATH"], idle)
 			if stage != "" {
@@ -349,6 +398,9 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 				}
 			}
 			delay = time.Second
+		}
+		if dialErr != nil && cfg.Tailcat != "" {
+			log.Print("Tailcat unavailable. Check DERP and Dex connectivity.")
 		}
 		timer := time.NewTimer(delay)
 		select {

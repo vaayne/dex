@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"tailscale.com/types/key"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -33,6 +34,7 @@ const runnerGrace = 10 * time.Second
 // credential digest in control storage. A reconnect with the same token keeps the identity, so
 // the leases of loaded bots stay valid across it.
 type Runners struct {
+	tunnel   tunnel
 	q        *sqlc.Queries
 	mu       sync.Mutex
 	sessions map[string]liveRunner
@@ -46,6 +48,7 @@ type Runners struct {
 }
 
 type liveRunner struct {
+	peer   key.NodePublic
 	client *outbound.Client
 	digest string
 }
@@ -147,7 +150,8 @@ func (rt *Runners) Accept(ctx context.Context, id, token string, socket *websock
 	var earlier *outbound.Client
 	if err == nil {
 		earlier = rt.sessions[id].client
-		rt.sessions[id] = liveRunner{client: session, digest: runnerDigest(token)}
+		peer, _ := ctx.Value(tunnelPeer{}).(key.NodePublic)
+		rt.sessions[id] = liveRunner{peer: peer, client: session, digest: runnerDigest(token)}
 		rt.notifyLocked()
 	}
 	onOnline := rt.onOnline
@@ -341,6 +345,7 @@ func (rt *Runners) wait(ctx context.Context, id, digest string) (*outbound.Clien
 }
 
 func (rt *Runners) close() {
+	defer rt.tunnel.close()
 	rt.mu.Lock()
 	rt.closed = true
 	sessions := rt.sessions

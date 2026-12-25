@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -22,7 +23,26 @@ func (runnerBackend) normalize(spec Spec) (string, error) {
 	if spec.Secret != "" {
 		return "", fmt.Errorf("%w: a remote machine has no secret", ErrInvalidConfig)
 	}
-	return "{}", nil
+	return machineConfig(spec.Config)
+}
+
+const tailcatConfig = `{"transport":"tailcat"}`
+
+func machineConfig(raw string) (string, error) {
+	var cfg struct {
+		Transport string `json:"transport"`
+	}
+	if raw != "" && json.Unmarshal([]byte(raw), &cfg) != nil {
+		return "", fmt.Errorf("%w: invalid machine configuration", ErrInvalidConfig)
+	}
+	switch cfg.Transport {
+	case "", "https":
+		return "{}", nil
+	case "tailcat":
+		return tailcatConfig, nil
+	default:
+		return "", fmt.Errorf("%w: unknown machine transport", ErrInvalidConfig)
+	}
 }
 
 func (b runnerBackend) probe(_ context.Context, _ *Spec, spec Spec) (TestResult, error) {

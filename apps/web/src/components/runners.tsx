@@ -13,7 +13,14 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { reassignedBot, saveBot } from "../lib/bot";
-import { runnerAttention, runnerKindBadge, runnerOptionLabel, formatSshTarget } from "../lib/runners";
+import {
+  tailcatPath,
+  runnerAttention,
+  runnerKindBadge,
+  runnerOptionLabel,
+  formatSshTarget,
+} from "../lib/runners";
+import { cn } from "../lib/utils";
 import { refreshRunners } from "../lib/queries";
 import { BotAvatarStack } from "./bot-avatar";
 import { Confirm } from "./confirm";
@@ -133,6 +140,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
 
               const metadata = [
                 runnerKindBadge(env),
+                env.config.transport === "tailcat" ? tailcatPath(env.runner) : null,
                 env.kind === "ssh" ? formatSshTarget(env.config) : null,
                 platform,
               ]
@@ -162,7 +170,10 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{env.name}</span>
                         <span
-                          className="block truncate text-xs font-normal text-muted-foreground"
+                          className={cn(
+                            "block text-xs font-normal text-muted-foreground",
+                            env.config.transport === "tailcat" ? "whitespace-normal" : "truncate",
+                          )}
                           title={metadata}
                         >
                           {metadata}

@@ -78,7 +78,19 @@ func (f *installFixture) writePayload(t *testing.T) {
 	defer file.Close()
 	gz := gzip.NewWriter(file)
 	tw := tar.NewWriter(gz)
-	agent := "#!/bin/sh\nprintf 'dex-agent|%s\\n' \"$*\" >>\"$DEX_TEST_LOG\"\nread -r code || code=\nprintf 'dex-agent-stdin|%s\\n' \"$code\" >>\"$DEX_TEST_LOG\"\nexit 0\n"
+	agent := `#!/bin/sh
+case "$1" in
+ version) echo "dex-agent ${FAKE_VERSION:-v1.2.3}"; exit ;;
+ enroll)
+ if [ "$2" = -help ]; then echo "${FAKE_FLAG:--tailcat}"; exit; fi
+ case "$*" in
+ *-tailcat*)
+ read -r address && read -r code && [ "$address" = tcPrivate ] && [ "$code" = privateCode ] || exit 2
+ echo "private-enroll|$*" >>"$DEX_TEST_LOG"
+ exit "${FAKE_PAIR:-0}" ;;
+ esac ;;
+esac
+` + "printf 'dex-agent|%s\\n' \"$*\" >>\"$DEX_TEST_LOG\"\nread -r code || code=\nprintf 'dex-agent-stdin|%s\\n' \"$code\" >>\"$DEX_TEST_LOG\"\nexit 0\n"
 	files := map[string]string{
 		"dex-agent":                   agent,
 		"dex-agent.service":           readTemplate(t, "dex-agent.service"),
@@ -134,7 +146,10 @@ func (f *installFixture) writeStubs(t *testing.T, dir string) {
 		}
 	}
 	// curl copies the payload that the Dex server would serve.
-	stub("curl", `out=
+	stub("curl", `if [ "$1" != -q ] || read -r secret; then exit 99; fi
+case "$*" in *tcPrivate*|*privateCode*) exit 98 ;; esac
+[ -z "${FAKE_MISSING:-}" ] || exit 22
+out=
 while [ "$#" -gt 0 ]; do
 	case $1 in
 		-o) out=$2; shift 2 ;;
@@ -143,8 +158,14 @@ while [ "$#" -gt 0 ]; do
 	esac
 done
 case $url in
+ https://github.com/vaayne/dex/releases/download/v1.2.3/*) ;;
+ https://*/machine-release/*) ;;
+ *) exit 22 ;;
+esac
+case $url in
 	*checksums.txt) cp "$DEX_TEST_PAYLOAD/checksums.txt" "$out" ;;
-	*.tar.gz) cp "$DEX_TEST_PAYLOAD/archive.tar.gz" "$out" ;;
+	*.tar.gz) cp "$DEX_TEST_PAYLOAD/archive.tar.gz" "$out"
+ if [ -n "${FAKE_CORRUPT:-}" ]; then echo x >>"$out"; fi ;;
 	*) exit 22 ;;
 esac
 `)
@@ -160,6 +181,7 @@ esac
 esac
 `)
 	stub("systemctl", `printf 'systemctl|%s\n' "$*" >>"$DEX_TEST_LOG"
+if [ "$2" = cat ]; then exit 1; fi
 if [ "$1" = list-unit-files ]; then printf '%s' "${FAKE_UNIT_FILES:-}"; fi
 exit 0
 `)
@@ -171,7 +193,8 @@ fi
 if [ "$1" = enable-linger ] && [ "${FAKE_LINGER:-grant}" = grant ]; then : >"$DEX_TEST_LOG.linger"; fi
 exit 0
 `)
-	stub("launchctl", `printf 'launchctl|%s\n' "$*" >>"$DEX_TEST_LOG"
+	stub("launchctl", `if [ "$1" = print ]; then exit 1; fi
+printf 'launchctl|%s\n' "$*" >>"$DEX_TEST_LOG"
 exit 0
 `)
 	stub("sudo", `if [ "$1" = -u ]; then shift 2; elif [ "$1" = -v ]; then exit 0; fi
@@ -213,6 +236,9 @@ exit 1
 func (f *installFixture) run(t *testing.T, env []string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "sh", append([]string{filepath.Join(f.root, "install-machine.sh")}, args...)...) //nolint:gosec // The fixture runs its own installer.
+	if len(args) > 0 && args[0] == "--tailcat" {
+		cmd.Stdin = strings.NewReader("tcPrivate\nprivateCode\n")
+	}
 	cmd.Env = append(append([]string{}, f.environ...), env...)
 	path := f.stubs + ":/usr/bin:/bin:/usr/sbin:/sbin"
 	for _, item := range env {
@@ -385,4 +411,54 @@ func TestUserInstallsTheMachineAsTheAccountThatUsesIt(t *testing.T) {
 			t.Fatalf("an incomplete command reached the system:\n%s", calls)
 		}
 	})
+}
+
+func TestUserInstallsTailcatWithoutPublicDex(t *testing.T) {
+	for _, platform := range []string{"Linux", "Darwin"} {
+		t.Run(platform, func(t *testing.T) {
+			f := newInstallFixture(t)
+			file := filepath.Join(f.payload, "checksums.txt")
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(data), "v0.0.0-dev", "v1.2.3")), 0600); err != nil {
+				t.Fatal(err)
+			}
+			run := func(extra string) (string, error) {
+				return f.run(t, []string{"FAKE_OS=" + platform, extra}, "--tailcat", "v1.2.3", "host")
+			}
+			binary := filepath.Join(f.home, ".local/bin/dex-agent")
+			for _, test := range []struct{ env, want string }{
+				{"FAKE_MISSING=yes", "release v1.2.3 has no"},
+				{"FAKE_CORRUPT=yes", "checksum does not match"},
+				{"FAKE_VERSION=v1.0.0", "version does not match"},
+				{"FAKE_FLAG=-url", "does not support Tailcat"},
+				{"FAKE_PAIR=1", "pairing failed"},
+			} {
+				out, err := run(test.env)
+				if err == nil || !strings.Contains(out, test.want) || strings.Contains(out, "tcPrivate") || strings.Contains(out, "privateCode") {
+					t.Fatalf("expected %s", test.want)
+				}
+				if _, err := os.Stat(binary); !os.IsNotExist(err) {
+					t.Fatal("failed install left a binary")
+				}
+
+			}
+			if out, err := run("FAKE_PAIR=0"); err != nil {
+				t.Fatalf("retry failed: %s", out)
+			}
+			calls := f.calls(t)
+			start := "enable --now dex-agent.service"
+			if platform == "Darwin" {
+				start = "bootstrap gui/"
+			}
+			if !strings.Contains(calls, "private-enroll|") || strings.Count(calls, start) != 1 || strings.Contains(calls, "bootout") || strings.Contains(calls, "tcPrivate") || strings.Contains(calls, "privateCode") {
+				t.Fatal("unexpected service or enrollment calls")
+			}
+			if out, err := run("FAKE_PAIR=0"); err == nil || !strings.Contains(out, "existing agent") {
+				t.Fatal("did not protect installed service")
+			}
+		})
+	}
 }

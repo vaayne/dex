@@ -122,3 +122,9 @@ JOIN submissions s ON s.id = r.id
 WHERE s.session_id = ?
 ORDER BY s.created_at DESC, s.id DESC
 LIMIT 1;
+
+-- name: TailcatIdentity :one
+SELECT identity FROM tailcat_server WHERE id = 1;
+
+-- name: SaveTailcatIdentity :exec
+INSERT INTO tailcat_server (id, identity) VALUES (1, ?);

@@ -1597,6 +1597,7 @@ export type OnePasswordInput = {
 export type RunnerKind = 'ssh' | 'e2b' | 'runner';
 
 export type RunnerConfig = {
+    transport?: string;
     host?: string;
     user?: string;
     port?: number;
@@ -1653,6 +1654,7 @@ export type DesktopAddress = {
 };
 
 export type RunnerStatus = {
+    path?: string;
     online: boolean;
     os?: string;
     arch?: string;
@@ -4750,6 +4752,9 @@ export type IssueRunnerCodeResponses = {
      * Pairing code. It expires after ten minutes.
      */
     200: {
+        tailcatAddress?: string;
+        installerTag?: string;
+        installerSHA256?: string;
         code: string;
     };
 };

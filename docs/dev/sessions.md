@@ -306,7 +306,9 @@ reference path. Delivered Outbox messages stay in delivery history. They do
 not change the prompt or its instructions hash. When the bridge is
 unavailable, Dex sends offline instructions.
 The stdio bridge sends a bearer token for each request. It uses `/api/cli/mcp`
-on the Local Runner and `/machine/{id}/mcp` on a Machine. The bridge limits each
+on the Local Runner and `/machine/{id}/mcp` on a Machine. For Tailcat,
+the agent advertises a loopback URL for this route only. It forwards
+the original turn grant through the tunnel. The CLI gets no tunnel key. The bridge limits each
 request to 4 MiB. The token expires when the turn ends. Dex validates arguments and applies the native tool
 policies, source checks, and Owner approvals. Each call in a script also passes
 through these policies. Dex masks Vault values and OAuth credentials in tool

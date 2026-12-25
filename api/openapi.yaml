@@ -1148,6 +1148,9 @@ paths:
                 type: object
                 required: [code]
                 properties:
+                  tailcatAddress: { type: string }
+                  installerTag: { type: string }
+                  installerSHA256: { type: string }
                   code: { type: string }
         default: { $ref: "#/components/responses/Error" }
     delete:
@@ -5734,6 +5737,7 @@ components:
     RunnerConfig:
       type: object
       properties:
+        transport: { type: string }
         host: { type: string }
         user: { type: string }
         port: { type: integer }
@@ -5790,6 +5794,7 @@ components:
       type: object
       required: [online]
       properties:
+        path: { type: string }
         online: { type: boolean }
         os: { type: string }
         arch: { type: string }

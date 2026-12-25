@@ -7,6 +7,9 @@ import {
   runnerOptionLabel,
   formatSandboxDiskSummary,
   machineInstallCommand,
+  tailcatCommand,
+  tailcatInstallCommand,
+  tailcatPath,
   slugifyRunnerId,
   validateRunnerId,
   validateRunnerName,
@@ -91,4 +94,48 @@ test("validates custom Runner IDs, reserved names, and auto-slugification", () =
   expect(slugifyRunnerId("Build Server #1!")).toBe("build-server-1");
   expect(slugifyRunnerId("我的开发机")).toBe("");
   expect(slugifyRunnerId("Probe")).toBe("");
+});
+
+test("Tailcat uses stdin without a public Dex origin and rejects unsafe input", () => {
+  const code = "A".repeat(26);
+  expect(tailcatCommand("host", code, "tcExample")).toContain("enroll -tailcat");
+  expect(tailcatCommand("host", code, "tcExample'")).toBeNull();
+  expect(tailcatCommand("host", code, "")).toBeNull();
+});
+
+test("Tailcat shows only a confirmed live path", () => {
+  expect(tailcatPath({ online: true, path: "direct" })).toBe("Direct UDP");
+  expect(tailcatPath({ online: true, path: "derp" })).toBe("DERP relay");
+  expect(tailcatPath({ online: true })).toBe("Path unknown");
+  expect(tailcatPath({ online: false, path: "direct" })).toBeNull();
+});
+
+test("private installation pins the script and rejects shell syntax", () => {
+  const issued = {
+    code: "A".repeat(26),
+    tailcatAddress: "tcExample",
+    installerTag: "v1.2.3-rc.1",
+    installerSHA256: "b".repeat(64),
+  };
+
+  const command = tailcatInstallCommand("host", issued)!;
+  expect(command).toContain("/refs/tags/v1.2.3-rc.1/");
+  expect(command).toContain(issued.installerSHA256);
+  const download = command.split("printf")[0];
+  expect(download).not.toContain(issued.code);
+  expect(download).not.toContain(issued.tailcatAddress);
+
+  for (const installerTag of [
+    "dev",
+    "main",
+    "latest",
+    "v0.0.0-dev",
+    "v1.2.3';id;#",
+    "v1.2.3-$(id)",
+    "v1.2.3\n",
+  ]) {
+    expect(tailcatInstallCommand("host", { ...issued, installerTag })).toBeNull();
+  }
+
+  expect(tailcatInstallCommand("host", { ...issued, installerSHA256: "'" })).toBeNull();
 });

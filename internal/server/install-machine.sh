@@ -16,9 +16,18 @@ note() {
 # installs a dedicated account instead, with --dedicated, as root.
 main() {
 	[ "$#" -ge 3 ] || fail 'copy the complete install command from Dex'
+	version='__DEX_MACHINE_TAG__'
 	origin=$1
-	runner=$2
-	code=$3
+	if [ "$origin" = --tailcat ]; then
+		[ "$#" = 3 ] || fail 'Tailcat requires a release and a Runner ID'
+		version=$2
+		case $version in v0.0.0-dev | *[!a-zA-Z0-9.+-]*) fail 'invalid Tailcat release' ;; v[0-9]*) ;; *) fail 'missing Tailcat release' ;; esac
+		runner=$3
+	else
+		case $origin in https://?*) ;; *) fail 'the Dex address must start with https://' ;; esac
+		runner=$2
+		code=$3
+	fi
 	shift 3
 	mode=user
 	for arg in "$@"; do
@@ -30,7 +39,6 @@ main() {
 	done
 	repo=https://github.com/vaayne/dex
 
-	case $origin in https://?*) ;; *) fail 'the Dex address must start with https://' ;; esac
 	case $runner in '' | *[!a-zA-Z0-9-]*) fail 'invalid Runner ID' ;; esac
 	case $(uname -s) in
 		Linux) os=linux ;;
@@ -43,8 +51,6 @@ main() {
 		*) fail "unsupported architecture: $(uname -m)" ;;
 	esac
 
-	# Dex sets this tag when it serves the installer.
-	version='__DEX_MACHINE_TAG__'
 	if [ "$version" = v0.0.0-dev ]; then
 		base="$origin/machine-release"
 	else
@@ -55,8 +61,8 @@ main() {
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT
 	printf 'Downloading the Dex machine service (%s, %s, %s)…\n' "$version" "$os" "$arch"
-	curl -fsSL -o "$tmp/$archive" "$base/$archive" || fail "this release has no $os $arch machine archive, or the download failed"
-	curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt" || fail 'cannot download the release checksums'
+	curl -q -fsSL --proto '=https' </dev/null -o "$tmp/$archive" "$base/$archive" || fail "release $version has no $os $arch machine archive, or the download failed"
+	curl -q -fsSL --proto '=https' </dev/null -o "$tmp/checksums.txt" "$base/checksums.txt" || fail 'cannot download the release checksums'
 	verify_checksum "$tmp" "$archive" || fail 'the archive checksum does not match'
 
 	if [ "$os" = linux ]; then
@@ -70,6 +76,30 @@ main() {
 	fi
 	unset code
 	printf 'Connected. The machine comes online in Dex within a few seconds.\n'
+}
+
+# A private install must never replace a previous service, even if its state is missing.
+check_private_install() {
+	[ "$origin" = --tailcat ] || return 0
+	for path in "$binary" "$1"; do
+		if [ -e "$path" ] || [ -L "$path" ]; then
+			fail 'existing agent or service found. Keep it or remove it manually before installing'
+		fi
+	done
+	[ "$("$tmp/dex-agent" version </dev/null)" = "dex-agent $version" ] || fail 'agent version does not match Dex'
+	"$tmp/dex-agent" enroll -help </dev/null 2>&1 | grep -q -- '-tailcat' || fail 'this agent does not support Tailcat'
+}
+
+enroll_user() {
+	if [ "$origin" = --tailcat ]; then
+		# Only the verified agent reads the two private lines from stdin.
+		if ! "$binary" enroll -state "$state" -tailcat -id "$runner" -mode user; then
+			rm -f "$binary" "$1"
+			fail 'Tailcat pairing failed. Check relay access and get a new command'
+		fi
+	else
+		printf '%s\n' "$code" | "$binary" enroll -state "$state" -url "$origin" -id "$runner" -mode user || fail 'Dex refused the enrollment; get a fresh install command'
+	fi
 }
 
 # macOS has a BSD sha256sum without --status, so the digests are compared directly.
@@ -111,13 +141,17 @@ install_linux_user() {
 		fail 'this host already runs the machine as the dedicated account dex-agent. Keep it, or move it: sudo systemctl disable --now dex-agent.service, remove /var/lib/dex-agent (including /var/lib/dex-agent/bin/dex-agent) and /etc/systemd/system/dex-agent.service, then run this command again. See the machine section of the Dex docs for the whole procedure.'
 	fi
 	tar -xzf "$tmp/$archive" -C "$tmp" dex-agent dex-agent-user.service
+	check_private_install "$unit"
+	if [ "$origin" = --tailcat ] && systemctl --user cat dex-agent.service >/dev/null 2>&1; then
+		fail 'existing agent service found'
+	fi
 	install -d -m 0700 "$state"
 	install -d -m 0755 "${binary%/*}" "${unit%/*}"
 	install -m 0755 "$tmp/dex-agent" "$binary"
 	sed -e "s|__BINARY__|$binary|g" -e "s|__STATE__|$state|g" "$tmp/dex-agent-user.service" >"$tmp/dex-agent-user.service.final"
 	install -m 0644 "$tmp/dex-agent-user.service.final" "$unit"
 	# The code goes through stdin, so it stays out of the process list.
-	printf '%s\n' "$code" | "$binary" enroll -state "$state" -url "$origin" -id "$runner" -mode user || fail 'Dex refused the enrollment; get a fresh install command'
+	enroll_user "$unit"
 	systemctl --user daemon-reload
 	systemctl --user enable --now dex-agent.service || fail "the machine service did not start; read its log with: journalctl --user -u dex-agent"
 	# A user service stops with the last session of the account unless the account lingers.
@@ -194,13 +228,17 @@ install_darwin() {
 	target_uid=$(id -u)
 	[ ! -e "$state/device.json" ] || fail 'this machine is already connected; revoke it in Dex before connecting again'
 	tar -xzf "$tmp/$archive" -C "$tmp" dex-agent com.recally.dex-agent.plist
+	check_private_install "$plist"
+	if [ "$origin" = --tailcat ] && launchctl print "gui/$target_uid/$label" >/dev/null 2>&1; then
+		fail 'existing agent service found'
+	fi
 	install -d -m 0700 "$state" "$HOME/.local/bin" "$HOME/Library/Logs" "${plist%/*}"
 	install -m 0755 "$tmp/dex-agent" "$binary"
 	sed -e "s|__BINARY__|$binary|g" -e "s|__STATE__|$state|g" -e "s|__LOG__|$log|g" "$tmp/com.recally.dex-agent.plist" >"$tmp/com.recally.dex-agent.plist.final"
 	install -m 0644 "$tmp/com.recally.dex-agent.plist.final" "$plist"
-	printf '%s\n' "$code" | "$binary" enroll -state "$state" -url "$origin" -id "$runner" -mode user || fail 'Dex refused the enrollment; get a fresh install command'
+	enroll_user "$plist"
 	# bootstrap refuses a label that is already loaded, so unload it first.
-	launchctl bootout "gui/$target_uid/$label" 2>/dev/null || true
+	if [ "$origin" != --tailcat ]; then launchctl bootout "gui/$target_uid/$label" 2>/dev/null || true; fi
 	launchctl bootstrap "gui/$target_uid" "$plist" || fail "the agent did not start; read $log"
 	note "the machine runs as $target_user, so its work can read the files of $target_user. Check it with: $binary status"
 }

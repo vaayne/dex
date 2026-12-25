@@ -411,6 +411,15 @@ func (q *Queries) RunnerHasCLIProviders(ctx context.Context, runnerID string) (b
 	return exists, err
 }
 
+const saveTailcatIdentity = `-- name: SaveTailcatIdentity :exec
+INSERT INTO tailcat_server (id, identity) VALUES (1, ?)
+`
+
+func (q *Queries) SaveTailcatIdentity(ctx context.Context, identity string) error {
+	_, err := q.db.ExecContext(ctx, saveTailcatIdentity, identity)
+	return err
+}
+
 const setBotRunnerSandboxID = `-- name: SetBotRunnerSandboxID :exec
 UPDATE bots
 SET runner_sandbox_id = ?1
@@ -447,6 +456,17 @@ func (q *Queries) SetSessionRunner(ctx context.Context, arg SetSessionRunnerPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const tailcatIdentity = `-- name: TailcatIdentity :one
+SELECT identity FROM tailcat_server WHERE id = 1
+`
+
+func (q *Queries) TailcatIdentity(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, tailcatIdentity)
+	var identity string
+	err := row.Scan(&identity)
+	return identity, err
 }
 
 const updateRunner = `-- name: UpdateRunner :one

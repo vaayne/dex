@@ -1,15 +1,82 @@
 # Connect a remote machine
 
 An Outbound Machine runs tools on a host that Dex cannot reach over SSH. The machine opens an
-outbound HTTPS connection to Dex, so it needs no `sshd` and no inbound port.
+connection to Dex, so it needs no `sshd` and no inbound port.
 
-Follow [Deploy an HTTPS entry point](../README.md#deploy-an-https-entry-point)
+HTTPS is the default for new and existing Runners. For HTTPS, follow [Deploy an HTTPS entry point](../README.md#deploy-an-https-entry-point)
 first. Keep Dex authentication enabled on the loopback upstream. The machine
 must trust the proxy certificate through its system CA bundle. The proxy must
 forward WebSocket upgrades on `/machine/`.
 
 A machine runs work as an account of a person by default, so a bot on that machine can read the
 files and the credentials of that person. Use a Machine Runner only with Bots you trust.
+
+## Use Tailcat (experimental)
+
+Choose **Connect a Machine** and select **Tailcat** if the machine cannot reach
+a Dex HTTPS URL. The choice applies to one Runner. To change it, create a new
+Runner. Neither endpoint changes to the other transport on failure.
+
+Use a regular account on Linux with an active systemd user session or a
+logged-in macOS desktop account. The installer supports amd64 and arm64.
+It needs Bash, curl, tar, install, sed, awk, grep, mktemp and sha256sum or
+shasum. The machine needs HTTPS access to raw.githubusercontent.com, GitHub
+Releases and its asset hosts. It needs no public Dex endpoint, VPN,
+preinstalled agent or local relay configuration.
+
+1. Enter a name and select Tailcat. Open Advanced settings to set a fixed ID
+   or description. Get the private install command. Work can use this
+   account's files and credentials.
+2. Open a trusted Bash session without recording or clipboard sync. Run
+   `set +o history; set +x` **before** you paste. Bash can save a command
+   before it runs. Paste the command once without sudo. Clear the clipboard
+   and close the private shell. Never put the command in a ticket, a shell
+   argument or a build log.
+3. Check the Runner in Dex. Both hosts need access to the same DERP relay
+   for setup. Tailcat uses direct UDP when possible. Otherwise it uses DERP.
+   Public relays have rate limits and no uptime guarantee. The operator can
+   withdraw access. Get network administrator approval on managed networks.
+
+Dex supplies the release tag and the SHA-256 of its embedded installer.
+The command checks the script from that tag. The script detects the platform,
+checks the release archive against checksums.txt from the same release and
+checks the agent version and Tailcat support. This trusts Dex and the GitHub
+release publisher. Only the local enrollment needs the address and code.
+The installer registers and starts a systemd user service or a LaunchAgent.
+On Linux it requests linger so the agent can run after logout.
+
+If the matching tag, archive or checksum is missing or invalid, stop.
+Do not substitute a different release. Development builds and older servers
+without installer metadata require manual installation. Use a verified
+Tailcat-capable binary from the same build on PATH. Select Manual installation
+and run its private command with the same precautions. Leave the process in
+the foreground. The manual command does not register a service.
+
+The private installer refuses an existing agent binary, service or enrolled
+device at the installation paths. Keep existing HTTPS services in place.
+Use another machine or account for a separate installation. A failed
+pairing removes the new binary and service file. Check relay access and get
+a fresh command. If startup fails after pairing, keep the device state.
+On Linux run `systemctl --user daemon-reload` and
+`systemctl --user enable --now dex-agent.service`. On macOS log out and
+back in to load the LaunchAgent. Check the service log before you retry.
+
+WireGuard authenticates Dex with the server key in the address. The tunnel
+does not use a second TLS certificate. Dex stores the server key, shared
+secret and relay region in control storage. The first enrollment selects
+the region. The agent keeps its address and token in private machine state.
+Protect database backups and the install command. The code expires in
+10 minutes. The shared address does not expire. Revocation ends the session
+and invalidates the machine token. It cannot remove a shared address from a
+machine. To replace a compromised address, revoke all Tailcat enrollments,
+stop Dex, back up control storage, remove the singleton row from
+`tailcat_server`, restart Dex and enroll each machine again.
+
+If the Runner is offline, check the agent log and relay access on both hosts.
+Dex cannot determine the cause of a remote outage from a missing session.
+Self-update uses the tunnel. If a Tailcat wire change prevents setup,
+transfer a verified matching agent again. The HTTPS installer below only
+applies to HTTPS Runners.
 
 ## Put Dex behind HTTPS
 

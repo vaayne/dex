@@ -13,6 +13,7 @@ test("adds an Outbound Machine and waits for it in the same drawer", async ({ ap
 
   const name = `VM ${Date.now()}`;
   await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByText("Advanced settings").tap();
   await dialog.getByLabel("Description").fill("Use for macOS builds");
   await dialog.getByRole("button", "Get install command", { exact: true }).tap();
 
@@ -287,5 +288,66 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     expect(moved.thinkingLevel).toBe("");
   } finally {
     await fetch(runners + "/" + id, { method: "DELETE" });
+  }
+});
+
+test("Tailcat keeps the install command private and explains an offline machine", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/settings/runners");
+  const api = new URL("/api/settings/runners", await browser.url());
+
+  if (api.hostname !== "127.0.0.1") throw new Error("Use the local test server");
+
+  const name = `Private ${Date.now()}`;
+  const pairing = "**/api/settings/runners/*/pairing";
+  const dialog = screen.getByRole("dialog");
+
+  // Use a synthetic enrollment response so this browser test never selects a public relay.
+  await browser.route(pairing, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        code: "A".repeat(26),
+        tailcatAddress: "tcTestPrivateAddress",
+        installerTag: "v1.2.3",
+        installerSHA256: "a".repeat(64),
+      }),
+    }),
+  );
+
+  try {
+    await screen.getByRole("button", "Add Runner").tap();
+    await dialog.getByRole("button", /Connect a Machine/).tap();
+    await expect(dialog.getByRole("button", "HTTPS")).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByLabel("Description")).not.toBeVisible();
+    await dialog.getByRole("button", /Tailcat/).tap();
+    await expect(dialog.getByText(/without a public IP/)).toBeVisible();
+    await dialog.getByText("Network requirements and limits").tap();
+    await expect(dialog.getByText(/never switches to HTTPS/)).toBeVisible();
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    await dialog.getByRole("button", "Get install command", { exact: true }).tap();
+    await expect(dialog.getByRole("button", "Copy install command")).toBeVisible();
+    await dialog.getByText("Manual installation").tap();
+    await expect(dialog.getByRole("button", "Copy manual command")).toBeVisible();
+    await expect(
+      dialog.getByText(/tcTestPrivateAddress|AAAAAAAAAAAAAAAAAAAAAAAAAA|dex-agent enroll/),
+    ).toHaveCount(0);
+    await dialog.getByRole("button", "Done").tap();
+
+    const row = screen.getByRole("button", `Edit ${name}`, { exact: true });
+
+    await expect(row).toContainText("Tailcat");
+    await row.tap();
+    await expect(dialog.getByText(/Check dex-agent and relay access/)).toBeVisible();
+  } finally {
+    await browser.unroute(pairing);
+    const { runners } = await (await fetch(api)).json();
+    const saved = runners.find((r: { name: string }) => r.name === name);
+
+    if (saved) await fetch(`${api}/${saved.id}`, { method: "DELETE" });
   }
 });

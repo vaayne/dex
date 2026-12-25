@@ -89,6 +89,11 @@ var errInvalid = errors.New("invalid request")
 // cfg.Token when it is set. It refuses cross-site writes, so a web page in the user's browser
 // cannot send messages or change settings, and cannot sign in.
 func New(cfg Config) http.Handler {
+	return NewWithContext(context.Background(), cfg)
+}
+
+// NewWithContext uses the application lifetime during listener startup.
+func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	if cfg.Changes == nil {
 		cfg.Changes = new(change.Broker)
 	}
@@ -154,16 +159,18 @@ func New(cfg Config) http.Handler {
 	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
 	if cfg.CLIMCP != nil {
 		mux.Handle(engine.CLIMCPPath, cfg.CLIMCP)
-		mux.Handle("POST /machine/{id}/mcp", cfg.CLIMCP)
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 	// A machine reads these paths before it has a token, and it authenticates with its own
 	// token afterwards, so they sit outside the admin API.
-	mux.HandleFunc("POST /machine/{id}/pair", h.machinePair)
-	mux.HandleFunc("GET /machine/{id}/connect", h.machineConnect)
-	mux.HandleFunc("GET /machine/{id}/release/{file}", h.machineRunnerRelease)
+	h.machineRoutes(mux, false)
+	if h.Runners != nil {
+		if _, err := h.Runners.StartTailcat(ctx, h.tunnelRoutes(), false); err != nil {
+			slog.Warn("Tailcat listener unavailable; check control storage and DERP")
+		}
+	}
 	mux.HandleFunc("GET "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
 	mux.HandleFunc("POST "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
 	mux.HandleFunc("GET /install-machine.sh", h.machineFile)
