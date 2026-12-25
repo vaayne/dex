@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json/v2"
 	"log/slog"
+	"slices"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
@@ -55,11 +56,16 @@ func normalMacWindowFrame(frame core.WindowFrame) bool {
 }
 
 func macWindowFrameOnDisplay(frame core.WindowFrame, displays []core.DisplayInfo) (core.WindowFrame, bool) {
+	fitsMinimum := func(display core.DisplayInfo) bool {
+		size := display.VisibleFrame.Size
+		return size == mainWindowConstraints.Clamp(size)
+	}
+	hasFittingDisplay := slices.ContainsFunc(displays, fitsMinimum)
 	var primary, closest core.Bounds
 	var largestOverlap core.Points
 	for _, display := range displays {
 		area := display.VisibleFrame
-		if area.Size.Width <= 0 || area.Size.Height <= 0 {
+		if area.Size.Width <= 0 || area.Size.Height <= 0 || (hasFittingDisplay && !fitsMinimum(display)) {
 			continue
 		}
 		if display.Main || primary.Size.Width == 0 {
@@ -72,6 +78,9 @@ func macWindowFrameOnDisplay(frame core.WindowFrame, displays []core.DisplayInfo
 			largestOverlap, closest = overlap, area
 		}
 	}
+	// Match the host's minimum before positioning so it cannot expand the frame past the screen edge.
+	size := mainWindowConstraints.Clamp(core.Size{Width: frame.Width, Height: frame.Height})
+	frame.Width, frame.Height = size.Width, size.Height
 	if largestOverlap > 0 {
 		return frame.Within(closest), true
 	}

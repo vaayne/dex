@@ -39,6 +39,8 @@ const (
 	online
 )
 
+var mainWindowConstraints = core.WindowConstraints{MinWidth: 760, MinHeight: 520}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == cliproc.CLIMCPBridge {
 		if err := runCLIMCPBridge(); err != nil {
@@ -50,7 +52,7 @@ func main() {
 	widget.OnAction(dispatchWidgetAction)
 	options := []nsgo.Option{
 		nsgo.WindowSize(1120, 760),
-		nsgo.WindowConstraints(core.WindowConstraints{MinWidth: 760, MinHeight: 520}),
+		nsgo.WindowConstraints(mainWindowConstraints),
 	}
 	if runtime.GOOS == "darwin" {
 		options = append(options, nsgo.WindowTitleBar(core.TitleBarHidden, macTitleBarHeight))

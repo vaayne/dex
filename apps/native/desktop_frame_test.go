@@ -49,30 +49,41 @@ func TestUserRestoresMacWindowWithinTheAvailableDisplay(t *testing.T) {
 		name     string
 		displays []core.DisplayInfo
 		want     core.WindowFrame
+		saved    string
 	}{
 		{"partly outside the second display", []core.DisplayInfo{primary, secondary},
-			core.WindowFrame{X: 1590, Y: 90, Width: 850, Height: 580, Move: true}},
+			core.WindowFrame{X: 1590, Y: 90, Width: 850, Height: 580, Move: true}, saved},
 		{"after the second display is disconnected", []core.DisplayInfo{primary},
-			core.WindowFrame{X: 295, Y: 159, Width: 850, Height: 580, Move: true}},
+			core.WindowFrame{X: 295, Y: 159, Width: 850, Height: 580, Move: true}, saved},
 		{"on a larger second display", []core.DisplayInfo{primary, {
 			VisibleFrame: core.Bounds{Origin: core.Point{X: 1440, Y: 24}, Size: core.Size{Width: 1100, Height: 700}},
-		}}, frame},
+		}}, frame, saved},
+		{"after the second display becomes too narrow", []core.DisplayInfo{primary, {
+			VisibleFrame: core.Bounds{Origin: core.Point{X: 1440, Y: 24}, Size: core.Size{Width: 720, Height: 1200}},
+		}}, core.WindowFrame{X: 295, Y: 159, Width: 850, Height: 580, Move: true}, saved},
+		{"with a saved frame below the minimum near the right and bottom edges", []core.DisplayInfo{primary},
+			core.WindowFrame{X: 680, Y: 354, Width: 760, Height: 520, Move: true},
+			`{"X":1340,"Y":794,"Width":100,"Height":80,"Move":true}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env.Displays = tc.displays
 			env.WindowFrame = core.WindowFrame{}
 			env.Maximized = false
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				if err := cx.Storage().SetItem("dex.macWindowFrame", saved); err != nil {
+				if err := cx.Storage().SetItem("dex.macWindowFrame", tc.saved); err != nil {
 					t.Fatal(err)
 				}
 				setupMacDesktop(cx, func() bool { return false }, func(string) {}, func() {}, func() {})
 				return core.View{}
 			}, nsgotest.Environment(env))
-			if !slices.ContainsFunc(app.Window, func(w nsgotest.WindowRequest) bool {
-				return w.Action == nsgotest.WindowSetFrame && w.Frame == tc.want
-			}) {
-				t.Fatalf("main window did not restore to %+v", tc.want)
+			index := slices.IndexFunc(app.Window, func(w nsgotest.WindowRequest) bool {
+				return w.Action == nsgotest.WindowSetFrame
+			})
+			if index < 0 {
+				t.Fatalf("no restored main window frame, want %+v", tc.want)
+			}
+			if got := app.Window[index].Frame; got != tc.want {
+				t.Fatalf("restored main window frame = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
