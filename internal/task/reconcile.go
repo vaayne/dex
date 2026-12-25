@@ -28,14 +28,14 @@ func AttentionWakePrefix(taskID string, generation int64) string {
 }
 
 // Work is the projection of durable work in one Task generation. Blockers
-// remain separate so a blocked card does not appear to be running.
+// remain separate so a dependency does not hide active delivery.
 type Work struct {
 	sqlc.CountTaskWorkRow
 	Blockers []Blocker
 }
 
 func (w Work) live() bool {
-	return w.Decisions+w.Workers+w.Queued+w.Processes+w.Monitors > 0
+	return w.Decisions+w.Workers+w.Queued+w.Processes > 0
 }
 
 func needsAttention(t sqlc.Task) bool {
@@ -47,28 +47,28 @@ func (w Work) State(t sqlc.Task) string {
 	switch {
 	case t.Status != StatusInProgress && t.Status != StatusInReview:
 		return ""
-	case needsAttention(t):
-		return "needs_attention"
 	case t.Status == StatusInReview:
 		return "review"
 	}
-	for _, b := range w.Blockers {
-		if b.Kind == "question" {
-			return "needs_input"
-		}
-	}
 	switch {
-	case len(w.Blockers) > 0:
-		return "waiting"
 	case w.Decisions > 0:
 		return "deciding"
-	case w.Workers+w.Processes+w.Monitors > 0:
+	case w.Workers+w.Processes > 0:
 		return "working"
 	case w.Queued > 0:
 		return "queued"
-	default:
+	case needsAttention(t):
 		return "needs_attention"
 	}
+	for _, b := range w.Blockers {
+		if b.Kind == "wait" {
+			return "waiting"
+		}
+	}
+	if len(w.Blockers) > 0 {
+		return "needs_input"
+	}
+	return "needs_attention"
 }
 
 func InspectWork(ctx context.Context, q *sqlc.Queries, t sqlc.Task, exclude ...string) (Work, error) {
@@ -123,9 +123,6 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 		return err
 	}
 	return scheduler.DispatchDue(ctx, tasks, func(ctx context.Context, snapshot sqlc.Task) error {
-		if snapshot.ExternalWait != "" {
-			return s.checkWait(ctx, snapshot, at)
-		}
 		// Commit each Task independently. A new generation or progress update
 		// can move the check between the indexed scan and this writer.
 		err := s.write(ctx, func(l *Ledger, _ int64) error {
@@ -136,7 +133,7 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 			if err != nil {
 				return err
 			}
-			if current.ExternalWait != "" || current.Generation != snapshot.Generation || !current.NextCheckAt.Valid || current.NextCheckAt.Int64 > at {
+			if current.Generation != snapshot.Generation || !current.NextCheckAt.Valid || current.NextCheckAt.Int64 > at {
 				return nil
 			}
 			return l.reconcile(ctx, current, at, true, "")
@@ -202,10 +199,12 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 				}
 			}
 		}
-		if due {
-			return setCheck(next, t.AttentionReason)
+		if !work.live() {
+			if work.State(t) == "needs_input" {
+				return setCheck(next, "")
+			}
+			return setCheck(sql.NullInt64{}, "")
 		}
-		return nil
 	}
 	if !work.live() {
 		message := "Task delivery stopped without finishing or opening a blocker."

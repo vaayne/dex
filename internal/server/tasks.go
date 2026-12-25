@@ -92,7 +92,6 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 		return nil, errInvalid
 	}
 	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
-		ExternalWait: (*tasksvc.ExternalWait)(b.ExternalWait), ResumeExternal: b.ResumeExternal != nil && *b.ResumeExternal,
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
 		Revision:       rev,
 		DeliveryAction: stringValue(b.DeliveryAction),
@@ -222,11 +221,16 @@ func taskBlockers(blocks []tasksvc.Blocker) []api.TaskBlocker {
 	out := make([]api.TaskBlocker, len(blocks))
 	for i, b := range blocks {
 		out[i] = api.TaskBlocker{
-			ExternalWait: (*api.ExternalWait)(b.ExternalWait), NextCheckAt: nonzero(b.NextCheckAt), CheckError: optional(b.CheckError),
+			Reason: optional(b.Reason), SessionId: nonzero(b.SessionID),
+			NextCheckAt: nonzero(b.NextCheckAt), CheckError: optional(b.CheckError),
 			Kind: api.TaskBlockerKind(b.Kind), MonitorId: optional(b.MonitorID),
 			Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),
 			ObjectKey: optional(b.ObjectKey), EventType: optional(b.EventType),
 			QuestionId: optional(b.QuestionID), Question: optional(b.Question),
+		}
+		if b.Check {
+			out[i].Check = new(true)
+			out[i].IntervalSeconds = new(b.IntervalSeconds)
 		}
 	}
 	return out

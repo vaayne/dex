@@ -168,11 +168,10 @@ func TestUserTaskWaitClearsWhenEventArrives(t *testing.T) {
 	}, &target, http.StatusCreated)
 	waitQuiet(t, sessionDB(t, d))
 	sid := *target.ResponsibleSessionId
-	deadline := time.Now().Add(time.Hour).UnixMilli()
 	var m api.Monitor
 	taskToolJSON(t, d, sid, "monitor_create", map[string]any{
 		"namespace": "source:ci-local", "objectType": "pull", "objectKey": "42",
-		"eventType": "check.success", "revision": "sha-1", "deadlineAt": deadline,
+		"eventType": "check.success", "revision": "sha-1", "wait": true, "prompt": "CI success",
 	}, &m)
 	monID := strings.TrimPrefix(m.Id, "schedule-")
 

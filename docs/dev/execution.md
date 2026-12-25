@@ -176,6 +176,10 @@ process supervisor; neither can act on another Session's Monitor.
 
 `monitor_create` takes no kind. The arguments select it:
 
+- `wait: true` and a `prompt` register a [Task dependency](tasks.md#monitor-dependencies).
+  Manual waits have no timer. A trusted Event or a delivery check can
+  release the dependency. Checks default to one day and have no run cap.
+  Exit 75 permits a retry. An uncertain result pauses the check.
 - a `prompt` with `at` or `delaySeconds` queues the prompt when due.
 - `command` with `at` or `delaySeconds` runs on schedule and delivers the
   prompt on a trigger.
@@ -183,7 +187,7 @@ process supervisor; neither can act on another Session's Monitor.
 - a trusted Event condition waits for an exact event. See
   [Tasks](tasks.md#waits-progress-clock-and-main-wakes).
 
-For a reminder or check, set `prompt` and exactly one of `at` or `delaySeconds`.
+For an ordinary reminder or check, set `prompt` and exactly one of `at` or `delaySeconds`.
 Repeated checks use
 `maxRuns` (1–100), `intervalSeconds` (60–604800 for multiple runs), and
 optional `expiresAt`. Repeated and script Monitors can live for at most seven
@@ -197,7 +201,7 @@ The scheduler checks due rows in `control.sqlite` (`monitors`) in one serial
 batch. A script uses the Session's Bash environment, Runner, and project.
 It has 20 seconds and 16 KiB of combined output. Exit `0` records a baseline
 on first success and queues a prompt only when the output hash changes. Exit
-`10` queues a terminal prompt even if the hash did not change. Any other
+`10` queues a terminal prompt even if the hash did not change. For ordinary checks, any other
 exit, timeout, or excess output stops the Monitor with a failure. Dex keeps
 the hash, not the raw output. Each attempt counts. Checks do not overlap,
 and Dex does not replay missed intervals.

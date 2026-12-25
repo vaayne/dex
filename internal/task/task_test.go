@@ -397,16 +397,6 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 	}
 	assertBlockers("schedule-wait-open", map[string]bool{"delivery-question": true, "child-question": true})
 
-	waiting, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{ExternalWait: &tasksvc.ExternalWait{Target: "Reviewer", Reason: "Approval"}})
-	if err != nil || len(waiting.Blockers) != 4 {
-		t.Fatalf("wait: %+v %v", waiting.Blockers, err)
-	}
-	resumed, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{ResumeExternal: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	task = resumed.Task
-	assertBlockers("schedule-wait-open", map[string]bool{"delivery-question": true, "child-question": true})
 	closed, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusDone)})
 	if err != nil || len(closed.Blockers) != 0 {
 		t.Fatalf("closed Task blockers = %d, err = %v; want 0, nil", len(closed.Blockers), err)

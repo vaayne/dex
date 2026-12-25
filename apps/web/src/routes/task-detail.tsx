@@ -11,7 +11,14 @@ import {
   listBotsOptions,
   listSessionMonitorsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import { createTaskEntry, sendMessage, stopSessionMonitor, updateTask } from "../api/generated/sdk.gen";
+import {
+  createSessionMonitor,
+  updateSessionMonitor,
+  createTaskEntry,
+  sendMessage,
+  stopSessionMonitor,
+  updateTask,
+} from "../api/generated/sdk.gen";
 import type {
   Bot,
   TaskDetail,
@@ -34,7 +41,7 @@ import { VersionCard } from "../components/bot/version-card";
 import { taskDeliverables, type VersionRef } from "../lib/tools";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
+import { StatusBadge } from "../components/ui/status-badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,9 +56,8 @@ import { useAttachments } from "../lib/attachments";
 import { BotContext } from "../lib/bot-scope";
 import { invalidateTasks } from "../lib/change-stream";
 import {
-  waitLabel,
+  taskPrimaryStatus,
   waitDescription,
-  boardState,
   isClosed,
   isLongBrief,
   latestTaskSession,
@@ -65,8 +71,6 @@ import { cn, newId } from "../lib/utils";
 class TaskConflict extends Error {}
 
 type ActiveDialog = "rename" | null;
-
-type TaskPrimaryStatus = { status: StatusBadgeStatus; label: string };
 
 export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   return <TaskDetailPane taskKey={taskKey} />;
@@ -201,16 +205,7 @@ function TaskWorkspace({
 
   const mainColumn = (
     <div className="min-w-0 space-y-6">
-      <BlockerActionCard detail={detail} />
-      {task.status === "in_progress" && task.responsibleSessionId ? (
-        <ExternalWaitForm
-          key={task.key}
-          task={task}
-          pending={patchTask.isPending}
-          save={(changes) => patchTask.mutateAsync(changes)}
-        />
-      ) : null}
-
+      <BlockerActionCard key={task.key} detail={detail} />
       <TaskBriefCard task={task} />
 
       <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
@@ -321,27 +316,6 @@ function statusDotClass(status: TaskStatus) {
   if (status === "ready") return "size-2 shrink-0 rounded-full border-[1.5px] border-foreground/65";
 
   return "size-2 shrink-0 rounded-full bg-muted-foreground/40";
-}
-
-function taskPrimaryStatus(task: TaskSummary): TaskPrimaryStatus {
-  // Closed states win over live work states, and blocked work becomes the primary status tone.
-  if (isClosed(task.status)) return { status: task.status, label: statusLabel[task.status] };
-
-  if (task.blocked) return { status: "blocked", label: waitLabel(task) };
-
-  if (task.workState) {
-    const label = boardState(task.workState);
-
-    if (label === "In progress") return { status: "in_progress", label };
-
-    if (label === "In review") return { status: "in_review", label };
-
-    if (label === "Blocked") return { status: "blocked", label };
-
-    return { status: "needs_attention", label };
-  }
-
-  return { status: task.status, label: statusLabel[task.status] };
 }
 
 function TaskPropertyStrip({
@@ -581,129 +555,6 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
   );
 }
 
-function ExternalWaitForm({
-  task,
-  pending,
-  save,
-}: {
-  task: TaskSummary;
-  pending: boolean;
-  save: (changes: TaskUpdate) => Promise<void>;
-}) {
-  const blocker = task.blockers?.find((b) => b.kind === "external");
-  const wait = blocker?.externalWait;
-  const [editing, setEditing] = useState(false);
-  const [policy, setPolicy] = useState(wait?.namespace ? "event" : wait?.pullRequest ? "pr" : "manual");
-
-  return (
-    <section aria-label="External wait" className="space-y-3 text-sm">
-      {blocker ? <p className="wrap-anywhere">{waitDescription(blocker)}</p> : null}
-      {!editing ? (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            disabled={pending}
-            onClick={() => {
-              setPolicy(wait?.namespace ? "event" : wait?.pullRequest ? "pr" : "manual");
-              setEditing(true);
-            }}
-          >
-            {wait ? "Edit wait" : "Wait for external progress"}
-          </Button>
-          {wait ? (
-            <Button disabled={pending} onClick={() => void save({ resumeExternal: true }).catch(() => {})}>
-              Resume delivery
-            </Button>
-          ) : null}
-        </div>
-      ) : (
-        <form
-          className="grid gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            const value = (key: string) => String(data.get(key) ?? "").trim();
-
-            const source =
-              policy === "event"
-                ? {
-                    namespace: value("namespace"),
-                    eventType: value("eventType"),
-                    objectKey: value("objectKey"),
-                    objectType: value("objectType"),
-                    revision: value("revision"),
-                  }
-                : policy === "pr"
-                  ? { pullRequest: value("pullRequest"), intervalHours: Number(value("intervalHours")) }
-                  : {};
-
-            void save({ externalWait: { target: value("target"), reason: value("reason"), ...source } }).then(
-              () => setEditing(false),
-              () => {},
-            );
-          }}
-        >
-          <label>
-            Waiting for
-            <Input name="target" required maxLength={512} defaultValue={wait?.target} />
-          </label>
-          <label>
-            Reason
-            <Input name="reason" required maxLength={2048} defaultValue={wait?.reason} />
-          </label>
-          <label>
-            Follow-up
-            <select
-              className="block w-full rounded-md border border-input bg-background p-2 dex-touch-row"
-              value={policy}
-              onChange={(e) => setPolicy(e.target.value)}
-            >
-              <option value="manual">Manual</option>
-              <option value="event">Trusted event</option>
-              <option value="pr">Public GitHub PR</option>
-            </select>
-          </label>
-          {policy === "pr" ? (
-            <>
-              <label>
-                Pull request URL
-                <Input name="pullRequest" type="url" required defaultValue={wait?.pullRequest} />
-              </label>
-              <label>
-                Hours between checks (0 turns checks off)
-                <Input
-                  name="intervalHours"
-                  type="number"
-                  required
-                  min={0}
-                  max={8760}
-                  defaultValue={wait?.intervalHours ?? 24}
-                />
-              </label>
-            </>
-          ) : null}
-          {policy === "event"
-            ? (["namespace", "eventType", "objectType", "objectKey", "revision"] as const).map((key) => (
-                <label key={key}>
-                  {key}
-                  <Input name={key} required maxLength={512} defaultValue={wait?.[key]} />
-                </label>
-              ))
-            : null}
-          <div className="flex gap-2">
-            <Button type="submit" disabled={pending}>
-              Save wait
-            </Button>
-            <Button type="button" variant="ghost" disabled={pending} onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-    </section>
-  );
-}
-
 function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   const client = useQueryClient();
 
@@ -732,81 +583,217 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
     },
   });
 
-  const stopWait = useMutation({
-    mutationFn: ({ botId, sessionId, monitorId }: { botId: string; sessionId: number; monitorId: string }) =>
-      stopSessionMonitor({
-        path: { botId, sessionId, monitorId },
-        throwOnError: true,
-      }),
-    onSuccess: (_, { botId, sessionId }) => {
-      playHaptic("success");
+  const [editing, setEditing] = useState(false);
+  const [event, setEvent] = useState(false);
+  const sessionId = detail.task.responsibleSessionId;
+  const botId = detail.task.assigneeBotId;
 
-      return Promise.all([
+  const save = useMutation({
+    mutationFn: async ({
+      monitorId,
+      action,
+      intervalSeconds,
+      form,
+    }: {
+      monitorId?: string;
+      action?: "resume" | "frequency" | "check";
+      intervalSeconds?: number;
+      form?: FormData;
+    }) => {
+      if (!sessionId) throw new Error("Delivery ended");
+      const path = { botId, sessionId };
+
+      if (form) {
+        const value = (key: string) => String(form.get(key) ?? "").trim();
+
+        const condition = event
+          ? {
+              namespace: value("namespace"),
+              objectType: value("objectType"),
+              objectKey: value("objectKey"),
+              eventType: value("eventType"),
+              revision: value("revision"),
+            }
+          : {};
+
+        await createSessionMonitor({
+          path,
+          body: { taskId: detail.task.key, wait: true, prompt: value("reason"), ...condition },
+          throwOnError: true,
+        });
+      } else if (monitorId && action) {
+        await updateSessionMonitor({
+          path: { ...path, monitorId },
+          body: { action, intervalSeconds },
+          throwOnError: true,
+        });
+      } else if (monitorId) {
+        await stopSessionMonitor({ path: { ...path, monitorId }, throwOnError: true });
+      }
+    },
+    onSuccess: () => {
+      setEditing(false);
+      playHaptic("success");
+    },
+    onSettled: () =>
+      Promise.all([
         invalidateTasks(client),
         refreshSessions(botId),
         client.invalidateQueries({
-          queryKey: listSessionMonitorsOptions({ path: { botId, sessionId } }).queryKey,
+          queryKey: listSessionMonitorsOptions({ path: { botId, sessionId: sessionId ?? 0 } }).queryKey,
         }),
-      ]);
-    },
+      ]),
   });
 
-  const waits = detail.blockers.filter((blocker) => blocker.kind === "wait");
+  const canCreate = detail.task.status === "in_progress" && sessionId;
+  const waits = detail.blockers.filter((b) => b.kind === "wait");
 
-  if (!detail.questions.length && !waits.length) return null;
+  if (!canCreate && !detail.questions.length && !waits.length) return null;
 
   return (
-    <section
-      aria-label={detail.task.blocked ? "Blocked" : "Questions"}
-      className="dex-group space-y-3 rounded-2xl border border-orange/30 bg-orange-tint/40 p-4 dex-touch:rounded-dex-group"
-    >
-      {waits.map((wait) => {
-        const monitorId = wait.monitorId;
-        const sessionId = detail.task.responsibleSessionId;
+    <div className="space-y-3 text-sm">
+      {canCreate && !editing ? (
+        <Button variant="secondary" disabled={save.isPending} onClick={() => setEditing(true)}>
+          Add wait
+        </Button>
+      ) : null}
+      {canCreate && editing ? (
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate({ form: new FormData(e.currentTarget) });
+          }}
+        >
+          <label>
+            Reason
+            <Input name="reason" required maxLength={1024} />
+          </label>
+          <label>
+            Dependency
+            <select
+              className="block w-full rounded-md border border-input bg-background p-2 dex-touch-row"
+              value={event ? "event" : "manual"}
+              onChange={(e) => setEvent(e.target.value === "event")}
+            >
+              <option value="manual">Manual</option>
+              <option value="event">Trusted event</option>
+            </select>
+          </label>
+          {event
+            ? (["namespace", "eventType", "objectType", "objectKey", "revision"] as const).map((key) => (
+                <label key={key}>
+                  {key}
+                  <Input name={key} required maxLength={512} />
+                </label>
+              ))
+            : null}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={save.isPending}>
+              Save wait
+            </Button>
+            <Button type="button" variant="ghost" disabled={save.isPending} onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
+      {save.error ? <Failure title="Could not update wait" error={save.error} /> : null}
+      {waits.length || detail.questions.length ? (
+        <section
+          aria-label="Dependencies"
+          className="space-y-3 rounded-2xl border border-orange/30 bg-orange-tint/40 p-4 dex-touch:rounded-dex-group"
+        >
+          {waits.map((wait) => {
+            const monitorId = wait.monitorId;
 
-        return (
-          <div
-            key={monitorId ?? `${wait.namespace}:${wait.objectType}:${wait.objectKey}:${wait.eventType}`}
-            className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground"
-          >
-            <p>
-              Waiting for <span className="font-medium">{wait.eventType}</span> on {wait.objectType}{" "}
-              {wait.objectKey} · <span className="text-muted-foreground">{wait.namespace}</span>
-            </p>
-            {monitorId && sessionId ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={stopWait.isPending}
-                onClick={() => stopWait.mutate({ botId: detail.task.assigneeBotId, sessionId, monitorId })}
-              >
-                Stop
-              </Button>
-            ) : null}
-          </div>
-        );
-      })}
-      {detail.questions.map((question) => (
-        <div key={question.id} className="space-y-2.5">
-          <p className="whitespace-pre-wrap text-sm font-medium text-foreground">{question.text}</p>
-          <div className="flex flex-wrap gap-2">
-            {Array.from(new Set(question.options)).map((text) => (
-              <Button
-                key={text}
-                variant="secondary"
-                size="sm"
-                disabled={answer.isPending}
-                onClick={() => answer.mutate({ question, text })}
-              >
-                {text}
-              </Button>
-            ))}
-          </div>
-        </div>
-      ))}
-      {stopWait.error ? <Failure title="Could not stop wait" error={stopWait.error} /> : null}
-      {answer.error ? <Failure title="Could not answer question" error={answer.error} /> : null}
-    </section>
+            return (
+              <div key={monitorId} className="space-y-2">
+                <p className="wrap-anywhere">{waitDescription(wait)}</p>
+                {monitorId && sessionId ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {wait.check ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={save.isPending}
+                          onClick={() => save.mutate({ monitorId, action: "check" })}
+                        >
+                          Check now
+                        </Button>
+                        <form
+                          className="flex flex-wrap items-center gap-2"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            save.mutate({
+                              monitorId,
+                              action: "frequency",
+                              intervalSeconds: Number(new FormData(e.currentTarget).get("interval")),
+                            });
+                          }}
+                        >
+                          <label>
+                            Seconds (0 turns checks off)
+                            <Input
+                              key={wait.intervalSeconds}
+                              name="interval"
+                              type="number"
+                              min={0}
+                              max={604800}
+                              required
+                              defaultValue={wait.intervalSeconds}
+                            />
+                          </label>
+                          <Button size="sm" type="submit" variant="secondary" disabled={save.isPending}>
+                            Set frequency
+                          </Button>
+                        </form>
+                      </>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      disabled={save.isPending}
+                      onClick={() => save.mutate({ monitorId, action: "resume" })}
+                    >
+                      Resume delivery
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={save.isPending}
+                      onClick={() => save.mutate({ monitorId })}
+                    >
+                      Stop waiting
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          {detail.questions.map((question) => (
+            <div key={question.id} className="space-y-2.5">
+              <p className="whitespace-pre-wrap text-sm font-medium text-foreground">{question.text}</p>
+              <div className="flex flex-wrap gap-2">
+                {Array.from(new Set(question.options)).map((text) => (
+                  <Button
+                    key={text}
+                    variant="secondary"
+                    size="sm"
+                    disabled={answer.isPending}
+                    onClick={() => answer.mutate({ question, text })}
+                  >
+                    {text}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {answer.error ? <Failure title="Could not answer question" error={answer.error} /> : null}
+        </section>
+      ) : null}
+    </div>
   );
 }
 

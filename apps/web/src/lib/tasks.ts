@@ -18,15 +18,15 @@ export const workLabel: Record<TaskWorkState, string> = {
   queued: "Queued",
 };
 
-export type BoardState = "In progress" | "Blocked" | "In review" | "Needs attention";
+export type BoardState = "Running" | "Queued" | "Blocked" | "In review" | "Needs attention";
 
-/** Maps the 7 stored TaskWorkState values into the 4 Board labels. */
 export function boardState(workState: TaskWorkState): BoardState {
   switch (workState) {
     case "working":
     case "deciding":
+      return "Running";
     case "queued":
-      return "In progress";
+      return "Queued";
     case "needs_input":
     case "waiting":
       return "Blocked";
@@ -35,6 +35,30 @@ export function boardState(workState: TaskWorkState): BoardState {
     case "needs_attention":
       return "Needs attention";
   }
+}
+
+type TaskPrimaryStatus = {
+  status: TaskStatus | "blocked" | "needs_attention";
+  label: string;
+};
+
+export function taskPrimaryStatus(task: TaskSummary): TaskPrimaryStatus {
+  if (isClosed(task.status) || !task.workState)
+    return { status: task.status, label: statusLabel[task.status] };
+  const label = boardState(task.workState);
+
+  if (label === "Running" || label === "Queued") {
+    return {
+      status: "in_progress",
+      label: task.attentionReason === "stalled" ? label + " · Stalled" : label,
+    };
+  }
+
+  if (label === "Blocked") return { status: "blocked", label: waitLabel(task) };
+
+  if (label === "In review") return { status: "in_review", label };
+
+  return { status: "needs_attention", label };
 }
 
 export function nextStatuses(status: TaskStatus): TaskStatus[] {
@@ -101,31 +125,35 @@ export function sortTimelineNewestFirst<T extends { seq: number }>(entries: read
   return [...entries].sort((a, b) => b.seq - a.seq);
 }
 
-export function waitLabel(task: TaskSummary) {
-  const kinds = new Set(task.blockers?.map((b) => b.kind));
+type Blocker = NonNullable<TaskSummary["blockers"]>[number];
 
-  return (
-    [kinds.has("question") && "Owner", kinds.has("external") && "External", kinds.has("wait") && "Event"]
-      .filter(Boolean)
-      .join(" + ") || "Blocked"
-  );
+export function waitKind(b: Blocker) {
+  if (b.kind === "question") return "Owner";
+
+  if (b.eventType) return "Event";
+
+  return b.check ? "Check" : "Manual";
 }
 
-export function waitDescription(b: NonNullable<TaskSummary["blockers"]>[number]) {
-  const w = b.externalWait;
+export function waitLabel(task: TaskSummary) {
+  return [...new Set(task.blockers?.map(waitKind))].join(" + ") || "Waiting";
+}
 
-  if (!w) return b.question ?? [b.eventType, b.objectType, b.objectKey].filter(Boolean).join(" ");
+export function waitDescription(b: Blocker) {
+  if (b.kind === "question") return b.question;
+  const seconds = b.intervalSeconds;
+  const frequency = seconds && seconds % 3600 === 0 ? `${seconds / 3600} h` : `${seconds} s`;
 
-  const policy = w.namespace
-    ? [w.namespace, w.eventType, w.objectType, w.objectKey, w.revision].join(" ")
-    : w.intervalHours
-      ? `Every ${w.intervalHours} h`
+  const policy = b.eventType
+    ? [b.eventType, b.objectType, b.objectKey, b.namespace].join(" ")
+    : b.check
+      ? seconds
+        ? `Every ${frequency}`
+        : "Checks off"
       : "Manual";
 
   return [
-    w.target,
-    w.reason,
-    w.pullRequest,
+    b.reason,
     policy,
     b.nextCheckAt && "Next check " + new Date(b.nextCheckAt).toLocaleString(),
     b.checkError,
@@ -139,9 +167,9 @@ export type BoardTaskGroups = {
   inReview: TaskSummary[];
   /** Open non-review tasks whose workState is needs_attention. */
   needsAttention: TaskSummary[];
-  /** Active tasks without blockers. */
+  /** Running and queued tasks, including those with dependencies. */
   inProgress: TaskSummary[];
-  /** Open tasks with blockers. */
+  /** Idle deliveries with a dependency. */
   waiting: TaskSummary[];
   /** Non-blocked ready tasks in Up Next. */
   upNextReady: TaskSummary[];
@@ -165,11 +193,11 @@ export function partitionBoardTasks(tasks: readonly TaskSummary[]): BoardTaskGro
       completed.push(task);
     } else if (task.status === "in_review") {
       inReview.push(task);
-    } else if (task.blocked) {
+    } else if (task.workState === "waiting") {
       waiting.push(task);
     } else if (task.workState === "needs_attention") {
       needsAttention.push(task);
-    } else if (task.status === "in_progress") {
+    } else if (task.status === "in_progress" && task.workState !== "needs_input") {
       inProgress.push(task);
     } else if (task.status === "ready") {
       upNextReady.push(task);

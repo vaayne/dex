@@ -346,6 +346,39 @@ func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMo
 	return api.ListSessionMonitors200JSONResponse{Monitors: out}, nil
 }
 
+func (h *handler) CreateSessionMonitor(ctx context.Context, req api.CreateSessionMonitorRequestObject) (api.CreateSessionMonitorResponseObject, error) {
+	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
+		return nil, err
+	}
+	b := req.Body
+	if b == nil {
+		return nil, errInvalid
+	}
+	a := session.MonitorSetArgs{TaskID: b.TaskId, Wait: b.Wait, Prompt: b.Prompt}
+	if b.Namespace != nil || b.EventType != nil || b.ObjectType != nil || b.ObjectKey != nil || b.Revision != nil {
+		a.Event = &session.EventMonitorArgs{Namespace: deref(b.Namespace), EventType: deref(b.EventType), ObjectType: deref(b.ObjectType), ObjectKey: deref(b.ObjectKey), Revision: deref(b.Revision)}
+	}
+	m, err := h.Sessions.CreateOwnerMonitor(ctx, botID(ctx), req.SessionId, a)
+	if err != nil {
+		return nil, taskError(err)
+	}
+	return api.CreateSessionMonitor201JSONResponse(monitorResponse(m)), nil
+}
+
+func (h *handler) UpdateSessionMonitor(ctx context.Context, req api.UpdateSessionMonitorRequestObject) (api.UpdateSessionMonitorResponseObject, error) {
+	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
+		return nil, err
+	}
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	m, err := h.Sessions.UpdateWaitMonitor(ctx, botID(ctx), req.SessionId, req.MonitorId, string(req.Body.Action), req.Body.IntervalSeconds)
+	if err != nil {
+		return nil, taskError(err)
+	}
+	return api.UpdateSessionMonitor200JSONResponse(monitorResponse(m)), nil
+}
+
 func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMonitorRequestObject) (api.StopSessionMonitorResponseObject, error) {
 	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
 		return nil, err
@@ -375,7 +408,7 @@ func (h *handler) GetSessionMonitorCommand(ctx context.Context, req api.GetSessi
 // Project the public summary explicitly. Process labels are included only when explicitly set,
 // never when falling back to historical truncated command text.
 func monitorResponse(m session.MonitorInfo) api.Monitor {
-	out := api.Monitor{Id: m.ID, Type: api.MonitorType(m.Type), State: api.MonitorState(m.State), CreatedAt: m.CreatedAt, EndedAt: m.EndedAt, ExitStatus: m.ExitStatus}
+	out := api.Monitor{Wait: new(m.Wait), Id: m.ID, Type: api.MonitorType(m.Type), State: api.MonitorState(m.State), CreatedAt: m.CreatedAt, EndedAt: m.EndedAt, ExitStatus: m.ExitStatus}
 	if m.Type == "process" {
 		if m.Label != "" && m.Label != background.CutLabel(m.Command) {
 			if folded := foldMonitorLabel(m.Label); folded != "" {
@@ -383,7 +416,9 @@ func monitorResponse(m session.MonitorInfo) api.Monitor {
 			}
 		}
 	} else {
-		out.DueAt = &m.DueAt
+		if m.DueAt > 0 {
+			out.DueAt = &m.DueAt
+		}
 		out.Prompt = &m.Prompt
 		out.IntervalSeconds = &m.IntervalSeconds
 		out.MaxRuns = &m.MaxRuns

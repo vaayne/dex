@@ -68,7 +68,7 @@ func (l *Ledger) submitReview(ctx context.Context, actor Actor, t sqlc.Task, res
 	if err != nil {
 		return t, err
 	}
-	if len(work.Blockers) > 0 || work.live() {
+	if len(work.Blockers) > 0 || work.live() || work.Monitors > 0 {
 		return t, ErrConflict
 	}
 	t, err = l.q.SetTaskAcceptance(ctx, sqlc.SetTaskAcceptanceParams{ID: t.ID, Generation: t.Generation, At: now, Result: body})

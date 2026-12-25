@@ -237,35 +237,3 @@ func monitorDueAt(ctx context.Context, t *testing.T, conn *sql.DB, id string) in
 	}
 	return due
 }
-
-func TestUserResumesExternalWaitOnTrustedEvent(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	s, tasks, conn, wakes := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
-	seedBatchBot(t, conn)
-	row, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "CI", Status: tasksvc.StatusInProgress})
-	if err != nil {
-		t.Fatal(err)
-	}
-	*wakes = nil
-	wait := tasksvc.ExternalWait{Target: "CI", Reason: "Build", Namespace: new("source:ci"), EventType: new("success"), Revision: new("rev"), ObjectType: new("pull"), ObjectKey: new("42")}
-	card, err := tasks.UpdateTask(ctx, row.ID, tasksvc.UpdateParams{ExternalWait: &wait})
-	if err != nil || card.Task.NextCheckAt.Valid {
-		t.Fatalf("event wait: %+v %v", card, err)
-	}
-	for _, key := range []string{"untrusted", "trusted", "trusted"} {
-		e := event.Event{SubscriptionID: "ci", BotID: "bot", ReceiptKey: key, ChangeKey: key, Type: "success", Revision: "rev", Objects: []event.Object{{Type: "pull", Key: "42"}}, OccurredAt: time.Now().UnixMilli(), TrustedMonitor: key == "trusted"}
-		if _, err := s.Accept(ctx, e); err != nil {
-			t.Fatal(err)
-		}
-		if err := tasks.ReconcileDue(ctx, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		if key == "untrusted" && len(*wakes) > 0 {
-			t.Fatal("untrusted event resumed delivery")
-		}
-	}
-	if len(*wakes) != 1 || (*wakes)[0] != row.ResponsibleSessionID.Int64 {
-		t.Fatalf("unexpected wakes %v", *wakes)
-	}
-}

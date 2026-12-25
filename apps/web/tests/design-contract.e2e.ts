@@ -579,7 +579,7 @@ test.describe("design contracts", () => {
         path: { botId: owner, sessionId },
         body: {
           id: randomUUID(),
-          text: 'monitor_create {"prompt":"Check the pending deliverable.","delaySeconds":600}',
+          text: 'monitor_create {"command":"tail -f /dev/null","wake":"none"}',
         },
         throwOnError: true,
       });
@@ -1458,9 +1458,13 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     await app.open(`/board/${task.key}`);
-    const status = '[data-slot="status-badge"][data-tone="accent"]';
-    await expect(browser.locator(status).filter({ hasText: "In progress" })).toBeVisible();
-    const statusRatio = await browser.evaluate(renderedContrast, { selector: status, text: "In progress" });
+    const status = '[data-slot="status-badge"][data-tone="notice"]';
+    await expect(browser.locator(status).filter({ hasText: "Needs attention" })).toBeVisible();
+
+    const statusRatio = await browser.evaluate(renderedContrast, {
+      selector: status,
+      text: "Needs attention",
+    });
 
     await app.open(`/b/${bot.id}`);
     await screen
@@ -1471,7 +1475,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(browser.locator(keyword).filter({ hasText: "const" })).toBeVisible();
     const codeRatio = await browser.evaluate(renderedContrast, { selector: keyword, text: "const" });
 
-    expectContrast(statusRatio, `${theme} In progress status`);
+    expectContrast(statusRatio, `${theme} Needs attention status`);
     expectContrast(codeRatio, `${theme} const keyword`);
   });
 

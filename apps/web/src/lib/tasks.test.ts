@@ -4,6 +4,7 @@ import {
   waitLabel,
   waitDescription,
   boardState,
+  taskPrimaryStatus,
   briefPreview,
   isLongBrief,
   latestTaskSession,
@@ -74,10 +75,23 @@ describe("sortTimelineNewestFirst", () => {
 });
 
 describe("boardState", () => {
-  it("maps the 7 stored TaskWorkState values into 4 Board labels", () => {
-    expect(boardState("working")).toBe("In progress");
-    expect(boardState("deciding")).toBe("In progress");
-    expect(boardState("queued")).toBe("In progress");
+  it("keeps stalled work visible while a dependency is pending", () => {
+    const task = makeTask({
+      key: "T-1",
+      status: "in_progress",
+      blocked: true,
+      workState: "working",
+      attentionReason: "stalled",
+    });
+
+    expect(taskPrimaryStatus(task).label).toBe("Running · Stalled");
+    expect(partitionBoardTasks([task]).inProgress).toEqual([task]);
+  });
+
+  it("maps the 7 stored TaskWorkState values into 5 Board labels", () => {
+    expect(boardState("working")).toBe("Running");
+    expect(boardState("deciding")).toBe("Running");
+    expect(boardState("queued")).toBe("Queued");
     expect(boardState("needs_input")).toBe("Blocked");
     expect(boardState("waiting")).toBe("Blocked");
     expect(boardState("review")).toBe("In review");
@@ -106,15 +120,15 @@ describe("partitionBoardTasks", () => {
       makeTask({ key: "T-1", status: "in_progress", workState: "working" }),
       makeTask({ key: "T-2", status: "in_progress", blocked: true, workState: "waiting" }),
       makeTask({ key: "T-5", status: "ready" }),
-      makeTask({ key: "T-7", status: "ready", blocked: true }),
+      makeTask({ key: "T-7", status: "in_progress", blocked: true, workState: "queued" }),
       makeTask({ key: "T-8", status: "done" }),
       makeTask({ key: "T-9", status: "cancelled" }),
     ];
 
     const groups = partitionBoardTasks(tasks);
 
-    expect(groups.inProgress.map((t) => t.key)).toEqual(["T-1"]);
-    expect(groups.waiting.map((t) => t.key)).toEqual(["T-2", "T-7"]);
+    expect(groups.inProgress.map((t) => t.key)).toEqual(["T-1", "T-7"]);
+    expect(groups.waiting.map((t) => t.key)).toEqual(["T-2"]);
     expect(groups.upNextReady.map((t) => t.key)).toEqual(["T-5"]);
     expect(groups.completed.map((t) => t.key)).toEqual(["T-8", "T-9"]);
   });
@@ -122,8 +136,10 @@ describe("partitionBoardTasks", () => {
 
 it("shows each wait and the next external check on the card", () => {
   const external = {
-    kind: "external" as const,
-    externalWait: { target: "Maintainer", reason: "Review", intervalHours: 12 },
+    kind: "wait" as const,
+    reason: "Maintainer review",
+    check: true,
+    intervalSeconds: 43200,
     nextCheckAt: 100000,
     checkError: "GitHub returned HTTP 503",
   };
@@ -132,11 +148,11 @@ it("shows each wait and the next external check on the card", () => {
     key: "T-10",
     status: "in_progress",
     blocked: true,
-    blockers: [external, { kind: "question" }, { kind: "wait" }],
+    blockers: [external, { kind: "question" }, { kind: "wait", eventType: "success" }],
   });
 
-  expect(waitLabel(task)).toBe("Owner + External + Event");
-  expect(waitDescription(external)).toContain("Maintainer · Review · Every 12 h · Next check");
+  expect(waitLabel(task)).toBe("Check + Owner + Event");
+  expect(waitDescription(external)).toContain("Maintainer review · Every 12 h · Next check");
   expect(waitDescription(external)).toContain("GitHub returned HTTP 503");
 });
 

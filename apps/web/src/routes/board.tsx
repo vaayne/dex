@@ -20,21 +20,14 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
+import { StatusBadge } from "../components/ui/status-badge";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
 import { cn } from "../lib/utils";
-import {
-  waitLabel,
-  waitDescription,
-  boardState,
-  isClosed,
-  partitionBoardTasks,
-  statusLabel,
-} from "../lib/tasks";
+import { waitKind, taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
 
 const LazyTaskDetailPane = lazy(() =>
   import("./task-detail").then((module) => ({ default: module.TaskDetailPane })),
@@ -139,7 +132,7 @@ export function BoardPage({
   const [waitFilter, setWaitFilter] = useState("");
 
   const waiting = groups.waiting.filter(
-    (item) => !waitFilter || item.blockers?.some((b) => b.kind === waitFilter),
+    (item) => !waitFilter || item.blockers?.some((b) => waitKind(b) === waitFilter),
   );
 
   const upNextCount = upNextPrimary.length;
@@ -321,9 +314,9 @@ export function BoardPage({
                     onChange={(e) => setWaitFilter(e.target.value)}
                   >
                     <option value="">All waits</option>
-                    <option value="external">External</option>
-                    <option value="question">Owner</option>
-                    <option value="wait">Event</option>
+                    <option>Manual</option>
+                    <option>Check</option>
+                    <option>Event</option>
                   </select>
                 </li>
                 {waiting.map((item) => (
@@ -713,7 +706,7 @@ function TaskRow({
   selected?: boolean;
   onSelectTask?: (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const hint = taskStatusHint(task);
+  const hint = taskPrimaryStatus(task);
 
   return (
     <li>
@@ -747,7 +740,7 @@ function TaskRow({
           {task.title}
         </span>
         {/* The section already names the normal state. Show only what differs from it. */}
-        {hint.urgent || isClosed(task.status) ? (
+        {task.status !== "ready" ? (
           <span className="max-sm:order-2 dex-touch:order-2 lg:order-2">
             <StatusBadge status={hint.status} label={hint.label} size="sm" />
           </span>
@@ -769,40 +762,6 @@ function TaskRow({
   );
 }
 
-type TaskHint = { label: string; status: StatusBadgeStatus; urgent?: boolean };
-
-function taskStatusHint(task: TaskSummary): TaskHint {
-  if (isClosed(task.status)) {
-    return { label: statusLabel[task.status], status: task.status };
-  }
-
-  if (task.blocked) {
-    return { label: waitLabel(task), status: "blocked", urgent: true };
-  }
-
-  if (task.workState) {
-    const label = boardState(task.workState);
-    const urgent = label !== "In progress";
-
-    const status: StatusBadgeStatus =
-      label === "In progress"
-        ? "in_progress"
-        : label === "In review"
-          ? "in_review"
-          : label === "Blocked"
-            ? "blocked"
-            : "needs_attention";
-
-    return { label, status, urgent };
-  }
-
-  if (task.status === "in_review") {
-    return { label: "In review", status: "in_review", urgent: true };
-  }
-
-  return { label: statusLabel[task.status], status: task.status };
-}
-
 function taskStatusDotClass(task: TaskSummary) {
   if (isClosed(task.status)) {
     return task.status === "done"
@@ -811,7 +770,7 @@ function taskStatusDotClass(task: TaskSummary) {
   }
 
   if (
-    task.blocked ||
+    task.workState === "waiting" ||
     task.workState === "needs_attention" ||
     task.workState === "needs_input" ||
     task.status === "in_review"

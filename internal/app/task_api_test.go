@@ -163,37 +163,3 @@ func TestUserChangeEventsRequireTheAccessToken(t *testing.T) {
 		t.Fatalf("authorized stream: %d %v", res.StatusCode, res.Header)
 	}
 }
-
-func TestUserWaitsForExternalReview(t *testing.T) {
-	t.Parallel()
-	// Given an active delivery.
-	d := startDex(t, t.TempDir(), "")
-	d.setModel(t, "echo")
-	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Review", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
-	conn := sessionDB(t, d)
-	waitQuiet(t, conn)
-	path := "/api/tasks/" + task.Key
-	// When the current delivery registers a wait, settlement does not arm a liveness check.
-	var info tasktools.TaskInfo
-	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]any{"id": task.Key, "externalWait": map[string]string{"target": "Maintainer", "reason": "Approval"}}, &info)
-	waitQuiet(t, conn)
-	var current api.TaskDetail
-	d.must(t, http.MethodGet, path, nil, &current)
-	if !info.Blocked || current.Task.NextCheckAt != nil || len(current.Blockers) != 1 || current.Blockers[0].ExternalWait.Reason != "Approval" {
-		t.Fatalf("delivery wait: %+v", current)
-	}
-	// When the Owner updates the wait.
-	d.must(t, http.MethodPatch, path, map[string]any{"externalWait": map[string]string{"target": "Maintainer", "reason": "Review"}}, &task)
-	// Then the same delivery can resume from a Timeline post.
-	if !task.Blocked {
-		t.Fatal("external wait missing")
-	}
-	id := *task.ResponsibleSessionId
-	d.must(t, http.MethodPost, path+"/entries", map[string]string{"content": "Approved"}, nil, http.StatusCreated)
-	var detail api.TaskDetail
-	d.must(t, http.MethodGet, path, nil, &detail)
-	if detail.Task.Blocked || *detail.Task.ResponsibleSessionId != id || detail.Task.Status != "in_progress" {
-		t.Fatalf("%+v", detail.Task)
-	}
-}

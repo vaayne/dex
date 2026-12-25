@@ -583,7 +583,7 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
     await sendDeliveryCommand(
       client,
       activeInProgress,
-      'monitor_create {"prompt":"Check the pending deliverable.","delaySeconds":600}',
+      'monitor_create {"command":"tail -f /dev/null","wake":"none"}',
     );
     await expect
       .poll(
@@ -705,26 +705,65 @@ test("waits for external progress and resumes the original delivery", async ({ a
   try {
     // The Owner can wait for a review and resume the same delivery.
     await app.open(`/board/${task.key}`);
-    await screen.getByRole("button", "Wait for external progress").click();
-    await browser.locator('input[name="target"]').fill("Maintainer");
-    await browser.locator('input[name="reason"]').fill("Review PR");
+    await screen.getByRole("button", "Add wait").click();
+    await browser.locator('input[name="reason"]').fill("Maintainer review");
     await screen.getByRole("button", "Save wait").click();
     await expect(screen.getByRole("button", "Resume delivery")).toBeVisible();
     await app.open("/board");
     const waiting = screen.getByRole("region", "Waiting", { exact: true });
-    await expect(waiting.getByRole("link", /Maintainer.*Review PR.*Manual/)).toBeVisible();
+    await expect(waiting.getByRole("link", /Maintainer.*Manual/)).toBeVisible();
     await expect(
       screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toHaveCount(0);
     const filter = screen.getByRole("combobox", "Filter waiting tasks");
-    await filter.selectOption({ value: "question" });
+    await filter.selectOption({ value: "Event" });
     await expect(waiting.getByRole("link", /Maintainer/)).toHaveCount(0);
-    await filter.selectOption({ value: "external" });
+    await filter.selectOption({ value: "Manual" });
     await waiting.getByRole("link", /Maintainer/).click();
     await screen.getByRole("button", "Resume delivery").click();
-    await expect(screen.getByRole("button", "Wait for external progress")).toBeVisible();
+    await expect(screen.getByRole("button", "Resume delivery")).toHaveCount(0);
     const resumed = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
     expect(resumed.data.task.responsibleSessionId).toBe(task.responsibleSessionId);
+  } finally {
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+  }
+});
+
+test("controls a delivery check without resuming the task", async ({ app, browser, screen }) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Check fixture", provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Check " + randomUUID(), assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  try {
+    await sendDeliveryCommand(
+      client,
+      task,
+      'monitor_create {"prompt":"Build result","command":"printf pending","wait":true,"paused":true}',
+    );
+    await app.open(`/board/${task.key}`);
+    await expect(screen.getByRole("button", "Check now")).toBeVisible();
+    await browser.locator('input[name="interval"]').fill("3600");
+    await screen.getByRole("button", "Set frequency").click();
+    await expect(screen.getByText(/Build result.*Next check/).first()).toBeVisible();
+    await screen.getByRole("button", "Check now").click();
+    await screen.getByRole("button", "Stop waiting").click();
+    await expect(screen.getByRole("button", "Stop waiting")).toHaveCount(0);
   } finally {
     await updateTask({
       client,

@@ -11,7 +11,7 @@ import (
 )
 
 const activeTaskInput = `-- name: ActiveTaskInput :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.external_wait FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
 WHERE s.id = ?1 AND s.session_id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
     AND (t.status = 'in_progress' OR (t.status = 'in_review' AND s.session_sender_id IS NOT NULL))
@@ -45,7 +45,6 @@ func (q *Queries) ActiveTaskInput(ctx context.Context, arg ActiveTaskInputParams
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }
@@ -93,7 +92,7 @@ func (q *Queries) BindTaskInput(ctx context.Context, arg BindTaskInputParams) (i
 
 const clearTaskAcceptance = `-- name: ClearTaskAcceptance :one
 UPDATE tasks SET acceptance_result = ''
-WHERE id = ?1 AND generation = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, external_wait
+WHERE id = ?1 AND generation = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type ClearTaskAcceptanceParams struct {
@@ -123,7 +122,6 @@ func (q *Queries) ClearTaskAcceptance(ctx context.Context, arg ClearTaskAcceptan
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }
@@ -180,8 +178,8 @@ func (q *Queries) CountTaskWork(ctx context.Context, arg CountTaskWorkParams) (C
 
 const fenceTaskScope = `-- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL,
-    external_wait = '', next_check_at = NULL, attention_reason = '', acceptance_result = ''
-WHERE id = ?1 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, external_wait
+    next_check_at = NULL, attention_reason = '', acceptance_result = ''
+WHERE id = ?1 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 func (q *Queries) FenceTaskScope(ctx context.Context, id string) (Task, error) {
@@ -206,7 +204,6 @@ func (q *Queries) FenceTaskScope(ctx context.Context, id string) (Task, error) {
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }
@@ -229,7 +226,7 @@ func (q *Queries) HasTaskDeliveryHistory(ctx context.Context, sessionID int64) (
 }
 
 const listDueTasks = `-- name: ListDueTasks :many
-SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, external_wait FROM tasks WHERE next_check_at <= ?1 AND status = 'in_progress'
+SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result FROM tasks WHERE next_check_at <= ?1 AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100
 `
 
@@ -261,7 +258,6 @@ func (q *Queries) ListDueTasks(ctx context.Context, at sql.NullInt64) ([]Task, e
 			&i.NextCheckAt,
 			&i.AttentionReason,
 			&i.AcceptanceResult,
-			&i.ExternalWait,
 		); err != nil {
 			return nil, err
 		}
@@ -277,11 +273,11 @@ func (q *Queries) ListDueTasks(ctx context.Context, at sql.NullInt64) ([]Task, e
 }
 
 const listTaskEventMonitors = `-- name: ListTaskEventMonitors :many
-SELECT m.id, m.operation_key, m.bot_id, m.session_id, m.root_request_id, m.source_submission_id, m.chain_depth, m.due_at, m.time_zone, m.prompt, m.state, m.fire_submission_id, m.created_at, m.updated_at, m.command, m.interval_seconds, m.max_runs, m.runs, m.expires_at, m.target_execution_id, m.target_runner_id, m.target_runner_revision, m.target_cwd, m.output_hash, m.outcome, m.running, m.check_env, m.check_vault, m.event_filter, m.kind, m.label, m.cwd, m.output_path, m.pid, m.pgid, m.process_started_at, m.timeout_ms, m.exit_status, m.reason, m.wake, m.ended_at, m.matched_event_id FROM monitors m
+SELECT m.id, m.operation_key, m.bot_id, m.session_id, m.root_request_id, m.source_submission_id, m.chain_depth, m.due_at, m.time_zone, m.prompt, m.state, m.fire_submission_id, m.created_at, m.updated_at, m.command, m.interval_seconds, m.max_runs, m.runs, m.expires_at, m.target_execution_id, m.target_runner_id, m.target_runner_revision, m.target_cwd, m.output_hash, m.outcome, m.running, m.check_env, m.check_vault, m.event_filter, m.kind, m.label, m.cwd, m.output_path, m.pid, m.pgid, m.process_started_at, m.timeout_ms, m.exit_status, m.reason, m.wake, m.ended_at, m.matched_event_id, m.wait_for, m.wait_attempt, m.wait_creator FROM monitors m
 JOIN task_inputs i ON i.submission_id = m.source_submission_id
 WHERE i.task_id = ?1
   AND i.generation = (SELECT generation FROM tasks WHERE id = ?1)
-  AND m.kind = 'event' AND m.state = 'scheduled'
+  AND (m.kind = 'event' OR m.wait_for = 1) AND m.state = 'scheduled'
 ORDER BY m.id
 `
 
@@ -337,6 +333,9 @@ func (q *Queries) ListTaskEventMonitors(ctx context.Context, taskID string) ([]M
 			&i.Wake,
 			&i.EndedAt,
 			&i.MatchedEventID,
+			&i.WaitFor,
+			&i.WaitAttempt,
+			&i.WaitCreator,
 		); err != nil {
 			return nil, err
 		}
@@ -389,31 +388,6 @@ func (q *Queries) ListTaskScopeSessions(ctx context.Context, taskID string) ([]i
 	return items, nil
 }
 
-const matchExternalWait = `-- name: MatchExternalWait :exec
-UPDATE tasks SET next_check_at = ?1
-WHERE status = 'in_progress' AND external_wait <> '' AND next_check_at IS NULL
-AND EXISTS (
-    SELECT 1 FROM events e, json_each(e.objects) o
-    WHERE e.id = ?2 AND e.trusted_bot_id = tasks.assignee_bot_id
-    AND e.namespace = (tasks.external_wait ->> 'namespace')
-    AND e.event_type = (tasks.external_wait ->> 'eventType')
-    AND e.revision = (tasks.external_wait ->> 'revision')
-    AND e.occurred_at > 0
-    AND (o.value ->> 'type') = (tasks.external_wait ->> 'objectType')
-    AND (o.value ->> 'key') = (tasks.external_wait ->> 'objectKey')
-)
-`
-
-type MatchExternalWaitParams struct {
-	Now     sql.NullInt64 `json:"now"`
-	EventID string        `json:"event_id"`
-}
-
-func (q *Queries) MatchExternalWait(ctx context.Context, arg MatchExternalWaitParams) error {
-	_, err := q.db.ExecContext(ctx, matchExternalWait, arg.Now, arg.EventID)
-	return err
-}
-
 const sessionDeliveryTask = `-- name: SessionDeliveryTask :one
 WITH RECURSIVE line(id, parent_id) AS (
     SELECT c.id, c.parent_id FROM sessions c WHERE c.id = ?1
@@ -428,7 +402,7 @@ WITH RECURSIVE line(id, parent_id) AS (
     JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
     WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
 )
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.external_wait FROM scope JOIN tasks t ON t.id = scope.task_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM scope JOIN tasks t ON t.id = scope.task_id
 ORDER BY scope.priority LIMIT 1
 `
 
@@ -456,53 +430,6 @@ func (q *Queries) SessionDeliveryTask(ctx context.Context, sessionID int64) (Tas
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
-	)
-	return i, err
-}
-
-const setExternalWait = `-- name: SetExternalWait :one
-UPDATE tasks SET external_wait = ?1, attention_reason = '',
-    next_check_at = CAST(?2 AS INTEGER)
-WHERE id = ?3 AND generation = ?4 AND status = 'in_progress'
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, external_wait
-`
-
-type SetExternalWaitParams struct {
-	ExternalWait string        `json:"external_wait"`
-	NextCheckAt  sql.NullInt64 `json:"next_check_at"`
-	ID           string        `json:"id"`
-	Generation   int64         `json:"generation"`
-}
-
-func (q *Queries) SetExternalWait(ctx context.Context, arg SetExternalWaitParams) (Task, error) {
-	row := q.db.QueryRowContext(ctx, setExternalWait,
-		arg.ExternalWait,
-		arg.NextCheckAt,
-		arg.ID,
-		arg.Generation,
-	)
-	var i Task
-	err := row.Scan(
-		&i.ID,
-		&i.AssigneeBotID,
-		&i.Title,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Number,
-		&i.Status,
-		&i.CreatorKind,
-		&i.CreatorID,
-		&i.NextEntrySeq,
-		&i.Revision,
-		&i.ResponsibleSessionID,
-		&i.Generation,
-		&i.AcceptanceCriteria,
-		&i.LastMilestoneAt,
-		&i.NextCheckAt,
-		&i.AttentionReason,
-		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }
@@ -510,7 +437,7 @@ func (q *Queries) SetExternalWait(ctx context.Context, arg SetExternalWaitParams
 const setTaskAcceptance = `-- name: SetTaskAcceptance :one
 UPDATE tasks SET acceptance_result = ?1,
     last_milestone_at = max(last_milestone_at, CAST(?2 AS INTEGER)), next_check_at = NULL, attention_reason = ''
-WHERE id = ?3 AND generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, external_wait
+WHERE id = ?3 AND generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type SetTaskAcceptanceParams struct {
@@ -547,7 +474,6 @@ func (q *Queries) SetTaskAcceptance(ctx context.Context, arg SetTaskAcceptancePa
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }
@@ -555,7 +481,7 @@ func (q *Queries) SetTaskAcceptance(ctx context.Context, arg SetTaskAcceptancePa
 const setTaskBrief = `-- name: SetTaskBrief :one
 UPDATE tasks SET acceptance_criteria = ?1,
     last_milestone_at = ?2
-WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, external_wait
+WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type SetTaskBriefParams struct {
@@ -586,7 +512,6 @@ func (q *Queries) SetTaskBrief(ctx context.Context, arg SetTaskBriefParams) (Tas
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }
@@ -617,7 +542,7 @@ const setTaskResponsibility = `-- name: SetTaskResponsibility :one
 UPDATE tasks SET responsible_session_id = ?1, attention_reason = '',
     last_milestone_at = ?2, next_check_at = ?3
 WHERE id = ?4 AND responsible_session_id IS NULL AND status = 'in_progress'
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, external_wait
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type SetTaskResponsibilityParams struct {
@@ -654,7 +579,6 @@ func (q *Queries) SetTaskResponsibility(ctx context.Context, arg SetTaskResponsi
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }
@@ -736,7 +660,7 @@ func (q *Queries) TaskDeliverySession(ctx context.Context, arg TaskDeliverySessi
 }
 
 const taskForScopedReceipt = `-- name: TaskForScopedReceipt :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.external_wait FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 WHERE i.submission_id = ?1 AND t.status = 'in_progress'
 `
 
@@ -762,7 +686,6 @@ func (q *Queries) TaskForScopedReceipt(ctx context.Context, id string) (Task, er
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }
@@ -792,8 +715,8 @@ func (q *Queries) TaskGrantSelection(ctx context.Context, arg TaskGrantSelection
 const touchTaskMilestone = `-- name: TouchTaskMilestone :one
 UPDATE tasks SET last_milestone_at = max(last_milestone_at, CAST(?1 AS INTEGER)),
     attention_reason = CASE WHEN attention_reason = 'legacy_scope_unknown' THEN attention_reason ELSE '' END,
-    next_check_at = CASE WHEN status = 'in_progress' AND external_wait = '' THEN CAST(?2 AS INTEGER) ELSE next_check_at END
-WHERE tasks.id = ?3 AND tasks.generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, external_wait
+    next_check_at = CASE WHEN status = 'in_progress' THEN CAST(?2 AS INTEGER) ELSE next_check_at END
+WHERE tasks.id = ?3 AND tasks.generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type TouchTaskMilestoneParams struct {
@@ -830,7 +753,6 @@ func (q *Queries) TouchTaskMilestone(ctx context.Context, arg TouchTaskMilestone
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
-		&i.ExternalWait,
 	)
 	return i, err
 }

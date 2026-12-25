@@ -19,6 +19,8 @@ const (
 	monitorOutputLimit  = 16 << 10
 )
 
+var ErrTemporaryCheck = errors.New("check exited with code 75")
+
 // MonitorCheck uses the same environment, directory rules, shell, and variables as Bash.
 // It does not admit a model turn and it returns no raw output or diagnostics to control.
 func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, env map[string]string, injectVault bool, verify func(context.Context) error) (digest string, terminal bool, err error) {
@@ -88,6 +90,9 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 			return "", false, context.DeadlineExceeded
 		}
 		return "", false, errors.New("check could not complete in the target environment")
+	}
+	if result.ExitCode == 75 {
+		return "", false, ErrTemporaryCheck
 	}
 	if result.ExitCode != 0 && result.ExitCode != MonitorTerminalExit {
 		return "", false, fmt.Errorf("check exited with code %d", result.ExitCode)

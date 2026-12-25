@@ -60,7 +60,7 @@ function statusMeta(status: TaskStatus, workState?: TaskWorkState, blocked?: boo
       return { label, status: "blocked", beaconTone: "blocked", textClass: "text-red" };
     }
 
-    if (label === "In progress") {
+    if (label === "In progress" || label === "Running" || label === "Queued") {
       return { label, status: "in_progress", beaconTone: "running", textClass: "text-primary" };
     }
 
@@ -256,7 +256,12 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const title = liveTask?.title ?? taskRef.title ?? key;
   const status: TaskStatus = liveTask?.status ?? taskRef.status ?? "ready";
   const workState = liveTask?.workState ?? taskRef.workState;
-  const blocked = liveTask?.blocked ?? taskRef.blocked ?? false;
+
+  const blocked =
+    status === "in_progress" && workState
+      ? workState === "waiting" || workState === "needs_input"
+      : (liveTask?.blocked ?? taskRef.blocked ?? false);
+
   const assigneeBotId = liveTask?.assigneeBotId ?? taskRef.assigneeBotId ?? currentBotId;
   const responsibleSessionId = liveTask?.responsibleSessionId ?? taskRef.responsibleSessionId;
   const latestSession = latestTaskSession(detail?.sessions);
@@ -300,7 +305,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   });
 
   function handleApprove() {
-    if (blocked && !confirmForceApprove) {
+    if ((liveTask?.blocked ?? blocked) && !confirmForceApprove) {
       setConfirmForceApprove(true);
 
       return;
@@ -357,7 +362,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className={cn("inline-flex shrink-0 items-center gap-1.5 font-medium", meta.textClass)}>
             <StatusLead status={status} beaconTone={meta.beaconTone} />
-            <span>{blocked && liveTask ? waitLabel(liveTask) : meta.label}</span>
+            <span>{blocked && liveTask?.blockers?.length ? waitLabel(liveTask) : meta.label}</span>
           </span>
 
           <span className="shrink-0 font-mono font-semibold text-muted-foreground tabular-nums">{key}</span>

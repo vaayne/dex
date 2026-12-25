@@ -169,7 +169,7 @@ func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs
 }
 
 func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdateArgs) (TaskInfo, error) {
-	p := tasksvc.UpdateParams{ExternalWait: a.ExternalWait, ResumeExternal: a.ResumeExternal, AssigneeBotID: a.AssigneeBotID}
+	p := tasksvc.UpdateParams{AssigneeBotID: a.AssigneeBotID}
 	if a.Title != "" {
 		title, err := tasksvc.Title(a.Title)
 		if err != nil {
@@ -180,7 +180,7 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 	if a.Status != "" {
 		p.Status = new(a.Status)
 	}
-	if p.ExternalWait == nil && !p.ResumeExternal && p.Title == nil && p.Status == nil && p.AssigneeBotID == nil {
+	if p.Title == nil && p.Status == nil && p.AssigneeBotID == nil {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
 	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {

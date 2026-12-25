@@ -2478,6 +2478,20 @@ paths:
         required: true
         schema: { type: string }
       - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: createSessionMonitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MonitorCreate" }
+      responses:
+        "201":
+          description: The wait Monitor.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        default: { $ref: "#/components/responses/Error" }
     get:
       operationId: listSessionMonitors
       description: List active Monitors, unknown Processes and the latest three completions.
@@ -2501,6 +2515,20 @@ paths:
         name: monitorId
         required: true
         schema: { type: string }
+    patch:
+      operationId: updateSessionMonitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MonitorUpdate" }
+      responses:
+        "200":
+          description: The wait Monitor.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: stopSessionMonitor
       description: Stop a Monitor in a writable Session.
@@ -4230,33 +4258,9 @@ components:
         assigneeBotId: { type: string }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
-    ExternalWait:
-      type: object
-      required: [target, reason]
-      properties:
-        target: { type: string, minLength: 1, maxLength: 512 }
-        reason: { type: string, minLength: 1, maxLength: 2048 }
-        pullRequest: {
-          type: string,
-          description: Public GitHub pull request URL,
-        }
-        intervalHours: {
-          type: integer,
-          format: int64,
-          minimum: 0,
-          maximum: 8760,
-          description: Default 24 for a PR. Zero disables checks.,
-        }
-        namespace: { type: string }
-        eventType: { type: string }
-        revision: { type: string }
-        objectType: { type: string }
-        objectKey: { type: string }
     TaskUpdate:
       type: object
       properties:
-        externalWait: { $ref: "#/components/schemas/ExternalWait" }
-        resumeExternal: { type: boolean }
         deliveryAction: { type: string, enum: [stop] }
         title: { type: string, minLength: 1, maxLength: 160 }
         status:
@@ -4363,8 +4367,11 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [wait, question, external] }
-        externalWait: { $ref: "#/components/schemas/ExternalWait" }
+        kind: { type: string, enum: [wait, question] }
+        reason: { type: string }
+        check: { type: boolean }
+        intervalSeconds: { type: integer }
+        sessionId: { type: integer, format: int64 }
         checkError: { type: string }
         nextCheckAt: { type: integer, format: int64 }
         monitorId: { type: string }
@@ -7109,11 +7116,30 @@ components:
           masked against Vault secrets.,
         }
 
+    MonitorCreate:
+      type: object
+      required: [taskId, wait, prompt]
+      properties:
+        taskId: { type: string }
+        wait: { type: boolean }
+        prompt: { type: string }
+        namespace: { type: string }
+        eventType: { type: string }
+        objectType: { type: string }
+        objectKey: { type: string }
+        revision: { type: string }
+    MonitorUpdate:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [resume, check, frequency] }
+        intervalSeconds: { type: integer, minimum: 0, maximum: 604800 }
     Monitor:
       type: object
       required: [id, type, state, createdAt]
       properties:
         id: { type: string }
+        wait: { type: boolean }
         type: { type: string, enum: [reminder, check, process, event] }
         state:
           type: string

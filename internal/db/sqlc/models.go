@@ -309,6 +309,9 @@ type Monitor struct {
 	Wake                 string         `json:"wake"`
 	EndedAt              sql.NullInt64  `json:"ended_at"`
 	MatchedEventID       sql.NullString `json:"matched_event_id"`
+	WaitFor              int64          `json:"wait_for"`
+	WaitAttempt          int64          `json:"wait_attempt"`
+	WaitCreator          string         `json:"wait_creator"`
 }
 
 type MonitorEventMatch struct {
@@ -558,7 +561,6 @@ type Task struct {
 	NextCheckAt          sql.NullInt64 `json:"next_check_at"`
 	AttentionReason      string        `json:"attention_reason"`
 	AcceptanceResult     string        `json:"acceptance_result"`
-	ExternalWait         string        `json:"external_wait"`
 }
 
 type TaskEntry struct {

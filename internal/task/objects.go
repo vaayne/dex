@@ -39,8 +39,12 @@ func linkObject(ctx context.Context, q *sqlc.Queries, botID, taskID, namespace s
 	return err
 }
 
+func (w Wait) ValidCondition() bool {
+	return eventKey(w.Namespace) && eventKey(w.Type) && validObject(w.Object) && eventKey(w.Revision)
+}
+
 // ValidMonitor checks the exact condition shared by Session and Task monitors.
 func (w Wait) ValidMonitor(now int64) bool {
-	return eventKey(w.Namespace) && eventKey(w.Type) && validObject(w.Object) && eventKey(w.Revision) &&
+	return w.ValidCondition() &&
 		w.Deadline > now && w.Deadline <= now+(7*24*time.Hour).Milliseconds()
 }
