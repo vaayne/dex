@@ -131,6 +131,7 @@ type CliAttempt struct {
 	Answer       sql.NullString `json:"answer"`
 	Failure      sql.NullString `json:"failure"`
 	ForkAnchor   string         `json:"fork_anchor"`
+	ProviderID   string         `json:"provider_id"`
 }
 
 type CliBinding struct {
@@ -537,9 +538,10 @@ type SubscriptionArticle struct {
 }
 
 type SystemSetting struct {
-	ID            int64         `json:"id"`
-	UpdateChannel string        `json:"update_channel"`
-	ContextWindow sql.NullInt64 `json:"context_window"`
+	ID             int64         `json:"id"`
+	UpdateChannel  string        `json:"update_channel"`
+	ContextWindow  sql.NullInt64 `json:"context_window"`
+	ProviderGroups string        `json:"provider_groups"`
 }
 
 type TailcatServer struct {

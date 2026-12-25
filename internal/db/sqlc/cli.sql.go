@@ -82,7 +82,7 @@ func (q *Queries) FinishCliAttempt(ctx context.Context, arg FinishCliAttemptPara
 }
 
 const getCliAttempt = `-- name: GetCliAttempt :one
-SELECT submission_id, answer, failure, fork_anchor FROM cli_attempts WHERE submission_id = ?
+SELECT submission_id, answer, failure, fork_anchor, provider_id FROM cli_attempts WHERE submission_id = ?
 `
 
 func (q *Queries) GetCliAttempt(ctx context.Context, submissionID string) (CliAttempt, error) {
@@ -93,6 +93,7 @@ func (q *Queries) GetCliAttempt(ctx context.Context, submissionID string) (CliAt
 		&i.Answer,
 		&i.Failure,
 		&i.ForkAnchor,
+		&i.ProviderID,
 	)
 	return i, err
 }
@@ -135,6 +136,24 @@ type ReplaceCliSessionParams struct {
 
 func (q *Queries) ReplaceCliSession(ctx context.Context, arg ReplaceCliSessionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, replaceCliSession, arg.SessionID, arg.ExternalID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setCliAttemptProvider = `-- name: SetCliAttemptProvider :execrows
+UPDATE cli_attempts SET provider_id = ?1
+WHERE submission_id = ?2 AND answer IS NULL AND failure IS NULL
+`
+
+type SetCliAttemptProviderParams struct {
+	ProviderID   string `json:"provider_id"`
+	SubmissionID string `json:"submission_id"`
+}
+
+func (q *Queries) SetCliAttemptProvider(ctx context.Context, arg SetCliAttemptProviderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCliAttemptProvider, arg.ProviderID, arg.SubmissionID)
 	if err != nil {
 		return 0, err
 	}

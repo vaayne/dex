@@ -263,6 +263,18 @@ func (c *Catalog) ModelReady(provider string) error {
 	return nil
 }
 
+// WaitProvider waits for the current provider registration to finish discovery.
+func (c *Catalog) WaitProvider(ctx context.Context, id string) error {
+	c.mu.Lock()
+	reg := c.custom[id]
+	c.mu.Unlock()
+	if reg == nil {
+		return ErrNoCLIProvider
+	}
+	_, err := reg.discovery.Wait(ctx)
+	return err
+}
+
 // Failure returns the current provider's sanitized discovery error.
 func (c *Catalog) Failure(provider string) string {
 	c.mu.Lock()

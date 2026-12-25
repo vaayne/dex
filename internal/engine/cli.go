@@ -171,7 +171,7 @@ func (a *Bots) streamCLI(ctx context.Context, botID string, model *ai.Model, tic
 		}
 	}
 	// A nil target permits receipt recovery but cannot start a turn.
-	if !isCLIModel(model) || !a.Catalog.IsCLI(ticket.routing.Provider) || model.ProviderID() != ticket.routing.Provider || model.ID != ticket.routing.ModelID {
+	if model == nil || (!isCLIModel(model) && model.ProviderMeta.API != "dex-unavailable") || !a.Catalog.IsCLI(ticket.routing.Provider) || model.ProviderID() != ticket.routing.Provider || model.ID != ticket.routing.ModelID {
 		ticket.request.Target = nil
 		model = cliBaseModel(ProviderSettings{ID: ticket.routing.Provider, API: "oar"}, ticket.routing.ModelID)
 	}
@@ -189,6 +189,7 @@ func (a *Bots) streamCLI(ctx context.Context, botID string, model *ai.Model, tic
 	a.Catalog.work.Go(func() {
 		_ = response.stream.Push(ai.StartEvent{Partial: &response.msg})
 		answer, failure := a.config.CLITurn(ctx, ticket.request, CLIStream{
+			OnProvider: func(id string) { response.msg.Provider = id },
 			OnText:     func(delta string) { response.chunk(delta, false) },
 			OnThinking: func(delta string) { response.chunk(delta, true) },
 			OnTool:     func(update CLIToolUpdate) { response.tool(durable.TaskId(ticket.request.TaskID), update) },

@@ -99,6 +99,9 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		return "", cliNotRun
 	}
 	if r := turn.receipt; r != nil {
+		if stream.OnProvider != nil && r.ProviderID != "" {
+			stream.OnProvider(r.ProviderID)
+		}
 		if r.Answer.Valid {
 			return r.Answer.String, ""
 		}
@@ -106,6 +109,43 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 	}
 	sessionID := turn.session.ID
 	s.signal(sessionID)
+	log := receiptTrace(sessionID, id)
+	var forkAnchor string
+	answer, failure = s.promptCLITurn(ctx, request, turn, stream, &forkAnchor)
+	if failure == "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+	} else if ctx.Err() != nil {
+		return "", engine.CLIUnknownOutcome
+	}
+	if err := cliWrite(s.q.FinishCliAttempt(ctx, sqlc.FinishCliAttemptParams{
+		SubmissionID: id,
+		Answer:       sql.NullString{String: answer, Valid: failure == ""},
+		Failure:      sql.NullString{String: failure, Valid: failure != ""},
+	})); err != nil {
+		receiptTrace(sessionID, id).WarnContext(ctx, "save CLI outcome", "err", err)
+		return "", engine.CLIUnknownOutcome
+	}
+	if failure == "" {
+		if forkAnchor != "" {
+			if _, err := s.q.SetCliForkAnchor(ctx, sqlc.SetCliForkAnchorParams{
+				SubmissionID: id,
+				ForkAnchor:   forkAnchor,
+			}); err != nil {
+				log.WarnContext(ctx, "save CLI fork anchor", "err", err)
+			}
+		}
+		// Only a durable answer makes the remote context safe to reuse.
+		if err := cliWrite(s.q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{SessionID: sessionID, SeenInput: request.InputID})); err != nil {
+			log.WarnContext(ctx, "save CLI context anchor", "err", err)
+		}
+	}
+	return answer, failure
+}
+
+func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest, turn cliTurn, stream engine.CLIStream, forkAnchor *string) (answer, failure string, rejected bool) {
+	sessionID, id := turn.session.ID, request.RequestID
 	log := receiptTrace(sessionID, id)
 	var hooks engine.CLITurnHooks
 	if s.cliMCP != nil {
@@ -147,9 +187,8 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			log.WarnContext(write, "save CLI usage", "err", err)
 		}
 	}
-	var forkAnchor string
 	hooks.OnForkAnchor = func(anchor string) {
-		forkAnchor = anchor
+		*forkAnchor = anchor
 	}
 	hooks.OnLiveChange = func() {
 		s.signal(sessionID)
@@ -163,37 +202,12 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			log.WarnContext(write, "save CLI instructions record", "err", err)
 		}
 	}
+	hooks.OnQuotaRejection = func() { rejected = true }
+	if stream.OnProvider != nil {
+		stream.OnProvider(request.Target.Model.Provider)
+	}
 	answer, failure = s.engine.PromptCLI(ctx, turn.pin, turn.prompt, stream, hooks)
-	if failure == "" {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-	} else if ctx.Err() != nil {
-		return "", engine.CLIUnknownOutcome
-	}
-	if err := cliWrite(s.q.FinishCliAttempt(ctx, sqlc.FinishCliAttemptParams{
-		SubmissionID: id,
-		Answer:       sql.NullString{String: answer, Valid: failure == ""},
-		Failure:      sql.NullString{String: failure, Valid: failure != ""},
-	})); err != nil {
-		receiptTrace(sessionID, id).WarnContext(ctx, "save CLI outcome", "err", err)
-		return "", engine.CLIUnknownOutcome
-	}
-	if failure == "" {
-		if forkAnchor != "" {
-			if _, err := s.q.SetCliForkAnchor(ctx, sqlc.SetCliForkAnchorParams{
-				SubmissionID: id,
-				ForkAnchor:   forkAnchor,
-			}); err != nil {
-				log.WarnContext(ctx, "save CLI fork anchor", "err", err)
-			}
-		}
-		// Only a durable answer makes the remote context safe to reuse.
-		if err := cliWrite(s.q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{SessionID: sessionID, SeenInput: request.InputID})); err != nil {
-			log.WarnContext(ctx, "save CLI context anchor", "err", err)
-		}
-	}
-	return answer, failure
+	return answer, failure, rejected
 }
 
 func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (cliTurn, error) {
@@ -216,42 +230,56 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	if request.Target == nil {
 		return turn, errCLINotRun
 	}
-	if err := checkAdmission(ctx, s.q, id); err != nil {
-		return turn, errCLINotRun
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return turn, err
 	}
+	defer func() { _ = tx.Rollback() }()
+	if receipt, err := q.GetCliAttempt(ctx, id); err == nil {
+		turn.receipt = &receipt
+		return turn, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return turn, err
+	}
+	if err := checkAdmission(ctx, q, id); err != nil {
+		return turn, err
+	}
+	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {
+		return turn, err
+	}
+	if err := q.ClaimCliAttempt(ctx, sqlc.ClaimCliAttemptParams{SubmissionID: id}); err != nil {
+		return turn, err
+	}
+	if err := tx.Commit(); err != nil {
+		return turn, err
+	}
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+	return turn, nil
+}
+
+func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, turn cliTurn, provider sqlc.Provider, pin engine.CLIBinding) (cliTurn, error) {
+	ref, conv, p := request.Ref, turn.session, turn.source
 	target := *request.Target
-	provider, err := s.q.GetProvider(ctx, target.Model.Provider)
-	if err != nil || !engine.IsCLIAPI(provider.Api) {
-		return turn, cmp.Or(err, errCLINotRun)
-	}
-	// The owner can delete a provider and add its ID again on another Runner while input waits.
-	cliRunner := cmp.Or(target.CliRunnerID, target.RunnerID)
-	if cliRunnerID(provider) != cliRunner {
-		return turn, errCLINotRun
-	}
-	var failure string
-	var replace bool
+	cliRunner := cliRunnerID(provider)
+
 	binding, err := s.q.GetCliBinding(ctx, conv.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return turn, err
 	}
 	// Slow host and context reads stay outside the control writer. Only the
 	// active native task may claim this input, and it is the only binding writer.
-	pin, err := s.engine.PinCLITurn(ctx, cliRunner, ref.BotID, conv.ID, target)
+	history, err := s.engine.CLIHistory(ctx, ref, request.InputID)
 	if err != nil {
-		failure = err.Error()
-	} else {
-		history, err := s.engine.CLIHistory(ctx, ref, request.InputID)
-		if err != nil {
-			return turn, err
-		}
-		missed, resumable := history.Since(binding.SeenInput)
-		replace = !matchesCLIBinding(binding, target, pin, provider) || !resumable
-		turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed}
-		if !replace {
-			pin.ExternalID = binding.ExternalID.String
-			pin.InstructionsHash = binding.InstructionsHash
-		}
+		return turn, err
+	}
+	missed, resumable := history.Since(binding.SeenInput)
+	replace := !matchesCLIBinding(binding, target, pin, provider) || !resumable
+	turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed}
+	if !replace {
+		pin.ExternalID = binding.ExternalID.String
+		pin.InstructionsHash = binding.InstructionsHash
 	}
 	pin.Command, pin.Runtime = provider.Command, provider.Args
 	// Keep the offline guidance in the instructions, including the fallback
@@ -286,61 +314,53 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 		return turn, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if receipt, err := q.GetCliAttempt(ctx, id); err == nil {
-		turn.receipt = &receipt
-		return turn, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return turn, err
-	}
-	if err := checkAdmission(ctx, q, id); err != nil {
+	if err := checkAdmission(ctx, q, request.RequestID); err != nil {
 		return turn, err
 	}
 	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {
 		return turn, err
 	}
-	if failure == "" && replace {
+	current, err := q.GetProvider(ctx, provider.ID)
+	if err != nil || current != provider {
+		return turn, cmp.Or(err, errors.New("the OAR provider changed before the turn"))
+	}
+	if replace {
 		if err := q.DeleteCliBinding(ctx, conv.ID); err != nil {
 			return turn, err
 		}
 		if err := q.CreateCliBinding(ctx, sqlc.CreateCliBindingParams{SessionID: conv.ID, ProviderID: target.Model.Provider, ModelID: target.Model.ModelID, Command: provider.Command, Runtime: provider.Args, RunnerID: cliRunner, HostKey: pin.HostKey, Cwd: pin.Cwd}); err != nil {
 			return turn, err
 		}
-	} else if failure == "" {
-		// Invalidate the anchor in the claim transaction, including on a crash.
+	} else {
+		// Invalidate the anchor in the binding transaction, including on a crash.
 		if err := cliWrite(q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{SessionID: conv.ID})); err != nil {
 			return turn, err
 		}
 	}
-	attempt := sqlc.ClaimCliAttemptParams{SubmissionID: id, Failure: sql.NullString{String: failure, Valid: failure != ""}}
-	if err := q.ClaimCliAttempt(ctx, attempt); err != nil {
+	if err := cliWrite(q.SetCliAttemptProvider(ctx, sqlc.SetCliAttemptProviderParams{
+		SubmissionID: request.RequestID, ProviderID: provider.ID,
+	})); err != nil {
 		return turn, err
 	}
-	if err := tx.Commit(); err != nil {
-		return turn, err
-	}
-	if failure != "" {
-		turn.receipt = &sqlc.CliAttempt{Failure: attempt.Failure}
-	}
-	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
-	return turn, nil
+	return turn, tx.Commit()
 }
 
-// CLIDetails returns reports for the effective provider and predicts a handoff.
+// CLIDetails returns the last binding and predicts a context handoff.
 // Claim checks the actual host and canonical directory before reusing a binding.
-func (s *Service) CLIDetails(ctx context.Context, c Session, botID string) (report *engine.CLIUsage, handoff bool) {
+func (s *Service) CLIDetails(ctx context.Context, c Session, botID string) (report *engine.CLIUsage, handoff bool, providerID string) {
 	report, binding, sameTarget, ok := s.cliUsage(ctx, c.ID, c.effectiveProvider, c.effectiveModelID)
 	if !ok || c.ExecutionID == 0 {
-		return report, false
+		return report, false, binding.ProviderID
 	}
 	history, err := s.engine.CLIHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)
 	if err != nil {
-		return report, false
+		return report, false, binding.ProviderID
 	}
 	_, resumable := history.Since(binding.SeenInput)
 	if !resumable {
 		report = nil
 	}
-	return report, (!sameTarget || c.Cwd != history.LastProject() || !c.Busy && !resumable) && history.HasContext()
+	return report, (!sameTarget || c.Cwd != history.LastProject() || !c.Busy && !resumable) && history.HasContext(), binding.ProviderID
 }
 
 func matchesCLIBinding(binding sqlc.CliBinding, target engine.CLITarget, pin engine.CLIBinding, provider sqlc.Provider) bool {
@@ -472,12 +492,12 @@ func (s *Service) cliUsage(ctx context.Context, id int64, providerID, modelID st
 	if err != nil || !engine.IsCLIAPI(provider.Api) {
 		return nil, binding, false, false
 	}
-	runnerID := cliRunnerID(provider)
 	binding, err = s.q.GetCliBinding(ctx, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, binding, false, false
 	}
-	sameTarget = binding.ProviderID == providerID && binding.RunnerID == runnerID &&
+	provider = s.cliBindingProvider(ctx, provider, binding)
+	sameTarget = binding.ProviderID == provider.ID && binding.RunnerID == cliRunnerID(provider) &&
 		binding.ModelID == modelID && binding.Command == provider.Command && binding.Runtime == provider.Args
 	if sameTarget && binding.UsageJson != "" {
 		_ = json.Unmarshal([]byte(binding.UsageJson), &report)

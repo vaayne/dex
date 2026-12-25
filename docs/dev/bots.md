@@ -258,3 +258,19 @@ The catalog shares one job per registration. It runs up to two probes across
 Runners and one per Runner. Manual requests promote pending jobs. When the last
 subscriber leaves, the catalog drops pending automatic jobs. An active probe
 finishes under the CLI timeout and cleans up its temporary directory.
+
+### OAR provider groups
+
+In **Settings → Providers**, add two or more accounts that use the same OAR
+runtime to a group. Select a model from any member to use the group. Dex checks
+the members in order before each turn and skips accounts that cannot run the
+selected model and effort. A current usage window at or above the group
+threshold (95% by default) or a current account rate limit skips the account.
+Unknown, expired, or reset usage does not block a turn.
+
+Dex keeps the workspace on its original Runner. A member on another Runner
+requires the Dex MCP bridge to access that workspace. Dex passes conversation
+history when it opens an OAR session with another member. After an input starts,
+Dex never sends it to another member. A synchronous, typed quota refusal permits
+another member only if Dex closes and resets the first session successfully.
+Codex through OAR 0.156.0 uses the usage check before input.

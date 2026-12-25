@@ -433,7 +433,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		config.Speech = prefs.SpeechEndpoint
 		channels.Set("telegram", telegram.New(*config, channels)) //nolint:contextcheck // Manager owns the app lifetime, not the settings request.
 	}
-	prefs = settings.New(q, native.Catalog, native, envs)
+	prefs = settings.New(conn, native.Catalog, native, envs)
 	prefs.Changes = changes
 	if err := prefs.ApplyOnePassword(ctx); err != nil {
 		return nil, err

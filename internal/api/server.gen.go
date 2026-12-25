@@ -27,6 +27,7 @@ import (
 	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/channel/telegram"
 	"github.com/vaayne/dex/internal/channel/wechat"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 )
@@ -2990,6 +2991,9 @@ type Provider struct {
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 
+// ProviderGroup defines model for ProviderGroup.
+type ProviderGroup = db.ProviderGroup
+
 // ProviderInfo defines model for ProviderInfo.
 type ProviderInfo struct {
 	Id     string  `json:"id"`
@@ -3279,9 +3283,12 @@ type Session struct {
 	Channel SessionChannel `json:"channel"`
 
 	// CliHandoff The next OAR message is expected to start a new CLI session with earlier context. Present on Session details when true.
-	CliHandoff *bool     `json:"cliHandoff,omitempty"`
-	CliUsage   *CLIUsage `json:"cliUsage,omitempty"`
-	CreatedAt  int64     `json:"createdAt"`
+	CliHandoff *bool `json:"cliHandoff,omitempty"`
+
+	// CliProviderId Provider of the latest OAR binding.
+	CliProviderId *string   `json:"cliProviderId,omitempty"`
+	CliUsage      *CLIUsage `json:"cliUsage,omitempty"`
+	CreatedAt     int64     `json:"createdAt"`
 
 	// Cwd The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
 	Cwd string `json:"cwd"`
@@ -3466,7 +3473,8 @@ type Settings struct {
 	Builtins []ProviderInfo `json:"builtins"`
 
 	// ContextWindow Default API model context window cap in tokens. Absent to use the model window.
-	ContextWindow *int `json:"contextWindow,omitempty"`
+	ContextWindow  *int            `json:"contextWindow,omitempty"`
+	ProviderGroups []ProviderGroup `json:"providerGroups"`
 
 	// Providers The providers that the user added, in the order of addition.
 	Providers []Provider `json:"providers"`
@@ -4322,6 +4330,9 @@ type WritePluginSourceParams struct {
 	Path string `form:"path" json:"path"`
 }
 
+// SetProviderGroupsJSONBody defines body for SetProviderGroups for application/json ContentType.
+type SetProviderGroupsJSONBody = []ProviderGroup
+
 // GetProviderQuotaParams defines parameters for GetProviderQuota.
 type GetProviderQuotaParams struct {
 	Mode       *GetProviderQuotaParamsMode `form:"mode,omitempty" json:"mode,omitempty"`
@@ -4548,6 +4559,9 @@ type SetPluginToolScopeJSONRequestBody = PluginToolScopeUpdate
 
 // SetPluginToolsSecretJSONRequestBody defines body for SetPluginToolsSecret for application/json ContentType.
 type SetPluginToolsSecretJSONRequestBody = PluginSecretInput
+
+// SetProviderGroupsJSONRequestBody defines body for SetProviderGroups for application/json ContentType.
+type SetProviderGroupsJSONRequestBody = SetProviderGroupsJSONBody
 
 // ListProviderModelsJSONRequestBody defines body for ListProviderModels for application/json ContentType.
 type ListProviderModelsJSONRequestBody = ProviderModelsInput
@@ -5698,6 +5712,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/plugins/{name}/tools/secrets/{secret})
 	SetPluginToolsSecret(w http.ResponseWriter, r *http.Request, name PluginName, secret PluginSecretName)
+
+	// (PUT /api/settings/provider-groups)
+	SetProviderGroups(w http.ResponseWriter, r *http.Request)
 
 	// (POST /api/settings/provider-models)
 	ListProviderModels(w http.ResponseWriter, r *http.Request)
@@ -10120,6 +10137,20 @@ func (siw *ServerInterfaceWrapper) SetPluginToolsSecret(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// SetProviderGroups operation middleware
+func (siw *ServerInterfaceWrapper) SetProviderGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetProviderGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListProviderModels operation middleware
 func (siw *ServerInterfaceWrapper) ListProviderModels(w http.ResponseWriter, r *http.Request) {
 
@@ -11046,6 +11077,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/preferences", wrapper.SetEventSubscriptionPreferences)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/retry", wrapper.RetryEventSubscriptionBatch)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/provider-groups", wrapper.SetProviderGroups)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/context-window", wrapper.SetContextWindow)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/quiet-hours", wrapper.SetQuietHours)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/onepassword", wrapper.GetOnePassword)
@@ -19440,6 +19472,53 @@ func (response SetPluginToolsSecretdefaultJSONResponse) VisitSetPluginToolsSecre
 	return err
 }
 
+type SetProviderGroupsRequestObject struct {
+	Body *SetProviderGroupsJSONRequestBody
+}
+
+type SetProviderGroupsResponseObject interface {
+	VisitSetProviderGroupsResponse(w http.ResponseWriter) error
+}
+
+type SetProviderGroups204Response struct {
+}
+
+func (response SetProviderGroups204Response) VisitSetProviderGroupsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetProviderGroups400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetProviderGroups400JSONResponse) VisitSetProviderGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProviderGroupsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetProviderGroupsdefaultJSONResponse) VisitSetProviderGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProviderModelsRequestObject struct {
 	Body *ListProviderModelsJSONRequestBody
 }
@@ -21391,6 +21470,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/plugins/{name}/tools/secrets/{secret})
 	SetPluginToolsSecret(ctx context.Context, request SetPluginToolsSecretRequestObject) (SetPluginToolsSecretResponseObject, error)
+
+	// (PUT /api/settings/provider-groups)
+	SetProviderGroups(ctx context.Context, request SetProviderGroupsRequestObject) (SetProviderGroupsResponseObject, error)
 
 	// (POST /api/settings/provider-models)
 	ListProviderModels(ctx context.Context, request ListProviderModelsRequestObject) (ListProviderModelsResponseObject, error)
@@ -25726,6 +25808,37 @@ func (sh *strictHandler) SetPluginToolsSecret(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetPluginToolsSecretResponseObject); ok {
 		if err := validResponse.VisitSetPluginToolsSecretResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetProviderGroups operation middleware
+func (sh *strictHandler) SetProviderGroups(w http.ResponseWriter, r *http.Request) {
+	var request SetProviderGroupsRequestObject
+
+	var body SetProviderGroupsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetProviderGroups(ctx, request.(SetProviderGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetProviderGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetProviderGroupsResponseObject); ok {
+		if err := validResponse.VisitSetProviderGroupsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

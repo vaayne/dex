@@ -52,7 +52,7 @@ func TestUserModelChecksDistinguishPendingDiscoveryFromInvalidModels(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bots.Close(context.WithoutCancel(t.Context())) })
-	service := New(q, bots.Catalog, nil, nil)
+	service := New(conn, bots.Catalog, nil, nil)
 	discovery, err := service.RegisterStartupProviders(t.Context())
 	if err != nil {
 		t.Fatal(err)

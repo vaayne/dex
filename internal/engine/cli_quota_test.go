@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -72,4 +73,25 @@ func newCLIRunner(t *testing.T, loginPath string) *runner.Manager {
 	}
 
 	return mgr
+}
+
+func TestUserIgnoresExpiredQuotaDuringProbeBackoff(t *testing.T) {
+	t.Parallel()
+	checked := time.Date(2026, time.December, 25, 8, 0, 0, 0, time.UTC)
+	var cache quotaCache
+	cache.record(CLIQuota{
+		Supported: true,
+		Windows:   []CLIQuotaWindow{{UsedPercent: 100, ResetsAt: checked.Add(time.Hour).Format(time.RFC3339)}},
+	}, nil, checked.UnixMilli())
+	now := checked.Add(10 * time.Minute)
+	cache.record(CLIQuota{}, errors.New("probe failed"), now.UnixMilli())
+	if !cache.fresh(now.UnixMilli(), "current") {
+		t.Fatal("expected the quota provider to be in backoff")
+	}
+	if reason := cache.snapshot.Blocked(now, 95); reason != "" {
+		t.Fatalf("an expired quota report blocked the next turn: %s", reason)
+	}
+	if reason := cache.snapshot.Blocked(now.Add(-time.Millisecond), 95); reason == "" {
+		t.Fatal("a still-current 100% quota report did not block the turn")
+	}
 }

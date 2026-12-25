@@ -33,6 +33,17 @@ func (q *Queries) GetContextWindow(ctx context.Context) (sql.NullInt64, error) {
 	return context_window, err
 }
 
+const getProviderGroups = `-- name: GetProviderGroups :one
+SELECT provider_groups FROM system_settings WHERE id = 1
+`
+
+func (q *Queries) GetProviderGroups(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, getProviderGroups)
+	var provider_groups string
+	err := row.Scan(&provider_groups)
+	return provider_groups, err
+}
+
 const getSystemSettings = `-- name: GetSystemSettings :one
 SELECT id, update_channel FROM system_settings WHERE id = 1
 `
@@ -55,6 +66,15 @@ UPDATE system_settings SET context_window = ? WHERE id = 1
 
 func (q *Queries) SetContextWindow(ctx context.Context, contextWindow sql.NullInt64) error {
 	_, err := q.db.ExecContext(ctx, setContextWindow, contextWindow)
+	return err
+}
+
+const setProviderGroups = `-- name: SetProviderGroups :exec
+UPDATE system_settings SET provider_groups = ? WHERE id = 1
+`
+
+func (q *Queries) SetProviderGroups(ctx context.Context, providerGroups string) error {
+	_, err := q.db.ExecContext(ctx, setProviderGroups, providerGroups)
 	return err
 }
 
