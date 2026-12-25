@@ -175,9 +175,9 @@ Outbox. The first input owns that row when it is a user message to the same
 peer, so its Question buttons stay attached. If the last user message
 is from Web, the answer stays in Web. A run with no user input, or an answer
 whose input order Dex cannot verify, produces no automatic channel reply.
-Reply in plain text on ordinary user turns. Use `notify_user` for a permitted
-System Turn update, a published Artifact attachment, or a progress update
-with `final=false`. Web input and `session_send` to a direct child can steer. Channel,
+On ordinary user turns, reply directly in the chat. Use `notify_user` for a
+permitted System Turn update, a published Artifact attachment, or a progress
+update with `final=false`. Web input and `session_send` to a direct child can steer. Channel,
 Automation, and Dream inputs use `followUp`.
 
 ## OAR CLI providers

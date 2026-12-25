@@ -57,8 +57,10 @@ The Web [catalog](../../apps/web/src/lib/genui/catalog.ts) generates
 `mise run generate genui` after a catalog change. A single `skill_read` returns
 the inline JSON Patch format, components and actions. The Web chat pane,
 including the pane in the native shell, renders assistant `spec` blocks outside
-compact views. Only writable chats can send replies. External messaging apps
-receive a per-turn Markdown instruction. The prompt and tools stay the same.
+compact views. Only writable chats can send replies. The shared Dex guide
+tells Dex chats, including Child sessions, to prefer GenUI proactively and
+read the reference on demand. External messaging apps receive a per-turn
+Markdown instruction. The prompt and tools stay the same.
 
 When you edit a built-in reference, put a short prose paragraph after its H1,
 before the first section. Say when to consult the reference, which action it

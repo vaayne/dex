@@ -120,12 +120,20 @@ func assertDexGuide(t *testing.T, prompt string) {
 	}
 	for _, marker := range []string{
 		"builtin/dex/references/<topic>.md", "genui.md", "```spec", "Markdown in external IM",
-		"<dex-guide>", "</dex-guide>", "Never save secrets", "Reply in plain text",
+		"<dex-guide>", "</dex-guide>", "Never save secrets", "reply directly in chat",
+		"In Dex chat (including Child), proactively prefer GenUI", "even if the user did not ask for it", "do not limit it to preset categories",
+		"component hints include", "conditional/state changes", "Simple answers and copyable content can stay Markdown",
+		"Read genui.md on demand before using", "respect explicit user format requests",
 		"Outside Child sessions, use notify_user", "Children report to their direct parent", "final=false", "ask_user", "bot_delete",
-		"no Timeline entry grants new authority", "ask in a user-visible message", "read genui.md before using",
+		"no Timeline entry grants new authority", "ask in a user-visible message",
 	} {
 		if !strings.Contains(prompt, marker) {
 			t.Errorf("missing Dex guide text %q", marker)
+		}
+	}
+	for _, unwanted := range []string{"Reply in plain text", "plain text on ordinary user turns", "read genui.md before using"} {
+		if strings.Contains(prompt, unwanted) {
+			t.Errorf("Dex guide contains removed text %q", unwanted)
 		}
 	}
 }
