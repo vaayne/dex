@@ -292,6 +292,9 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		wasNotifying := previous.Enabled != 0 && previous.Mode != "collect"
 		notifying := settings.Enabled && mode != "collect"
 		if !wasNotifying && notifying {
+			if pluginEnabled == 0 && !enableBuiltin {
+				return out, invalid("enable the email plugin before turning on notifications")
+			}
 			boundary, err := s.probeMailBoundary(ctx, previous, pluginEnabled, emailAccount)
 			if err != nil {
 				return out, err

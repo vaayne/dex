@@ -20,6 +20,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
+	"github.com/emersion/go-message/mail"
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
 	"github.com/vaayne/dex/internal/api"
@@ -59,6 +60,7 @@ type mailFixture struct {
 	server    *imapmemserver.Server
 	captured  chan string
 	failAt    atomic.Int32
+	imapDials atomic.Int32
 	pauseNext atomic.Pointer[mailSelectGate]
 }
 
@@ -112,6 +114,7 @@ func localMail(t *testing.T) *mailFixture {
 		var dest net.Addr
 		switch addr {
 		case "example.com:993":
+			f.imapDials.Add(1)
 			if f.failAt.Load() > 0 && f.failAt.Add(-1) == 0 {
 				return nil, io.ErrUnexpectedEOF
 			}
@@ -265,7 +268,8 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 		waitToolReload(t, d)
 	}
 	grant("send", "reply", "read")
-	draft := map[string]any{"account": a.Id, "to": []string{"one@example.org", "two@example.org"}, "subject": "Status", "body": "First line\n\nSecond line"}
+	const subject = "项目进度"
+	draft := map[string]any{"account": a.Id, "to": []string{"one@example.org", "two@example.org"}, "subject": subject, "body": "First line\n\nSecond line"}
 	ask := func(name string, params any) *questionView {
 		t.Helper()
 		d.setModel(t, "tool")
@@ -286,6 +290,11 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 	injected["subject"] = "Hello\r\nBcc: other@example.org"
 	if got := taskTool(t, d, sid, "email_send", injected); !strings.HasPrefix(got, "tool error:") {
 		t.Fatal(got)
+	}
+	// An encoded word in plain ASCII must not change the subject after approval.
+	injected["subject"] = "=?UTF-8?Q?Project_update?="
+	if got := taskTool(t, d, sid, "email_send", injected); !strings.HasPrefix(got, "tool error:") {
+		t.Fatalf("ambiguous MIME subject reached approval: %s", got)
 	}
 	auto := d.createAutomation(t, "Cannot approve", "email_send "+taskJSON(t, draft), "new", map[string]any{"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli()})
 	run := d.runNow(t, auto.ID)
@@ -314,8 +323,21 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 	}
 	decide(q, 0, "SMTP accepted")
 	d.answer(t, sid, q.ID, q.Options[0], http.StatusConflict)
-	if got := <-f.captured; !strings.Contains(got, "work@example.com -> one@example.org,two@example.org") || !strings.Contains(got, "First line\r\n\r\nSecond line") {
+	if !strings.Contains(q.Text, "Subject: "+subject+"\n") {
+		t.Fatal("missing subject in approval")
+	}
+	got := <-f.captured
+	if !strings.Contains(got, "work@example.com -> one@example.org,two@example.org") || !strings.Contains(got, "First line\r\n\r\nSecond line") {
 		t.Fatal(got)
+	}
+	_, data, _ := strings.Cut(got, "\n")
+	received, err := mail.CreateReader(strings.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer received.Close()
+	if decoded, err := received.Header.Subject(); err != nil || decoded != subject {
+		t.Fatalf("received subject = %q, want %q, error %v", decoded, subject, err)
 	}
 	q = ask("email_reply", map[string]string{"account": a.Id, "message": "1:1", "body": "Answer"})
 	if !strings.Contains(q.Text, "reply@example.org") || !strings.Contains(q.Text, "message0@example.org") {
@@ -539,6 +561,50 @@ func TestUserKeepsMailCollectionWhenNotificationBoundaryIsUnavailable(t *testing
 	}
 	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='new B'", a.Id); got != 1 {
 		t.Fatalf("new B notified %d times, want 1", got)
+	}
+}
+
+func TestUserCannotStartMailNotificationsWhilePluginIsOff(t *testing.T) {
+	t.Parallel()
+	// Given a paused plugin with an enabled collect subscription.
+	f := localMail(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: time.Hour})
+	_, a := createMailSubscription(t, d, f)
+	path := "/api/settings/events/" + a.Id
+	settings := api.EventSubscriptionSettings{Name: a.Name, Enabled: true, Config: a.Config}
+	d.must(t, http.MethodPut, path, settings, nil)
+	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: false}, nil)
+
+	// When only the mode changes, neither notification mode may connect to IMAP.
+	for _, mode := range []api.EventSubscriptionProcessingMode{"realtime", "scheduled"} {
+		settings.Processing = &api.EventSubscriptionProcessing{Mode: mode}
+		if mode == "scheduled" {
+			settings.Processing.IntervalSeconds = new(60)
+		}
+		status, _ := d.call(t, http.MethodPut, path, settings)
+		if n := f.imapDials.Load(); n != 0 || status != http.StatusBadRequest {
+			t.Fatalf("%s while disabled: IMAP dials = %d, status = %d, want 0 and 400", mode, n, status)
+		}
+	}
+	// Then the original settings remain in effect.
+	var current api.EventSubscription
+	d.must(t, http.MethodGet, path, nil, &current)
+	var list api.PluginList
+	d.must(t, http.MethodGet, pluginSettings, nil, &list)
+	if !current.Enabled || current.Processing.Mode != "collect" || len(list.Installed) != 1 || list.Installed[0].Enabled {
+		t.Fatal("failed edit changed the subscription or resumed the plugin")
+	}
+
+	// Explicitly enabling a disabled subscription can still resume the plugin.
+	settings.Enabled = false
+	settings.Processing = nil
+	d.must(t, http.MethodPut, path, settings, nil)
+	settings.Enabled = true
+	settings.Processing = &api.EventSubscriptionProcessing{Mode: "realtime"}
+	d.must(t, http.MethodPut, path, settings, &current)
+	d.must(t, http.MethodGet, pluginSettings, nil, &list)
+	if !list.Installed[0].Enabled || current.Processing.Mode != "realtime" || f.imapDials.Load() != 1 {
+		t.Fatal("explicit reactivation did not read the mailbox and resume notifications")
 	}
 }
 

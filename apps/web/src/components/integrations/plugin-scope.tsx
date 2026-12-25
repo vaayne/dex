@@ -34,11 +34,13 @@ export function ScopePicker({
   change,
   pending,
   name,
+  email = name === "email",
 }: {
   value: string;
   change: (id: string) => void;
   pending: boolean;
   name?: string;
+  email?: boolean;
 }) {
   const bots = useQuery(listBotsOptions());
 
@@ -63,7 +65,9 @@ export function ScopePicker({
         </Select>
       </label>
       <p className="text-muted-foreground">
-        Bots share tool settings and credentials.{" "}
+        {email
+          ? "This grants read access only. Each Bot can use only its own email subscriptions."
+          : "Bots share tool settings and credentials."}{" "}
         {name
           ? "Applying this choice replaces all individual tool selections. Event subscriptions stay unchanged."
           : "Updates keep existing access."}

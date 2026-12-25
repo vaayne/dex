@@ -355,7 +355,12 @@ function AddPlugin({
         ) : null}
         {source ? (
           !builtin || builtin.tools ? (
-            <ScopePicker value={scope} change={setScope} pending={install.isPending} />
+            <ScopePicker
+              value={scope}
+              change={setScope}
+              pending={install.isPending}
+              email={builtin?.name === "email"}
+            />
           ) : (
             <p>Events only. Add subscriptions separately.</p>
           )
@@ -559,8 +564,9 @@ function PluginRow({
                 </Select>
               </label>
               <p className="text-sm text-muted-foreground">
-                Bots share tool settings and credentials
-                {plugin.tools.identity ? " · " + plugin.tools.identity : ""}.
+                {name === "email"
+                  ? "Each subscription has its own credentials. Grant send and reply separately."
+                  : `Bots share tool settings and credentials${plugin.tools.identity ? " · " + plugin.tools.identity : ""}.`}
               </p>
               {selectedBot ? (
                 <BotPluginsWorkbench key={selectedBot} botId={selectedBot} pluginName={name} />
@@ -817,7 +823,13 @@ export function BotPluginsWorkbench({ botId, pluginName }: { botId: string; plug
                     {item.plugin}_{item.tool}
                   </p>
                   <p>{item.description}</p>
-                  {!pluginName ? (
+                  {item.plugin === "email" ? (
+                    <p className="text-muted-foreground">
+                      {item.tool === "send" || item.tool === "reply"
+                        ? "Each message requires Owner approval. Dex uses the SMTP server and credentials of this Bot’s selected subscription (smtpPassword or, if unset, password)."
+                        : "Reads local data from this Bot’s email subscriptions without a network connection or credentials."}
+                    </p>
+                  ) : !pluginName ? (
                     <>
                       <p className="text-muted-foreground">
                         Identity: {item.identity || `Shared ${item.plugin} Tools credentials`}

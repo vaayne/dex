@@ -69,6 +69,17 @@ func (m outgoingMail) preview() string {
 	return fmt.Sprintf("Send one email? Approval expires in 10 minutes.\nAccount: %s\nFrom: %s\nTo: %s\n%sSubject: %s\n\n%s", m.Account, m.From, strings.Join(m.To, ", "), reply, m.Subject, m.Body)
 }
 
+// A literal MIME encoded word can display different text after delivery.
+func validMailSubject(subject string) bool {
+	if len(subject) > 600 || strings.ContainsFunc(subject, unicode.IsControl) {
+		return false
+	}
+	var h mail.Header
+	h.SetSubject(subject)
+	decoded, err := h.Subject()
+	return err == nil && decoded == subject
+}
+
 func (s *Service) askMail(ctx context.Context, call engine.TaskContext, tool string, a mailArgs) (string, error) {
 	state, err := s.readSubscriptionState(ctx, a.Account)
 	if err != nil || !s.isBuiltin(state, "email") || state.Subscription.BotID != call.BotID || s.AskEmail == nil {
@@ -93,7 +104,7 @@ func (s *Service) askMail(ctx context.Context, call engine.TaskContext, tool str
 	} else if a.Message != "" {
 		return "", errMailAccess
 	}
-	if len(m.To) == 0 || len(m.To) > 20 || slices.ContainsFunc(m.To, func(to string) bool { return !mailAddress(to) }) || strings.ContainsFunc(m.Subject, unicode.IsControl) || len(m.Subject) > 600 || strings.TrimSpace(m.Body) == "" || len(m.Body) > 8192 || strings.ContainsAny(m.Body, "\r\x00") {
+	if len(m.To) == 0 || len(m.To) > 20 || slices.ContainsFunc(m.To, func(to string) bool { return !mailAddress(to) }) || !validMailSubject(m.Subject) || strings.TrimSpace(m.Body) == "" || len(m.Body) > 8192 || strings.ContainsAny(m.Body, "\r\x00") {
 		return "", errMailAccess
 	}
 	payload, err := json.Marshal(m)
@@ -154,7 +165,7 @@ func (s *Service) SendEmail(ctx context.Context, row sqlc.Question) string {
 	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 	var m outgoingMail
-	if json.Unmarshal([]byte(row.Approval.String), &m) != nil || m.preview() != row.Text || !s.canSend(ctx, row.BotID, m) {
+	if json.Unmarshal([]byte(row.Approval.String), &m) != nil || m.preview() != row.Text || !validMailSubject(m.Subject) || !s.canSend(ctx, row.BotID, m) {
 		return refused
 	}
 	state, err := s.readSubscriptionState(ctx, m.Account)

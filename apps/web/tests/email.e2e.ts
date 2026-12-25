@@ -33,9 +33,21 @@ test("authorizes email tools, shows the frozen message, and sends after Owner ap
   await screen.getByRole("button", "Add Plugin", { exact: true }).tap();
   const addPlugin = screen.getByRole("dialog", "Add Plugin");
   await addPlugin.getByLabel("Built-in plugin", { exact: true }).selectOption({ value: "email" });
+  const readScope = "This grants read access only. Each Bot can use only its own email subscriptions.";
+  await expect(addPlugin.getByText(readScope, { exact: false })).toBeVisible();
   await addPlugin.getByRole("button", "Install email", { exact: true }).tap();
   await expect(addPlugin).toHaveCount(0);
   await expect(screen.getByRole("switch", "Enable email", { exact: true })).toBeChecked();
+
+  await screen.getByRole("link", "Open email", { exact: true }).tap();
+  await screen.getByText("Plugin settings", { exact: true }).tap();
+  await expect(
+    screen.getByText("Each subscription has its own credentials. Grant send and reply separately.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await screen.getByRole("button", "Change tool access", { exact: true }).tap();
+  await expect(screen.getByText(readScope, { exact: false })).toBeVisible();
 
   const created = await fetch(`${origin}/api/bots`, {
     method: "POST",
@@ -106,6 +118,19 @@ test("authorizes email tools, shows the frozen message, and sends after Owner ap
   await expect(screen.getByRole("switch", "Use email_read", { exact: true })).toBeChecked();
   await expect(useSend).not.toBeChecked();
   await expect(useReply).not.toBeChecked();
+  await expect(screen.getByText("Shared email Tools credentials", { exact: false })).toHaveCount(0);
+  await expect(
+    screen.getByText(
+      "Reads local data from this Bot’s email subscriptions without a network connection or credentials.",
+      { exact: true },
+    ),
+  ).toHaveCount(3);
+  await expect(
+    screen.getByText(
+      "Each message requires Owner approval. Dex uses the SMTP server and credentials of this Bot’s selected subscription (smtpPassword or, if unset, password).",
+      { exact: true },
+    ),
+  ).toHaveCount(2);
   await useSend.tap();
   await expect(useSend).toBeChecked();
   await expect(useReply).not.toBeChecked();
