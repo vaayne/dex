@@ -69,14 +69,20 @@ func (m outgoingMail) preview() string {
 	return fmt.Sprintf("Send one email? Approval expires in 10 minutes.\nAccount: %s\nFrom: %s\nTo: %s\n%sSubject: %s\n\n%s", m.Account, m.From, strings.Join(m.To, ", "), reply, m.Subject, m.Body)
 }
 
-// A literal MIME encoded word can display different text after delivery.
+// Header folding and MIME decoding can change the subject after approval.
 func validMailSubject(subject string) bool {
 	if len(subject) > 600 || strings.ContainsFunc(subject, unicode.IsControl) {
 		return false
 	}
 	var h mail.Header
 	h.SetSubject(subject)
-	decoded, err := h.Subject()
+	raw, err := h.Raw("Subject")
+	if err != nil {
+		return false
+	}
+	var received mail.Header
+	received.AddRaw(raw)
+	decoded, err := received.Subject()
 	return err == nil && decoded == subject
 }
 

@@ -296,6 +296,18 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 	if got := taskTool(t, d, sid, "email_send", injected); !strings.HasPrefix(got, "tool error:") {
 		t.Fatalf("ambiguous MIME subject reached approval: %s", got)
 	}
+	for _, changed := range []string{" Status ", strings.Repeat("a", 64) + "  XYZ789"} {
+		// An older version could store this subject in both the preview and the payload.
+		q := ask("email_send", draft)
+		if _, err := conn.ExecContext(t.Context(), "UPDATE questions SET text=replace(text, ?, ?), approval=replace(approval, ?, ?) WHERE id=?", subject, changed, subject, changed, q.ID); err != nil {
+			t.Fatal(err)
+		}
+		decide(q, 0, "changed")
+		injected["subject"] = changed
+		if got := taskTool(t, d, sid, "email_send", injected); !strings.HasPrefix(got, "tool error:") {
+			t.Fatalf("subject %q reached approval: %s", changed, got)
+		}
+	}
 	auto := d.createAutomation(t, "Cannot approve", "email_send "+taskJSON(t, draft), "new", map[string]any{"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli()})
 	run := d.runNow(t, auto.ID)
 	settled := settledRoutine(t, d, auto.ID, run.ID)
