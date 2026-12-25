@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Copy, SquareTerminal } from "lucide-react";
 import { issueRunnerCodeMutation } from "../api/generated/@tanstack/react-query.gen";
+import type { IssueRunnerCodeResponse } from "../api/generated/types.gen";
 import { useApp } from "../lib/app-state";
-import { machineAddress, machineInstallCommand, tailcatCommand } from "../lib/runners";
+import { machineAddress, machineInstallCommand, tailcatCommand, tailcatInstallCommand } from "../lib/runners";
 import { Mono } from "./page";
 import { Button } from "./ui/button";
 import { Failure, Spinner } from "./feedback";
@@ -21,14 +22,30 @@ export function RunnerInstall({
   autoIssue?: boolean;
 }) {
   const { notify } = useApp();
-  const [issued, setIssued] = useState<{ code: string; tailcatAddress?: string } | null>(null);
+  const [issued, setIssued] = useState<IssueRunnerCodeResponse | null>(null);
 
   // Only HTTPS machines use the browser origin.
   const origin = window.location.origin;
 
+  const manual =
+    issued && tailcat ? tailcatCommand(runnerId, issued.code, issued.tailcatAddress ?? "") : null;
+
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      notify("Copied install command.");
+    } catch {
+      notify(
+        tailcat
+          ? "Allow clipboard access in a secure browser window and try again."
+          : "Copy the command from the text above.",
+      );
+    }
+  }
+
   const command = issued
     ? tailcat
-      ? tailcatCommand(runnerId, issued.code, issued.tailcatAddress ?? "")
+      ? tailcatInstallCommand(runnerId, issued)
       : machineInstallCommand(origin, runnerId, issued.code)
     : null;
 
@@ -51,18 +68,25 @@ export function RunnerInstall({
 
   return (
     <div className="flex flex-col gap-2">
-      {tailcat ? (
-        <ol className="list-decimal space-y-2 pl-5 text-sm">
-          <li>
-            Install dex-agent from the matching GitHub release or transfer a verified copy to the machine.
-          </li>
-          <li>
-            Copy the private pairing command. Run it on the target machine in a shell with history disabled.
-            Leave the agent running. Keep the address secret after the code expires.
-          </li>
-        </ol>
+      {manual ? (
+        <div className="space-y-2 text-sm">
+          {command ? (
+            <p>
+              Run once without sudo on Linux or macOS. The command downloads and verifies the matching Dex
+              release from GitHub, installs dex-agent, pairs this machine and starts a user service.
+            </p>
+          ) : (
+            <p role="alert">
+              No matching installer for this build. Use a verified agent from the same build.
+            </p>
+          )}
+          <p className="text-muted-foreground">
+            Before you paste, run <Mono>set +o history; set +x</Mono> in a private Bash session. Clear the
+            clipboard after use. Keep the address private even after the code expires.
+          </p>
+        </div>
       ) : null}
-      {issued && !command ? (
+      {issued && !command && !manual ? (
         <p role="alert">Invalid install command. Check the Runner connection mode.</p>
       ) : null}
       {command ? (
@@ -76,18 +100,7 @@ export function RunnerInstall({
                 size="sm"
                 variant="outline"
                 aria-label="Copy install command"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(command);
-                    notify("Copied install command.");
-                  } catch {
-                    notify(
-                      tailcat
-                        ? "Allow clipboard access in a secure browser window and try again."
-                        : "Copy the command from the text above.",
-                    );
-                  }
-                }}
+                onClick={() => copy(command)}
               >
                 <Copy data-icon="inline-start" /> Copy
               </Button>
@@ -100,6 +113,22 @@ export function RunnerInstall({
               <code className="block font-mono text-xs wrap-anywhere select-all">{command}</code>
             )}
           </div>
+        </div>
+      ) : null}
+      {manual ? (
+        <details className="space-y-2 text-sm" open={!command}>
+          <summary className="cursor-pointer">Manual installation</summary>
+          <p>
+            Transfer a verified dex-agent from the same build. Put it on PATH. Run the private command and
+            leave the agent in the foreground.
+          </p>
+          <Button size="sm" variant="outline" onClick={() => copy(manual)}>
+            Copy manual command
+          </Button>
+        </details>
+      ) : null}
+      {command || manual ? (
+        <div className="text-sm">
           <p className="text-muted-foreground">
             Run this on the machine within 10 minutes. Work on this Runner can read the install account's
             files and use its credentials.{" "}
@@ -125,7 +154,7 @@ export function RunnerInstall({
           {issue.isPending ? <Spinner /> : null}
           {issue.isPending
             ? "Getting install command…"
-            : command
+            : command || manual
               ? "New install command"
               : "Get install command"}
         </Button>

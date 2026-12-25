@@ -4753,6 +4753,8 @@ export type IssueRunnerCodeResponses = {
      */
     200: {
         tailcatAddress?: string;
+        installerTag?: string;
+        installerSHA256?: string;
         code: string;
     };
 };

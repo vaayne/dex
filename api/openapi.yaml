@@ -1149,6 +1149,8 @@ paths:
                 required: [code]
                 properties:
                   tailcatAddress: { type: string }
+                  installerTag: { type: string }
+                  installerSHA256: { type: string }
                   code: { type: string }
         default: { $ref: "#/components/responses/Error" }
     delete:

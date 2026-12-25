@@ -19998,8 +19998,10 @@ type IssueRunnerCodeResponseObject interface {
 }
 
 type IssueRunnerCode200JSONResponse struct {
-	Code           string  `json:"code"`
-	TailcatAddress *string `json:"tailcatAddress,omitempty"`
+	Code            string  `json:"code"`
+	InstallerSHA256 *string `json:"installerSHA256,omitempty"`
+	InstallerTag    *string `json:"installerTag,omitempty"`
+	TailcatAddress  *string `json:"tailcatAddress,omitempty"`
 }
 
 func (response IssueRunnerCode200JSONResponse) VisitIssueRunnerCodeResponse(w http.ResponseWriter) error {

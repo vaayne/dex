@@ -209,6 +209,43 @@ export function RunnerDialog({
     create.reset();
   }
 
+  const optionalFields = (
+    <>
+      <Field
+        label="ID"
+        hint={existing ? "Fixed after creation." : "Generated if blank. Fixed after creation."}
+        error={runnerId.trim() || tried ? idError : undefined}
+      >
+        {(ids) => (
+          <Input
+            {...ids}
+            className="font-mono"
+            maxLength={32}
+            spellCheck={false}
+            placeholder={slugifyRunnerId(currentName) || "Automatic"}
+            value={existing?.id ?? runnerId}
+            disabled={Boolean(existing) || pending}
+            onChange={(event) => setRunnerId(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field
+        label="Description"
+        hint="Optional"
+        error={descTooLong ? "Use 500 characters or fewer." : undefined}
+      >
+        {(ids) => (
+          <Textarea
+            {...ids}
+            value={desc}
+            disabled={pending}
+            onChange={(event) => setDesc(event.target.value)}
+          />
+        )}
+      </Field>
+    </>
+  );
+
   const title = existing ? `Edit ${existing.name}` : kind ? runnerChoices[kind].title : "Add Runner";
 
   return (
@@ -472,43 +509,27 @@ export function RunnerDialog({
                 />
                 <p className="text-sm text-muted-foreground">
                   {tailcat
-                    ? "No public Dex URL or VPN required. Both machines need a relay for setup. Public relays have rate limits, no uptime guarantee and can withdraw access. Tailcat tries direct UDP and never switches to HTTPS."
+                    ? "Connect automatically without a public IP or VPN."
                     : "Recommended when the machine can reach your Dex HTTPS URL."}
                 </p>
+                {tailcat ? (
+                  <details className="text-sm text-muted-foreground">
+                    <summary className="cursor-pointer">Network requirements and limits</summary>
+                    Both hosts need outbound access to the same DERP relay for setup. Tailcat tries direct UDP
+                    and uses the relay when needed. Public relays can limit speed or withdraw access. They do
+                    not guarantee uptime. Dex never switches to HTTPS.
+                  </details>
+                ) : null}
               </div>
             ) : null}
-            <Field
-              label="ID"
-              hint={existing ? "Fixed after creation." : "Generated if blank. Fixed after creation."}
-              error={runnerId.trim() || tried ? idError : undefined}
-            >
-              {(ids) => (
-                <Input
-                  {...ids}
-                  className="font-mono"
-                  maxLength={32}
-                  spellCheck={false}
-                  placeholder={slugifyRunnerId(currentName) || "Automatic"}
-                  value={existing?.id ?? runnerId}
-                  disabled={Boolean(existing) || pending}
-                  onChange={(event) => setRunnerId(event.target.value)}
-                />
-              )}
-            </Field>
-            <Field
-              label="Description"
-              hint="Optional"
-              error={descTooLong ? "Use 500 characters or fewer." : undefined}
-            >
-              {(ids) => (
-                <Textarea
-                  {...ids}
-                  value={desc}
-                  disabled={pending}
-                  onChange={(event) => setDesc(event.target.value)}
-                />
-              )}
-            </Field>
+            {!existing && kind === "runner" ? (
+              <details className="space-y-3" open={(tried && Boolean(idError || descTooLong)) || undefined}>
+                <summary className="cursor-pointer text-sm font-medium">Advanced settings</summary>
+                {optionalFields}
+              </details>
+            ) : (
+              optionalFields
+            )}
             <button type="submit" hidden />
           </form>
         </>

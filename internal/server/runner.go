@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
@@ -46,7 +47,12 @@ func (h *handler) IssueRunnerCode(ctx context.Context, req api.IssueRunnerCodeRe
 	if err != nil {
 		return nil, err
 	}
-	return api.IssueRunnerCode200JSONResponse{Code: code, TailcatAddress: optional(addr)}, nil
+	result := api.IssueRunnerCode200JSONResponse{Code: code, TailcatAddress: optional(addr)}
+	if tunnel && semver.IsValid(h.Version) && h.Version != "v0.0.0-dev" {
+		result.InstallerTag = optional(h.Version)
+		result.InstallerSHA256 = optional(fmt.Sprintf("%x", sha256.Sum256(machineInstaller)))
+	}
+	return result, nil
 }
 
 func (h *handler) RevokeRunner(ctx context.Context, req api.RevokeRunnerRequestObject) (api.RevokeRunnerResponseObject, error) {

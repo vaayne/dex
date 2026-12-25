@@ -13,6 +13,7 @@ test("adds an Outbound Machine and waits for it in the same drawer", async ({ ap
 
   const name = `VM ${Date.now()}`;
   await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByText("Advanced settings").tap();
   await dialog.getByLabel("Description").fill("Use for macOS builds");
   await dialog.getByRole("button", "Get install command", { exact: true }).tap();
 
@@ -309,7 +310,12 @@ test("Tailcat keeps the install command private and explains an offline machine"
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ code: "A".repeat(26), tailcatAddress: "tcTestPrivateAddress" }),
+      body: JSON.stringify({
+        code: "A".repeat(26),
+        tailcatAddress: "tcTestPrivateAddress",
+        installerTag: "v1.2.3",
+        installerSHA256: "a".repeat(64),
+      }),
     }),
   );
 
@@ -317,10 +323,16 @@ test("Tailcat keeps the install command private and explains an offline machine"
     await screen.getByRole("button", "Add Runner").tap();
     await dialog.getByRole("button", /Connect a Machine/).tap();
     await expect(dialog.getByRole("button", "HTTPS")).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByLabel("Description")).not.toBeVisible();
     await dialog.getByRole("button", /Tailcat/).tap();
+    await expect(dialog.getByText(/without a public IP/)).toBeVisible();
+    await dialog.getByText("Network requirements and limits").tap();
+    await expect(dialog.getByText(/never switches to HTTPS/)).toBeVisible();
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByRole("button", "Get install command", { exact: true }).tap();
     await expect(dialog.getByRole("button", "Copy install command")).toBeVisible();
+    await dialog.getByText("Manual installation").tap();
+    await expect(dialog.getByRole("button", "Copy manual command")).toBeVisible();
     await expect(
       dialog.getByText(/tcTestPrivateAddress|AAAAAAAAAAAAAAAAAAAAAAAAAA|dex-agent enroll/),
     ).toHaveCount(0);

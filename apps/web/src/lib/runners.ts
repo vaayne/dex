@@ -1,4 +1,10 @@
-import type { Runner, RunnerConfig, RunnerTestResult, SshHostEntry } from "../api/generated/types.gen";
+import type {
+  IssueRunnerCodeResponse,
+  Runner,
+  RunnerConfig,
+  RunnerTestResult,
+  SshHostEntry,
+} from "../api/generated/types.gen";
 
 export type SandboxPreset = "cloud" | "local" | "custom";
 
@@ -231,6 +237,29 @@ export function tailcatCommand(id: string, code: string, address: string): strin
     return null;
 
   return `printf '%s\\n' '${address}' '${code}' | dex-agent enroll -tailcat -mode user -id '${id}' && dex-agent run`;
+}
+
+// Keep the private values in a shell builtin. Only the verified installer gets
+// them on stdin. The release host sees the public tag and filenames.
+export function tailcatInstallCommand(id: string, issued: IssueRunnerCodeResponse): string | null {
+  const { installerTag: tag, installerSHA256: digest, tailcatAddress: address, code } = issued;
+
+  if (!address || !tailcatCommand(id, code, address)) return null;
+
+  if (!tag || tag === "v0.0.0-dev" || !/^v\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(tag)) return null;
+
+  if (!digest || !/^[a-f0-9]{64}$/.test(digest)) return null;
+
+  const url = `https://raw.githubusercontent.com/vaayne/dex/refs/tags/${tag}/internal/server/install-machine.sh`;
+
+  return [
+    "(set +x; d=$(mktemp -d) || exit 1;",
+    `trap 'rm -rf "$d"' EXIT;`,
+    `curl -q -fsSL --proto "=https" -o "$d/install" '${url}' </dev/null || { echo "Matching Dex installer unavailable" >&2; exit 1; };`,
+    'if command -v sha256sum >/dev/null; then sum=$(sha256sum "$d/install"); else sum=$(shasum -a 256 "$d/install"); fi;',
+    `[ "\${sum%% *}" = '${digest}' ] || { echo "Dex installer checksum failed" >&2; exit 1; };`,
+    `printf '%s\\n' '${address}' '${code}' | sh "$d/install" --tailcat '${tag}' '${id}')`,
+  ].join(" ");
 }
 
 export function tailcatPath(status: Runner["runner"]): string | null {
