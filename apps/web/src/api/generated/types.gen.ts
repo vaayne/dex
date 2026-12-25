@@ -1675,6 +1675,10 @@ export type DesktopAddress = {
     url: string;
 };
 
+export type PreviewSettings = {
+    domain: string;
+};
+
 export type RunnerStatus = {
     path?: string;
     online: boolean;
@@ -4477,6 +4481,56 @@ export type SetupOarResponses = {
 };
 
 export type SetupOarResponse = SetupOarResponses[keyof SetupOarResponses];
+
+export type GetPreviewSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/preview';
+};
+
+export type GetPreviewSettingsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetPreviewSettingsError = GetPreviewSettingsErrors[keyof GetPreviewSettingsErrors];
+
+export type GetPreviewSettingsResponses = {
+    /**
+     * The preview domain. Empty disables previews.
+     */
+    200: PreviewSettings;
+};
+
+export type GetPreviewSettingsResponse = GetPreviewSettingsResponses[keyof GetPreviewSettingsResponses];
+
+export type SetPreviewSettingsData = {
+    body: PreviewSettings;
+    path?: never;
+    query?: never;
+    url: '/api/settings/preview';
+};
+
+export type SetPreviewSettingsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetPreviewSettingsError = SetPreviewSettingsErrors[keyof SetPreviewSettingsErrors];
+
+export type SetPreviewSettingsResponses = {
+    /**
+     * Saved.
+     */
+    204: void;
+};
+
+export type SetPreviewSettingsResponse = SetPreviewSettingsResponses[keyof SetPreviewSettingsResponses];
 
 export type ListRunnersData = {
     body?: never;

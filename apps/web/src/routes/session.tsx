@@ -45,8 +45,8 @@ import { useMarkSeen } from "../lib/session-seen";
 import { useSessionStream } from "../lib/session-stream";
 import { errorText, refreshSessions, refreshBoardAttention } from "../lib/queries";
 import { botModel, findModel } from "../lib/bot";
-import { useApp } from "../lib/app-state";
-import { useAttachments } from "../lib/attachments";
+import { useComposerDraft } from "../lib/app-state";
+import { useDraftAttachments } from "../lib/attachments";
 import { isEventSession, sessionKind, sessionTime } from "../lib/sessions";
 import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
 import { providerKind } from "../components/provider-logo";
@@ -354,10 +354,10 @@ function Session({
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
-  const app = useApp();
-  const [localDraft, setLocalDraft] = useState("");
-  const draft = main ? app.composer.text : localDraft;
-  const setDraft = main ? app.setComposerText : setLocalDraft;
+  const draftState = useComposerDraft(main ? undefined : sessionId);
+  const draft = draftState.text;
+  const setDraft = draftState.setText;
+  const retry = draftState.retry;
 
   const [jump, setJump] = useState(false);
 
@@ -375,11 +375,10 @@ function Session({
   const scroller = useRef<HTMLDivElement>(null);
   const scroll = usePinnedScroll();
   const transcriptScrolled = useScrollFade(scroller);
-  const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
   const models = useQuery(listModelsOptions());
-  const files = useAttachments(main);
+  const files = useDraftAttachments(draftState);
 
   const applyDraft = useEffectEvent((text: string, sharedFiles: File[]) => {
     if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));
@@ -751,6 +750,8 @@ function Session({
     answersQuestionId?: string,
     mode: MessageInput["mode"] = "followUp",
     clearDraftOnSuccess = true,
+    attempt = newId(),
+    onStarted?: () => void,
   ) {
     if (runnerBlock || settingsPending) throw new Error(reason ?? "Saving session settings");
     abort.reset();
@@ -759,7 +760,7 @@ function Session({
     fork.reset();
     const ids = attachments.map((a) => a.id);
 
-    const body = retryRequest(failedMessage.current?.body, {
+    const body = retryRequest(retry.get()?.body, {
       id: newId(),
       text,
       attachments: ids,
@@ -767,7 +768,8 @@ function Session({
       mode,
     });
 
-    failedMessage.current = { body, attachments };
+    retry.set({ body, attachments, attempt });
+    onStarted?.();
 
     const local: UserItem = {
       kind: "user",
@@ -796,10 +798,14 @@ function Session({
         setSavedReceipt({ id: answersQuestionId, answer: text, collapsing: false });
       }
 
-      failedMessage.current = null;
+      const owns = retry.get()?.attempt === attempt;
 
-      if (clearDraftOnSuccess) setDraft((current) => (current.trim() === text ? "" : current));
-      files.sent(ids);
+      retry.clear(attempt);
+
+      if (owns) {
+        if (clearDraftOnSuccess) setDraft((current) => (current.trim() === text ? "" : current));
+        files.sent(ids);
+      }
 
       // A plain message leaves the question as it was; refresh session lists in the background.
       if (answersQuestionId) {
@@ -819,14 +825,21 @@ function Session({
 
   async function sendFromComposer(text: string, mode: MessageInput["mode"] = "followUp") {
     const previousDraft = draft;
+    const attempt = newId();
+    let started = false;
     setDraft("");
     scroll.pinToBottom(scroller.current);
     setJump(false);
 
     try {
-      await sendText(text, files.ready, undefined, mode, false);
+      await sendText(text, files.ready, undefined, mode, false, attempt, () => {
+        started = true;
+      });
     } catch (cause) {
-      setDraft((current) => (current ? current : previousDraft));
+      if (!started || retry.get()?.attempt === attempt) {
+        setDraft((current) => (current ? current : previousDraft));
+      }
+
       throw cause;
     }
   }
@@ -900,7 +913,7 @@ function Session({
         const previous = retryMessage(state.items, index);
 
         if (previous?.kind === "user") {
-          failedMessage.current = null;
+          retry.set(undefined);
           void sendText(previous.text, previous.attachments ?? []).catch(() => {});
         }
       },
@@ -985,7 +998,7 @@ function Session({
             title="Could not complete this action"
             error={error}
             retry={() => {
-              const failed = failedMessage.current;
+              const failed = retry.get();
 
               if (send.isError && failed)
                 void sendText(

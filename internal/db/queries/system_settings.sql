@@ -21,3 +21,9 @@ SELECT provider_groups FROM system_settings WHERE id = 1;
 
 -- name: SetProviderGroups :exec
 UPDATE system_settings SET provider_groups = ? WHERE id = 1;
+
+-- name: GetPreviewSettings :one
+SELECT preview_domain, preview_console FROM system_settings WHERE id = 1;
+
+-- name: SetPreviewSettings :exec
+UPDATE system_settings SET preview_domain = ?, preview_console = ? WHERE id = 1;

@@ -1,6 +1,8 @@
 connection: Connect to Dex
 switchWorkspace: Switch Workspace
 trayShow: "Show Dex"
+trayHotKeyTaken: "{label} ({key} is in use)"
+trayHotKeyUnsupported: "{label} ({key} is unavailable)"
 traySwitchWorkspace: "Switch Workspace"
 trayCheckUpdates: Check for Updates…
 trayQuit: "Quit Dex"

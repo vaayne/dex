@@ -239,14 +239,18 @@ describe("Sessions", () => {
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
     const openSwitcher = async () => {
-      const trigger = browser.locator('.dex-pane-titlebar [aria-label^="Switch session:"]');
-      await trigger.waitFor();
-      await trigger.tap();
+      await browser.keyboard.press("Meta+j");
+      const dialog = screen.getByRole("dialog", "Search bots and sessions");
+
+      await dialog.getByRole("textbox", "Search bots and sessions").waitFor();
+
+      return dialog;
     };
 
     const openAllSessions = async () => {
-      await openSwitcher();
-      await screen.getByRole("link", { name: /^All sessions · \d+$/ }).tap();
+      const dialog = await openSwitcher();
+
+      await dialog.getByRole("link", { name: /^All sessions · \d+$/ }).click();
     };
 
     await openAllSessions();
@@ -254,13 +258,11 @@ describe("Sessions", () => {
     await screen.getByRole("heading", "All sessions", { level: 1 }).waitFor();
     await browser.back();
 
-    await openSwitcher();
-    await screen.getByRole("button", { name: "New session", exact: true }).tap();
+    const switcher = await openSwitcher();
 
+    await switcher.getByRole("button", { name: "New session", exact: true }).click();
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
-    await expect(
-      screen.getByRole("button", { name: "Switch session: Dex, New session", exact: true }),
-    ).toBeVisible();
+    await expect(browser.locator("#page-title")).toHaveText("New session");
     const source = new URL(await browser.url()).pathname;
 
     const composer = screen.getByRole("textbox", "Message Dex", { exact: true });
@@ -279,7 +281,7 @@ describe("Sessions", () => {
     await expect(screen.getByText("Forked from", { exact: false })).toBeVisible();
     await expect(screen.getByText(`echo: ${prompt}`, { exact: true })).toBeVisible();
     expect(new URL(await browser.url()).pathname).not.toBe(source);
-    await browser.locator(`main a[href="${source}"]:not([inert] *)`).tap();
+    await browser.locator(`main a[href="${source}"]:not(#chat-session-rail *):not([inert] *)`).tap();
     await expect(browser).toHaveURL(source);
 
     await composer.fill("/clear");
@@ -850,8 +852,10 @@ test("reopening a visited session shows cached preview immediately while SSE rec
   await app.open(`/b/default/s/${sessionA.id}`);
   await expect(transcript.getByText(marker, { exact: true })).toBeVisible();
 
-  await screen.getByRole("button", /^Switch session:/).click();
-  await screen.getByRole("button", "New session", { exact: true }).click();
+  await browser
+    .locator("#chat-session-rail")
+    .getByRole("button", { name: "New session", exact: true })
+    .click();
   await expect(browser).not.toHaveURL(`/b/default/s/${sessionA.id}`);
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
 
@@ -865,8 +869,14 @@ test("reopening a visited session shows cached preview immediately while SSE rec
   });
 
   try {
-    await screen.getByRole("button", /^Switch session:/).click();
-    await screen.getByRole("link", new RegExp(marker)).first().click();
+    const rail = browser.locator("#chat-session-rail");
+
+    await expect(rail).toBeVisible();
+
+    const cached = rail.getByRole("link", { name: new RegExp(marker) }).first();
+
+    await cached.waitFor();
+    await cached.click();
     await expect(browser).toHaveURL(`/b/default/s/${sessionA.id}`);
 
     // Cached message renders immediately while SSE is still blocked, with no Connecting status.

@@ -2956,6 +2956,11 @@ type PluginToolsStatus struct {
 	Identity *string `json:"identity,omitempty"`
 }
 
+// PreviewSettings defines model for PreviewSettings.
+type PreviewSettings struct {
+	Domain string `json:"domain"`
+}
+
 // Provider defines model for Provider.
 type Provider struct {
 	// Api Empty for a built-in provider.
@@ -4560,6 +4565,9 @@ type SetPluginToolScopeJSONRequestBody = PluginToolScopeUpdate
 // SetPluginToolsSecretJSONRequestBody defines body for SetPluginToolsSecret for application/json ContentType.
 type SetPluginToolsSecretJSONRequestBody = PluginSecretInput
 
+// SetPreviewSettingsJSONRequestBody defines body for SetPreviewSettings for application/json ContentType.
+type SetPreviewSettingsJSONRequestBody = PreviewSettings
+
 // SetProviderGroupsJSONRequestBody defines body for SetProviderGroups for application/json ContentType.
 type SetProviderGroupsJSONRequestBody = SetProviderGroupsJSONBody
 
@@ -5712,6 +5720,12 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/plugins/{name}/tools/secrets/{secret})
 	SetPluginToolsSecret(w http.ResponseWriter, r *http.Request, name PluginName, secret PluginSecretName)
+
+	// (GET /api/settings/preview)
+	GetPreviewSettings(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/settings/preview)
+	SetPreviewSettings(w http.ResponseWriter, r *http.Request)
 
 	// (PUT /api/settings/provider-groups)
 	SetProviderGroups(w http.ResponseWriter, r *http.Request)
@@ -10137,6 +10151,34 @@ func (siw *ServerInterfaceWrapper) SetPluginToolsSecret(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// GetPreviewSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetPreviewSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPreviewSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPreviewSettings operation middleware
+func (siw *ServerInterfaceWrapper) SetPreviewSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPreviewSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetProviderGroups operation middleware
 func (siw *ServerInterfaceWrapper) SetProviderGroups(w http.ResponseWriter, r *http.Request) {
 
@@ -11084,6 +11126,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/onepassword", wrapper.SetOnePassword)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-runtimes", wrapper.ListOarRuntimes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-setup", wrapper.SetupOar)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/preview", wrapper.GetPreviewSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/preview", wrapper.SetPreviewSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners", wrapper.ListRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners", wrapper.CreateRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/ssh-config", wrapper.DiscoverSshConfig)
@@ -19472,6 +19516,77 @@ func (response SetPluginToolsSecretdefaultJSONResponse) VisitSetPluginToolsSecre
 	return err
 }
 
+type GetPreviewSettingsRequestObject struct {
+}
+
+type GetPreviewSettingsResponseObject interface {
+	VisitGetPreviewSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetPreviewSettings200JSONResponse PreviewSettings
+
+func (response GetPreviewSettings200JSONResponse) VisitGetPreviewSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPreviewSettingsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPreviewSettingsdefaultJSONResponse) VisitGetPreviewSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPreviewSettingsRequestObject struct {
+	Body *SetPreviewSettingsJSONRequestBody
+}
+
+type SetPreviewSettingsResponseObject interface {
+	VisitSetPreviewSettingsResponse(w http.ResponseWriter) error
+}
+
+type SetPreviewSettings204Response struct {
+}
+
+func (response SetPreviewSettings204Response) VisitSetPreviewSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPreviewSettingsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetPreviewSettingsdefaultJSONResponse) VisitSetPreviewSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetProviderGroupsRequestObject struct {
 	Body *SetProviderGroupsJSONRequestBody
 }
@@ -21470,6 +21585,12 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/plugins/{name}/tools/secrets/{secret})
 	SetPluginToolsSecret(ctx context.Context, request SetPluginToolsSecretRequestObject) (SetPluginToolsSecretResponseObject, error)
+
+	// (GET /api/settings/preview)
+	GetPreviewSettings(ctx context.Context, request GetPreviewSettingsRequestObject) (GetPreviewSettingsResponseObject, error)
+
+	// (PUT /api/settings/preview)
+	SetPreviewSettings(ctx context.Context, request SetPreviewSettingsRequestObject) (SetPreviewSettingsResponseObject, error)
 
 	// (PUT /api/settings/provider-groups)
 	SetProviderGroups(ctx context.Context, request SetProviderGroupsRequestObject) (SetProviderGroupsResponseObject, error)
@@ -25808,6 +25929,61 @@ func (sh *strictHandler) SetPluginToolsSecret(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetPluginToolsSecretResponseObject); ok {
 		if err := validResponse.VisitSetPluginToolsSecretResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPreviewSettings operation middleware
+func (sh *strictHandler) GetPreviewSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetPreviewSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPreviewSettings(ctx, request.(GetPreviewSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPreviewSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPreviewSettingsResponseObject); ok {
+		if err := validResponse.VisitGetPreviewSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPreviewSettings operation middleware
+func (sh *strictHandler) SetPreviewSettings(w http.ResponseWriter, r *http.Request) {
+	var request SetPreviewSettingsRequestObject
+
+	var body SetPreviewSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetPreviewSettings(ctx, request.(SetPreviewSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPreviewSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPreviewSettingsResponseObject); ok {
+		if err := validResponse.VisitSetPreviewSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

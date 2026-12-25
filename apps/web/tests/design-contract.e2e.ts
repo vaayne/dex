@@ -236,7 +236,6 @@ test.describe("design contracts", () => {
   test("Session Switcher rows hide machine payload titles and keep bracketed readable titles", async ({
     app,
     browser,
-    screen,
   }) => {
     await browser.setViewport({ width: 1280, height: 800 });
     await browser.route("**/api/bots/default/sessions", (route) =>
@@ -284,7 +283,7 @@ test.describe("design contracts", () => {
       }),
     );
     await app.open("/b/default");
-    await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
+    await browser.keyboard.press("Meta+j");
     const switcher = browser.locator('[data-testid="session-switcher"]');
 
     await expect(switcher.getByText("[iOS] 修复设置页", { exact: true })).toBeVisible();
@@ -1708,7 +1707,11 @@ test("touch users can tap outside a compact Wrap button without activating Copy"
     await page.goto(await browser.url());
     await page.getByRole("textbox", { name: /^Message / }).fill("```ts\nconst sample = 1;\n```");
     await page.getByRole("button", { name: "Send message", exact: true }).tap();
-    const wrap = page.getByRole("button", { name: "Wrap", exact: true }).last();
+    const wraps = page.getByRole("button", { name: "Wrap", exact: true });
+
+    await expect.poll(() => wraps.count()).toBe(2);
+    const wrap = wraps.last();
+
     await wrap.waitFor();
     await wrap.scrollIntoViewIfNeeded();
     const box = (await wrap.boundingBox())!;

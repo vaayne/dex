@@ -393,6 +393,13 @@ html.dex-thin-shell.dex-mobile .dex-shell {
   background-color: var(--accent);
 }
 
+/* The rail draws its own clear control; hide the native search cancel button. */
+.dex-session-rail input[type="search"]::-webkit-search-cancel-button,
+.dex-session-rail input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 @media (min-width: 40rem) {
   .dex-shell > .dex-sidebar:not([data-compact]) {
     container: sidebar / inline-size;

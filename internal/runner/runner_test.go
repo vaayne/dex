@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/preview"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -391,6 +393,50 @@ func TestUserChoosesMachineTransport(t *testing.T) {
 			}
 		} else if err != nil || got != s {
 			t.Errorf("config %s returned %s, %v", s, got, err)
+		}
+	}
+}
+
+func TestUserPreviewDoesNotFollowRunnerReplacementOrRevocation(t *testing.T) {
+	t.Parallel()
+	// Given an enrolled Machine and an active preview.
+	f := newMachineFixture(t)
+	f.connect()
+	rt := f.mgr.Runners()
+	s := preview.New(t.Context(), netip.MustParseAddrPort("127.0.0.1:18888"), true)
+	s.Configure(preview.Config{Domain: "preview.example.test", Console: "https://dex.example.test"})
+	h := s.Handler(http.NotFoundHandler(), func(*http.Request) bool { return false })
+	for _, action := range []string{"replace", "revoke"} {
+		client, err := rt.Connection(t.Context(), "laptop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, err := s.Open("coder", client, 5173, 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status := func() int {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", link.URL+"/api", nil))
+			return w.Code
+		}
+		if status() != 401 {
+			t.Fatal("expected a protected preview")
+		}
+		// When a newer connection takes over or the Owner revokes the Machine.
+		if action == "replace" {
+			f.connect()
+		} else if err := rt.Revoke(t.Context(), "laptop"); err != nil {
+			t.Fatal(err)
+		}
+		// Then the old URL cannot open a stream on either connection.
+		select {
+		case <-client.Done():
+		case <-time.After(10 * time.Second):
+			t.Fatal("old session stayed open")
+		}
+		if status() != 404 {
+			t.Fatalf("old preview survived %s", action)
 		}
 	}
 }

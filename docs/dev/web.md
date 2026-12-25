@@ -13,6 +13,12 @@ and history.
   Owner to load the current values.
 - Keep native file shares in memory for the target Bot. Never put shared
   files in browser storage.
+- Keep Chat composer drafts and their uploaded attachments in memory in
+  `AppProvider`, keyed by the Bot and the stable Session ID. Main keeps its
+  Bot draft. Switching Sessions keeps drafts, in-flight upload callbacks, and
+  background runs intact; never write Chat drafts to browser storage. Keep a
+  failed send's retry identity with the same Bot/Session draft until it
+  succeeds, use a new ID after edits, and ignore late results for newer drafts.
 - Main can stay mounted while hidden. Browser tests must skip inert subtrees.
   Hidden Main and Board cards must not load [Artifact previews](files.md#artifacts-and-file-delivery).
 
@@ -37,9 +43,24 @@ state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Session controls
 
+Wide desktop Chat uses a 272 px right Session rail beside the Chat column.
+It requires `(min-width: 1024px) and (pointer: fine)` and a `.dex-main-pane`
+at least 840 px wide, measured with `ResizeObserver`. The rail stays mounted
+across Session switches in `BotPane` and reuses its Session, Task, and Board
+attention queries. One click opens a Session and keeps the rail open with its
+search filter and scroll position. The rail search does not take focus on
+mount, clears its keyboard highlight on blur, and consumes Escape without
+reaching the Chat stop-run listener. A single header button collapses or
+expands the rail and stores `dex-chat-session-rail` in local storage. The
+header title is static while the rail layout applies. A collapsed rail
+releases its width. An open Remote desktop panel or a pane narrower than the
+threshold yields the rail without changing the stored preference, and closing
+the other panel or widening restores it. Narrow desktop, tablet, and phone
+layouts keep the Chat title trigger.
+
 The Shell owns one search dialog for Web and native commands. The sidebar
-and `⌘K` open All bots. The Chat title and `⌘J` select the Bot from the
-route. Outside a Bot route, `⌘J` opens All bots. The scope selector changes
+and `⌘K` open All bots. The Chat title trigger on narrow or touch layouts and
+`⌘J` select the Bot from the route. Outside a Bot route, `⌘J` opens All bots. The scope selector changes
 the results in place. Use Left and Right in an empty search field to cycle
 through All and the Bots. With text in the field, hold Control to switch Bots
 and keep the query. Tab moves between controls. On a Bot route, press `Ctrl+J` in the search field to
@@ -61,7 +82,7 @@ The header's unified `More` menu is identical on Web and native: `Artifacts`,
 `Remote desktop: <Runner>` when available, `Automations`, and `Bot settings`.
 Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
 the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
-switcher trigger and omits chat-only actions.
+Chat title trigger or rail toggle and omits chat-only actions.
 
 The desktop Model Picker uses a Provider rail and a searchable model list.
 On phones, Provider groups open in a vertical accordion. The Thinking bar
