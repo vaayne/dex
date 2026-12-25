@@ -224,7 +224,7 @@ export function buildGenUIPrompt(): string {
   return [
     "# Generative UI",
     "",
-    "In Dex chat (including Child), proactively prefer GenUI and use `spec` when it presents the answer better, even if the user did not ask for it; do not limit it to preset categories. Component hints: Card, Stack, Heading, Text, Tabs, Table, Alert, Grid, and stateful Input/Select/Switch with visible for technical explanations, architecture comparisons, or conditional/state changes. Simple answers and copyable content can stay Markdown when that fits better. Read this reference on demand before using `spec`; respect explicit user format requests and use Markdown in external messaging apps.",
+    "In Dex chat (including Child), prefer GenUI when it makes the answer clearer, even if the user did not ask for it, and do not limit it to preset categories. Read this reference before using `spec`. Follow the requested format and use Markdown in external messaging apps. Simple answers and copyable content can stay Markdown when that fits better. Component hints: Card, Stack, Heading, Text, Tabs, Table, Alert, Grid, and stateful Input/Select/Switch with visible for technical explanations, architecture comparisons, or conditional/state changes.",
     "",
     "Use `ask_user` for blocking decisions only when this input permits questions. Never ask during Automation runs.",
     "",
