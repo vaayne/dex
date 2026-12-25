@@ -967,3 +967,232 @@ test("a late send result does not overwrite a newer draft", async ({ app, browse
     await browser.unroute(pattern);
   }
 });
+
+test("a late success keeps a newer failed draft's attachment and retry identity", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const bot = await seedBot(client, "Rail late success");
+  const alpha = await seedSession(client, bot.id, "Late success alpha");
+  const beta = await seedSession(client, bot.id, "Late success beta");
+  const main = `/b/${bot.id}`;
+  const alphaPath = `/b/${bot.id}/s/${alpha.id}`;
+  const betaPath = `/b/${bot.id}/s/${beta.id}`;
+  const firstMessage = "First message with the attached note";
+  const nextMessage = "New draft keeping the attached note";
+  const pattern = `**/api/bots/${bot.id}/sessions/${alpha.id}/messages`;
+  const accepts = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+  const sends: MessageInput[] = [];
+
+  try {
+    await app.open(main);
+    const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
+    const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+
+    await browser.route(pattern, async (route) => {
+      if (route.request.method !== "POST") {
+        await route.continue();
+
+        return;
+      }
+
+      // SAFETY: the composer sends MessageInput JSON to this intercepted route.
+      sends.push(JSON.parse(route.request.postData ?? "{}") as MessageInput);
+
+      if (sends.length === 1) {
+        const response = await route.fetch();
+        const body = await response.text();
+
+        accepts.resolve();
+        await release.promise;
+        await route.fulfill({
+          status: response.status,
+          headers: { "content-type": "application/json" },
+          body,
+        });
+        delivered.resolve();
+
+        return;
+      }
+
+      if (sends.length === 2) {
+        await route.fetch();
+        await route.abort();
+
+        return;
+      }
+
+      await route.continue();
+    });
+
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(composer()).toBeVisible();
+    await browser
+      .locator('form input[type="file"]')
+      .last()
+      .setInputFiles({
+        name: "late-note.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("late success attachment"),
+      });
+    const attachment = screen.getByRole("button", { name: "Remove late-note.txt", exact: true });
+    await expect(attachment).toBeVisible();
+    await expect(screen.getByText("Uploading…", { exact: true })).toHaveCount(0);
+    await composer().fill(firstMessage);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await accepts.promise;
+
+    await inRail(`a[href="${betaPath}"]`).click();
+    await expect(browser).toHaveURL(betaPath);
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(browser).toHaveURL(alphaPath);
+    await expect(composer()).toHaveValue("");
+    await expect(attachment).toBeVisible();
+
+    await composer().fill(nextMessage);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(2);
+    await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
+    await expect(composer()).toHaveValue(nextMessage);
+    await expect(attachment).toBeVisible();
+
+    release.resolve();
+    await delivered.promise;
+    await browser.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    const attached = await attachment.isVisible();
+
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(3);
+    expect({
+      attached,
+      id: sends[2]?.id,
+      attachments: sends[2]?.attachments,
+    }).toEqual({
+      attached: true,
+      id: sends[1]?.id,
+      attachments: sends[1]?.attachments,
+    });
+    expect(sends[1]?.id).not.toBe(sends[0]?.id);
+    await expect(composer()).toHaveValue("");
+    await expect(attachment).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const { data } = await getSessionHistory({
+          client,
+          path: { botId: bot.id, sessionId: alpha.id },
+          query: { before: Number.MAX_SAFE_INTEGER },
+          throwOnError: true,
+        });
+
+        return data.items.filter((item) => item.kind === "user" && item.text === nextMessage).length;
+      })
+      .toBe(1);
+  } finally {
+    release.resolve();
+    await browser.unroute(pattern);
+  }
+});
+
+test("a late failure does not restore old text over a newer successful send", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const bot = await seedBot(client, "Rail late failure");
+  const alpha = await seedSession(client, bot.id, "Late failure alpha");
+  const beta = await seedSession(client, bot.id, "Late failure beta");
+  const main = `/b/${bot.id}`;
+  const alphaPath = `/b/${bot.id}/s/${alpha.id}`;
+  const betaPath = `/b/${bot.id}/s/${beta.id}`;
+  const firstMessage = "Old draft from the first send";
+  const nextMessage = "Fresh message that succeeds";
+  const pattern = `**/api/bots/${bot.id}/sessions/${alpha.id}/messages`;
+  const release = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  const sends: MessageInput[] = [];
+
+  try {
+    await app.open(main);
+    const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
+    const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+
+    await browser.route(pattern, async (route) => {
+      if (route.request.method !== "POST") {
+        await route.continue();
+
+        return;
+      }
+
+      // SAFETY: the composer sends MessageInput JSON to this intercepted route.
+      sends.push(JSON.parse(route.request.postData ?? "{}") as MessageInput);
+
+      if (sends.length === 1) {
+        await release.promise;
+        await route.abort();
+        aborted.resolve();
+
+        return;
+      }
+
+      await route.continue();
+    });
+
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(composer()).toBeVisible();
+    await composer().fill(firstMessage);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(1);
+    await expect(composer()).toHaveValue("");
+
+    await inRail(`a[href="${betaPath}"]`).click();
+    await expect(browser).toHaveURL(betaPath);
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(browser).toHaveURL(alphaPath);
+    await expect(composer()).toHaveValue("");
+
+    await composer().fill(nextMessage);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(2);
+    await expect
+      .poll(async () => {
+        const { data } = await getSessionHistory({
+          client,
+          path: { botId: bot.id, sessionId: alpha.id },
+          query: { before: Number.MAX_SAFE_INTEGER },
+          throwOnError: true,
+        });
+
+        return data.items.filter((item) => item.kind === "assistant" && item.text.includes(nextMessage))
+          .length;
+      })
+      .toBe(1);
+    await expect(composer()).toHaveValue("");
+
+    release.resolve();
+    await aborted.promise;
+    await browser.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    await expect(composer()).toHaveValue("");
+  } finally {
+    release.resolve();
+    await browser.unroute(pattern);
+  }
+});

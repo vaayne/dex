@@ -742,6 +742,8 @@ function Session({
     answersQuestionId?: string,
     mode: MessageInput["mode"] = "followUp",
     clearDraftOnSuccess = true,
+    attempt = newId(),
+    onStarted?: () => void,
   ) {
     if (runnerBlock || settingsPending) throw new Error(reason ?? "Saving session settings");
     abort.reset();
@@ -758,7 +760,8 @@ function Session({
       mode,
     });
 
-    retry.set({ body, attachments });
+    retry.set({ body, attachments, attempt });
+    onStarted?.();
 
     const local: UserItem = {
       kind: "user",
@@ -787,10 +790,14 @@ function Session({
         setSavedReceipt({ id: answersQuestionId, answer: text, collapsing: false });
       }
 
-      retry.clear(body.id);
+      const owns = retry.get()?.attempt === attempt;
 
-      if (clearDraftOnSuccess) setDraft((current) => (current.trim() === text ? "" : current));
-      files.sent(ids);
+      retry.clear(attempt);
+
+      if (owns) {
+        if (clearDraftOnSuccess) setDraft((current) => (current.trim() === text ? "" : current));
+        files.sent(ids);
+      }
 
       // A plain message leaves the question as it was; refresh session lists in the background.
       if (answersQuestionId) {
@@ -810,14 +817,21 @@ function Session({
 
   async function sendFromComposer(text: string, mode: MessageInput["mode"] = "followUp") {
     const previousDraft = draft;
+    const attempt = newId();
+    let started = false;
     setDraft("");
     scroll.pinToBottom(scroller.current);
     setJump(false);
 
     try {
-      await sendText(text, files.ready, undefined, mode, false);
+      await sendText(text, files.ready, undefined, mode, false, attempt, () => {
+        started = true;
+      });
     } catch (cause) {
-      setDraft((current) => (current ? current : previousDraft));
+      if (!started || retry.get()?.attempt === attempt) {
+        setDraft((current) => (current ? current : previousDraft));
+      }
+
       throw cause;
     }
   }

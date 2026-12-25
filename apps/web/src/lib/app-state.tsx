@@ -45,12 +45,14 @@ export function composerKey(botId: string, sessionId?: number) {
 export type ComposerRetry = {
   body: MessageInput;
   attachments: Attachment[];
+  // Each send attempt owns its cleanup, including retries that keep body.id.
+  attempt: string;
 };
 
 export type ComposerRetryHandle = {
   get: () => ComposerRetry | undefined;
   set: (value: ComposerRetry | undefined) => void;
-  clear: (bodyId: string) => void;
+  clear: (attempt: string) => void;
 };
 
 export type ComposerDraftHandle = {
@@ -81,7 +83,7 @@ type AppState = {
   composerUploads: { current: Uploads };
   getComposerRetry: (key: string) => ComposerRetry | undefined;
   setComposerRetry: (key: string, value: ComposerRetry | undefined) => void;
-  clearComposerRetry: (key: string, bodyId: string) => void;
+  clearComposerRetry: (key: string, attempt: string) => void;
 
   // The unsaved instructions. It lives above the routes, so it survives navigation.
   drafts: Record<string, InstructionDraft | null>;
@@ -128,7 +130,7 @@ export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
     retry: {
       get: () => state.getComposerRetry(key),
       set: (value) => state.setComposerRetry(key, value),
-      clear: (bodyId) => state.clearComposerRetry(key, bodyId),
+      clear: (attempt) => state.clearComposerRetry(key, attempt),
     },
   };
 }
@@ -174,8 +176,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     else delete composerRetries.current[key];
   }, []);
 
-  const clearComposerRetry = useCallback((key: string, bodyId: string) => {
-    if (composerRetries.current[key]?.body.id === bodyId) delete composerRetries.current[key];
+  const clearComposerRetry = useCallback((key: string, attempt: string) => {
+    if (composerRetries.current[key]?.attempt === attempt) delete composerRetries.current[key];
   }, []);
 
   useEffect(() => {
