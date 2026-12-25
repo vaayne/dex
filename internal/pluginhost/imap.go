@@ -24,6 +24,7 @@ type mailCursor struct {
 	Validity     uint32
 	Last         imap.UID
 	QuietThrough imap.UID
+	ResetArchive bool `json:",omitzero"`
 }
 
 type mailBoundary struct {
@@ -81,20 +82,30 @@ func (s *Service) readMailBoundary(ctx context.Context, a mailAccount, password 
 	return mailBoundary{Validity: box.UIDValidity, Last: box.UIDNext - 1}, nil
 }
 
-// quietMailCursor marks messages already present at the notification switch silent,
-// keeping older collected messages quiet while messages arriving later still notify.
-func quietMailCursor(raw sql.NullString, boundary mailBoundary) (sql.NullString, error) {
+func decodeMailCursor(raw sql.NullString) (mailCursor, error) {
 	var cursor mailCursor
-	if !raw.Valid || raw.String == "" {
-		// Before the first poll, start at UID 1 and silence only the known history.
-		cursor.Validity = boundary.Validity
-	} else {
-		if err := json.Unmarshal([]byte(raw.String), &cursor); err != nil {
-			return raw, errors.New("invalid mailbox cursor")
+	if raw.Valid && json.Unmarshal([]byte(raw.String), &cursor) != nil {
+		return mailCursor{}, errors.New("invalid mailbox cursor")
+	}
+	return cursor, nil
+}
+
+// A collect poll can commit a newer mailbox while the notification probe waits.
+func quietMailCursor(before, raw sql.NullString, boundary mailBoundary) (sql.NullString, error) {
+	cursor, err := decodeMailCursor(raw)
+	if err != nil {
+		return raw, err
+	}
+	if cursor.Validity != boundary.Validity {
+		prior, err := decodeMailCursor(before)
+		if err != nil {
+			return raw, err
 		}
-		if cursor.Validity != boundary.Validity {
-			return raw, nil
+		if cursor.Validity != prior.Validity {
+			return raw, ErrConflict
 		}
+		// Clear the old archive only when the first replacement page commits.
+		cursor = mailCursor{Validity: boundary.Validity, ResetArchive: raw.Valid}
 	}
 	cursor.QuietThrough = max(cursor.QuietThrough, boundary.Last)
 	data, err := json.Marshal(cursor)
@@ -108,9 +119,9 @@ func (s *Service) pollMail(ctx context.Context, sub sqlc.EventSubscription, in c
 	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
 	var page pollEffect
-	var cursor mailCursor
-	if raw.Valid && json.Unmarshal([]byte(raw.String), &cursor) != nil {
-		return page, errors.New("invalid mailbox cursor")
+	cursor, err := decodeMailCursor(raw)
+	if err != nil {
+		return page, err
 	}
 	a, err := mailConfig(in.config)
 	if err != nil || in.secrets["password"] == "" {
@@ -122,6 +133,8 @@ func (s *Service) pollMail(ctx context.Context, sub sqlc.EventSubscription, in c
 	}
 	defer cleanup()
 	end := box.UIDNext - 1
+	page.resetMailbox = cursor.ResetArchive
+	cursor.ResetArchive = false
 	if cursor.Validity != box.UIDValidity {
 		page.resetMailbox = true
 		cursor = mailCursor{Validity: box.UIDValidity, QuietThrough: end}

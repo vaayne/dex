@@ -400,8 +400,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 		if quietBoundary != nil {
-			// A collect poll can advance the cursor during the IMAP probe.
-			cursor, err := quietMailCursor(subscription.PollCursor, *quietBoundary)
+			cursor, err := quietMailCursor(previous.PollCursor, subscription.PollCursor, *quietBoundary)
 			if err != nil {
 				return out, err
 			}

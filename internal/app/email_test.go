@@ -348,12 +348,7 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 		t.Fatal(got)
 	}
 	// Then a new UIDVALIDITY clears old keys and rebuilds silently.
-	if err := work.Delete("INBOX"); err != nil {
-		t.Fatal(err)
-	}
-	if err := work.Create("INBOX", nil); err != nil {
-		t.Fatal(err)
-	}
+	rebuildInbox(t, work)
 	seedMail(t, work, "replacement", "new baseline")
 	poll(a.Id)
 	synced(a.Id, 1)
@@ -387,17 +382,32 @@ func createMailSubscription(t *testing.T, d *dex, f *mailFixture) (*imapmemserve
 	return work, a
 }
 
+func rebuildInbox(t *testing.T, work *imapmemserver.User) {
+	t.Helper()
+	if err := work.Delete("INBOX"); err != nil {
+		t.Fatal(err)
+	}
+	if err := work.Create("INBOX", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUserEnablesMailNotificationsBeforeFirstPoll(t *testing.T) {
 	t.Parallel()
-	checkMailNotifications(t, false)
+	checkMailNotifications(t, "unpolled")
+}
+
+func TestUserEnablesMailNotificationsAfterInboxRebuild(t *testing.T) {
+	t.Parallel()
+	checkMailNotifications(t, "rebuilt")
 }
 
 func TestUserEnablesMailNotificationsWithoutReplayingCollectedMessages(t *testing.T) {
 	t.Parallel()
-	checkMailNotifications(t, true)
+	checkMailNotifications(t, "collected")
 }
 
-func checkMailNotifications(t *testing.T, baseline bool) {
+func checkMailNotifications(t *testing.T, history string) {
 	t.Helper()
 	// Given a collect subscription with or without a completed poll.
 	f := localMail(t)
@@ -426,15 +436,19 @@ func checkMailNotifications(t *testing.T, baseline bool) {
 		}
 	}
 	want := 2
-	if baseline {
+	if history != "unpolled" {
 		seedMail(t, work, "baseline", "existing message")
 		change(true, "collect")
 		synced(1)
-		want++
 	}
 	setPolledAt(time.Now().Add(24 * time.Hour).UnixMilli())
-	if !baseline {
+	switch history {
+	case "unpolled":
 		change(true, "collect")
+	case "collected":
+		want++
+	case "rebuilt":
+		rebuildInbox(t, work)
 	}
 	d.setModel(t, "echo")
 
@@ -443,8 +457,27 @@ func checkMailNotifications(t *testing.T, baseline bool) {
 	seedMail(t, work, "collected A", "A body")
 	change(true, "realtime")
 	seedMail(t, work, "new B", "B body")
+	if history == "rebuilt" {
+		// A failed first poll must keep the old archive and the new boundary.
+		f.failAt.Store(1)
+		setPolledAt(nil)
+		eventually(t, "failed replacement poll", func() (bool, any) {
+			var current api.EventSubscription
+			d.must(t, http.MethodGet, base+"/"+a.Id, nil, &current)
+			return current.LastError != nil && strings.Contains(*current.LastError, "connection failed"), current.LastError
+		})
+		if count(t, conn, "SELECT count(*) FROM email_messages WHERE account=? AND subject='baseline'", a.Id) != 1 {
+			t.Fatal("failed poll cleared the old inbox")
+		}
+		d.stop()
+		d = startDexWith(t, cfg)
+		conn = controlWriteDB(t, cfg.DataDir)
+	}
 	setPolledAt(nil)
 	synced(want)
+	if history == "rebuilt" && count(t, conn, "SELECT count(*) FROM email_messages WHERE account=? AND subject='baseline'", a.Id) != 0 {
+		t.Fatal("the old inbox is still searchable")
+	}
 
 	// Then A and B are searchable, A stays quiet, and B notifies exactly once.
 	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='collected A'", a.Id); got != 0 {
@@ -610,10 +643,10 @@ func TestUserCannotStartMailNotificationsWhilePluginIsOff(t *testing.T) {
 
 func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 	t.Parallel()
-	for _, change := range []string{"poll", "password", "credential removed", "enable", "disable plugin", "delete"} {
+	for _, change := range []string{"poll", "rebuild", "password", "credential removed", "enable", "disable plugin", "delete"} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
-			// Given a collect subscription that has not polled yet and an unrelated webhook.
+			// Given a collect subscription and an unrelated webhook.
 			f := localMail(t)
 			cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
 			d := startDexWith(t, cfg)
@@ -628,6 +661,22 @@ func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 			d.must(t, http.MethodPut, path, settings, nil)
 			var other api.EventSubscription
 			d.must(t, http.MethodPost, base, api.CreateEventSubscriptionInput{Plugin: "webhook", BotId: "default", Name: "Calendar", Config: api.PluginConfig{}, Enabled: true, ActivateBuiltin: new(true)}, &other, http.StatusCreated)
+			poll := func(want int) {
+				t.Helper()
+				if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=NULL WHERE id=?", a.Id); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, "collection", func() (bool, any) {
+					n := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id)
+					return n == want, n
+				})
+			}
+			if change == "rebuild" {
+				// Store generation 1, probe generation 2, then poll generation 3.
+				seedMail(t, work, "baseline", "original inbox")
+				poll(1)
+				rebuildInbox(t, work)
+			}
 			seedMail(t, work, "A", "before switch")
 
 			// When IMAP holds the response to the read-only mailbox selection.
@@ -671,16 +720,15 @@ func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 			// Changes that commit during the probe must survive the late response.
 			want := http.StatusConflict
 			switch change {
-			case "poll":
-				seedMail(t, work, "B", "collected during probe")
-				if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=NULL WHERE id=?", a.Id); err != nil {
-					t.Fatal(err)
+			case "poll", "rebuild":
+				if change == "rebuild" {
+					rebuildInbox(t, work)
+					seedMail(t, work, "replacement", "new inbox")
+				} else {
+					want = http.StatusOK
 				}
-				eventually(t, "concurrent collection", func() (bool, any) {
-					n := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id)
-					return n == 2, n
-				})
-				want = http.StatusOK
+				seedMail(t, work, "B", "collected during probe")
+				poll(2)
 			case "password":
 				d.must(t, http.MethodPut, path+"/secrets/password", map[string]string{"value": "replacement"}, nil, http.StatusNoContent)
 			case "credential removed":
@@ -709,7 +757,12 @@ func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 			var current api.EventSubscription
 			d.must(t, http.MethodGet, path, nil, &current)
 			switch change {
-			case "poll":
+			case "poll", "rebuild":
+				if change == "rebuild" && (current.Processing.Mode != "collect" ||
+					count(t, conn, "SELECT count(*) FROM email_messages WHERE account=? AND subject='replacement'", a.Id) != 1 ||
+					count(t, conn, "SELECT json_extract(poll_cursor, '$.Validity') FROM event_subscriptions WHERE id=?", a.Id) != 3) {
+					t.Fatal("late probe overwrote the replacement inbox")
+				}
 				if got := count(t, conn, "SELECT json_extract(poll_cursor, '$.Last') FROM event_subscriptions WHERE id=?", a.Id); got != 2 {
 					t.Fatalf("collection cursor after save = %d, want 2", got)
 				}
