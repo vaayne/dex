@@ -259,7 +259,7 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	return turn, nil
 }
 
-func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, turn cliTurn, provider sqlc.Provider, pin engine.CLIBinding) (cliTurn, error) {
+func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, turn cliTurn, provider sqlc.Provider, pin engine.CLIBinding, group *cliProviderGroup) (cliTurn, error) {
 	ref, conv, p := request.Ref, turn.session, turn.source
 	target := *request.Target
 	cliRunner := cliRunnerID(provider)
@@ -320,9 +320,15 @@ func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, 
 	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {
 		return turn, err
 	}
-	current, err := q.GetProvider(ctx, provider.ID)
-	if err != nil || current != provider {
-		return turn, cmp.Or(err, errors.New("the OAR provider changed before the turn"))
+	if group != nil {
+		if err := group.validate(ctx, q); err != nil {
+			return turn, err
+		}
+	} else {
+		current, err := q.GetProvider(ctx, provider.ID)
+		if err != nil || current != provider {
+			return turn, cmp.Or(err, errors.New("the OAR provider changed before the turn"))
+		}
 	}
 	if replace {
 		if err := q.DeleteCliBinding(ctx, conv.ID); err != nil {

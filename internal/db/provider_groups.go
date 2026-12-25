@@ -16,6 +16,16 @@ type ProviderGroup struct {
 	Threshold int      `json:"threshold"`
 }
 
+func (g *ProviderGroup) UnmarshalJSON(data []byte) error {
+	type group ProviderGroup
+	value := group{Threshold: DefaultProviderGroupThreshold}
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*g = ProviderGroup(value)
+	return nil
+}
+
 func ReadProviderGroups(ctx context.Context, q *sqlc.Queries) ([]ProviderGroup, error) {
 	raw, err := q.GetProviderGroups(ctx)
 	if err != nil {

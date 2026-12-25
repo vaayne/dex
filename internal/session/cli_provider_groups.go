@@ -15,19 +15,74 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 )
 
+type cliProviderGroup struct {
+	db.ProviderGroup
+	providers []sqlc.Provider
+}
+
+func (s *Service) cliSelection(ctx context.Context, target engine.CLITarget) (sqlc.Provider, *cliProviderGroup, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return sqlc.Provider{}, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+	selected, err := q.GetProvider(ctx, target.Model.Provider)
+	if err != nil || !engine.IsCLIAPI(selected.Api) || cliRunnerID(selected) != cmp.Or(target.CliRunnerID, target.RunnerID) {
+		return selected, nil, errCLINotRun
+	}
+	groups, err := db.ReadProviderGroups(ctx, q)
+	if err != nil {
+		return selected, nil, err
+	}
+	i := providerGroupIndex(groups, selected)
+	if i < 0 {
+		return selected, nil, nil
+	}
+	group := &cliProviderGroup{ProviderGroup: groups[i]}
+	for _, id := range group.Members {
+		member, err := q.GetProvider(ctx, id)
+		if err != nil {
+			return selected, nil, err
+		}
+		group.providers = append(group.providers, member)
+	}
+	return selected, group, nil
+}
+
+func (g *cliProviderGroup) validate(ctx context.Context, q *sqlc.Queries) error {
+	groups, err := db.ReadProviderGroups(ctx, q)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(groups, func(current db.ProviderGroup) bool {
+		return current.Runtime == g.Runtime && current.Threshold == g.Threshold && slices.Equal(current.Members, g.Members)
+	}) {
+		return errors.New("the OAR provider group changed before the turn")
+	}
+	for _, expected := range g.providers {
+		current, err := q.GetProvider(ctx, expected.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err != nil || current != expected {
+			return errors.New("the OAR provider group changed before the turn")
+		}
+	}
+	return nil
+}
+
 func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, turn cliTurn, stream engine.CLIStream, anchor *string) (string, string) {
 	target := *request.Target
-	selected, err := s.q.GetProvider(ctx, target.Model.Provider)
-	if err != nil || !engine.IsCLIAPI(selected.Api) || cliRunnerID(selected) != cmp.Or(target.CliRunnerID, target.RunnerID) {
+	selected, group, err := s.cliSelection(ctx, target)
+	if errors.Is(err, errCLINotRun) {
 		return "", cliNotRun
 	}
-	groups, err := db.ReadProviderGroups(ctx, s.q)
 	if err != nil {
-		receiptTrace(turn.session.ID, request.RequestID).WarnContext(ctx, "read OAR provider groups", "err", err)
-		return "", "Could not read OAR provider groups."
+		receiptTrace(turn.session.ID, request.RequestID).WarnContext(ctx, "read OAR provider selection", "err", err)
+		return "", "Could not read the OAR provider selection."
 	}
-	groupIndex := providerGroupIndex(groups, selected)
-	if groupIndex < 0 {
+	if group == nil {
 		if s.engine.Catalog.Models.GetModel(selected.ID, target.Model.ModelID) == nil {
 			return "", cliNotRun
 		}
@@ -35,7 +90,7 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 		if err != nil {
 			return "", err.Error()
 		}
-		bound, err := s.bindCLIMember(ctx, request, turn, selected, pin)
+		bound, err := s.bindCLIMember(ctx, request, turn, selected, pin, nil)
 		if err != nil {
 			return "", err.Error()
 		}
@@ -43,27 +98,18 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 		return answer, failure
 	}
 
-	group := groups[groupIndex]
-	reasons := make([]string, 0, len(group.Members))
-	seen := make(map[string]bool, len(group.Members))
-	for _, id := range group.Members {
+	reasons := make([]string, 0, len(group.providers))
+	seen := make(map[string]bool, len(group.providers))
+	for _, member := range group.providers {
 		if ctx.Err() != nil {
 			return "", engine.CLIUnknownOutcome
 		}
+		id := member.ID
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
-		member, err := s.q.GetProvider(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			reasons = append(reasons, id+": provider was removed")
-			continue
-		}
-		if err != nil {
-			receiptTrace(turn.session.ID, request.RequestID).WarnContext(ctx, "read OAR provider", "err", err)
-			return "", "Could not read an OAR provider."
-		}
-		if reason := s.cliMemberUnavailable(ctx, member, group, target); reason != "" {
+		if reason := s.cliMemberUnavailable(ctx, member, group.ProviderGroup, target); reason != "" {
 			reasons = append(reasons, id+": "+reason)
 			continue
 		}
@@ -77,7 +123,7 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 			reasons = append(reasons, id+": "+err.Error())
 			continue
 		}
-		bound, err := s.bindCLIMember(ctx, request, turn, member, pin)
+		bound, err := s.bindCLIMember(ctx, request, turn, member, pin, group)
 		if err != nil {
 			return "", id + ": " + err.Error()
 		}

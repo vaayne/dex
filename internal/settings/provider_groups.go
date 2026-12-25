@@ -26,9 +26,6 @@ func (s *Service) SetProviderGroups(ctx context.Context, groups []db.ProviderGro
 	runtimes, members := map[string]bool{}, map[string]bool{}
 	for i := range groups {
 		group := &groups[i]
-		if group.Threshold == 0 {
-			group.Threshold = db.DefaultProviderGroupThreshold
-		}
 		if group.Threshold < 1 || group.Threshold > 100 {
 			return fmt.Errorf("%w: quota threshold must be between 1 and 100", ErrInvalid)
 		}

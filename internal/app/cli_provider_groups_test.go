@@ -31,6 +31,22 @@ func TestUserSavesProviderGroup(t *testing.T) {
 		view.ProviderGroups[0].Members[0] != "other-cli" || view.ProviderGroups[0].Threshold != 95 {
 		t.Fatalf("saved group = %+v", view.ProviderGroups)
 	}
+	for _, tc := range []struct{ value, status int }{
+		{0, http.StatusBadRequest},
+		{1, http.StatusNoContent},
+		{100, http.StatusNoContent},
+		{101, http.StatusBadRequest},
+	} {
+		groups[0]["threshold"] = tc.value
+		d.must(t, http.MethodPut, path, groups, nil, tc.status)
+		if tc.status == http.StatusNoContent {
+			d.must(t, http.MethodGet, "/api/settings", nil, &view)
+			if got := view.ProviderGroups[0].Threshold; got != tc.value {
+				t.Fatalf("saved threshold = %d, want %d", got, tc.value)
+			}
+		}
+	}
+	delete(groups[0], "threshold")
 	groups[0]["members"] = []string{cliProviderID, cliProviderID}
 	d.must(t, http.MethodPut, path, groups, nil, http.StatusBadRequest)
 	groups[0]["members"] = []string{cliProviderID, "missing"}
@@ -287,5 +303,54 @@ func TestUserStartsAnotherTurnAfterIdleOARRunnerDisconnects(t *testing.T) {
 				t.Fatalf("remote inputs after reconnect: %q", got)
 			}
 		})
+	}
+}
+
+func TestUserDoesNotRouteToRecreatedProviderDuringQuotaProbe(t *testing.T) {
+	t.Parallel()
+	project, log := t.TempDir(), t.TempDir()
+	marker, release := filepath.Join(log, "probing"), filepath.Join(log, "release")
+	src := groupOARFixture(t, `{"kind":"available","windows":[{"usedRatio":0.95}]}`, filepath.Join(log, "local"))
+	src = strings.Replace(src, `    case "runtime.accountUsage":`, fmt.Sprintf(`
+    case "runtime.accountUsage":
+      fs.writeFileSync(%q, "probing");
+      while (!fs.existsSync(%q)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+`, marker, release), 1)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), DexOARScript: writeTestDexOAR(t, src)})
+	d.must(t, http.MethodPut, "/api/settings/providers/"+cliProviderID, map[string]string{"api": "oar", "args": "demo"}, nil)
+	const replaced = "group-mini"
+	path := "/api/settings/providers/" + replaced
+	d.must(t, http.MethodPut, path, map[string]string{"api": "oar", "args": "demo"}, nil)
+	m := enrollMachine(t, d)
+	remote := writeTestDexOAR(t, groupOARFixture(t, "null", filepath.Join(log, "mini")))
+	m.loginPath = writeDexOARNode(t, remote, nil) + string(os.PathListSeparator) + os.Getenv("PATH")
+	m.connectWithInfo(d, outbound.Ready{CLIHostKey: "test-machine", CLIMCPCommand: "dex-agent", CLIMCPURL: d.srv.URL + engine.CLIMCPPath})
+	id := newMachineCLISession(t, d, "local", project)
+	history := d.send(t, id, "private history marker")
+	d.waitSettled(t, id)
+	q := sqlc.New(sessionDB(t, d))
+	if first, err := q.GetCliAttempt(t.Context(), history); err != nil || !first.Answer.Valid {
+		t.Fatalf("initial local turn: %+v, %v", first, err)
+	}
+	setTestGroup(t, d, 95, cliProviderID, replaced)
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+	request := d.send(t, id, "new private input")
+	waitTaskFile(t, marker)
+	d.must(t, http.MethodDelete, path, nil, nil)
+	d.must(t, http.MethodPut, path, machineCLIInput(m), nil)
+	var view api.Settings
+	d.must(t, http.MethodGet, "/api/settings", nil, &view)
+	if len(view.ProviderGroups) != 0 {
+		t.Fatalf("deleted membership was retained: %+v", view.ProviderGroups)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.waitSettled(t, id)
+	if raw, err := os.ReadFile(filepath.Join(log, "mini-prompt")); !os.IsNotExist(err) {
+		t.Fatalf("recreated provider received input or history: %q, %v", raw, err)
+	}
+	if got, err := q.GetCliAttempt(t.Context(), request); err != nil || !got.Failure.Valid || !strings.Contains(got.Failure.String, "provider group changed") || got.ProviderID != "" {
+		t.Fatalf("changed group receipt: %+v, %v", got, err)
 	}
 }
