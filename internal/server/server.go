@@ -219,7 +219,11 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		}
 		http.Error(w, origins.Check(r).Error(), http.StatusForbidden)
 	}))
-	return origins.Handler(requireToken(cfg.Token, limited))
+	console := origins.Handler(requireToken(cfg.Token, limited))
+	if cfg.Settings != nil && cfg.Settings.Previews != nil {
+		return cfg.Settings.Previews.Handler(console, func(r *http.Request) bool { return cfg.Token != "" && authorized(r, cfg.Token) })
+	}
+	return console
 }
 
 type responseWriter struct {
@@ -301,7 +305,7 @@ func (h *handler) withBot(next http.Handler) http.Handler {
 			}
 			r = r.WithContext(context.WithValue(r.Context(), botKey{}, id))
 		}
-		if (id != "" && strings.HasSuffix(r.URL.Path, "/oauth")) || r.Pattern == "POST /api/integrations/mcp/{name}/oauth" {
+		if (id != "" && strings.HasSuffix(r.URL.Path, "/oauth")) || r.Pattern == "PUT /api/settings/preview" || r.Pattern == "POST /api/integrations/mcp/{name}/oauth" {
 			w.Header().Set("Cache-Control", "no-store")
 			r = r.WithContext(context.WithValue(r.Context(), mcpOAuthRequestKey{}, mcpOAuthOrigin{origin: r.Header.Get("Origin"), host: r.Host}))
 		}

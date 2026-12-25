@@ -34,8 +34,6 @@ var (
 
 // Client owns one admitted session. It never reconnects or replays a call.
 type Client struct {
-	previews     sync.Map
-	previewSlots chan struct{}
 	conn         *jsonrpc2.Conn
 	info         Ready
 	environment  string
@@ -54,7 +52,6 @@ type Client struct {
 func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*Client, error) {
 	ready := make(chan Ready, 1)
 	c := &Client{
-		previewSlots: make(chan struct{}, 2*maxStreams*MaxPreviews+maxStreams),
 		environment:  environment,
 		done:         make(chan struct{}),
 		calls:        make(map[uint64]*clientCall),
@@ -333,10 +330,8 @@ type clientHandler struct {
 	ready  chan<- Ready
 }
 
-func (h *clientHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
+func (h *clientHandler) Handle(ctx context.Context, _ *jsonrpc2.Conn, req *jsonrpc2.Request) {
 	switch req.Method {
-	case CapPreview:
-		h.client.relayPreview(ctx, conn, req)
 	case MethodReady:
 		var info Ready
 		if req.Params == nil || decode(req.Params, &info) != nil {

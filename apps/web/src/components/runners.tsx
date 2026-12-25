@@ -115,7 +115,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         <Failure title="Could not load Runners" error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
-          {envs.some((r) => r.kind === "runner") ? <RunnerPreviews runners={envs} /> : null}
+          <RunnerPreviews />
           <Panel className="divide-y divide-border">
             <div className="flex min-h-13 flex-wrap items-center gap-x-3 px-3 py-1.5">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg">

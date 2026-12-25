@@ -33,6 +33,22 @@ func (q *Queries) GetContextWindow(ctx context.Context) (sql.NullInt64, error) {
 	return context_window, err
 }
 
+const getPreviewSettings = `-- name: GetPreviewSettings :one
+SELECT preview_domain, preview_console FROM system_settings WHERE id = 1
+`
+
+type GetPreviewSettingsRow struct {
+	PreviewDomain  string `json:"preview_domain"`
+	PreviewConsole string `json:"preview_console"`
+}
+
+func (q *Queries) GetPreviewSettings(ctx context.Context) (GetPreviewSettingsRow, error) {
+	row := q.db.QueryRowContext(ctx, getPreviewSettings)
+	var i GetPreviewSettingsRow
+	err := row.Scan(&i.PreviewDomain, &i.PreviewConsole)
+	return i, err
+}
+
 const getSystemSettings = `-- name: GetSystemSettings :one
 SELECT id, update_channel FROM system_settings WHERE id = 1
 `
@@ -55,6 +71,20 @@ UPDATE system_settings SET context_window = ? WHERE id = 1
 
 func (q *Queries) SetContextWindow(ctx context.Context, contextWindow sql.NullInt64) error {
 	_, err := q.db.ExecContext(ctx, setContextWindow, contextWindow)
+	return err
+}
+
+const setPreviewSettings = `-- name: SetPreviewSettings :exec
+UPDATE system_settings SET preview_domain = ?, preview_console = ? WHERE id = 1
+`
+
+type SetPreviewSettingsParams struct {
+	PreviewDomain  string `json:"preview_domain"`
+	PreviewConsole string `json:"preview_console"`
+}
+
+func (q *Queries) SetPreviewSettings(ctx context.Context, arg SetPreviewSettingsParams) error {
+	_, err := q.db.ExecContext(ctx, setPreviewSettings, arg.PreviewDomain, arg.PreviewConsole)
 	return err
 }
 

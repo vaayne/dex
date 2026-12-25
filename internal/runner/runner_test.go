@@ -5,26 +5,21 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
-	"uuid"
 
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
-	"github.com/sourcegraph/jsonrpc2"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/preview"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -62,7 +57,7 @@ func newMachineFixture(t *testing.T) *machineFixture {
 		if err != nil {
 			return
 		}
-		_ = mgr.Runners().Accept(r.Context(), strings.TrimPrefix(r.URL.Path, "/"), token, c)
+		_ = mgr.Runners().Accept(r.Context(), "laptop", token, c)
 	}))
 	t.Cleanup(server.Close)
 	f := &machineFixture{t: t, mgr: mgr, q: q, url: "ws" + strings.TrimPrefix(server.URL, "http"), work: t.TempDir()}
@@ -86,14 +81,8 @@ func (f *machineFixture) enroll() {
 // drops the socket without a close handshake.
 func (f *machineFixture) connect() func() {
 	f.t.Helper()
-	drop := f.connectAs("laptop", f.token)
-	f.waitStatus("available")
-	return drop
-}
-
-func (f *machineFixture) connectAs(id, token string) func() {
-	header := http.Header{"Authorization": []string{"Bearer " + token}}
-	socket, _, err := websocket.Dial(f.t.Context(), f.url+"/"+id, &websocket.DialOptions{HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
+	header := http.Header{"Authorization": []string{"Bearer " + f.token}}
+	socket, _, err := websocket.Dial(f.t.Context(), f.url, &websocket.DialOptions{HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -104,13 +93,7 @@ func (f *machineFixture) connectAs(id, token string) func() {
 	}()
 	drop := func() { _ = socket.CloseNow(); <-served }
 	f.t.Cleanup(drop)
-	deadline := time.Now().Add(10 * time.Second)
-	for !f.mgr.Runners().Status(id).Online {
-		if time.Now().After(deadline) {
-			f.t.Fatal("offline", id)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	f.waitStatus("available")
 	return drop
 }
 
@@ -413,271 +396,46 @@ func TestUserChoosesMachineTransport(t *testing.T) {
 	}
 }
 
-func TestPreviewLifetime(t *testing.T) {
-	for _, action := range []string{"stop", "disconnect", "replace", "revoke"} {
-		t.Run(action, func(t *testing.T) {
-			f := newMachineFixture(t)
-			drop := f.connect()
-			rt := f.mgr.Runners()
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-			defer cancel()
-			f.connectTarget()
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/half" {
-					conn, buf, err := http.NewResponseController(w).Hijack()
-					if err != nil {
-						return
-					}
-					defer func() { _ = conn.Close() }()
-					_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-					if _, err := io.Copy(io.Discard, buf); err == nil {
-						_, _ = io.WriteString(conn, "ok")
-						<-ctx.Done()
-					}
-					return
-				}
-				s, err := websocket.Accept(w, r, nil)
-				if err != nil {
-					return
-				}
-				defer func() { _ = s.CloseNow() }()
-				_ = s.Write(ctx, websocket.MessageText, []byte("ready"))
-				_, _, _ = s.Read(ctx)
-			}))
-			defer server.Close()
-			port := server.Listener.Addr().(*net.TCPAddr).Port
-			for _, bad := range []int{0, -1, 65536} {
-				if _, err := rt.CreatePreview(ctx, "laptop", "target", bad); err == nil {
-					t.Fatal("accepted invalid port")
-				}
-			}
-			p, err := rt.CreatePreview(ctx, "laptop", "target", port)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if p.LocalPort == port {
-				t.Fatal("used busy port")
-			}
-			if _, err := rt.CreatePreview(ctx, "target", "laptop", p.LocalPort); err == nil {
-				t.Fatal("chained preview")
-			}
-			addr := "127.0.0.1:" + strconv.Itoa(p.LocalPort)
-			ws, _, err := websocket.Dial(ctx, "ws://"+addr, nil) //nolint:bodyclose
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = ws.CloseNow() }()
-			if _, msg, err := ws.Read(ctx); err != nil || string(msg) != "ready" {
-				t.Fatalf("missing greeting: %s %v", msg, err)
-			}
-			half := sendHalfRequest(t, addr, "GET /half HTTP/1.1\r\nHost: localhost\r\n\r\n")
-			defer func() { _ = half.Close() }()
-			var ready [2]byte
-			if _, err := io.ReadFull(half, ready[:]); err != nil || string(ready[:]) != "ok" {
-				t.Fatalf("half-open stream: %v", err)
-			}
-			client, err := rt.Connection(ctx, "target")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := client.Call(ctx, outbound.MethodStat, &outbound.PathParams{Path: f.work}, nil); err != nil {
-				t.Fatal(err)
-			}
-			if action == "stop" {
-				f.rejectThirdMachine(ctx, p.ID, port)
-			}
-			switch action {
-			case "stop":
-				rt.StopPreview(ctx, p.ID)
-			case "disconnect":
-				drop()
-			case "replace":
-				f.connect()
-			case "revoke":
-				if err := rt.Revoke(ctx, "laptop"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if _, _, err := ws.Read(ctx); err == nil || ctx.Err() != nil {
-				t.Fatalf("connection remained open: %v", err)
-			}
-			if _, err := half.Read(ready[:]); !errors.Is(err, io.EOF) {
-				t.Fatalf("half-open stream not closed: %v", err)
-			}
-			for len(rt.Previews()) != 0 {
-				if ctx.Err() != nil {
-					t.Fatal("preview not removed")
-				}
-				time.Sleep(5 * time.Millisecond)
-			}
-			ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", addr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_ = ln.Close()
-			if !rt.Status("target").Online {
-				t.Fatal("target session lost")
-			}
-		})
-	}
-}
-
-type legacyMachine struct{}
-
-func (legacyMachine) Handle(context.Context, *jsonrpc2.Conn, *jsonrpc2.Request) {}
-
-func (f *machineFixture) rejectThirdMachine(ctx context.Context, id string, port int) {
-	t := f.t
-	rt := f.mgr.Runners()
-	if _, err := f.q.CreateRunner(ctx, sqlc.CreateRunnerParams{ID: "legacy", Name: "Legacy", Kind: "runner", Config: "{}"}); err != nil {
-		t.Fatal(err)
-	}
-	code, err := rt.IssueCode(ctx, "legacy")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := rt.Enroll(ctx, "legacy", code)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, _, err := websocket.Dial(ctx, f.url+"/legacy", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := jsonrpc2.NewConn(ctx, outbound.NewStream(ctx, s), legacyMachine{})
-	defer c.Close()
-	if err := c.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux", Capabilities: []string{"loopback-preview"}}); err != nil {
-		t.Fatal(err)
-	}
-	for !rt.Status("legacy").Online {
-		if ctx.Err() != nil {
-			t.Fatal(ctx.Err())
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if _, err := rt.CreatePreview(ctx, "laptop", "legacy", port); err == nil || !strings.Contains(err.Error(), "upgrade") {
-		t.Fatalf("old agent: %v", err)
-	}
-	frame := map[string]any{"ID": id, "Stream": uuid.NewV4().String(), "Op": "open"}
-	if err := c.Call(ctx, outbound.CapPreview, frame, nil); err == nil || ctx.Err() != nil {
-		t.Fatalf("third machine: %v", err)
-	}
-}
-
-func (f *machineFixture) connectTarget() {
-	t := f.t
-	ctx := t.Context()
-	rt := f.mgr.Runners()
-	if _, err := f.q.CreateRunner(ctx, sqlc.CreateRunnerParams{ID: "target", Name: "Target", Kind: "runner", Config: "{}"}); err != nil {
-		t.Fatal(err)
-	}
-	code, err := rt.IssueCode(ctx, "target")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := rt.Enroll(ctx, "target", code)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.connectAs("target", token)
-}
-
-func TestPreviewOrder(t *testing.T) {
+func TestUserPreviewDoesNotFollowRunnerReplacementOrRevocation(t *testing.T) {
+	t.Parallel()
+	// Given an enrolled Machine and an active preview.
 	f := newMachineFixture(t)
 	f.connect()
-	f.connectTarget()
 	rt := f.mgr.Runners()
-	for _, port := range []int{5173, 3000, 5173} {
-		p, err := rt.CreatePreview(t.Context(), "laptop", "target", port)
+	s := preview.New(t.Context(), 18888)
+	s.Configure(preview.Config{Domain: "preview.example.test", Console: "https://dex.example.test"})
+	h := s.Handler(http.NotFoundHandler(), func(*http.Request) bool { return false })
+	for _, action := range []string{"replace", "revoke"} {
+		client, err := rt.Connection(t.Context(), "laptop")
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer rt.StopPreview(t.Context(), p.ID)
-	}
-	first := rt.Previews()
-	if len(first) != 3 || first[0].Port != 3000 || first[1].LocalPort >= first[2].LocalPort {
-		t.Fatalf("unexpected order: %v", first)
-	}
-	for range 64 {
-		if !slices.Equal(first, rt.Previews()) {
-			t.Fatal("preview order changed between polls")
+		link, err := s.Open("coder", client, 5173, 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status := func() int {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", link.URL+"/api", nil))
+			return w.Code
+		}
+		if status() != 401 {
+			t.Fatal("expected a protected preview")
+		}
+		// When a newer connection takes over or the Owner revokes the Machine.
+		if action == "replace" {
+			f.connect()
+		} else if err := rt.Revoke(t.Context(), "laptop"); err != nil {
+			t.Fatal(err)
+		}
+		// Then the old URL cannot open a stream on either connection.
+		select {
+		case <-client.Done():
+		case <-time.After(10 * time.Second):
+			t.Fatal("old session stayed open")
+		}
+		if status() != 404 {
+			t.Fatalf("old preview survived %s", action)
 		}
 	}
-}
-
-func TestPreviewHalfClose(t *testing.T) {
-	f := newMachineFixture(t)
-	f.connect()
-	f.connectTarget()
-	rt := f.mgr.Runners()
-	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	const request = "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-	response := "HTTP/1.1 200 OK\r\nContent-Length: 65536\r\n\r\n" + strings.Repeat("x", 65536)
-	go func() {
-		for {
-			c, err := ln.AcceptTCP()
-			if err != nil {
-				return
-			}
-			_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-			if data, err := io.ReadAll(c); err == nil && string(data) == request {
-				_, _ = io.WriteString(c, response)
-			}
-			_ = c.Close()
-		}
-	}()
-	check := func(t *testing.T, addr string) {
-		t.Helper()
-		c := sendHalfRequest(t, addr, request)
-		defer func() { _ = c.Close() }()
-		got, err := io.ReadAll(c)
-		if err != nil || string(got) != response {
-			t.Fatalf("%s: received %d of %d bytes after CloseWrite: %v", addr, len(got), len(response), err)
-		}
-	}
-	check(t, ln.Addr().String())
-	t.Log("direct response complete")
-	addr, _ := ln.Addr().(*net.TCPAddr)
-	p, err := rt.CreatePreview(t.Context(), "laptop", "target", addr.Port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rt.StopPreview(t.Context(), p.ID)
-	for range 5 {
-		t.Run("batch", func(t *testing.T) {
-			for range 8 {
-				t.Run("request", func(t *testing.T) {
-					t.Parallel()
-					check(t, "127.0.0.1:"+strconv.Itoa(p.LocalPort))
-				})
-			}
-		})
-	}
-}
-
-func sendHalfRequest(t *testing.T, addr, request string) net.Conn {
-	t.Helper()
-	c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-	if _, err := io.WriteString(c, request); err != nil {
-		_ = c.Close()
-		t.Fatal(err)
-	}
-	tcp, ok := c.(*net.TCPConn)
-	if !ok {
-		_ = c.Close()
-		t.Fatal("expected TCP")
-	}
-	if err := tcp.CloseWrite(); err != nil {
-		_ = c.Close()
-		t.Fatal(err)
-	}
-	return c
 }

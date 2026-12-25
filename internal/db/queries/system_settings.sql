@@ -15,3 +15,9 @@ UPDATE system_settings SET context_window = ? WHERE id = 1;
 -- name: EffectiveContextWindow :one
 SELECT CAST(coalesce(bots.context_window, system_settings.context_window, 0) AS INTEGER)
 FROM bots CROSS JOIN system_settings WHERE bots.id = ? AND system_settings.id = 1;
+
+-- name: GetPreviewSettings :one
+SELECT preview_domain, preview_console FROM system_settings WHERE id = 1;
+
+-- name: SetPreviewSettings :exec
+UPDATE system_settings SET preview_domain = ?, preview_console = ? WHERE id = 1;

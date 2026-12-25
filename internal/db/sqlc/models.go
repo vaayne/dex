@@ -537,9 +537,11 @@ type SubscriptionArticle struct {
 }
 
 type SystemSetting struct {
-	ID            int64         `json:"id"`
-	UpdateChannel string        `json:"update_channel"`
-	ContextWindow sql.NullInt64 `json:"context_window"`
+	ID             int64         `json:"id"`
+	UpdateChannel  string        `json:"update_channel"`
+	ContextWindow  sql.NullInt64 `json:"context_window"`
+	PreviewDomain  string        `json:"preview_domain"`
+	PreviewConsole string        `json:"preview_console"`
 }
 
 type TailcatServer struct {

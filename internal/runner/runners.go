@@ -34,7 +34,6 @@ const runnerGrace = 10 * time.Second
 // credential digest in control storage. A reconnect with the same token keeps the identity, so
 // the leases of loaded bots stay valid across it.
 type Runners struct {
-	previews map[string]*previewSession
 	tunnel   tunnel
 	q        *sqlc.Queries
 	mu       sync.Mutex
@@ -210,7 +209,6 @@ func (rt *Runners) Revoke(ctx context.Context, id string) error {
 
 // OutboundStatus describes the live connection and version of an Outbound Machine.
 type OutboundStatus struct {
-	Preview          bool
 	Online           bool
 	OS               string
 	Arch             string
@@ -230,7 +228,6 @@ func (rt *Runners) Status(id string) OutboundStatus {
 	info := session.Info()
 	return OutboundStatus{
 		Online:           true,
-		Preview:          info.HasCapability(outbound.CapPreview),
 		OS:               info.OS,
 		Arch:             info.Arch,
 		Version:          info.Version,

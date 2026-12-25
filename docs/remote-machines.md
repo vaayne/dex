@@ -327,26 +327,69 @@ A connection can execute up to 16 operations at a time. These operations share t
 write or rename to finish before starting work that depends on it. A file transfer is limited to
 16 MiB. Use an SSH Machine when you need larger transfers.
 
-## Preview a local service on another machine
+## Preview a development service
 
-Use two different online Outbound Machines on the same Dex server.
-Update both agents. Enable the Dex access token. On a loopback server,
-use `--require-token`. Only an administrator can manage previews.
+Previews are off by default. An Owner can ask a Bot, including a Connected
+CLI, to preview an HTTP service on the current Runner. For example, ask
+“Show me the app on port 5173.” To select another Runner, ask “Show me port
+3000 on Laptop for 60 minutes.” Only Local and connected Outbound Machines
+support previews. Update Dex and the source agent first.
 
-1. On machine A, start a trusted HTTP service on `127.0.0.1`, for example on port 5173.
-2. In **Settings > Runners > Local previews**, select A as the source.
-3. Enter the service port and select machine B as the target.
-4. Select **Start preview**. **Listening** means that B has a local port.
-5. Select **Copy address**. Open the address on B in a separate browser profile.
-6. Select **Stop** to close the listener and all connections.
+Open the HTTPS link from the Bot. If necessary, sign in on the **Dex console**
+in the same browser profile and select **Retry**. Never enter your Dex token
+on a preview site. The link alone cannot grant access. Anyone with access to
+the same Dex console and the link can open the site.
 
-All processes on B can use the address. Browser cookies apply across ports
-on the same host. A separate profile keeps the Dex session cookie away from
-the development service. Use relative links and WebSocket URLs that follow
-the page host and port. Dex does not change HTTP headers or URLs.
+The Bot returns a URL, an ID and an expiration time. The default lifetime is
+30 minutes. You can select 60 minutes at creation. Visits do not extend it.
+Ask the same Bot to close the preview early. If the Machine disconnects,
+authorize a new preview after it reconnects.
 
-Dex relays TCP data through the two current agent sessions. B listens only
-on IPv4 loopback at a port that the OS selects. A connects only to the selected
-IPv4 loopback port. Each preview supports up to 32 connections. Dex permits
-16 previews at a time. If either session ends or an administrator revokes
-a machine, the preview ends. Start a new preview after a reconnect.
+### Configure the administrator domain
+
+1. [Deploy the HTTPS console](../README.md#deploy-an-https-entry-point) with
+   `--require-token`. Allow only the expected console host. Keep the Dex
+   listener on loopback. Use a dedicated preview domain such as
+   `preview.example.org` for a console at `dex.example.net`. Use a different
+   registered domain to avoid shared parent cookies. Neither host can be
+   equal to or below the other.
+2. Prepare a wildcard DNS record for `*.preview.example.org` and a matching
+   certificate. Use the same public HTTPS port as the console. Do not route
+   the wildcard to Dex yet.
+3. In **Settings → Runners → HTTPS previews**, save `preview.example.org`.
+   Use the exact public console URL. Dex pins its HTTPS origin. The domain
+   field takes no scheme, wildcard, port or path. Open Bots reload tools
+   when idle. Start a new turn after the reload.
+4. Enable the wildcard route on the same proxy. Preserve Host, the request
+   path, Origin, Fetch Metadata and WebSocket upgrades. Remove untrusted
+   forwarded headers. Disable caching. Never log bodies, cookies, credentials
+   or authorization responses. For example, with a certificate you manage,
+   add this Caddy site next to the console site.
+
+   ```caddyfile
+   *.preview.example.org {
+       tls /etc/caddy/preview.crt /etc/caddy/preview.key
+       reverse_proxy 127.0.0.1:8787
+   }
+   ```
+
+5. Check that `https://unknown.preview.example.org/api/health` returns 404.
+   Ask the Bot for a preview. A browser without a Dex session must get a
+   sign-in prompt on the console. A direct API request without a preview
+   cookie returns 401. If you see the console on a preview host, remove
+   the route immediately. Check Host preservation and the domain setting.
+   For 502, check the source port and that the service accepts HTTP on
+   `127.0.0.1`. For a failed live update, check WebSocket forwarding and
+   the development server's client URL.
+
+**Before changing or clearing the domain**, remove the wildcard route and
+verify the old hosts cannot reach Dex. Then save the new domain or clear
+the field and select **Disable**. Do this before a downgrade or removal
+of token authentication. Without the setting, Dex serves its normal console.
+
+Use only trusted development services. Do not expose a proxy, control
+interface or credential service. Dex forwards HTTP to one IPv4 loopback
+port. It does not forward cookies or Authorization, accept upstream cookies,
+or support service workers. Use root-relative assets and the preview host
+for WebSockets. The proxy rewrites redirects to the selected local HTTP
+port. It does not rewrite HTML, scripts or arbitrary external redirects.

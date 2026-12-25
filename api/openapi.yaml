@@ -993,39 +993,26 @@ paths:
               schema: { $ref: "#/components/schemas/OarEvent" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/settings/previews:
+  /api/settings/preview:
     get:
-      operationId: listPreviews
+      operationId: getPreviewSettings
       responses:
         "200":
-          description: Active loopback listeners.
+          description: The preview domain. Empty disables previews.
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/Preview" }
+              schema: { $ref: "#/components/schemas/PreviewSettings" }
         default: { $ref: "#/components/responses/Error" }
-    post:
-      operationId: createPreview
+    put:
+      operationId: setPreviewSettings
+      description: Set the wildcard base domain from the authenticated HTTPS console.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PreviewInput" }
+            schema: { $ref: "#/components/schemas/PreviewSettings" }
       responses:
-        "201":
-          description: The target now listens on its loopback address.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Preview" }
-        default: { $ref: "#/components/responses/Error" }
-  /api/settings/previews/{id}:
-    delete:
-      operationId: stopPreview
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses:
-        "204": { description: Stopped. }
+        "204": { description: Saved. }
         default: { $ref: "#/components/responses/Error" }
 
   /api/settings/runners:
@@ -5863,23 +5850,12 @@ components:
           type: string
           description: Viewer address for direct connection from the viewing device. Dex never relays it.
 
-    PreviewInput:
+    PreviewSettings:
       type: object
       additionalProperties: false
-      required: [source, target, port]
+      required: [domain]
       properties:
-        source: { type: string }
-        target: { type: string }
-        port: { type: integer, minimum: 1, maximum: 65535 }
-    Preview:
-      type: object
-      required: [id, source, target, port, localPort]
-      properties:
-        id: { type: string }
-        source: { type: string }
-        target: { type: string }
-        port: { type: integer }
-        localPort: { type: integer }
+        domain: { type: string }
     RunnerStatus:
       type: object
       required: [online]
@@ -5889,7 +5865,6 @@ components:
         os: { type: string }
         arch: { type: string }
         version: { type: string }
-        preview: { type: boolean }
         canSelfUpdate: { type: boolean }
         selfUpdateReason: { type: string }
 

@@ -53,7 +53,6 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 	home, _ := os.UserHomeDir()
 	path := cmp.Or(loginPath, os.Getenv("PATH"))
 	m := &machine{
-		previews:        previewEndpoints{sessions: make(map[string]*endpoint)},
 		local:           local,
 		home:            home,
 		path:            path,
@@ -108,7 +107,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 
 // machine answers the calls of one session.
 type machine struct {
-	previews        previewEndpoints
+	previews        previewSockets
 	local           env.ExecutionEnv
 	home            string
 	path            string

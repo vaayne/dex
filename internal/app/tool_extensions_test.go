@@ -30,3 +30,14 @@ func TestUserDreamRemovesSavedTaskExtension(t *testing.T) {
 		t.Fatalf("Dream does not remove tasks: %v", edit.Remove)
 	}
 }
+
+func TestUserOnlyGetsPreviewToolsForInteractiveOwnerInput(t *testing.T) {
+	t.Parallel()
+	for _, in := range []engine.Input{{Origin: "web", OwnerInput: true}, {Origin: "event:push", OwnerInput: true}, {Origin: "dream", OwnerInput: true}, {Origin: "web"}} {
+		edit := inputExtensions(in)
+		want := in.Origin == "web" && in.OwnerInput
+		if slices.Contains(edit.Add, "previews") != want || slices.Contains(edit.Remove, "previews") == want {
+			t.Fatalf("preview selection for %s owner=%v: %+v", in.Origin, in.OwnerInput, edit)
+		}
+	}
+}

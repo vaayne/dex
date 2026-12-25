@@ -1661,18 +1661,8 @@ export type DesktopAddress = {
     url: string;
 };
 
-export type PreviewInput = {
-    source: string;
-    target: string;
-    port: number;
-};
-
-export type Preview = {
-    id: string;
-    source: string;
-    target: string;
-    port: number;
-    localPort: number;
+export type PreviewSettings = {
+    domain: string;
 };
 
 export type RunnerStatus = {
@@ -1681,7 +1671,6 @@ export type RunnerStatus = {
     os?: string;
     arch?: string;
     version?: string;
-    preview?: boolean;
     canSelfUpdate?: boolean;
     selfUpdateReason?: string;
 };
@@ -4450,82 +4439,55 @@ export type SetupOarResponses = {
 
 export type SetupOarResponse = SetupOarResponses[keyof SetupOarResponses];
 
-export type ListPreviewsData = {
+export type GetPreviewSettingsData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/settings/previews';
+    url: '/api/settings/preview';
 };
 
-export type ListPreviewsErrors = {
+export type GetPreviewSettingsErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type ListPreviewsError = ListPreviewsErrors[keyof ListPreviewsErrors];
+export type GetPreviewSettingsError = GetPreviewSettingsErrors[keyof GetPreviewSettingsErrors];
 
-export type ListPreviewsResponses = {
+export type GetPreviewSettingsResponses = {
     /**
-     * Active loopback listeners.
+     * The preview domain. Empty disables previews.
      */
-    200: Array<Preview>;
+    200: PreviewSettings;
 };
 
-export type ListPreviewsResponse = ListPreviewsResponses[keyof ListPreviewsResponses];
+export type GetPreviewSettingsResponse = GetPreviewSettingsResponses[keyof GetPreviewSettingsResponses];
 
-export type CreatePreviewData = {
-    body: PreviewInput;
+export type SetPreviewSettingsData = {
+    body: PreviewSettings;
     path?: never;
     query?: never;
-    url: '/api/settings/previews';
+    url: '/api/settings/preview';
 };
 
-export type CreatePreviewErrors = {
+export type SetPreviewSettingsErrors = {
     /**
      * The request failed.
      */
     default: Error;
 };
 
-export type CreatePreviewError = CreatePreviewErrors[keyof CreatePreviewErrors];
+export type SetPreviewSettingsError = SetPreviewSettingsErrors[keyof SetPreviewSettingsErrors];
 
-export type CreatePreviewResponses = {
+export type SetPreviewSettingsResponses = {
     /**
-     * The target now listens on its loopback address.
-     */
-    201: Preview;
-};
-
-export type CreatePreviewResponse = CreatePreviewResponses[keyof CreatePreviewResponses];
-
-export type StopPreviewData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/api/settings/previews/{id}';
-};
-
-export type StopPreviewErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type StopPreviewError = StopPreviewErrors[keyof StopPreviewErrors];
-
-export type StopPreviewResponses = {
-    /**
-     * Stopped.
+     * Saved.
      */
     204: void;
 };
 
-export type StopPreviewResponse = StopPreviewResponses[keyof StopPreviewResponses];
+export type SetPreviewSettingsResponse = SetPreviewSettingsResponses[keyof SetPreviewSettingsResponses];
 
 export type ListRunnersData = {
     body?: never;

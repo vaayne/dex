@@ -13,361 +13,185 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 )
 
-const CapPreview = "loopback-preview-v2"
-const MaxPreviews = 16
-const maxStreams = 32
-const chunkSize = 32 << 10
+const CapPreview = "http-preview-v1"
+const previewChunk = 32 << 10
 
-// Each reader waits for the remote write before it reads another chunk.
+// Only Dex starts requests. A stream has one outstanding read and one write.
+// The session heartbeat detects a dead peer during an idle WebSocket read.
 type previewFrame struct {
-	ID     string
-	Stream string
-	Op     string
-	Port   int
-	Data   []byte
+	ID   string
+	Op   string
+	Port int
+	Data []byte
 }
 
-func (f previewFrame) call(ctx context.Context, c *jsonrpc2.Conn, result any) error {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	return c.Call(ctx, CapPreview, f, result)
-}
-
-func replyPreview(ctx context.Context, c *jsonrpc2.Conn, req *jsonrpc2.Request, port int, err error) {
-	if err != nil {
-		_ = c.ReplyWithError(ctx, req.ID, &jsonrpc2.Error{Code: -32000, Message: "preview connection failed"})
-		return
+func (f previewFrame) call(ctx context.Context, c *jsonrpc2.Conn, out any) error {
+	if f.Op != "read" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
 	}
-	_ = c.Reply(ctx, req.ID, port)
+	return c.Call(ctx, CapPreview, f, out)
 }
 
-// Preview binds both directions to these two admitted clients for its lifetime.
-type Preview struct {
-	id             string
-	source, target *Client
-	mu             sync.Mutex
-	// A nil value means both directions are open. Otherwise the client sent EOF.
-	streams map[string]*Client
-}
-
-func NewPreview(id string, source, target *Client) *Preview {
-	return &Preview{id: id, source: source, target: target}
-}
-
-func (p *Preview) Listen(ctx context.Context) (int, error) {
-	var port int
-	err := (previewFrame{ID: p.id, Op: "listen"}).call(ctx, p.target.conn, &port)
-	if err != nil || port < 1 || port > 65535 {
-		return 0, errors.New("cannot bind the target loopback port")
+// DialPreview adapts a remote loopback socket to the HTTP transport. The pipe
+// supplies deadlines and backpressure without opening another listening port.
+func (c *Client) DialPreview(ctx context.Context, port int) (net.Conn, error) {
+	if !c.info.HasCapability(CapPreview) {
+		return nil, errors.New("upgrade dex-agent to preview this service")
 	}
-	return port, nil
-}
-
-func (p *Preview) Start(ctx context.Context, port int) error {
-	if err := (previewFrame{ID: p.id, Op: "source", Port: port}).call(ctx, p.source.conn, nil); err != nil {
-		return err
+	id := uuid.NewV4().String()
+	closeRemote := sync.OnceFunc(func() {
+		if err := (previewFrame{ID: id, Op: "close"}).call(context.WithoutCancel(ctx), c.conn, nil); err != nil {
+			c.Close()
+		}
+	})
+	if err := (previewFrame{ID: id, Op: "open", Port: port}).call(ctx, c.conn, nil); err != nil {
+		// Even a canceled open can reach the machine.
+		closeRemote()
+		return nil, err
 	}
-	p.streams = make(map[string]*Client)
-	p.source.previews.Store(p.id, p)
-	p.target.previews.Store(p.id, p)
-	return nil
-}
-
-func (p *Preview) Close(ctx context.Context) {
-	var wg sync.WaitGroup
-	for _, c := range []*Client{p.target, p.source} {
-		c.previews.Delete(p.id)
-		wg.Go(func() {
-			select {
-			case <-c.Done():
-				return
-			default:
-			}
-			// A lost stop reply leaves ownership uncertain. End that session.
-			if err := (previewFrame{ID: p.id, Op: "stop"}).call(context.WithoutCancel(ctx), c.conn, nil); err != nil {
-				c.Close()
-			}
-		})
-	}
-	wg.Wait()
-}
-
-func (c *Client) relayPreview(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
-	if req.Notif {
-		return
-	}
-	select {
-	case c.previewSlots <- struct{}{}:
-	default:
-		// Bound work even when a peer ignores flow control.
-		_ = conn.Close()
-		return
-	}
-	var f previewFrame
+	local, pipe := net.Pipe()
 	go func() {
-		defer func() { <-c.previewSlots }()
-		err := errProtocol
-		if req.Params != nil && len(*req.Params) <= 2*chunkSize && decode(req.Params, &f) == nil && len(f.Data) <= chunkSize && len(f.Stream) == 36 {
-			if v, ok := c.previews.Load(f.ID); ok {
-				p := v.(*Preview) //nolint:forcetypeassert // Start only stores *Preview values.
-				err = p.forward(ctx, c, f)
+		defer closeRemote()
+		defer pipe.Close()
+		buf := make([]byte, previewChunk)
+		for {
+			n, err := pipe.Read(buf)
+			if err != nil {
+				return
+			}
+			if (previewFrame{ID: id, Op: "write", Data: buf[:n]}).call(context.WithoutCancel(ctx), c.conn, nil) != nil {
+				return
 			}
 		}
-		replyPreview(ctx, conn, req, 0, err)
 	}()
+	go func() {
+		defer pipe.Close()
+		for {
+			var data []byte
+			if (previewFrame{ID: id, Op: "read"}).call(context.WithoutCancel(ctx), c.conn, &data) != nil || len(data) == 0 || len(data) > previewChunk {
+				return
+			}
+			if _, err := pipe.Write(data); err != nil {
+				return
+			}
+		}
+	}()
+	return &previewConn{Conn: local, closeRemote: closeRemote}, nil
 }
 
-func (p *Preview) forward(ctx context.Context, from *Client, f previewFrame) error {
-	to := p.source
-	if from == p.source {
-		to = p.target
-	}
-	p.mu.Lock()
-	ended, active := p.streams[f.Stream]
-	switch {
-	case f.Op == "open" && from == p.target && !active && len(p.streams) < maxStreams:
-		p.streams[f.Stream] = nil
-	case f.Op == "close" && active:
-		delete(p.streams, f.Stream)
-	case f.Op == "eof" && active && ended != from:
-		if ended == nil {
-			p.streams[f.Stream] = from
-		} else {
-			delete(p.streams, f.Stream)
-		}
-	case f.Op == "data" && active && ended != from && len(f.Data) > 0:
-	default:
-		p.mu.Unlock()
-		return errProtocol
-	}
-	p.mu.Unlock()
-	// Never relay a port from a peer. Only Start can set the source port.
-	f.Port = 0
-	err := f.call(ctx, to.conn, nil)
-	if err != nil && f.Op == "open" {
-		p.mu.Lock()
-		delete(p.streams, f.Stream)
-		p.mu.Unlock()
-	}
+// A write can be waiting for a machine reply when the HTTP transport closes.
+// Interrupt the remote socket without waiting for the write timeout.
+type previewConn struct {
+	net.Conn
+	closeRemote func()
+}
+
+func (c *previewConn) Close() error {
+	err := c.Conn.Close()
+	go c.closeRemote()
 	return err
 }
 
-type previewEndpoints struct {
-	mu       sync.Mutex
-	sessions map[string]*endpoint
+type previewSockets struct {
+	mu      sync.Mutex
+	sockets map[string]*previewSocket
+	closed  bool
+}
+type previewSocket struct {
+	cancel context.CancelFunc
+	conn   net.Conn
 }
 
-type endpoint struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	listener net.Listener
-	address  string
-	streams  map[string]*previewStream
-}
-
-type previewStream struct {
-	net.Conn
-	halfClosed bool
-}
-
-// Both the local reader and the remote sender report EOF once under m.mu.
-func (e *endpoint) endDirection(id string, s *previewStream) {
-	if s.halfClosed {
-		delete(e.streams, id)
-		_ = s.Close()
-	} else {
-		s.halfClosed = true
+func (s *previewSocket) close() {
+	s.cancel()
+	if s.conn != nil {
+		_ = s.conn.Close()
 	}
 }
-
-func (e *endpoint) close() {
-	e.cancel()
-	if e.listener != nil {
-		_ = e.listener.Close()
-	}
-	for _, s := range e.streams {
-		if s != nil {
-			_ = s.Close()
-		}
-	}
-}
-
-func (m *previewEndpoints) shutdown() {
+func (m *previewSockets) shutdown() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, e := range m.sessions {
-		e.close()
+	m.closed = true
+	for _, s := range m.sockets {
+		s.close()
 	}
-	m.sessions = nil
+	clear(m.sockets)
 }
 
-func loopback(port int) string { return "127.0.0.1:" + strconv.Itoa(port) }
-
-// Register setup and stop in wire order. Only dial and write can wait on a peer.
-func (m *previewEndpoints) handle(ctx context.Context, c *jsonrpc2.Conn, req *jsonrpc2.Request) {
-	if req.Notif {
+// Register opens and remove closed sockets in wire order. Never wait for
+// the network in the JSON-RPC receive loop.
+func (m *previewSockets) handle(ctx context.Context, c *jsonrpc2.Conn, r *jsonrpc2.Request) {
+	if r.Notif {
 		return
+	}
+	reply := func(data []byte, err error) {
+		if err != nil {
+			_ = c.ReplyWithError(ctx, r.ID, &jsonrpc2.Error{Code: -32000, Message: "preview connection failed"})
+			return
+		}
+		_ = c.Reply(ctx, r.ID, data)
 	}
 	var f previewFrame
-	if decode(req.Params, &f) != nil {
-		go replyPreview(ctx, c, req, 0, errProtocol)
+	if r.Params == nil || len(*r.Params) > 2*previewChunk || decode(r.Params, &f) != nil || len(f.ID) != 36 {
+		go reply(nil, errProtocol)
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.sessions == nil {
+	if m.closed {
 		return
 	}
-	e := m.sessions[f.ID]
-	var err error
-	var port int
-	switch f.Op {
-	case "source", "listen":
-		if e != nil {
-			err = errProtocol
-			break
+	s := m.sockets[f.ID]
+	switch {
+	case f.Op == "open" && s == nil && f.Port > 0 && f.Port <= 65535 && len(m.sockets) < 512:
+		if m.sockets == nil {
+			m.sockets = make(map[string]*previewSocket)
 		}
-		e = &endpoint{streams: make(map[string]*previewStream)}
-		if f.Op == "listen" {
-			e.listener, err = (&net.ListenConfig{}).Listen(ctx, "tcp4", loopback(0))
-			if err != nil {
-				break
-			}
-			port = e.listener.Addr().(*net.TCPAddr).Port //nolint:forcetypeassert // Listen uses tcp4.
-		} else {
-			e.address = loopback(f.Port)
-		}
-		e.ctx, e.cancel = context.WithCancel(ctx)
-		m.sessions[f.ID] = e
-		if e.listener != nil {
-			go m.accept(c, f.ID, e)
-		}
-	case "stop":
-		if e != nil {
-			delete(m.sessions, f.ID)
-			e.close()
-		}
-	default:
-		if e == nil {
-			err = errProtocol
-			break
-		}
-		s, exists := e.streams[f.Stream]
-		switch {
-		case f.Op == "open" && e.listener == nil && !exists && len(e.streams) < maxStreams:
-			e.streams[f.Stream] = nil
-			go m.dial(c, req, e, f)
-			return
-		case f.Op == "close":
-			delete(e.streams, f.Stream)
-			if s != nil {
-				_ = s.Close()
-			}
-		case f.Op == "eof" && s != nil:
-			err = s.Conn.(*net.TCPConn).CloseWrite() //nolint:forcetypeassert // Only tcp4 connections enter the stream table.
-			if err != nil {
-				delete(e.streams, f.Stream)
-				_ = s.Close()
-			} else {
-				e.endDirection(f.Stream, s)
-			}
-		case f.Op == "data" && s != nil:
-			go func() {
-				_ = s.SetWriteDeadline(time.Now().Add(15 * time.Second))
-				_, err := s.Write(f.Data)
-				replyPreview(ctx, c, req, 0, err)
-			}()
-			return
-		default:
-			err = errProtocol
-		}
-	}
-	go replyPreview(ctx, c, req, port, err)
-}
-
-func (m *previewEndpoints) dial(c *jsonrpc2.Conn, req *jsonrpc2.Request, e *endpoint, f previewFrame) {
-	s, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(e.ctx, "tcp4", e.address)
-	m.mu.Lock()
-	if _, ok := e.streams[f.Stream]; !ok || e.ctx.Err() != nil {
-		if s != nil {
-			_ = s.Close()
-		}
-		err = errProtocol
-	}
-	if err != nil {
-		delete(e.streams, f.Stream)
-	} else {
-		e.streams[f.Stream] = &previewStream{Conn: s}
-	}
-	m.mu.Unlock()
-	replyPreview(e.ctx, c, req, 0, err)
-	if err == nil {
-		m.read(c, e, s, f)
-	}
-}
-
-func (m *previewEndpoints) accept(c *jsonrpc2.Conn, id string, e *endpoint) {
-	for {
-		s, err := e.listener.Accept()
-		if err != nil {
-			return
-		}
-		f := previewFrame{ID: id, Stream: uuid.NewV4().String(), Op: "open"}
-		m.mu.Lock()
-		if len(e.streams) >= maxStreams || e.ctx.Err() != nil {
-			m.mu.Unlock()
-			_ = s.Close()
-			continue
-		}
-		e.streams[f.Stream] = &previewStream{Conn: s}
-		m.mu.Unlock()
+		dial, cancel := context.WithCancel(ctx)
+		s = &previewSocket{cancel: cancel}
+		m.sockets[f.ID] = s
 		go func() {
-			if f.call(e.ctx, c, nil) == nil {
-				m.read(c, e, s, f)
-			} else {
-				m.finish(c, e, s, f)
-			}
-		}()
-	}
-}
-
-func (m *previewEndpoints) read(c *jsonrpc2.Conn, e *endpoint, s net.Conn, f previewFrame) {
-	buf := make([]byte, chunkSize)
-	f.Op = "data"
-	for {
-		n, err := s.Read(buf)
-		f.Data = buf[:n]
-		if n > 0 && f.call(e.ctx, c, nil) != nil {
-			break
-		}
-		if errors.Is(err, io.EOF) {
-			f.Op = "eof"
-			f.Data = nil
-			if f.call(e.ctx, c, nil) == nil {
-				m.mu.Lock()
-				if stream := e.streams[f.Stream]; stream != nil {
-					e.endDirection(f.Stream, stream)
+			conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(dial, "tcp4", "127.0.0.1:"+strconv.Itoa(f.Port))
+			m.mu.Lock()
+			switch {
+			case m.sockets[f.ID] != s:
+				if conn != nil {
+					_ = conn.Close()
 				}
-				m.mu.Unlock()
-				return
+				err = errProtocol
+			case err != nil:
+				delete(m.sockets, f.ID)
+			default:
+				s.conn = conn
 			}
+			m.mu.Unlock()
+			cancel()
+			reply(nil, err)
+		}()
+	case f.Op == "close":
+		if s != nil {
+			delete(m.sockets, f.ID)
+			s.close()
 		}
-		if err != nil {
-			break
-		}
-	}
-	m.finish(c, e, s, f)
-}
-
-func (m *previewEndpoints) finish(c *jsonrpc2.Conn, e *endpoint, s net.Conn, f previewFrame) {
-	_ = s.Close()
-	m.mu.Lock()
-	_, ok := e.streams[f.Stream]
-	delete(e.streams, f.Stream)
-	m.mu.Unlock()
-	if ok && e.ctx.Err() == nil {
-		f.Op = "close"
-		f.Data = nil
-		_ = f.call(e.ctx, c, nil)
+		go reply(nil, nil)
+	case f.Op == "read" && s != nil && s.conn != nil:
+		go func() {
+			buf := make([]byte, previewChunk)
+			n, err := s.conn.Read(buf)
+			if n > 0 || errors.Is(err, io.EOF) {
+				err = nil
+			}
+			reply(buf[:n], err)
+		}()
+	case f.Op == "write" && s != nil && s.conn != nil && len(f.Data) <= previewChunk:
+		go func() {
+			_ = s.conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
+			_, err := s.conn.Write(f.Data)
+			reply(nil, err)
+		}()
+	default:
+		go reply(nil, errProtocol)
 	}
 }

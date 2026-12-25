@@ -914,7 +914,7 @@ them: all bots on
 one SSH Machine share a connection until its configuration changes. The socket carries JSON-RPC 2.0 calls from
 [`sourcegraph/jsonrpc2`](https://github.com/sourcegraph/jsonrpc2): one call per
 operation. Both sides use the `dex-agent.v2` subprotocol and limit each
-connection to 16 active execution calls. A call waits for a slot before Dex sends it. Responses, stdout, stderr, and `cancel` are scoped to the call.
+connection to 16 active calls. A call waits for a slot before Dex sends it. Responses, stdout, stderr, and `cancel` are scoped to the call.
 Dex holds a canceled call's slot until the Runner responds, or closes the session
 if it does not respond in time. A slow output consumer can fill its bounded
 buffer. Dex stops that command and reports the error without blocking other
@@ -922,17 +922,6 @@ calls. On disconnect, the Runner cancels its calls and waits for them before
 releasing the call resources. Self-update remains outside the serving
 loop. A session does not replay calls after connection loss. Dex reports a
 missing final result as unknown.
-
-[Local previews](../remote-machines.md#preview-a-local-service-on-another-machine)
-use a separate set of JSON-RPC calls on the same WebSocket. Both agents must
-advertise `loopback-preview-v2`. Only the authenticated admin API can create a
-mapping. Dex associates the mapping with the two live clients. The target
-agent accepts a TCP connection on loopback and requests a stream. The source
-agent connects to the fixed loopback port. Each direction waits for the peer
-to write up to 32 KiB before it sends more data. A TCP EOF closes only the
-corresponding write direction. The reverse direction can still carry the
-response. Both EOFs or a stream error end the connection. Stop or loss of either
-session closes the mapping, its streams and the target listener.
 
 The `runner RPC` control log correlates connection wait, slot wait, send,
 remote start, and completion by `call_id`, Runner ID, and method. Slow slot
@@ -996,6 +985,33 @@ such as a worker in a Rex tab, but must stop it before the final answer. Bash ha
 timeout of 600 seconds. Its visible output keeps at most the last 2000 lines or 50 KiB,
 whichever limit comes first; complete output goes to a temporary file.
 See [background command recovery](execution.md#session-processes) after restart.
+
+### HTTPS previews
+
+The optional `previews` extension gives an interactive Owner the `expose`
+tool. The tool checks the live input and resolves the session Runner or
+the CLI project. An explicit Runner uses the same lookup as Runner tools.
+The Bot can open a preview with `port`, optional `runnerId` and `minutes`
+(30 or 60). Only that Bot can close it with `stop` and the ID.
+[Deployment and limits](../remote-machines.md#preview-a-development-service)
+apply to both Local and Outbound Machines.
+
+Only the preview domain and console origin persist in `control.sqlite`.
+Dex routes preview hosts before the console mux. A top-level navigation
+starts a same-origin console login check. An authenticated POST returns
+a single-use code valid for up to one minute. The browser posts the code
+to the reserved preview callback. Dex sets a host-only preview cookie and
+redirects to the original path. The code never goes to the development
+service. The proxy checks the origin and the grant before each upgrade.
+
+Dex limits the process to 16 previews and each preview to 32 concurrent
+requests. The HTTP transport dials a fixed loopback port. A Machine must
+advertise `http-preview-v1`. Dex requests open, read, write and close on
+the enrolled socket. Each direction waits for a reply before the next
+32 KiB frame. This traffic has its own quota so idle upgrades do not
+occupy command slots. Expiration, a stop, a configuration change, Machine
+session loss or replacement, revocation and shutdown cancel active HTTP
+requests and WebSockets. Reconnects and restarts do not restore links.
 
 ## Session Runners
 
