@@ -109,7 +109,7 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 		return api.PluginManifest{}, errors.New("plugin declaration has an invalid or unknown field")
 	}
 	m := api.PluginManifest{ApiVersion: raw.APIVersion, Name: raw.Name, Version: raw.Version, Events: (*api.PluginEventsModule)(raw.Events), Tools: raw.Tools}
-	if m.ApiVersion != 2 || !pluginName.MatchString(m.Name) || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 || m.Events == nil && m.Tools == nil {
+	if m.ApiVersion != 2 || !pluginName.MatchString(m.Name) || !validKey(m.Version) || len(m.Version) > 64 || m.Events == nil && m.Tools == nil {
 		return m, errors.New("use apiVersion 2, an available lowercase name, a version, and at least one module")
 	}
 	if events := m.Events; events != nil {

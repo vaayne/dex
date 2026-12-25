@@ -469,3 +469,51 @@ func TestUserCannotRestoreRevokedToolsFromStaleForms(t *testing.T) {
 		}
 	}
 }
+
+func TestUserInstallsMailAndFxEmbedWithReadAccess(t *testing.T) {
+	t.Parallel()
+	// Given a fresh workspace, both built-ins are available without an upload.
+	d := startDex(t, t.TempDir(), "")
+	var list api.PluginList
+	d.must(t, http.MethodGet, pluginSettings, nil, &list)
+	for _, name := range []string{"email", "fxembed"} {
+		found := false
+		for _, p := range list.Builtins {
+			if p.Manifest.Name == name {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("missing built-in %s", name)
+			continue
+		}
+		// When the Owner shares the plugin with all Bots.
+		d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: &name, ToolScope: &api.PluginToolScope{Shared: true}}, nil)
+		d.must(t, http.MethodPut, pluginSettings+"/"+name+"/enabled", api.PluginEnableInput{Enabled: true}, nil)
+	}
+	if t.Failed() {
+		return
+	}
+	// Then the Bot can read. Neither external write is selected.
+	var grants api.BotPluginToolList
+	d.must(t, http.MethodGet, pluginToolsPath, nil, &grants)
+	if len(grants.Tools) != 9 {
+		t.Fatalf("tools: %+v", grants.Tools)
+	}
+	for _, g := range grants.Tools {
+		if g.Selected == (g.Tool == "send" || g.Tool == "reply") {
+			t.Fatalf("unexpected grant: %+v", g)
+		}
+	}
+	waitToolReload(t, d)
+	sid := d.mainSession(t)
+	invalidPost := map[string]string{"post": "https://example.org/42"}
+	if got := taskTool(t, d, sid, "fxembed_status", invalidPost); !strings.Contains(got, "INVALID_INPUT") {
+		t.Fatal(got)
+	}
+	selectPluginTools(t, d, []api.BotPluginToolRef{})
+	waitToolReload(t, d)
+	if got := taskTool(t, d, sid, "fxembed_status", invalidPost); !strings.Contains(got, "not available") {
+		t.Fatal(got)
+	}
+}

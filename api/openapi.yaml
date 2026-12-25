@@ -4801,8 +4801,8 @@ components:
           description: The text of the answer. Present when the status is answered.
         action:
           type: string
-          enum: [delete]
-          description: Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
+          enum: [delete, email]
+          description: Present when the question asks the Owner to approve Bot deletion or one outgoing email. Only the first option approves.
         outcome:
           type: string
           description: What control decided for the answer. Present for an answered action question.

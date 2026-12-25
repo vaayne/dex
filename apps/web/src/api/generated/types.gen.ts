@@ -805,9 +805,9 @@ export type SessionQuestion = {
      */
     answer?: string;
     /**
-     * Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
+     * Present when the question asks the Owner to approve Bot deletion or one outgoing email. Only the first option approves.
      */
-    action?: 'delete';
+    action?: 'delete' | 'email';
     /**
      * What control decided for the answer. Present for an answered action question.
      */

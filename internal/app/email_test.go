@@ -1,0 +1,326 @@
+package app_test
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapserver"
+	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
+	"github.com/emersion/go-sasl"
+	"github.com/emersion/go-smtp"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/pluginhost"
+)
+
+type mailCapture struct {
+	inbox chan string
+	from  string
+	to    []string
+}
+
+func (c *mailCapture) Reset()                                      { c.from = ""; c.to = nil }
+func (c *mailCapture) Logout() error                               { return nil }
+func (c *mailCapture) Mail(from string, _ *smtp.MailOptions) error { c.from = from; return nil }
+func (c *mailCapture) Rcpt(to string, _ *smtp.RcptOptions) error   { c.to = append(c.to, to); return nil }
+func (c *mailCapture) Data(r io.Reader) error {
+	data, err := io.ReadAll(r)
+	if err == nil {
+		c.inbox <- c.from + " -> " + strings.Join(c.to, ",") + "\n" + string(data)
+	}
+	return err
+}
+func (c *mailCapture) AuthMechanisms() []string { return []string{"PLAIN"} }
+func (c *mailCapture) Auth(string) (sasl.Server, error) {
+	return sasl.NewPlainServer(func(_, user, password string) error {
+		if user != "work" || password != "synthetic-mail-password" {
+			return errors.New("bad credentials")
+		}
+		return nil
+	}), nil
+}
+
+type mailFixture struct {
+	network  pluginhost.MailNetwork
+	server   *imapmemserver.Server
+	captured chan string
+	failAt   atomic.Int32
+}
+
+func localMail(t *testing.T) *mailFixture {
+	t.Helper()
+	f := &mailFixture{server: imapmemserver.New(), captured: make(chan string, 10)}
+	cert := httptest.NewTLSServer(http.NotFoundHandler())
+	defer cert.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(cert.Certificate())
+	listen := func() net.Listener {
+		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	inbox := tls.NewListener(listen(), cert.TLS.Clone())
+	im := imapserver.New(&imapserver.Options{NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
+		return f.server.NewSession(), nil, nil
+	}})
+	go func() { _ = im.Serve(inbox) }()
+	t.Cleanup(func() { _ = im.Close() })
+	capture := listen()
+	sm := smtp.NewServer(smtp.BackendFunc(func(*smtp.Conn) (smtp.Session, error) { return &mailCapture{inbox: f.captured}, nil }))
+	sm.TLSConfig = cert.TLS.Clone()
+	sm.Domain = "example.com"
+	go func() { _ = sm.Serve(capture) }()
+	t.Cleanup(func() { _ = sm.Close() })
+	f.network = pluginhost.MailNetwork{Roots: roots, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		var dest net.Addr
+		switch addr {
+		case "example.com:993":
+			if f.failAt.Load() > 0 && f.failAt.Add(-1) == 0 {
+				return nil, io.ErrUnexpectedEOF
+			}
+			dest = inbox.Addr()
+		case "example.com:587":
+			dest = capture.Addr()
+		default:
+			return nil, errors.New("unexpected mail destination")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, dest.String())
+	}}
+	return f
+}
+
+func seedMail(t *testing.T, u *imapmemserver.User, subject, body string) {
+	t.Helper()
+	msg := "From: source@example.org\r\nReply-To: reply@example.org\r\nSubject: " + subject + "\r\nMessage-ID: <" + subject + "@example.org>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body
+	if _, err := u.Append("INBOX", strings.NewReader(msg), &imap.AppendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUserSyncsAndApprovesMail(t *testing.T) {
+	t.Parallel()
+	// Given a real Dex with three inboxes and a local-only SMTP capture server.
+	f := localMail(t)
+	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+	d := startDexWith(t, cfg)
+	conn := controlWriteDB(t, cfg.DataDir)
+	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email"), ToolScope: &api.PluginToolScope{Shared: true}}, nil)
+	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: true}, nil)
+	const base = "/api/settings/events"
+	create := func(name, bot string) (*imapmemserver.User, api.EventSubscription) {
+		t.Helper()
+		u := imapmemserver.NewUser(name, "synthetic-mail-password")
+		if err := u.Create("INBOX", nil); err != nil {
+			t.Fatal(err)
+		}
+		f.server.AddUser(u)
+		var sub api.EventSubscription
+		config := api.PluginConfig{"imapHost": "example.com", "imapPort": 993, "imapSecurity": "tls", "smtpHost": "example.com", "smtpPort": 587, "smtpSecurity": "starttls", "from": name + "@example.com", "username": name}
+		d.must(t, http.MethodPost, base, api.CreateEventSubscriptionInput{Plugin: "email", BotId: bot, Name: name, Config: config}, &sub, http.StatusCreated)
+		d.must(t, http.MethodPut, base+"/"+sub.Id+"/secrets/password", map[string]string{"value": "synthetic-mail-password"}, nil, http.StatusNoContent)
+		return u, sub
+	}
+	change := func(sub api.EventSubscription, enabled bool, mode api.EventSubscriptionProcessingMode) {
+		t.Helper()
+		d.must(t, http.MethodPut, base+"/"+sub.Id, api.EventSubscriptionSettings{Name: sub.Name, Enabled: enabled, Config: sub.Config, Processing: &api.EventSubscriptionProcessing{Mode: mode}}, nil)
+	}
+	poll := func(id string) {
+		t.Helper()
+		if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=NULL WHERE id=?", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	synced := func(id string, n int) {
+		t.Helper()
+		eventually(t, "saved messages", func() (bool, any) {
+			var sub api.EventSubscription
+			d.must(t, http.MethodGet, base+"/"+id, nil, &sub)
+			got := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", id)
+			return got == n, fmt.Sprintf("got %d want %d, error %v", got, n, sub.LastError)
+		})
+	}
+	work, a := create("work", "default")
+	for i := range 21 {
+		seedMail(t, work, fmt.Sprintf("message%d", i), strings.Repeat("x", 4096)+"needle")
+	}
+	// When the second page fails, restart Dex and resume the silent baseline.
+	f.failAt.Store(2)
+	change(a, true, "realtime")
+	eventually(t, "page two disconnected", func() (bool, any) {
+		var sub api.EventSubscription
+		d.must(t, http.MethodGet, base+"/"+a.Id, nil, &sub)
+		return sub.LastError != nil && strings.Contains(*sub.LastError, "connection failed"), sub
+	})
+	synced(a.Id, 20)
+	d.stop()
+	d = startDexWith(t, cfg)
+	poll(a.Id)
+	synced(a.Id, 21)
+	status, err := work.Status("INBOX", &imap.StatusOptions{NumUnseen: true})
+	if err != nil || *status.NumUnseen != 21 {
+		t.Fatalf("unseen: %+v %v", status, err)
+	}
+	changed := maps.Clone(a.Config)
+	changed["username"] = "another"
+	d.must(t, http.MethodPut, base+"/"+a.Id, api.EventSubscriptionSettings{Name: a.Name, Enabled: true, Config: changed}, nil, http.StatusBadRequest)
+	personal, b := create("personal", "default")
+	seedMail(t, personal, "personal", "private")
+	change(b, true, "collect")
+	synced(b.Id, 1)
+	other := d.createCoder(t)
+	isolated, c := create("isolated", other.ID)
+	seedMail(t, isolated, "confidential", "secret")
+	change(c, true, "collect")
+	synced(c.Id, 1)
+	// Then account discovery and message reads respect Bot and account boundaries.
+	sid := d.mainSession(t)
+	waitToolReload(t, d)
+	if got := taskTool(t, d, sid, "email_accounts", map[string]any{}); !strings.Contains(got, a.Id) || !strings.Contains(got, b.Id) || strings.Contains(got, c.Id) {
+		t.Fatal(got)
+	}
+	args := map[string]any{"account": a.Id, "message": "1:1", "offset": 4096}
+	if got := taskTool(t, d, sid, "email_read", args); !strings.Contains(got, "needle") {
+		t.Fatal(got)
+	}
+	if got := taskTool(t, d, sid, "email_read", map[string]string{"account": c.Id, "message": "1:1"}); !strings.HasPrefix(got, "tool error:") {
+		t.Fatal(got)
+	}
+	search := map[string]any{"account": a.Id, "query": "needle", "offset": 20}
+	if got := taskTool(t, d, sid, "email_search", search); strings.Count(got, "\"message\"") != 1 {
+		t.Fatal(got)
+	}
+	for _, prompt := range []string{"email_read " + taskJSON(t, args), "email_search " + taskJSON(t, search)} {
+		auto := d.createAutomation(t, "Inbox", prompt, "new", map[string]any{"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli()})
+		run := d.runNow(t, auto.ID)
+		settled := settledRoutine(t, d, auto.ID, run.ID)
+		d.watch(t, settled.SessionID).until(t, "Automation reads mail", answeredWith("untrustedData"))
+	}
+	if count(t, conn, "SELECT count(*) FROM events") != 0 {
+		t.Fatal("baseline notified")
+	}
+	d.setModel(t, "echo")
+	change(a, true, "collect")
+	seedMail(t, work, "quiet", "quiet")
+	poll(a.Id)
+	synced(a.Id, 22)
+	change(a, true, "realtime")
+	seedMail(t, work, "today", "new")
+	poll(a.Id)
+	synced(a.Id, 23)
+	if count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=?", a.Id) != 1 {
+		t.Fatal("expected only the new message")
+	}
+	eventually(t, "only the subscribing Bot gets the new Event", func() (bool, any) {
+		n := count(t, conn, "SELECT count(*) FROM submissions s JOIN sessions c ON c.id=s.session_id WHERE s.source='event' AND c.bot_id='default' AND c.channel_key=?", "event:"+a.Id)
+		return n == 1, n
+	})
+	change(a, true, "collect")
+	change(a, true, "realtime")
+	// When write tools are granted separately, only the approved frozen message is sent.
+	grant := func(names ...string) {
+		t.Helper()
+		var refs []api.BotPluginToolRef
+		for _, name := range names {
+			refs = append(refs, api.BotPluginToolRef{Plugin: "email", Tool: name})
+		}
+		selectPluginTools(t, d, refs)
+		waitToolReload(t, d)
+	}
+	grant("send", "reply", "read")
+	draft := map[string]any{"account": a.Id, "to": []string{"one@example.org", "two@example.org"}, "subject": "Status", "body": "First line\n\nSecond line"}
+	ask := func(name string, params any) *questionView {
+		t.Helper()
+		d.setModel(t, "tool")
+		d.send(t, sid, name+" "+taskJSON(t, params))
+		q := d.awaitQuestion(t, sid, "open")
+		d.awaitIdle(t, sid)
+		d.setModel(t, "echo")
+		return q
+	}
+	decide := func(q *questionView, option int, expected string) {
+		t.Helper()
+		id := d.answer(t, sid, q.ID, q.Options[option], http.StatusAccepted)
+		if got := waitAnswer(t, d, id); !strings.Contains(got, expected) {
+			t.Fatalf("answer %q, outcome %q", got, questionOutcome(t, conn, q.ID))
+		}
+	}
+	injected := maps.Clone(draft)
+	injected["subject"] = "Hello\r\nBcc: other@example.org"
+	if got := taskTool(t, d, sid, "email_send", injected); !strings.HasPrefix(got, "tool error:") {
+		t.Fatal(got)
+	}
+	auto := d.createAutomation(t, "Cannot approve", "email_send "+taskJSON(t, draft), "new", map[string]any{"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli()})
+	run := d.runNow(t, auto.ID)
+	settled := settledRoutine(t, d, auto.ID, run.ID)
+	d.watch(t, settled.SessionID).until(t, "Automation cannot send", answeredWith("tool error:"))
+	q := ask("email_send", draft)
+	if !strings.Contains(q.Text, "First line\n\nSecond line") || !strings.Contains(q.Text, "one@example.org, two@example.org") || !strings.Contains(q.Text, a.Id) {
+		t.Fatal(q.Text)
+	}
+	decide(q, 1, "not approved")
+	q = ask("email_send", draft)
+	if _, err := conn.ExecContext(t.Context(), "UPDATE questions SET created_at=1 WHERE id=?", q.ID); err != nil {
+		t.Fatal(err)
+	}
+	decide(q, 0, "expired")
+	q = ask("email_send", draft)
+	change(a, true, "realtime")
+	decide(q, 0, "changed")
+	q = ask("email_send", draft)
+	grant("reply", "read")
+	decide(q, 0, "changed")
+	grant("send", "reply", "read")
+	q = ask("email_send", draft)
+	if len(f.captured) != 0 {
+		t.Fatal("sent without approval")
+	}
+	decide(q, 0, "SMTP accepted")
+	d.answer(t, sid, q.ID, q.Options[0], http.StatusConflict)
+	if got := <-f.captured; !strings.Contains(got, "work@example.com -> one@example.org,two@example.org") || !strings.Contains(got, "First line\r\n\r\nSecond line") {
+		t.Fatal(got)
+	}
+	q = ask("email_reply", map[string]string{"account": a.Id, "message": "1:1", "body": "Answer"})
+	if !strings.Contains(q.Text, "reply@example.org") || !strings.Contains(q.Text, "message0@example.org") {
+		t.Fatal(q.Text)
+	}
+	decide(q, 0, "SMTP accepted")
+	if got := <-f.captured; !strings.Contains(got, "In-Reply-To: <message0@example.org>") || !strings.Contains(got, "Subject: Re: message0") {
+		t.Fatal(got)
+	}
+	// Then a new UIDVALIDITY clears old keys and rebuilds silently.
+	if err := work.Delete("INBOX"); err != nil {
+		t.Fatal(err)
+	}
+	if err := work.Create("INBOX", nil); err != nil {
+		t.Fatal(err)
+	}
+	seedMail(t, work, "replacement", "new baseline")
+	poll(a.Id)
+	synced(a.Id, 1)
+	if count(t, conn, "SELECT count(*) FROM events") != 1 || len(f.captured) != 0 {
+		t.Fatal("unexpected replay")
+	}
+	if got := taskTool(t, d, sid, "email_read", args); !strings.HasPrefix(got, "tool error:") {
+		t.Fatal(got)
+	}
+	d.must(t, http.MethodDelete, base+"/"+a.Id, nil, nil, http.StatusNoContent)
+	syncedCount := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id)
+	if syncedCount != 0 {
+		t.Fatal("mail retained after deletion")
+	}
+}

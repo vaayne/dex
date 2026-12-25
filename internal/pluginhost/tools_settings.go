@@ -163,6 +163,9 @@ func replaceScope(ctx context.Context, q *sqlc.Queries, m api.PluginManifest, sc
 		return err
 	}
 	for _, tool := range m.Tools.Definitions {
+		if m.Name == "email" && (tool.Name == "send" || tool.Name == "reply") {
+			continue
+		}
 		if scope.Shared {
 			if err := q.SharePluginTool(ctx, sqlc.SharePluginToolParams{PluginName: m.Name, ToolName: tool.Name}); err != nil {
 				return err

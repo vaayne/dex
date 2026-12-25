@@ -33,6 +33,8 @@ type pollRequest struct {
 }
 
 type pollEffect struct {
+	emails               []sqlc.SaveEmailParams
+	resetMailbox         bool
 	articles             []sqlc.SaveArticleParams
 	authorizedGitHubRead bool
 	Events               []triggerEvent `json:"events"`
@@ -113,6 +115,9 @@ func (s *Service) runPoll(ctx context.Context, state subscriptionState, cursor s
 			return pollEffect{}, err
 		}
 		return pollEffect{}, errors.New("cannot prepare subscription input")
+	}
+	if s.isBuiltin(state, "email") {
+		return s.pollMail(ctx, state.Subscription, in, cursor)
 	}
 	data, err := json.Marshal(pollRequest{
 		Config: in.config, Credentials: credentialHandles(in.secrets), Cursor: jsontext.Value(cmp.Or(cursor.String, "null")),
@@ -244,6 +249,16 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state subscriptionState, 
 	_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
 		if err := claimPoll(q); err != nil {
 			return err
+		}
+		if effect.resetMailbox {
+			if err := q.ResetMailbox(ctx, state.Subscription.ID); err != nil {
+				return err
+			}
+		}
+		for _, msg := range effect.emails {
+			if err := q.SaveEmail(ctx, msg); err != nil {
+				return err
+			}
 		}
 		for _, article := range effect.articles {
 			if err := q.SaveArticle(ctx, article); err != nil {

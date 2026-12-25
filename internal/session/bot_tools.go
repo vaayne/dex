@@ -28,14 +28,14 @@ const maxDeleteReason = 350
 
 const deleteAction = "delete"
 
-// The approval stores the fingerprint of the process warning.
-type questionAction struct{ botID, approve, approval string }
+// Approval stores the deletion fingerprint or a frozen outgoing email.
+type questionAction struct{ kind, botID, approve, approval string }
 
 func (a *questionAction) store(p *sqlc.CreateQuestionParams) {
 	if a == nil {
 		return
 	}
-	p.Action = sql.NullString{String: deleteAction, Valid: true}
+	p.Action = sql.NullString{String: a.kind, Valid: true}
 	p.ActionBotID = sql.NullString{String: a.botID, Valid: true}
 	p.ApproveText = sql.NullString{String: a.approve, Valid: true}
 	p.Approval = sql.NullString{String: a.approval, Valid: a.approval != ""}
@@ -44,6 +44,9 @@ func (a *questionAction) store(p *sqlc.CreateQuestionParams) {
 func (a *questionAction) allowed(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, userInput bool) error {
 	if !userInput {
 		return fmt.Errorf("%w: this action needs a user input in this conversation", ErrQuestionInvalid)
+	}
+	if a.kind == emailAction {
+		return nil
 	}
 	if a.botID == r.BotID {
 		return fmt.Errorf("%w: a Bot cannot delete itself", ErrQuestionInvalid)
@@ -108,7 +111,7 @@ func (s *Service) ToolAskDelete(ctx context.Context, r engine.TaskContext, botID
 		reason, _ = cutRunes(reason, max(0, maxQuestion-utf8.RuneCountInString(base)))
 		text = base + reason
 	}
-	return s.askQuestion(ctx, r, AskUserArgs{Question: text, Options: []string{approve, "Cancel"}}, &questionAction{botID: botID, approve: approve, approval: fingerprint})
+	return s.askQuestion(ctx, r, AskUserArgs{Question: text, Options: []string{approve, "Cancel"}}, &questionAction{kind: deleteAction, botID: botID, approve: approve, approval: fingerprint})
 }
 
 type answerDecision struct {
@@ -168,6 +171,17 @@ func (r deleteReservation) finish() {
 // decide uses the question read by the receipt writer, never a target name returned by a model.
 func (d *answerDecision) decide(ctx context.Context, tx *sql.Tx, q *sqlc.Queries, row sqlc.Question, answer string, owner bool, r deleteReservation, now time.Time) error {
 	approved := owner && NormalizeText(answer) == NormalizeText(row.ApproveText.String)
+	if row.Action.String == emailAction {
+		switch {
+		case !approved:
+			d.setOutcome("dex: Email not approved.")
+		case now.Sub(time.UnixMilli(row.CreatedAt)) >= emailLifetime:
+			d.setOutcome("dex: Email approval expired. Nothing sent.")
+		default:
+			d.setOutcome(emailUnknown)
+		}
+		return nil
+	}
 	if row.Action.String != deleteAction {
 		return fmt.Errorf("unknown question action %q", row.Action.String)
 	}

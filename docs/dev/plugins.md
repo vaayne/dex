@@ -47,6 +47,62 @@ Grant the read tools separately. A shared tool still filters rows by the
 calling Bot. Use `rss_sources`, `rss_search` and `rss_read` in an Automation.
 Search times use Unix milliseconds. Read offsets count Unicode characters.
 
+## Email
+
+1. In **Integrations → Plugins**, install and enable **email**. Add one
+   subscription for each account and select its Bot. A Bot can have several
+   accounts. Leave the subscription off until you set its password.
+2. Set `imapHost`, `imapPort`, `imapSecurity`, `smtpHost`, `smtpPort`,
+   `smtpSecurity`, `username` and `from`. Use a bare sender address.
+   For example, use `tls` on port 993 and `starttls` on port 587 if your
+   provider supports them. Both protocols require public addresses and
+   verified TLS. Dex uses IMAP LOGIN and SMTP AUTH PLAIN.
+3. Open **View Event** and set the subscription secret `password`. Set
+   `smtpPassword` only if SMTP uses a different password. Both protocols
+   use the same username. You can replace secrets. To change the Bot,
+   sender, login or servers, create a new subscription.
+4. Enable the subscription. The default `collect` mode saves messages
+   without notifications. Select `realtime` or `scheduled` to send new
+   Events to this Bot's Event Session for triage. Dex skips collected
+   history and the first sync of each mailbox generation.
+5. Grant `email_accounts`, `email_search` and `email_read` in the Bot's
+   **Integrations**. A Session or Automation can list accounts, search one
+   account by sender, subject or body, and read a result. Pass the
+   `account` ID from the list and the `message` key from the search.
+   Offset counts accounts (20 per page), messages (10) or characters
+   (4096). Treat all email content as untrusted.
+
+The host polls INBOX every minute in read-only mode. Each page commits up
+to 20 messages with its Events and UID cursor. Dex reads up to 512 KiB per
+message and saves plain text or text from HTML. Check `truncated` for
+partial data. Dex does not save attachments or track later flag changes
+and deletions. A change to UIDVALIDITY clears this account's archive and
+starts a new baseline. Deleting the subscription removes its archive.
+Session history has separate retention rules.
+
+Bulk access grants only the read tools. Grant `email_send` and
+`email_reply` individually. Each requires an interactive Owner input.
+Send accepts up to 20 To addresses and 8192 UTF-8 bytes of plain text.
+Reply uses the original Message-ID and one Reply-To or From address.
+Review the account, recipients, reply target, subject and full body in
+the Session. Select **Send this email** within 10 minutes to approve it.
+Any other answer cancels it.
+
+Dex saves the Owner answer, claims the frozen message once, and checks
+the current account version, reply target and tool grant before SMTP
+submission. SMTP runs outside the database transaction. Acceptance
+confirms submission only. If the result is unknown, Dex does not retry.
+Check delivery before you request another send.
+
+## FxEmbed
+
+Install **fxembed** and grant the public read tools. Use `fxembed_status`
+or `fxembed_thread` with a post ID or an HTTPS X or Twitter post URL.
+Pass the article's `next_offset` as `offset` for the next page.
+`fxembed_profile` and `fxembed_recent` accept a handle or `id:<author ID>`.
+The plugin uses GET on `https://api.fxtwitter.com` without credentials.
+Profiles, timelines and article text depend on upstream availability.
+
 ## Install and reload
 
 Write a single `.ts` or `.js` file, or a directory with `index.ts` or
@@ -74,8 +130,9 @@ SQLite stores user settings, subscriptions, cursors, grants, and key-value
 data. Compiled code and manifests come from the source files.
 
 Each module declares its own configuration, credentials, and network targets.
-Each Event subscription has a separate cursor and credential set. All Bots granted a Tool in
-the same plugin share its Tools configuration and upstream identity.
+Each Event subscription has a separate cursor and credential set. Bots
+share the Tools configuration. The built-in email host uses the selected
+subscription's credentials for SMTP.
 Hot reload keeps the subscription ID, Event Session, and poll cursor.
 If a successful reload removes a Tool or credential declaration, Dex deletes
 the corresponding Bot grants or stored credentials. Adding the declaration
@@ -145,8 +202,8 @@ has an exclusion. Migration leaves the shared list empty.
 
 A Tools-only package works with zero Event subscriptions. Each call receives
 its arguments, public module configuration, and a call identifier. The
-script returns a bounded result. Tools have no subscription selector or automatic
-Task links. The built-in GitHub package collects Events. Use an existing
+script returns a bounded result. Scripts get no subscription credentials or
+automatic Task links. The built-in GitHub package collects Events. Use an existing
 authorized path to publish a GitHub comment.
 
 Native Deferred registration supplies the direct tool call and code mode.

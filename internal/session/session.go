@@ -130,6 +130,7 @@ const titleLength = 60
 
 // Service stores receipts and projects native execution outcomes.
 type Service struct {
+	SendEmail            func(context.Context, sqlc.Question) string
 	q                    *sqlc.Queries
 	engine               *engine.Bots
 	cliMCP               *engine.CLIMCP
@@ -974,6 +975,11 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	}
 	if err != nil {
 		return err
+	}
+	if s.ownerInput(current) && strings.HasPrefix(current.Content, answerPrefix) {
+		if err := s.deliverEmail(ctx, &current); err != nil {
+			return err
+		}
 	}
 	if p.Source == db.SourceReset {
 		stage.Store("reset")

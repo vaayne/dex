@@ -20,6 +20,7 @@ import (
 	"github.com/Pi-in-Go/PiG/codemode"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/event"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/vault"
@@ -50,6 +51,8 @@ var (
 
 // Service owns the installed packages, event subscriptions, and their runtime.
 type Service struct {
+	MailNetwork            MailNetwork
+	AskEmail               func(context.Context, engine.TaskContext, string, string) error
 	logs                   pluginLogs
 	data                   *DataStore
 	EventSessionModelReady func(context.Context, string, int64) error

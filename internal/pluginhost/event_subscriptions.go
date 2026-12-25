@@ -227,6 +227,18 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	if err := checkConfig(m.Events.Config.Schema, settings.Config); err != nil {
 		return out, invalid(err.Error())
 	}
+	if pkg == s.builtins["email"] {
+		account, err := mailConfig(settings.Config)
+		if err != nil {
+			return out, err
+		}
+		if id != "" {
+			var prior mailAccount
+			if json.Unmarshal([]byte(previous.Config), &prior) != nil || prior != account {
+				return out, invalid("Create a new subscription to change the mail account or servers.")
+			}
+		}
+	}
 	if pkg == s.builtins["rss"] {
 		if _, err := configuredFeedURL(settings.Config); err != nil {
 			return out, invalid(err.Error())
@@ -350,7 +362,9 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 	} else {
-		if pkg == s.builtins["rss"] && (target != previous.NotifyBotID || previous.Mode == "collect" && mode == "realtime" || previous.Mode == "realtime" && mode == "collect") {
+		mailChanged := pkg == s.builtins["email"] && (previous.Mode == "collect") != (mode == "collect")
+		feedChanged := pkg == s.builtins["rss"] && (target != previous.NotifyBotID || previous.Mode == "collect" && mode == "realtime" || previous.Mode == "realtime" && mode == "collect")
+		if mailChanged || feedChanged {
 			// Never retry a frozen batch under another Bot or replay a collection gap.
 			if err := q.RetireNotificationBatch(ctx, sqlc.RetireNotificationBatchParams{SubscriptionID: id, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
 				return out, err
