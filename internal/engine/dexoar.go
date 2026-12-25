@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"slices"
@@ -591,8 +592,13 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			pool.evict(p.Request.Ref, handle)
 		}
 		if err := handle.close(ctx); err != nil {
-			quotaRejected = false
-			failure = strings.TrimSpace(failure + " " + oarError("Could not close the OAR session", err.Error(), b))
+			detail := oarError("Could not close the OAR session", err.Error(), b)
+			if quotaRejected {
+				quotaRejected = false
+				failure += " " + detail
+			} else {
+				slog.WarnContext(ctx, "close OAR session", "provider", target.Model.Provider, "detail", detail)
+			}
 		}
 	}()
 
