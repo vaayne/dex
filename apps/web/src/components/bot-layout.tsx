@@ -1,9 +1,9 @@
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, PanelRightClose, PanelRightOpen } from "lucide-react";
 
 import {
   getMainSessionOptions,
@@ -15,7 +15,17 @@ import {
 import { MainTimeline } from "../routes/session";
 import { ChatWidthButton } from "./bot-navigation";
 import { hasOpenOverlay, isCommandKey } from "../lib/keyboard";
+import {
+  nextSessionRailPreference,
+  readSessionRailPreference,
+  sessionRailMediaQuery,
+  sessionRailMode,
+  sessionRailVisible,
+  writeSessionRailPreference,
+} from "../lib/session-rail";
+import { SessionRail } from "./session-rail";
 import { SessionToolsMenu } from "./session-tools-menu";
+import { Button } from "./ui/button";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
 import { readableSessionTitle } from "../lib/session-title";
@@ -125,8 +135,45 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const paneRef = useRef<HTMLElement>(null);
+  const [railPreference, setRailPreference] = useState(readSessionRailPreference);
+
+  const [railPointer, setRailPointer] = useState(
+    () => globalThis.matchMedia?.(sessionRailMediaQuery).matches ?? false,
+  );
+
+  const [paneWidth, setPaneWidth] = useState(0);
   // Read the matched path with the Bot params. The pending location can already name another Bot.
   const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
+
+  useEffect(() => {
+    const media = globalThis.matchMedia?.(sessionRailMediaQuery);
+
+    if (!media) return;
+    const update = () => setRailPointer(media.matches);
+
+    update();
+    media.addEventListener("change", update);
+
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+
+    if (!pane) return;
+    const update = () => setPaneWidth(pane.getBoundingClientRect().width);
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(pane);
+    window.addEventListener("resize", update);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
 
   const subscriptionId = useRouterState({
     select: (s) => new URLSearchParams(s.location.searchStr).get("subscriptionId"),
@@ -258,6 +305,24 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   }, [recordVisit, botId, openSession, loadedTitle]);
 
   const isChat = chatRoute;
+  const railLayout = isChat && sessionRailMode(railPointer, paneWidth);
+  const otherRightPanelOpen = desktopOpen && desktopAvailable;
+
+  const railOpen =
+    railLayout &&
+    sessionRailVisible({
+      desktop: railPointer,
+      paneWidth,
+      preference: railPreference,
+      otherPanelOpen: otherRightPanelOpen,
+    });
+
+  function toggleRail() {
+    const next = nextSessionRailPreference(railPreference);
+
+    writeSessionRailPreference(next);
+    setRailPreference(next);
+  }
 
   const isMain = onMain || Boolean(shown?.main);
   const currentCycleTarget: SwitcherCycleTarget = isMain ? "main" : openSession;
@@ -402,7 +467,10 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
 
   return (
     <InPaneContext.Provider value>
-      <section className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar">
+      <section
+        ref={paneRef}
+        className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar"
+      >
         <header
           className={cn(
             "dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4",
@@ -439,7 +507,17 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   <span className="shrink-0 text-muted-foreground/70 select-none" aria-hidden>
                     /
                   </span>
-                  {desktopTrigger}
+                  {railLayout ? (
+                    <span
+                      key={path}
+                      id="page-title"
+                      className="dex-title-swap min-w-0 truncate font-semibold text-foreground outline-none"
+                    >
+                      {sessionTitle}
+                    </span>
+                  ) : (
+                    desktopTrigger
+                  )}
                 </div>
               )
             ) : (
@@ -532,6 +610,25 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   </Link>
                 ) : null}
                 {!phone ? <ChatWidthButton /> : null}
+                {railLayout && !otherRightPanelOpen ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={railOpen ? "Collapse session rail" : "Expand session rail"}
+                    title={railOpen ? "Collapse session rail" : "Expand session rail"}
+                    aria-expanded={railOpen}
+                    aria-controls="chat-session-rail"
+                    onClick={toggleRail}
+                    className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                  >
+                    {railOpen ? (
+                      <PanelRightClose className="size-4" aria-hidden />
+                    ) : (
+                      <PanelRightOpen className="size-4" aria-hidden />
+                    )}
+                  </Button>
+                ) : null}
                 <SessionToolsMenu
                   bot={settings.bot}
                   desktopAvailable={desktopEntryAvailable}
@@ -543,31 +640,52 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
             {activity}
           </div>
         </header>
-        <div
-          className={cn(
-            "dex-pane-body flex min-h-0 flex-1 overflow-hidden",
-            desktopOpen && desktopAvailable ? "desktop-host" : "flex-col",
-          )}
-        >
-          <div inert={!onMain} className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
-            {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
-          </div>
-          {!onMain ? <Outlet /> : null}
-          {desktopOpen && desktopAvailable && desktopRunner ? (
-            <aside
-              key={binding}
-              aria-label={`Remote desktop of ${desktopRunner.name}`}
-              className="desktop-aside"
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          <div
+            className={cn(
+              "dex-pane-body flex min-h-0 min-w-0 flex-1 overflow-hidden",
+              otherRightPanelOpen ? "desktop-host" : "flex-col",
+            )}
+          >
+            <div
+              inert={!onMain}
+              className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}
             >
-              <Suspense fallback={<Loading className="p-4" />}>
-                <ChatRunnerDesktop
-                  runnerId={effectiveRunnerId}
-                  runnerName={desktopRunner.name}
-                  online={desktopRunner.runner?.online ?? false}
-                  onClose={() => setDesktopOpen(false)}
-                />
-              </Suspense>
-            </aside>
+              {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
+            </div>
+            {!onMain ? <Outlet /> : null}
+            {otherRightPanelOpen && desktopRunner ? (
+              <aside
+                key={binding}
+                aria-label={`Remote desktop of ${desktopRunner.name}`}
+                className="desktop-aside"
+              >
+                <Suspense fallback={<Loading className="p-4" />}>
+                  <ChatRunnerDesktop
+                    runnerId={effectiveRunnerId}
+                    runnerName={desktopRunner.name}
+                    online={desktopRunner.runner?.online ?? false}
+                    onClose={() => setDesktopOpen(false)}
+                  />
+                </Suspense>
+              </aside>
+            ) : null}
+          </div>
+          {isChat ? (
+            <SessionRail
+              key={botId}
+              open={railOpen}
+              botId={botId}
+              bot={settings.bot}
+              currentSessionId={onMain ? undefined : openSession || undefined}
+              onMain={onMain}
+              sessions={botSessionsQuery.data?.sessions}
+              loading={botSessionsQuery.isPending}
+              error={botSessionsQuery.isError ? botSessionsQuery.error : undefined}
+              onRetry={() => void botSessionsQuery.refetch()}
+              board={boardAttentionQuery.data}
+              tasks={botTasksQuery.data?.tasks}
+            />
           ) : null}
         </div>
       </section>

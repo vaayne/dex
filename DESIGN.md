@@ -113,16 +113,32 @@ navigation row (`rounded-lg`, matching Settings) showing the current provider's
 full name and single tightest window summary (hiding the period prefix below
 208px) or `Quota` with a status dot when no provider is scoped. Give tablet
 drawer rows at least 44px touch targets. Anchor the drawer footer below the
-scrolling Bots list. Keep Session navigation in the Chat header.
+scrolling Bots list. Keep Session navigation out of the left sidebar.
 
-**Session Switcher.** Use one search dialog on desktop and phones. Open it
-from the sidebar or with `⌘K` to search all Bots, Sessions, and workspace
-pages. Click the Session title or press `⌘J` to start with the current Bot.
-Use All bots on pages outside a Bot. Keep the scope selector and search field
-visible. Focus the field on open. Move the highlight with the arrow keys or
-`Ctrl+N` and `Ctrl+P`. Scroll the highlighted row into view. Escape returns
-focus to the opener. Click the Bot avatar or name to return to Main chat.
-Use `⌘[` and `⌘]` to cycle through Sessions in the current Bot.
+**Session rail and Session Switcher.** On wide desktop Chat (desktop pointer
+input, 1024 px or wider, and a `.dex-main-pane` at least 840 px wide), show a
+272 px right Session rail by default. Keep the header title static and remove
+the desktop title dropdown. The rail pins the current Bot's Main chat, lists
+active trees and recent history, and keeps search, New, unread and running
+signals, child expansion, and mark-read actions. New uses the secondary
+variant. One click switches Sessions and keeps the rail open with its filter
+and scroll position. Collapse or expand the rail from one quiet header button;
+a collapse releases the full width and the explicit local choice survives
+reload. A narrow window, a coarser pointer, another right panel, or less than
+840 px for the pane yields the rail without changing that choice. Keep the
+rail search unfocused on mount. Clear a keyboard highlight when the search
+loses focus. Escape in rail search clears the query, blurs the field, and
+never reaches the Chat stop-run shortcut.
+
+Use the Session Switcher dialog for narrow, tablet, and phone Chat and for
+global search. Open it from the sidebar or `⌘K` to search all Bots, Sessions,
+and workspace pages. Use `⌘J` to open it with the current Bot, and the Chat
+title trigger on narrow or touch layouts. Use All bots on pages outside a
+Bot. Keep the scope selector and search field visible. Focus the field on
+open. Move the highlight with the arrow keys or `Ctrl+N` and `Ctrl+P`. Scroll
+the highlighted row into view. Escape returns focus to the opener. Click the
+Bot avatar or name to return to Main chat. Use `⌘[` and `⌘]` to cycle through
+Sessions in the current Bot.
 
 Keep the same controls and row layout in both scopes. Pin the selected Bot's
 Main chat, or use the route Bot in All bots. New starts a Session with that
@@ -615,8 +631,9 @@ sets the order of the shell and workspace changes.
   radius behind the traffic lights), keeps a 52 pt title bar centered at
   26 pt, and keeps the sidebar toggle button at the same leading coordinate
   used in the expanded state. Fullscreen clears host title bar geometry and
-  restores the standard desktop inset and 52 px rail. The Chat header opens
-  the Session Switcher dialog. On macOS, `⌘J` opens the same dialog through
+  restores the standard desktop inset and 52 px rail. Wide desktop Chat shows
+  the right Session rail and a static title; narrow desktop keeps the Chat
+  header trigger. On macOS, `⌘J` opens the Session Switcher dialog through
   the View menu.
 - **Android phones and tablets:** Use the shared touch layout. Android owns
   system Back. The WebView reports whether it can close an overlay or open
@@ -648,8 +665,9 @@ sets the order of the shell and workspace changes.
   Main session plus Draft/attention indicators: `needs` when Main waits for the
   Owner, asks a question, or is stalled, and `working` while Main runs or queues
   input; child sessions, Tasks, and Automations never light the dot. Do not put
-  any Sessions list in the sidebar or drawer on Web or native: sessions are
-  reached only through the Session Switcher and the `All sessions` fallback.
+  any Sessions list in the left sidebar or drawer on Web or native: sessions
+  are reached through the wide desktop Session rail, the Session Switcher,
+  and the `All sessions` fallback.
   Desktop geometry for Board, Artifacts, Integrations, Bot, Quota, and Settings
   rows is 8px container inset, 8px row padding, a 28px first column, and a 10px
   column gap (36px row height for nav/footer rows and 40px for Bot rows), so
@@ -659,7 +677,8 @@ sets the order of the shell and workspace changes.
   workspace switching in the footer using lightweight borderless navigation
   rows (`rounded-lg`). On a docked touch sidebar, that footer is an independent
   status area below a rule: Quota first, then workspace/settings controls.
-- **Session navigation.** Use the same Session Switcher dialog on Web and
+- **Session navigation.** Use the right Session rail on wide desktop Web.
+  Keep the same Session Switcher dialog on narrow desktop, tablet, phone, and
   native clients. Adapt its width and height to the viewport.
 - **Chat.** Show a teapot badge with a warm halo, a serif welcome heading,
   and a 2 × 2 grid of cards with live data or shortcuts in the empty state.
@@ -671,12 +690,15 @@ sets the order of the shell and workspace changes.
   Answer saved before the card closes. Keep the receipt fully visible at
   390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
   shows a direct `[BotAvatar + Bot name]` link to Main chat beside `/` and the
+  Session title. On wide desktop the title is static and the header carries the
+  Session rail toggle; on narrow desktop and tablets, use the
   `[Session title + ⌄]` trigger. On phones, use the centered two-line
-  `Bot name` / `Session title + ⌄` trigger. Both open the Session Switcher
-  for the current Bot. The right side holds at most a compact `T-xxx` Task pill when
-  linked, a phone-free `More (•••)` menu, and on desktop the Wide reading width
-  toggle (`Maximize2` / `Minimize2`, synced with `dex-chat-width` and Settings →
-  General under Appearance). The More menu is one order on every platform:
+  `Bot name` / `Session title + ⌄` trigger. The triggers open the Session
+  Switcher for the current Bot. The right side holds at most a compact `T-xxx`
+  Task pill when linked, the Wide reading width toggle (`Maximize2` /
+  `Minimize2`, synced with `dex-chat-width` and Settings → General under
+  Appearance) and the rail toggle on desktop, and a phone-free `More (•••)`
+  menu. The More menu is one order on every platform:
   Artifacts, Remote desktop: `<Runner>` when available, Automations (failure
   dot), Bot settings (unsaved-draft dot). Never put New session, Main chat, or
   All sessions in More, and never render Session artifacts, parent-branch, or

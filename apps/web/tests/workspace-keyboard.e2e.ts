@@ -65,7 +65,7 @@ test("Global search opens a different Bot's Session and focuses its composer", a
   const path = `/b/${bot.id}/s/${session.id}`;
 
   await app.open("/b/default");
-  await expect(screen.getByRole("button", /^Switch session:/)).toBeVisible();
+  await expect(screen.getByTestId("session-rail")).toBeVisible();
   await browser.keyboard.press("Meta+k");
   const input = screen.getByRole("textbox", "Search bots and sessions");
   await input.fill(title);

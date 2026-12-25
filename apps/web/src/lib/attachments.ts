@@ -1,6 +1,6 @@
-import { useApp } from "./app-state";
+import { useApp, type ComposerDraftHandle } from "./app-state";
 import { useBotId } from "./bot-scope";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { Attachment } from "../api/generated/types.gen";
 import { createUpload } from "../api/generated/sdk.gen";
 import { errorText } from "./queries";
@@ -35,15 +35,23 @@ export type DraftFile = {
 
 export type Uploads = Map<string, { abort: AbortController; preview?: string }>;
 
-export function useAttachments(persist = false, maxFileMiB?: number) {
+type AttachmentStateOptions = {
+  files: DraftFile[];
+  setFiles: Dispatch<SetStateAction<DraftFile[]>>;
+  uploads: { current: Uploads };
+  releaseOnUnmount: boolean;
+  maxFileMiB?: number;
+};
+
+function useAttachmentState({
+  files,
+  setFiles,
+  uploads,
+  releaseOnUnmount,
+  maxFileMiB,
+}: AttachmentStateOptions) {
   const botId = useBotId();
-  const app = useApp();
-  const [localFiles, setLocalFiles] = useState<DraftFile[]>([]);
-  const files = persist ? app.composer.files : localFiles;
-  const setFiles = persist ? app.setComposerFiles : setLocalFiles;
   const [notice, setNotice] = useState("");
-  const localUploads = useRef<Uploads>(new Map());
-  const uploads = persist ? app.composerUploads : localUploads;
 
   const release = (key: string) => {
     const upload = uploads.current.get(key);
@@ -55,8 +63,8 @@ export function useAttachments(persist = false, maxFileMiB?: number) {
   };
 
   useEffect(() => {
-    if (persist) return;
-    const current = localUploads.current;
+    if (!releaseOnUnmount) return;
+    const current = uploads.current;
 
     return () => {
       for (const upload of current.values()) {
@@ -65,7 +73,7 @@ export function useAttachments(persist = false, maxFileMiB?: number) {
         if (upload.preview) URL.revokeObjectURL(upload.preview);
       }
     };
-  }, [persist]);
+  }, [releaseOnUnmount, uploads]);
 
   function update(key: string, change: Partial<DraftFile>) {
     setFiles((previous) => previous.map((f) => (f.key === key ? { ...f, ...change } : f)));
@@ -147,4 +155,35 @@ export function useAttachments(persist = false, maxFileMiB?: number) {
   };
 }
 
-export type Attachments = ReturnType<typeof useAttachments>;
+export function useAttachments(persist = false, maxFileMiB?: number) {
+  const app = useApp();
+  const [localFiles, setLocalFiles] = useState<DraftFile[]>([]);
+  const localUploads = useRef<Uploads>(new Map());
+  const files = persist ? app.composer.files : localFiles;
+  const setFiles = persist ? app.setComposerFiles : setLocalFiles;
+  const uploads = persist ? app.composerUploads : localUploads;
+
+  return useAttachmentState({
+    files,
+    setFiles,
+    uploads,
+    releaseOnUnmount: !persist,
+    maxFileMiB,
+  });
+}
+
+/**
+ * Attachments for a persistent Chat composer. AppProvider owns their memory and
+ * upload cleanup, so switching Sessions keeps an in-flight upload in its own draft.
+ */
+export function useDraftAttachments(owner: ComposerDraftHandle, maxFileMiB?: number) {
+  return useAttachmentState({
+    files: owner.files,
+    setFiles: owner.setFiles,
+    uploads: owner.uploads,
+    releaseOnUnmount: false,
+    maxFileMiB,
+  });
+}
+
+export type Attachments = ReturnType<typeof useAttachmentState>;

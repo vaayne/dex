@@ -59,8 +59,10 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
 
   try {
     await app.open(`/b/${bot.id}`);
-    await screen.getByRole("button", { name: new RegExp(`^Switch session: ${bot.name}, Main chat$`) }).tap();
-    await screen.getByRole("button", "New session", { exact: true }).tap();
+    await browser
+      .locator("#chat-session-rail")
+      .getByRole("button", { name: "New session", exact: true })
+      .click();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     const settingsToggle = screen.getByRole("button", "Session settings", { exact: true });
 
