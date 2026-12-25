@@ -67,7 +67,7 @@ function OpenPalette({ onOpenChange, returnFocus, botId, currentBotId }: Omit<Se
         showCloseButton={false}
         initialFocus={inputRef}
         finalFocus={finalFocus}
-        className="flex h-[min(72dvh,560px)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-lg"
+        className="flex h-[min(80dvh,800px)] w-[calc(100%-2rem)] max-w-[800px] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[800px]"
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{instructions}</DialogDescription>
