@@ -76,14 +76,16 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 			}},
 		})
 	})
+	showHotKey := desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
+	quickAskHotKey := desktop.RegisterHotKey(cx, "ctrl+alt+meta+space", toggleQuickAsk)
 	desktop.NewTray(cx, desktop.TrayOptions{
 		Title:   "Dex",
 		Tooltip: "Dex",
 		OnClick: showWindow,
 		Menu: func() []core.MenuItem {
 			items := []core.MenuItem{
-				{Label: locales.TrayShow(cx), OnSelect: showWindow},
-				{Label: locales.QuickAskMenu(cx), OnSelect: toggleQuickAsk},
+				{Label: trayHotKeyLabel(cx, locales.TrayShow(cx), "⌃⌥⌘D", showHotKey.State()), OnSelect: showWindow},
+				{Label: trayHotKeyLabel(cx, locales.QuickAskMenu(cx), "⌃⌥⌘Space", quickAskHotKey.State()), OnSelect: toggleQuickAsk},
 				{Label: locales.TraySwitchWorkspace(cx), OnSelect: switchWorkspace},
 			}
 			if canCheckAppUpdates(cx) {
@@ -94,8 +96,17 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 			})
 		},
 	})
-	desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
-	desktop.RegisterHotKey(cx, "ctrl+alt+meta+space", toggleQuickAsk)
+}
+
+func trayHotKeyLabel(cx *core.Scope, label, key string, state desktop.HotKeyState) string {
+	switch state {
+	case desktop.HotKeyTaken:
+		return locales.TrayHotKeyTaken(cx, label, key)
+	case desktop.HotKeyUnsupported:
+		return locales.TrayHotKeyUnsupported(cx, label, key)
+	case desktop.HotKeyPending, desktop.HotKeyRegistered:
+	}
+	return label
 }
 
 func openDesktopArtifact(cx *core.Scope, target string, local *localWorkspace, msg hostMessage) {

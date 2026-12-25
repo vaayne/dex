@@ -327,3 +327,51 @@ func TestUserOnLinuxHasNoDexTray(t *testing.T) {
 		}
 	}
 }
+
+func TestUserSeesUnavailableMacShortcutsInTray(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		option    nsgotest.Option
+		show, ask string
+	}{
+		{"conflict", nsgotest.HotKeyTaken("ctrl+alt+meta+d"), "Show Dex (⌃⌥⌘D is in use)", "Quick Ask…"},
+		{"unsupported", nsgotest.HotKeyUnsupported("ctrl+alt+meta+space"), "Show Dex", "Quick Ask… (⌃⌥⌘Space is unavailable)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asks int
+			app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+				setupMacDesktop(cx, func() bool { return false }, func(string) {}, func() {}, func() { asks++ })
+				return core.View{}
+			}, tc.option)
+			app.ClickTrayTitle("Dex", core.MouseButtonRight)
+			for i, want := range []string{tc.show, tc.ask} {
+				item := app.PopupMenu[i]
+				if item.Label != want || item.Disabled || item.Shortcut != "" {
+					t.Fatalf("tray item %d = %+v, want enabled %q without a menu shortcut", i, item, want)
+				}
+			}
+			app.ChoosePopup(tc.show)
+			if app.Window[len(app.Window)-1].Action != nsgotest.WindowOrderFront {
+				t.Fatal("Show Dex did not focus the main window")
+			}
+			app.ClickTrayTitle("Dex", core.MouseButtonRight)
+			app.ChoosePopup(tc.ask)
+			if asks != 1 {
+				t.Fatalf("Quick Ask opened %d times from the tray, want one", asks)
+			}
+			before := len(app.Window)
+			if tc.name == "conflict" {
+				app.HotKey("ctrl+alt+meta+space")
+				if asks != 2 {
+					t.Fatalf("Quick Ask opened %d times, want one additional shortcut response", asks)
+				}
+			} else {
+				app.HotKey("ctrl+alt+meta+d")
+				if requests := app.Window[before:]; len(requests) != 1 || requests[0].Action != nsgotest.WindowOrderFront {
+					t.Fatalf("Show Dex shortcut requests = %+v, want one focus request", requests)
+				}
+			}
+		})
+	}
+}
