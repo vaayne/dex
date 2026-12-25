@@ -20,6 +20,7 @@ import {
   runnerOptionLabel,
   formatSshTarget,
 } from "../lib/runners";
+import { cn } from "../lib/utils";
 import { refreshRunners } from "../lib/queries";
 import { BotAvatarStack } from "./bot-avatar";
 import { Confirm } from "./confirm";
@@ -169,7 +170,10 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{env.name}</span>
                         <span
-                          className="block truncate text-xs font-normal text-muted-foreground"
+                          className={cn(
+                            "block text-xs font-normal text-muted-foreground",
+                            env.config.transport === "tailcat" ? "whitespace-normal" : "truncate",
+                          )}
                           title={metadata}
                         >
                           {metadata}

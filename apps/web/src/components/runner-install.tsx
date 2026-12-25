@@ -23,8 +23,7 @@ export function RunnerInstall({
   const { notify } = useApp();
   const [issued, setIssued] = useState<{ code: string; tailcatAddress?: string } | null>(null);
 
-  // The machine reaches Dex at the address the operator uses for the web UI, so the command
-  // needs no address setting: it names the origin of this page.
+  // Only HTTPS machines use the browser origin.
   const origin = window.location.origin;
 
   const command = issued
@@ -53,10 +52,15 @@ export function RunnerInstall({
   return (
     <div className="flex flex-col gap-2">
       {tailcat ? (
-        <p className="text-sm">
-          Install a verified copy of dex-agent that matches Dex. Run the command in a private shell with
-          history disabled. Keep the address secret after the code expires. Leave the agent running.
-        </p>
+        <ol className="list-decimal space-y-2 pl-5 text-sm">
+          <li>
+            Install dex-agent from the matching GitHub release or transfer a verified copy to the machine.
+          </li>
+          <li>
+            Copy the private pairing command. Run it on the target machine in a shell with history disabled.
+            Leave the agent running. Keep the address secret after the code expires.
+          </li>
+        </ol>
       ) : null}
       {issued && !command ? (
         <p role="alert">Invalid install command. Check the Runner connection mode.</p>
@@ -66,23 +70,35 @@ export function RunnerInstall({
           <div className="dark space-y-3 rounded-lg border border-border bg-background p-3 text-foreground">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-xs font-medium">
-                <SquareTerminal className="size-4" aria-hidden /> Terminal
+                <SquareTerminal className="size-4" aria-hidden /> {tailcat ? "Private command" : "Terminal"}
               </span>
               <Button
                 size="sm"
                 variant="outline"
                 aria-label="Copy install command"
-                onClick={() =>
-                  void navigator.clipboard.writeText(command).then(
-                    () => notify("Copied install command."),
-                    () => notify("Copy the command from the text above."),
-                  )
-                }
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(command);
+                    notify("Copied install command.");
+                  } catch {
+                    notify(
+                      tailcat
+                        ? "Allow clipboard access in a secure browser window and try again."
+                        : "Copy the command from the text above.",
+                    );
+                  }
+                }}
               >
                 <Copy data-icon="inline-start" /> Copy
               </Button>
             </div>
-            <code className="block font-mono text-xs wrap-anywhere select-all">{command}</code>
+            {tailcat ? (
+              <span aria-hidden className="font-mono text-muted-foreground">
+                ••••••••••••••••
+              </span>
+            ) : (
+              <code className="block font-mono text-xs wrap-anywhere select-all">{command}</code>
+            )}
           </div>
           <p className="text-muted-foreground">
             Run this on the machine within 10 minutes. Work on this Runner can read the install account's

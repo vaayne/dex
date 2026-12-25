@@ -260,7 +260,10 @@ export function RunnerDialog({
     >
       {paired ? (
         <div className="flex flex-col gap-3" aria-live="polite">
-          <p className="text-sm font-medium">{paired.name}</p>
+          <p className="text-sm font-medium">
+            {paired.name}
+            {tailcat ? " · Tailcat" : " · HTTPS"}
+          </p>
           {liveMachine?.online ? (
             <StatusBadge
               status="done"

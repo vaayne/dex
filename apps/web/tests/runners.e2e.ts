@@ -289,3 +289,53 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     await fetch(runners + "/" + id, { method: "DELETE" });
   }
 });
+
+test("Tailcat keeps the install command private and explains an offline machine", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/settings/runners");
+  const api = new URL("/api/settings/runners", await browser.url());
+
+  if (api.hostname !== "127.0.0.1") throw new Error("Use the local test server");
+
+  const name = `Private ${Date.now()}`;
+  const pairing = "**/api/settings/runners/*/pairing";
+  const dialog = screen.getByRole("dialog");
+
+  // Use a synthetic enrollment response so this browser test never selects a public relay.
+  await browser.route(pairing, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "A".repeat(26), tailcatAddress: "tcTestPrivateAddress" }),
+    }),
+  );
+
+  try {
+    await screen.getByRole("button", "Add Runner").tap();
+    await dialog.getByRole("button", /Connect a Machine/).tap();
+    await expect(dialog.getByRole("button", "HTTPS")).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", /Tailcat/).tap();
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    await dialog.getByRole("button", "Get install command", { exact: true }).tap();
+    await expect(dialog.getByRole("button", "Copy install command")).toBeVisible();
+    await expect(
+      dialog.getByText(/tcTestPrivateAddress|AAAAAAAAAAAAAAAAAAAAAAAAAA|dex-agent enroll/),
+    ).toHaveCount(0);
+    await dialog.getByRole("button", "Done").tap();
+
+    const row = screen.getByRole("button", `Edit ${name}`, { exact: true });
+
+    await expect(row).toContainText("Tailcat");
+    await row.tap();
+    await expect(dialog.getByText(/Check dex-agent and relay access/)).toBeVisible();
+  } finally {
+    await browser.unroute(pairing);
+    const { runners } = await (await fetch(api)).json();
+    const saved = runners.find((r: { name: string }) => r.name === name);
+
+    if (saved) await fetch(`${api}/${saved.id}`, { method: "DELETE" });
+  }
+});
