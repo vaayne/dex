@@ -12,6 +12,8 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 func TestUserSavesProviderGroup(t *testing.T) {
@@ -52,7 +54,8 @@ func TestUserMovesOARTurnsBetweenProviderGroupRunners(t *testing.T) {
 		{"95 percent", `{"kind":"available","windows":[{"usedRatio":0.95}]}`, "group-mini"},
 		{"100 percent in second window", `{"kind":"available","windows":[{"usedRatio":0.94},{"usedRatio":1}]}`, "group-mini"},
 		{"rate limited", `{"kind":"available","rateLimited":true}`, "group-mini"},
-		{"reset", `{"kind":"available","rateLimited":true,"windows":[{"usedRatio":1,"resetsAt":"2000-01-01T00:00:00Z"}]}`, cliProviderID},
+		{"reset", `{"kind":"available","windows":[{"usedRatio":1,"resetsAt":"2000-01-01T00:00:00Z"}]}`, cliProviderID},
+		{"account limited after model reset", `{"kind":"available","rateLimited":true,"windows":[{"usedRatio":1,"resetsAt":"2000-01-01T00:00:00Z"},{"usedRatio":0.2}]}`, "group-mini"},
 		{"unknown", "null", cliProviderID},
 		{"unsupported model", "null", cliProviderID},
 	} {
@@ -221,4 +224,68 @@ func groupOARFixture(t *testing.T, quota, log string) string {
         return;
       }
       sessions.delete(p.handleId);`, 1)
+}
+
+func TestUserStartsAnotherTurnAfterIdleOARRunnerDisconnects(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"group fallback", "ungrouped reconnect"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			project, log := t.TempDir(), t.TempDir()
+			local := writeTestDexOAR(t, groupOARFixture(t, "null", filepath.Join(log, "local")))
+			d := startDexWith(t, app.Config{DataDir: t.TempDir(), DexOARScript: local})
+			m := enrollMachine(t, d)
+			remote := writeTestDexOAR(t, groupOARFixture(t, "null", filepath.Join(log, "mini")))
+			m.loginPath = writeDexOARNode(t, remote, nil) + string(os.PathListSeparator) + os.Getenv("PATH")
+			info := outbound.Ready{CLIHostKey: "test-machine", CLIMCPCommand: "dex-agent", CLIMCPURL: d.srv.URL + engine.CLIMCPPath}
+			m.connectWithInfo(d, info)
+
+			grouped := name == "group fallback"
+			runnerID := m.envID
+			if grouped {
+				saveGroupProviders(t, d, m)
+				setTestGroup(t, d, 95, "group-mini", cliProviderID)
+				runnerID = "local"
+			} else {
+				saveMachineCLI(t, d, m, machineCLIInput(m))
+			}
+			id := newMachineCLISession(t, d, runnerID, project)
+			q := sqlc.New(sessionDB(t, d))
+			first := d.send(t, id, "history marker from the remote runner")
+			d.waitSettled(t, id)
+			if receipt, err := q.GetCliAttempt(t.Context(), first); err != nil || !receipt.Answer.Valid {
+				t.Fatalf("remote turn: %+v, %v", receipt, err)
+			}
+			if got := waitTaskFile(t, filepath.Join(log, "mini")); got != "history marker from the remote runner\n" {
+				t.Fatalf("remote inputs before disconnect: %q", got)
+			}
+
+			m.disconnect()
+			m.waitOnline(d, false)
+			if !grouped {
+				m.connectWithInfo(d, info)
+			}
+			next := d.send(t, id, "new input after disconnect")
+			d.waitSettled(t, id)
+			if receipt, err := q.GetCliAttempt(t.Context(), next); err != nil || !receipt.Answer.Valid || receipt.ProviderID != cliProviderID {
+				t.Fatalf("new turn: %+v, %v", receipt, err)
+			}
+			if grouped {
+				if got := waitTaskFile(t, filepath.Join(log, "local")); got != "new input after disconnect\n" {
+					t.Fatalf("fallback inputs: %q", got)
+				}
+				prompt := waitTaskFile(t, filepath.Join(log, "local-prompt"))
+				if !strings.Contains(prompt, "history marker from the remote runner") {
+					t.Fatalf("fallback input lacks remote history: %q", prompt)
+				}
+				var session api.Session
+				d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", id), nil, &session)
+				if session.RunnerId == nil || *session.RunnerId != "local" || session.Cwd != project {
+					t.Fatalf("workspace changed: %+v", session)
+				}
+			} else if got := waitTaskFile(t, filepath.Join(log, "mini")); got != "history marker from the remote runner\nnew input after disconnect\n" {
+				t.Fatalf("remote inputs after reconnect: %q", got)
+			}
+		})
+	}
 }

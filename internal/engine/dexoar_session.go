@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -309,7 +310,12 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 		h.stopIdleTimer()
 		delete(p.handles, ref)
 		p.mu.Unlock()
-		return nil, false, h.close(ctx)
+		err := h.close(ctx)
+		if errors.Is(err, outbound.ErrOffline) {
+			slog.WarnContext(ctx, "close idle OAR session", "provider", h.fp.providerID, "err", err)
+			return nil, false, nil
+		}
+		return nil, false, err
 	}
 	p.mu.Unlock()
 	return nil, false, nil

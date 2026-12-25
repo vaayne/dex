@@ -110,18 +110,17 @@ func (q CLIQuota) Blocked(now time.Time, threshold int) string {
 	if !q.Supported || q.CheckedAt == 0 || now.Sub(time.UnixMilli(q.CheckedAt)) >= currentQuotaTTL {
 		return ""
 	}
-	limited := q.RateLimited
+	// Convert the threshold the same way as OAR usage ratios.
+	thresholdPercent := (float64(threshold) / 100) * 100
 	for _, w := range q.Windows {
 		if reset, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil && !reset.After(now) {
-			// After a window resets, the account flag may describe the old limit.
-			limited = false
 			continue
 		}
-		if w.UsedPercent >= float64(threshold) {
+		if w.UsedPercent >= thresholdPercent {
 			return fmt.Sprintf("%s quota is %.1f%% used (threshold %d%%)", cmp.Or(w.Label, "Account"), w.UsedPercent, threshold)
 		}
 	}
-	if limited {
+	if q.RateLimited {
 		return "account quota is exhausted"
 	}
 	return ""
