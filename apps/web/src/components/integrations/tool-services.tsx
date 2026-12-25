@@ -1,3 +1,4 @@
+import { ToolAccess } from "./plugin-scope";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -79,7 +80,7 @@ export function ToolServices({
       ) : null}
       {installed ? (
         <p role="status" className="break-words text-sm">
-          Installed {installed}. Configure shared settings in Manage Plugin and select tools in Manage grants.
+          Installed {installed}. Review access below. Use Manage grants for individual tools.
         </p>
       ) : null}
       <CapabilityActions
@@ -98,7 +99,7 @@ export function ToolServices({
       {services.length ? (
         <WorkbenchSurface>
           <ul className="divide-y divide-border">
-            {services.map(({ manifest, enabled }) => {
+            {services.map(({ manifest, enabled, tools }) => {
               const reload = query.data?.reloads.find((item) => item.name === manifest.name);
               const failed = reload?.status === "error" || reload?.status === "missing";
 
@@ -119,6 +120,7 @@ export function ToolServices({
                       Plugin · {manifest.tools?.definitions.length}{" "}
                       {manifest.tools?.definitions.length === 1 ? "tool" : "tools"}
                     </p>
+                    {tools ? <ToolAccess tools={tools} /> : null}
                   </div>
                   <StatusBadge
                     status={failed ? "failed" : enabled ? "done" : "idle"}

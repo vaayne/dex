@@ -4,7 +4,7 @@ SELECT * FROM plugins ORDER BY name;
 -- name: GetInstalledPlugin :one
 SELECT * FROM plugins WHERE name = ?;
 
--- name: EnsureInstalledPlugin :exec
+-- name: EnsureInstalledPlugin :execrows
 INSERT INTO plugins (name, enabled) VALUES (?, 1) ON CONFLICT (name) DO NOTHING;
 
 -- name: SetPluginEnabled :execrows
@@ -78,23 +78,46 @@ WHERE event_subscriptions.id = @id AND event_subscriptions.generation = sqlc.arg
     AND plugins.enabled = 1);
 
 -- name: ListBotPluginTools :many
-SELECT plugin_name, tool_name FROM bot_plugin_tools WHERE bot_id = ? ORDER BY plugin_name, tool_name;
+SELECT plugin_name, tool_name FROM effective_plugin_tools WHERE bot_id = ? ORDER BY plugin_name, tool_name;
 
 -- name: AddBotPluginTool :exec
 INSERT INTO bot_plugin_tools (bot_id, plugin_name, tool_name) VALUES (?, ?, ?);
 
 -- name: ListPluginToolGrants :many
-SELECT bot_id, tool_name FROM bot_plugin_tools WHERE plugin_name = ? ORDER BY bot_id, tool_name;
+SELECT bot_id, tool_name FROM effective_plugin_tools WHERE plugin_name = ? ORDER BY bot_id, tool_name;
 
 -- name: DeletePluginToolGrant :execrows
 DELETE FROM bot_plugin_tools WHERE plugin_name = @plugin_name AND tool_name = @tool_name AND bot_id = @bot_id;
 
 -- name: GetPluginToolState :one
 SELECT p.tools_config
-FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+FROM effective_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = @bot_id AND g.plugin_name = @plugin_name AND g.tool_name = @tool_name AND p.enabled = 1;
 
 -- name: ListBotToolPlugins :many
 SELECT p.name, g.tool_name
-FROM bot_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
+FROM effective_plugin_tools g JOIN plugins p ON p.name = g.plugin_name
 WHERE g.bot_id = ? AND p.enabled = 1 ORDER BY p.name, g.tool_name;
+
+-- name: ListSharedPluginTools :many
+SELECT tool_name FROM shared_plugin_tools WHERE plugin_name = ? ORDER BY tool_name;
+
+-- name: SharePluginTool :exec
+INSERT INTO shared_plugin_tools (plugin_name, tool_name) VALUES (?, ?);
+
+-- name: UnsharePluginTool :exec
+DELETE FROM shared_plugin_tools WHERE plugin_name = ? AND tool_name = ?;
+
+-- name: ClearPluginGrants :exec
+DELETE FROM bot_plugin_tools WHERE plugin_name = ?;
+
+-- name: ClearSharedPluginTools :exec
+DELETE FROM shared_plugin_tools WHERE plugin_name = ?;
+
+-- name: BlockSharedPluginTool :exec
+INSERT INTO blocked_plugin_tools (bot_id, plugin_name, tool_name)
+SELECT @bot_id, plugin_name, tool_name FROM shared_plugin_tools s
+WHERE s.plugin_name = @plugin_name AND s.tool_name = @tool_name;
+
+-- name: UnblockSharedPluginTool :execrows
+DELETE FROM blocked_plugin_tools WHERE bot_id = ? AND plugin_name = ? AND tool_name = ?;

@@ -33,7 +33,7 @@ func dataFixture(t *testing.T) (*DataStore, *sql.DB, string) {
 
 func installDataFixture(t *testing.T, conn *sql.DB, name string) {
 	t.Helper()
-	if err := sqlc.New(conn).EnsureInstalledPlugin(t.Context(), name); err != nil {
+	if _, err := sqlc.New(conn).EnsureInstalledPlugin(t.Context(), name); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -59,7 +59,7 @@ package "Plugin host" {
   rectangle "Events
 Credentials per subscription" as subscriptions
   rectangle "Tools
-Shared package identity, per-Bot Tool grants" as tools
+Shared credentials, global or per-Bot grants" as tools
 }
 database "Events + receipts + poll cursor" as events
 rectangle "Trusted Monitor

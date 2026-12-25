@@ -494,7 +494,7 @@ async function stock() {
       for (const [tab, marker] of [
         ["mcp", "notion"],
         ["skills", "release-checklist"],
-        ["plugins", "CI release hooks"],
+        ["plugins", "Add Plugin"],
         ["secrets", "vault:GITHUB_TOKEN"],
       ]) {
         await idp.goto(`${origin}/integrations?section=${tab}`);
@@ -532,7 +532,7 @@ async function stock() {
       for (const [tab, marker] of [
         ["mcp", "notion"],
         ["skills", "release-checklist"],
-        ["plugins", "CI release hooks"],
+        ["plugins", "Add Plugin"],
         ["secrets", "vault:GITHUB_TOKEN"],
       ]) {
         await imp.goto(`${origin}/integrations?section=${tab}`);
@@ -554,6 +554,7 @@ async function stock() {
       const comparisons = shots.map(([name]) => name);
 
       for (const theme of ["light", "dark"]) {
+        comparisons.push(`integrations-plugins-desktop-${theme}`, `integrations-plugins-mobile-${theme}`);
         comparisons.push(`t137-desktop-switcher-${theme}`, `t137-mobile-switcher-${theme}`);
       }
 

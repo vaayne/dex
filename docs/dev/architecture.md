@@ -54,7 +54,8 @@ Three hard boundaries keep the single process modular and recoverable:
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
 pairings, Events, Tasks, and Questions. `plugins` stores Plugin settings.
 `event_subscriptions` stores subscriptions, `event_batches` stores frozen triage batches,
-and `bot_plugin_tools` stores per-Tool Bot grants.
+and `bot_plugin_tools` stores per-Tool Bot grants. `shared_plugin_tools`
+stores grants for all Bots. `blocked_plugin_tools` stores per-Bot exceptions.
 Dex compiles Plugin source files into memory. Plugins cannot add tables.
 
 `internal/event` owns Events and receipts. Event intake commits the Events

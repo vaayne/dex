@@ -65,12 +65,12 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if req.Body.Files != nil {
-		status, err := s.installSources(ctx, pkg, *req.Body.Entry, *req.Body.Files)
+		status, err := s.installSources(ctx, pkg, *req.Body.Entry, *req.Body.Files, req.Body.ToolScope)
 		if err != nil {
 			return nil, err
 		}
 		s.reloads[name] = status
-	} else if err := s.activatePackage(ctx, pkg); err != nil {
+	} else if err := s.activatePackage(ctx, pkg, req.Body.ToolScope); err != nil {
 		return nil, err
 	}
 	view, err := s.installedByName(ctx, name)
@@ -78,7 +78,7 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 }
 
 // activatePackage publishes a validated package. The caller holds mu.
-func (s *Service) activatePackage(ctx context.Context, pkg bundle) error {
+func (s *Service) activatePackage(ctx context.Context, pkg bundle, scope *api.PluginToolScope) error {
 	manifest := pkg.view.Manifest
 	name := manifest.Name
 	grants, err := s.q.ListPluginToolGrants(ctx, name)
@@ -106,8 +106,23 @@ func (s *Service) activatePackage(ctx context.Context, pkg bundle) error {
 		}
 	}
 	if err := s.commitWithCredentials(ctx, changes, func(q *sqlc.Queries) error {
-		if err := q.EnsureInstalledPlugin(ctx, name); err != nil {
+		created, err := q.EnsureInstalledPlugin(ctx, name)
+		if err != nil {
 			return err
+		}
+		if created != 0 && manifest.Tools != nil && scope != nil {
+			return replaceScope(ctx, q, manifest, *scope)
+		}
+		shared, err := q.ListSharedPluginTools(ctx, name)
+		if err != nil {
+			return err
+		}
+		for _, tool := range shared {
+			if findTool(manifest, tool) == nil {
+				if err := q.UnsharePluginTool(ctx, sqlc.UnsharePluginToolParams{PluginName: name, ToolName: tool}); err != nil {
+					return err
+				}
+			}
 		}
 		for _, grant := range grants {
 			if findTool(manifest, grant.ToolName) != nil {
@@ -128,6 +143,9 @@ func (s *Service) activatePackage(ctx context.Context, pkg bundle) error {
 	}
 	// Include Bots whose last grant was removed by this activation.
 	s.notifyGrants(grants)
+	if scope != nil && len(grants) == 0 {
+		s.notifyTools(ctx, name)
+	}
 	return nil
 }
 

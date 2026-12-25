@@ -223,7 +223,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		}
 		// A failed save must not resume other subscriptions.
 		if activateBuiltin {
-			if err := q.EnsureInstalledPlugin(ctx, plugin); err != nil {
+			if _, err := q.EnsureInstalledPlugin(ctx, plugin); err != nil {
 				return out, err
 			}
 		}

@@ -139,14 +139,18 @@ func TestUserEditsOtherGrantsWhileOnePluginIsOff(t *testing.T) {
 
 func TestUserTogglesEventsAndToolsTogetherAndKeepsGrants(t *testing.T) {
 	t.Parallel()
-	d := startDex(t, t.TempDir(), "")
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
 	d.setModel(t, "tool")
 	id := d.mainSession(t)
 	manifest := strings.Replace(notesToolsManifest, `"tools":{`, `"events":{
 		"config":{"schema":{"type":"object"},"secrets":[]},"webhook":{"maxBody":1024}
 	},"tools":{`, 1)
 	script := strings.Replace(notesToolsScript, `{ tools:`, `{
-		webhook() { return {response:{status:204}, events:[]}; },
+		webhook(req) { return {response:{status:204}, events:req.bodyBase64 ? [{
+          type:"note.created", changeKey:"note-1", objects:[{type:"note", key:"1"}],
+          title:"New note", occurredAt:"2026-11-21T03:00:00Z"
+        }] : []}; },
 		tools:`, 1)
 
 	// Given a dual-module package with an active subscription and a granted tool.
@@ -159,6 +163,11 @@ func TestUserTogglesEventsAndToolsTogetherAndKeepsGrants(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/settings/events", api.CreateEventSubscriptionInput{
 		Name: "Notes", Plugin: "notes", BotId: "default", Config: api.PluginConfig{}, Enabled: true,
 	}, &source, http.StatusCreated)
+	var initial api.BotPluginToolList
+	d.must(t, http.MethodGet, pluginToolsPath, nil, &initial)
+	if len(initial.Tools) != 2 || initial.Tools[0].Selected || initial.Tools[1].Selected {
+		t.Fatalf("Event granted tools: %+v", initial)
+	}
 	if source.HookPath == nil {
 		t.Fatal("missing webhook path")
 	}
@@ -183,6 +192,26 @@ func TestUserTogglesEventsAndToolsTogetherAndKeepsGrants(t *testing.T) {
 		if enabled && got != "tool: notes list" || !enabled && !strings.HasPrefix(got, "tool error:") {
 			t.Fatalf("tool with plugin enabled=%t: %q", enabled, got)
 		}
+	}
+	var other apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Other", "provider": "faux", "modelId": "tool"}, &other, http.StatusCreated)
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScopeUpdate{ExpectedTools: []string{"read", "list"}, Shared: true}, nil)
+	var shared api.BotPluginToolList
+	d.must(t, http.MethodGet, "/api/bots/"+other.ID+"/integrations/plugin-tools", nil, &shared)
+	if len(shared.Tools) != 2 || !shared.Tools[0].Selected || !shared.Tools[1].Selected {
+		t.Fatal(shared)
+	}
+	// Then the shared tools leave the subscription and its delivery with the original Bot.
+	pluginRequest(t, d, http.MethodPost, *source.HookPath, "", "note", nil, http.StatusNoContent)
+	conn := controlWriteDB(t, dir)
+	if count(t, conn, "SELECT count(*) FROM events") != 1 || count(t, conn, "SELECT count(*) FROM events e JOIN event_subscriptions s ON s.id=e.subscription_id WHERE s.id=? AND s.bot_id='default'", source.Id) != 1 {
+		t.Fatal("expected exactly one event for default")
+	}
+	d.must(t, http.MethodDelete, "/api/settings/events/"+source.Id, nil, nil, http.StatusNoContent)
+	pluginRequest(t, d, http.MethodPost, *source.HookPath, "", nil, nil, http.StatusNotFound)
+	waitToolReload(t, d)
+	if got := taskTurn(t, d, id, "notes_list {}"); got != "tool: notes list" {
+		t.Fatalf("tool after unsubscribe: %q", got)
 	}
 }
 
@@ -358,5 +387,85 @@ func TestUserCannotReceiveStaleToolOutputAfterReloadOrRevocation(t *testing.T) {
 				t.Fatalf("the running tool returned stale output: %s", result)
 			}
 		})
+	}
+}
+
+func TestUserSharesPluginToolsWithFutureBots(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	// Given a new package installed from global Tools.
+	files := pluginSourceFixture(notesToolsManifest, notesToolsScript)
+	body := api.PluginPackageInput{Entry: new("index.js"), Files: &files, ToolScope: &api.PluginToolScope{Shared: true}}
+	d.must(t, http.MethodPost, pluginSettings, body, nil)
+	// When a Bot joins after installation.
+	var second apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Other bot", "provider": "faux", "modelId": "tool"}, &second, http.StatusCreated)
+	// Then both Bots inherit access until the Owner restricts it.
+	check := func(id string, read, list bool) {
+		t.Helper()
+		var got api.BotPluginToolList
+		d.must(t, http.MethodGet, "/api/bots/"+id+"/integrations/plugin-tools", nil, &got)
+		if len(got.Tools) != 2 || got.Tools[0].Selected != read || got.Tools[1].Selected != list {
+			t.Fatalf("Bot %s expected read=%v list=%v, got %+v", id, read, list, got)
+		}
+	}
+	check("default", true, true)
+	waitToolReload(t, d)
+	session := d.mainSession(t)
+	if got := taskTool(t, d, session, "notes_list", map[string]any{}); got != "tool: notes list" {
+		t.Fatal(got)
+	}
+	check(second.ID, true, true)
+	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
+	d.stop()
+	d = startDex(t, dir, "")
+	check("default", true, false)
+	check(second.ID, true, true)
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScopeUpdate{ExpectedTools: []string{"read", "list"}, BotId: &second.ID}, nil)
+	d.must(t, http.MethodPost, pluginSettings, body, nil)
+	check("default", false, false)
+	check(second.ID, true, true)
+
+	waitToolReload(t, d)
+	if got := taskTool(t, d, session, "notes_read", map[string]string{"id": "42"}); !strings.HasPrefix(got, "tool error:") {
+		t.Fatal(got)
+	}
+	d.must(t, http.MethodDelete, pluginSettings+"/notes", nil, nil, http.StatusNoContent)
+	body.ToolScope = &api.PluginToolScope{Shared: true, BotId: &second.ID}
+	d.must(t, http.MethodPost, pluginSettings, body, nil, http.StatusBadRequest)
+	body.ToolScope = &api.PluginToolScope{BotId: &second.ID}
+	d.must(t, http.MethodPost, pluginSettings, body, nil)
+	check("default", false, false)
+	check(second.ID, true, true)
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScopeUpdate{ExpectedTools: []string{"read", "list"}, Shared: true}, nil)
+	check("default", true, true)
+}
+
+func TestUserCannotRestoreRevokedToolsFromStaleForms(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	// Given a Bot form that still shows a grant revoked in another window.
+	installToolOnlyPlugin(t, d)
+	read := api.BotPluginToolRef{Plugin: "notes", Tool: "read"}
+	list := api.BotPluginToolRef{Plugin: "notes", Tool: "list"}
+	selectPluginTools(t, d, []api.BotPluginToolRef{read})
+	selectPluginTools(t, d, []api.BotPluginToolRef{})
+	// When a stale form adds another tool, it cannot restore read.
+	status, _ := d.call(t, http.MethodPut, pluginToolsPath, map[string]any{"expected": []api.BotPluginToolRef{read}, "tools": []api.BotPluginToolRef{read, list}})
+	if status != http.StatusConflict {
+		t.Errorf("stale Bot selection returned %d", status)
+	}
+	// Then a scope form that predates list cannot grant it either.
+	status, _ = d.call(t, http.MethodPut, pluginSettings+"/notes/tools/scope", map[string]any{"shared": true, "expectedTools": []string{"read"}})
+	if status != http.StatusConflict {
+		t.Errorf("stale scope returned %d", status)
+	}
+	var got api.BotPluginToolList
+	d.must(t, http.MethodGet, pluginToolsPath, nil, &got)
+	for _, item := range got.Tools {
+		if item.Selected {
+			t.Errorf("stale form granted %s", item.Tool)
+		}
 	}
 }

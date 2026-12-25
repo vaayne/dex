@@ -61,5 +61,9 @@ func TestUserKeepsPluginStateWhenModuleSwitchesMerge(t *testing.T) {
 		"delete-answer:pending", "plugin-answer:unanswered", "root:done")
 	assertTaskBoardRows(t, conn, `SELECT id || ':' || status || ':' || coalesce(approval, '') FROM questions ORDER BY id`,
 		`delete:answered:{"fingerprint":"safe"}`, "plugin:dismissed:")
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskBoardRows(t, conn, `SELECT bot_id || ':' || plugin_name || ':' || tool_name FROM effective_plugin_tools`, "bot:split:read")
 	assertIntactSchema(t, conn)
 }

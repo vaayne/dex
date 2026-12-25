@@ -18,10 +18,32 @@ export type PluginConfig = {
     [key: string]: unknown;
 };
 
+export type PluginToolScope = {
+    shared: boolean;
+    botId?: string;
+};
+
+export type PluginToolScopeUpdate = PluginToolScope & {
+    /**
+     * Tool names in declaration order when the Owner opened the form.
+     */
+    expectedTools: Array<string>;
+};
+
+export type PluginToolAccess = {
+    tool: string;
+    shared: boolean;
+    /**
+     * Bots with access. Shared tools also apply to future Bots.
+     */
+    botIds: Array<string>;
+};
+
 /**
  * Select exactly one package source.
  */
 export type PluginPackageInput = {
+    toolScope?: PluginToolScope;
     builtin?: string;
     /**
      * Relative path to the JavaScript or TypeScript entry.
@@ -125,6 +147,7 @@ export type PluginSecretInput = {
 };
 
 export type PluginToolsStatus = {
+    access: Array<PluginToolAccess>;
     config: PluginConfig;
     configuredSecrets: Array<string>;
     /**
@@ -173,6 +196,10 @@ export type BotPluginToolList = {
 };
 
 export type BotPluginToolSelection = {
+    /**
+     * Reject the change if the previous selection has changed.
+     */
+    expected?: Array<BotPluginToolRef>;
     tools: Array<BotPluginToolRef>;
 };
 
@@ -3670,6 +3697,33 @@ export type SetPluginEnabledResponses = {
 };
 
 export type SetPluginEnabledResponse = SetPluginEnabledResponses[keyof SetPluginEnabledResponses];
+
+export type SetPluginToolScopeData = {
+    body: PluginToolScopeUpdate;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/tools/scope';
+};
+
+export type SetPluginToolScopeErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetPluginToolScopeError = SetPluginToolScopeErrors[keyof SetPluginToolScopeErrors];
+
+export type SetPluginToolScopeResponses = {
+    /**
+     * The result.
+     */
+    200: InstalledPlugin;
+};
+
+export type SetPluginToolScopeResponse = SetPluginToolScopeResponses[keyof SetPluginToolScopeResponses];
 
 export type SetPluginToolsConfigData = {
     body: PluginConfig;

@@ -559,6 +559,25 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/InstalledPlugin" }
         default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/{name}/tools/scope:
+    parameters:
+      - $ref: "#/components/parameters/PluginName"
+    put:
+      tags: [plugin-host]
+      operationId: setPluginToolScope
+      description: Replace all Tool grants without changing Event subscriptions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginToolScopeUpdate" }
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstalledPlugin" }
+        default: { $ref: "#/components/responses/Error" }
   /api/settings/plugins/{name}/tools/config:
     parameters:
       - $ref: "#/components/parameters/PluginName"
@@ -3608,10 +3627,37 @@ components:
     PluginConfig:
       type: object
       additionalProperties: true
+    PluginToolScope:
+      type: object
+      required: [shared]
+      properties:
+        shared: { type: boolean }
+        botId: { type: string }
+    PluginToolScopeUpdate:
+      allOf:
+        - $ref: "#/components/schemas/PluginToolScope"
+        - type: object
+          required: [expectedTools]
+          properties:
+            expectedTools:
+              type: array
+              description: Tool names in declaration order when the Owner opened the form.
+              items: { type: string }
+    PluginToolAccess:
+      type: object
+      required: [tool, shared, botIds]
+      properties:
+        tool: { type: string }
+        shared: { type: boolean }
+        botIds:
+          type: array
+          description: Bots with access. Shared tools also apply to future Bots.
+          items: { type: string }
     PluginPackageInput:
       type: object
       description: Select exactly one package source.
       properties:
+        toolScope: { $ref: "#/components/schemas/PluginToolScope" }
         builtin: { type: string }
         entry: {
           type: string,
@@ -3759,8 +3805,11 @@ components:
         value: { type: string, writeOnly: true }
     PluginToolsStatus:
       type: object
-      required: [config, configuredSecrets]
+      required: [config, configuredSecrets, access]
       properties:
+        access:
+          type: array
+          items: { $ref: "#/components/schemas/PluginToolAccess" }
         config: { $ref: "#/components/schemas/PluginConfig" }
         configuredSecrets:
           type: array
@@ -3817,6 +3866,11 @@ components:
       additionalProperties: false
       required: [tools]
       properties:
+        expected:
+          type: array
+          description: Reject the change if the previous selection has changed.
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/BotPluginToolRef" }
         tools:
           type: array
           uniqueItems: true

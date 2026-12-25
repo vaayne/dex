@@ -186,8 +186,9 @@ func TestUserGetsASafeCLIErrorWhenMaskingBreaksPlatformJSON(t *testing.T) {
 func TestUserRevokesAPluginToolDuringAConnectedCLITurn(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
-	// Given an individually granted tool and an active CLI turn.
+	// Given a shared plugin with one tool disabled for this Bot.
 	installToolOnlyPlugin(t, d)
+	d.must(t, http.MethodPut, pluginSettings+"/notes/tools/scope", api.PluginToolScopeUpdate{ExpectedTools: []string{"read", "list"}, Shared: true}, nil)
 	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "notes", Tool: "read"}})
 	waitToolReload(t, d)
 	registerCLIProvider(t, d)
