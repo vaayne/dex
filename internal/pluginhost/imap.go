@@ -84,15 +84,17 @@ func (s *Service) readMailBoundary(ctx context.Context, a mailAccount, password 
 // quietMailCursor marks messages already present at the notification switch silent,
 // keeping older collected messages quiet while messages arriving later still notify.
 func quietMailCursor(raw sql.NullString, boundary mailBoundary) (sql.NullString, error) {
-	if !raw.Valid || raw.String == "" {
-		return raw, nil
-	}
 	var cursor mailCursor
-	if err := json.Unmarshal([]byte(raw.String), &cursor); err != nil {
-		return raw, errors.New("invalid mailbox cursor")
-	}
-	if cursor.Validity == 0 || cursor.Validity != boundary.Validity {
-		return raw, nil
+	if !raw.Valid || raw.String == "" {
+		// Before the first poll, start at UID 1 and silence only the known history.
+		cursor.Validity = boundary.Validity
+	} else {
+		if err := json.Unmarshal([]byte(raw.String), &cursor); err != nil {
+			return raw, errors.New("invalid mailbox cursor")
+		}
+		if cursor.Validity != boundary.Validity {
+			return raw, nil
+		}
 	}
 	cursor.QuietThrough = max(cursor.QuietThrough, boundary.Last)
 	data, err := json.Marshal(cursor)

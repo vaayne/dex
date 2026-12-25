@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -54,10 +55,27 @@ func (c *mailCapture) Auth(string) (sasl.Server, error) {
 }
 
 type mailFixture struct {
-	network  pluginhost.MailNetwork
-	server   *imapmemserver.Server
-	captured chan string
-	failAt   atomic.Int32
+	network   pluginhost.MailNetwork
+	server    *imapmemserver.Server
+	captured  chan string
+	failAt    atomic.Int32
+	pauseNext atomic.Pointer[mailSelectGate]
+}
+
+type mailSelectGate struct {
+	selected, release chan struct{}
+}
+
+type slowMailSession struct {
+	imapserver.Session
+	gate *mailSelectGate
+}
+
+func (s slowMailSession) Select(name string, options *imap.SelectOptions) (*imap.SelectData, error) {
+	box, err := s.Session.Select(name, options)
+	close(s.gate.selected)
+	<-s.gate.release
+	return box, err
 }
 
 func localMail(t *testing.T) *mailFixture {
@@ -76,7 +94,11 @@ func localMail(t *testing.T) *mailFixture {
 	}
 	inbox := tls.NewListener(listen(), cert.TLS.Clone())
 	im := imapserver.New(&imapserver.Options{NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-		return f.server.NewSession(), nil, nil
+		session := f.server.NewSession()
+		if gate := f.pauseNext.Swap(nil); gate != nil {
+			session = slowMailSession{session, gate}
+		}
+		return session, nil, nil
 	}})
 	go func() { _ = im.Serve(inbox) }()
 	t.Cleanup(func() { _ = im.Close() })
@@ -326,13 +348,8 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 	}
 }
 
-func TestUserEnablesMailNotificationsWithoutReplayingCollectedMessages(t *testing.T) {
-	t.Parallel()
-	// Given an account with a completed collect baseline.
-	f := localMail(t)
-	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
-	d := startDexWith(t, cfg)
-	conn := controlWriteDB(t, cfg.DataDir)
+func createMailSubscription(t *testing.T, d *dex, f *mailFixture) (*imapmemserver.User, api.EventSubscription) {
+	t.Helper()
 	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email"), ToolScope: &api.PluginToolScope{Shared: true}}, nil)
 	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: true}, nil)
 	const base = "/api/settings/events"
@@ -345,6 +362,28 @@ func TestUserEnablesMailNotificationsWithoutReplayingCollectedMessages(t *testin
 	var a api.EventSubscription
 	d.must(t, http.MethodPost, base, api.CreateEventSubscriptionInput{Plugin: "email", BotId: "default", Name: "work", Config: config}, &a, http.StatusCreated)
 	d.must(t, http.MethodPut, base+"/"+a.Id+"/secrets/password", map[string]string{"value": "synthetic-mail-password"}, nil, http.StatusNoContent)
+	return work, a
+}
+
+func TestUserEnablesMailNotificationsBeforeFirstPoll(t *testing.T) {
+	t.Parallel()
+	checkMailNotifications(t, false)
+}
+
+func TestUserEnablesMailNotificationsWithoutReplayingCollectedMessages(t *testing.T) {
+	t.Parallel()
+	checkMailNotifications(t, true)
+}
+
+func checkMailNotifications(t *testing.T, baseline bool) {
+	t.Helper()
+	// Given a collect subscription with or without a completed poll.
+	f := localMail(t)
+	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+	d := startDexWith(t, cfg)
+	conn := controlWriteDB(t, cfg.DataDir)
+	const base = "/api/settings/events"
+	work, a := createMailSubscription(t, d, f)
 	change := func(enabled bool, mode api.EventSubscriptionProcessingMode) {
 		t.Helper()
 		d.must(t, http.MethodPut, base+"/"+a.Id, api.EventSubscriptionSettings{Name: a.Name, Enabled: enabled, Config: a.Config, Processing: &api.EventSubscriptionProcessing{Mode: mode}}, nil)
@@ -364,19 +403,26 @@ func TestUserEnablesMailNotificationsWithoutReplayingCollectedMessages(t *testin
 			t.Fatal(err)
 		}
 	}
-	seedMail(t, work, "baseline", "existing message")
-	change(true, "collect")
-	synced(1)
+	want := 2
+	if baseline {
+		seedMail(t, work, "baseline", "existing message")
+		change(true, "collect")
+		synced(1)
+		want++
+	}
+	setPolledAt(time.Now().Add(24 * time.Hour).UnixMilli())
+	if !baseline {
+		change(true, "collect")
+	}
 	d.setModel(t, "echo")
 
 	// When mail A arrives while notification is off, and the Owner turns it on before any poll,
 	// then mail B arrives before the next poll.
-	setPolledAt(time.Now().Add(24 * time.Hour).UnixMilli())
 	seedMail(t, work, "collected A", "A body")
 	change(true, "realtime")
 	seedMail(t, work, "new B", "B body")
 	setPolledAt(nil)
-	synced(3)
+	synced(want)
 
 	// Then A and B are searchable, A stays quiet, and B notifies exactly once.
 	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='collected A'", a.Id); got != 0 {
@@ -402,8 +448,8 @@ func TestUserEnablesMailNotificationsWithoutReplayingCollectedMessages(t *testin
 	}
 	assertQuietAndNotified := func() {
 		t.Helper()
-		if got := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id); got != 3 {
-			t.Fatalf("saved messages after retry = %d, want 3", got)
+		if got := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id); got != want {
+			t.Fatalf("saved messages after retry = %d, want %d", got, want)
 		}
 		if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received'", a.Id); got != 1 {
 			t.Fatalf("received events after retry = %d, want 1", got)
@@ -442,18 +488,8 @@ func TestUserKeepsMailCollectionWhenNotificationBoundaryIsUnavailable(t *testing
 	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
 	d := startDexWith(t, cfg)
 	conn := controlWriteDB(t, cfg.DataDir)
-	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email"), ToolScope: &api.PluginToolScope{Shared: true}}, nil)
-	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: true}, nil)
 	const base = "/api/settings/events"
-	work := imapmemserver.NewUser("work", "synthetic-mail-password")
-	if err := work.Create("INBOX", nil); err != nil {
-		t.Fatal(err)
-	}
-	f.server.AddUser(work)
-	config := api.PluginConfig{"imapHost": "example.com", "imapPort": 993, "imapSecurity": "tls", "smtpHost": "example.com", "smtpPort": 587, "smtpSecurity": "starttls", "from": "work@example.com", "username": "work"}
-	var a api.EventSubscription
-	d.must(t, http.MethodPost, base, api.CreateEventSubscriptionInput{Plugin: "email", BotId: "default", Name: "work", Config: config}, &a, http.StatusCreated)
-	d.must(t, http.MethodPut, base+"/"+a.Id+"/secrets/password", map[string]string{"value": "synthetic-mail-password"}, nil, http.StatusNoContent)
+	work, a := createMailSubscription(t, d, f)
 	change := func(mode api.EventSubscriptionProcessingMode) (int, string) {
 		t.Helper()
 		return d.call(t, http.MethodPut, base+"/"+a.Id, api.EventSubscriptionSettings{Name: a.Name, Enabled: true, Config: a.Config, Processing: &api.EventSubscriptionProcessing{Mode: mode}})
@@ -503,5 +539,123 @@ func TestUserKeepsMailCollectionWhenNotificationBoundaryIsUnavailable(t *testing
 	}
 	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='new B'", a.Id); got != 1 {
 		t.Fatalf("new B notified %d times, want 1", got)
+	}
+}
+
+func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"poll", "password", "credential removed", "enable", "disable plugin", "delete"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			// Given a collect subscription that has not polled yet and an unrelated webhook.
+			f := localMail(t)
+			cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+			d := startDexWith(t, cfg)
+			conn := controlWriteDB(t, cfg.DataDir)
+			work, a := createMailSubscription(t, d, f)
+			const base = "/api/settings/events"
+			path := base + "/" + a.Id
+			if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=? WHERE id=?", time.Now().Add(time.Hour).UnixMilli(), a.Id); err != nil {
+				t.Fatal(err)
+			}
+			settings := api.EventSubscriptionSettings{Name: a.Name, Enabled: true, Config: a.Config}
+			d.must(t, http.MethodPut, path, settings, nil)
+			var other api.EventSubscription
+			d.must(t, http.MethodPost, base, api.CreateEventSubscriptionInput{Plugin: "webhook", BotId: "default", Name: "Calendar", Config: api.PluginConfig{}, Enabled: true, ActivateBuiltin: new(true)}, &other, http.StatusCreated)
+			seedMail(t, work, "A", "before switch")
+
+			// When IMAP holds the response to the read-only mailbox selection.
+			gate := &mailSelectGate{make(chan struct{}), make(chan struct{})}
+			release := sync.OnceFunc(func() { close(gate.release) })
+			defer release()
+			f.pauseNext.Store(gate)
+			settings.Processing = &api.EventSubscriptionProcessing{Mode: "realtime"}
+			result := make(chan int, 1)
+			go func() {
+				defer close(result)
+				status, _ := d.call(t, http.MethodPut, path, settings)
+				result <- status
+			}()
+			select {
+			case <-gate.selected:
+			case status := <-result:
+				t.Fatalf("save returned %d before IMAP selection", status)
+			case <-time.After(10 * time.Second):
+				t.Fatal("IMAP selection did not start")
+			}
+
+			// Then a read of the webhook can finish before IMAP responds.
+			read := make(chan int, 1)
+			go func() {
+				defer close(read)
+				status, _ := d.call(t, http.MethodGet, base+"/"+other.Id, nil)
+				read <- status
+			}()
+			select {
+			case status := <-read:
+				if status != http.StatusOK {
+					t.Fatalf("webhook read returned %d", status)
+				}
+			case <-time.After(10 * time.Second):
+				release()
+				<-result
+				<-read
+				t.Fatal("webhook read blocked by slow IMAP")
+			}
+			// Changes that commit during the probe must survive the late response.
+			want := http.StatusConflict
+			switch change {
+			case "poll":
+				seedMail(t, work, "B", "collected during probe")
+				if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=NULL WHERE id=?", a.Id); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, "concurrent collection", func() (bool, any) {
+					n := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id)
+					return n == 2, n
+				})
+				want = http.StatusOK
+			case "password":
+				d.must(t, http.MethodPut, path+"/secrets/password", map[string]string{"value": "replacement"}, nil, http.StatusNoContent)
+			case "credential removed":
+				// Remove the credential without changing the subscription generation.
+				if _, err := conn.ExecContext(t.Context(), "DELETE FROM vault_entries WHERE kind='credential' AND name=?", "plugin-source/"+a.Id); err != nil {
+					t.Fatal(err)
+				}
+			case "enable":
+				winner := settings
+				winner.Name = "winner"
+				d.must(t, http.MethodPut, path, winner, nil)
+			case "disable plugin":
+				d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: false}, nil)
+			case "delete":
+				d.must(t, http.MethodDelete, path, nil, nil, http.StatusNoContent)
+				want = http.StatusNotFound
+			}
+			release()
+			if status := <-result; status != want {
+				t.Fatalf("late save returned %d, want %d", status, want)
+			}
+			if change == "delete" {
+				d.must(t, http.MethodGet, path, nil, nil, http.StatusNotFound)
+				return
+			}
+			var current api.EventSubscription
+			d.must(t, http.MethodGet, path, nil, &current)
+			switch change {
+			case "poll":
+				if got := count(t, conn, "SELECT json_extract(poll_cursor, '$.Last') FROM event_subscriptions WHERE id=?", a.Id); got != 2 {
+					t.Fatalf("collection cursor after save = %d, want 2", got)
+				}
+			case "enable":
+				if current.Name != "winner" || current.Processing.Mode != "realtime" {
+					t.Fatal("late response replaced the winning edit")
+				}
+			default:
+				if current.Processing.Mode != "collect" {
+					t.Fatal("late response enabled notifications")
+				}
+			}
+		})
 	}
 }
