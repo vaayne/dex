@@ -23,13 +23,15 @@ func (s *Service) Handler(console http.Handler, authorized func(*http.Request) b
 			w.WriteHeader(http.StatusLoopDetected)
 			return
 		}
-		if cfg.Domain == "" {
+		if cfg.Domain == "" && !s.local {
 			console.ServeHTTP(w, r)
 			return
 		}
 		host := strings.ToLower(r.Host)
 		origin := "https://" + host
-		if origin != cfg.Console {
+		if cfg.Domain == "" {
+			origin = "http://" + host
+		} else if origin != cfg.Console {
 			name, _, err := net.SplitHostPort(host)
 			if err != nil {
 				name = host
@@ -41,11 +43,11 @@ func (s *Service) Handler(console http.Handler, authorized func(*http.Request) b
 					http.NotFound(w, r)
 					return
 				}
-				p.serve(w, r)
+				p.servePublic(w, r)
 				return
 			}
 		}
-		if r.URL.Path == login {
+		if cfg.Domain != "" && r.URL.Path == login {
 			if origin != cfg.Console {
 				http.NotFound(w, r)
 				return

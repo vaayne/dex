@@ -329,21 +329,42 @@ write or rename to finish before starting work that depends on it. A file transf
 
 ## Preview a development service
 
-Previews are off by default. An Owner can ask a Bot, including a Connected
+An Owner can ask a Bot, including a Connected
 CLI, to preview an HTTP service on the current Runner. For example, ask
 “Show me the app on port 5173.” To select another Runner, ask “Show me port
 3000 on Laptop for 60 minutes.” Only Local and connected Outbound Machines
 support previews. Update Dex and the source agent first.
 
-Open the HTTPS link from the Bot. If necessary, sign in on the **Dex console**
-in the same browser profile and select **Retry**. Never enter your Dex token
-on a preview site. The link alone cannot grant access. Anyone with access to
-the same Dex console and the link can open the site.
-
 The Bot returns a URL, an ID and an expiration time. The default lifetime is
 30 minutes. You can select 60 minutes at creation. Visits do not extend it.
 Ask the same Bot to close the preview early. If the Machine disconnects,
 authorize a new preview after it reconnects.
+
+### Open a preview on the Dex host
+
+If Dex listens on loopback without authentication or a saved preview domain,
+open the Bot's `http://127.0.0.1:<port>` link on the machine that runs Dex.
+You need no domain, certificate, login or second agent. Dex opens a separate
+loopback port for each preview. When the preview ends, Dex closes the port
+and disconnects active HTTP requests and WebSockets.
+
+Use only trusted services and a trusted machine. Other local processes can
+open the link. Browsers share cookies across ports on the same host. Dex
+filters cookies from proxied requests and responses, but page scripts can
+read or change cookies without `HttpOnly` on `127.0.0.1`.
+
+### Open an HTTPS preview
+
+If Dex requires authentication or listens outside loopback, previews are
+off until an administrator configures a domain. This includes a loopback
+listener behind a reverse proxy. Always enable authentication on that
+listener. If you remove authentication with a saved domain, Dex refuses
+to start. Restore authentication and follow the removal steps below.
+
+Open the HTTPS link from the Bot. If necessary, sign in on the **Dex console**
+in the same browser profile and select **Retry**. Never enter your Dex token
+on a preview site. The link alone cannot grant access. Anyone with access to
+the same Dex console and the link can open the site.
 
 ### Configure the administrator domain
 
@@ -386,6 +407,8 @@ authorize a new preview after it reconnects.
 verify the old hosts cannot reach Dex. Then save the new domain or clear
 the field and select **Disable**. Do this before a downgrade or removal
 of token authentication. Without the setting, Dex serves its normal console.
+
+### Limits for both modes
 
 Use only trusted development services. Do not expose a proxy, control
 interface or credential service. Dex forwards HTTP to one IPv4 loopback

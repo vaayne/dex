@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -402,7 +403,7 @@ func TestUserPreviewDoesNotFollowRunnerReplacementOrRevocation(t *testing.T) {
 	f := newMachineFixture(t)
 	f.connect()
 	rt := f.mgr.Runners()
-	s := preview.New(t.Context(), 18888)
+	s := preview.New(t.Context(), netip.MustParseAddrPort("127.0.0.1:18888"), true)
 	s.Configure(preview.Config{Domain: "preview.example.test", Console: "https://dex.example.test"})
 	h := s.Handler(http.NotFoundHandler(), func(*http.Request) bool { return false })
 	for _, action := range []string{"replace", "revoke"} {

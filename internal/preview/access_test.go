@@ -3,6 +3,7 @@ package preview
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -19,15 +20,15 @@ func configured(t *testing.T) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(t.Context(), 18888)
+	s := New(t.Context(), netip.MustParseAddrPort("127.0.0.1:18888"), true)
 	s.Configure(cfg)
 	return s
 }
 
 func TestUserCanOnlyExposeSupportedServices(t *testing.T) {
 	t.Parallel()
-	// Given a default installation or an invalid domain, no service is available.
-	if _, err := New(t.Context(), 18888).Open("bot", nil, 5173, 30); err == nil {
+	// Given an authenticated installation or an invalid domain, no service is available.
+	if _, err := New(t.Context(), netip.MustParseAddrPort("127.0.0.1:18888"), true).Open("bot", nil, 5173, 30); err == nil {
 		t.Fatal("enabled by default")
 	}
 	for _, domain := range []string{"example.test", "DEX.example.test.", "app.dex.example.test", "preview.test:443", "*.preview.test", "https://preview.test", "127.0.0.1", ".", "x .test"} {
@@ -168,4 +169,50 @@ func TestUserPreviewCannotReachConsoleOrOtherPreview(t *testing.T) {
 	run("POST", "http://127.0.0.1:18888/mcp", nil, nil, 204)
 	s.Configure(Config{Domain: "new.example.test", Console: console})
 	run("GET", p.URL, c, nil, 404)
+}
+
+func TestUserCanPreviewOnlyOnALocalConsole(t *testing.T) {
+	t.Parallel()
+	// Given a console with no public domain, only an unauthenticated loopback bind qualifies.
+	for _, addr := range []string{"", "0.0.0.0:18888", "[::]:18888", "192.0.2.1:18888", "127.0.0.1:18888", "[::1]:18888"} {
+		listen, _ := netip.ParseAddrPort(addr)
+		for _, auth := range []bool{false, true} {
+			s := New(t.Context(), listen, auth)
+			link, err := s.Open("bot", nil, 5173, 30)
+			if auth || !listen.Addr().IsLoopback() {
+				if err == nil {
+					t.Fatalf("opened %s on %q with auth=%t", link.URL, addr, auth)
+				}
+				continue
+			}
+			if err != nil || !strings.HasPrefix(link.URL, "http://127.0.0.1:") {
+				t.Fatalf("loopback link %q: %v", link.URL, err)
+			}
+			// When a preview targets Dex or an existing preview, reject the loop.
+			endpoint := netip.MustParseAddrPort(strings.TrimPrefix(link.URL, "http://"))
+			for _, port := range []int{18888, int(endpoint.Port())} {
+				if _, err := s.Open("bot", nil, port, 30); err == nil {
+					t.Errorf("exposed listener %d", port)
+				}
+			}
+			// Then other ports cannot use the console, even with same-site cookies.
+			h := s.Handler(http.NotFoundHandler(), nil)
+			for _, origin := range []string{link.URL, "http://" + addr} {
+				r := httptest.NewRequestWithContext(t.Context(), "GET", "http://"+addr+"/api/settings", nil)
+				r.Header.Set("Origin", origin)
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				want := 404
+				if origin == link.URL {
+					want = 403
+				}
+				if w.Code != want || w.Header().Get("X-Frame-Options") != "SAMEORIGIN" || w.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" {
+					t.Fatalf("console from %s: %d %v", origin, w.Code, w.Header())
+				}
+			}
+			if err := s.Stop("bot", link.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }

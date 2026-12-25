@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"net/netip"
 	"path/filepath"
 	"testing"
 
@@ -27,10 +28,10 @@ func TestUserPreviewRejectsUnsupportedAndOfflineRunners(t *testing.T) {
 	if err := q.SetPreviewSettings(ctx, sqlc.SetPreviewSettingsParams{PreviewDomain: "preview.example.test", PreviewConsole: "https://dex.example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LoadPreview(ctx, 18888, false); err == nil {
+	if err := s.LoadPreview(ctx, netip.MustParseAddrPort("127.0.0.1:18888"), false); err == nil {
 		t.Fatal("opened without token")
 	}
-	if err := s.LoadPreview(ctx, 18888, true); err != nil {
+	if err := s.LoadPreview(ctx, netip.MustParseAddrPort("127.0.0.1:18888"), true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.expose(ctx, "bot", "local", 5173, 30); err != nil {

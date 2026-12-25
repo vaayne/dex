@@ -986,7 +986,7 @@ timeout of 600 seconds. Its visible output keeps at most the last 2000 lines or 
 whichever limit comes first; complete output goes to a temporary file.
 See [background command recovery](execution.md#session-processes) after restart.
 
-### HTTPS previews
+### Development previews
 
 The optional `previews` extension gives an interactive Owner the `expose`
 tool. The tool checks the live input and resolves the session Runner or
@@ -996,7 +996,15 @@ The Bot can open a preview with `port`, optional `runnerId` and `minutes`
 [Deployment and limits](../remote-machines.md#preview-a-development-service)
 apply to both Local and Outbound Machines.
 
-Only the preview domain and console origin persist in `control.sqlite`.
+Dex selects the access mode from the bound TCP address and authentication
+at startup. An unauthenticated loopback listener with no saved domain
+enables local access. A missing address cannot enable it. Requests and
+forwarded headers cannot switch modes. Each local preview serves one site
+on a new `127.0.0.1:0` listener. It checks the exact Host and never serves
+the console. Both modes check browser origins and block cross-origin access
+to console APIs from preview pages.
+
+For HTTPS, only the preview domain and console origin persist in `control.sqlite`.
 Dex routes preview hosts before the console mux. A top-level navigation
 starts a same-origin console login check. An authenticated POST returns
 a single-use code valid for up to one minute. The browser posts the code
@@ -1011,7 +1019,8 @@ the enrolled socket. Each direction waits for a reply before the next
 32 KiB frame. This traffic has its own quota so idle upgrades do not
 occupy command slots. Expiration, a stop, a configuration change, Machine
 session loss or replacement, revocation and shutdown cancel active HTTP
-requests and WebSockets. Reconnects and restarts do not restore links.
+requests and WebSockets. Dex also closes the local HTTP server and releases
+its port. Reconnects and restarts do not restore links.
 
 ## Session Runners
 

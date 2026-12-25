@@ -6,7 +6,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 )
 
-var previewsDisabled = api.Error{Error: "Start Dex with --require-token to use previews."}
+var previewsDisabled = api.Error{Error: "Start Dex with --require-token to configure HTTPS previews."}
 
 func (h *handler) GetPreviewSettings(context.Context, api.GetPreviewSettingsRequestObject) (api.GetPreviewSettingsResponseObject, error) {
 	if h.Token == "" || h.Settings == nil || h.Settings.Previews == nil {

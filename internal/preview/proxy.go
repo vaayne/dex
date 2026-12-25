@@ -97,7 +97,7 @@ func cross(r *http.Request, origin string) bool {
 	return site == "cross-site" || site == "same-site" || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != origin
 }
 
-func (p *site) serve(w http.ResponseWriter, r *http.Request) {
+func (p *site) servePublic(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == callback {
 		protect(w.Header())
 		p.redeem(w, r)
@@ -119,6 +119,10 @@ func (p *site) serve(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, p.console+login+"?id="+p.ID+"&path="+url.QueryEscape(path), http.StatusSeeOther)
 		return
 	}
+	p.serve(w, r)
+}
+
+func (p *site) serve(w http.ResponseWriter, r *http.Request) {
 	upgrading := r.Header.Get("Upgrade") != ""
 	needsOrigin := upgrading || r.Method != http.MethodGet && r.Method != http.MethodHead
 	worker := r.Header.Get("Service-Worker") != "" || r.Header.Get("Sec-Fetch-Dest") == "serviceworker"

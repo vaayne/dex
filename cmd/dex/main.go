@@ -69,7 +69,7 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 		return fmt.Errorf("unexpected listener address %T", listener.Addr())
 	}
 	appConfig := app.Config{
-		ListenPort:      tcpAddr.Port,
+		ListenAddr:      tcpAddr.AddrPort(),
 		TelegramAPIURL:  telegramURL,
 		SkillCatalogURL: catalogURL,
 		McpRegistryURL:  catalogURL,

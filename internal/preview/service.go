@@ -1,4 +1,4 @@
-// Package preview serves temporary, authenticated HTTP origins for loopback services.
+// Package preview serves temporary HTTP origins for loopback services.
 package preview
 
 import (
@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -55,6 +56,7 @@ func ParseConfig(domain, origin string) (Config, error) {
 type Service struct {
 	ctx    context.Context
 	port   int
+	local  bool
 	mu     sync.Mutex
 	config Config
 	live   map[string]*site
@@ -66,24 +68,31 @@ type Link struct {
 }
 type site struct {
 	Link
-	bot     string
-	console string
-	cookie  string
-	mu      sync.Mutex
-	grants  map[string]grant
-	ctx     context.Context
-	cancel  context.CancelFunc
-	remote  *outbound.Client
-	proxy   *httputil.ReverseProxy
-	slots   chan struct{}
+	bot      string
+	console  string
+	cookie   string
+	mu       sync.Mutex
+	grants   map[string]grant
+	ctx      context.Context
+	cancel   context.CancelFunc
+	remote   *outbound.Client
+	proxy    *httputil.ReverseProxy
+	listener net.Listener
+	server   *http.Server
+	slots    chan struct{}
 }
 type grant struct {
 	path  string
 	until time.Time
 }
 
-func New(ctx context.Context, port int) *Service {
-	return &Service{ctx: ctx, port: port, live: make(map[string]*site)}
+func New(ctx context.Context, addr netip.AddrPort, auth bool) *Service {
+	local := !auth && addr.Port() != 0 && addr.Addr().IsLoopback()
+	return &Service{ctx: ctx, port: int(addr.Port()), local: local, live: make(map[string]*site)}
+}
+
+func (s *Service) Enabled() bool {
+	return s.local || s.Config().Domain != ""
 }
 
 func (s *Service) Config() Config {
@@ -107,6 +116,11 @@ func (s *Service) Configure(cfg Config) {
 func (s *Service) remove(p *site) {
 	delete(s.live, p.ID)
 	p.cancel()
+	if p.server != nil {
+		_ = p.server.Close()
+		// Serve may not yet have registered the listener.
+		_ = p.listener.Close()
+	}
 	p.proxy.Transport.(*http.Transport).CloseIdleConnections() //nolint:forcetypeassert // newProxy installs a private HTTP transport.
 }
 
@@ -132,7 +146,7 @@ func (s *Service) Open(bot string, remote *outbound.Client, port, minutes int) (
 		return Link{}, errors.New("duration must be 30 or 60 minutes")
 	}
 	if remote != nil && !remote.Info().HasCapability(outbound.CapPreview) {
-		return Link{}, errors.New("upgrade dex-agent for HTTPS previews")
+		return Link{}, errors.New("upgrade dex-agent for previews")
 	}
 	return s.open(bot, remote, port, time.Now().UTC().Add(time.Duration(minutes)*time.Minute))
 }
@@ -140,24 +154,19 @@ func (s *Service) Open(bot string, remote *outbound.Client, port, minutes int) (
 func (s *Service) open(bot string, remote *outbound.Client, port int, expires time.Time) (Link, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.config.Domain == "" || s.ctx.Err() != nil {
+	if (!s.local && s.config.Domain == "") || s.ctx.Err() != nil {
 		return Link{}, errors.New("previews are disabled")
 	}
 	if len(s.live) >= 16 {
 		return Link{}, errors.New("stop an existing preview first")
 	}
 	id := uuid.NewV4().String()
-	u, _ := url.Parse(s.config.Console)
-	host := id + "." + s.config.Domain
-	if u.Port() != "" {
-		host = net.JoinHostPort(host, u.Port())
-	}
 	ctx, cancel := context.WithDeadline(s.ctx, expires)
-	link := Link{ID: id, URL: "https://" + host, Expires: expires}
+	link := Link{ID: id, Expires: expires}
 	p := &site{
 		Link: link,
-		bot:  bot, console: s.config.Console, cookie: rand.Text(), grants: make(map[string]grant),
-		ctx: ctx, cancel: cancel, remote: remote, slots: make(chan struct{}, 32),
+		bot:  bot,
+		ctx:  ctx, cancel: cancel, remote: remote, slots: make(chan struct{}, 32),
 	}
 	var offline <-chan struct{}
 	if remote != nil {
@@ -167,7 +176,24 @@ func (s *Service) open(bot string, remote *outbound.Client, port int, expires ti
 		cancel()
 		return Link{}, errors.New("runner is offline")
 	}
-	p.proxy = newProxy(p, fmt.Sprintf("127.0.0.1:%d", port), port)
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	p.proxy = newProxy(p, addr, port)
+	if s.config.Domain != "" {
+		u, _ := url.Parse(s.config.Console)
+		host := id + "." + s.config.Domain
+		if u.Port() != "" {
+			host = net.JoinHostPort(host, u.Port())
+		}
+		p.URL = "https://" + host
+		p.console = s.config.Console
+		p.cookie = rand.Text()
+		p.grants = make(map[string]grant)
+	} else {
+		if err := s.listen(p, addr); err != nil {
+			cancel()
+			return Link{}, err
+		}
+	}
 	s.live[id] = p
 	go func() {
 		select {
@@ -181,6 +207,43 @@ func (s *Service) open(bot string, remote *outbound.Client, port int, expires ti
 		}
 	}()
 	return p.Link, nil
+}
+
+func (s *Service) listen(p *site, source string) error {
+	if p.remote == nil {
+		for _, other := range s.live {
+			if other.URL == "http://"+source {
+				return errors.New("cannot expose a preview listener")
+			}
+		}
+	}
+	ln, err := new(net.ListenConfig).Listen(p.ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("listen for preview: %w", err)
+	}
+	host := ln.Addr().String()
+	if p.remote == nil && host == source {
+		_ = ln.Close()
+		return errors.New("cannot expose the preview itself")
+	}
+	p.URL = "http://" + host
+	p.listener = ln
+	p.server = &http.Server{
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return p.ctx },
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Host != host || !p.active() || r.Header.Values(loopHeader) != nil {
+				http.NotFound(w, r)
+				return
+			}
+			p.serve(w, r)
+		}),
+	}
+	go func() {
+		defer p.cancel()
+		_ = p.server.Serve(ln)
+	}()
+	return nil
 }
 
 func (p *site) active() bool {

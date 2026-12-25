@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/Pi-in-Go/PiG/durable"
@@ -16,25 +17,25 @@ import (
 	"github.com/vaayne/dex/internal/session"
 )
 
-func (s *Service) LoadPreview(ctx context.Context, port int, auth bool) error {
-	s.Previews = preview.New(ctx, port)
+func (s *Service) LoadPreview(ctx context.Context, addr netip.AddrPort, auth bool) error {
 	saved, err := s.q.GetPreviewSettings(ctx)
 	if err != nil {
 		return err
 	}
-	if saved.PreviewDomain == "" && saved.PreviewConsole == "" {
-		return nil
+	var cfg preview.Config
+	if saved.PreviewDomain != "" || saved.PreviewConsole != "" {
+		if !auth {
+			return errors.New("saved previews require --require-token")
+		}
+		cfg, err = preview.ParseConfig(saved.PreviewDomain, saved.PreviewConsole)
+		if err != nil {
+			return err
+		}
+		if cfg.Domain == "" {
+			return errors.New("missing saved preview domain")
+		}
 	}
-	if !auth {
-		return errors.New("saved previews require --require-token")
-	}
-	cfg, err := preview.ParseConfig(saved.PreviewDomain, saved.PreviewConsole)
-	if err != nil {
-		return err
-	}
-	if cfg.Domain == "" {
-		return errors.New("missing saved preview domain")
-	}
+	s.Previews = preview.New(ctx, addr, auth)
 	s.Previews.Configure(cfg)
 	return nil
 }
@@ -70,7 +71,7 @@ type exposeArgs struct {
 
 func (s *Service) PreviewTools(botID string, cli engine.CLITools, sessions *session.Service) *engine.Extension {
 	ext := &engine.Extension{Name: "previews"}
-	if s.Previews == nil || s.Previews.Config().Domain == "" {
+	if s.Previews == nil || !s.Previews.Enabled() {
 		return ext
 	}
 	schema := engine.ObjectSchema(nil, map[string]any{
@@ -79,8 +80,8 @@ func (s *Service) PreviewTools(botID string, cli engine.CLITools, sessions *sess
 		"runnerId": map[string]any{"type": "string"},
 		"stop":     map[string]any{"type": "string"},
 	})
-	tool := engine.NewContextJSONTool("expose", "When the Owner asks to see a trusted development service, preview its loopback HTTP port on the current Runner or a specified local or outbound runnerId. Return a clickable HTTPS link and its expiration time. Defaults to 30 minutes. To close it early, pass only stop with the preview ID.", schema, true, func(ctx context.Context, c engine.TaskContext, raw map[string]any) (any, error) {
-		if botID != c.BotID || s.Previews.Config().Domain == "" {
+	tool := engine.NewContextJSONTool("expose", "When the Owner asks to see a trusted development service, preview its loopback HTTP port on the current Runner or a specified local or outbound runnerId. Return the clickable link and its expiration time. Defaults to 30 minutes. To close it early, pass only stop with the preview ID.", schema, true, func(ctx context.Context, c engine.TaskContext, raw map[string]any) (any, error) {
+		if botID != c.BotID || !s.Previews.Enabled() {
 			return nil, errors.New("preview unavailable")
 		}
 		if err := sessions.PreviewCaller(ctx, c); err != nil {

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -53,18 +54,24 @@ func connectAgent(t *testing.T) *outbound.Client {
 
 func TestUserPreviewClosesBothEnds(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"local-expiry", "agent-expiry", "agent-stop", "local-disable", "agent-disconnect", "agent-shutdown"} {
+	for _, mode := range []string{
+		"local-expiry", "agent-expiry", "agent-stop", "local-disable", "agent-disconnect", "agent-shutdown",
+		"loopback-agent-expiry", "loopback-local-stop", "loopback-agent-disconnect", "loopback-agent-shutdown",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			// Given a real service, a pending HTTP request and an idle upgraded connection.
+			action, loopback := strings.CutPrefix(mode, "loopback-")
 			var client *outbound.Client
-			if strings.HasPrefix(mode, "agent") {
+			if strings.HasPrefix(action, "agent") {
 				client = connectAgent(t)
 			}
 			ctx, shutdown := context.WithCancel(t.Context())
 			defer shutdown()
-			s := New(ctx, 18888)
-			s.Configure(Config{Console: console, Domain: "preview.example.test"})
+			s := New(ctx, netip.MustParseAddrPort("127.0.0.1:18888"), !loopback)
+			if !loopback {
+				s.Configure(Config{Console: console, Domain: "preview.example.test"})
+			}
 			body := make([]byte, 320<<10)
 			if strings.HasSuffix(mode, "expiry") {
 				body = body[:128]
@@ -121,18 +128,37 @@ func TestUserPreviewClosesBothEnds(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := s.Handler(http.NotFoundHandler(), func(*http.Request) bool { return true })
-			cookie := exchange(t, h, link)
-			host := strings.TrimPrefix(link.URL, "https://")
-			server := httptest.NewServer(h)
-			t.Cleanup(server.Close)
+			base, host := link.URL, strings.TrimPrefix(link.URL, "http://")
+			cookie := &http.Cookie{Name: "other", Value: "port"}
+			if loopback {
+				r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/api", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.Host = "other.example.test"
+				res, err := upstream.Client().Do(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = res.Body.Close()
+				if res.StatusCode != http.StatusNotFound {
+					t.Fatalf("wrong preview host: %d", res.StatusCode)
+				}
+			} else {
+				cookie = exchange(t, h, link)
+				host = strings.TrimPrefix(link.URL, "https://")
+				server := httptest.NewServer(h)
+				t.Cleanup(server.Close)
+				base = server.URL
+			}
 			headers := http.Header{"Cookie": {cookie.Name + "=" + cookie.Value + "; dex_session=private"}, "Origin": {link.URL}, "Authorization": {"Bearer private"}, "X-Forwarded-For": {"forged"}}
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/echo", bytes.NewReader(body))
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/echo", bytes.NewReader(body))
 			if err != nil {
 				t.Fatal(err)
 			}
 			req.Host = host
 			req.Header = headers.Clone()
-			res, err := server.Client().Do(req)
+			res, err := upstream.Client().Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -146,7 +172,7 @@ func TestUserPreviewClosesBothEnds(t *testing.T) {
 					t.Errorf("unfiltered %s", k)
 				}
 			}
-			ws, _, err := websocket.Dial(t.Context(), server.URL+"/ws", &websocket.DialOptions{Host: host, HTTPHeader: headers}) //nolint:bodyclose // websocket owns the response.
+			ws, _, err := websocket.Dial(t.Context(), base+"/ws", &websocket.DialOptions{Host: host, HTTPHeader: headers}) //nolint:bodyclose // websocket owns the response.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,10 +180,10 @@ func TestUserPreviewClosesBothEnds(t *testing.T) {
 			downstream := make(chan struct{})
 			go func() {
 				defer close(downstream)
-				r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/pending", nil)
+				r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/pending", nil)
 				r.Host = host
 				r.Header = headers.Clone()
-				if resp, err := server.Client().Do(r); err == nil {
+				if resp, err := upstream.Client().Do(r); err == nil {
 					_ = resp.Body.Close()
 				}
 			}()
@@ -167,8 +193,8 @@ func TestUserPreviewClosesBothEnds(t *testing.T) {
 				t.Fatal("request did not reach service")
 			}
 			// When the deadline passes or the grant ends, no access can extend the lifetime.
-			switch mode {
-			case "agent-stop":
+			switch action {
+			case "agent-stop", "local-stop":
 				if err := s.Stop("bot", link.ID); err != nil {
 					t.Fatal(err)
 				}
@@ -193,6 +219,14 @@ func TestUserPreviewClosesBothEnds(t *testing.T) {
 				case <-end.Done():
 					t.Errorf("%s stayed open", who)
 				}
+			}
+			if loopback {
+				ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", host)
+				if err != nil {
+					t.Fatalf("listener was not released: %v", err)
+				}
+				_ = ln.Close()
+				return
 			}
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, link.URL, nil)
 			r.AddCookie(cookie)

@@ -3,6 +3,7 @@ package app_test
 import (
 	"net/http"
 	"net/http/cookiejar"
+	"net/netip"
 	"strings"
 	"testing"
 	"uuid"
@@ -14,7 +15,7 @@ func TestUserPreviewsFromConnectedCLI(t *testing.T) {
 	t.Parallel()
 	// Given a signed-in Owner with a local Connected CLI.
 	token := uuid.NewV4().String()
-	cfg := app.Config{DataDir: t.TempDir(), Token: token, ListenPort: 18888}
+	cfg := app.Config{DataDir: t.TempDir(), Token: token, ListenAddr: netip.MustParseAddrPort("127.0.0.1:18888")}
 	d := startDexWith(t, cfg)
 	client := d.srv.Client()
 	jar, err := cookiejar.New(nil)
