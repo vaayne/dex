@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Run a Go command with the experimental Tailcat transport"
+set -euo pipefail
+cd "$MISE_PROJECT_ROOT"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp go.mod go.sum "$tmp/"
+go mod edit -modfile="$tmp/go.mod" -require=github.com/tailscale/tailcat@v0.8.0
+go "$1" -mod=mod -modfile="$tmp/go.mod" -overlay=.mise/scripts/tailcat.json "${@:2}"

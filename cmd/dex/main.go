@@ -22,6 +22,7 @@ import (
 	"github.com/vaayne/dex/internal/host/sysops"
 	"github.com/vaayne/dex/internal/host/update"
 	"github.com/vaayne/dex/internal/pluginhost"
+	"github.com/vaayne/dex/internal/runner/tunnel"
 	"golang.org/x/mod/module"
 )
 
@@ -39,7 +40,7 @@ func main() {
 	}
 }
 
-func serve(ctx context.Context, cfg service.Config, token string, requireToken bool) error {
+func serve(ctx context.Context, cfg service.Config, token string, requireToken bool, tailcatOut string) error {
 	logBuf := sysops.NewLogBuffer(0)
 	// Wrap a fresh TextHandler writing directly to os.Stderr rather than slog.Default().Handler():
 	// Go's default handler bridges back through log.Logger, which deadlocks on outMu when SetDefault routes log back into slog.
@@ -98,6 +99,13 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return serveCtx },
 	}
+	closeTunnel := func() {}
+	if tailcatOut != "" {
+		closeTunnel, err = tunnel.Listen(ctx, tailcatOut, srv.Handler)
+		if err != nil {
+			return errors.Join(err, a.Close()) //nolint:contextcheck // Close cancels the app-owned context and waits for cleanup.
+		}
+	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(listener) }()
 	slog.Info("dex is running", "url", fmt.Sprintf("http://%s", addr))
@@ -126,6 +134,7 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 		defer cancel()
 		err = srv.Shutdown(shutdown)
 	}
+	closeTunnel()
 	closeListener()
 	closeErr := errors.Join(err, a.Close()) //nolint:contextcheck // Close cancels the app-owned context and waits for cleanup.
 	if !restarting {

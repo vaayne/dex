@@ -20,6 +20,7 @@ import (
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/host/service"
 	"github.com/vaayne/dex/internal/host/update"
+	"github.com/vaayne/dex/internal/runner/tunnel"
 	"github.com/vaayne/dex/internal/settings"
 )
 
@@ -414,6 +415,10 @@ func serveCommand(ctx context.Context, args []string) error {
 		return errors.Join(errUsage, err)
 	}
 	f := flags("serve")
+	var tailcatOut string
+	if tunnel.Enabled {
+		f.StringVar(&tailcatOut, "tailcat-out", "", "write the experimental Tailcat address to a new private file")
+	}
 	f.BoolVar(&c.RequireToken, "require-token", c.RequireToken, "Require the access token even on loopback")
 	storedOnly := f.Bool("stored-token", false, "Ignore DEX_TOKEN and use the stored token (the service sets this)")
 	err = configured(f, args, &c)
@@ -424,7 +429,7 @@ func serveCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return errors.Join(errUsage, err)
 	}
-	return serve(ctx, c, token, require)
+	return serve(ctx, c, token, require, tailcatOut)
 }
 
 // serveAuth selects DEX_TOKEN when allowed and set. Otherwise, it uses the stored token if

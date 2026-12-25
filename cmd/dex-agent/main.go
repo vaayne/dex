@@ -28,6 +28,7 @@ import (
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/host/loginenv"
 	"github.com/vaayne/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/runner/tunnel"
 )
 
 // device is the enrolled state. Dex identifies this machine by the token that enrollment
@@ -142,8 +143,16 @@ func endpoint(origin, id, action string, tail ...string) (string, error) {
 	return u.JoinPath(append([]string{"machine", id, action}, tail...)...).String(), nil
 }
 
+func machineEndpoint(origin, id, action string) (string, error) {
+	if origin == "tailcat" && tunnel.Enabled {
+		// The custom dialer ignores the host. Keep the PSK out of URLs.
+		origin = "http://127.0.0.1"
+	}
+	return endpoint(origin, id, action)
+}
+
 func enroll(ctx context.Context, state, origin, id, code, mode string) error {
-	address, err := endpoint(origin, id, "pair")
+	address, err := machineEndpoint(origin, id, "pair")
 	if err != nil {
 		return err
 	}
@@ -175,7 +184,16 @@ func enroll(ctx context.Context, state, origin, id, code, mode string) error {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+code)
-	res, err := http.DefaultClient.Do(req) //nolint:gosec // The operator chooses the validated Dex address.
+	client := http.DefaultClient
+	if origin == "tailcat" {
+		tc, closeTunnel, err := tunnel.Client(ctx, state)
+		if err != nil {
+			return err
+		}
+		defer closeTunnel()
+		client = tc
+	}
+	res, err := client.Do(req) //nolint:gosec // The operator chooses the validated Dex address.
 	if err != nil {
 		return err
 	}
@@ -244,7 +262,7 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 		return errors.New("the machine state is incomplete; run the install command again")
 	}
 	log.Printf("machine %s: %s", cfg.RunnerID, describeMode(cfg.Mode, currentAccount()))
-	address, err := endpoint(cfg.Origin, cfg.RunnerID, "connect")
+	address, err := machineEndpoint(cfg.Origin, cfg.RunnerID, "connect")
 	if err != nil {
 		return err
 	}
@@ -257,18 +275,19 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 	}
 	selfVer := agentVersion()
 	exePath, _ := os.Executable()
-	capInfo := probeSelfUpdate(selfVer, exePath, noAutoUpdate)
-	home, _ := os.UserHomeDir()
-	cliHostKey, _ := cliproc.HostKey(home)
-	mcpURL, _ := endpoint(cfg.Origin, cfg.RunnerID, "mcp") // The connect endpoint validated the same origin and ID.
+	capInfo := probeSelfUpdate(selfVer, exePath, noAutoUpdate || cfg.Origin == "tailcat")
 	readyMeta := outbound.Ready{
-		Capabilities:     []string{outbound.CapCLIMCPFile},
-		CLIHostKey:       cliHostKey,
-		CLIMCPCommand:    exePath,
-		CLIMCPURL:        mcpURL,
 		Version:          selfVer,
 		CanSelfUpdate:    capInfo.Supported,
 		SelfUpdateReason: capInfo.Reason,
+	}
+	// The CLI bridge runs in a separate process without the tunnel.
+	if cfg.Origin != "tailcat" {
+		home, _ := os.UserHomeDir()
+		readyMeta.CLIHostKey, _ = cliproc.HostKey(home)
+		readyMeta.CLIMCPURL, _ = endpoint(cfg.Origin, cfg.RunnerID, "mcp")
+		readyMeta.CLIMCPCommand = exePath
+		readyMeta.Capabilities = []string{outbound.CapCLIMCPFile}
 	}
 	header := http.Header{"Authorization": []string{"Bearer " + cfg.Token}}
 	execution := runnerExecutionOptions(ctx, workspace)
@@ -276,9 +295,21 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 	backoff := updateBackoff{initialDelay: initialUpdateDelay}
 	for ctx.Err() == nil {
 		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
+		var client *http.Client
+		closeTunnel := func() {}
+		if cfg.Origin == "tailcat" {
+			client, closeTunnel, err = tunnel.Client(attempt, state)
+			if err != nil {
+				cancel()
+				return err
+			}
+		}
 		// websocket.Dial takes ownership of the response on a successful upgrade.
-		c, res, dialErr := websocket.Dial(attempt, address, &websocket.DialOptions{HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
+		c, res, dialErr := websocket.Dial(attempt, address, &websocket.DialOptions{HTTPClient: client, HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
 		cancel()
+		if dialErr != nil {
+			closeTunnel()
+		}
 		// A refused token is terminal, so the agent stops with success and the service manager leaves it stopped.
 		if res != nil && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
 			log.Print("Dex rejected the machine token; install the machine again")
@@ -341,6 +372,7 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 			}
 			log.Print("connected to Dex")
 			_ = outbound.ServeWithIdleTask(ctx, c, node.NewNodeExecutionEnv(execution), readyMeta, execution.ShellEnv["PATH"], idle)
+			closeTunnel()
 			if stage != "" {
 				if err := installSelfUpdate(ctx, capInfo.Executable, stage, serverVer); err == nil || errors.Is(err, errUpdateRollback) {
 					return err
