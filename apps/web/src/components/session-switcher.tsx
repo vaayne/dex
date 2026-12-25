@@ -67,7 +67,7 @@ const scopeClass =
   "size-16 shrink-0 flex-col gap-1 rounded-xl p-1 text-xs aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground";
 
 const compactScopeClass =
-  "h-8 shrink-0 gap-1.5 rounded-full px-2.5 text-xs aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground";
+  "h-8 shrink-0 gap-1.5 rounded-full px-2.5 text-xs dex-touch:h-11 aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground";
 
 const groupLabels = { active: "Active", recent: "Recent" } as const;
 
@@ -136,7 +136,12 @@ function BotScope({ mobile, children }: { mobile: boolean; children: ReactNode }
   return (
     <div className="flex min-w-0 items-center gap-1">
       {overflow && (
-        <IconButton label="Scroll bots left" disabled={!canLeft} onClick={() => scroll(-1)}>
+        <IconButton
+          label="Scroll bots left"
+          className="relative dex-hit dex-touch:size-11"
+          disabled={!canLeft}
+          onClick={() => scroll(-1)}
+        >
           <ChevronLeft className="size-4" aria-hidden />
         </IconButton>
       )}
@@ -149,7 +154,12 @@ function BotScope({ mobile, children }: { mobile: boolean; children: ReactNode }
         <div className="flex w-max items-center gap-1 p-0.5">{children}</div>
       </div>
       {overflow && (
-        <IconButton label="Scroll bots right" disabled={!canRight} onClick={() => scroll(1)}>
+        <IconButton
+          label="Scroll bots right"
+          className="relative dex-hit dex-touch:size-11"
+          disabled={!canRight}
+          onClick={() => scroll(1)}
+        >
           <ChevronRight className="size-4" aria-hidden />
         </IconButton>
       )}
@@ -917,7 +927,7 @@ export function SessionSwitcherPanel({
             onClick={followLink}
             className={cn(
               linkClass,
-              "min-h-8 min-w-0 flex-1 justify-between font-medium whitespace-nowrap text-sidebar-accent-foreground",
+              "min-h-8 min-w-0 flex-1 justify-between font-medium whitespace-nowrap text-sidebar-accent-foreground dex-touch:min-h-11",
             )}
           >
             <span className="min-w-0 truncate">

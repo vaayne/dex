@@ -412,6 +412,46 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   await expect(last).toHaveAttribute("aria-pressed", "true");
   await expect(switcher.getByRole("textbox")).toBeFocused();
   await expect(switcher).toBeVisible();
+
+  // A wide native window uses the desktop dialog with touch targets.
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
+  });
+  await browser.setViewport({ width: 844, height: 390 });
+  await app.open(`/b/${first.id}`);
+  await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).press("Meta+k");
+  await expect(browser.locator("html.dex-mobile")).toHaveCount(1);
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+
+  async function checkTouchTarget(target: typeof scope) {
+    const rect = (await target.boundingBox())!;
+    expect(rect.width).toBeGreaterThanOrEqual(44);
+    expect(rect.height).toBeGreaterThanOrEqual(44);
+
+    const edges = await browser.evaluate(({ x, y, width, height }) => {
+      const cx = x + width / 2;
+      const cy = y + height / 2;
+      const hit = (a: number, b: number) => document.elementFromPoint(a, b)?.closest("button, a");
+      const center = hit(cx, cy);
+
+      return (
+        !!center &&
+        [hit(cx - 21.5, cy), hit(cx + 21.5, cy), hit(cx, cy - 21.5), hit(cx, cy + 21.5)].every(
+          (node) => node === center,
+        )
+      );
+    }, rect);
+
+    expect(edges).toBe(true);
+  }
+
+  await checkTouchTarget(switcher.getByRole("button", "Scroll bots right"));
+  await checkTouchTarget(all);
+  await checkTouchTarget(switcher.getByRole("link", /^All sessions · /));
+  await pageTo(end, "right");
+  await checkTouchTarget(end);
+  await checkTouchTarget(switcher.getByRole("button", "Scroll bots left"));
+  await pageTo(all, "left");
 });
 
 test("Session Switcher shows statuses, marks unread without navigating, and searches", async ({
