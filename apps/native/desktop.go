@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/vaayne/dex/apps/assets"
 	"github.com/vaayne/dex/apps/native/locales"
 	"github.com/vaayne/dex/internal/artifact"
 )
@@ -79,10 +80,12 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 	})
 	showHotKey := desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
 	quickAskHotKey := desktop.RegisterHotKey(cx, "ctrl+alt+meta+space", toggleQuickAsk)
+	const trayName = "Dex"
 	desktop.NewTray(cx, desktop.TrayOptions{
-		Title:   "Dex",
-		Tooltip: "Dex",
-		OnClick: showWindow,
+		Icon:     assets.DexTrayPNG,
+		Template: true,
+		Tooltip:  trayName,
+		OnClick:  showWindow,
 		Menu: func() []core.MenuItem {
 			items := []core.MenuItem{
 				{Label: trayHotKeyLabel(cx, locales.TrayShow(cx), "⌃⌥⌘D", showHotKey.State()), OnSelect: showWindow},
@@ -97,6 +100,7 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 			})
 		},
 	})
+	nameMacTray(cx, trayName)
 }
 
 func trayHotKeyLabel(cx *core.Scope, label, key string, state desktop.HotKeyState) string {

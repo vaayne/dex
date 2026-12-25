@@ -38,7 +38,7 @@ func TestUserRestoresMacWindowWithinTheAvailableDisplay(t *testing.T) {
 	env.WindowFrame = core.WindowFrame{X: 1440, Y: 24, Width: 1000, Height: 700, Move: true}
 	env.Maximized = true
 	app.SetEnvironment(env)
-	app.ClickTrayTitle("Dex", core.MouseButtonRight)
+	app.ClickTrayIndex(0, core.MouseButtonRight)
 	app.ChoosePopup("Quit Dex")
 	saved, ok := storage.GetItem("dex.macWindowFrame")
 	if !ok {

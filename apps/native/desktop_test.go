@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -18,6 +20,46 @@ func startMacDesktop(t *testing.T, view func(*core.Scope) core.Node, opts ...nsg
 		t.Skip("This test uses the headless menu bar and window model.")
 	}
 	return nsgotest.Start(t, view, append([]nsgotest.Option{nsgotest.Size(1120, 760)}, append(opts, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))...)...)
+}
+
+func TestUserGetsAnIconOnlyMacTray(t *testing.T) {
+	t.Parallel()
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		setupMacDesktop(cx, func() bool { return false }, func(string) {}, func() {}, func() {})
+		return core.View{}
+	})
+
+	tray := app.Tray("index:0")
+	if tray.Title != "" || tray.Tooltip != "Dex" || !tray.Template || tray.HasView {
+		t.Fatalf("expected an icon-only Dex template tray, got title=%q tooltip=%q template=%t customView=%t",
+			tray.Title, tray.Tooltip, tray.Template, tray.HasView)
+	}
+	icon, err := png.Decode(bytes.NewReader(tray.Icon))
+	if err != nil {
+		t.Fatalf("tray icon is not a PNG: %v", err)
+	}
+	bounds := icon.Bounds()
+	if bounds.Dx() != 36 || bounds.Dy() != 36 {
+		t.Fatalf("tray icon is %v, want 36×36 pixels for the 18-point slot", bounds.Size())
+	}
+	var solid, transparent int
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, a := icon.At(x, y).RGBA()
+			if r != 0 || g != 0 || b != 0 {
+				t.Fatal("tray template must use black and alpha only")
+			}
+			if a == 0 {
+				transparent++
+			}
+			if a == 0xffff {
+				solid++
+			}
+		}
+	}
+	if transparent < bounds.Dx()*bounds.Dy()/4 || solid == 0 {
+		t.Fatalf("tray template has %d transparent and %d opaque pixels", transparent, solid)
+	}
 }
 
 func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
@@ -41,7 +83,7 @@ func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
 		t.Fatal("closing the main window quit Dex")
 	}
 
-	app.ClickTrayTitle("Dex", core.MouseButtonLeft)
+	app.ClickTrayIndex(0, core.MouseButtonLeft)
 	if app.Window[len(app.Window)-1].Action != nsgotest.WindowOrderFront {
 		t.Fatal("clicking Dex in the menu bar did not restore the main window")
 	}
@@ -76,7 +118,7 @@ func TestUserSwitchesMacWorkspaceFromTray(t *testing.T) {
 		t.Fatal("the main window must stay open for the tray menu to restore it")
 	}
 
-	app.ClickTrayTitle("Dex", core.MouseButtonRight)
+	app.ClickTrayIndex(0, core.MouseButtonRight)
 	before := len(app.Window)
 	app.ChoosePopup("Switch Workspace")
 
@@ -97,7 +139,7 @@ func TestUserQuitsDexFromMacTray(t *testing.T) {
 	var requests int
 	app := startMacRemoteWorkspace(t, func(*core.QuitRequest) { requests++ })
 
-	app.ClickTrayTitle("Dex", core.MouseButtonRight)
+	app.ClickTrayIndex(0, core.MouseButtonRight)
 	app.ChoosePopup("Quit Dex")
 
 	if requests != 1 || app.Quits != 1 {
@@ -112,7 +154,7 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 			setupMacDesktop(cx, func() bool { return false }, func(string) {}, func() {}, func() {})
 			return core.View{}
 		}, nsgotest.UpdaterState(core.UpdaterState{Managed: managed}))
-		app.ClickTrayTitle("Dex", core.MouseButtonRight)
+		app.ClickTrayIndex(0, core.MouseButtonRight)
 		const label = "Check for Updates…"
 		isUpdate := func(item nsgotest.MenuItem) bool { return item.Label == label }
 		present := slices.ContainsFunc(app.PopupMenu, isUpdate)
@@ -344,7 +386,7 @@ func TestUserSeesUnavailableMacShortcutsInTray(t *testing.T) {
 				setupMacDesktop(cx, func() bool { return false }, func(string) {}, func() {}, func() { asks++ })
 				return core.View{}
 			}, tc.option)
-			app.ClickTrayTitle("Dex", core.MouseButtonRight)
+			app.ClickTrayIndex(0, core.MouseButtonRight)
 			for i, want := range []string{tc.show, tc.ask} {
 				item := app.PopupMenu[i]
 				if item.Label != want || item.Disabled || item.Shortcut != "" {
@@ -355,7 +397,7 @@ func TestUserSeesUnavailableMacShortcutsInTray(t *testing.T) {
 			if app.Window[len(app.Window)-1].Action != nsgotest.WindowOrderFront {
 				t.Fatal("Show Dex did not focus the main window")
 			}
-			app.ClickTrayTitle("Dex", core.MouseButtonRight)
+			app.ClickTrayIndex(0, core.MouseButtonRight)
 			app.ChoosePopup(tc.ask)
 			if asks != 1 {
 				t.Fatalf("Quick Ask opened %d times from the tray, want one", asks)
