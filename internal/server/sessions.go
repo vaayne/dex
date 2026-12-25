@@ -95,11 +95,12 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 		return nil, err
 	}
 	out := sessionView(c)
-	report, handoff := h.Sessions.CLIDetails(ctx, c, botID(ctx))
+	report, handoff, provider := h.Sessions.CLIDetails(ctx, c, botID(ctx))
 	if handoff {
 		out.CliHandoff = new(true)
 	}
 	out.CliUsage = report
+	out.CliProviderId = optional(provider)
 	return api.GetSession200JSONResponse(out), nil
 }
 

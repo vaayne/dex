@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -85,6 +86,7 @@ type dexOARHandle struct {
 	idleTimer   *time.Timer
 	cleanup     func()
 	closeOnce   sync.Once
+	closeErr    error
 
 	eventMu sync.Mutex
 	onEvent func(dexoar.SessionEvent)
@@ -251,21 +253,22 @@ func (h *dexOARHandle) dispatchEvent(ev dexoar.SessionEvent) {
 	}
 }
 
-func (h *dexOARHandle) close(ctx context.Context) {
+func (h *dexOARHandle) close(ctx context.Context) error {
 	if h == nil {
-		return
+		return nil
 	}
 	h.closeOnce.Do(func() {
 		if h.api != nil && h.handleID != "" {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			_ = h.api.CloseSession(clean, h.handleID)
+			h.closeErr = h.api.CloseSession(clean, h.handleID)
 		}
 		h.runTurnCleanups()
 		if h.cleanup != nil {
 			h.cleanup()
 		}
 	})
+	return h.closeErr
 }
 
 type dexOARPool struct {
@@ -289,11 +292,11 @@ func (h *dexOARHandle) stopIdleTimer() {
 	}
 }
 
-func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp dexOARFingerprint, independent bool) (*dexOARHandle, bool) {
+func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp dexOARFingerprint, independent bool) (*dexOARHandle, bool, error) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return nil, false
+		return nil, false, nil
 	}
 	h := p.handles[ref]
 	if h != nil && !h.active && h.conn == conn && h.fp == fp {
@@ -301,17 +304,21 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 		h.active = true
 		h.independent = independent
 		p.mu.Unlock()
-		return h, true
+		return h, true, nil
 	}
 	if h != nil && !h.active {
 		h.stopIdleTimer()
 		delete(p.handles, ref)
 		p.mu.Unlock()
-		h.close(ctx)
-		return nil, false
+		err := h.close(ctx)
+		if errors.Is(err, outbound.ErrOffline) {
+			slog.WarnContext(ctx, "close idle OAR session", "provider", h.fp.providerID, "err", err)
+			return nil, false, nil
+		}
+		return nil, false, err
 	}
 	p.mu.Unlock()
-	return nil, false
+	return nil, false, nil
 }
 
 func (p *dexOARPool) registerActive(ctx context.Context, ref Ref, h *dexOARHandle, independent bool) bool {
@@ -329,7 +336,7 @@ func (p *dexOARPool) registerActive(ctx context.Context, ref Ref, h *dexOARHandl
 	p.handles[ref] = h
 	p.mu.Unlock()
 	if old != nil && old != h {
-		old.close(ctx)
+		_ = old.close(ctx)
 	}
 	return true
 }
@@ -338,7 +345,7 @@ func (p *dexOARPool) releaseIdle(ctx context.Context, ref Ref, h *dexOARHandle) 
 	p.mu.Lock()
 	if p.closed || p.handles[ref] != h {
 		p.mu.Unlock()
-		h.close(ctx)
+		_ = h.close(ctx)
 		return
 	}
 	h.stopIdleTimer()
@@ -353,7 +360,7 @@ func (p *dexOARPool) releaseIdle(ctx context.Context, ref Ref, h *dexOARHandle) 
 
 func closeHandles(ctx context.Context, handles []*dexOARHandle) {
 	for _, h := range handles {
-		h.close(ctx)
+		_ = h.close(ctx)
 	}
 }
 
@@ -374,7 +381,7 @@ func (p *dexOARPool) evictIfIdle(ctx context.Context, ref Ref, target *dexOARHan
 	}
 	delete(p.handles, ref)
 	p.mu.Unlock()
-	target.close(ctx)
+	_ = target.close(ctx)
 }
 
 func (p *dexOARPool) evictMatching(ctx context.Context, match func(Ref, *dexOARHandle) bool, closePool bool) {
@@ -671,7 +678,7 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 						pool.releaseIdle(ctx, ref, h)
 					} else {
 						pool.evict(ref, h)
-						h.close(ctx)
+						_ = h.close(ctx)
 					}
 				}()
 			}

@@ -23,6 +23,7 @@ const model = (provider: string, id: string, extra: Partial<Model> = {}): Model 
 
 const settings = (ids: string[]): Settings => ({
   builtins: [],
+  providerGroups: [],
   apis: {},
   quietHours: { start: "", end: "", timezone: "" },
   providers: ids.map((id) => ({

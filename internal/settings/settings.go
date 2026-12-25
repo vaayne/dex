@@ -19,6 +19,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/notify"
@@ -45,7 +46,8 @@ var customID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 // Settings is the complete view for the web UI. It never holds a secret.
 type Settings struct {
 	// Providers are the providers that the user added, in the order of addition.
-	Providers []Provider `json:"providers"`
+	Providers      []Provider         `json:"providers"`
+	ProviderGroups []db.ProviderGroup `json:"providerGroups"`
 	// Builtins are all pi-ai built-in providers that take an API key, for the UI to add one.
 	Builtins []engine.ProviderInfo `json:"builtins"`
 	// APIs are the APIs of custom providers: ID → name.
@@ -86,6 +88,7 @@ type Service struct {
 	Previews *preview.Service
 	Changes  *change.Broker // Set before use.
 
+	db      *sql.DB
 	q       *sqlc.Queries
 	catalog *engine.Catalog
 	bots    *engine.Bots
@@ -95,8 +98,8 @@ type Service struct {
 }
 
 // New returns the global settings service.
-func New(q *sqlc.Queries, catalog *engine.Catalog, bots *engine.Bots, envs *runner.Manager) *Service {
-	return &Service{q: q, catalog: catalog, bots: bots, envs: envs}
+func New(conn *sql.DB, catalog *engine.Catalog, bots *engine.Bots, envs *runner.Manager) *Service {
+	return &Service{db: conn, q: sqlc.New(conn), catalog: catalog, bots: bots, envs: envs}
 }
 
 // Get returns all settings. It asks the runtime which providers exist.
@@ -133,12 +136,17 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	if window.Valid {
 		contextWindow = new(int(window.Int64))
 	}
+	groups, err := db.ReadProviderGroups(ctx, s.q)
+	if err != nil {
+		return Settings{}, err
+	}
 	return Settings{
-		ContextWindow: contextWindow,
-		QuietHours:    quietHours,
-		Providers:     providers,
-		Builtins:      builtins,
-		APIs:          APIs,
+		ProviderGroups: groups,
+		ContextWindow:  contextWindow,
+		QuietHours:     quietHours,
+		Providers:      providers,
+		Builtins:       builtins,
+		APIs:           APIs,
 	}, nil
 }
 
@@ -402,7 +410,7 @@ func cliError(ctx context.Context, err error) error {
 // DeleteProvider removes provider id.
 func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 	s.mu.Lock()
-	if err := s.q.DeleteProvider(ctx, id); err != nil {
+	if err := s.deleteProvider(ctx, id); err != nil {
 		s.mu.Unlock()
 		return err
 	}

@@ -96,6 +96,7 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 	if err != nil {
 		return err
 	}
+	provider = s.cliBindingProvider(ctx, provider, binding)
 	if !binding.ExternalID.Valid || binding.ExternalID.String == "" ||
 		binding.ProviderID != provider.ID || binding.Command != provider.Command ||
 		binding.Runtime != provider.Args || binding.RunnerID != cliRunnerID(provider) {

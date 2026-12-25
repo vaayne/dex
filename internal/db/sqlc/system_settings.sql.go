@@ -49,6 +49,17 @@ func (q *Queries) GetPreviewSettings(ctx context.Context) (GetPreviewSettingsRow
 	return i, err
 }
 
+const getProviderGroups = `-- name: GetProviderGroups :one
+SELECT provider_groups FROM system_settings WHERE id = 1
+`
+
+func (q *Queries) GetProviderGroups(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, getProviderGroups)
+	var provider_groups string
+	err := row.Scan(&provider_groups)
+	return provider_groups, err
+}
+
 const getSystemSettings = `-- name: GetSystemSettings :one
 SELECT id, update_channel FROM system_settings WHERE id = 1
 `
@@ -85,6 +96,15 @@ type SetPreviewSettingsParams struct {
 
 func (q *Queries) SetPreviewSettings(ctx context.Context, arg SetPreviewSettingsParams) error {
 	_, err := q.db.ExecContext(ctx, setPreviewSettings, arg.PreviewDomain, arg.PreviewConsole)
+	return err
+}
+
+const setProviderGroups = `-- name: SetProviderGroups :exec
+UPDATE system_settings SET provider_groups = ? WHERE id = 1
+`
+
+func (q *Queries) SetProviderGroups(ctx context.Context, providerGroups string) error {
+	_, err := q.db.ExecContext(ctx, setProviderGroups, providerGroups)
 	return err
 }
 

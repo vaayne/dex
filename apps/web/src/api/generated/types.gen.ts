@@ -690,6 +690,10 @@ export type Session = {
      */
     cliHandoff?: boolean;
     cliUsage?: CliUsage;
+    /**
+     * Provider of the latest OAR binding.
+     */
+    cliProviderId?: string;
     settings: SessionSettings;
     question?: SessionQuestion;
     forkedFrom?: SessionOrigin;
@@ -1540,6 +1544,7 @@ export type Settings = {
      * The providers that the user added, in the order of addition.
      */
     providers: Array<Provider>;
+    providerGroups: Array<ProviderGroup>;
     /**
      * All pi-ai built-in providers that take an API key.
      */
@@ -1555,6 +1560,15 @@ export type Settings = {
      * Default API model context window cap in tokens. Absent to use the model window.
      */
     contextWindow?: number;
+};
+
+export type ProviderGroup = {
+    runtime: string;
+    members: Array<string>;
+    /**
+     * Skip a provider at this percentage of used quota.
+     */
+    threshold?: number;
 };
 
 export type ContextWindowInput = {
@@ -4260,6 +4274,35 @@ export type GetSettingsResponses = {
 };
 
 export type GetSettingsResponse = GetSettingsResponses[keyof GetSettingsResponses];
+
+export type SetProviderGroupsData = {
+    body: Array<ProviderGroup>;
+    path?: never;
+    query?: never;
+    url: '/api/settings/provider-groups';
+};
+
+export type SetProviderGroupsErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetProviderGroupsError = SetProviderGroupsErrors[keyof SetProviderGroupsErrors];
+
+export type SetProviderGroupsResponses = {
+    /**
+     * Saved.
+     */
+    204: void;
+};
+
+export type SetProviderGroupsResponse = SetProviderGroupsResponses[keyof SetProviderGroupsResponses];
 
 export type SetContextWindowData = {
     body: ContextWindowInput;

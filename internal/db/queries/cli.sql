@@ -38,3 +38,7 @@ WHERE submission_id = @submission_id AND answer IS NULL AND failure IS NULL;
 -- name: SetCliForkAnchor :execrows
 UPDATE cli_attempts SET fork_anchor = @fork_anchor
 WHERE submission_id = @submission_id;
+
+-- name: SetCliAttemptProvider :execrows
+UPDATE cli_attempts SET provider_id = @provider_id
+WHERE submission_id = @submission_id AND answer IS NULL AND failure IS NULL;

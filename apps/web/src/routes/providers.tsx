@@ -21,6 +21,7 @@ import {
   type ProviderChoice,
 } from "../components/provider-discovery";
 import { ProviderLogo, providerKind } from "../components/provider-logo";
+import { ProviderGroups } from "../components/provider-groups";
 import { ProviderQuota } from "../components/provider-quota";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
@@ -98,6 +99,11 @@ export function ProvidersPage() {
           ) : (
             <Empty title="No providers yet" />
           )}
+          <ProviderGroups
+            key={JSON.stringify(settings.data.providerGroups)}
+            providers={providers}
+            saved={settings.data.providerGroups}
+          />
           <QuickProviderConnect
             settings={settings.data}
             discovered={discovered}

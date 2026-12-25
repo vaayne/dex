@@ -20,11 +20,12 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		return nil, err
 	}
 	out := api.GetSettings200JSONResponse{
-		Providers:     make([]api.Provider, len(s.Providers)),
-		Builtins:      make([]api.ProviderInfo, len(s.Builtins)),
-		Apis:          s.APIs,
-		ContextWindow: s.ContextWindow,
-		QuietHours:    api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
+		ProviderGroups: s.ProviderGroups,
+		Providers:      make([]api.Provider, len(s.Providers)),
+		Builtins:       make([]api.ProviderInfo, len(s.Builtins)),
+		Apis:           s.APIs,
+		ContextWindow:  s.ContextWindow,
+		QuietHours:     api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
 	}
 	for i, p := range s.Providers {
 		out.Providers[i] = providerView(p)
@@ -33,6 +34,16 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		out.Builtins[i] = api.ProviderInfo{Id: b.ID, Name: b.Name, Source: optional(b.Source)}
 	}
 	return out, nil
+}
+
+func (h *handler) SetProviderGroups(ctx context.Context, req api.SetProviderGroupsRequestObject) (api.SetProviderGroupsResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	if err := h.Settings.SetProviderGroups(ctx, *req.Body); err != nil {
+		return nil, err
+	}
+	return api.SetProviderGroups204Response{}, nil
 }
 
 func (h *handler) SetContextWindow(ctx context.Context, req api.SetContextWindowRequestObject) (api.SetContextWindowResponseObject, error) {

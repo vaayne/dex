@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 	"uuid"
@@ -75,6 +76,8 @@ func (c *Catalog) QuotaGeneration(id string) string {
 	return ""
 }
 
+const currentQuotaTTL = 10 * time.Minute
+
 func (q *quotaCache) fresh(now int64, mode string) bool {
 	s := q.snapshot
 	last := max(s.CheckedAt, s.FailedAt)
@@ -97,9 +100,30 @@ func (q *quotaCache) fresh(now int64, mode string) bool {
 	}
 	ttl := 30 * time.Minute
 	if mode == "current" {
-		ttl = 10 * time.Minute
+		ttl = currentQuotaTTL
 	}
 	return now-last < ttl.Milliseconds()
+}
+
+// Blocked reports why a recent usage snapshot excludes a provider.
+func (q CLIQuota) Blocked(now time.Time, threshold int) string {
+	if !q.Supported || q.CheckedAt == 0 || now.Sub(time.UnixMilli(q.CheckedAt)) >= currentQuotaTTL {
+		return ""
+	}
+	// Convert the threshold the same way as OAR usage ratios.
+	thresholdPercent := (float64(threshold) / 100) * 100
+	for _, w := range q.Windows {
+		if reset, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil && !reset.After(now) {
+			continue
+		}
+		if w.UsedPercent >= thresholdPercent {
+			return fmt.Sprintf("%s quota is %.1f%% used (threshold %d%%)", cmp.Or(w.Label, "Account"), w.UsedPercent, threshold)
+		}
+	}
+	if q.RateLimited {
+		return "account quota is exhausted"
+	}
+	return ""
 }
 
 func (c *Catalog) CLIQuota(ctx context.Context, id string) (CLIQuota, error) {

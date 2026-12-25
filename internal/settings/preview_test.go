@@ -23,7 +23,7 @@ func TestUserPreviewRejectsUnsupportedAndOfflineRunners(t *testing.T) {
 	q := sqlc.New(conn)
 	mgr := runner.NewManager(runner.ManagerConfig{DataDir: dir, Queries: q})
 	t.Cleanup(func() { _ = mgr.Close(context.Background()) })
-	s := New(q, nil, nil, mgr)
+	s := New(conn, nil, nil, mgr)
 	// Given a saved administrator domain and no live grants after startup.
 	if err := q.SetPreviewSettings(ctx, sqlc.SetPreviewSettingsParams{PreviewDomain: "preview.example.test", PreviewConsole: "https://dex.example.test"}); err != nil {
 		t.Fatal(err)

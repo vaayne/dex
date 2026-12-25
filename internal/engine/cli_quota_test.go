@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -72,4 +74,76 @@ func newCLIRunner(t *testing.T, loginPath string) *runner.Manager {
 	}
 
 	return mgr
+}
+
+func TestUserIgnoresExpiredQuotaDuringProbeBackoff(t *testing.T) {
+	t.Parallel()
+	checked := time.Date(2026, time.December, 25, 8, 0, 0, 0, time.UTC)
+	var cache quotaCache
+	cache.record(CLIQuota{
+		Supported: true,
+		Windows:   []CLIQuotaWindow{{UsedPercent: 100, ResetsAt: checked.Add(time.Hour).Format(time.RFC3339)}},
+	}, nil, checked.UnixMilli())
+	now := checked.Add(10 * time.Minute)
+	cache.record(CLIQuota{}, errors.New("probe failed"), now.UnixMilli())
+	if !cache.fresh(now.UnixMilli(), "current") {
+		t.Fatal("expected the quota provider to be in backoff")
+	}
+	if reason := cache.snapshot.Blocked(now, 95); reason != "" {
+		t.Fatalf("an expired quota report blocked the next turn: %s", reason)
+	}
+	if reason := cache.snapshot.Blocked(now.Add(-time.Millisecond), 95); reason == "" {
+		t.Fatal("a still-current 100% quota report did not block the turn")
+	}
+}
+
+func TestUserKeepsFreshAccountLimitAfterAWindowResets(t *testing.T) {
+	t.Parallel()
+	checked := time.Date(2026, time.December, 25, 10, 1, 0, 0, time.UTC)
+	now := checked.Add(time.Minute)
+	q := CLIQuota{
+		Supported: true, RateLimited: true, CheckedAt: checked.UnixMilli(),
+		Windows: []CLIQuotaWindow{
+			{Label: "Model", UsedPercent: 100, ResetsAt: checked.Add(-time.Minute).Format(time.RFC3339)},
+			{Label: "Account", UsedPercent: 20},
+		},
+	}
+	if got := q.Blocked(now, 95); got != "account quota is exhausted" {
+		t.Errorf("fresh account limit = %q", got)
+	}
+	if got := q.Blocked(checked.Add(currentQuotaTTL), 95); got != "" {
+		t.Errorf("expired account limit = %q", got)
+	}
+	q.RateLimited = false
+	if got := q.Blocked(now, 95); got != "" {
+		t.Errorf("reset window without account limit = %q", got)
+	}
+}
+
+func TestUserQuotaThresholdIncludesExactRatios(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for _, tc := range []struct {
+		threshold    int
+		equal, below string
+	}{
+		{29, "0.29", "0.289999"},
+		{57, "0.57", "0.569999"},
+		{58, "0.58", "0.579999"},
+	} {
+		for _, ratio := range []string{tc.equal, tc.below} {
+			var account oarAccount
+			if err := json.Unmarshal([]byte(`{"kind":"available","windows":[{"usedRatio":`+ratio+`}]}`), &account); err != nil {
+				t.Fatal(err)
+			}
+			q, err := parseOARQuota(account, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q.CheckedAt = now.UnixMilli()
+			if got := q.Blocked(now, tc.threshold); (got != "") != (ratio == tc.equal) {
+				t.Errorf("threshold %d, used ratio %s: %q", tc.threshold, ratio, got)
+			}
+		}
+	}
 }

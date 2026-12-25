@@ -354,7 +354,7 @@ rl.on("close", () => process.exit(0));
 		raw, _ := json.Marshal(fb)
 		t.Fatalf("unexpected forked cli_binding: %s", raw)
 	}
-	if _, handoff := r.service.CLIDetails(t.Context(), forked, "bot"); handoff {
+	if _, handoff, _ := r.service.CLIDetails(t.Context(), forked, "bot"); handoff {
 		t.Fatal("expected CLIDetails handoff=false after native fork")
 	}
 }

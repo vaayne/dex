@@ -874,6 +874,22 @@ paths:
               schema: { $ref: "#/components/schemas/Settings" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/provider-groups:
+    put:
+      operationId: setProviderGroups
+      description: Saves the ordered OAR provider group for each configured runtime.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/ProviderGroup" }
+      responses:
+        "204": { description: Saved. }
+        "400": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/context-window:
     put:
       operationId: setContextWindow
@@ -4679,6 +4695,9 @@ components:
           type: boolean
           description: The next OAR message is expected to start a new CLI session with earlier context. Present on Session details when true.
         cliUsage: { $ref: "#/components/schemas/CLIUsage" }
+        cliProviderId:
+          type: string
+          description: Provider of the latest OAR binding.
         settings: { $ref: "#/components/schemas/SessionSettings" }
         question: { $ref: "#/components/schemas/SessionQuestion" }
         forkedFrom: { $ref: "#/components/schemas/SessionOrigin" }
@@ -5708,12 +5727,15 @@ components:
 
     Settings:
       type: object
-      required: [providers, builtins, apis, quietHours]
+      required: [providers, providerGroups, builtins, apis, quietHours]
       properties:
         providers:
           type: array
           description: The providers that the user added, in the order of addition.
           items: { $ref: "#/components/schemas/Provider" }
+        providerGroups:
+          type: array
+          items: { $ref: "#/components/schemas/ProviderGroup" }
         builtins:
           type: array
           description: All pi-ai built-in providers that take an API key.
@@ -5728,6 +5750,26 @@ components:
           minimum: 1
           maximum: 2147483647
           description: Default API model context window cap in tokens. Absent to use the model window.
+
+    ProviderGroup:
+      x-go-type: db.ProviderGroup
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/db
+      type: object
+      required: [runtime, members]
+      properties:
+        runtime: { type: string }
+        members:
+          type: array
+          minItems: 2
+          uniqueItems: true
+          items: { type: string }
+        threshold:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 95
+          description: Skip a provider at this percentage of used quota.
 
     ContextWindowInput:
       type: object

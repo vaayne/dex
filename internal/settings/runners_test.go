@@ -31,7 +31,7 @@ func TestRunnerSlugIDsAndProviderResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bots.Close(context.WithoutCancel(ctx)) })
-	svc := New(q, bots.Catalog, bots, mgr)
+	svc := New(conn, bots.Catalog, bots, mgr)
 
 	// Custom slug, duplicate conflict, invalid format, and reserved words.
 	custom, err := svc.CreateRunner(ctx, RunnerInput{ID: "prod-mac", Name: "Prod Mac", Kind: string(runner.KindRunner)})

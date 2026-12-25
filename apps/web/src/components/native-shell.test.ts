@@ -117,6 +117,7 @@ test.each(["Android", "iOS"])(
     client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, bot);
     client.setQueryData(getSettingsOptions().queryKey, {
       providers: [],
+      providerGroups: [],
       builtins: [],
       apis: {},
       quietHours: { start: "", end: "", timezone: "UTC" },
@@ -183,6 +184,7 @@ test("the desktop Web header opens the uniform Session Switcher and keeps tools 
   client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, fixture);
   client.setQueryData(getSettingsOptions().queryKey, {
     providers: [],
+    providerGroups: [],
     builtins: [],
     apis: {},
     quietHours: { start: "", end: "", timezone: "UTC" },

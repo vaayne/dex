@@ -419,7 +419,15 @@ function Session({
   useCurrentCLI(visible && !eventSession, hasSession ? effectiveModelProvider : undefined);
 
   const provider = settings.providers.find((p) => p.id === effectiveModelProvider);
-  const cliProvider = provider?.api === "oar" ? provider : undefined;
+  const group = settings.providerGroups.find((item) => item.members.includes(effectiveModelProvider ?? ""));
+  const bindingProviderId = confirmedSession?.cliProviderId;
+
+  const bindingProvider =
+    bindingProviderId && group?.members.includes(bindingProviderId)
+      ? settings.providers.find((p) => p.id === bindingProviderId)
+      : undefined;
+
+  const cliProvider = provider?.api === "oar" ? (bindingProvider ?? provider) : undefined;
 
   const isCli = !eventSession && Boolean(cliProvider);
   const canCompact = !isCli || Boolean(cliProvider?.cliCapabilities?.compact);
@@ -430,7 +438,7 @@ function Session({
     : settings.bot.workdir.runnerId || "local";
 
   const effectiveCwd = confirmedSession ? effectiveSessionCwd(confirmedSession, settings.bot) : "";
-  const modelReady = model.ok || (!isCli && fallback.ok);
+  const modelReady = model.ok || Boolean(isCli && group) || (!isCli && fallback.ok);
 
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
@@ -1012,6 +1020,13 @@ function Session({
           </div>
         ) : null}
         {clear.error ? <Failure title="Could not clear context" error={clear.error} /> : null}
+        {isCli &&
+        confirmedSession?.cliProviderId &&
+        confirmedSession.cliProviderId !== effectiveModelProvider ? (
+          <p className="px-2 text-xs text-muted-foreground">
+            CLI provider: {bindingProvider?.name ?? confirmedSession.cliProviderId}
+          </p>
+        ) : null}
         {isCli && confirmedSession?.cliHandoff ? (
           <p className="px-2 text-xs text-muted-foreground">
             The next message starts a new CLI session with this conversation as context.

@@ -202,9 +202,10 @@ type InputParams struct {
 
 // ControlOutcome represents the result of prompt, steer, compact, configure, stopTask, or abort.
 type ControlOutcome struct {
-	Kind   string `json:"kind"`
-	Code   string `json:"code,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	Failure string `json:"failure,omitempty"`
+	Kind    string `json:"kind"`
+	Code    string `json:"code,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // CompactParams configures a session.compact request.
