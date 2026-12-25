@@ -15,6 +15,7 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 	if w == nil {
 		return
 	}
+	rememberMacWindowFrame(cx, w)
 	w.OnClosing(cx, func(c *core.WindowClosing) {
 		c.Cancel()
 		w.Hide()
