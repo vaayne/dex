@@ -27,7 +27,7 @@ import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
 import { cn } from "../lib/utils";
-import { waitKind, taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
+import { taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
 
 const LazyTaskDetailPane = lazy(() =>
   import("./task-detail").then((module) => ({ default: module.TaskDetailPane })),
@@ -129,11 +129,7 @@ export function BoardPage({
     (heldEvents?.total ?? 0);
 
   const upNextPrimary = groups.upNextReady;
-  const [waitFilter, setWaitFilter] = useState("");
-
-  const waiting = groups.waiting.filter(
-    (item) => !waitFilter || item.blockers?.some((b) => waitKind(b) === waitFilter),
-  );
+  const waiting = groups.waiting;
 
   const upNextCount = upNextPrimary.length;
   const openColumnCount = (groups.inProgress.length > 0 ? 1 : 0) + (upNextCount > 0 ? 1 : 0);
@@ -306,19 +302,6 @@ export function BoardPage({
 
             {groups.waiting.length > 0 ? (
               <BoardSection title="Waiting" count={waiting.length}>
-                <li>
-                  <select
-                    className="rounded-md border border-input bg-background p-2 text-sm dex-touch-row"
-                    aria-label="Filter waiting tasks"
-                    value={waitFilter}
-                    onChange={(e) => setWaitFilter(e.target.value)}
-                  >
-                    <option value="">All waits</option>
-                    <option>Manual</option>
-                    <option>Check</option>
-                    <option>Event</option>
-                  </select>
-                </li>
                 {waiting.map((item) => (
                   <TaskRow
                     key={item.id}
@@ -740,7 +723,7 @@ function TaskRow({
           {task.title}
         </span>
         {/* The section already names the normal state. Show only what differs from it. */}
-        {task.status !== "ready" ? (
+        {task.status !== "ready" && task.workState !== "waiting" ? (
           <span className="max-sm:order-2 dex-touch:order-2 lg:order-2">
             <StatusBadge status={hint.status} label={hint.label} size="sm" />
           </span>
@@ -749,14 +732,16 @@ function TaskRow({
           <RowBot bot={bot} />
           <RowTime at={task.updatedAt} />
         </span>
-        {task.blockers?.map((b, i) => (
-          <span
-            key={b.questionId ?? b.monitorId ?? i}
-            className="order-4 basis-full text-xs wrap-anywhere text-muted-foreground"
-          >
-            {waitDescription(b)}
-          </span>
-        ))}
+        {task.blockers
+          ?.filter((b) => b.kind === "wait")
+          .map((b, i) => (
+            <span
+              key={b.questionId ?? b.monitorId ?? i}
+              className="order-4 basis-full text-xs wrap-anywhere text-muted-foreground"
+            >
+              {waitDescription(b)}
+            </span>
+          ))}
       </Link>
     </li>
   );

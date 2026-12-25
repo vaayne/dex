@@ -101,17 +101,17 @@ SELECT
     AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors m ON m.source_submission_id = source.submission_id
     WHERE source.task_id = @task_id AND source.generation = @generation
-    AND m.state = 'scheduled') AS INTEGER) AS monitors
+    AND m.state = 'scheduled' AND (m.kind <> 'event' OR m.wait_for = 1)) AS INTEGER) AS monitors
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = @task_id AND i.generation = @generation AND s.status = 'pending' AND s.stop_requested = 0
     AND s.id NOT IN (SELECT value FROM json_each(@exclude_ids));
 
--- name: ListTaskEventMonitors :many
+-- name: ListTaskWaitMonitors :many
 SELECT m.* FROM monitors m
 JOIN task_inputs i ON i.submission_id = m.source_submission_id
 WHERE i.task_id = @task_id
   AND i.generation = (SELECT generation FROM tasks WHERE id = @task_id)
-  AND (m.kind = 'event' OR m.wait_for = 1) AND m.state = 'scheduled'
+  AND m.wait_for = 1 AND m.state = 'scheduled'
 ORDER BY m.id;
 
 -- name: ListDueTasks :many

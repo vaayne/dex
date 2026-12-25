@@ -2676,14 +2676,9 @@ type MonitorCommand struct {
 
 // MonitorCreate defines model for MonitorCreate.
 type MonitorCreate struct {
-	EventType  *string `json:"eventType,omitempty"`
-	Namespace  *string `json:"namespace,omitempty"`
-	ObjectKey  *string `json:"objectKey,omitempty"`
-	ObjectType *string `json:"objectType,omitempty"`
-	Prompt     string  `json:"prompt"`
-	Revision   *string `json:"revision,omitempty"`
-	TaskId     string  `json:"taskId"`
-	Wait       bool    `json:"wait"`
+	Prompt string `json:"prompt"`
+	TaskId string `json:"taskId"`
+	Wait   bool   `json:"wait"`
 }
 
 // MonitorList defines model for MonitorList.
@@ -3653,6 +3648,7 @@ type TaskBlocker struct {
 	Check           *bool           `json:"check,omitempty"`
 	CheckError      *string         `json:"checkError,omitempty"`
 	EventType       *string         `json:"eventType,omitempty"`
+	ExpiresAt       *int64          `json:"expiresAt,omitempty"`
 	IntervalSeconds *int            `json:"intervalSeconds,omitempty"`
 	Kind            TaskBlockerKind `json:"kind"`
 	MonitorId       *string         `json:"monitorId,omitempty"`

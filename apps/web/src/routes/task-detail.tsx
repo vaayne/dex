@@ -584,7 +584,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   });
 
   const [editing, setEditing] = useState(false);
-  const [event, setEvent] = useState(false);
+  const [custom, setCustom] = useState<string>();
   const sessionId = detail.task.responsibleSessionId;
   const botId = detail.task.assigneeBotId;
 
@@ -604,21 +604,9 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
       const path = { botId, sessionId };
 
       if (form) {
-        const value = (key: string) => String(form.get(key) ?? "").trim();
-
-        const condition = event
-          ? {
-              namespace: value("namespace"),
-              objectType: value("objectType"),
-              objectKey: value("objectKey"),
-              eventType: value("eventType"),
-              revision: value("revision"),
-            }
-          : {};
-
         await createSessionMonitor({
           path,
-          body: { taskId: detail.task.key, wait: true, prompt: value("reason"), ...condition },
+          body: { taskId: detail.task.key, wait: true, prompt: String(form.get("reason") ?? "").trim() },
           throwOnError: true,
         });
       } else if (monitorId && action) {
@@ -632,6 +620,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
       }
     },
     onSuccess: () => {
+      setCustom(undefined);
       setEditing(false);
       playHaptic("success");
     },
@@ -669,25 +658,6 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
             Reason
             <Input name="reason" required maxLength={1024} />
           </label>
-          <label>
-            Dependency
-            <select
-              className="block w-full rounded-md border border-input bg-background p-2 dex-touch-row"
-              value={event ? "event" : "manual"}
-              onChange={(e) => setEvent(e.target.value === "event")}
-            >
-              <option value="manual">Manual</option>
-              <option value="event">Trusted event</option>
-            </select>
-          </label>
-          {event
-            ? (["namespace", "eventType", "objectType", "objectKey", "revision"] as const).map((key) => (
-                <label key={key}>
-                  {key}
-                  <Input name={key} required maxLength={512} />
-                </label>
-              ))
-            : null}
           <div className="flex gap-2">
             <Button type="submit" disabled={save.isPending}>
               Save wait
@@ -711,66 +681,104 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
               <div key={monitorId} className="space-y-2">
                 <p className="wrap-anywhere">{waitDescription(wait)}</p>
                 {monitorId && sessionId ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {wait.check ? (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={save.isPending}
-                          onClick={() => save.mutate({ monitorId, action: "check" })}
-                        >
-                          Check now
+                  <>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        disabled={save.isPending}
+                        onClick={() => save.mutate({ monitorId, action: "resume" })}
+                      >
+                        Resume
+                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              disabled={save.isPending}
+                              aria-label="More wait actions"
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                          }
+                        />
+                        <DropdownMenuContent align="start">
+                          {wait.check ? (
+                            <>
+                              <DropdownMenuItem onClick={() => save.mutate({ monitorId, action: "check" })}>
+                                Check now
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              {[
+                                { label: "Check hourly", seconds: 3600 },
+                                { label: "Check daily", seconds: 86400 },
+                                { label: "Check weekly", seconds: 604800 },
+                                { label: "Turn checks off", seconds: 0 },
+                              ].map(({ label, seconds }) => (
+                                <DropdownMenuItem
+                                  key={seconds}
+                                  disabled={seconds === wait.intervalSeconds}
+                                  onClick={() =>
+                                    save.mutate({ monitorId, action: "frequency", intervalSeconds: seconds })
+                                  }
+                                >
+                                  {label}
+                                </DropdownMenuItem>
+                              ))}
+                              <DropdownMenuItem onClick={() => setCustom(monitorId)}>
+                                Custom frequency
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                            </>
+                          ) : null}
+                          <DropdownMenuItem onClick={() => save.mutate({ monitorId })}>
+                            Stop waiting without resuming
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                    {custom === monitorId ? (
+                      <form
+                        className="flex flex-wrap items-end gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          save.mutate({
+                            monitorId,
+                            action: "frequency",
+                            intervalSeconds: Number(new FormData(e.currentTarget).get("minutes")) * 60,
+                          });
+                        }}
+                      >
+                        <label>
+                          Check every (minutes)
+                          <Input
+                            name="minutes"
+                            type="number"
+                            min={1}
+                            max={10080}
+                            required
+                            defaultValue={Math.ceil((wait.intervalSeconds || 86400) / 60)}
+                          />
+                        </label>
+                        <Button size="sm" type="submit" disabled={save.isPending}>
+                          Save frequency
                         </Button>
-                        <form
-                          className="flex flex-wrap items-center gap-2"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            save.mutate({
-                              monitorId,
-                              action: "frequency",
-                              intervalSeconds: Number(new FormData(e.currentTarget).get("interval")),
-                            });
-                          }}
-                        >
-                          <label>
-                            Seconds (0 turns checks off)
-                            <Input
-                              key={wait.intervalSeconds}
-                              name="interval"
-                              type="number"
-                              min={0}
-                              max={604800}
-                              required
-                              defaultValue={wait.intervalSeconds}
-                            />
-                          </label>
-                          <Button size="sm" type="submit" variant="secondary" disabled={save.isPending}>
-                            Set frequency
-                          </Button>
-                        </form>
-                      </>
+                        <Button size="sm" type="button" variant="ghost" onClick={() => setCustom(undefined)}>
+                          Cancel
+                        </Button>
+                      </form>
                     ) : null}
-                    <Button
-                      size="sm"
-                      disabled={save.isPending}
-                      onClick={() => save.mutate({ monitorId, action: "resume" })}
-                    >
-                      Resume delivery
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={save.isPending}
-                      onClick={() => save.mutate({ monitorId })}
-                    >
-                      Stop waiting
-                    </Button>
-                  </div>
+                  </>
                 ) : null}
               </div>
             );
           })}
+          {waits.length ? (
+            <p className="text-xs text-muted-foreground">
+              Resume clears this wait and continues the delivery session. Stop waiting only clears this wait.
+            </p>
+          ) : null}
           {detail.questions.map((question) => (
             <div key={question.id} className="space-y-2.5">
               <p className="whitespace-pre-wrap text-sm font-medium text-foreground">{question.text}</p>

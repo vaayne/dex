@@ -64,7 +64,7 @@ func waitParams(a MonitorSetArgs, now time.Time) (sqlc.CreateMonitorParams, erro
 			return p, err
 		}
 		// The existing Event matcher uses the deadline as the unmatched due time.
-		p.ExpiresAt = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC).UnixMilli()
+		p.ExpiresAt = tasksvc.NoEventDeadline
 		p.DueAt = p.ExpiresAt
 		p.EventFilter = string(raw)
 	}
@@ -72,7 +72,7 @@ func waitParams(a MonitorSetArgs, now time.Time) (sqlc.CreateMonitorParams, erro
 }
 
 func (s *Service) CreateOwnerMonitor(ctx context.Context, bot string, id int64, a MonitorSetArgs) (MonitorInfo, error) {
-	if !a.Wait || a.Command != "" || a.TaskID == "" {
+	if !a.Wait || a.Event != nil || a.Command != "" || a.TaskID == "" {
 		return MonitorInfo{}, tasksvc.ErrInvalid
 	}
 	s.admissionMu.RLock()
@@ -151,7 +151,7 @@ func (s *Service) UpdateWaitMonitor(ctx context.Context, bot string, id int64, k
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if row.SessionID != id || row.BotID != bot || row.WaitFor == 0 && row.Kind != "event" {
+	if row.SessionID != id || row.BotID != bot || row.WaitFor == 0 {
 		return MonitorInfo{}, ErrNotFound
 	}
 	if row.State != "scheduled" {

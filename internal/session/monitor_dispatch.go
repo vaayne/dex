@@ -157,7 +157,7 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 		}
 		return row, target, tx.Commit()
 	}
-	ledger, err := s.finishMonitorIn(ctx, q, row, settled(params), params.State == "expired" || row.WaitFor == 1 && params.State == "cancelled")
+	ledger, err := s.finishMonitorIn(ctx, q, row, settled(params), row.WaitFor == 1 && (params.State == "expired" || params.State == "cancelled"))
 	if err != nil {
 		return row, sqlc.Session{}, err
 	}

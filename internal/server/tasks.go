@@ -221,7 +221,7 @@ func taskBlockers(blocks []tasksvc.Blocker) []api.TaskBlocker {
 	out := make([]api.TaskBlocker, len(blocks))
 	for i, b := range blocks {
 		out[i] = api.TaskBlocker{
-			Reason: optional(b.Reason), SessionId: nonzero(b.SessionID),
+			ExpiresAt: nonzero(b.ExpiresAt), Reason: optional(b.Reason), SessionId: nonzero(b.SessionID),
 			NextCheckAt: nonzero(b.NextCheckAt), CheckError: optional(b.CheckError),
 			Kind: api.TaskBlockerKind(b.Kind), MonitorId: optional(b.MonitorID),
 			Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),

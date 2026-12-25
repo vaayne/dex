@@ -15,6 +15,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/event"
 )
 
 func TestUserWaitMonitorSurvivesSteering(t *testing.T) {
@@ -203,4 +204,72 @@ func TestUserInterruptedWaitDoesNotReplay(t *testing.T) {
 	if err := conn.QueryRowContext(t.Context(), "SELECT state FROM monitors WHERE id=?", strings.TrimPrefix(timer.Id, "schedule-")).Scan(&state); err != nil || state != "scheduled" {
 		t.Fatalf("reminder %s: %v", state, err)
 	}
+}
+
+func TestUserKeepsEventDeadlineAcrossWaitUpgrade(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := app.Config{DataDir: dir, AutomationCheck: 50 * time.Millisecond}
+	d := startDexWith(t, cfg)
+	d.setModel(t, "echo")
+	conn := controlWriteDB(t, dir)
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Upgrade", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
+	waitQuiet(t, conn)
+	sid := *task.ResponsibleSessionId
+	deadline := time.Now().Add(time.Hour).UnixMilli()
+	var m api.Monitor
+	taskToolJSON(t, d, sid, "monitor_create", map[string]any{"namespace": "source:ci-local", "objectType": "pull", "objectKey": "1", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}, &m)
+	var other api.Monitor
+	taskToolJSON(t, d, sid, "monitor_create", map[string]any{"namespace": "source:ci-local", "objectType": "pull", "objectKey": "2", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}, &other)
+	waitQuiet(t, conn)
+	var detail api.TaskDetail
+	path := "/api/tasks/" + task.Key
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if detail.Task.Blocked || detail.Task.AttentionReason == nil || *detail.Task.AttentionReason != "stopped" {
+		t.Fatalf("ordinary Event masked stopped: %+v", detail.Task)
+	}
+	// Given the previous schema with an idle delivery waiting on this bounded Event.
+	d.stop()
+	if _, err := conn.ExecContext(t.Context(), `DELETE FROM goose_db_version WHERE version_id=20261225083254; UPDATE tasks SET attention_reason='',next_check_at=NULL`); err != nil {
+		t.Fatal(err)
+	}
+	// When Dex upgrades and restarts, the original deadline remains visible.
+	d = startDexWith(t, cfg)
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if len(detail.Blockers) != 2 || detail.Blockers[0].ExpiresAt == nil || *detail.Blockers[0].ExpiresAt != deadline || *detail.Task.WorkState != "waiting" {
+		t.Fatalf("upgrade lost deadline: %+v", detail)
+	}
+	var list api.ListSessionMonitors200JSONResponse
+	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d/monitors", sid), nil, &list)
+	if len(list.Monitors) != 2 {
+		t.Fatalf("upgraded monitors: %+v", list.Monitors)
+	}
+	for _, item := range list.Monitors {
+		if item.Wait == nil || !*item.Wait || item.ExpiresAt == nil || *item.ExpiresAt != deadline || item.DueAt == nil || *item.DueAt != deadline {
+			t.Fatalf("hidden deadline: %+v", item)
+		}
+	}
+	// A trusted match still wakes the original Session.
+	if _, err := event.New(conn, nil).Accept(t.Context(), event.Event{SubscriptionID: "ci-local", Type: "check.success", ReceiptKey: "upgrade", ChangeKey: "upgrade", Objects: []event.Object{{Type: "pull", Key: "2"}}, Revision: "h1", OccurredAt: time.Now().UnixMilli(), Summary: "passed", TrustedMonitor: true, BotID: "default"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "trusted match wakes delivery", func() (bool, any) {
+		var n int
+		err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE session_id=? AND source='task' AND instr(content,?)>0", sid, strings.TrimPrefix(other.Id, "schedule-")).Scan(&n)
+		return n == 1 && err == nil, fmt.Sprint(n, err)
+	})
+	waitQuiet(t, conn)
+	d.stop()
+	key := strings.TrimPrefix(m.Id, "schedule-")
+	if _, err := conn.ExecContext(t.Context(), "UPDATE monitors SET expires_at=1,due_at=1 WHERE id=?", key); err != nil {
+		t.Fatal(err)
+	}
+	// Unmatched expiry releases the dependency and restores stopped attention.
+	d = startDexWith(t, cfg)
+	eventually(t, "expiry restores stopped attention", func() (bool, any) {
+		var cur api.TaskDetail
+		d.must(t, http.MethodGet, path, nil, &cur)
+		return !cur.Task.Blocked && cur.Task.AttentionReason != nil && *cur.Task.AttentionReason == "stopped", cur.Task
+	})
 }

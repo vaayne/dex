@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json/v2"
 	"strings"
+	"time"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
+// NoEventDeadline keeps an indefinite wait eligible for the existing bounded Event matcher.
+var NoEventDeadline = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC).UnixMilli()
+
 // Blocker describes an unresolved wait or an open Task question.
 type Blocker struct {
+	ExpiresAt       int64  `json:"expiresAt,omitzero"`
 	Reason          string `json:"reason,omitempty"`
 	SessionID       int64  `json:"sessionId,omitzero"`
 	Check           bool   `json:"check,omitzero"`
@@ -32,7 +37,7 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 	if !IsOpenStatus(task.Status) {
 		return nil, nil
 	}
-	monitors, err := q.ListTaskEventMonitors(ctx, task.ID)
+	monitors, err := q.ListTaskWaitMonitors(ctx, task.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -53,6 +58,10 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 				return nil, err
 			}
 		}
+		expires := m.ExpiresAt
+		if expires == NoEventDeadline {
+			expires = 0
+		}
 		var next int64
 		var failure string
 		if m.Command != "" {
@@ -62,7 +71,9 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 			}
 		}
 		blockers = append(blockers, Blocker{
-			Reason: m.Prompt, SessionID: m.SessionID, Check: m.Command != "", IntervalSeconds: int(m.IntervalSeconds), NextCheckAt: next, CheckError: failure,
+			ExpiresAt: expires, Reason: m.Prompt, SessionID: m.SessionID,
+			Check: m.Command != "", IntervalSeconds: int(m.IntervalSeconds),
+			NextCheckAt: next, CheckError: failure,
 			Kind:       "wait",
 			MonitorID:  "schedule-" + m.ID,
 			Namespace:  filter.Namespace,

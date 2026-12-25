@@ -708,20 +708,18 @@ test("waits for external progress and resumes the original delivery", async ({ a
     await screen.getByRole("button", "Add wait").click();
     await browser.locator('input[name="reason"]').fill("Maintainer review");
     await screen.getByRole("button", "Save wait").click();
-    await expect(screen.getByRole("button", "Resume delivery")).toBeVisible();
+    await expect(screen.getByRole("button", "Resume")).toBeVisible();
     await app.open("/board");
     const waiting = screen.getByRole("region", "Waiting", { exact: true });
-    await expect(waiting.getByRole("link", /Maintainer.*Manual/)).toBeVisible();
+    await expect(waiting.getByRole("link", /Maintainer review/)).toBeVisible();
     await expect(
       screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toHaveCount(0);
-    const filter = screen.getByRole("combobox", "Filter waiting tasks");
-    await filter.selectOption({ value: "Event" });
-    await expect(waiting.getByRole("link", /Maintainer/)).toHaveCount(0);
-    await filter.selectOption({ value: "Manual" });
+    await expect(waiting.getByRole("combobox")).toHaveCount(0);
+    await expect(waiting.getByText("Manual")).toHaveCount(0);
     await waiting.getByRole("link", /Maintainer/).click();
-    await screen.getByRole("button", "Resume delivery").click();
-    await expect(screen.getByRole("button", "Resume delivery")).toHaveCount(0);
+    await screen.getByRole("button", "Resume").click();
+    await expect(screen.getByRole("button", "Resume")).toHaveCount(0);
     const resumed = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
     expect(resumed.data.task.responsibleSessionId).toBe(task.responsibleSessionId);
   } finally {
@@ -757,13 +755,24 @@ test("controls a delivery check without resuming the task", async ({ app, browse
       'monitor_create {"prompt":"Build result","command":"printf pending","wait":true,"paused":true}',
     );
     await app.open(`/board/${task.key}`);
-    await expect(screen.getByRole("button", "Check now")).toBeVisible();
-    await browser.locator('input[name="interval"]').fill("3600");
-    await screen.getByRole("button", "Set frequency").click();
-    await expect(screen.getByText(/Build result.*Next check/).first()).toBeVisible();
-    await screen.getByRole("button", "Check now").click();
-    await screen.getByRole("button", "Stop waiting").click();
-    await expect(screen.getByRole("button", "Stop waiting")).toHaveCount(0);
+    const more = screen.getByRole("button", "More wait actions");
+
+    await more.click();
+    await screen.getByRole("menuitem", "Check daily").click();
+    await expect(screen.getByText(/Build result.*Daily.*Next check/).first()).toBeVisible();
+    await more.click();
+    await screen.getByRole("menuitem", "Turn checks off").click();
+    await expect(screen.getByText(/Build result.*Checks off/).first()).toBeVisible();
+    await more.click();
+    await screen.getByRole("menuitem", "Custom frequency").click();
+    await browser.locator('input[name="minutes"]').fill("90");
+    await screen.getByRole("button", "Save frequency").click();
+    await expect(screen.getByText(/Build result.*90 min.*Next check/).first()).toBeVisible();
+    await more.click();
+    await screen.getByRole("menuitem", "Check now").click();
+    await more.click();
+    await screen.getByRole("menuitem", "Stop waiting without resuming").click();
+    await expect(more).toHaveCount(0);
   } finally {
     await updateTask({
       client,

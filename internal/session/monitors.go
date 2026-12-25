@@ -59,7 +59,7 @@ func monitorInfo(row sqlc.Monitor) MonitorInfo {
 	if info.Wait {
 		info.MaxRuns = 0
 		info.Runs = int(row.WaitAttempt)
-		if row.Kind == "event" {
+		if row.Kind == "event" && row.ExpiresAt == tasksvc.NoEventDeadline {
 			info.ExpiresAt = 0
 			info.DueAt = 0
 		}
@@ -499,7 +499,7 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 		return MonitorInfo{}, err
 	}
 	var ledger *tasksvc.Ledger
-	if changed > 0 {
+	if changed > 0 && row.WaitFor == 1 {
 		ledger = tasksvc.NewLedger(q)
 		if _, err := ledger.ReconcileReceipt(ctx, row.SourceSubmissionID, now); err != nil {
 			return MonitorInfo{}, err

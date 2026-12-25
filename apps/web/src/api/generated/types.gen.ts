@@ -485,6 +485,7 @@ export type TaskBlocker = {
     check?: boolean;
     intervalSeconds?: number;
     sessionId?: number;
+    expiresAt?: number;
     checkError?: string;
     nextCheckAt?: number;
     monitorId?: string;
@@ -2645,11 +2646,6 @@ export type MonitorCreate = {
     taskId: string;
     wait: boolean;
     prompt: string;
-    namespace?: string;
-    eventType?: string;
-    objectType?: string;
-    objectKey?: string;
-    revision?: string;
 };
 
 export type MonitorUpdate = {

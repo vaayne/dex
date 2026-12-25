@@ -54,7 +54,8 @@ export function taskPrimaryStatus(task: TaskSummary): TaskPrimaryStatus {
     };
   }
 
-  if (label === "Blocked") return { status: "blocked", label: waitLabel(task) };
+  if (label === "Blocked")
+    return { status: "blocked", label: task.workState === "waiting" ? "Waiting" : "Needs you" };
 
   if (label === "In review") return { status: "in_review", label };
 
@@ -127,34 +128,24 @@ export function sortTimelineNewestFirst<T extends { seq: number }>(entries: read
 
 type Blocker = NonNullable<TaskSummary["blockers"]>[number];
 
-export function waitKind(b: Blocker) {
-  if (b.kind === "question") return "Owner";
-
-  if (b.eventType) return "Event";
-
-  return b.check ? "Check" : "Manual";
-}
-
-export function waitLabel(task: TaskSummary) {
-  return [...new Set(task.blockers?.map(waitKind))].join(" + ") || "Waiting";
-}
-
 export function waitDescription(b: Blocker) {
   if (b.kind === "question") return b.question;
   const seconds = b.intervalSeconds;
-  const frequency = seconds && seconds % 3600 === 0 ? `${seconds / 3600} h` : `${seconds} s`;
 
-  const policy = b.eventType
-    ? [b.eventType, b.objectType, b.objectKey, b.namespace].join(" ")
-    : b.check
-      ? seconds
-        ? `Every ${frequency}`
-        : "Checks off"
-      : "Manual";
+  const policy = b.check
+    ? !seconds
+      ? "Checks off"
+      : seconds === 86400
+        ? "Daily"
+        : seconds % 3600 === 0
+          ? `Every ${seconds / 3600} h`
+          : `Every ${seconds / 60} min`
+    : undefined;
 
   return [
     b.reason,
     policy,
+    b.expiresAt && "Expires " + new Date(b.expiresAt).toLocaleString(),
     b.nextCheckAt && "Next check " + new Date(b.nextCheckAt).toLocaleString(),
     b.checkError,
   ]

@@ -77,6 +77,14 @@ func TestUserSubmitForReviewWakesMainWithoutAutomaticOwnerOutbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An ordinary Event subscription does not hold delivery open.
+	input, err := q.GetUnadmittedTaskWake(ctx, task.ResponsibleSessionID.Int64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateMonitor(ctx, sqlc.CreateMonitorParams{ID: "subscription", OperationKey: "subscription", BotID: task.AssigneeBotID, SessionID: input.SessionID, RootRequestID: input.ID, SourceSubmissionID: input.ID, CheckEnv: "{}", MaxRuns: 1, DueAt: 9999, ExpiresAt: 9999, EventFilter: `{"eventType":"build","deadlineAt":9999}`}); err != nil {
+		t.Fatal(err)
+	}
 	actor := scopedActor(ctx, t, q, task.ResponsibleSessionID.Int64)
 	if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
 		cur, err := q.GetTask(ctx, task.ID)

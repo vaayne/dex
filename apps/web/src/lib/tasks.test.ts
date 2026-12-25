@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskSummary } from "../api/generated/types.gen";
 import {
-  waitLabel,
   waitDescription,
   boardState,
   taskPrimaryStatus,
@@ -148,10 +147,13 @@ it("shows each wait and the next external check on the card", () => {
     key: "T-10",
     status: "in_progress",
     blocked: true,
+    workState: "waiting",
     blockers: [external, { kind: "question" }, { kind: "wait", eventType: "success" }],
   });
 
-  expect(waitLabel(task)).toBe("Check + Owner + Event");
+  expect(taskPrimaryStatus(task).label).toBe("Waiting");
+  expect(waitDescription({ kind: "wait", reason: "Review" })).toBe("Review");
+  expect(waitDescription({ kind: "wait", reason: "Review", expiresAt: 10000 })).toContain("Review · Expires");
   expect(waitDescription(external)).toContain("Maintainer review · Every 12 h · Next check");
   expect(waitDescription(external)).toContain("GitHub returned HTTP 503");
 });

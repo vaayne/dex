@@ -355,9 +355,6 @@ func (h *handler) CreateSessionMonitor(ctx context.Context, req api.CreateSessio
 		return nil, errInvalid
 	}
 	a := session.MonitorSetArgs{TaskID: b.TaskId, Wait: b.Wait, Prompt: b.Prompt}
-	if b.Namespace != nil || b.EventType != nil || b.ObjectType != nil || b.ObjectKey != nil || b.Revision != nil {
-		a.Event = &session.EventMonitorArgs{Namespace: deref(b.Namespace), EventType: deref(b.EventType), ObjectType: deref(b.ObjectType), ObjectKey: deref(b.ObjectKey), Revision: deref(b.Revision)}
-	}
 	m, err := h.Sessions.CreateOwnerMonitor(ctx, botID(ctx), req.SessionId, a)
 	if err != nil {
 		return nil, taskError(err)

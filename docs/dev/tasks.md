@@ -19,8 +19,8 @@ Owner (all **In Review** Tasks, open `needs_attention` Tasks, pending questions,
 unconfigured Automations, and held events). Below it, open work
 has three groups. **In Progress** shows Running for current delivery or child
 work and active Processes. Queued means that input awaits admission.
-**Waiting** lists idle deliveries with a Monitor dependency. Filter by Manual,
-Event or Check. A pending question also appears in **Needs you**. Idle work
+**Waiting** lists idle deliveries with a Monitor dependency. Each row shows the reason
+and any check schedule or error. A pending question appears in **Needs you**. Idle work
 without a dependency or question needs attention. **Up Next** shows Ready
 Tasks. **Completed** stays collapsed. Quick add creates a Ready Task.
 Moving it to In Progress starts delivery.
@@ -42,9 +42,14 @@ Moving it to In Progress starts delivery.
     Read `blockers` with `task_read`. Steering keeps all waits. The Owner
     can resume delivery or stop a single wait in Task details.
 
-The Owner can POST a manual or Event wait to
-`/api/bots/{botId}/sessions/{sessionId}/monitors` with the Task key in
-`taskId`. PATCH the Monitor by ID with action `check` to request a check on
+The Owner enters a reason in Task details. Resume continues the original
+Session. The menu can stop a wait without continuing delivery. For checks,
+it also offers an immediate check, hourly, daily and weekly intervals,
+custom minutes, and an option to turn checks off.
+
+The Owner can POST a manual wait to
+`/api/bots/{botId}/sessions/{sessionId}/monitors` with `wait: true`, the Task key in
+`taskId` and the reason in `prompt`. PATCH the Monitor by ID with action `check` to request a check on
 the next scheduler pass. Use action `frequency` with `intervalSeconds` to
 change the interval or zero to turn checks off. Action `resume` releases the
 selected Monitor and posts to the original delivery in one transaction.
@@ -205,11 +210,13 @@ Bot by specifying the subscription, object, event type, revision, and deadline. 
 checks for a match during intake and again at Monitor registration. A matching
 observation can predate registration. The revision must match exactly. A
 trusted match wakes the waiter directly. Outside delivery it queues a normal
-Monitor wake. In a
-Task's delivery Session, scheduled event Monitors also appear as `wait`
-blockers on the Task, and a match queues a scoped `monitor_ended` decision.
+Monitor wake. In delivery, a match queues a scoped `monitor_ended` decision.
+Only `wait: true` adds a dependency. Ordinary Event subscriptions do not
+suppress stopped alerts or prevent review. On upgrade, active delivery
+Event waits retain their original deadline and match. An unmatched wait
+expires at that deadline and Dex checks for stopped delivery.
 Ordinary reminders do not count as live work. They still prevent acceptance.
-Cancelling or expiring a delivery Session's Monitor clears the wait blocker
+Cancelling or expiring a dependency clears that blocker
 and reconciles the Task immediately. Stopping delivery cancels all scheduled
 Monitors on the retired Session.
 

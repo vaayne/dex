@@ -4372,6 +4372,7 @@ components:
         check: { type: boolean }
         intervalSeconds: { type: integer }
         sessionId: { type: integer, format: int64 }
+        expiresAt: { type: integer, format: int64 }
         checkError: { type: string }
         nextCheckAt: { type: integer, format: int64 }
         monitorId: { type: string }
@@ -7123,11 +7124,6 @@ components:
         taskId: { type: string }
         wait: { type: boolean }
         prompt: { type: string }
-        namespace: { type: string }
-        eventType: { type: string }
-        objectType: { type: string }
-        objectKey: { type: string }
-        revision: { type: string }
     MonitorUpdate:
       type: object
       required: [action]

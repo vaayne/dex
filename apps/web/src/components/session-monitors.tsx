@@ -727,12 +727,12 @@ function MonitorItem({
                 Process <code>{item.id.slice(-8)}</code>
               </>
             )
+          ) : item.wait ? (
+            "Waiting"
           ) : item.type === "check" ? (
             "Check"
           ) : item.type === "event" ? (
             "Event"
-          ) : item.wait ? (
-            "Manual wait"
           ) : (
             "Reminder"
           )}
