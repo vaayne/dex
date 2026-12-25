@@ -4,6 +4,9 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { CreateBotInput, CreateEventSubscriptionInput } from "../src/api/generated/types.gen";
 
+// A request term that matches no built-in plugin or tool, so the empty search actions stay visible.
+const syntheticEmailRequest = "Email fixture request";
+
 test("shows the feed field before notification options and rejects private feeds", async ({
   app,
   screen,
@@ -359,10 +362,10 @@ for (const capability of ["Tool", "Event"]) {
     expect(created.ok).toBe(true);
     const { id }: { id: string } = await created.json();
     await app.open(`/integrations?section=${section}&target=${id}`);
-    await screen.getByLabel(`Search ${section}`, { exact: true }).fill("Email");
+    await screen.getByLabel(`Search ${section}`, { exact: true }).fill(syntheticEmailRequest);
     await expect(screen.getByRole("button", "Install Plugin", { exact: true })).toBeVisible();
     await screen.getByRole("button", "Create with Agent", { exact: true }).tap();
-    await expect(screen.getByLabel("Request")).toHaveValue("Email");
+    await expect(screen.getByLabel("Request")).toHaveValue(syntheticEmailRequest);
     await screen.getByRole("button", "Start Session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${id}/s/\\d+$`));
     const session = new URL(await browser.url()).pathname.split("/").at(-1);
@@ -374,7 +377,7 @@ for (const capability of ["Tool", "Event"]) {
     const { items }: { items: { kind: string; text: string }[] } = await history.json();
     const input = items.find((item) => item.kind === "user")?.text;
     expect(input).toContain(capability + " plugin for Bot " + id);
-    expect(input).toContain("Email");
+    expect(input).toContain(syntheticEmailRequest);
     expect(input).toContain("explicit Owner confirmation");
     await expect(screen.getByRole("textbox", /Message/)).toBeVisible();
   });
@@ -412,7 +415,8 @@ test("one external installation supplies Tools and Events", async ({ app, browse
 
 test("Event upload explains an incompatible plugin and links to Tools", async ({ app, browser, screen }) => {
   await app.open("/integrations?section=events");
-  await screen.getByLabel("Search events").fill("Email");
+  await screen.getByLabel("Search events").fill(syntheticEmailRequest);
+  await expect(screen.getByRole("button", "Install Plugin", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Install Plugin", { exact: true }).tap();
   await browser.locator('input[aria-label="Upload a plugin file"]').setInputFiles({
     name: "mailtools.ts",
@@ -427,6 +431,21 @@ test("Event upload explains an incompatible plugin and links to Tools", async ({
   await expect(screen.getByText(/has no Event capability/)).toBeVisible();
   await screen.getByRole("link", "Open Tools").tap();
   await expect(screen.getByRole("link", "Manage mailtools")).toBeVisible();
+});
+
+test("opens built-in email configuration from Add email", async ({ app, screen }) => {
+  await app.open("/integrations?section=events");
+  await screen.getByLabel("Search events").fill("Email");
+  await expect(screen.getByRole("button", "Add email", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Add email", { exact: true }).tap();
+  const dialog = screen.getByRole("dialog", "Add email");
+  await expect(dialog.getByLabel("Event name", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Imap Host", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Smtp Host", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("From", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("switch", "Enable subscription", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", "Save Event", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", "Cancel", { exact: true }).tap();
 });
 
 test("an invalid Event target requires an explicit Bot choice", async ({ app, screen }) => {
