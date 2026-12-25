@@ -11,5 +11,7 @@ const Enabled = false
 
 var errDisabled = errors.New("this build does not include Tailcat")
 
-func Listen(context.Context, string, http.Handler) (func(), error) { return nil, errDisabled }
+func Listen(context.Context, string, http.Handler, chan<- error) (func(), error) {
+	return nil, errDisabled
+}
 func Client(context.Context, string) (*http.Client, func(), error) { return nil, nil, errDisabled }

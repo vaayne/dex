@@ -99,14 +99,14 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return serveCtx },
 	}
+	errc := make(chan error, 2) // Each listener can report one failure.
 	closeTunnel := func() {}
 	if tailcatOut != "" {
-		closeTunnel, err = tunnel.Listen(ctx, tailcatOut, srv.Handler)
+		closeTunnel, err = tunnel.Listen(ctx, tailcatOut, srv.Handler, errc)
 		if err != nil {
 			return errors.Join(err, a.Close()) //nolint:contextcheck // Close cancels the app-owned context and waits for cleanup.
 		}
 	}
-	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(listener) }()
 	slog.Info("dex is running", "url", fmt.Sprintf("http://%s", addr))
 	switch {
@@ -122,6 +122,8 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 	restarting := false
 	select {
 	case err = <-errc:
+		cancelServe()
+		_ = srv.Close()
 	case <-ctx.Done():
 		cancelServe()
 		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
