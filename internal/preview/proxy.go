@@ -140,7 +140,22 @@ func (p *site) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	stop := context.AfterFunc(p.ctx, cancel) //nolint:contextcheck // The preview can end before the request.
-	defer stop()
+	// Canceling the upstream cannot unblock a write to a stalled client.
+	// Interrupt this response, including both directions of an upgraded socket.
+	done := make(chan struct{})
+	stop := context.AfterFunc(p.ctx, func() { //nolint:contextcheck // The preview can end before the request.
+		defer close(done)
+		cancel()
+		rc := http.NewResponseController(w)
+		now := time.Now()
+		_ = rc.SetWriteDeadline(now)
+		_ = rc.SetReadDeadline(now)
+	})
+	defer func() {
+		// Never access the writer after net/http can reuse the connection.
+		if !stop() {
+			<-done
+		}
+	}()
 	p.proxy.ServeHTTP(w, r.WithContext(ctx))
 }
