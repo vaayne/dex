@@ -159,7 +159,8 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 		seedMail(t, work, fmt.Sprintf("message%d", i), strings.Repeat("x", 4096)+"needle")
 	}
 	// When the second page fails, restart Dex and resume the silent baseline.
-	f.failAt.Store(2)
+	// The boundary read succeeds, page one succeeds, and page two is disconnected.
+	f.failAt.Store(3)
 	change(a, true, "realtime")
 	eventually(t, "page two disconnected", func() (bool, any) {
 		var sub api.EventSubscription
