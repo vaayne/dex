@@ -195,6 +195,14 @@ export function SessionRail({
   }
 
   function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (isComposing(event.nativeEvent)) {
+      // Let the input method consume composition keys. Escape keeps its default
+      // behavior and does not reach the Chat stop-run listener on window.
+      if (event.key === "Escape") event.stopPropagation();
+
+      return;
+    }
+
     if (event.key === "Escape") {
       // The rail search owns Escape: it must neither dismiss anything outside
       // the rail nor reach the Chat stop-run listener on window.
@@ -219,7 +227,7 @@ export function SessionRail({
       return;
     }
 
-    if (event.key === "Enter" && !isComposing(event.nativeEvent)) {
+    if (event.key === "Enter") {
       const links = Array.from(
         scroller.current?.querySelectorAll<HTMLAnchorElement>("[data-rail-row]") ?? [],
       );
@@ -395,6 +403,7 @@ export function SessionRail({
       <Link
         to="/b/$botId"
         params={{ botId }}
+        activeOptions={{ exact: true }}
         aria-current={onMain ? "page" : undefined}
         aria-label={onMain ? "Main chat" : "Return to Main chat"}
         title={`${bot.name} · Main chat`}

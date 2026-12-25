@@ -1,4 +1,4 @@
-import type { Bot } from "../api/generated/types.gen";
+import type { Attachment, Bot, MessageInput } from "../api/generated/types.gen";
 import { X } from "lucide-react";
 import type { DraftFile, Uploads } from "./attachments";
 import { useBotId } from "./bot-scope";
@@ -42,6 +42,17 @@ export function composerKey(botId: string, sessionId?: number) {
   return sessionId === undefined ? botId : `${botId}\u0000${sessionId}`;
 }
 
+export type ComposerRetry = {
+  body: MessageInput;
+  attachments: Attachment[];
+};
+
+export type ComposerRetryHandle = {
+  get: () => ComposerRetry | undefined;
+  set: (value: ComposerRetry | undefined) => void;
+  clear: (bodyId: string) => void;
+};
+
 export type ComposerDraftHandle = {
   key: string;
   text: string;
@@ -49,6 +60,7 @@ export type ComposerDraftHandle = {
   setText: Dispatch<SetStateAction<string>>;
   setFiles: Dispatch<SetStateAction<DraftFile[]>>;
   uploads: { current: Uploads };
+  retry: ComposerRetryHandle;
 };
 
 function resolveText(value: SetStateAction<string>, current: string) {
@@ -67,6 +79,9 @@ type AppState = {
   composers: Record<string, ComposerDraft>;
   setComposer: (key: string, change: (draft: ComposerDraft) => ComposerDraft) => void;
   composerUploads: { current: Uploads };
+  getComposerRetry: (key: string) => ComposerRetry | undefined;
+  setComposerRetry: (key: string, value: ComposerRetry | undefined) => void;
+  clearComposerRetry: (key: string, bodyId: string) => void;
 
   // The unsaved instructions. It lives above the routes, so it survives navigation.
   drafts: Record<string, InstructionDraft | null>;
@@ -110,6 +125,11 @@ export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
     setText,
     setFiles,
     uploads: state.composerUploads,
+    retry: {
+      get: () => state.getComposerRetry(key),
+      set: (value) => state.setComposerRetry(key, value),
+      clear: (bodyId) => state.clearComposerRetry(key, bodyId),
+    },
   };
 }
 
@@ -141,9 +161,21 @@ export function useApp() {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [composers, setComposers] = useState<Record<string, ComposerDraft>>({});
   const composerUploads = useRef<Uploads>(new Map());
+  const composerRetries = useRef<Record<string, ComposerRetry | undefined>>({});
 
   const setComposer = useCallback((key: string, change: (draft: ComposerDraft) => ComposerDraft) => {
     setComposers((previous) => ({ ...previous, [key]: change(previous[key] ?? emptyComposer) }));
+  }, []);
+
+  const getComposerRetry = useCallback((key: string) => composerRetries.current[key], []);
+
+  const setComposerRetry = useCallback((key: string, value: ComposerRetry | undefined) => {
+    if (value) composerRetries.current[key] = value;
+    else delete composerRetries.current[key];
+  }, []);
+
+  const clearComposerRetry = useCallback((key: string, bodyId: string) => {
+    if (composerRetries.current[key]?.body.id === bodyId) delete composerRetries.current[key];
   }, []);
 
   useEffect(() => {
@@ -196,8 +228,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const state = useMemo(
-    () => ({ composers, setComposer, composerUploads, drafts, setDraft, settleDraft, notify }),
-    [composers, setComposer, drafts, setDraft, settleDraft, notify],
+    () => ({
+      composers,
+      setComposer,
+      composerUploads,
+      getComposerRetry,
+      setComposerRetry,
+      clearComposerRetry,
+      drafts,
+      setDraft,
+      settleDraft,
+      notify,
+    }),
+    [
+      composers,
+      setComposer,
+      getComposerRetry,
+      setComposerRetry,
+      clearComposerRetry,
+      drafts,
+      setDraft,
+      settleDraft,
+      notify,
+    ],
   );
 
   return (

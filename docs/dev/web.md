@@ -16,7 +16,9 @@ and history.
 - Keep Chat composer drafts and their uploaded attachments in memory in
   `AppProvider`, keyed by the Bot and the stable Session ID. Main keeps its
   Bot draft. Switching Sessions keeps drafts, in-flight upload callbacks, and
-  background runs intact; never write Chat drafts to browser storage.
+  background runs intact; never write Chat drafts to browser storage. Keep a
+  failed send's retry identity with the same Bot/Session draft until it
+  succeeds, use a new ID after edits, and ignore late results for newer drafts.
 - Main can stay mounted while hidden. Browser tests must skip inert subtrees.
   Hidden Main and Board cards must not load [Artifact previews](files.md#artifacts-and-file-delivery).
 

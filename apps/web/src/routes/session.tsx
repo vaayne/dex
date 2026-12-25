@@ -357,6 +357,7 @@ function Session({
   const draftState = useComposerDraft(main ? undefined : sessionId);
   const draft = draftState.text;
   const setDraft = draftState.setText;
+  const retry = draftState.retry;
 
   const [jump, setJump] = useState(false);
 
@@ -374,7 +375,6 @@ function Session({
   const scroller = useRef<HTMLDivElement>(null);
   const scroll = usePinnedScroll();
   const transcriptScrolled = useScrollFade(scroller);
-  const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
   const models = useQuery(listModelsOptions());
@@ -750,7 +750,7 @@ function Session({
     fork.reset();
     const ids = attachments.map((a) => a.id);
 
-    const body = retryRequest(failedMessage.current?.body, {
+    const body = retryRequest(retry.get()?.body, {
       id: newId(),
       text,
       attachments: ids,
@@ -758,7 +758,7 @@ function Session({
       mode,
     });
 
-    failedMessage.current = { body, attachments };
+    retry.set({ body, attachments });
 
     const local: UserItem = {
       kind: "user",
@@ -787,7 +787,7 @@ function Session({
         setSavedReceipt({ id: answersQuestionId, answer: text, collapsing: false });
       }
 
-      failedMessage.current = null;
+      retry.clear(body.id);
 
       if (clearDraftOnSuccess) setDraft((current) => (current.trim() === text ? "" : current));
       files.sent(ids);
@@ -891,7 +891,7 @@ function Session({
         const previous = retryMessage(state.items, index);
 
         if (previous?.kind === "user") {
-          failedMessage.current = null;
+          retry.set(undefined);
           void sendText(previous.text, previous.attachments ?? []).catch(() => {});
         }
       },
@@ -976,7 +976,7 @@ function Session({
             title="Could not complete this action"
             error={error}
             retry={() => {
-              const failed = failedMessage.current;
+              const failed = retry.get();
 
               if (send.isError && failed)
                 void sendText(

@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
+import type { MessageInput } from "../src/api/generated/types.gen";
 import { sessionRailWidth } from "../src/lib/session-rail";
 import {
   createBot,
   createBotSession,
   getBoardAttention,
+  getSessionHistory,
   listSessions,
   sendMessage,
   setSessionSettings,
@@ -141,6 +143,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
     "aria-current",
     "page",
   );
+  await expect(inRail('[aria-current="page"]')).toHaveCount(1);
   await expect(rail.getByRole("button", { name: "New session", exact: true })).toHaveAttribute(
     "data-emphasis",
     "secondary",
@@ -157,6 +160,11 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(screen.getByTestId("session-switcher")).toHaveCount(0);
   await expect(rail).toBeVisible();
   await expect(alphaLink).toHaveAttribute("aria-current", "page");
+  await expect(inRail('[aria-current="page"]')).toHaveCount(1);
+  await expect(rail.getByRole("link", { name: "Return to Main chat", exact: true })).not.toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await expect(browser.locator("#page-title")).toHaveText("Rail alpha");
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
   await expect(rail.getByRole("searchbox", "Search sessions in this Bot")).not.toBeFocused();
@@ -168,6 +176,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
     "aria-current",
     "page",
   );
+  await expect(inRail('[aria-current="page"]')).toHaveCount(1);
 
   // New creates a Session and stays inside the rail.
   await rail.getByRole("button", { name: "New session", exact: true }).click();
@@ -512,6 +521,48 @@ test("session rail switches in place with child Sessions, unread and running sta
     await expect(stop).toBeEnabled({ timeout: 15_000 });
     await search.click();
     await search.fill("Rail work");
+    await search.press("ArrowDown");
+    const activeRow = await inRail('[data-rail-highlighted="true"]').getAttribute("data-rail-key");
+
+    expect(activeRow).toBeTruthy();
+
+    // Composition owns navigation and dismissal keys; Escape still stops before the window listener.
+    const composition = await browser.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        '#chat-session-rail input[aria-label="Search sessions in this Bot"]',
+      )!;
+
+      const leaked: string[] = [];
+      const capture = (event: KeyboardEvent) => leaked.push(event.key);
+
+      window.addEventListener("keydown", capture);
+
+      try {
+        const events = ["ArrowDown", "Enter", "Escape"].map((key) => {
+          const event = new KeyboardEvent("keydown", {
+            key,
+            isComposing: true,
+            bubbles: true,
+            cancelable: true,
+          });
+
+          input.dispatchEvent(event);
+
+          return event.defaultPrevented;
+        });
+
+        return { events, leaked, value: input.value, focused: document.activeElement === input };
+      } finally {
+        window.removeEventListener("keydown", capture);
+      }
+    });
+
+    expect(composition.events).toEqual([false, false, false]);
+    expect(composition.leaked).not.toContain("Escape");
+    expect(composition.value).toBe("Rail work");
+    expect(composition.focused).toBe(true);
+    await expect(inRail('[data-rail-highlighted="true"]')).toHaveAttribute("data-rail-key", activeRow!);
+    await expect(stop).toBeEnabled();
     await search.press("Escape");
     await expect(search).toHaveValue("");
     await expect(stop).toBeEnabled();
@@ -634,4 +685,285 @@ test("the rail scrolls a long list, keeps filter and scroll position, and uses s
   await search.press("Enter");
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${seeded[3]!.id}`);
   await expect(rail).toBeVisible();
+});
+
+test("retries a dropped message across a rail switch with the same ID and clears it after success", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const bot = await seedBot(client, "Rail retry");
+  const alpha = await seedSession(client, bot.id, "Retry alpha");
+  const beta = await seedSession(client, bot.id, "Retry beta");
+  const main = `/b/${bot.id}`;
+  const alphaPath = `/b/${bot.id}/s/${alpha.id}`;
+  const betaPath = `/b/${bot.id}/s/${beta.id}`;
+  const message = "Retry the message after dropping its response";
+  const pattern = `**/api/bots/${bot.id}/sessions/${alpha.id}/messages`;
+  const sends: MessageInput[] = [];
+
+  const historyItems = async () => {
+    const { data } = await getSessionHistory({
+      client,
+      path: { botId: bot.id, sessionId: alpha.id },
+      query: { before: Number.MAX_SAFE_INTEGER },
+      throwOnError: true,
+    });
+
+    return data.items;
+  };
+
+  try {
+    await app.open(main);
+    const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
+    const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+
+    await browser.route(pattern, async (route) => {
+      if (route.request.method !== "POST") {
+        await route.continue();
+
+        return;
+      }
+
+      // SAFETY: the composer sends MessageInput JSON to this intercepted route.
+      // SAFETY: the composer sends MessageInput JSON to this intercepted route.
+      sends.push(JSON.parse(route.request.postData ?? "{}") as MessageInput);
+
+      if (sends.length === 1) {
+        await route.fetch();
+        await route.abort();
+
+        return;
+      }
+
+      await route.continue();
+    });
+
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(composer()).toBeVisible();
+    await composer().fill(message);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
+    await expect(composer()).toHaveValue(message);
+    await expect
+      .poll(async () =>
+        (await historyItems())
+          .filter((item) => item.kind === "user" && item.text === message)
+          .map((item) => item.id),
+      )
+      .toEqual([sends[0]?.id]);
+
+    // The failed identity follows the draft when the rail switches away and back.
+    await inRail(`a[href="${betaPath}"]`).click();
+    await expect(browser).toHaveURL(betaPath);
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(browser).toHaveURL(alphaPath);
+    await expect(composer()).toHaveValue(message);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(2);
+    expect(sends[1]?.id).toBe(sends[0]?.id);
+    expect(sends[1]?.attachments ?? []).toEqual(sends[0]?.attachments ?? []);
+    await expect(composer()).toHaveValue("");
+    await expect
+      .poll(
+        async () =>
+          (await historyItems()).filter((item) => item.kind === "user" && item.text === message).length,
+      )
+      .toBe(1);
+    await expect
+      .poll(
+        async () =>
+          (await historyItems()).filter((item) => item.kind === "assistant" && item.text.includes(message))
+            .length,
+      )
+      .toBe(1);
+
+    // A successful send clears the retry identity, so the same text is a new message.
+    await composer().fill(message);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(3);
+    expect(sends[2]?.id).not.toBe(sends[0]?.id);
+    await expect(composer()).toHaveValue("");
+  } finally {
+    await browser.unroute(pattern);
+  }
+});
+
+test("keeps a retried attachment draft across a rail switch and uses a new ID after editing", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const bot = await seedBot(client, "Rail retry edit");
+  const alpha = await seedSession(client, bot.id, "Retry edit alpha");
+  const beta = await seedSession(client, bot.id, "Retry edit beta");
+  const main = `/b/${bot.id}`;
+  const alphaPath = `/b/${bot.id}/s/${alpha.id}`;
+  const betaPath = `/b/${bot.id}/s/${beta.id}`;
+  const message = "Retry with the attached note";
+  const edited = "Retry with the edited note";
+  const pattern = `**/api/bots/${bot.id}/sessions/${alpha.id}/messages`;
+  const sends: MessageInput[] = [];
+
+  try {
+    await app.open(main);
+    const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
+    const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+
+    await browser.route(pattern, async (route) => {
+      if (route.request.method !== "POST") {
+        await route.continue();
+
+        return;
+      }
+
+      // SAFETY: the composer sends MessageInput JSON to this intercepted route.
+      sends.push(JSON.parse(route.request.postData ?? "{}") as MessageInput);
+
+      if (sends.length === 1) {
+        await route.fetch();
+        await route.abort();
+
+        return;
+      }
+
+      await route.continue();
+    });
+
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(composer()).toBeVisible();
+    await browser
+      .locator('form input[type="file"]')
+      .last()
+      .setInputFiles({
+        name: "retry-note.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("retry attachment"),
+      });
+    await expect(screen.getByRole("button", { name: "Remove retry-note.txt", exact: true })).toBeVisible();
+    await expect(screen.getByText("Uploading…", { exact: true })).toHaveCount(0);
+    await composer().fill(message);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
+    await expect(composer()).toHaveValue(message);
+
+    await inRail(`a[href="${betaPath}"]`).click();
+    await expect(browser).toHaveURL(betaPath);
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(browser).toHaveURL(alphaPath);
+    await expect(composer()).toHaveValue(message);
+    await expect(screen.getByRole("button", { name: "Remove retry-note.txt", exact: true })).toBeVisible();
+
+    await composer().fill(edited);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(2);
+    expect(sends[1]?.id).not.toBe(sends[0]?.id);
+    expect(sends[1]?.text).toBe(edited);
+    expect(sends[1]?.attachments).toEqual(sends[0]?.attachments);
+    await expect(composer()).toHaveValue("");
+    await expect(screen.getByRole("button", { name: "Remove retry-note.txt", exact: true })).toHaveCount(0);
+  } finally {
+    await browser.unroute(pattern);
+  }
+});
+
+test("a late send result does not overwrite a newer draft", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const bot = await seedBot(client, "Rail late");
+  const alpha = await seedSession(client, bot.id, "Late alpha");
+  const beta = await seedSession(client, bot.id, "Late beta");
+  const main = `/b/${bot.id}`;
+  const alphaPath = `/b/${bot.id}/s/${alpha.id}`;
+  const betaPath = `/b/${bot.id}/s/${beta.id}`;
+  const pattern = `**/api/bots/${bot.id}/sessions/${alpha.id}/messages`;
+  const accepted = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+  const sends: MessageInput[] = [];
+  const newDraft = "New draft after remount";
+
+  try {
+    await app.open(main);
+    const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
+    const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+
+    await browser.route(pattern, async (route) => {
+      if (route.request.method !== "POST") {
+        await route.continue();
+
+        return;
+      }
+
+      // SAFETY: the composer sends MessageInput JSON to this intercepted route.
+      sends.push(JSON.parse(route.request.postData ?? "{}") as MessageInput);
+
+      if (sends.length === 1) {
+        const response = await route.fetch();
+        const body = await response.text();
+
+        accepted.resolve();
+        await release.promise;
+        await route.fulfill({
+          status: response.status,
+          headers: { "content-type": "application/json" },
+          body,
+        });
+        delivered.resolve();
+
+        return;
+      }
+
+      if (sends.length === 2) {
+        await route.fetch();
+        await route.abort();
+
+        return;
+      }
+
+      await route.continue();
+    });
+
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(composer()).toBeVisible();
+    await composer().fill("Old draft");
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await accepted.promise;
+
+    await inRail(`a[href="${betaPath}"]`).click();
+    await expect(browser).toHaveURL(betaPath);
+    await inRail(`a[href="${alphaPath}"]`).click();
+    await expect(browser).toHaveURL(alphaPath);
+    await expect(composer()).toHaveValue("");
+
+    // The newer draft also fails; its retry identity must survive the older success.
+    await composer().fill(newDraft);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
+    await expect(composer()).toHaveValue(newDraft);
+    release.resolve();
+    await delivered.promise;
+    await browser.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    await expect(composer()).toHaveValue(newDraft);
+    await screen.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(3);
+    expect(sends[2]?.id).toBe(sends[1]?.id);
+    expect(sends[2]?.id).not.toBe(sends[0]?.id);
+    await expect(composer()).toHaveValue("");
+  } finally {
+    release.resolve();
+    await browser.unroute(pattern);
+  }
 });
