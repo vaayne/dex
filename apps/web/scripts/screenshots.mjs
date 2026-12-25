@@ -461,8 +461,7 @@ async function stock() {
       const desktopPage = await desktopCtx.newPage();
       await desktopPage.goto(origin + treePath);
       await desktopPage.getByRole("main").waitFor();
-      await desktopPage.getByRole("button", { name: /^Switch session: Dex,/ }).waitFor();
-      await desktopPage.getByRole("button", { name: /^Switch session: Dex,/ }).press("Meta+j");
+      await desktopPage.keyboard.press("Meta+j");
       await desktopPage.getByTestId("session-switcher").waitFor();
       await desktopPage.getByTestId("session-switcher").getByText(childTitle, { exact: true }).waitFor();
       await desktopPage.waitForTimeout(300);

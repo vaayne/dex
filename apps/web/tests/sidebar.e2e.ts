@@ -287,7 +287,7 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   const first = bots[0].data;
 
   await app.open(`/b/${first.id}`);
-  await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
+  await browser.keyboard.press("Meta+j");
   const switcher = browser.locator('[data-testid="session-switcher"]');
   await expect(switcher.getByRole("link", { name: "All sessions · 0" })).toBeVisible();
   const options = screen.getByRole("button", { name: new RegExp(`^Show ${prefix}`) });
@@ -421,7 +421,7 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     );
 
     await app.open("/b/default");
-    await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
+    await browser.keyboard.press("Meta+j");
     const switcher = browser.locator('[data-testid="session-switcher"]');
     await expect(switcher.getByRole("button", { name: "New session", exact: true })).toBeVisible();
     await expect(switcher.getByRole("link", "Back to Dex")).toHaveCount(0);
@@ -482,7 +482,7 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     await expect(switcher).toHaveCount(0);
 
     // New session uses secondary emphasis and opens the created Session.
-    await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
+    await browser.keyboard.press("Meta+j");
     await screen.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
 
     const newSessionButton = browser
@@ -555,16 +555,19 @@ test("Session Switcher opens from the title and supports the Bot Main link, ⌘[
     await expect(screen.getByRole("textbox", `Message ${botName}`)).toBeVisible();
   }
 
-  const trigger = screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, `) });
   const switcher = browser.locator('[data-testid="session-switcher"]');
 
-  // Clicking the title opens the focused palette. Escape restores the trigger.
-  await trigger.click();
+  // The wide desktop header keeps a static title and the rail in place. ⌘J opens the focused palette.
+  await expect(
+    screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, `) }),
+  ).toHaveCount(0);
+  await expect(browser.locator("#chat-session-rail")).toBeVisible();
+  await browser.keyboard.press("Meta+j");
   await expect(switcher.getByTestId("switcher-pinned-main")).toBeVisible();
   await expect(switcher.getByRole("textbox", "Search bots and sessions")).toBeFocused();
   await browser.keyboard.press("Escape");
   await expect(switcher).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(screen.getByRole("textbox", `Message ${botA.name}`, { exact: true })).toBeFocused();
 
   // Consecutive Ctrl+[ steps across 3 sessions of the same Bot (C -> B -> A) and Ctrl+] returns to B.
   await browser.keyboard.press("Control+[");
@@ -584,10 +587,10 @@ test("Session Switcher opens from the title and supports the Bot Main link, ⌘[
   const sessionD = await createSeededSession(botA.id, "Session Delta");
   const pathD = `/b/${botA.id}/s/${sessionD.id}`;
 
-  await screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, Main chat$`) }).click();
-  await browser
-    .locator(`[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${pathD}"]`)
-    .click();
+  const railSession = browser.locator(`#chat-session-rail a[href="${pathD}"]`);
+
+  await railSession.waitFor();
+  await railSession.click();
   await expect(browser).toHaveURL(pathD);
   await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
 
@@ -1015,9 +1018,7 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
   // The parent Bot's Session Switcher lists the cross-Bot child once and opens it on its
   // executing Bot.
   await app.open(`/b/${parent.id}`);
-  await screen
-    .getByRole("button", { name: new RegExp(`^Switch session: ${parent.name}, Main chat$`) })
-    .click();
+  await browser.keyboard.press("Meta+j");
   const switcher = browser.locator('[data-testid="session-switcher"]');
 
   const childLink = browser.locator(

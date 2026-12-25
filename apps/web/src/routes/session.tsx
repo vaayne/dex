@@ -45,8 +45,8 @@ import { useMarkSeen } from "../lib/session-seen";
 import { useSessionStream } from "../lib/session-stream";
 import { errorText, refreshSessions, refreshBoardAttention } from "../lib/queries";
 import { botModel, findModel } from "../lib/bot";
-import { useApp } from "../lib/app-state";
-import { useAttachments } from "../lib/attachments";
+import { useComposerDraft } from "../lib/app-state";
+import { useDraftAttachments } from "../lib/attachments";
 import { isEventSession, sessionKind, sessionTime } from "../lib/sessions";
 import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
 import { providerKind } from "../components/provider-logo";
@@ -354,10 +354,9 @@ function Session({
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
-  const app = useApp();
-  const [localDraft, setLocalDraft] = useState("");
-  const draft = main ? app.composer.text : localDraft;
-  const setDraft = main ? app.setComposerText : setLocalDraft;
+  const draftState = useComposerDraft(main ? undefined : sessionId);
+  const draft = draftState.text;
+  const setDraft = draftState.setText;
 
   const [jump, setJump] = useState(false);
 
@@ -379,7 +378,7 @@ function Session({
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
   const models = useQuery(listModelsOptions());
-  const files = useAttachments(main);
+  const files = useDraftAttachments(draftState);
 
   const applyDraft = useEffectEvent((text: string, sharedFiles: File[]) => {
     if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));
