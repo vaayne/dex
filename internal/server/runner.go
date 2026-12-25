@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,17 @@ func (h *handler) IssueRunnerCode(ctx context.Context, req api.IssueRunnerCodeRe
 	if h.Runners == nil {
 		return api.IssueRunnerCodedefaultJSONResponse{StatusCode: http.StatusServiceUnavailable, Body: api.Error{Error: "Remote machines are unavailable in this build."}}, nil
 	}
+	var addr string
+	tunnel, err := h.Runners.UsesTailcat(ctx, req.RunnerId)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, runner.ErrRunnerCredential) {
+		return nil, err
+	}
+	if tunnel {
+		addr, err = h.Runners.StartTailcat(ctx, h.tunnelRoutes(), true)
+		if err != nil {
+			return api.IssueRunnerCodedefaultJSONResponse{StatusCode: http.StatusServiceUnavailable, Body: api.Error{Error: "Tailcat unavailable. Check DERP and control storage."}}, nil //nolint:nilerr // Keep private connection details out of API errors.
+		}
+	}
 	code, err := h.Runners.IssueCode(ctx, req.RunnerId)
 	if errors.Is(err, runner.ErrRunnerConflict) {
 		return api.IssueRunnerCodedefaultJSONResponse{StatusCode: http.StatusConflict, Body: api.Error{Error: err.Error()}}, nil
@@ -34,7 +46,7 @@ func (h *handler) IssueRunnerCode(ctx context.Context, req api.IssueRunnerCodeRe
 	if err != nil {
 		return nil, err
 	}
-	return api.IssueRunnerCode200JSONResponse{Code: code}, nil
+	return api.IssueRunnerCode200JSONResponse{Code: code, TailcatAddress: optional(addr)}, nil
 }
 
 func (h *handler) RevokeRunner(ctx context.Context, req api.RevokeRunnerRequestObject) (api.RevokeRunnerResponseObject, error) {
@@ -253,3 +265,36 @@ func (h *handler) machineRelease(w http.ResponseWriter, r *http.Request) {
 
 //go:embed install-machine.sh
 var machineInstaller []byte
+
+func (h *handler) tunnelRoutes() http.Handler {
+	mux := http.NewServeMux()
+	h.machineRoutes(mux, true)
+	return mux
+}
+
+func (h *handler) machineRoutes(mux *http.ServeMux, tunnel bool) {
+	bind := func(pattern string, next http.Handler) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if h.Runners == nil {
+				http.NotFound(w, r)
+				return
+			}
+			selected, err := h.Runners.UsesTailcat(r.Context(), r.PathValue("id"))
+			if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, runner.ErrRunnerCredential) {
+				writeError(w, http.StatusServiceUnavailable, "cannot check machine transport")
+				return
+			}
+			if err != nil || selected != tunnel {
+				writeError(w, http.StatusUnauthorized, "invalid machine")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	bind("POST /machine/{id}/pair", http.HandlerFunc(h.machinePair))
+	bind("GET /machine/{id}/connect", http.HandlerFunc(h.machineConnect))
+	bind("GET /machine/{id}/release/{file}", http.HandlerFunc(h.machineRunnerRelease))
+	if h.CLIMCP != nil {
+		bind("POST /machine/{id}/mcp", h.CLIMCP)
+	}
+}

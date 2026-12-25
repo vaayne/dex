@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Copy, SquareTerminal } from "lucide-react";
 import { issueRunnerCodeMutation } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
-import { machineAddress, machineInstallCommand } from "../lib/runners";
+import { machineAddress, machineInstallCommand, tailcatCommand } from "../lib/runners";
 import { Mono } from "./page";
 import { Button } from "./ui/button";
 import { Failure, Spinner } from "./feedback";
@@ -11,24 +11,33 @@ import { Failure, Spinner } from "./feedback";
 // RunnerInstall shows the one command that connects a machine to Dex. Dex issues the code only
 // for a saved environment, so the caller renders this after the save.
 export function RunnerInstall({
+  tailcat = false,
   runnerId,
   autoIssue = false,
 }: {
+  tailcat?: boolean;
   runnerId: string;
   // autoIssue creates the first command without another click, for a new environment.
   autoIssue?: boolean;
 }) {
   const { notify } = useApp();
-  const [issued, setIssued] = useState<{ code: string } | null>(null);
+  const [issued, setIssued] = useState<{ code: string; tailcatAddress?: string } | null>(null);
 
   // The machine reaches Dex at the address the operator uses for the web UI, so the command
   // needs no address setting: it names the origin of this page.
   const origin = window.location.origin;
-  const command = issued ? machineInstallCommand(origin, runnerId, issued.code) : null;
-  const reachable = machineAddress(origin) !== null;
+
+  const command = issued
+    ? tailcat
+      ? tailcatCommand(runnerId, issued.code, issued.tailcatAddress ?? "")
+      : machineInstallCommand(origin, runnerId, issued.code)
+    : null;
+
+  const reachable = tailcat || machineAddress(origin) !== null;
 
   const issue = useMutation({
     ...issueRunnerCodeMutation(),
+    gcTime: 0,
     onSuccess: (result) => setIssued(result),
   });
 
@@ -43,6 +52,15 @@ export function RunnerInstall({
 
   return (
     <div className="flex flex-col gap-2">
+      {tailcat ? (
+        <p className="text-sm">
+          Install a verified copy of dex-agent that matches Dex. Run the command in a private shell with
+          history disabled. Keep the address secret after the code expires. Leave the agent running.
+        </p>
+      ) : null}
+      {issued && !command ? (
+        <p role="alert">Invalid install command. Check the Runner connection mode.</p>
+      ) : null}
       {command ? (
         <div className="flex flex-col gap-2 text-sm">
           <div className="dark space-y-3 rounded-lg border border-border bg-background p-3 text-foreground">
@@ -68,7 +86,12 @@ export function RunnerInstall({
           </div>
           <p className="text-muted-foreground">
             Run this on the machine within 10 minutes. Work on this Runner can read the install account's
-            files and use its credentials. On Linux, add <Mono>--dedicated</Mono> to use a separate account.
+            files and use its credentials.{" "}
+            {tailcat ? null : (
+              <>
+                On Linux, add <Mono>--dedicated</Mono> to use a separate account.
+              </>
+            )}
           </p>
         </div>
       ) : null}

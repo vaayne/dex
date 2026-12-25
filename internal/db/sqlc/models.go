@@ -539,6 +539,11 @@ type SystemSetting struct {
 	ContextWindow sql.NullInt64 `json:"context_window"`
 }
 
+type TailcatServer struct {
+	ID       int64  `json:"id"`
+	Identity string `json:"identity"`
+}
+
 type Task struct {
 	ID                   string        `json:"id"`
 	AssigneeBotID        string        `json:"assignee_bot_id"`

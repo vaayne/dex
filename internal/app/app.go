@@ -578,7 +578,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	// Queued input of the machine now waits for it.
 	envs.Runners().OnOffline(func(string) { changes.Publish(change.TopicSessions, change.TopicBoard) })
 	sessions.ConfigureCLIMCP(cliMCP)
-	a.handler = server.New(server.Config{
+	a.handler = server.NewWithContext(runCtx, server.Config{
 		CLIMCP:                  cliMCP,
 		WebHandler:              cfg.WebHandler,
 		ChannelWebhooks:         http.HandlerFunc(bots.webhook),

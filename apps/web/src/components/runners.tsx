@@ -13,7 +13,13 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { reassignedBot, saveBot } from "../lib/bot";
-import { runnerAttention, runnerKindBadge, runnerOptionLabel, formatSshTarget } from "../lib/runners";
+import {
+  tailcatPath,
+  runnerAttention,
+  runnerKindBadge,
+  runnerOptionLabel,
+  formatSshTarget,
+} from "../lib/runners";
 import { refreshRunners } from "../lib/queries";
 import { BotAvatarStack } from "./bot-avatar";
 import { Confirm } from "./confirm";
@@ -133,6 +139,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
 
               const metadata = [
                 runnerKindBadge(env),
+                env.config.transport === "tailcat" ? tailcatPath(env.runner) : null,
                 env.kind === "ssh" ? formatSshTarget(env.config) : null,
                 platform,
               ]

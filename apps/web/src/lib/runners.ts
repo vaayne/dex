@@ -88,7 +88,8 @@ export function detectSandboxPreset(cfg: RunnerConfig): SandboxPreset {
 export function runnerKindBadge(env: Pick<Runner, "kind" | "config">): string {
   if (env.kind === "ssh") return "Machine · SSH";
 
-  if (env.kind === "runner") return "Machine · Outbound";
+  if (env.kind === "runner")
+    return env.config.transport === "tailcat" ? "Machine · Tailcat" : "Machine · Outbound";
 
   const preset = detectSandboxPreset(env.config);
 
@@ -222,4 +223,22 @@ export function runnerAttention(
   }
 
   return undefined;
+}
+
+// Keep the shared address and one-time code out of the agent argument list.
+export function tailcatCommand(id: string, code: string, address: string): string | null {
+  if (!runnerIdPattern.test(id) || !/^[A-Za-z0-9]{20,64}$/.test(code) || !/^tc[A-Za-z0-9_-]+$/.test(address))
+    return null;
+
+  return `printf '%s\\n' '${address}' '${code}' | dex-agent enroll -tailcat -mode user -id '${id}' && dex-agent run`;
+}
+
+export function tailcatPath(status: Runner["runner"]): string | null {
+  if (!status?.online) return null;
+
+  if (status.path === "direct") return "Direct UDP";
+
+  if (status.path === "derp") return "DERP relay";
+
+  return "Path unknown";
 }

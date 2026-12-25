@@ -375,3 +375,22 @@ func TestUserMachineRevokeEndsAWaitingCall(t *testing.T) {
 	}
 	t.Logf("artifact: the waiting call ended %s after the revoke", time.Since(start))
 }
+
+func TestUserChoosesMachineTransport(t *testing.T) {
+	t.Parallel()
+	// Given an outbound machine.
+	mgr := runner.NewManager(runner.ManagerConfig{DataDir: t.TempDir()})
+	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
+	// When the operator selects a transport, preserve it or reject the choice.
+	for _, s := range []string{"{}", `{"transport":"tailcat"}`, `{"transport":"other"}`} {
+		got, err := mgr.Normalize(runner.Spec{Kind: runner.KindRunner, Config: s})
+		// Then only the default and Tailcat are valid.
+		if strings.Contains(s, "other") {
+			if !errors.Is(err, runner.ErrInvalidConfig) {
+				t.Error("accepted unknown transport")
+			}
+		} else if err != nil || got != s {
+			t.Errorf("config %s returned %s, %v", s, got, err)
+		}
+	}
+}

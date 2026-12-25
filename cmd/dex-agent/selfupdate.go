@@ -95,11 +95,11 @@ func stageSelfUpdate(ctx context.Context, client *http.Client, cfg device, execu
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	archiveName := fmt.Sprintf("dex-agent_%s_%s_%s.tar.gz", targetVersion, runtime.GOOS, runtime.GOARCH)
-	checksumURL, err := endpoint(cfg.Origin, cfg.RunnerID, "release", "checksums.txt")
+	checksumURL, err := cfg.endpoint("release", "checksums.txt")
 	if err != nil {
 		return "", err
 	}
-	archiveURL, err := endpoint(cfg.Origin, cfg.RunnerID, "release", archiveName)
+	archiveURL, err := cfg.endpoint("release", archiveName)
 	if err != nil {
 		return "", err
 	}

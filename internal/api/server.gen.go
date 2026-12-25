@@ -3113,6 +3113,7 @@ type RunnerConfig struct {
 	Port           *int    `json:"port,omitempty"`
 	Template       *string `json:"template,omitempty"`
 	TimeoutSeconds *int    `json:"timeoutSeconds,omitempty"`
+	Transport      *string `json:"transport,omitempty"`
 	User           *string `json:"user,omitempty"`
 	WorkspaceDir   *string `json:"workspaceDir,omitempty"`
 }
@@ -3180,6 +3181,7 @@ type RunnerStatus struct {
 	CanSelfUpdate    *bool   `json:"canSelfUpdate,omitempty"`
 	Online           bool    `json:"online"`
 	Os               *string `json:"os,omitempty"`
+	Path             *string `json:"path,omitempty"`
 	SelfUpdateReason *string `json:"selfUpdateReason,omitempty"`
 	Version          *string `json:"version,omitempty"`
 }
@@ -19996,7 +19998,8 @@ type IssueRunnerCodeResponseObject interface {
 }
 
 type IssueRunnerCode200JSONResponse struct {
-	Code string `json:"code"`
+	Code           string  `json:"code"`
+	TailcatAddress *string `json:"tailcatAddress,omitempty"`
 }
 
 func (response IssueRunnerCode200JSONResponse) VisitIssueRunnerCodeResponse(w http.ResponseWriter) error {

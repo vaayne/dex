@@ -220,6 +220,9 @@ func (s *Service) UpdateRunner(ctx context.Context, id string, in RunnerInput) (
 	if err != nil {
 		return Runner{}, false, err
 	}
+	if kind == runner.KindRunner && configJSON != saved.Config {
+		return Runner{}, false, fmt.Errorf("%w: machine transport cannot change after creation", ErrInvalid)
+	}
 	// The runtime uses UpdatedAt in environment stamps. Keep it for description-only saves.
 	runtimeChanged := !desc.Valid || name != saved.Name || configJSON != saved.Config || secret != saved.Secret
 	updatedAt := saved.UpdatedAt

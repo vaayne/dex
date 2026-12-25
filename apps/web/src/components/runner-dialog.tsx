@@ -18,12 +18,18 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { refreshRunners } from "../lib/queries";
-import { runnerAttention, slugifyRunnerId, validateRunnerId, validateRunnerName } from "../lib/runners";
+import {
+  tailcatPath,
+  runnerAttention,
+  slugifyRunnerId,
+  validateRunnerId,
+  validateRunnerName,
+} from "../lib/runners";
 import { BotAvatarStack } from "./bot-avatar";
 import { Confirm } from "./confirm";
 import { SettingsDrawer } from "./dialog";
 import { Failure, Spinner } from "./feedback";
-import { Field } from "./form";
+import { Field, RadioSegments } from "./form";
 import { ProbeResultPanel } from "./probe-result-panel";
 import { RunnerDesktop } from "./runner-desktop";
 import { RunnerInstall } from "./runner-install";
@@ -86,6 +92,12 @@ export function RunnerDialog({
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [tried, setTried] = useState(false);
   const [runnerId, setRunnerId] = useState("");
+
+  const [transport, setTransport] = useState<"https" | "tailcat">(
+    existing?.config.transport === "tailcat" ? "tailcat" : "https",
+  );
+
+  const tailcat = transport === "tailcat";
   const [serviceName, setServiceName] = useState(existing?.kind === "runner" ? existing.name : "");
   const [desc, setDesc] = useState(existing?.desc ?? "");
   const [draftTest, setDraftTest] = useState<RunnerTestResult | null>(null);
@@ -178,7 +190,11 @@ export function RunnerDialog({
 
     if (kind === "runner" ? serviceNameError : active.hasErrors) return;
 
-    const fields = kind === "runner" ? { name: serviceName.trim(), kind, config: {} } : active.submitBody();
+    const fields =
+      kind === "runner"
+        ? { name: serviceName.trim(), kind, config: tailcat ? { transport } : {} }
+        : active.submitBody();
+
     const body: RunnerInput = { ...fields, desc };
 
     if (existing) update.mutate({ path: { runnerId: existing.id }, body });
@@ -248,14 +264,20 @@ export function RunnerDialog({
           {liveMachine?.online ? (
             <StatusBadge
               status="done"
-              label={["Machine connected", liveMachine.os, liveMachine.arch, liveMachine.version]
+              label={[
+                "Machine connected",
+                tailcat ? tailcatPath(liveMachine) : null,
+                liveMachine.os,
+                liveMachine.arch,
+                liveMachine.version,
+              ]
                 .filter(Boolean)
                 .join(" · ")}
               className="h-auto self-start whitespace-normal"
             />
           ) : (
             <>
-              <RunnerInstall runnerId={paired.id} autoIssue />
+              <RunnerInstall tailcat={tailcat} runnerId={paired.id} autoIssue />
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner /> Waiting for the machine to connect
               </p>
@@ -270,7 +292,7 @@ export function RunnerDialog({
           autoOpen
         />
       ) : action === "install" && existing ? (
-        <RunnerInstall runnerId={existing.id} />
+        <RunnerInstall tailcat={tailcat} runnerId={existing.id} />
       ) : !kind ? (
         <div className="grid gap-2">
           {(["runner", "ssh", "e2b"] as const).map((key) => {
@@ -317,11 +339,30 @@ export function RunnerDialog({
                   />
                   {liveMachine ? (
                     <span className="text-xs text-muted-foreground">
-                      {[liveMachine.os, liveMachine.arch, liveMachine.version].filter(Boolean).join(" · ")}
+                      {[
+                        liveMachine.os,
+                        liveMachine.arch,
+                        liveMachine.version,
+                        tailcat ? "Tailcat · Experimental" : "HTTPS",
+                        tailcat ? tailcatPath(liveMachine) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   ) : null}
                   <BotAvatarStack bots={users} />
                 </div>
+              ) : null}
+              {kind === "runner" && tailcat && liveMachine?.online && liveMachine.path === "derp" ? (
+                <p className="text-sm text-muted-foreground">
+                  Traffic is encrypted. The relay can limit transfer speed. No action is required.
+                </p>
+              ) : null}
+              {kind === "runner" && tailcat && !liveMachine?.online ? (
+                <p className="text-sm text-muted-foreground">
+                  Dex cannot reach the agent. Check dex-agent and relay access on both machines. Dex never
+                  switches to HTTPS.
+                </p>
               ) : null}
               <div className="flex flex-wrap items-center gap-2">
                 {kind === "runner" ? (
@@ -415,6 +456,24 @@ export function RunnerDialog({
               </Field>
             )}
 
+            {!existing && kind === "runner" ? (
+              <div className="space-y-2">
+                <RadioSegments
+                  label="Connection"
+                  value={transport}
+                  options={[
+                    { label: "HTTPS", value: "https" },
+                    { label: "Tailcat · Experimental", value: "tailcat" },
+                  ]}
+                  onChange={setTransport}
+                />
+                <p className="text-sm text-muted-foreground">
+                  {tailcat
+                    ? "No public Dex URL or VPN required. Both machines need a relay for setup. Public relays have rate limits, no uptime guarantee and can withdraw access. Tailcat tries direct UDP and never switches to HTTPS."
+                    : "Recommended when the machine can reach your Dex HTTPS URL."}
+                </p>
+              </div>
+            ) : null}
             <Field
               label="ID"
               hint={existing ? "Fixed after creation." : "Generated if blank. Fixed after creation."}

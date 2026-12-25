@@ -1,15 +1,51 @@
 # Connect a remote machine
 
 An Outbound Machine runs tools on a host that Dex cannot reach over SSH. The machine opens an
-outbound HTTPS connection to Dex, so it needs no `sshd` and no inbound port.
+connection to Dex, so it needs no `sshd` and no inbound port.
 
-Follow [Deploy an HTTPS entry point](../README.md#deploy-an-https-entry-point)
+HTTPS is the default for new and existing Runners. For HTTPS, follow [Deploy an HTTPS entry point](../README.md#deploy-an-https-entry-point)
 first. Keep Dex authentication enabled on the loopback upstream. The machine
 must trust the proxy certificate through its system CA bundle. The proxy must
 forward WebSocket upgrades on `/machine/`.
 
 A machine runs work as an account of a person by default, so a bot on that machine can read the
 files and the credentials of that person. Use a Machine Runner only with Bots you trust.
+
+## Use Tailcat (experimental)
+
+Choose **Connect a Machine** and select **Tailcat** if the machine cannot reach
+a Dex HTTPS URL. The choice applies to one Runner. To change it, create a new
+Runner. Neither endpoint changes to the other transport on failure.
+
+1. Transfer a verified copy of the matching `dex-agent` binary to the machine.
+   You can use the release archive for your OS and CPU. Verify the archive
+   against the release checksums before you extract it. Put the binary on PATH.
+2. Get the install command in Dex. Use a trusted channel to transfer it.
+   In a private shell with history disabled, run it as the installation user.
+   The command reads the address and code from standard input. It starts
+   `dex-agent run` in the foreground. Use the same account and state directory
+   when you restart the agent or configure a service.
+3. Check the Runner in Dex. Both hosts need access to the same DERP relay
+   for setup. Tailcat uses direct UDP when possible. Otherwise it uses DERP.
+   Public relays have rate limits and no uptime guarantee. The operator can
+   withdraw access. Get network administrator approval on managed networks.
+
+WireGuard authenticates Dex with the server key in the address. The tunnel
+does not use a second TLS certificate. Dex stores the server key, shared
+secret and relay region in control storage. The first enrollment selects
+the region. The agent keeps its address and token in private machine state.
+Protect database backups and the install command. The code expires in
+10 minutes. The shared address does not expire. Revocation ends the session
+and invalidates the machine token. It cannot remove a shared address from a
+machine. To replace a compromised address, revoke all Tailcat enrollments,
+stop Dex, back up control storage, remove the singleton row from
+`tailcat_server`, restart Dex and enroll each machine again.
+
+If the Runner is offline, check the agent log and relay access on both hosts.
+Dex cannot determine the cause of a remote outage from a missing session.
+Self-update uses the tunnel. If a Tailcat wire change prevents setup,
+transfer a verified matching agent again. The HTTPS installer below only
+applies to HTTPS Runners.
 
 ## Put Dex behind HTTPS
 

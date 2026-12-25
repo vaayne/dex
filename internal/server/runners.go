@@ -234,6 +234,9 @@ func (h *handler) runnerView(env settings.Runner) (api.Runner, error) {
 			SelfUpdateReason: optional(st.SelfUpdateReason),
 		}
 		if st.Online {
+			if deref(cfg.Transport) == "tailcat" {
+				runnerStatus.Path = optional(h.Runners.TailcatPath(env.ID))
+			}
 			runnerStatus.CanSelfUpdate = new(st.CanSelfUpdate)
 		}
 		out.Runner = &runnerStatus
