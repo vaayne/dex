@@ -59,8 +59,10 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"LocalStartFailed":   {"reason"},
-	"NavExternalMessage": {"host"},
+	"TrayHotKeyTaken":       {"label", "key"},
+	"TrayHotKeyUnsupported": {"label", "key"},
+	"LocalStartFailed":      {"reason"},
+	"NavExternalMessage":    {"host"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -68,9 +70,11 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts              map[string]string
-	LocalStartFailed   func(reason string) string
-	NavExternalMessage func(host string) string
+	Texts                 map[string]string
+	TrayHotKeyTaken       func(label string, key string) string
+	TrayHotKeyUnsupported func(label string, key string) string
+	LocalStartFailed      func(reason string) string
+	NavExternalMessage    func(host string) string
 }
 
 var supplyMu sync.Mutex
@@ -340,6 +344,8 @@ func textFor(cx *core.Scope, i int) string {
 // Register the catalog's message schema for runtime partial merges.
 func init() {
 	Catalog.Define(keyOfText[:],
+		i18n.MessageSpec{Key: "trayHotKeyTaken", Params: []i18n.Param{{Name: "label", Kind: i18n.ParamString}, {Name: "key", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "trayHotKeyUnsupported", Params: []i18n.Param{{Name: "label", Kind: i18n.ParamString}, {Name: "key", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "localStartFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "navExternalMessage", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 	)
@@ -375,6 +381,12 @@ func Supply(lang string, t Translation) {
 		maps.Copy(next, *old)
 	}
 	s := next[lang]
+	if t.TrayHotKeyTaken != nil {
+		s.TrayHotKeyTaken = t.TrayHotKeyTaken
+	}
+	if t.TrayHotKeyUnsupported != nil {
+		s.TrayHotKeyUnsupported = t.TrayHotKeyUnsupported
+	}
 	if t.LocalStartFailed != nil {
 		s.LocalStartFailed = t.LocalStartFailed
 	}
@@ -415,6 +427,92 @@ func TrayShow(cx *core.Scope) string { return textFor(cx, textTrayShow) }
 
 // TrayShow is the package's TrayShow in the language of msgs.
 func (msgs Messages) TrayShow() string { return msgs.text(textTrayShow) }
+
+// TrayHotKeyTaken says "{label} ({key} is in use)"
+// in the language the app shows under cx.
+func TrayHotKeyTaken(cx *core.Scope, label string, key string) string {
+	return For(cx).TrayHotKeyTaken(label, key)
+}
+
+// TrayHotKeyTaken is the package's TrayHotKeyTaken in the language of msgs.
+func (msgs Messages) TrayHotKeyTaken(label string, key string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayHotKeyTaken(label, key))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayHotKeyTaken", label, key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayHotKeyTaken; f != nil {
+					return f(label, key)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayHotKeyTaken", label, key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayHotKeyTaken; f != nil {
+					return f(label, key)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(label) + " (" + msgs.arg(key) + " is in use)"
+		}
+	}
+}
+
+// TrayHotKeyUnsupported says "{label} ({key} is unavailable)"
+// in the language the app shows under cx.
+func TrayHotKeyUnsupported(cx *core.Scope, label string, key string) string {
+	return For(cx).TrayHotKeyUnsupported(label, key)
+}
+
+// TrayHotKeyUnsupported is the package's TrayHotKeyUnsupported in the language of msgs.
+func (msgs Messages) TrayHotKeyUnsupported(label string, key string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayHotKeyUnsupported(label, key))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayHotKeyUnsupported", label, key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayHotKeyUnsupported; f != nil {
+					return f(label, key)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayHotKeyUnsupported", label, key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayHotKeyUnsupported; f != nil {
+					return f(label, key)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(label) + " (" + msgs.arg(key) + " is unavailable)"
+		}
+	}
+}
 
 // TraySwitchWorkspace says "Switch Workspace"
 // in the language the app shows under cx.

@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/vaayne/dex/apps/assets"
 	"github.com/vaayne/dex/apps/native/locales"
 	"github.com/vaayne/dex/internal/artifact"
 )
@@ -15,6 +16,7 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 	if w == nil {
 		return
 	}
+	rememberMacWindowFrame(cx, w)
 	w.OnClosing(cx, func(c *core.WindowClosing) {
 		c.Cancel()
 		w.Hide()
@@ -76,14 +78,18 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 			}},
 		})
 	})
+	showHotKey := desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
+	quickAskHotKey := desktop.RegisterHotKey(cx, "ctrl+alt+meta+space", toggleQuickAsk)
+	const trayName = "Dex"
 	desktop.NewTray(cx, desktop.TrayOptions{
-		Title:   "Dex",
-		Tooltip: "Dex",
-		OnClick: showWindow,
+		Icon:     assets.DexTrayPNG,
+		Template: true,
+		Tooltip:  trayName,
+		OnClick:  showWindow,
 		Menu: func() []core.MenuItem {
 			items := []core.MenuItem{
-				{Label: locales.TrayShow(cx), OnSelect: showWindow},
-				{Label: locales.QuickAskMenu(cx), OnSelect: toggleQuickAsk},
+				{Label: trayHotKeyLabel(cx, locales.TrayShow(cx), "⌃⌥⌘D", showHotKey.State()), OnSelect: showWindow},
+				{Label: trayHotKeyLabel(cx, locales.QuickAskMenu(cx), "⌃⌥⌘Space", quickAskHotKey.State()), OnSelect: toggleQuickAsk},
 				{Label: locales.TraySwitchWorkspace(cx), OnSelect: switchWorkspace},
 			}
 			if canCheckAppUpdates(cx) {
@@ -94,8 +100,18 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 			})
 		},
 	})
-	desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
-	desktop.RegisterHotKey(cx, "ctrl+alt+meta+space", toggleQuickAsk)
+	nameMacTray(cx, trayName)
+}
+
+func trayHotKeyLabel(cx *core.Scope, label, key string, state desktop.HotKeyState) string {
+	switch state {
+	case desktop.HotKeyTaken:
+		return locales.TrayHotKeyTaken(cx, label, key)
+	case desktop.HotKeyUnsupported:
+		return locales.TrayHotKeyUnsupported(cx, label, key)
+	case desktop.HotKeyPending, desktop.HotKeyRegistered:
+	}
+	return label
 }
 
 func openDesktopArtifact(cx *core.Scope, target string, local *localWorkspace, msg hostMessage) {
