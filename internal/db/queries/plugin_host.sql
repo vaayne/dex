@@ -39,6 +39,9 @@ UPDATE event_subscriptions SET name = @name, enabled = @enabled, config = @confi
     mode = @mode, interval_seconds = @interval_seconds, notify_bot_id = @notify_bot_id, generation = generation + 1
 WHERE id = @id AND bot_id = @bot_id RETURNING *;
 
+-- name: SetEventSubscriptionPollCursor :execrows
+UPDATE event_subscriptions SET poll_cursor = @poll_cursor WHERE id = @id;
+
 -- name: GetEventSubscriptionEventSession :one
 -- The stable channel key also locates the read-only Session after subscription deletion.
 SELECT * FROM sessions WHERE channel_key GLOB 'event:*'

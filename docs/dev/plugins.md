@@ -64,7 +64,11 @@ Search times use Unix milliseconds. Read offsets count Unicode characters.
 4. Enable the subscription. The default `collect` mode saves messages
    without notifications. Select `realtime` or `scheduled` to send new
    Events to this Bot's Event Session for triage. Dex skips collected
-   history and the first sync of each mailbox generation.
+   history and the first sync of each mailbox generation. Switching from
+   `collect` to notification modes reads the mailbox boundary before
+   saving, so earlier collected messages stay silent and later messages
+   notify once. A missing password or unreachable mailbox rejects the
+   switch.
 5. Grant `email_accounts`, `email_search` and `email_read` in the Bot's
    **Integrations**. A Session or Automation can list accounts, search one
    account by sender, subject or body, and read a result. Pass the

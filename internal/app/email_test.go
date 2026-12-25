@@ -324,3 +324,183 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 		t.Fatal("mail retained after deletion")
 	}
 }
+
+func TestUserEnablesMailNotificationsWithoutReplayingCollectedMessages(t *testing.T) {
+	t.Parallel()
+	// Given an account with a completed collect baseline.
+	f := localMail(t)
+	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+	d := startDexWith(t, cfg)
+	conn := controlWriteDB(t, cfg.DataDir)
+	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email"), ToolScope: &api.PluginToolScope{Shared: true}}, nil)
+	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: true}, nil)
+	const base = "/api/settings/events"
+	work := imapmemserver.NewUser("work", "synthetic-mail-password")
+	if err := work.Create("INBOX", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.server.AddUser(work)
+	config := api.PluginConfig{"imapHost": "example.com", "imapPort": 993, "imapSecurity": "tls", "smtpHost": "example.com", "smtpPort": 587, "smtpSecurity": "starttls", "from": "work@example.com", "username": "work"}
+	var a api.EventSubscription
+	d.must(t, http.MethodPost, base, api.CreateEventSubscriptionInput{Plugin: "email", BotId: "default", Name: "work", Config: config}, &a, http.StatusCreated)
+	d.must(t, http.MethodPut, base+"/"+a.Id+"/secrets/password", map[string]string{"value": "synthetic-mail-password"}, nil, http.StatusNoContent)
+	change := func(enabled bool, mode api.EventSubscriptionProcessingMode) {
+		t.Helper()
+		d.must(t, http.MethodPut, base+"/"+a.Id, api.EventSubscriptionSettings{Name: a.Name, Enabled: enabled, Config: a.Config, Processing: &api.EventSubscriptionProcessing{Mode: mode}}, nil)
+	}
+	synced := func(n int) {
+		t.Helper()
+		eventually(t, "saved messages", func() (bool, any) {
+			var sub api.EventSubscription
+			d.must(t, http.MethodGet, base+"/"+a.Id, nil, &sub)
+			got := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id)
+			return got == n, fmt.Sprintf("got %d want %d, error %v", got, n, sub.LastError)
+		})
+	}
+	setPolledAt := func(value any) {
+		t.Helper()
+		if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=? WHERE id=?", value, a.Id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedMail(t, work, "baseline", "existing message")
+	change(true, "collect")
+	synced(1)
+	d.setModel(t, "echo")
+
+	// When mail A arrives while notification is off, and the Owner turns it on before any poll,
+	// then mail B arrives before the next poll.
+	setPolledAt(time.Now().Add(24 * time.Hour).UnixMilli())
+	seedMail(t, work, "collected A", "A body")
+	change(true, "realtime")
+	seedMail(t, work, "new B", "B body")
+	setPolledAt(nil)
+	synced(3)
+
+	// Then A and B are searchable, A stays quiet, and B notifies exactly once.
+	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='collected A'", a.Id); got != 0 {
+		t.Fatalf("collected A notified %d times", got)
+	}
+	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='new B'", a.Id); got != 1 {
+		t.Fatalf("new B notified %d times, want 1 (collected A events: %d)", got, count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='collected A'", a.Id))
+	}
+	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received'", a.Id); got != 1 {
+		t.Fatalf("total received events = %d, want 1", got)
+	}
+	eventually(t, "one Event Session notification", func() (bool, any) {
+		n := count(t, conn, "SELECT count(*) FROM submissions s JOIN sessions c ON c.id=s.session_id WHERE s.source='event' AND c.bot_id='default' AND c.channel_key=?", "event:"+a.Id)
+		return n == 1, n
+	})
+	waitToolReload(t, d)
+	sid := d.mainSession(t)
+	if got := taskTool(t, d, sid, "email_search", map[string]any{"account": a.Id, "query": "collected A"}); !strings.Contains(got, "collected A") {
+		t.Fatalf("collected A is not searchable: %s", got)
+	}
+	if got := taskTool(t, d, sid, "email_search", map[string]any{"account": a.Id, "query": "new B"}); !strings.Contains(got, "new B") {
+		t.Fatalf("new B is not searchable: %s", got)
+	}
+	assertQuietAndNotified := func() {
+		t.Helper()
+		if got := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id); got != 3 {
+			t.Fatalf("saved messages after retry = %d, want 3", got)
+		}
+		if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received'", a.Id); got != 1 {
+			t.Fatalf("received events after retry = %d, want 1", got)
+		}
+		if got := count(t, conn, "SELECT count(*) FROM submissions s JOIN sessions c ON c.id=s.session_id WHERE s.source='event' AND c.bot_id='default' AND c.channel_key=?", "event:"+a.Id); got != 1 {
+			t.Fatalf("Event Session submissions after retry = %d, want 1", got)
+		}
+	}
+
+	// A retry poll and a restart neither drop the saved messages nor notify twice.
+	if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=NULL, last_run=1 WHERE id=?", a.Id); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "retry poll", func() (bool, any) {
+		lastRun := count(t, conn, "SELECT last_run FROM event_subscriptions WHERE id=?", a.Id)
+		return lastRun > 1, lastRun
+	})
+	assertQuietAndNotified()
+	d.stop()
+	d = startDexWith(t, cfg)
+	conn = controlWriteDB(t, cfg.DataDir)
+	if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=NULL, last_run=1 WHERE id=?", a.Id); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "poll after restart", func() (bool, any) {
+		lastRun := count(t, conn, "SELECT last_run FROM event_subscriptions WHERE id=?", a.Id)
+		return lastRun > 1, lastRun
+	})
+	assertQuietAndNotified()
+}
+
+func TestUserKeepsMailCollectionWhenNotificationBoundaryIsUnavailable(t *testing.T) {
+	t.Parallel()
+	// Given a completed collect baseline with one new uncollected message.
+	f := localMail(t)
+	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+	d := startDexWith(t, cfg)
+	conn := controlWriteDB(t, cfg.DataDir)
+	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email"), ToolScope: &api.PluginToolScope{Shared: true}}, nil)
+	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: true}, nil)
+	const base = "/api/settings/events"
+	work := imapmemserver.NewUser("work", "synthetic-mail-password")
+	if err := work.Create("INBOX", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.server.AddUser(work)
+	config := api.PluginConfig{"imapHost": "example.com", "imapPort": 993, "imapSecurity": "tls", "smtpHost": "example.com", "smtpPort": 587, "smtpSecurity": "starttls", "from": "work@example.com", "username": "work"}
+	var a api.EventSubscription
+	d.must(t, http.MethodPost, base, api.CreateEventSubscriptionInput{Plugin: "email", BotId: "default", Name: "work", Config: config}, &a, http.StatusCreated)
+	d.must(t, http.MethodPut, base+"/"+a.Id+"/secrets/password", map[string]string{"value": "synthetic-mail-password"}, nil, http.StatusNoContent)
+	change := func(mode api.EventSubscriptionProcessingMode) (int, string) {
+		t.Helper()
+		return d.call(t, http.MethodPut, base+"/"+a.Id, api.EventSubscriptionSettings{Name: a.Name, Enabled: true, Config: a.Config, Processing: &api.EventSubscriptionProcessing{Mode: mode}})
+	}
+	synced := func(n int) {
+		t.Helper()
+		eventually(t, "saved messages", func() (bool, any) {
+			var sub api.EventSubscription
+			d.must(t, http.MethodGet, base+"/"+a.Id, nil, &sub)
+			got := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id)
+			return got == n, fmt.Sprintf("got %d want %d, error %v", got, n, sub.LastError)
+		})
+	}
+	seedMail(t, work, "baseline", "existing message")
+	if status, raw := change("collect"); status != http.StatusOK {
+		t.Fatalf("enable collect: %d %s", status, raw)
+	}
+	synced(1)
+	d.setModel(t, "echo")
+	if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=? WHERE id=?", time.Now().Add(24*time.Hour).UnixMilli(), a.Id); err != nil {
+		t.Fatal(err)
+	}
+	seedMail(t, work, "collected A", "A body")
+
+	// When the boundary read fails, the mode stays collect.
+	f.failAt.Store(1)
+	if status, raw := change("realtime"); status != http.StatusBadRequest {
+		t.Fatalf("enable realtime without a boundary read = %d %s", status, raw)
+	}
+	var current api.EventSubscription
+	d.must(t, http.MethodGet, base+"/"+a.Id, nil, &current)
+	if current.Processing.Mode != "collect" {
+		t.Fatalf("mode changed after the boundary read failed: %s", current.Processing.Mode)
+	}
+
+	// When the mailbox is reachable again, the boundary includes A and the next message B notifies.
+	if status, raw := change("realtime"); status != http.StatusOK {
+		t.Fatalf("retry realtime: %d %s", status, raw)
+	}
+	seedMail(t, work, "new B", "B body")
+	if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=NULL WHERE id=?", a.Id); err != nil {
+		t.Fatal(err)
+	}
+	synced(3)
+	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='collected A'", a.Id); got != 0 {
+		t.Fatalf("collected A notified %d times", got)
+	}
+	if got := count(t, conn, "SELECT count(*) FROM events WHERE subscription_id=? AND event_type='email.received' AND title='new B'", a.Id); got != 1 {
+		t.Fatalf("new B notified %d times, want 1", got)
+	}
+}

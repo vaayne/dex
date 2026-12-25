@@ -26,10 +26,81 @@ type mailCursor struct {
 	QuietThrough imap.UID
 }
 
+type mailBoundary struct {
+	Validity uint32
+	Last     imap.UID
+}
+
 const (
 	mailPage  = 20
 	mailBytes = 512 << 10
 )
+
+// openMailbox connects, verifies TLS, logs in, and opens INBOX read-only.
+// The caller must run cleanup when done; ctx also bounds a canceled connection.
+func (s *Service) openMailbox(ctx context.Context, a mailAccount, password string) (*imapclient.Client, *imap.SelectData, func(), error) {
+	conn, upgrade, closeConn, err := s.MailNetwork.connect(ctx, a.IMAPHost, a.IMAPPort, a.IMAPSecurity)
+	if err != nil {
+		return nil, nil, nil, errors.New("IMAP connection failed")
+	}
+	var c *imapclient.Client
+	if upgrade != nil {
+		c, err = imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: upgrade})
+		if err != nil {
+			closeConn()
+			return nil, nil, nil, errors.New("IMAP STARTTLS failed")
+		}
+	} else {
+		c = imapclient.New(conn, nil)
+	}
+	cleanup := func() {
+		_ = c.Close()
+		closeConn()
+	}
+	if c.Login(a.Username, password).Wait() != nil {
+		cleanup()
+		return nil, nil, nil, errors.New("IMAP login failed")
+	}
+	box, err := c.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait()
+	if err != nil || box.UIDValidity == 0 || box.UIDNext == 0 {
+		cleanup()
+		return nil, nil, nil, errors.New("cannot open IMAP INBOX")
+	}
+	return c, box, cleanup, nil
+}
+
+// readMailBoundary reads the current last UID without changing mailbox flags.
+func (s *Service) readMailBoundary(ctx context.Context, a mailAccount, password string) (mailBoundary, error) {
+	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
+	_, box, cleanup, err := s.openMailbox(ctx, a, password)
+	if err != nil {
+		return mailBoundary{}, err
+	}
+	defer cleanup()
+	return mailBoundary{Validity: box.UIDValidity, Last: box.UIDNext - 1}, nil
+}
+
+// quietMailCursor marks messages already present at the notification switch silent,
+// keeping older collected messages quiet while messages arriving later still notify.
+func quietMailCursor(raw sql.NullString, boundary mailBoundary) (sql.NullString, error) {
+	if !raw.Valid || raw.String == "" {
+		return raw, nil
+	}
+	var cursor mailCursor
+	if err := json.Unmarshal([]byte(raw.String), &cursor); err != nil {
+		return raw, errors.New("invalid mailbox cursor")
+	}
+	if cursor.Validity == 0 || cursor.Validity != boundary.Validity {
+		return raw, nil
+	}
+	cursor.QuietThrough = max(cursor.QuietThrough, boundary.Last)
+	data, err := json.Marshal(cursor)
+	if err != nil {
+		return raw, err
+	}
+	return sql.NullString{String: string(data), Valid: true}, nil
+}
 
 func (s *Service) pollMail(ctx context.Context, sub sqlc.EventSubscription, in callInput, raw sql.NullString) (pollEffect, error) {
 	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
@@ -43,28 +114,11 @@ func (s *Service) pollMail(ctx context.Context, sub sqlc.EventSubscription, in c
 	if err != nil || in.secrets["password"] == "" {
 		return page, errors.New("check the mail account and password")
 	}
-	conn, upgrade, closeConn, err := s.MailNetwork.connect(ctx, a.IMAPHost, a.IMAPPort, a.IMAPSecurity)
+	c, box, cleanup, err := s.openMailbox(ctx, a, in.secrets["password"])
 	if err != nil {
-		return page, errors.New("IMAP connection failed")
+		return page, err
 	}
-	defer closeConn()
-	var c *imapclient.Client
-	if upgrade != nil {
-		c, err = imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: upgrade})
-		if err != nil {
-			return page, errors.New("IMAP STARTTLS failed")
-		}
-	} else {
-		c = imapclient.New(conn, nil)
-	}
-	defer func() { _ = c.Close() }()
-	if c.Login(a.Username, in.secrets["password"]).Wait() != nil {
-		return page, errors.New("IMAP login failed")
-	}
-	box, err := c.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait()
-	if err != nil || box.UIDValidity == 0 || box.UIDNext == 0 {
-		return page, errors.New("cannot open IMAP INBOX")
-	}
+	defer cleanup()
 	end := box.UIDNext - 1
 	if cursor.Validity != box.UIDValidity {
 		page.resetMailbox = true

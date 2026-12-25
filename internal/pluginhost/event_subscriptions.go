@@ -227,11 +227,13 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	if err := checkConfig(m.Events.Config.Schema, settings.Config); err != nil {
 		return out, invalid(err.Error())
 	}
+	var emailAccount mailAccount
 	if pkg == s.builtins["email"] {
 		account, err := mailConfig(settings.Config)
 		if err != nil {
 			return out, err
 		}
+		emailAccount = account
 		if id != "" {
 			var prior mailAccount
 			if json.Unmarshal([]byte(previous.Config), &prior) != nil || prior != account {
@@ -282,6 +284,25 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	config, err := json.Marshal(settings.Config)
 	if err != nil {
 		return out, err
+	}
+	var quietBoundary *mailBoundary
+	if pkg == s.builtins["email"] && id != "" {
+		wasNotifying := previous.Enabled != 0 && previous.Mode != "collect"
+		notifying := settings.Enabled && mode != "collect"
+		if !wasNotifying && notifying {
+			secrets, err := s.subscriptionSecrets(ctx, id)
+			if err != nil {
+				return out, err
+			}
+			if secrets["password"] == "" {
+				return out, invalid("set the mailbox password before enabling notifications")
+			}
+			boundary, err := s.readMailBoundary(ctx, emailAccount, secrets["password"])
+			if err != nil {
+				return out, invalid("cannot read the mailbox before enabling notifications")
+			}
+			quietBoundary = &boundary
+		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -379,6 +400,15 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		})
 		if err != nil {
 			return out, err
+		}
+		if quietBoundary != nil {
+			cursor, err := quietMailCursor(previous.PollCursor, *quietBoundary)
+			if err != nil {
+				return out, err
+			}
+			if err := affected(q.SetEventSubscriptionPollCursor(ctx, sqlc.SetEventSubscriptionPollCursorParams{ID: id, PollCursor: cursor})); err != nil {
+				return out, err
+			}
 		}
 	}
 	if target.Valid {

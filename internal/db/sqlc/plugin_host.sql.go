@@ -642,6 +642,23 @@ func (q *Queries) ListSharedPluginTools(ctx context.Context, pluginName string) 
 	return items, nil
 }
 
+const setEventSubscriptionPollCursor = `-- name: SetEventSubscriptionPollCursor :execrows
+UPDATE event_subscriptions SET poll_cursor = ?1 WHERE id = ?2
+`
+
+type SetEventSubscriptionPollCursorParams struct {
+	PollCursor sql.NullString `json:"poll_cursor"`
+	ID         string         `json:"id"`
+}
+
+func (q *Queries) SetEventSubscriptionPollCursor(ctx context.Context, arg SetEventSubscriptionPollCursorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setEventSubscriptionPollCursor, arg.PollCursor, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setEventSubscriptionPreferences = `-- name: SetEventSubscriptionPreferences :execrows
 UPDATE event_subscriptions SET preferences = ?1 WHERE id = ?2
 `
