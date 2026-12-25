@@ -336,10 +336,58 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   expect(strip.buttonHeight).toBeLessThanOrEqual(40);
   expect(strip.inside).toBe(true);
   expect(strip.scrollable).toBe(true);
-  const last = options.last();
-  await last.click({ timeout: 5000 });
-  await expect(last).toHaveAttribute("aria-pressed", "true");
-  await expect(switcher.getByRole("textbox")).toBeFocused();
+  await browser.keyboard.press("Escape");
+  await expect(switcher).toBeHidden();
+
+  // Start at All. Locator clicks can scroll a clipped Bot into view.
+  async function clickVisible(button: typeof scope) {
+    const box = (await button.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+
+    const hit = await browser.evaluate(
+      (point) =>
+        document.elementFromPoint(point.x, point.y)?.closest("button")?.getAttribute("aria-label") ?? null,
+      { x, y },
+    );
+
+    expect(hit).toBe(await button.getAttribute("aria-label"));
+    await browser.mouse.move(x, y);
+    await browser.mouse.down();
+    await browser.mouse.up();
+  }
+
+  async function pageTo(target: typeof scope, direction: "left" | "right") {
+    const arrow = switcher.getByRole("button", `Scroll bots ${direction}`);
+    await expect(arrow).toBeVisible();
+    const bounds = (await scope.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const box = (await target.boundingBox())!;
+
+        if (box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width) return true;
+
+        await clickVisible(arrow);
+
+        return false;
+      })
+      .toBe(true);
+    await clickVisible(target);
+    await expect(target).toHaveAttribute("aria-pressed", "true");
+    await expect(switcher.getByRole("textbox")).toBeFocused();
+  }
+
+  await clickVisible(screen.getByRole("button", "Search bots and sessions"));
+  const all = scope.getByRole("button", "Show all bots");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  const end = scope.getByRole("button").last();
+  const endName = (await end.textContent())!;
+  const pinned = switcher.getByTestId("switcher-pinned-main");
+  await pageTo(end, "right");
+  await expect(pinned).toContainText(endName);
+  await pageTo(all, "left");
+  await expect(pinned).toContainText(first.name);
+  await expect(switcher.getByRole("link", /^All sessions · /)).toHaveAttribute("href", "/sessions");
   await browser.keyboard.press("Escape");
   await expect(switcher).toBeHidden();
 
@@ -359,6 +407,7 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
+  const last = options.last();
   await last.click({ timeout: 5000 });
   await expect(last).toHaveAttribute("aria-pressed", "true");
   await expect(switcher.getByRole("textbox")).toBeFocused();

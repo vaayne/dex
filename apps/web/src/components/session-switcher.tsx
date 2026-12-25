@@ -1,8 +1,27 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { defaultFilter } from "cmdk";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, CheckCheck, ChevronRight, GitBranch, LayoutGrid, Plus, Search, X } from "lucide-react";
+import {
+  Check,
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  GitBranch,
+  LayoutGrid,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import {
   listBotsOptions,
   listSessionsOptions,
@@ -39,6 +58,7 @@ import { useNewSession } from "./bot-navigation";
 import { WorkspaceResults, workspaceMatches } from "./search-results";
 import { Failure, Loading } from "./feedback";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
+import { IconButton } from "./icon-button";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { StatusBadge } from "./ui/status-badge";
@@ -58,6 +78,83 @@ const linkClass =
 
 function revealScope(button: HTMLButtonElement | null) {
   button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function BotScope({ mobile, children }: { mobile: boolean; children: ReactNode }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+
+  useLayoutEffect(() => {
+    const viewport = strip.current;
+
+    if (!viewport) return;
+
+    const row = viewport.firstElementChild!;
+
+    const update = () => {
+      setCanLeft(viewport.scrollLeft > 0);
+      setCanRight(viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 0.5);
+    };
+
+    const resize = new ResizeObserver(() => {
+      // Compare with the full bar so the arrows cannot cause their own overflow.
+      setOverflow(row.clientWidth > viewport.parentElement!.clientWidth);
+      revealScope(row.querySelector('button[aria-pressed="true"]'));
+      update();
+    });
+
+    resize.observe(viewport);
+    resize.observe(row);
+    viewport.addEventListener("scroll", update);
+
+    return () => {
+      resize.disconnect();
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  if (mobile) {
+    return (
+      <div
+        role="group"
+        aria-label="Bot scope"
+        className="flex max-h-35 min-w-0 flex-wrap justify-center gap-1 overflow-y-auto overscroll-contain p-1 [scrollbar-width:none]"
+      >
+        {children}
+      </div>
+    );
+  }
+
+  function scroll(direction: number) {
+    const viewport = strip.current!;
+    // Overlap each page so a Bot at the edge is fully visible on the next page.
+    viewport.scrollBy({ left: direction * viewport.clientWidth * 0.7 });
+  }
+
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      {overflow && (
+        <IconButton label="Scroll bots left" disabled={!canLeft} onClick={() => scroll(-1)}>
+          <ChevronLeft className="size-4" aria-hidden />
+        </IconButton>
+      )}
+      <div
+        ref={strip}
+        role="group"
+        aria-label="Bot scope"
+        className="min-w-0 flex-1 overflow-x-auto overscroll-contain [scrollbar-width:none]"
+      >
+        <div className="flex w-max items-center gap-1 p-0.5">{children}</div>
+      </div>
+      {overflow && (
+        <IconButton label="Scroll bots right" disabled={!canRight} onClick={() => scroll(1)}>
+          <ChevronRight className="size-4" aria-hidden />
+        </IconButton>
+      )}
+    </div>
+  );
 }
 
 function StatusDot({ meta }: { meta: SwitcherStatusMeta }) {
@@ -572,15 +669,7 @@ export function SessionSwitcherPanel({
             </Button>
           ) : null}
         </div>
-        <div
-          role="group"
-          aria-label="Bot scope"
-          className={
-            mobile
-              ? "flex max-h-35 min-w-0 flex-wrap justify-center gap-1 overflow-y-auto overscroll-contain p-1 [scrollbar-width:none]"
-              : "flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto overscroll-contain p-0.5 [scrollbar-width:none]"
-          }
-        >
+        <BotScope mobile={mobile}>
           <Button
             type="button"
             variant="ghost"
@@ -653,7 +742,7 @@ export function SessionSwitcherPanel({
               </Button>
             );
           })}
-        </div>
+        </BotScope>
       </div>
       <span className="sr-only" aria-live="polite">
         {active?.label}
