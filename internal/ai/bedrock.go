@@ -44,6 +44,18 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 	if o.TemperatureSet {
 		config["temperature"] = o.Temperature
 	}
+	maxTokens := cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)
+	if model.ProviderMeta.Reasoning && o.Thinking != "" {
+		budget, adjustedMax := anthropicThinkingBudget(o.Thinking, maxTokens)
+		if budget > 0 {
+			if o.MaxTokens > 0 || adjustedMax != maxTokens {
+				config["maxTokens"] = adjustedMax
+			}
+			payload["additionalModelRequestFields"] = JSONObject{
+				"thinking": JSONObject{"type": "enabled", "budget_tokens": budget},
+			}
+		}
+	}
 	if len(config) > 0 {
 		payload["inferenceConfig"] = config
 	}

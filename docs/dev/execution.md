@@ -33,24 +33,29 @@ queued inputs that Stop removed. Withdrawn entries contribute no model text.
 The engine does not import the HTTP API package. Frontend `Item`, `Event`,
 `Retry`, and `History` types live in the engine and keep the HTTP JSON field
 names. JSON encoding occurs at the HTTP boundary. The engine has no internal
-serialized protocol or backend subprocess. The plugin host uses PiG code mode
-only for plugin scripts.
+serialized protocol or backend subprocess. The plugin host uses the native
+Go code mode sandbox (`internal/codemode`) only for plugin scripts.
 
-Dex pins PiG. When you change the version, check the model, tool,
-cancellation, and storage boundaries because provider and SDK behavior can change.
+Dex embeds its own Go durable runtime (`internal/durable`, `internal/ai`,
+`internal/codemode`) instead of an external PiG module. Opening a bot harness
+is a two-step lifecycle: `OpenHarness` loads persisted SQLite state without
+starting the task scheduler, `Bots` withdraws pending inputs and marks
+isolated conversations aborted, and only then calls `Resume` so unisolated
+work can run.
 
 ## Tool registration
 
 Business packages define the tool schemas, prompt sections, and handlers.
 Use native extension descriptors and the engine tool call context.
-`internal/app` supplies these extensions when the engine opens or reloads an
-bot. The engine registers them before PiG can resume work. The app selects
-optional extensions by name before native input admission. Keep the existing
-extension names because PiG saves them with sessions. In a new prompt
-baseline, Dex puts the extension guide and skill list before the memory
-indexes. Project, Runner, and memory provenance sections follow the indexes.
-PiG keeps section positions from an existing baseline until it writes a new
-one. Interactive turns have one role section: Main, work, or Child.
+`internal/app` supplies these extensions when the engine opens or reloads a
+bot. The engine registers them before calling `Resume` on the harness. The app
+selects optional extensions by name before native input admission. Keep the
+existing extension names because the durable runtime saves them with sessions.
+In a new prompt baseline, Dex puts the extension guide and skill list before
+the memory indexes. Project, Runner, and memory provenance sections follow the
+indexes. The durable runtime keeps section positions from an existing baseline
+until it writes a new one. Interactive turns have one role section: Main, work,
+or Child.
 
 Native Deferred registration supplies selected Plugin Tools to the model and
 code mode. Connected CLI tool descriptors bind to those same registrations.
@@ -60,7 +65,8 @@ discovery, eligible turns, and authorization.
 
 `engine.BindTool` gives a tool its execution session and operation key. The tool
 can resolve the initiating request and the other inputs in the run. The engine
-owns the PiG lookups. Business storage and authorization stay in each handler.
+owns the durable runtime lookups. Business storage and authorization stay in
+each handler.
 
 ## Session Processes
 

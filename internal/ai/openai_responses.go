@@ -50,7 +50,14 @@ func streamOpenAIResponses(ctx context.Context, model *Model, t TranscriptContex
 				}
 			}
 		case ToolResultMessage:
-			input = append(input, JSONObject{"type": "function_call_output", "call_id": message.ToolCallID, "output": ContentText(message.Content)})
+			var output any = ContentText(message.Content)
+			for _, block := range message.Content {
+				if _, isImage := block.(ImageContent); isImage {
+					output = responseUserBlocks(message.Content)
+					break
+				}
+			}
+			input = append(input, JSONObject{"type": "function_call_output", "call_id": message.ToolCallID, "output": output})
 		}
 	}
 	if input == nil {

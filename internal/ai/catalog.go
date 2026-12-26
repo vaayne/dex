@@ -1,87 +1,151 @@
+// Package ai embeds the built-in model catalog derived from @earendil-works/pi-ai@1.9.1
+// (MIT License, Copyright (c) 2026 Earendil Inc.).
+//
+// Regenerate catalog.json from internal/dexoar/node_modules/@earendil-works/pi-ai:
+//
+//	node internal/ai/catalog_gen.mjs
+//
+// Included protocols: openai-responses, openai-completions, anthropic-messages,
+// bedrock-converse-stream (37 providers, 1542 models).
+// Excluded upstream providers/protocols (not implemented in native Go runtime):
+// google (google-generative-ai), google-ai-ultra (google-interactions),
+// google-vertex (google-vertex), mistral (mistral-conversations),
+// openai-codex (openai-codex-responses), radius (pi-messages),
+// azure (azure-openai-responses subset), opencode/opencode-go (google-generative-ai subset).
 package ai
 
 import (
 	"cmp"
 	"context"
+	_ "embed"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 )
 
+//go:embed catalog.json
+var catalogJSON []byte
+
 type BuiltinModel struct {
-	Provider, ID, DisplayName      string
-	ContextWindow, MaxOutputTokens int
-	Capabilities                   []string
-	Reasoning                      bool
-	MaxThinking                    ThinkingLevel
-	ThinkingLevelMap               ThinkingLevelMap
+	Provider         string           `json:"provider"`
+	ID               string           `json:"id"`
+	DisplayName      string           `json:"displayName"`
+	API              API              `json:"api,omitempty"`
+	BaseURL          string           `json:"baseUrl,omitempty"`
+	ContextWindow    int              `json:"contextWindow"`
+	MaxOutputTokens  int              `json:"maxOutputTokens"`
+	Capabilities     []string         `json:"capabilities"`
+	Reasoning        bool             `json:"reasoning,omitempty"`
+	MaxThinking      ThinkingLevel    `json:"maxThinking,omitempty"`
+	ThinkingLevelMap ThinkingLevelMap `json:"thinkingLevelMap,omitempty"`
 }
 
 func (m BuiltinModel) ToCapabilities() ModelCapabilities {
 	return ModelCapabilities{ContextWindow: m.ContextWindow, MaxOutputTokens: m.MaxOutputTokens, MaxThinking: m.MaxThinking,
 		SupportsImages: hasImage(m.Capabilities), SupportsToolUse: true}
 }
+
 func hasImage(capabilities []string) bool {
 	return slices.Contains(capabilities, ModelInputImage)
 }
 
-var GeneratedModels = []BuiltinModel{
-	{Provider: "anthropic", ID: "claude-sonnet-4-6", DisplayName: "Claude Sonnet 4.6", ContextWindow: 200000, MaxOutputTokens: 64000, Capabilities: []string{"text", "image"}, Reasoning: true},
-	{Provider: "anthropic", ID: "claude-opus-4-6", DisplayName: "Claude Opus 4.6", ContextWindow: 200000, MaxOutputTokens: 128000, Capabilities: []string{"text", "image"}, Reasoning: true},
-	{Provider: "anthropic", ID: "claude-haiku-4-5", DisplayName: "Claude Haiku 4.5", ContextWindow: 200000, MaxOutputTokens: 64000, Capabilities: []string{"text", "image"}, Reasoning: true},
-	{Provider: "openai", ID: "gpt-5.2", DisplayName: "GPT-5.2", ContextWindow: 400000, MaxOutputTokens: 128000, Capabilities: []string{"text", "image"}, Reasoning: true, MaxThinking: ThinkingLevelXHigh},
-	{Provider: "openai", ID: "gpt-5-mini", DisplayName: "GPT-5 mini", ContextWindow: 400000, MaxOutputTokens: 128000, Capabilities: []string{"text", "image"}, Reasoning: true},
-	{Provider: "openai", ID: "gpt-4.1", DisplayName: "GPT-4.1", ContextWindow: 1047576, MaxOutputTokens: 32768, Capabilities: []string{"text", "image"}},
-	{Provider: "amazon-bedrock", ID: "us.anthropic.claude-sonnet-4-6", DisplayName: "Claude Sonnet 4.6 (US)", ContextWindow: 200000, MaxOutputTokens: 64000, Capabilities: []string{"text", "image"}, Reasoning: true},
-	{Provider: "deepseek", ID: "deepseek-chat", DisplayName: "DeepSeek Chat", ContextWindow: 128000, MaxOutputTokens: 8192, Capabilities: []string{"text"}},
-	{Provider: "deepseek", ID: "deepseek-reasoner", DisplayName: "DeepSeek Reasoner", ContextWindow: 128000, MaxOutputTokens: 64000, Capabilities: []string{"text"}, Reasoning: true},
-}
-
 type builtinProvider struct {
-	id, name, base, key string
-	api                 API
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Base   string `json:"baseUrl"`
+	EnvKey string `json:"envKey"`
+	API    API    `json:"api"`
 }
 
-var builtins = []builtinProvider{
-	{id: "anthropic", name: "Anthropic", base: "https://api.anthropic.com/v1", key: "ANTHROPIC_API_KEY", api: APIAnthropicMessages},
-	{id: "openai", name: "OpenAI", base: "https://api.openai.com/v1", key: "OPENAI_API_KEY", api: APIOpenAIResponses},
-	{id: "amazon-bedrock", name: "Amazon Bedrock", key: "AWS_BEARER_TOKEN_BEDROCK", api: APIBedrockConverseStream},
-	{id: "deepseek", name: "DeepSeek", base: "https://api.deepseek.com", key: "DEEPSEEK_API_KEY", api: APIOpenAICompletions},
+type embeddedCatalog struct {
+	Providers []builtinProvider `json:"providers"`
+	Models    []BuiltinModel    `json:"models"`
+}
+
+var (
+	catalogOnce     sync.Once
+	catalogData     embeddedCatalog
+	catalogByID     map[string]builtinProvider
+	GeneratedModels []BuiltinModel
+)
+
+func loadCatalog() {
+	catalogOnce.Do(func() {
+		if err := json.Unmarshal(catalogJSON, &catalogData); err != nil {
+			panic(fmt.Sprintf("decode embedded model catalog: %v", err))
+		}
+		catalogByID = make(map[string]builtinProvider, len(catalogData.Providers))
+		for _, provider := range catalogData.Providers {
+			catalogByID[provider.ID] = provider
+		}
+		GeneratedModels = catalogData.Models
+	})
+}
+
+func init() {
+	loadCatalog()
 }
 
 func GetBuiltinModels(id string) []*Model {
-	var provider builtinProvider
-	for _, candidate := range builtins {
-		if candidate.id == id {
-			provider = candidate
-			break
-		}
-	}
+	loadCatalog()
+	provider := catalogByID[id]
 	var models []*Model
-	for _, builtin := range GeneratedModels {
+	for _, builtin := range catalogData.Models {
 		if builtin.Provider != id {
 			continue
 		}
-		models = append(models, &Model{ID: builtin.ID, DisplayName: builtin.DisplayName, Input: append([]string(nil), builtin.Capabilities...),
-			ProviderMeta: ProviderMetadata{ProviderID: id, BaseURL: provider.base, API: provider.api, Reasoning: builtin.Reasoning},
-			Capabilities: builtin.ToCapabilities(), ThinkingLevelMap: maps.Clone(builtin.ThinkingLevelMap)})
+		api := cmp.Or(builtin.API, provider.API)
+		base := cmp.Or(builtin.BaseURL, provider.Base)
+		models = append(models, &Model{
+			ID:          builtin.ID,
+			DisplayName: builtin.DisplayName,
+			Input:       append([]string(nil), builtin.Capabilities...),
+			ProviderMeta: ProviderMetadata{
+				ProviderID: id,
+				BaseURL:    base,
+				API:        api,
+				Reasoning:  builtin.Reasoning,
+			},
+			Capabilities:     builtin.ToCapabilities(),
+			ThinkingLevelMap: maps.Clone(builtin.ThinkingLevelMap),
+		})
 	}
 	return models
 }
 
+func dynamicProviderStreams(defaultAPI API) *ProviderStreams {
+	dispatch := func(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
+		var api API
+		if model != nil {
+			api = model.ProviderMeta.API
+		}
+		streams, err := NewOptionalAPIProvider(cmp.Or(api, defaultAPI), Model{})
+		if err != nil {
+			return nil, err
+		}
+		return streams.StreamSimple(ctx, model, t, o)
+	}
+	return &ProviderStreams{Stream: dispatch, StreamSimple: dispatch}
+}
+
 func BuiltinModels(options CreateModelsOptions) *Models {
+	loadCatalog()
 	models := CreateModels(options)
-	for _, provider := range builtins {
-		stream, _ := NewOptionalAPIProvider(provider.api, Model{})
-		auth := &APIKeyAuth{Name: provider.name, Resolve: func(ctx context.Context, input APIKeyAuthInput) (*AuthResult, error) {
-			key, found := input.Env(provider.key)
+	for _, provider := range catalogData.Providers {
+		p := provider
+		stream := dynamicProviderStreams(p.API)
+		auth := &APIKeyAuth{Name: p.Name, Resolve: func(ctx context.Context, input APIKeyAuthInput) (*AuthResult, error) {
 			if credential := input.Credential; credential != nil && credential.Key != "" {
 				return &AuthResult{Auth: ModelAuth{APIKey: credential.Key}, Env: credential.Env, Source: "stored credential"}, nil
 			}
-			if found && key != "" {
-				return &AuthResult{Auth: ModelAuth{APIKey: key}, Source: provider.key}, nil
+			if p.EnvKey != "" {
+				if key, found := input.Env(p.EnvKey); found && key != "" {
+					return &AuthResult{Auth: ModelAuth{APIKey: key}, Source: p.EnvKey}, nil
+				}
 			}
-			if provider.api == APIBedrockConverseStream {
+			if p.API == APIBedrockConverseStream {
 				env := make(map[string]string)
 				for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION"} {
 					if value, ok := input.Env(key); ok {
@@ -94,8 +158,14 @@ func BuiltinModels(options CreateModelsOptions) *Models {
 			}
 			return nil, ctx.Err()
 		}}
-		models.SetProvider(CreateProvider(CreateProviderOptions{ID: provider.id, Name: new(provider.name), BaseURL: provider.base,
-			API: stream, Auth: ProviderAuth{APIKey: auth}, Models: GetBuiltinModels(provider.id)}))
+		models.SetProvider(CreateProvider(CreateProviderOptions{
+			ID:      p.ID,
+			Name:    new(p.Name),
+			BaseURL: p.Base,
+			API:     stream,
+			Auth:    ProviderAuth{APIKey: auth},
+			Models:  GetBuiltinModels(p.ID),
+		}))
 	}
 	return models
 }

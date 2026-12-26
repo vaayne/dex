@@ -112,26 +112,27 @@ func TestUserSeesBusyChildActivityInTheSessionList(t *testing.T) {
 	waitTaskFile(t, filepath.Join(dir, "busy.pid"))
 
 	// When the web lists the sessions, then the busy child has a parent and the engine's activity,
-	// which the stalled hint reads.
-	var listed webSession
-	eventually(t, "activity of the busy child", func() (bool, any) {
-		listed = d.listWebSessions(t)[child.conversation(t)]
-		return listed.Busy && listed.LastActivityAt != nil && listed.ToolStartedAt != nil, listed
+	// which the stalled hint reads, while the idle parent has no activity in the same snapshot.
+	var listed, idle webSession
+	eventually(t, "busy child activity and idle parent", func() (bool, any) {
+		sessions := d.listWebSessions(t)
+		var childOK, parentOK bool
+		listed, childOK = sessions[child.conversation(t)]
+		idle, parentOK = sessions[parent]
+		childBusy := childOK && listed.Busy && listed.LastActivityAt != nil && listed.ToolStartedAt != nil
+		parentIdle := parentOK && !idle.Busy && idle.LastActivityAt == nil && idle.ToolStartedAt == nil
+		return childBusy && parentIdle, fmt.Sprintf("childOK=%v child=%+v parentOK=%v parent=%+v", childOK, listed, parentOK, idle)
 	})
 	if listed.ParentID == nil || *listed.ParentID != parent {
 		t.Fatalf("busy child: %+v", listed)
-	}
-	// And the parent, which is idle, has no activity.
-	if idle := d.listWebSessions(t)[parent]; idle.Busy || idle.LastActivityAt != nil || idle.ToolStartedAt != nil {
-		t.Fatalf("idle parent: %+v", idle)
 	}
 
 	// And an idle child has none after its run ends.
 	releaseResultGate(t, dir, "busy")
 	waitResults(t, conn, parent, 1)
 	eventually(t, "idle child", func() (bool, any) {
-		done := d.listWebSessions(t)[child.conversation(t)]
-		return !done.Busy && done.LastActivityAt == nil && done.ToolStartedAt == nil, fmt.Sprintf("%+v", done)
+		done, ok := d.listWebSessions(t)[child.conversation(t)]
+		return ok && !done.Busy && done.LastActivityAt == nil && done.ToolStartedAt == nil, fmt.Sprintf("ok=%v %+v", ok, done)
 	})
 }
 

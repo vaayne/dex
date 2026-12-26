@@ -236,17 +236,18 @@ func consumeChat(ctx context.Context, model *Model, options StreamOptions, req *
 		return
 	}
 	defer body.Body.Close()
+	headers := make(map[string]string, len(body.Header))
+	for key, values := range body.Header {
+		headers[key] = strings.Join(values, ", ")
+	}
 	if options.OnResponse != nil {
-		headers := make(map[string]string, len(body.Header))
-		for key, values := range body.Header {
-			headers[key] = strings.Join(values, ", ")
-		}
 		if err := options.OnResponse(ctx, ProviderResponse{Status: body.StatusCode, Headers: headers}, model); err != nil {
 			fail(err)
 			return
 		}
 	}
 	if body.StatusCode < 200 || body.StatusCode > 299 {
+		final.FailureResponse = &ProviderResponse{Status: body.StatusCode, Headers: headers}
 		fail(fmt.Errorf("chat completions returned HTTP %d", body.StatusCode))
 		return
 	}

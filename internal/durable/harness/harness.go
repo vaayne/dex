@@ -66,6 +66,7 @@ type harness struct {
 	revision         uint64
 	mu               sync.Mutex
 	running          map[durable.TaskID]context.CancelFunc
+	abortedOutput    map[durable.TaskID]string
 	resumed, closing bool
 	workers          sync.WaitGroup
 	end              End
@@ -74,7 +75,8 @@ type harness struct {
 func OpenHarness(ctx context.Context, store durable.Storage, options Options) (Harness, error) {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h := &harness{store: store, options: options, ctx: lifetime, cancel: cancel,
-		closed: make(chan struct{}), changed: make(chan struct{}), running: make(map[durable.TaskID]context.CancelFunc)}
+		closed: make(chan struct{}), changed: make(chan struct{}),
+		running: make(map[durable.TaskID]context.CancelFunc), abortedOutput: make(map[durable.TaskID]string)}
 	if h.options.Registry == nil {
 		h.options.Registry = CreateRegistry()
 	}
@@ -84,8 +86,24 @@ func OpenHarness(ctx context.Context, store durable.Storage, options Options) (H
 		return nil, err
 	}
 	h.session = session
-	h.Resume()
 	return h, nil
+}
+
+func (h *harness) saveAbortedOutput(id durable.TaskID, text string) {
+	if text == "" {
+		return
+	}
+	h.mu.Lock()
+	h.abortedOutput[id] = text
+	h.mu.Unlock()
+}
+
+func (h *harness) takeAbortedOutput(id durable.TaskID) string {
+	h.mu.Lock()
+	text := h.abortedOutput[id]
+	delete(h.abortedOutput, id)
+	h.mu.Unlock()
+	return text
 }
 
 func (h *harness) publish() {
@@ -129,6 +147,9 @@ func (h *harness) settings() Settings {
 	if h.options.Settings != nil {
 		if settings := h.options.Settings(); settings != nil {
 			out := *settings
+			if !out.Retry.Enabled && out.Retry.MaxRetries == 0 && out.Retry.BaseDelayMs == 0 {
+				out.Retry = defaults.Retry
+			}
 			if !out.Compaction.Enabled && out.Compaction.ReserveTokens == 0 && out.Compaction.KeepRecentTokens == 0 {
 				out.Compaction = defaults.Compaction
 			}
@@ -205,6 +226,7 @@ func (h *harness) GetTask(ctx context.Context, id durable.TaskID) (*durable.RawT
 }
 
 func (h *harness) WaitForTask(ctx context.Context, id durable.TaskID) (durable.SettledTask[durable.JSONValue], error) {
+	h.Resume()
 	for {
 		changed := h.change()
 		task, err := h.GetTask(ctx, id)
@@ -335,6 +357,7 @@ func (s submissionHandle) Abort(ctx context.Context) (durable.SubmissionAbortRes
 	return s.h.AbortSubmission(ctx, s.id)
 }
 func (s submissionHandle) Wait(ctx context.Context) (durable.SettledSubmissionRecord, error) {
+	s.h.Resume()
 	for {
 		changed := s.h.change()
 		record, err := s.Status(ctx)

@@ -215,6 +215,7 @@ type ToolRegistration struct {
 	StructuredOutputSchema map[string]any
 	Callers                []ToolCaller
 	Deferred               bool
+	Composite              bool `json:"-"`
 	Execute                func(context.Context, any, ToolExecutionAPI) (ToolExecutionResult, error)
 	Cancel                 func(context.Context, any, ToolExecutionAPI) error
 }

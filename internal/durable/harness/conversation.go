@@ -55,6 +55,7 @@ func (c *conversation) Submit(ctx context.Context, draft durable.SubmissionDraft
 	if err != nil {
 		return nil, err
 	}
+	c.h.Resume()
 	return submissionHandle{h: c.h, id: id}, nil
 }
 
@@ -112,6 +113,7 @@ func (c *conversation) Compact(ctx context.Context, input *CompactionInput) (dur
 		return 0, err
 	}
 	id, _ := value.(durable.TaskID)
+	c.h.Resume()
 	return id, nil
 }
 
@@ -158,6 +160,7 @@ func (c *conversation) Abort(ctx context.Context, options *durable.ConversationA
 		return durable.ConversationAbortResult{}, err
 	}
 	c.h.cancelRunning(reached)
+	c.h.Resume()
 	if background {
 		for _, id := range reached {
 			if _, err := c.h.WaitForTask(ctx, id); err != nil {
@@ -172,6 +175,7 @@ func (c *conversation) Abort(ctx context.Context, options *durable.ConversationA
 }
 
 func (c *conversation) WaitForIdle(ctx context.Context) error {
+	c.h.Resume()
 	for {
 		changed := c.h.change()
 		idle, err := c.h.isConversationIdle(ctx, c.id)

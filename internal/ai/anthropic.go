@@ -17,7 +17,15 @@ func AnthropicMessagesAPI() *ProviderStreams {
 
 func streamAnthropic(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
 	var messages, tools []any
-	payload := JSONObject{"model": model.ID, "stream": true, "max_tokens": cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)}
+	maxTokens := cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)
+	payload := JSONObject{"model": model.ID, "stream": true, "max_tokens": maxTokens}
+	if model.ProviderMeta.Reasoning && o.Thinking != "" {
+		budget, adjustedMax := anthropicThinkingBudget(o.Thinking, maxTokens)
+		if budget > 0 {
+			payload["max_tokens"] = adjustedMax
+			payload["thinking"] = JSONObject{"type": "enabled", "budget_tokens": budget}
+		}
+	}
 	if system := GetCurrentSystemMessage(t.messages); system != nil {
 		if text := GetSystemMessageText(*system); text != "" {
 			payload["system"] = text
@@ -89,6 +97,32 @@ func streamAnthropic(ctx context.Context, model *Model, t TranscriptContext, o S
 		return readAnthropic(ctx, model, o, reader, w)
 	}), nil
 }
+func anthropicThinkingBudget(level ThinkingLevel, maxTokens int) (budget int, adjustedMax int) {
+	switch level {
+	case ThinkingLevelMinimal:
+		budget = 1024
+	case ThinkingLevelLow:
+		budget = 4096
+	case ThinkingLevelMedium:
+		budget = 10000
+	case ThinkingLevelHigh:
+		budget = 24000
+	case ThinkingLevelXHigh, ThinkingLevelMax:
+		budget = 32000
+	default:
+		return 0, maxTokens
+	}
+	adjustedMax = maxTokens
+	if adjustedMax <= budget {
+		if adjustedMax > 2048 {
+			budget = adjustedMax - 1024
+		} else {
+			adjustedMax = budget + 4096
+		}
+	}
+	return budget, adjustedMax
+}
+
 func appendAnthropic(messages []any, role string, content []any) []any {
 	if len(content) == 0 {
 		return messages

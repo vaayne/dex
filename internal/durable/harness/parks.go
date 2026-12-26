@@ -3,19 +3,12 @@ package harness
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"github.com/vaayne/dex/internal/durable"
 )
 
-var compositeTools sync.Map // map[*durable.ToolRegistration]struct{}
-
 func isCompositeTool(tool *durable.ToolRegistration) bool {
-	if tool == nil {
-		return false
-	}
-	_, ok := compositeTools.Load(tool)
-	return ok
+	return tool != nil && tool.Composite
 }
 
 func wrapCompositeTool(tool *durable.ToolRegistration, wrap func(*durable.ToolRegistration) *durable.ToolRegistration) *durable.ToolRegistration {
@@ -36,7 +29,7 @@ func wrapCompositeTool(tool *durable.ToolRegistration, wrap func(*durable.ToolRe
 	}
 	composite := wrap(base)
 	if composite != nil {
-		compositeTools.Store(composite, struct{}{})
+		composite.Composite = true
 	}
 	return composite
 }

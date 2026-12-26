@@ -322,12 +322,17 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 	var initDetails durable.JSONValue
 	var hasInitDetails bool
 	var initDiags []durable.ToolDiagnostic
-	if wake != nil && (input.Kind == "model" || input.Progress == nil || *input.Progress) {
+	streams := input.Kind == "model" || input.Progress == nil || *input.Progress
+	if wake != nil && streams {
 		initDetails, hasInitDetails, initDiags = h.readSlotProgress(ctx, task.ConversationID, task.ID)
 	}
-	api := newToolAPI(h, task, call.ID, registry, executionEnv, tool, wake, parkedCP, hasParkedCP, initDetails, hasInitDetails, initDiags, false)
+	api := newToolAPI(h, task, call.ID, registry, executionEnv, tool, wake, parkedCP, hasParkedCP, initDetails, hasInitDetails, initDiags, false, streams)
 	result, err := tool.Execute(ctx, prepared, api)
+	api.stopOutputFlush()
 	if ctx.Err() != nil {
+		if text, _ := api.RetainedOutput(); text != "" {
+			h.saveAbortedOutput(task.ID, text)
+		}
 		return ctx.Err()
 	}
 	outcomeStatus := durable.OutcomeCompleted
@@ -501,7 +506,7 @@ func (h *harness) cancelTool(
 			return
 		}
 	}
-	api := newToolAPI(h, task, call.ID, registry, executionEnv, tool, nil, checkpoint, hasCheckpoint, nil, false, nil, true)
+	api := newToolAPI(h, task, call.ID, registry, executionEnv, tool, nil, checkpoint, hasCheckpoint, nil, false, nil, true, false)
 	if err := tool.Cancel(ctx, prepared, api); err != nil && ctx.Err() == nil && h.options.OnReport != nil {
 		h.options.OnReport(durable.Report{Kind: "extension", Error: err})
 	}
@@ -578,8 +583,33 @@ func (h *harness) abortTool(task durable.RawTask) error {
 		errRes = Error("tool_unavailable", fmt.Sprintf("Tool %s is not available", call.Name))
 	} else {
 		errRes = Error("aborted", fmt.Sprintf("Tool %s was aborted", call.Name))
+		retained := h.takeAbortedOutput(task.ID)
+		if retained == "" {
+			retained = h.readSlotOutput(h.ctx, task.ConversationID, task.ID)
+		}
+		if retained != "" {
+			errRes.Output = []ai.ToolResultMessageContent{ai.TextContent{Text: retained}}
+		}
 	}
 	return h.finishTool(h.ctx, task, input, call.ToolCall, errRes, durable.OutcomeAborted)
+}
+
+func (h *harness) readSlotOutput(ctx context.Context, conversation durable.ConversationID, id durable.TaskID) string {
+	live, err := durable.Snapshot(ctx, h, LiveDoc, conversation)
+	if err != nil || live == nil {
+		return ""
+	}
+	for _, slot := range live.Tools {
+		if slot.TaskID != nil && *slot.TaskID == id && slot.Output != nil {
+			return *slot.Output
+		}
+	}
+	for _, slot := range live.NestedTools {
+		if slot.TaskID == id && slot.Output != nil {
+			return *slot.Output
+		}
+	}
+	return ""
 }
 
 func updateSlotForRun(live *delta.Object, id durable.TaskID, keepProgress bool) error {

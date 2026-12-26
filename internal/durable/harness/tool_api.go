@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vaayne/dex/internal/ai"
 	"github.com/vaayne/dex/internal/chord/delta"
@@ -25,6 +26,8 @@ type toolAPI struct {
 	checkpoint    durable.JSONValue
 	hasCheckpoint bool
 	forbidSpawn   bool
+	streams       bool
+	interval      time.Duration
 	mu            sync.Mutex
 	buffer        *output.Buffer
 	diagnostics   []durable.ToolDiagnostic
@@ -32,6 +35,12 @@ type toolAPI struct {
 	hasDetails    bool
 	baseParks     map[*durable.ToolPark]struct{}
 	nested        int
+	outTimer      *time.Timer
+	lastFlush     time.Time
+	outClosed     bool
+	outFlushing   bool
+	outPending    bool
+	outWG         sync.WaitGroup
 }
 
 func ToolOutputLimits(tool *durable.ToolRegistration) output.Limits {
@@ -64,8 +73,13 @@ func newToolAPI(
 	hasInitialDetails bool,
 	initialDiagnostics []durable.ToolDiagnostic,
 	forbidSpawn bool,
+	streams bool,
 ) *toolAPI {
 	limits := ToolOutputLimits(tool)
+	intervalMs := h.settings().Progress.PartialIntervalMs
+	if intervalMs <= 0 {
+		intervalMs = 100
+	}
 	return &toolAPI{
 		hookAPI:       hookAPI{h, task},
 		call:          call,
@@ -76,6 +90,8 @@ func newToolAPI(
 		checkpoint:    checkpoint,
 		hasCheckpoint: hasCheckpoint,
 		forbidSpawn:   forbidSpawn,
+		streams:       streams,
+		interval:      time.Duration(intervalMs) * time.Millisecond,
 		buffer:        output.NewOutputBuffer(limits),
 		diagnostics:   append([]durable.ToolDiagnostic(nil), initialDiagnostics...),
 		details:       initialDetails,
@@ -118,12 +134,112 @@ func (a *toolAPI) WatchDocument(ctx context.Context, address durable.DocumentAdd
 }
 func (a *toolAPI) Output(value any, skips ...env.ShellOutputSkip) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	var skip *output.Skip
 	if len(skips) > 0 {
 		skip = new(output.Skip(skips[0]))
 	}
 	_, _ = a.buffer.Push(value, skip)
+	if !a.streams || a.outClosed {
+		a.mu.Unlock()
+		return
+	}
+	a.outPending = true
+	a.scheduleOutputFlushLocked()
+	a.mu.Unlock()
+}
+
+func (a *toolAPI) scheduleOutputFlushLocked() {
+	if a.outClosed || !a.outPending || a.outFlushing {
+		return
+	}
+	wait := a.interval - time.Since(a.lastFlush)
+	if a.lastFlush.IsZero() || wait <= 0 {
+		if a.outTimer != nil {
+			a.outTimer.Stop()
+			a.outTimer = nil
+		}
+		a.outFlushing = true
+		a.outPending = false
+		text := a.buffer.Snapshot().Text
+		a.lastFlush = time.Now()
+		a.outWG.Go(func() {
+			a.writeOutputSlot(text)
+			a.mu.Lock()
+			a.outFlushing = false
+			if a.outPending && !a.outClosed {
+				a.scheduleOutputFlushLocked()
+			}
+			a.mu.Unlock()
+		})
+		return
+	}
+	if a.outTimer == nil {
+		a.outTimer = time.AfterFunc(wait, func() {
+			a.mu.Lock()
+			a.outTimer = nil
+			a.scheduleOutputFlushLocked()
+			a.mu.Unlock()
+		})
+	}
+}
+
+func (a *toolAPI) writeOutputSlot(text string) {
+	_, _ = a.commit(a.ctx, func(tx durable.Tx) (any, error) {
+		current, err := tx.Task(a.TaskID())
+		if err != nil || current == nil || current.State.Status != durable.TaskRunning {
+			return nil, err
+		}
+		live, err := durable.TxDoc(tx, LiveDoc, a.ConversationID())
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range []string{"tools", "nestedTools"} {
+			slots := live.Array(key)
+			for index := range slots.Len() {
+				slot := slots.Object(index)
+				if slot.Get("taskId") == float64(a.TaskID()) {
+					return nil, slot.Set("output", text)
+				}
+			}
+		}
+		return nil, nil
+	}, durable.CommitOptions{Persistence: durable.PersistDeferred})
+}
+
+func (a *toolAPI) stopOutputFlush() {
+	a.mu.Lock()
+	a.outClosed = true
+	a.outPending = false
+	if a.outTimer != nil {
+		a.outTimer.Stop()
+		a.outTimer = nil
+	}
+	a.mu.Unlock()
+	a.outWG.Wait()
+}
+
+func (a *toolAPI) AbortOwnedTasks(ctx context.Context) error {
+	liveTasks, err := a.scanLiveTasks(ctx)
+	if err != nil {
+		return err
+	}
+	var owned []durable.TaskID
+	for _, task := range liveTasks {
+		if task.Owner != nil && *task.Owner == a.TaskID() {
+			owned = append(owned, task.ID)
+		}
+	}
+	for _, id := range owned {
+		if _, err := a.AbortTask(ctx, id); err != nil {
+			return err
+		}
+	}
+	for _, id := range owned {
+		if _, err := a.WaitForTask(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 func (a *toolAPI) OutputWindow() *env.ShellOutputWindow {
 	if a.limits.Retain != string(durable.RetainTail) {
