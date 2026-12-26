@@ -113,10 +113,14 @@ func (d *labDraft) settle(id string, revision uint64, err error) {
 		d.problem = "Could not send. Try again."
 		return
 	}
+	if sent := d.pending.Attachments; sent != nil {
+		d.files = slices.DeleteFunc(d.files, func(file api.Attachment) bool {
+			return slices.Contains(*sent, file.ID)
+		})
+	}
 	d.pending = api.MessageInput{}
 	if d.revision == revision {
 		d.text = ""
-		d.files = nil
 	}
 }
 

@@ -140,7 +140,19 @@ func TestUserFollowsLabChildAcrossBots(t *testing.T) {
 	if err := os.WriteFile(path, []byte("public test"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// When the user selects the child from its parent's search group and drops a file.
+	// Both Bot names must find the same single child.
+	for _, query := range []string{"Field study", "Studio Field study", "Research Field study"} {
+		a.Key("mod+k")
+		a.WaitFor("id:lab-search", 10*time.Second)
+		a.Type("id:lab-search >> role:textbox", query)
+		if n := len(a.Query("id:lab-search >> role:option Field study")); n != 1 {
+			t.Errorf("search %q returned %d copies of the child, want 1", query, n)
+		}
+		a.Key("Return")
+		a.WaitForGone("id:lab-search", 10*time.Second)
+	}
+
+	// When the user selects the child and drops a file.
 	search := func() {
 		a.Key("mod+k")
 		a.WaitFor("id:lab-search", 10*time.Second)
@@ -217,6 +229,83 @@ func TestUserFollowsLabChildAcrossBots(t *testing.T) {
 	a.Press(back)
 	search()
 	a.WaitUntil(10*time.Second, func() bool { return a.Find("id:composer").Text == "" })
+
+	// New sessions belong to Research from either sidebar group.
+	for _, source := range []string{"default", *child.BotId} {
+		a.Press("id:" + source + sessionPath(*child.BotId, child.Id))
+		a.WaitFor(fmt.Sprintf("text:\"Session %d\"", child.Id), 10*time.Second)
+		a.Key("mod+n")
+		a.WaitForGone(fmt.Sprintf("text:\"Session %d\"", child.Id), 10*time.Second)
+		if !a.Exists("text:Research >> nth=1") {
+			t.Errorf("new session from group %s did not open under Research", source)
+		}
+	}
+}
+
+func TestUserKeepsLabSelectionDuringCreation(t *testing.T) {
+	t.Parallel()
+	// Given a real local workspace with delayed create responses.
+	dir := t.TempDir()
+	rt, err := inapp.Start(t.Context(), inapp.Config{DataDir: dir, LabHome: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := rt.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	c := &workspaceClient{origin: localWorkspaceTarget, local: rt.Handler()}
+	if err := seedLab(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	created := make(chan chan struct{}, 1)
+	c.local = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rt.Handler().ServeHTTP(w, r)
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/sessions") {
+			release := make(chan struct{})
+			created <- release
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+	})
+	a := startMacDesktop(t, func(cx *core.Scope) core.Node { return labView(cx, c, dir) })
+	a.WaitFor("text:Ready", 10*time.Second)
+	start := func() chan struct{} {
+		a.Key("mod+n")
+		select {
+		case release := <-created:
+			return release
+		case <-time.After(10 * time.Second):
+			t.Fatal("no create request")
+			return nil
+		}
+	}
+	// When the user visits another Main and returns before the response arrives.
+	a.Type("id:composer", "keep typing")
+	release := start()
+	a.Press("role:button Main >> nth=1")
+	a.Press("role:button Main >> nth=0")
+	a.WaitFor("text:keep typing", 10*time.Second)
+	close(release)
+	// Then the session is available without taking focus from the current draft.
+	a.WaitFor("role:button New session >> nth=1", 10*time.Second)
+	if v := a.Find("id:composer"); !v.Focused || v.Text != "keep typing" {
+		t.Error("late create replaced the current draft or took focus")
+	}
+
+	// A list refresh without a selection change must still open the new session.
+	a.Press("role:button New session >> nth=1")
+	a.WaitFor("text:Ready", 10*time.Second)
+	release = start()
+	a.Type("id:composer", "Name this session")
+	a.Key("Return")
+	a.WaitForGone("role:button New session >> nth=1", 15*time.Second)
+	close(release)
+	a.WaitFor("role:button New session >> nth=1", 10*time.Second)
+	a.WaitFor("text:New session >> nth=1", 10*time.Second)
 }
 
 func TestUserRetriesLabDraft(t *testing.T) {
@@ -234,8 +323,26 @@ func TestUserRetriesLabDraft(t *testing.T) {
 	draft.revision++
 	draft.settle(retry.Id, 0, nil)
 	// Then a late receipt cannot discard the new draft.
-	if draft.text != "new" || draft.message().Id == first.Id {
-		t.Fatal("receipt discarded new draft")
+	next := draft.message()
+	if next.Text != "new" || next.Id == first.Id || next.Attachments != nil {
+		t.Fatalf("next message after retry: text=%q, reused ID=%t, has old attachment=%t", next.Text, next.Id == first.Id, next.Attachments != nil)
+	}
+}
+
+func TestUserTypesAfterLabAttachmentOnlySend(t *testing.T) {
+	t.Parallel()
+	// Given a message with only an attachment.
+	draft := labDraft{files: []api.Attachment{{ID: "sent"}}}
+	input := draft.message()
+	// When the next draft is ready before the first receipt.
+	draft.text = "next"
+	draft.files = append(draft.files, api.Attachment{ID: "unsent"})
+	draft.revision++
+	draft.settle(input.Id, 0, nil)
+	// Then the next request carries only the new attachment.
+	next := draft.message()
+	if next.Text != "next" || next.Attachments == nil || len(*next.Attachments) != 1 || (*next.Attachments)[0] != "unsent" {
+		t.Fatalf("next draft: text=%q files=%v", draft.text, draft.files)
 	}
 }
 

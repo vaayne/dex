@@ -81,29 +81,32 @@ func labView(cx *core.Scope, c *workspaceClient, root string) core.Node {
 	}, failed)
 	refresh()
 	create := func() {
-		current := selected.GetUntracked()
-		if current.id == 0 {
+		target, generation := reader.target, reader.generation
+		if target.id == 0 {
 			return
 		}
 		go func() {
 			var session api.Session
-			err := c.doJSON(ctx, http.MethodPost, botPath(current.source)+"/sessions", nil, &session)
+			err := c.doJSON(ctx, http.MethodPost, botPath(target.bot)+"/sessions", nil, &session)
 			cx.Post(func() {
-				if current != selected.GetUntracked() {
-					return
-				}
+				active := generation == reader.generation
 				if err != nil {
-					reader.status.Set(err.Error())
+					if active {
+						reader.status.Set(err.Error())
+					}
 					return
 				}
-				row := labSession(root, current.source, session)
+				row := labSession(root, target.bot, session)
 				row.unsent = true
 				list := index.GetUntracked()
 				if !slices.Contains(list.rows, row) {
 					list.rows = append(list.rows, row)
 					index.Set(list)
 				}
-				choose(row)
+				// Keep the empty session reachable, but do not steal a later selection.
+				if active {
+					choose(row)
+				}
 			})
 		}()
 	}
@@ -122,9 +125,22 @@ func labView(cx *core.Scope, c *workspaceClient, root string) core.Node {
 		for _, bot := range list.bots {
 			names[bot.ID] = bot.Name
 		}
+		// A parent and the execution Bot can both list the same child.
+		positions := make(map[labTarget]int, len(list.rows))
 		for _, row := range list.rows {
-			name := names[row.source]
-			items = append(items, base.CommandItem{ID: row.key(), Label: row.title, Group: name, Keywords: []string{name, names[row.bot]}, Checked: row.labTarget == selected.Get().labTarget})
+			if i, ok := positions[row.labTarget]; ok {
+				item := &items[i]
+				item.Keywords = append(item.Keywords, names[row.source])
+				if row.source == row.bot {
+					item.ID, item.Label = row.key(), row.title
+				}
+				continue
+			}
+			positions[row.labTarget] = len(items)
+			items = append(items, base.CommandItem{
+				ID: row.key(), Label: row.title, Group: names[row.bot],
+				Keywords: []string{names[row.source], names[row.bot]}, Checked: row.labTarget == selected.Get().labTarget,
+			})
 		}
 		return items
 	}
