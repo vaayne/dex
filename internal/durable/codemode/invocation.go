@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vaayne/dex/internal/ai"
@@ -130,14 +131,16 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 
 	opts := cm.RunOptions{StartedAt: int64(i.start.StartedAt), Seed: i.start.Seed, Store: i.start.Store,
 		Tools: i.start.Tools, Globals: i.start.Globals, PendingNamespaces: i.start.PendingNamespaces, Deterministic: true}
-	runCtx := ctx
+	var runCtx context.Context
 	var cancelRun context.CancelFunc
 	if i.start.Deadline != nil {
 		deadlineMs := int64(*i.start.Deadline)
 		opts.DeadlineMs = &deadlineMs
 		runCtx, cancelRun = context.WithDeadline(ctx, time.UnixMilli(deadlineMs))
-		defer cancelRun()
+	} else {
+		runCtx, cancelRun = context.WithCancel(ctx)
 	}
+	defer cancelRun()
 	run, err := i.options.Sandbox.Start(runCtx, parsed.Code, opts)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
@@ -153,7 +156,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		}
 		return durable.ToolExecutionResult{}, err
 	}
-	result, err := i.finish(ctx, runCtx, run)
+	result, err := i.finish(ctx, runCtx, cancelRun, run)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
@@ -277,15 +280,24 @@ func (i *invocation) replay(ctx context.Context, run *cm.Run) error {
 	return nil
 }
 
-func (i *invocation) finish(parentCtx, runCtx context.Context, run *cm.Run) (*storedResult, error) {
+func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context.CancelFunc, run *cm.Run) (*storedResult, error) {
 	done := make(chan completion)
 	launched := make(map[int]bool)
 	for _, entry := range i.journal.Entries {
 		launched[entry.ID] = true
 	}
-	handleTimeout := func() (*storedResult, error) {
+	var callWG sync.WaitGroup
+	cleanupPending := func() error {
+		cancelRun()
 		run.Close()
-		if err := i.abortUnfinishedNested(parentCtx); err != nil {
+		callWG.Wait()
+		if parentCtx.Err() != nil {
+			return parentCtx.Err()
+		}
+		return i.abortUnfinishedNested(parentCtx)
+	}
+	handleTimeout := func() (*storedResult, error) {
+		if err := cleanupPending(); err != nil {
 			return nil, err
 		}
 		return i.saveResult(parentCtx, cm.Result{
@@ -297,19 +309,18 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, run *cm.Run) (*st
 		result, ended := run.Result()
 		if ended {
 			if len(run.Calls()) < len(i.journal.Issued) {
-				_ = i.abortUnfinishedNested(parentCtx)
+				_ = cleanupPending()
 				return nil, errors.New("code mode ended before replaying all recorded calls")
 			}
-			if err := parentCtx.Err(); err != nil {
-				return nil, err
-			}
-			if err := i.abortUnfinishedNested(parentCtx); err != nil {
+			if err := cleanupPending(); err != nil {
 				return nil, err
 			}
 			return i.saveResult(parentCtx, result)
 		}
 		if runCtx.Err() != nil {
 			if parentCtx.Err() != nil {
+				cancelRun()
+				callWG.Wait()
 				return nil, parentCtx.Err()
 			}
 			return handleTimeout()
@@ -317,7 +328,7 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, run *cm.Run) (*st
 		calls := run.Calls()
 		prior := len(i.journal.Issued)
 		if len(calls) < prior {
-			_ = i.abortUnfinishedNested(parentCtx)
+			_ = cleanupPending()
 			return nil, errors.New("code mode replay did not reach all recorded calls")
 		}
 		if len(calls) > prior || i.journal.FirstIssued == nil {
@@ -333,6 +344,7 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, run *cm.Run) (*st
 				}
 				return setDoc(doc, "issued", next)
 			}); err != nil {
+				_ = cleanupPending()
 				return nil, err
 			}
 			i.journal.Issued = next
@@ -345,25 +357,28 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, run *cm.Run) (*st
 				continue
 			}
 			if call.ID <= prior && !sameCall(call, i.journal.Issued[call.ID-1]) {
-				_ = i.abortUnfinishedNested(parentCtx)
+				_ = cleanupPending()
 				return nil, fmt.Errorf("code mode replay call %d changed", call.ID)
 			}
 			if call.ID <= prior && call.Global && !isDiscovery(call.Name) {
-				_ = i.abortUnfinishedNested(parentCtx)
+				_ = cleanupPending()
 				return nil, fmt.Errorf("code mode global %q has an unknown outcome after interruption", call.Name)
 			}
 			launched[call.ID] = true
-			go func() {
-				result := i.call(runCtx, call)
+			c := call
+			callWG.Go(func() {
+				result := i.call(runCtx, c)
 				select {
 				case done <- result:
 				case <-runCtx.Done():
 				}
-			}()
+			})
 		}
 		select {
 		case <-runCtx.Done():
 			if parentCtx.Err() != nil {
+				cancelRun()
+				callWG.Wait()
 				return nil, parentCtx.Err()
 			}
 			return handleTimeout()
@@ -373,7 +388,10 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, run *cm.Run) (*st
 					return handleTimeout()
 				}
 				if parentCtx.Err() == nil {
-					_ = i.abortUnfinishedNested(parentCtx)
+					_ = cleanupPending()
+				} else {
+					cancelRun()
+					callWG.Wait()
 				}
 				return nil, got.err
 			}
@@ -382,7 +400,10 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, run *cm.Run) (*st
 					return handleTimeout()
 				}
 				if parentCtx.Err() == nil {
-					_ = i.abortUnfinishedNested(parentCtx)
+					_ = cleanupPending()
+				} else {
+					cancelRun()
+					callWG.Wait()
 				}
 				return nil, err
 			}

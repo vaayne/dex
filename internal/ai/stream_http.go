@@ -8,9 +8,70 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 )
+
+var endpointPlaceholderRe = regexp.MustCompile(`\{([A-Z0-9_]+)\}`)
+
+// resolveEndpointBaseURL resolves dynamic provider base URLs and template placeholders
+// without silently redirecting unconfigured built-in providers to another vendor's host.
+func resolveEndpointBaseURL(model *Model, options StreamOptions, defaultBase, defaultProvider string) (string, error) {
+	base := strings.TrimSpace(model.ProviderMeta.BaseURL)
+	providerID := model.ProviderMeta.ProviderID
+	if providerID == "azure" && base == "" {
+		if explicit := strings.TrimSpace(options.Env["AZURE_OPENAI_BASE_URL"]); explicit != "" {
+			base = explicit
+		} else if resource := strings.TrimSpace(options.Env["AZURE_OPENAI_RESOURCE_NAME"]); resource != "" {
+			base = "https://" + resource + ".openai.azure.com/openai/v1"
+		} else {
+			return "", fmt.Errorf("azure base URL is not configured for %s (set AZURE_OPENAI_BASE_URL or AZURE_OPENAI_RESOURCE_NAME)", model.ID)
+		}
+	}
+	if base == "" {
+		if defaultBase != "" && (providerID == "" || providerID == defaultProvider) {
+			base = defaultBase
+		} else {
+			return "", fmt.Errorf("base URL is not configured for provider %q model %q", providerID, model.ID)
+		}
+	}
+	var missing []string
+	resolved := endpointPlaceholderRe.ReplaceAllStringFunc(base, func(match string) string {
+		name := match[1 : len(match)-1]
+		if value := strings.TrimSpace(options.Env[name]); value != "" {
+			return value
+		}
+		if !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+		return match
+	})
+	if len(missing) > 0 {
+		return "", fmt.Errorf("unresolved endpoint placeholder(s) for %s/%s: %s", providerID, model.ID, strings.Join(missing, ", "))
+	}
+	return resolved, nil
+}
+
+// resolveMappedThinking maps a requested ThinkingLevel using model.ThinkingLevelMap
+// when present, omitting unmapped "off" values so literal "off" is never sent.
+func resolveMappedThinking(model *Model, level ThinkingLevel) (string, bool) {
+	if level == "" {
+		return "", false
+	}
+	if model != nil && len(model.ThinkingLevelMap) > 0 {
+		if mapped, defined := model.ThinkingLevelMap[ModelThinkingLevel(level)]; defined {
+			if mapped == nil || *mapped == "" {
+				return "", false
+			}
+			return *mapped, true
+		}
+	}
+	if level == ThinkingLevel(ThinkingOff) {
+		return "", false
+	}
+	return string(level), true
+}
 
 func providerRequest(ctx context.Context, model *Model, options StreamOptions, endpoint, accept string, payload any, headers map[string]string) (*http.Request, error) {
 	if options.OnPayload != nil {

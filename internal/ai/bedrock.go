@@ -45,14 +45,36 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 		config["temperature"] = o.Temperature
 	}
 	maxTokens := cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)
-	if model.ProviderMeta.Reasoning && o.Thinking != "" {
-		budget, adjustedMax := anthropicThinkingBudget(o.Thinking, maxTokens)
-		if budget > 0 {
-			if o.MaxTokens > 0 || adjustedMax != maxTokens {
-				config["maxTokens"] = adjustedMax
+	if model.ProviderMeta.Reasoning && o.Thinking != "" && o.Thinking != ThinkingLevel(ThinkingOff) {
+		lowerID := strings.ToLower(model.ID)
+		switch {
+		case strings.Contains(lowerID, "claude"):
+			if mapped, ok := resolveMappedThinking(model, o.Thinking); ok {
+				budget, adjustedMax := anthropicThinkingBudget(ThinkingLevel(mapped), maxTokens)
+				if budget > 0 {
+					if o.MaxTokens > 0 || adjustedMax != maxTokens {
+						config["maxTokens"] = adjustedMax
+					}
+					payload["additionalModelRequestFields"] = JSONObject{
+						"thinking": JSONObject{"type": "enabled", "budget_tokens": budget},
+					}
+				}
 			}
-			payload["additionalModelRequestFields"] = JSONObject{
-				"thinking": JSONObject{"type": "enabled", "budget_tokens": budget},
+		case strings.Contains(lowerID, "gpt-oss"):
+			if effort := bedrockGPTOssEffort(o.Thinking); effort != "" {
+				payload["additionalModelRequestFields"] = JSONObject{
+					"reasoning_effort": effort,
+				}
+			}
+		default:
+			effort, ok := resolveMappedThinking(model, o.Thinking)
+			if !ok {
+				effort = bedrockOpenAIEffort(o.Thinking)
+			}
+			if effort != "" {
+				payload["additionalModelRequestFields"] = JSONObject{
+					"reasoning": JSONObject{"effort": effort},
+				}
 			}
 		}
 	}
@@ -91,7 +113,14 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 	}
 	payload["messages"] = messages
 	region := cmp.Or(o.Region, o.Env["AWS_REGION"], o.Env["AWS_DEFAULT_REGION"], "us-east-1")
-	base := cmp.Or(model.ProviderMeta.BaseURL, "https://bedrock-runtime."+region+".amazonaws.com")
+	base := "https://bedrock-runtime." + region + ".amazonaws.com"
+	if strings.TrimSpace(model.ProviderMeta.BaseURL) != "" {
+		var err error
+		base, err = resolveEndpointBaseURL(model, o, "", "")
+		if err != nil {
+			return nil, err
+		}
+	}
 	endpoint, err := url.JoinPath(base, "model", url.PathEscape(model.ID), "converse-stream")
 	if err != nil {
 		return nil, err
@@ -123,6 +152,36 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 	return consumeProvider(ctx, model, o, request, func(reader io.Reader, w *streamWriter) error {
 		return readBedrock(ctx, model, o, reader, w)
 	}), nil
+}
+
+func bedrockOpenAIEffort(level ThinkingLevel) string {
+	switch level {
+	case ThinkingLevelMinimal, ThinkingLevelLow:
+		return "low"
+	case ThinkingLevelMedium:
+		return "medium"
+	case ThinkingLevelHigh:
+		return "high"
+	case ThinkingLevelXHigh:
+		return "xhigh"
+	case ThinkingLevelMax:
+		return "max"
+	default:
+		return ""
+	}
+}
+
+func bedrockGPTOssEffort(level ThinkingLevel) string {
+	switch level {
+	case ThinkingLevelMinimal, ThinkingLevelLow:
+		return "low"
+	case ThinkingLevelMedium:
+		return "medium"
+	case ThinkingLevelHigh, ThinkingLevelXHigh, ThinkingLevelMax:
+		return "high"
+	default:
+		return ""
+	}
 }
 
 func bedrockUserBlocks(content []UserContentBlock) []any {

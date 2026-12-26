@@ -6,7 +6,7 @@
 //	node internal/ai/catalog_gen.mjs
 //
 // Included protocols: openai-responses, openai-completions, anthropic-messages,
-// bedrock-converse-stream (37 providers, 1542 models).
+// bedrock-converse-stream (37 providers, 1549 models, including 7 legacy compatibility IDs).
 // Excluded upstream providers/protocols (not implemented in native Go runtime):
 // google (google-generative-ai), google-ai-ultra (google-interactions),
 // google-vertex (google-vertex), mistral (mistral-conversations),
@@ -130,6 +130,40 @@ func dynamicProviderStreams(defaultAPI API) *ProviderStreams {
 	return &ProviderStreams{Stream: dispatch, StreamSimple: dispatch}
 }
 
+func providerExtraEnvKeys(providerID string, api API) []string {
+	switch providerID {
+	case "azure":
+		return []string{"AZURE_OPENAI_BASE_URL", "AZURE_OPENAI_RESOURCE_NAME"}
+	case "cloudflare-ai-gateway":
+		return []string{"CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_GATEWAY_ID"}
+	case "cloudflare-workers-ai":
+		return []string{"CLOUDFLARE_ACCOUNT_ID"}
+	}
+	if api == APIBedrockConverseStream {
+		return []string{"AWS_REGION", "AWS_DEFAULT_REGION"}
+	}
+	return nil
+}
+
+func collectExtraEnv(input APIKeyAuthInput, providerID string, api API) map[string]string {
+	var env map[string]string
+	if input.Credential != nil && len(input.Credential.Env) > 0 {
+		env = maps.Clone(input.Credential.Env)
+	}
+	for _, key := range providerExtraEnvKeys(providerID, api) {
+		if env[key] != "" {
+			continue
+		}
+		if value, ok := input.Env(key); ok && value != "" {
+			if env == nil {
+				env = make(map[string]string)
+			}
+			env[key] = value
+		}
+	}
+	return env
+}
+
 func BuiltinModels(options CreateModelsOptions) *Models {
 	loadCatalog()
 	models := CreateModels(options)
@@ -137,18 +171,22 @@ func BuiltinModels(options CreateModelsOptions) *Models {
 		p := provider
 		stream := dynamicProviderStreams(p.API)
 		auth := &APIKeyAuth{Name: p.Name, Resolve: func(ctx context.Context, input APIKeyAuthInput) (*AuthResult, error) {
+			extraEnv := collectExtraEnv(input, p.ID, p.API)
 			if credential := input.Credential; credential != nil && credential.Key != "" {
-				return &AuthResult{Auth: ModelAuth{APIKey: credential.Key}, Env: credential.Env, Source: "stored credential"}, nil
+				return &AuthResult{Auth: ModelAuth{APIKey: credential.Key}, Env: extraEnv, Source: "stored credential"}, nil
 			}
 			if p.EnvKey != "" {
 				if key, found := input.Env(p.EnvKey); found && key != "" {
-					return &AuthResult{Auth: ModelAuth{APIKey: key}, Source: p.EnvKey}, nil
+					return &AuthResult{Auth: ModelAuth{APIKey: key}, Env: extraEnv, Source: p.EnvKey}, nil
 				}
 			}
 			if p.API == APIBedrockConverseStream {
-				env := make(map[string]string)
+				env := maps.Clone(extraEnv)
+				if env == nil {
+					env = make(map[string]string)
+				}
 				for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION"} {
-					if value, ok := input.Env(key); ok {
+					if value, ok := input.Env(key); ok && value != "" {
 						env[key] = value
 					}
 				}

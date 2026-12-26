@@ -3,7 +3,7 @@
     {
       "id": "amazon-bedrock",
       "name": "Amazon Bedrock",
-      "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "baseUrl": "",
       "envKey": "AWS_BEARER_TOKEN_BEDROCK",
       "api": "bedrock-converse-stream"
     },
@@ -27003,6 +27003,147 @@
         "high": "high",
         "xhigh": null,
         "max": "max"
+      }
+    },
+    {
+      "provider": "openai",
+      "id": "gpt-6.3-astra",
+      "displayName": "GPT-6.3 Astra",
+      "api": "openai-responses",
+      "contextWindow": 272000,
+      "maxOutputTokens": 128000,
+      "capabilities": [
+        "text",
+        "image"
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    },
+    {
+      "provider": "opencode",
+      "id": "gpt-6.3-astra",
+      "displayName": "GPT-6.3 Astra",
+      "api": "openai-responses",
+      "baseUrl": "https://opencode.ai/inference/openai/v1",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "capabilities": [
+        "text",
+        "image"
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    },
+    {
+      "provider": "openrouter",
+      "id": "openai/gpt-6.3-astra",
+      "displayName": "OpenAI: GPT-6.3 Astra",
+      "api": "openai-completions",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "capabilities": [
+        "text",
+        "image"
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    },
+    {
+      "provider": "openrouter",
+      "id": "openai/gpt-6.3-astra:batch",
+      "displayName": "OpenAI: GPT-6.3 Astra (batch)",
+      "api": "openai-completions",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "capabilities": [
+        "text",
+        "image"
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    },
+    {
+      "provider": "together",
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot",
+      "displayName": "DeepSeek V4.1 Flash 1017 Spot",
+      "api": "openai-completions",
+      "contextWindow": 1048576,
+      "maxOutputTokens": 384000,
+      "capabilities": [
+        "text",
+        "image"
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "minimal": null,
+        "low": null,
+        "medium": null
+      }
+    },
+    {
+      "provider": "vercel-ai-gateway",
+      "id": "openai/gpt-6.3-astra",
+      "displayName": "GPT-6.3 Astra",
+      "api": "anthropic-messages",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "capabilities": [
+        "text",
+        "image"
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "xhigh": "xhigh"
+      }
+    },
+    {
+      "provider": "vercel-ai-gateway",
+      "id": "openai/gpt-6.3-astra-fast",
+      "displayName": "GPT-6.3 Astra (Fast)",
+      "api": "anthropic-messages",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "capabilities": [
+        "text",
+        "image"
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "xhigh": "xhigh"
       }
     }
   ]

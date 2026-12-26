@@ -95,15 +95,112 @@ const providerNames = {
 	xai: "xAI",
 };
 
+const astraThinkingMap = {
+	off: null,
+	minimal: null,
+	low: "low",
+	medium: "medium",
+	high: "high",
+	xhigh: "xhigh",
+	max: "max",
+};
+
+// Compatibility entries for legacy Dex bot configs on supported protocols
+// that are absent from @earendil-works/pi-ai@1.9.1.
+const legacyCompatModels = [
+	{
+		provider: "openai",
+		id: "gpt-6.3-astra",
+		displayName: "GPT-6.3 Astra",
+		api: "openai-responses",
+		contextWindow: 272000,
+		maxOutputTokens: 128000,
+		capabilities: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: astraThinkingMap,
+	},
+	{
+		provider: "opencode",
+		id: "gpt-6.3-astra",
+		displayName: "GPT-6.3 Astra",
+		api: "openai-responses",
+		baseUrl: "https://opencode.ai/inference/openai/v1",
+		contextWindow: 1050000,
+		maxOutputTokens: 128000,
+		capabilities: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: astraThinkingMap,
+	},
+	{
+		provider: "openrouter",
+		id: "openai/gpt-6.3-astra",
+		displayName: "OpenAI: GPT-6.3 Astra",
+		api: "openai-completions",
+		baseUrl: "https://openrouter.ai/api/v1",
+		contextWindow: 1050000,
+		maxOutputTokens: 128000,
+		capabilities: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: astraThinkingMap,
+	},
+	{
+		provider: "openrouter",
+		id: "openai/gpt-6.3-astra:batch",
+		displayName: "OpenAI: GPT-6.3 Astra (batch)",
+		api: "openai-completions",
+		baseUrl: "https://openrouter.ai/api/v1",
+		contextWindow: 1050000,
+		maxOutputTokens: 128000,
+		capabilities: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: astraThinkingMap,
+	},
+	{
+		provider: "together",
+		id: "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot",
+		displayName: "DeepSeek V4.1 Flash 1017 Spot",
+		api: "openai-completions",
+		contextWindow: 1048576,
+		maxOutputTokens: 384000,
+		capabilities: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: { minimal: null, low: null, medium: null },
+	},
+	{
+		provider: "vercel-ai-gateway",
+		id: "openai/gpt-6.3-astra",
+		displayName: "GPT-6.3 Astra",
+		api: "anthropic-messages",
+		contextWindow: 1050000,
+		maxOutputTokens: 128000,
+		capabilities: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: { xhigh: "xhigh" },
+	},
+	{
+		provider: "vercel-ai-gateway",
+		id: "openai/gpt-6.3-astra-fast",
+		displayName: "GPT-6.3 Astra (Fast)",
+		api: "anthropic-messages",
+		contextWindow: 1050000,
+		maxOutputTokens: 128000,
+		capabilities: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: { xhigh: "xhigh" },
+	},
+];
+
 const out = { providers: [], models: [] };
+const seenModels = new Set();
 for (const pid of all.getBuiltinProviders().sort()) {
 	const models = all.getBuiltinModels(pid).filter((m) => supported.has(m.api));
 	if (models.length === 0) continue;
 	const first = models[0];
+	const providerBase = pid === "amazon-bedrock" ? "" : first.baseUrl || "";
 	out.providers.push({
 		id: pid,
 		name: providerNames[pid] || pid,
-		baseUrl: first.baseUrl || "",
+		baseUrl: providerBase,
 		envKey: envKeys[pid] || "",
 		api: first.api,
 	});
@@ -117,11 +214,20 @@ for (const pid of all.getBuiltinProviders().sort()) {
 			maxOutputTokens: m.maxTokens || 0,
 			capabilities: m.input || ["text"],
 		};
-		if (m.baseUrl && m.baseUrl !== first.baseUrl) entry.baseUrl = m.baseUrl;
+		const modelBase = pid === "amazon-bedrock" && m.baseUrl === "https://bedrock-runtime.us-east-1.amazonaws.com" ? "" : m.baseUrl || "";
+		if (modelBase && modelBase !== providerBase) entry.baseUrl = modelBase;
 		if (m.reasoning) entry.reasoning = true;
 		if (m.thinkingLevelMap) entry.thinkingLevelMap = m.thinkingLevelMap;
+		seenModels.add(`${pid}/${m.id}`);
 		out.models.push(entry);
 	}
+}
+
+for (const compat of legacyCompatModels) {
+	const key = `${compat.provider}/${compat.id}`;
+	if (seenModels.has(key)) continue;
+	seenModels.add(key);
+	out.models.push(compat);
 }
 
 fs.writeFileSync(outFile, `${JSON.stringify(out, null, 2)}\n`);

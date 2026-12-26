@@ -77,12 +77,20 @@ func streamOpenAIResponses(ctx context.Context, model *Model, t TranscriptContex
 		payload["tool_choice"] = o.ToolChoice
 	}
 	if model.ProviderMeta.Reasoning {
-		effort := cmp.Or(o.ReasoningEffort, string(o.Thinking))
-		if effort != "" {
-			payload["reasoning"] = JSONObject{"effort": effort, "summary": cmp.Or(o.ReasoningSummary, "auto")}
+		requested := cmp.Or(o.ReasoningEffort, string(o.Thinking))
+		if requested == "" || requested == string(ThinkingOff) {
+			if mapped, ok := resolveMappedThinking(model, ThinkingLevel(ThinkingOff)); ok {
+				payload["reasoning"] = JSONObject{"effort": mapped}
+			}
+		} else if mapped, ok := resolveMappedThinking(model, ThinkingLevel(requested)); ok {
+			payload["reasoning"] = JSONObject{"effort": mapped, "summary": cmp.Or(o.ReasoningSummary, "auto")}
 		}
 	}
-	endpoint, err := url.JoinPath(cmp.Or(model.ProviderMeta.BaseURL, "https://api.openai.com/v1"), "responses")
+	base, err := resolveEndpointBaseURL(model, o, "https://api.openai.com/v1", "openai")
+	if err != nil {
+		return nil, err
+	}
+	endpoint, err := url.JoinPath(base, "responses")
 	if err != nil {
 		return nil, err
 	}

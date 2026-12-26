@@ -129,9 +129,14 @@ func chatRequest(model *Model, transcript TranscriptContext, options StreamOptio
 			payload["tool_choice"] = options.ToolChoice
 		}
 	}
-	reasoning := cmp.Or(options.ReasoningEffort, string(options.Thinking))
-	if reasoning != "" && model.ProviderMeta.Reasoning && (compat.SupportsReasoningEffort == nil || *compat.SupportsReasoningEffort) {
-		payload["reasoning_effort"] = reasoning
+	if model.ProviderMeta.Reasoning && (compat.SupportsReasoningEffort == nil || *compat.SupportsReasoningEffort) {
+		if options.ReasoningEffort != "" {
+			if mapped, ok := resolveMappedThinking(model, ThinkingLevel(options.ReasoningEffort)); ok {
+				payload["reasoning_effort"] = mapped
+			}
+		} else if mapped, ok := resolveMappedThinking(model, options.Thinking); ok {
+			payload["reasoning_effort"] = mapped
+		}
 	}
 	return payload, nil
 }
@@ -156,7 +161,11 @@ func streamOpenAICompletions(ctx context.Context, model *Model, transcript Trans
 	if err != nil {
 		return nil, err
 	}
-	endpoint, err := url.JoinPath(cmp.Or(model.ProviderMeta.BaseURL, "https://api.openai.com/v1"), "chat/completions")
+	base, err := resolveEndpointBaseURL(model, options, "https://api.openai.com/v1", "openai")
+	if err != nil {
+		return nil, err
+	}
+	endpoint, err := url.JoinPath(base, "chat/completions")
 	if err != nil {
 		return nil, err
 	}

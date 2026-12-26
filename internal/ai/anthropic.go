@@ -19,11 +19,13 @@ func streamAnthropic(ctx context.Context, model *Model, t TranscriptContext, o S
 	var messages, tools []any
 	maxTokens := cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)
 	payload := JSONObject{"model": model.ID, "stream": true, "max_tokens": maxTokens}
-	if model.ProviderMeta.Reasoning && o.Thinking != "" {
-		budget, adjustedMax := anthropicThinkingBudget(o.Thinking, maxTokens)
-		if budget > 0 {
-			payload["max_tokens"] = adjustedMax
-			payload["thinking"] = JSONObject{"type": "enabled", "budget_tokens": budget}
+	if model.ProviderMeta.Reasoning && o.Thinking != "" && o.Thinking != ThinkingLevel(ThinkingOff) {
+		if mapped, ok := resolveMappedThinking(model, o.Thinking); ok {
+			budget, adjustedMax := anthropicThinkingBudget(ThinkingLevel(mapped), maxTokens)
+			if budget > 0 {
+				payload["max_tokens"] = adjustedMax
+				payload["thinking"] = JSONObject{"type": "enabled", "budget_tokens": budget}
+			}
 		}
 	}
 	if system := GetCurrentSystemMessage(t.messages); system != nil {
@@ -77,7 +79,10 @@ func streamAnthropic(ctx context.Context, model *Model, t TranscriptContext, o S
 		}
 	}
 	payload["messages"] = messages
-	base := cmp.Or(model.ProviderMeta.BaseURL, "https://api.anthropic.com/v1")
+	base, err := resolveEndpointBaseURL(model, o, "https://api.anthropic.com/v1", "anthropic")
+	if err != nil {
+		return nil, err
+	}
 	if strings.TrimRight(base, "/") == "https://api.anthropic.com" {
 		base += "/v1"
 	}
