@@ -34,7 +34,7 @@ type Selection = { kind: RunnerKind | null } | { id: string; action?: "desktop" 
 export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   const query = useQuery({
     ...listRunnersOptions(),
-    refetchInterval: ({ state }) => (state.data?.runners.some((env) => env.kind === "runner") ? 5000 : false),
+    refetchInterval: ({ state }) => (state.data?.runners.some((env) => env.kind === "runner") ? 8000 : false),
   });
 
   const healthQuery = useQuery(getHealthOptions());
