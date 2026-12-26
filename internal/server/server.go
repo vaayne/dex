@@ -269,6 +269,7 @@ func writeError(w http.ResponseWriter, status int, message string) {
 type handler struct {
 	Config
 	*pluginhost.Service
+	samples         sampleGate
 	runnerReleaseMu sync.Mutex
 	mcpOAuth        mcpOAuthRequests
 }

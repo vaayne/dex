@@ -237,6 +237,8 @@ func (h *handler) runnerView(env settings.Runner) (api.Runner, error) {
 			if deref(cfg.Transport) == "tailcat" {
 				runnerStatus.Path = optional(h.Runners.TailcatPath(env.ID))
 			}
+			runnerStatus.Generation = optional(st.Generation)
+			runnerStatus.ReportsResources = new(st.ReportsResources)
 			runnerStatus.CanSelfUpdate = new(st.CanSelfUpdate)
 		}
 		out.Runner = &runnerStatus

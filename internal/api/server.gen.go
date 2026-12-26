@@ -29,6 +29,7 @@ import (
 	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/resources"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -3228,13 +3229,18 @@ type RunnerProbeInput struct {
 	Secret *string `json:"secret,omitempty"`
 }
 
+// RunnerResources defines model for RunnerResources.
+type RunnerResources = resources.Snapshot
+
 // RunnerStatus defines model for RunnerStatus.
 type RunnerStatus struct {
 	Arch             *string `json:"arch,omitempty"`
 	CanSelfUpdate    *bool   `json:"canSelfUpdate,omitempty"`
+	Generation       *string `json:"generation,omitempty"`
 	Online           bool    `json:"online"`
 	Os               *string `json:"os,omitempty"`
 	Path             *string `json:"path,omitempty"`
+	ReportsResources *bool   `json:"reportsResources,omitempty"`
 	SelfUpdateReason *string `json:"selfUpdateReason,omitempty"`
 	Version          *string `json:"version,omitempty"`
 }
@@ -5786,6 +5792,9 @@ type ServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/pairing)
 	IssueRunnerCode(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+
+	// (GET /api/settings/runners/{runnerId}/resources)
+	GetRunnerResources(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
@@ -10571,6 +10580,32 @@ func (siw *ServerInterfaceWrapper) IssueRunnerCode(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetRunnerResources operation middleware
+func (siw *ServerInterfaceWrapper) GetRunnerResources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "runnerId" -------------
+	var runnerId RunnerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunnerResources(w, r, runnerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // TestRunner operation middleware
 func (siw *ServerInterfaceWrapper) TestRunner(w http.ResponseWriter, r *http.Request) {
 
@@ -11166,6 +11201,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}", wrapper.DeleteRunner)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/runners/{runnerId}", wrapper.UpdateRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/test", wrapper.TestRunner)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/{runnerId}/resources", wrapper.GetRunnerResources)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/{runnerId}/desktop", wrapper.GetRunnerDesktop)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/forget-host-key", wrapper.ForgetRunnerHostKey)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}/pairing", wrapper.RevokeRunner)
@@ -20481,6 +20517,73 @@ func (response IssueRunnerCodedefaultJSONResponse) VisitIssueRunnerCodeResponse(
 	return err
 }
 
+type GetRunnerResourcesRequestObject struct {
+	RunnerId RunnerId `json:"runnerId"`
+}
+
+type GetRunnerResourcesResponseObject interface {
+	VisitGetRunnerResourcesResponse(w http.ResponseWriter) error
+}
+
+type GetRunnerResources200JSONResponse RunnerResources
+
+func (response GetRunnerResources200JSONResponse) VisitGetRunnerResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerResources404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetRunnerResources404JSONResponse) VisitGetRunnerResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerResources503JSONResponse Error
+
+func (response GetRunnerResources503JSONResponse) VisitGetRunnerResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerResourcesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetRunnerResourcesdefaultJSONResponse) VisitGetRunnerResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TestRunnerRequestObject struct {
 	RunnerId RunnerId `json:"runnerId"`
 }
@@ -21671,6 +21774,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/pairing)
 	IssueRunnerCode(ctx context.Context, request IssueRunnerCodeRequestObject) (IssueRunnerCodeResponseObject, error)
+
+	// (GET /api/settings/runners/{runnerId}/resources)
+	GetRunnerResources(ctx context.Context, request GetRunnerResourcesRequestObject) (GetRunnerResourcesResponseObject, error)
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(ctx context.Context, request TestRunnerRequestObject) (TestRunnerResponseObject, error)
@@ -26470,6 +26576,32 @@ func (sh *strictHandler) IssueRunnerCode(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(IssueRunnerCodeResponseObject); ok {
 		if err := validResponse.VisitIssueRunnerCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRunnerResources operation middleware
+func (sh *strictHandler) GetRunnerResources(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
+	var request GetRunnerResourcesRequestObject
+
+	request.RunnerId = runnerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRunnerResources(ctx, request.(GetRunnerResourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRunnerResources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunnerResourcesResponseObject); ok {
+		if err := validResponse.VisitGetRunnerResourcesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

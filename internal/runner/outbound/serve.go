@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/runner/resources"
 )
 
 var errProtocol = errors.New("unexpected machine call")
@@ -88,7 +90,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR, CapPreview}, meta.Capabilities...),
+		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR, CapPreview, CapResources}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -196,6 +198,9 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		return nil, err
 	}
 	switch req.Method {
+	case CapResources:
+		// The Agent workspace and the default Bot workspaces are siblings.
+		return resources.Read(filepath.Join(filepath.Dir(m.local.Cwd()), "workspaces")), nil
 	case MethodDesktopStatus:
 		var params PathParams
 		if err := decode(req.Params, &params); err != nil {

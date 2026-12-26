@@ -67,7 +67,7 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
 
   await pages.getByRole("link", "Runners", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/runners");
-  await expect(screen.getByRole("heading", "Local", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Details for Local", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Add Runner", { exact: true }).tap();
   const dialog = screen.getByRole("dialog");
   await dialog.getByRole("button", /SSH Host/).tap();

@@ -334,7 +334,8 @@ export function RunnerDialog({
       ) : action === "install" && existing ? (
         <RunnerInstall tailcat={tailcat} runnerId={existing.id} />
       ) : !kind ? (
-        <div className="grid gap-2">
+        <section aria-label="Quick Connect" className="grid gap-2">
+          <h3 className="text-sm font-medium">Quick Connect</h3>
           {(["runner", "ssh", "e2b"] as const).map((key) => {
             const { title: label, hint, icon: Icon } = runnerChoices[key];
 
@@ -354,7 +355,7 @@ export function RunnerDialog({
               </Button>
             );
           })}
-        </div>
+        </section>
       ) : (
         <>
           {!existing ? (
