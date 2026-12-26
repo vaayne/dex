@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -38,6 +39,38 @@ func sendLocalWorkspace(req *http.Request, handler http.Handler, stream bool) (*
 
 func sendLocalDirect(req *http.Request, handler http.Handler) (*http.Response, error) {
 	return localWorkspaceStream(req, handler, true)
+}
+
+// supportsWebSurface probes whether the target server serves the keep-alive
+// Web Surface manifest so older remote Dex servers fall back cleanly to the
+// legacy full-pane DexShell/2 thin WebView.
+func (a *workspaceClient) supportsWebSurface(ctx context.Context) bool {
+	probeCtx, cancel := context.WithTimeout(ctx, workspaceProbeTimeout)
+	defer cancel()
+	req, err := a.request(probeCtx, http.MethodGet, "/transcript/manifest.json", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := a.send(req, false)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if mediaType != "application/json" {
+		return false
+	}
+	var manifest map[string]struct {
+		File string `json:"file"`
+	}
+	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 256<<10), &manifest); err != nil {
+		return false
+	}
+	return manifest["transcript-embed.html"].File != ""
 }
 
 func validArtifactName(name string) bool {

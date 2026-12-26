@@ -103,14 +103,17 @@ func TestHostBridgeFixture(t *testing.T) {
 		t.Errorf("invalid OAuth result sample: %+v", result)
 	}
 	event := regexp.MustCompile(`\.[sS]end\("(dex-native-[a-z-]+)"`)
+	// Unified Web Surface extension handled by apps/web/src/lib/surface-bridge.ts.
+	surfaceEvents := map[string]bool{"dex-native-chat-width": true}
 	err = filepath.WalkDir(".", func(path string, _ os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
 			for _, match := range event.FindAllSubmatch(read(path), -1) {
-				if _, ok := fixture.Events[string(match[1])]; !ok {
-					t.Errorf("%s: missing %s", path, match[1])
+				name := string(match[1])
+				if _, ok := fixture.Events[name]; !ok && !surfaceEvents[name] {
+					t.Errorf("%s: missing %s", path, name)
 				}
 			}
 		}

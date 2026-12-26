@@ -19,6 +19,10 @@ func thinReady(app *nsgotest.App) {
 	app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":false}`)
 }
 
+func surfaceReady(app *nsgotest.App) {
+	app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":true}`)
+}
+
 func webCommandCount(app *nsgotest.App, event, detail string) int {
 	want := `{"name":` + strconv.Quote(event) + `,"detail":` + detail + `}`
 	count := 0
@@ -42,24 +46,27 @@ func TestUserReturnsFromWebSubpagesWithoutTakingBackAtRoot(t *testing.T) {
 	app := nsgotest.Start(t, root, nsgotest.Size(390, 844),
 		nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}),
 		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:mobile-bots-page", 15*time.Second)
+	// Open a Web Surface tab root (/board) so the single keep-alive WebView is visible at a tab root.
+	app.OpenLinks(statusLink(localWorkspaceTarget, "/board"))
 	canvas := app.WaitFor(workspaceView, 15*time.Second)
 	var config webview.Config
-	if raw, ok := canvas.NativeProps["config"].(string); !ok || json.Unmarshal([]byte(raw), &config) != nil || config.InitialPath != "/" {
-		t.Fatalf("WebView config = %+v, want the workspace root", canvas.NativeProps)
+	if raw, ok := canvas.NativeProps["config"].(string); !ok || json.Unmarshal([]byte(raw), &config) != nil || config.InitialPath != nativeSurfaceInitialPath {
+		t.Fatalf("WebView config = %+v, want unified surface path %q", canvas.NativeProps, nativeSurfaceInitialPath)
 	}
 
-	// Given a page with the old bridge, the host ignores its Back report.
-	app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":true}`)
+	// Given a non-embedded legacy handshake, the unified surface host ignores its Back report.
+	app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":false}`)
 	app.Emit(workspaceView, "hostMessage", `{"op":"canGoBack","canGoBack":true}`)
 	app.Back()
 	if app.BackUnhandled != 1 || webCommand(app, "dex-native-oauth", "true") {
-		t.Fatal("the old handshake took Back or enabled OAuth")
+		t.Fatal("the mismatched handshake took Back or enabled OAuth")
 	}
 
-	// When the thin shell connects, only a Web page that can go back takes Back.
-	thinReady(app)
+	// When the unified Web Surface connects, only a Web overlay/subpage that can go back takes Back.
+	surfaceReady(app)
 	if !webCommand(app, "dex-native-oauth", "true") {
-		t.Fatal("the thin shell did not enable OAuth")
+		t.Fatal("the unified surface did not enable OAuth")
 	}
 	app.Emit(workspaceView, "hostMessage", `{"op":"canGoBack","canGoBack":true}`)
 	app.OpenLinks(webview.SettingsURL)
@@ -96,28 +103,45 @@ func TestUserOpensSharesAndSystemLinksInTheReadyWebWorkspace(t *testing.T) {
 	app := nsgotest.Start(t, root, nsgotest.Size(393, 852),
 		nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
 		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:mobile-bots-page", 15*time.Second)
+	app.OpenLinks(statusLink(localWorkspaceTarget, "/board"))
 	app.WaitFor(workspaceView, 15*time.Second)
 	app.ReceiveShare(core.SharedItem{Text: "Shared notes"})
-	app.OpenLinks(statusLink(localWorkspaceTarget, "/board"))
 	const share = `{"text":"Shared notes"}`
-	if webCommand(app, "dex-native-share", share) || webCommand(app, "dex-native-navigate", `"/board"`) {
-		t.Fatal("the host sent a share or link before readiness")
+	if webCommand(app, "dex-native-share", share) {
+		t.Fatal("the host sent a share before readiness")
 	}
-	thinReady(app)
+	surfaceReady(app)
 	app.WaitUntil(10*time.Second, func() bool {
-		return webCommand(app, "dex-native-share", share) && webCommand(app, "dex-native-navigate", `"/board"`)
+		return webCommand(app, "dex-native-share", share)
 	})
+	// Opening a Board system link routes /board into the keep-alive Web Surface.
 	app.Emit(workspaceView, "hostMessage", `{"op":"notify","kind":"notice","botId":"default","sessionSeg":"23","itemId":"item","title":"Dex"}`)
-	app.Emit(workspaceView, "hostMessage", `{"op":"unready"}`)
+	app.OpenLinks(statusLink(localWorkspaceTarget, "/board"))
+	app.WaitUntil(10*time.Second, func() bool {
+		return webCommand(app, "dex-native-navigate", `"/board"`)
+	})
+
+	// Pressing a session notification switches back to Chat and delivers the session route.
 	app.PressNotification(formatNotificationID(localWorkspaceTarget, "notice", "default", "23", "item"))
-	if webCommand(app, "dex-native-navigate", `"/b/default/s/23"`) {
+	app.WaitFor(workspaceView, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool {
+		return webCommand(app, "dex-native-navigate", `"/b/default/s/23"`)
+	})
+	app.Emit(workspaceView, "hostMessage", `{"op":"notify","kind":"notice","botId":"default","sessionSeg":"24","itemId":"item","title":"Dex"}`)
+	app.Emit(workspaceView, "hostMessage", `{"op":"unready"}`)
+	app.PressNotification(formatNotificationID(localWorkspaceTarget, "notice", "default", "24", "item"))
+	if webCommand(app, "dex-native-navigate", `"/b/default/s/24"`) {
 		t.Fatal("the notification opened before readiness")
 	}
-	thinReady(app)
-	if !webCommand(app, "dex-native-navigate", `"/b/default/s/23"`) {
-		t.Fatal("the notification did not open its session")
-	}
+	surfaceReady(app)
+	app.WaitUntil(10*time.Second, func() bool {
+		return webCommand(app, "dex-native-navigate", `"/b/default/s/24"`)
+	})
 
+	// Return to the /board Web Surface tab root before checking root-vs-subpage edge swipe.
+	app.OpenLinks(statusLink(localWorkspaceTarget, "/board"))
+	app.WaitFor(workspaceView, 10*time.Second)
 	const content = "id:mobile-content"
 	edge := core.Point{X: 8, Y: 220}
 	swipe := func() { app.DragAt(content, edge, core.Point{X: 30}, core.Point{X: 170}) }

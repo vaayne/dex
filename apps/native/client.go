@@ -29,10 +29,11 @@ const (
 var errDexAuthRequired = errors.New("remote Dex authentication is required")
 
 type workspaceClient struct {
-	origin    string
-	token     string
-	local     http.Handler
-	transport http.RoundTripper
+	origin           string
+	token            string
+	local            http.Handler
+	transport        http.RoundTripper
+	surfaceSupported bool
 }
 
 func (a *workspaceClient) request(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {

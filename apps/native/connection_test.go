@@ -83,6 +83,8 @@ func TestUserChoosesAndForgetsLocalWorkspace(t *testing.T) {
 	if got, _ := app.Storage().GetItem(savedOriginKey); got != localWorkspaceTarget {
 		t.Fatalf("saved workspace = %q, want local", got)
 	}
+	app.WaitFor("id:mobile-bot-row-default", 15*time.Second)
+	app.Press("id:mobile-bot-row-default")
 	app.WaitFor("id:dex-workspace", 15*time.Second)
 	app.Emit("id:dex-workspace", "failure", nil)
 	app.Find("text:Could not open the local workspace")

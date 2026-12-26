@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,20 +31,37 @@ const (
 )
 
 type unifiedShellConfig struct {
-	client *workspaceClient
+	client             *workspaceClient
+	appearance         *core.Signal[core.Appearance]
+	setAppearance      func(core.Appearance)
+	onSwitchWorkspace  func()
+	surfaceBuilder     func(cx *core.Scope, props webSurfaceProps) core.Node
+	onHideSurface      func()
+	webCanGoBack       func() bool
+	onSurfaceBack      func()
+	onRegisterHandlers func(unifiedShellHandlers)
+}
+
+type unifiedShellHandlers struct {
+	navigate func(path string)
+	command  func(name string)
+	canBack  func() bool
+	back     func() bool
 }
 
 type unifiedShellNode struct {
 	cfg unifiedShellConfig
 }
 
-//nolint:unparam // main_web.go passes a live same-origin client on js/wasm.
-func unifiedShell(_ *core.Scope, client *workspaceClient) core.Node {
-	return unifiedShellNode{cfg: unifiedShellConfig{client: client}}
+func deepEqual[T any](a, b T) bool { return reflect.DeepEqual(a, b) }
+
+func unifiedShell(cfg unifiedShellConfig) core.Node {
+	return unifiedShellNode{cfg: cfg}
 }
 
 func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
-	client := n.cfg.client
+	cfg := n.cfg
+	client := cfg.client
 	cx.SetTheme(unifiedShellTheme())
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactOff})
 
@@ -61,7 +79,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 	appCtx, appCancel := context.WithCancel(cx.Context())
 	cx.Cleanup(appCancel)
 
-	appearance, setAppearance := nativeAppearance(cx)
+	appearance, setAppearance := cfg.appearance, cfg.setAppearance
+	if appearance == nil || setAppearance == nil {
+		appearance, setAppearance = nativeAppearance(cx)
+	}
 	chatWidth, setChatWidth := nativeChatWidth(cx)
 
 	storage := cx.Storage()
@@ -106,14 +127,38 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 	uploadTick := core.NewSignal(cx, 0)
 	expandedBranches := core.NewSignalFunc(cx, map[string]bool{}, nil)
 
-	bots := core.NewSignalFunc(cx, []apitypes.Bot(nil), nil)
+	bots := core.NewSignalFunc(cx, []apitypes.Bot(nil), func(a, b []apitypes.Bot) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if botIDValue(a[i]) != botIDValue(b[i]) ||
+				a[i].Name != b[i].Name ||
+				botAvatarValue(a[i]) != botAvatarValue(b[i]) ||
+				a[i].Provider != b[i].Provider ||
+				a[i].ModelId != b[i].ModelId {
+				return false
+			}
+			var aa, bb, ra, rb int64
+			if a[i].Activity != nil {
+				aa, ra = a[i].Activity.ActiveSessions, a[i].Activity.RunningChannels
+			}
+			if b[i].Activity != nil {
+				bb, rb = b[i].Activity.ActiveSessions, b[i].Activity.RunningChannels
+			}
+			if aa != bb || ra != rb {
+				return false
+			}
+		}
+		return true
+	})
 	sessionsByBot := core.NewSignalFunc(cx, map[string][]apitypes.Session{}, nil)
 	activeSessionID := core.NewSignal(cx, int64(0))
 	activeSessionTitle := core.NewSignal(cx, locales.NavMainChat(cx))
 
-	tasks := core.NewSignalFunc(cx, []apitypes.TaskSummary(nil), nil)
-	attention := core.NewSignalFunc(cx, (*apitypes.BoardAttention)(nil), nil)
-	heldEvents := core.NewSignalFunc(cx, (*heldEventsResponse)(nil), nil)
+	tasks := core.NewSignalFunc(cx, []apitypes.TaskSummary(nil), deepEqual)
+	attention := core.NewSignalFunc(cx, (*apitypes.BoardAttention)(nil), deepEqual)
+	heldEvents := core.NewSignalFunc(cx, (*heldEventsResponse)(nil), deepEqual)
 	settingsData := core.NewSignalFunc(cx, (*apitypes.Settings)(nil), nil)
 	modelsList := core.NewSignalFunc(cx, []apitypes.Model(nil), nil)
 	defaultBot := core.NewSignalFunc(cx, (*apitypes.Bot)(nil), nil)
@@ -348,8 +393,12 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 		if !isMobileLayout.GetUntracked() && r.kind == routeSettingsIndex {
 			r = appRoute{kind: routeSettingsGeneral}
 		}
+		wasSurface := route.GetUntracked().isWebSurface()
 		route.Set(r)
 		syncURL(r, push)
+		if wasSurface && !r.isWebSurface() && cfg.onHideSurface != nil {
+			cfg.onHideSurface()
+		}
 
 		switch r.kind {
 		case routeBots:
@@ -486,8 +535,14 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 			}
 		case "board":
 			navigateTo(parseRoute("/board"), true)
-		case "new-session":
+		case "new-chat", "new-session":
 			createSession(resolveDefaultBot())
+		case "command":
+			if commandOpen.GetUntracked() {
+				commandOpen.Set(false)
+			} else {
+				openSwitcher("")
+			}
 		case "prev-session":
 			cycleSession(-1)
 		case "next-session":
@@ -504,6 +559,60 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 			return
 		}
 		navigateTo(parsed, true)
+	}
+
+	if cfg.onRegisterHandlers != nil {
+		canGoBack := func() bool {
+			if commandOpen.GetUntracked() || sessionsSheetOpen.GetUntracked() || createBotOpen.GetUntracked() || quotaOpen.GetUntracked() {
+				return true
+			}
+			cur := route.GetUntracked()
+			if cur.isWebSurface() && cfg.webCanGoBack != nil && cfg.webCanGoBack() {
+				return true
+			}
+			return isMobileLayout.GetUntracked() && !isMobileTabRoot(cur)
+		}
+		goBack := func() bool {
+			switch {
+			case commandOpen.GetUntracked():
+				commandOpen.Set(false)
+				return true
+			case createBotOpen.GetUntracked():
+				createBotOpen.Set(false)
+				return true
+			case quotaOpen.GetUntracked():
+				quotaOpen.Set(false)
+				return true
+			case sessionsSheetOpen.GetUntracked():
+				sessionsSheetOpen.Set(false)
+				return true
+			}
+			cur := route.GetUntracked()
+			if cur.isWebSurface() && cfg.webCanGoBack != nil && cfg.webCanGoBack() && cfg.onSurfaceBack != nil {
+				cfg.onSurfaceBack()
+				return true
+			}
+			if isMobileLayout.GetUntracked() && !isMobileTabRoot(cur) {
+				switch {
+				case cur.kind == routeTaskDetail:
+					navigateTo(parseRoute("/board"), true)
+				case cur.kind == routeSettingsGeneral || (cur.kind == routeWebPassthrough && strings.HasPrefix(cur.rawPath, "/settings/")):
+					navigateTo(appRoute{kind: routeSettingsIndex}, true)
+				case cur.kind == routeWebPassthrough && cur.botID != "":
+					navigateTo(appRoute{kind: routeChat, botID: cur.botID}, true)
+				default:
+					navigateTo(appRoute{kind: routeBots}, true)
+				}
+				return true
+			}
+			return false
+		}
+		cfg.onRegisterHandlers(unifiedShellHandlers{
+			navigate: handleSurfaceNavigate,
+			command:  handleShortcut,
+			canBack:  canGoBack,
+			back:     goBack,
+		})
 	}
 
 	// Register shell shortcuts without an unconditional root Escape listener so
@@ -844,6 +953,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 	}
 
 	// Single keep-alive Web Surface instance mounted once per layout mode.
+	surfaceNode := webSurfacePane
+	if cfg.surfaceBuilder != nil {
+		surfaceNode = cfg.surfaceBuilder
+	}
 	keepAliveWebSurface := core.View{
 		TestID: "keep-alive-web-surface",
 		Style:  ui.FillRest.Merge(core.Style{Width: core.Pct(100), MinHeight: core.Pt(0)}),
@@ -854,25 +967,26 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 			return core.Style{}
 		},
 		Children: []core.Node{
-			webSurfacePane(cx, surfaceProps),
+			surfaceNode(cx, surfaceProps),
 		},
 	}
 
 	buildSettingsProps := func() settings.Props {
 		return settings.Props{
-			Appearance:      appearance.Get,
-			OnSetAppearance: setAppearance,
-			ChatWidth:       chatWidth.Get,
-			OnSetWidth:      setChatWidth,
-			OnOpenPath:      handleSurfaceNavigate,
-			Settings:        settingsData.Get,
-			Models:          modelsList.Get,
-			DefaultBot:      defaultBot.Get,
-			Loading:         settingsLoading.Get,
-			LoadError:       settingsErr.Get,
-			OnRetry:         refreshSettings,
-			ProviderErrors:  providerErrors,
-			Mobile:          isMobileLayout.Get,
+			Appearance:        appearance.Get,
+			OnSetAppearance:   setAppearance,
+			ChatWidth:         chatWidth.Get,
+			OnSetWidth:        setChatWidth,
+			OnOpenPath:        handleSurfaceNavigate,
+			OnSwitchWorkspace: cfg.onSwitchWorkspace,
+			Settings:          settingsData.Get,
+			Models:            modelsList.Get,
+			DefaultBot:        defaultBot.Get,
+			Loading:           settingsLoading.Get,
+			LoadError:         settingsErr.Get,
+			OnRetry:           refreshSettings,
+			ProviderErrors:    providerErrors,
+			Mobile:            isMobileLayout.Get,
 			OnSavePrimaryModel: func(provider, modelID string, thinking apitypes.ThinkingLevel) error {
 				if client == nil {
 					return nil
@@ -1590,6 +1704,24 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 					36,
 					func() { navigateTo(appRoute{kind: routeSettingsGeneral}, true) },
 				),
+				core.Show{
+					When: func() bool { return cfg.onSwitchWorkspace != nil },
+					Then: func(cx *core.Scope) core.Node {
+						return sidebarRow(
+							locales.SwitchWorkspace(cx),
+							"sidebar-switch-workspace",
+							ui.Icon(lucide.FolderOpen, 16, colors.Muted),
+							nil,
+							func() bool { return false },
+							36,
+							func() {
+								if cfg.onSwitchWorkspace != nil {
+									cfg.onSwitchWorkspace()
+								}
+							},
+						)
+					},
+				},
 			},
 		},
 	}

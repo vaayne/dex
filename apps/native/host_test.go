@@ -64,7 +64,7 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				}
 			}
 			focus := func(value any) { app.Emit(web, "windowFocus", value) }
-			ready := func() { app.Emit(web, "hostMessage", `{"op":"ready","embedded":false}`) }
+			ready := func() { app.Emit(web, "hostMessage", `{"op":"ready","embedded":true}`) }
 
 			// Given a page that has not announced readiness, keep system events native.
 			focus(true)

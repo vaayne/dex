@@ -11,6 +11,6 @@ func main() {
 	nsgo.Run(root, webSurfaceOptions()...)
 }
 
-func root(cx *core.Scope) core.Node {
-	return unifiedShell(cx, &workspaceClient{})
+func root(_ *core.Scope) core.Node {
+	return unifiedShell(unifiedShellConfig{client: &workspaceClient{}})
 }

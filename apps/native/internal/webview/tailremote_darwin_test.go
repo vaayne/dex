@@ -70,6 +70,38 @@ func TestUserReopensTailRemote(t *testing.T) {
 	}
 }
 
+func TestHostClosesTailRemoteWithNilValue(t *testing.T) {
+	startApplePreviewTest(t)
+	loaded := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<!doctype html><body>Viewer</body>`)
+			select {
+			case loaded <- struct{}{}:
+			default:
+			}
+		}
+	}))
+	defer server.Close()
+	ws := startArtifactWorkspace(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<body>Chat</body>") }))
+	runApplePreviewMain(t, func() { ws.page.view.Send(dexSel("setFrame:"), dexRect{Width: 1000, Height: 650}) })
+	ws.eval(fmt.Sprintf(`webkit.messageHandlers.dexHost.postMessage(JSON.stringify({op:"tailRemote",url:%q,x:0,y:0,width:1,height:1}))`, server.URL))
+	select {
+	case <-loaded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("tail remote viewer did not load")
+	}
+	runApplePreviewMain(t, func() {
+		if ws.page.viewer == 0 {
+			t.Fatal("tail remote viewer not attached")
+		}
+		(&dexWorkspaceHost{page: ws.page}).Command("closeTailRemote", nil)
+		if ws.page.viewer != 0 {
+			t.Fatal("closeTailRemote command with nil value left viewer attached")
+		}
+	})
+}
+
 func TestUserOpensTailRemoteFromChat(t *testing.T) {
 	startApplePreviewTest(t)
 	instance, err := inapp.Start(t.Context(), inapp.Config{DataDir: t.TempDir()})

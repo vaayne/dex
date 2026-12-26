@@ -26,6 +26,11 @@ type workspaceShell struct {
 	appearance      *core.Signal[core.Appearance]
 	setAppearance   func(core.Appearance)
 	webCanGoBack    *core.Signal[bool]
+	unified         bool
+	closeTailRemote func()
+	surfaceBack     func()
+	unifiedCanBack  func() bool
+	unifiedBack     func() bool
 	sendCommand     func(string)
 	sendBack        func()
 }
@@ -34,8 +39,52 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		if s.switcherOpen != nil && s.switcherOpen.Get() {
 			s.artifactViewer.close()
+			if s.closeTailRemote != nil {
+				s.closeTailRemote()
+			}
 		}
 	})
+	if s.unified {
+		cx.Cleanup(func() {
+			if s.host != nil {
+				s.host.setNavigator(nil)
+			}
+			s.unifiedCanBack = nil
+			s.unifiedBack = nil
+		})
+		body := unifiedShell(unifiedShellConfig{
+			client:            s.client,
+			appearance:        s.appearance,
+			setAppearance:     s.setAppearance,
+			onSwitchWorkspace: s.switchWorkspace,
+			surfaceBuilder: func(inner *core.Scope, props webSurfaceProps) core.Node {
+				return s.nativeSurfacePane(inner, props)
+			},
+			onHideSurface: func() {
+				if s.closeTailRemote != nil {
+					s.closeTailRemote()
+				}
+			},
+			webCanGoBack: s.webCanGoBack.Get,
+			onSurfaceBack: func() {
+				if s.surfaceBack != nil {
+					s.surfaceBack()
+				}
+			},
+			onRegisterHandlers: func(h unifiedShellHandlers) {
+				if s.host != nil {
+					s.host.setNavigator(h.navigate)
+				}
+				s.sendCommand = h.command
+				s.unifiedCanBack = h.canBack
+				s.unifiedBack = h.back
+			},
+		})
+		return core.View{TestID: "workspace-shell", Style: ui.FillRest, Children: []core.Node{
+			body,
+			s.artifactViewer.dialog(cx),
+		}}
+	}
 	return core.View{TestID: "workspace-shell", Style: ui.FillRest, Children: []core.Node{
 		s.thinWebView(cx),
 		core.Dynamic(func(cx *core.Scope) core.Node {
