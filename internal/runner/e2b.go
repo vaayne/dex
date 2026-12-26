@@ -560,7 +560,16 @@ func (r *e2bRuntime) release(ctx context.Context, botID string, spec Spec, sandb
 		if err := r.stopBeam(ctx, spec, sandboxID); err != nil {
 			return err
 		}
-		return r.q.ClearBotRunnerSandboxID(ctx, sqlc.ClearBotRunnerSandboxIDParams{BotID: botID, SandboxID: sandboxID})
+		if err := r.q.ClearBotRunnerSandboxID(ctx, sqlc.ClearBotRunnerSandboxIDParams{BotID: botID, SandboxID: sandboxID}); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(sandboxID, beamQuarantinePrefix) {
+			// A command may quarantine this ID while Reset waits for the stop response.
+			return r.q.ClearBotRunnerSandboxID(ctx, sqlc.ClearBotRunnerSandboxIDParams{
+				BotID: botID, SandboxID: beamQuarantinePrefix + sandboxID,
+			})
+		}
+		return nil
 	}
 	if err := r.q.ClearBotRunnerSandboxID(ctx, sqlc.ClearBotRunnerSandboxIDParams{BotID: botID, SandboxID: sandboxID}); err != nil {
 		return err

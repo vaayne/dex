@@ -3222,7 +3222,7 @@ type RunnerInput struct {
 	Kind RunnerKind `json:"kind"`
 	Name string     `json:"name"`
 
-	// Secret Write-only secret. Required for E2B Cloud; optional for custom E2B endpoints. Empty or omitted on update keeps the saved secret.
+	// Secret Write-only credential. Required for Beam and E2B Cloud. Optional for custom E2B endpoints. On update, an empty or omitted secret keeps the saved credential.
 	Secret *string `json:"secret,omitempty"`
 }
 
@@ -3242,7 +3242,7 @@ type RunnerProbeInput struct {
 	// RunnerId Optional existing Runner ID when testing unsaved edits (reuses saved secret and known host key when host and port are unchanged).
 	RunnerId *string `json:"runnerId,omitempty"`
 
-	// Secret Optional write-only secret. When runnerId is set and secret is omitted or empty, uses the saved secret.
+	// Secret Write-only credential. A new Beam or E2B Cloud probe requires a credential. With a saved Runner ID, an empty or omitted secret uses the saved credential only for the same backend and Beam stub.
 	Secret *string `json:"secret,omitempty"`
 }
 

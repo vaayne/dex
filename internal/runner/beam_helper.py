@@ -98,8 +98,9 @@ def run(args):
         open(os.path.join(directory, "output"), "xb", buffering=0) as output,
         selectors.DefaultSelector() as pipes,
     ):
-        env = os.environ.copy()
-        env.update(args["env"])
+        child_env = json.loads(os.environ.pop("DEX_BEAM_CHILD_ENV"))
+        env = os.environ.copy() if args["inherit"] else {}
+        env.update(child_env)
         try:
             child = subprocess.Popen(
                 args["argv"], cwd=args["cwd"], env=env, stdin=subprocess.DEVNULL,
@@ -123,19 +124,44 @@ def run(args):
             except ProcessLookupError:
                 pass
 
+        def reap_descendants():
+            # The direct children include any descendants that Linux reparents
+            # here. Their PIDs cannot be reused until this supervisor reaps them.
+            with open(f"/proc/self/task/{os.getpid()}/children", encoding="ascii") as file:
+                for pid in map(int, file.read().split()):
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            while True:
+                try:
+                    pid, _ = os.waitpid(-1, os.WNOHANG)
+                except ChildProcessError:
+                    return True
+                if pid == 0:
+                    return False
+
         output_error = False
-        try:
-            while pipes.get_map() or not killed:
-                if not killed:
-                    canceled = os.path.exists(os.path.join(directory, "cancel"))
-                    timed_out = deadline is not None and time.monotonic() >= deadline
-                    exited = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-                    if canceled or timed_out or exited is not None:
-                        kill_group()
-                        killed = True
-                        drain_until = time.monotonic() + 3
-                if killed and time.monotonic() >= drain_until:
+        confirmed = False
+        exit_code = None
+        while True:
+            if not killed:
+                canceled = os.path.exists(os.path.join(directory, "cancel"))
+                timed_out = deadline is not None and time.monotonic() >= deadline
+                exited = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                if canceled or timed_out or exited is not None or output_error:
+                    kill_group()
+                    killed = True
+                    drain_until = time.monotonic() + 3
+            if killed:
+                exit_code = child.poll()
+                confirmed = exit_code is not None and reap_descendants()
+                if (confirmed and (not pipes.get_map() or output_error)) or time.monotonic() >= drain_until:
                     break
+            if output_error or not pipes.get_map():
+                time.sleep(0.02)
+                continue
+            try:
                 for key, _ in pipes.select(0.05):
                     data = os.read(key.fd, CHUNK)
                     if data:
@@ -144,34 +170,76 @@ def run(args):
                             raise OSError(errno.EIO, "short output write")
                     else:
                         pipes.unregister(key.fileobj)
-        except OSError:
-            output_error = True
-            if not killed:
-                kill_group()
-                drain_until = time.monotonic() + 3
-
-        # No signal can target this group after the leader is reaped.
-        exit_code = child.poll()
-        while exit_code is None and time.monotonic() < drain_until:
-            time.sleep(0.02)
-            exit_code = child.poll()
-        confirmed = exit_code is not None
-        if confirmed:
-            while True:
-                try:
-                    pid, _ = os.waitpid(-1, os.WNOHANG)
-                except ChildProcessError:
-                    break
-                if pid == 0:
-                    if time.monotonic() >= drain_until:
-                        confirmed = False
-                        break
-                    time.sleep(0.02)
+            except OSError:
+                output_error = True
         put_status(directory, {
             "confirmed": confirmed, "canceled": canceled, "timedOut": timed_out,
             "exitCode": exit_code, "size": output.tell(),
             "outputError": output_error or bool(pipes.get_map()),
         })
+
+
+def write_operation(op, args):
+    temp = args["temp"]
+    if op == "write-start":
+        os.makedirs(os.path.dirname(temp), exist_ok=True)
+        with open(temp, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)):
+            pass
+    elif op == "write-abort":
+        try:
+            os.unlink(temp)
+        except FileNotFoundError:
+            pass
+    else:
+        fd = os.open(temp, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("invalid write target")
+            if op == "write-chunk":
+                data = base64.b64decode(os.environ["DEX_BEAM_FILE_DATA"], validate=True)
+                if not 0 < len(data) <= CHUNK or info.st_size != args["offset"]:
+                    raise ValueError("invalid write range")
+                if os.pwrite(fd, data, args["offset"]) != len(data):
+                    raise OSError(errno.EIO, "short file write")
+            elif op == "write-commit":
+                if info.st_size != args["size"]:
+                    raise ValueError("incomplete file")
+                os.fchmod(fd, 0o644)
+                os.replace(temp, args["path"])
+            else:
+                raise ValueError("unknown write operation")
+        finally:
+            os.close(fd)
+    return {}
+
+
+def spill_output(args):
+    target = args["path"]
+    temp = os.path.join(args["dir"], "spill")
+    with open(os.path.join(args["dir"], "output"), "rb") as spool:
+        try:
+            with open(temp, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
+                remaining = args["size"]
+                while remaining > 0:
+                    header = spool.read(5)
+                    if len(header) != 5:
+                        raise ValueError("incomplete output record")
+                    stream, size = struct.unpack("!BI", header)
+                    if stream > 1 or not 0 < size <= CHUNK or size + 5 > remaining:
+                        raise ValueError("invalid output record")
+                    data = spool.read(size)
+                    if len(data) != size:
+                        raise ValueError("incomplete output record")
+                    output.write(data)
+                    remaining -= size + 5
+                if spool.read(1):
+                    raise ValueError("unexpected output")
+            os.replace(temp, target)
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+    return {}
 
 
 def execute(op, args):
@@ -199,9 +267,15 @@ def execute(op, args):
     if op == "clean":
         shutil.rmtree(args["dir"])
         return {}
+    if op == "spill":
+        return spill_output(args)
+    if op.startswith("write-"):
+        return write_operation(op, args)
     target = args.get("path", "")
     if op == "home":
         enable_subreaper()
+        with open(f"/proc/self/task/{os.getpid()}/children", encoding="ascii") as file:
+            file.read()
         return {"path": os.path.expanduser("~"), "arch": os.uname().machine}
     if op == "check-frame":
         return frame(bytes(CHUNK), 0)

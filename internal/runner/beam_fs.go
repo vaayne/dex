@@ -2,12 +2,15 @@ package runner
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"math"
 	"path"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
+	"uuid"
 
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 )
@@ -53,7 +56,9 @@ func (e *beamExecEnv) filesystem(ctx context.Context, op, target string, args ma
 }
 
 func (e *beamExecEnv) CanonicalPath(ctx context.Context, target string) (string, error) {
-	var result struct{ Path string }
+	var result struct {
+		Path string `json:"path"`
+	}
 	err := e.filesystem(ctx, "canonical", e.resolve(target), map[string]any{}, &result)
 	return result.Path, err
 }
@@ -88,7 +93,9 @@ func (e *beamExecEnv) Exists(ctx context.Context, target string) (bool, error) {
 
 func (e *beamExecEnv) ListDir(ctx context.Context, target string) ([]durableenv.FileInfo, error) {
 	target = e.resolve(target)
-	var result struct{ Entries []beamFileInfo }
+	var result struct {
+		Entries []beamFileInfo `json:"entries"`
+	}
 	if err := e.filesystem(ctx, "list", target, map[string]any{}, &result); err != nil {
 		return nil, err
 	}
@@ -133,13 +140,36 @@ func (e *beamExecEnv) WriteFile(ctx context.Context, target string, content any)
 		return durableenv.NewFileError(durableenv.FileErrorInvalid, "invalid file content", target, nil)
 	}
 	return beamFileError(target, e.handle.operate(ctx, func(active context.Context) error {
-		if err := e.handle.client.tool(active, e.handle.id, "mkdir", map[string]any{
-			"path": path.Dir(target), "recursive": true,
-		}, nil); err != nil {
+		return e.handle.writeFile(active, target, data)
+	}))
+}
+
+func (h *beamHandle) writeFile(ctx context.Context, target string, data []byte) (err error) {
+	temp := path.Join(path.Dir(target), ".dex-beam-"+uuid.NewV7().String())
+	args := map[string]any{"temp": temp}
+	defer func() {
+		if err != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			err = errors.Join(err, h.client.tool(cleanup, h.id, "write-abort", args, nil))
+		}
+	}()
+	if err := h.client.tool(ctx, h.id, "write-start", args, nil); err != nil {
+		return err
+	}
+	for offset := 0; offset < len(data); {
+		end := min(offset+beamChunk, len(data))
+		env := map[string]string{"DEX_BEAM_FILE_DATA": base64.StdEncoding.EncodeToString(data[offset:end])}
+		if err := h.client.toolWithEnv(ctx, h.id, "write-chunk", map[string]any{
+			"temp": temp, "offset": offset,
+		}, env, nil); err != nil {
 			return err
 		}
-		return e.handle.client.upload(active, e.handle.id, target, data)
-	}))
+		offset = end
+	}
+	return h.client.tool(ctx, h.id, "write-commit", map[string]any{
+		"temp": temp, "path": target, "size": len(data),
+	}, nil)
 }
 
 type beamReader struct {

@@ -70,9 +70,6 @@ func (b *beamClient) request(ctx context.Context, method, endpoint string, paylo
 		return reply, errors.New("request to Beam failed")
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode == http.StatusNotFound {
-		return reply, errBeamGone
-	}
 	if res.StatusCode != http.StatusOK {
 		return reply, fmt.Errorf("request to Beam returned HTTP %d", res.StatusCode)
 	}
@@ -88,39 +85,56 @@ func (b *beamClient) request(ctx context.Context, method, endpoint string, paylo
 	return reply, nil
 }
 
+// Only a successful container status response can establish that an earlier
+// sandbox ended. A gateway or route 404 does not identify the sandbox state.
+func (b *beamClient) terminal(ctx context.Context, id string) (bool, error) {
+	reply, err := b.request(ctx, http.MethodGet, "/pods/"+id+"/status", nil)
+	if err != nil {
+		return false, err
+	}
+	if (reply.Stub != "" && reply.Stub != b.stub) || (reply.ID != "" && reply.ID != id) {
+		return false, errors.New("status was for a different Beam sandbox")
+	}
+	return beamTerminal(reply.Status) || strings.EqualFold(strings.TrimSpace(reply.Status), "expired"), nil
+}
+
+func (b *beamClient) checkGone(ctx context.Context, id string, cause error) error {
+	if ended, err := b.terminal(ctx, id); err == nil && ended {
+		return errBeamGone
+	}
+	return cause
+}
+
 func (b *beamClient) connect(ctx context.Context, id string) error {
 	res, err := b.request(ctx, http.MethodPost, "/pods/"+id+"/connect", map[string]any{})
-	if err == nil && res.Stub != "" && res.Stub != b.stub {
+	if err != nil {
+		return b.checkGone(ctx, id, err)
+	}
+	if res.Stub != "" && res.Stub != b.stub {
 		return errors.New("sandbox uses a different Beam stub")
 	}
-	return err
+	return nil
 }
 
 func (b *beamClient) ttl(ctx context.Context, id string, timeout int) error {
 	_, err := b.request(ctx, http.MethodPost, "/pods/"+id+"/ttl", map[string]int{"ttl": timeout})
-	return err
+	if err != nil {
+		return b.checkGone(ctx, id, err)
+	}
+	return nil
 }
 
 func (b *beamClient) stop(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	_, err := b.request(ctx, http.MethodPost, "/containers/"+id+"/stop", map[string]any{})
-	if errors.Is(err, errBeamGone) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
+	_, stopErr := b.request(ctx, http.MethodPost, "/containers/"+id+"/stop", map[string]any{})
 	for {
-		reply, err := b.request(ctx, http.MethodGet, "/pods/"+id+"/status", nil)
-		if errors.Is(err, errBeamGone) {
+		ended, err := b.terminal(ctx, id)
+		if ended {
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-		if beamTerminal(reply.Status) {
-			return nil
+		if err != nil || stopErr != nil {
+			return errors.Join(stopErr, err)
 		}
 		if err := waitBeamPoll(ctx); err != nil {
 			return fmt.Errorf("sandbox stop was not confirmed by Beam: %w", err)
@@ -137,7 +151,7 @@ func beamTerminal(status string) bool {
 	}
 }
 
-func (b *beamClient) start(ctx context.Context, id, op string, args any, wait bool) (beamResponse, error) {
+func (b *beamClient) start(ctx context.Context, id, op string, args any, wait bool, env map[string]string) (beamResponse, error) {
 	jsonArgs, err := json.Marshal(args)
 	if err != nil {
 		return beamResponse{}, errors.New("cannot encode Beam tool arguments")
@@ -146,9 +160,11 @@ func (b *beamClient) start(ctx context.Context, id, op string, args any, wait bo
 	for i, s := range argv {
 		argv[i] = "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
 	}
-	return b.request(ctx, http.MethodPost, "/pods/"+id+"/exec", map[string]any{
-		"command": strings.Join(argv, " "), "cwd": "/", "wait": wait,
-	})
+	payload := map[string]any{"command": strings.Join(argv, " "), "cwd": "/", "wait": wait}
+	if len(env) != 0 {
+		payload["env"] = env
+	}
+	return b.request(ctx, http.MethodPost, "/pods/"+id+"/exec", payload)
 }
 
 type beamToolResponse struct {
@@ -160,13 +176,43 @@ type beamToolError string
 func (e beamToolError) Error() string { return "image tool failed in Beam" }
 
 func (b *beamClient) tool(ctx context.Context, id, op string, args any, value any) error {
+	return b.toolWithEnv(ctx, id, op, args, nil, value)
+}
+
+func (b *beamClient) toolWithEnv(ctx context.Context, id, op string, args any, env map[string]string, value any) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	reply, err := b.start(ctx, id, op, args, true)
+	reply, err := b.start(ctx, id, op, args, true, env)
 	if err != nil {
 		return err
 	}
-	if reply.PID <= 0 || !reply.Done || reply.Exit == nil || *reply.Exit != 0 {
+	if reply.PID <= 0 {
+		return errors.New("image tool did not start in Beam")
+	}
+	if !reply.Done {
+		pid := reply.PID
+		for {
+			status, err := b.execStatus(ctx, id, pid)
+			if err != nil {
+				return err
+			}
+			if beamProcessDone(status) {
+				if !beamToolSucceeded(status) {
+					return errors.New("image tool did not complete in Beam")
+				}
+				break
+			}
+			if err := waitBeamPoll(ctx); err != nil {
+				return err
+			}
+		}
+		// The image tool prints exactly one bounded JSON result.
+		reply, err = b.request(ctx, http.MethodGet, fmt.Sprintf("/pods/%s/stdout?pid=%d", id, pid), nil)
+		if err != nil {
+			return err
+		}
+	}
+	if !beamToolSucceeded(reply) {
 		return errors.New("image tool did not complete in Beam")
 	}
 	var result beamToolResponse
@@ -180,6 +226,23 @@ func (b *beamClient) tool(ctx context.Context, id, op string, args any, value an
 		return errors.New("invalid Beam image tool result")
 	}
 	return nil
+}
+
+func beamProcessDone(reply beamResponse) bool {
+	return reply.Done || (reply.Exit != nil && *reply.Exit >= 0) ||
+		strings.EqualFold(strings.TrimSpace(reply.Status), "done") || beamTerminal(reply.Status)
+}
+
+func beamToolSucceeded(reply beamResponse) bool {
+	if reply.Exit != nil && *reply.Exit != 0 {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(reply.Status)) {
+	case "failed", "error", "terminated", "timeout":
+		return false
+	default:
+		return true
+	}
 }
 
 type beamFrame struct {
@@ -203,11 +266,4 @@ func (f beamFrame) decode(offset, limit int64) ([]byte, error) {
 
 func (b *beamClient) execStatus(ctx context.Context, id string, pid int) (beamResponse, error) {
 	return b.request(ctx, http.MethodGet, fmt.Sprintf("/pods/%s/status?pid=%d", id, pid), nil)
-}
-
-func (b *beamClient) upload(ctx context.Context, id, target string, data []byte) error {
-	_, err := b.request(ctx, http.MethodPost, "/pods/"+id+"/files/upload", map[string]any{
-		"containerPath": target, "data": data, "mode": 0o644,
-	})
-	return err
 }

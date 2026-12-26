@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -47,6 +48,16 @@ type beamFixture struct {
 	failStop     bool
 	failConfirm  bool
 	corruptFrame atomic.Bool
+	envInCommand atomic.Bool
+	boundWrites  atomic.Bool
+	rejectChunk  atomic.Bool
+	asyncTool    atomic.Bool
+	noExitTool   atomic.Bool
+	dropLaunch   atomic.Bool
+	unknownStop  atomic.Bool
+	expired      map[string]bool
+	loseExit     atomic.Bool
+	outputs      map[int]string
 }
 
 func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +91,12 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id, op := parts[1], parts[2]
 		f.mu.Lock()
 		root := f.pods[id]
+		expired := f.expired[id]
 		f.mu.Unlock()
+		if op == "status" && r.URL.RawQuery == "" && expired {
+			_ = json.MarshalWrite(w, map[string]any{"ok": true, "status": "timeout"})
+			return
+		}
 		if root == "" {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -95,16 +111,22 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.mu.Unlock()
 		case "stop":
 			f.mu.Lock()
+			if f.unknownStop.Load() {
+				f.mu.Unlock()
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			if f.failStop {
 				reply["ok"] = false
 			} else if !f.failConfirm {
 				delete(f.pods, id)
+				f.expired[id] = true
 			}
 			f.mu.Unlock()
 		case "status":
 			if r.URL.RawQuery == "" {
 				f.mu.Lock()
-				reply["ok"], reply["status"] = !f.failConfirm, "error"
+				reply["ok"], reply["status"] = !f.failConfirm, "running"
 				f.mu.Unlock()
 				break
 			}
@@ -115,25 +137,39 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply["exitCode"] = -1
 			if done {
 				reply["exitCode"] = exit
+				if f.noExitTool.Load() {
+					delete(reply, "exitCode")
+					reply["status"] = "done"
+				}
 			}
+		case "stdout":
+			pid, _ := strconv.Atoi(r.URL.Query().Get("pid"))
+			f.mu.Lock()
+			reply["stdout"] = f.outputs[pid]
+			f.mu.Unlock()
 		case "files":
 			var body struct {
 				ContainerPath string `json:"containerPath"`
 				Data          []byte `json:"data"`
 			}
-			if len(parts) != 4 || parts[3] != "upload" || json.UnmarshalRead(r.Body, &body) != nil ||
+			if f.boundWrites.Load() || len(parts) != 4 || parts[3] != "upload" || json.UnmarshalRead(r.Body, &body) != nil ||
 				os.WriteFile(podPath(body.ContainerPath), body.Data, 0o600) != nil {
 				fail()
 				return
 			}
 		case "exec":
 			var body struct {
-				Command string `json:"command"`
-				Wait    bool   `json:"wait"`
+				Command string            `json:"command"`
+				Wait    bool              `json:"wait"`
+				Env     map[string]string `json:"env"`
 			}
-			if json.UnmarshalRead(r.Body, &body) != nil {
+			payload, err := io.ReadAll(io.LimitReader(r.Body, 60<<10))
+			if err != nil || json.Unmarshal(payload, &body) != nil {
 				fail()
 				return
+			}
+			if strings.Contains(body.Command, "beam-review-env-marker") {
+				f.envInCommand.Store(true)
 			}
 			// Parse the SDK's shell quoting with shlex. Run the real image
 			// helper and its supervised child under the fixture's home.
@@ -149,10 +185,18 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				fail()
 				return
 			}
-			for _, key := range []string{"dir", "cwd", "root", "path"} {
+			for _, key := range []string{"dir", "cwd", "root", "path", "source", "temp"} {
 				if val, ok := args[key].(string); ok && val != "" {
 					args[key] = podPath(val)
 				}
+			}
+			if argv[4] == "write-chunk" && args["offset"] != float64(0) && f.rejectChunk.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if f.loseExit.Load() && (argv[4] == "poll" || argv[4] == "cancel") {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
 			}
 			if argv[4] == "cancel" {
 				f.mu.Lock()
@@ -164,6 +208,9 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			cmd := exec.CommandContext(context.WithoutCancel(r.Context()), argv[0], argv[1:]...)
 			cmd.Dir = root
 			cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + root}
+			for key, value := range body.Env {
+				cmd.Env = append(cmd.Env, key+"="+value)
+			}
 			var stdout bytes.Buffer
 			cmd.Stdout = &stdout
 			if err := cmd.Start(); err != nil {
@@ -172,9 +219,12 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			pid := cmd.Process.Pid
 			reply["pid"] = pid
-			if body.Wait {
+			if body.Wait && !f.asyncTool.Load() {
 				err := cmd.Wait()
 				reply["done"], reply["exitCode"], reply["stdout"] = true, cmd.ProcessState.ExitCode(), stdout.String()
+				if f.noExitTool.Load() {
+					delete(reply, "exitCode")
+				}
 				if argv[4] == "poll" && f.corruptFrame.Load() {
 					var page beamProcessPoll
 					if json.Unmarshal(stdout.Bytes(), &page) == nil && page.Frame.Length != nil && *page.Frame.Length > 0 && f.corruptFrame.Swap(false) {
@@ -190,8 +240,14 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					_ = cmd.Wait()
 					f.mu.Lock()
 					f.exits[pid] = cmd.ProcessState.ExitCode()
+					f.outputs[pid] = stdout.String()
 					f.mu.Unlock()
 				}()
+				if !body.Wait && f.dropLaunch.Swap(false) {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_ = json.MarshalWrite(w, map[string]string{"errorMsg": "beam-review-env-marker"})
+					return
+				}
 			}
 		default:
 			fail()
@@ -213,7 +269,7 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	data := t.TempDir()
-	fixture := &beamFixture{root: data, pods: map[string]string{}, exits: map[int]int{}}
+	fixture := &beamFixture{root: data, pods: map[string]string{}, exits: map[int]int{}, expired: map[string]bool{}, outputs: map[int]string{}}
 	server := httptest.NewServer(fixture)
 	defer server.Close()
 	to, err := url.Parse(server.URL)
@@ -271,6 +327,91 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	if err != nil || res.ExitCode != 7 || stdout.String() != strings.Repeat("tick\n", 14000)+"last" || stderr.String() != "err-tail" {
 		t.Fatalf("exit=%+v err=%v stdout=%d stderr=%q", res, err, stdout.Len(), stderr.String())
 	}
+
+	t.Run("keeps command credentials out of the command", func(t *testing.T) {
+		// Given the Runner supplies an inherited marker, request a clean environment.
+		_, err := env.Exec(ctx, []string{"/usr/bin/python3", "-c",
+			"import os; assert 'BEAM_FIXTURE' not in os.environ; assert 'HOME' not in os.environ; assert os.environ.get('REVIEW_TOKEN')"},
+			&durableenv.ShellExecOptions{InheritEnv: new(false), Env: map[string]string{"REVIEW_TOKEN": "beam-review-env-marker"}})
+		if err != nil || fixture.envInCommand.Load() {
+			t.Fatalf("clean environment or command credential leak: %v", err)
+		}
+	})
+
+	t.Run("lists and reads workspace instructions through a symlink", func(t *testing.T) {
+		const instructions = "review instructions"
+		if err := env.WriteFile(ctx, "real/AGENTS.md", instructions); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.Exec(ctx, "ln -s real alias", nil); err != nil {
+			t.Fatal(err)
+		}
+		resolved, err := env.CanonicalPath(ctx, "alias/AGENTS.md")
+		if err != nil || !strings.HasSuffix(resolved, "/real/AGENTS.md") {
+			t.Fatalf("canonical path: %q %v", resolved, err)
+		}
+		entries, err := env.ListDir(ctx, "alias")
+		if err != nil || len(entries) != 1 || entries[0].Name != "AGENTS.md" {
+			t.Fatalf("list: %v %v", entries, err)
+		}
+		text, err := env.ReadTextFile(ctx, "alias/AGENTS.md")
+		if err != nil || text != instructions {
+			t.Fatalf("instructions: %q %v", text, err)
+		}
+	})
+
+	t.Run("writes bounded chunks and keeps the original on failure", func(t *testing.T) {
+		fixture.boundWrites.Store(true)
+		defer fixture.boundWrites.Store(false)
+		contents := bytes.Repeat([]byte{255, 0, 1}, 38000)
+		if err := env.WriteFile(ctx, "chunked", contents); err != nil {
+			t.Fatal(err)
+		}
+		fixture.rejectChunk.Store(true)
+		err := env.WriteFile(ctx, "chunked", bytes.Repeat([]byte("z"), len(contents)))
+		fixture.rejectChunk.Store(false)
+		if err == nil {
+			t.Fatal("write reported success after a failed chunk")
+		}
+		actual, err := env.ReadBinaryFile(ctx, "chunked")
+		if err != nil || !bytes.Equal(actual, contents) {
+			t.Fatalf("previous content was lost: %d %v", len(actual), err)
+		}
+		entries, err := env.ListDir(ctx, ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name, ".dex-beam-") {
+				t.Fatal("temporary write remains")
+			}
+		}
+		result, err := env.Exec(ctx, []string{"python3", "-c", "import sys; sys.stdout.write('x' * 500000); sys.stderr.write('tail')"},
+			&durableenv.ShellExecOptions{Spill: new(durableenv.ShellSpillOptions{AfterBytes: 1000})})
+		if err != nil || result.SpillPath == "" {
+			t.Fatalf("spill: %+v %v", result, err)
+		}
+		spill, err := env.ReadBinaryFile(ctx, result.SpillPath)
+		if err != nil || len(spill) != 500004 || bytes.Count(spill, []byte("x")) != 500000 || !bytes.Contains(spill, []byte("tail")) {
+			t.Fatalf("spill length: %d %v", len(spill), err)
+		}
+		if err := env.Remove(ctx, result.SpillPath, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("accepts optional exit codes and waits for asynchronous image tools", func(t *testing.T) {
+		fixture.noExitTool.Store(true)
+		defer fixture.noExitTool.Store(false)
+		if _, err := env.ReadTextFile(ctx, "real/AGENTS.md"); err != nil {
+			t.Fatalf("inline: %v", err)
+		}
+		fixture.asyncTool.Store(true)
+		defer fixture.asyncTool.Store(false)
+		if _, err := env.ReadTextFile(ctx, "real/AGENTS.md"); err != nil {
+			t.Fatalf("async: %v", err)
+		}
+	})
 
 	raw := bytes.Repeat([]byte{0, 255, 17}, 100000)
 	if err := env.WriteFile(ctx, "binary", raw); err != nil {
@@ -373,17 +514,26 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	var escapedOutput strings.Builder
 	commandCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	_, err = env.Exec(commandCtx, `sleep 60 & printf ready; wait`, &durableenv.ShellExecOptions{
+	_, err = env.Exec(commandCtx, `python3 -c 'import os,time; os.setsid(); print(os.getpid(), flush=True); time.sleep(60)' & wait`, &durableenv.ShellExecOptions{
 		OnOutput: func(_ context.Context, s string, _ durableenv.ShellOutputInfo) {
-			if s == "ready" {
+			escapedOutput.WriteString(s)
+			if strings.HasSuffix(escapedOutput.String(), "\n") {
 				stop()
 			}
 		},
 	})
 	if err == nil || strings.Contains(err.Error(), "unconfirmed") {
 		t.Fatalf("expected confirmed cancellation, got %v", err)
+	}
+	pid, pidErr := strconv.Atoi(strings.TrimSpace(escapedOutput.String()))
+	if pidErr != nil || pid <= 0 {
+		t.Fatalf("escaped child did not report its PID: %q", escapedOutput.String())
+	}
+	if _, err := os.Stat(fmt.Sprintf("/proc/%d", pid)); !os.IsNotExist(err) {
+		t.Fatalf("escaped child still exists: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(sandboxRoot, "workspace", "sibling-release"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -445,6 +595,17 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	fixture.mu.Lock()
 	fixture.failStop = true
 	fixture.mu.Unlock()
+	t.Run("a generic 404 cannot confirm reset", func(t *testing.T) {
+		fixture.unknownStop.Store(true)
+		defer fixture.unknownStop.Store(false)
+		if err := m.ResetBot(ctx, "bot-one"); err == nil {
+			t.Fatal("generic 404 reported a successful stop")
+		}
+		row, err := q.GetBot(ctx, "bot-one")
+		if err != nil || row.RunnerSandboxID != bot.RunnerSandboxID {
+			t.Fatalf("generic 404 lost the earlier container ID: %q %v", row.RunnerSandboxID, err)
+		}
+	})
 	if err := m.ResetBot(ctx, "bot-one"); err == nil {
 		t.Fatal("reported reset success on a rejected stop")
 	}
@@ -486,4 +647,101 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	if exists, err := replacement.Exists(ctx, "binary"); err != nil || exists {
 		t.Fatalf("new instance retained old workspace: exists=%t err=%v", exists, err)
 	}
+
+	t.Run("recovers from an explicitly expired container", func(t *testing.T) {
+		old, err := q.GetBot(ctx, "bot-one")
+		if err != nil || old.RunnerSandboxID == "" {
+			t.Fatalf("missing binding: %v", err)
+		}
+		fixture.mu.Lock()
+		delete(fixture.pods, old.RunnerSandboxID)
+		fixture.expired[old.RunnerSandboxID] = true
+		fixture.mu.Unlock()
+		if _, err := replacement.Exec(ctx, "printf never-replay", nil); err == nil {
+			t.Fatal("ran in an expired container")
+		}
+		if _, err := manager().Open(ctx, "bot-one", ""); err != nil {
+			t.Fatal(err)
+		}
+		next, err := q.GetBot(ctx, "bot-one")
+		if err != nil || next.RunnerSandboxID == old.RunnerSandboxID || next.RunnerSandboxID == "" {
+			t.Fatalf("no fresh binding: %v", err)
+		}
+	})
+
+	t.Run("an unknown exit blocks even an already-open handle", func(t *testing.T) {
+		first, err := m.Open(ctx, "bot-one", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := m.Open(ctx, "bot-one", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := first.Env(ctx, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherEnv, err := second.Env(ctx, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture.loseExit.Store(true)
+		_, err = e.Exec(ctx, "printf once", nil)
+		fixture.loseExit.Store(false)
+		if err == nil || !strings.Contains(err.Error(), "exit in Beam is unconfirmed") {
+			t.Fatalf("missing unconfirmed exit: %v", err)
+		}
+		if _, err := otherEnv.Exec(ctx, "printf never", nil); err == nil {
+			t.Fatal("second handle reused the quarantined container")
+		}
+		if _, err := manager().Open(ctx, "bot-one", ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("a lost start cannot reuse its container after restart", func(t *testing.T) {
+		fresh, err := m.Open(ctx, "bot-two", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := fresh.Env(ctx, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old, err := q.GetBot(ctx, "bot-two")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture.mu.Lock()
+		fixture.failStop = true
+		oldRoot := fixture.pods[old.RunnerSandboxID]
+		fixture.mu.Unlock()
+		fixture.dropLaunch.Store(true)
+		if _, err := e.Exec(ctx, "printf x >> attempts", nil); err == nil ||
+			!strings.Contains(err.Error(), "unconfirmed") || strings.Contains(err.Error(), "beam-review-env-marker") {
+			t.Fatalf("missing uncertain result: %v", err)
+		}
+		if _, err := manager().Open(ctx, "bot-two", ""); err == nil {
+			t.Fatal("reused a container whose stop was not confirmed")
+		}
+		if _, err := e.Exec(ctx, "printf replay >> attempts", nil); err == nil {
+			t.Fatal("old execution environment remained usable")
+		}
+		fixture.mu.Lock()
+		fixture.failStop = false
+		fixture.mu.Unlock()
+		if _, err := manager().Open(ctx, "bot-two", ""); err != nil {
+			t.Fatal(err)
+		}
+		after, err := q.GetBot(ctx, "bot-two")
+		if err != nil || after.RunnerSandboxID == old.RunnerSandboxID || after.RunnerSandboxID == "" {
+			t.Fatalf("did not replace quarantined binding: %v", err)
+		}
+		data, err := os.ReadFile(filepath.Join(oldRoot, "workspace", "attempts"))
+		if err != nil || string(data) != "x" {
+			t.Fatalf("command was lost or replayed: %q %v", data, err)
+		}
+	})
+
 }

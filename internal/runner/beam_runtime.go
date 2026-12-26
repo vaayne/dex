@@ -34,16 +34,22 @@ func ValidateSandboxEdit(saved, proposed string) error {
 	return nil
 }
 
+// This prefix is excluded from Beam IDs. Only a confirmed stop can clear it.
+const beamQuarantinePrefix = "!"
+
 type beamHandle struct {
-	client    *beamClient
-	id        string
-	home      string
-	workspace string
-	ttl       int
-	override  bool
-	gone      atomic.Bool
-	reopen    func(context.Context) (*beamHandle, error)
-	latest    atomic.Pointer[beamHandle]
+	client            *beamClient
+	id                string
+	home              string
+	workspace         string
+	ttl               int
+	override          bool
+	gone              atomic.Bool
+	poisoned          atomic.Bool
+	quarantineBinding func(context.Context) error
+	checkBinding      func(context.Context) error
+	reopen            func(context.Context) (*beamHandle, error)
+	latest            atomic.Pointer[beamHandle]
 
 	mu     sync.RWMutex
 	closed bool
@@ -58,6 +64,7 @@ func (r *e2bRuntime) stopBeam(ctx context.Context, spec Spec, id string) error {
 	if err != nil {
 		return err
 	}
+	id = strings.TrimPrefix(id, beamQuarantinePrefix)
 	if !beamIdentifier.MatchString(id) {
 		return errors.New("invalid Beam sandbox ID")
 	}
@@ -134,6 +141,25 @@ func (r *e2bRuntime) openBeam(ctx context.Context, botID string, cfg e2bConfig, 
 		h.reopen = func(next context.Context) (*beamHandle, error) {
 			return r.openBeam(next, botID, cfg, spec, false)
 		}
+		h.quarantineBinding = func(cleanup context.Context) error {
+			_, err := r.q.QuarantineBotBeamSandbox(cleanup, sqlc.QuarantineBotBeamSandboxParams{
+				BotID: botID, RunnerID: spec.ID, SandboxID: h.id, QuarantinedID: beamQuarantinePrefix + h.id,
+			})
+			return err
+		}
+
+		h.checkBinding = func(active context.Context) error {
+			row, err := r.q.GetBot(active, botID)
+			if err != nil {
+				return err
+			}
+			if row.RunnerID != spec.ID || row.RunnerSandboxID != h.id {
+				h.gone.Store(true)
+				return fmt.Errorf("%w: this Beam sandbox is no longer bound to the bot", ErrUnavailable)
+			}
+			return nil
+		}
+
 		unlock := r.lockBot(botID)
 		defer unlock()
 		row, err := r.q.GetBot(ctx, botID)
@@ -144,19 +170,25 @@ func (r *e2bRuntime) openBeam(ctx context.Context, botID string, cfg e2bConfig, 
 			return nil, fmt.Errorf("%w: the bot no longer uses this default sandbox", ErrUnavailable)
 		}
 		if id := row.RunnerSandboxID; id != "" {
-			if !beamIdentifier.MatchString(id) {
-				return nil, errors.New("invalid Beam sandbox ID")
-			}
-			err := h.client.connect(ctx, id)
-			if err == nil {
-				h.id = id
-				if _, err := h.prepare(ctx, cfg.WorkspaceDir); err != nil {
+			if strings.HasPrefix(id, beamQuarantinePrefix) {
+				if err := r.stopBeam(ctx, spec, id); err != nil {
+					return nil, fmt.Errorf("reclaim quarantined Beam sandbox: %w", err)
+				}
+			} else {
+				if !beamIdentifier.MatchString(id) {
+					return nil, errors.New("invalid Beam sandbox ID")
+				}
+				err := h.client.connect(ctx, id)
+				if err == nil {
+					h.id = id
+					if _, err := h.prepare(ctx, cfg.WorkspaceDir); err != nil {
+						return nil, err
+					}
+					return h, nil
+				}
+				if !errors.Is(err, errBeamGone) {
 					return nil, err
 				}
-				return h, nil
-			}
-			if !errors.Is(err, errBeamGone) {
-				return nil, err
 			}
 			if err := r.q.ClearBotRunnerSandboxID(ctx, sqlc.ClearBotRunnerSandboxIDParams{
 				BotID: botID, SandboxID: id,
@@ -219,7 +251,12 @@ func (h *beamHandle) Env(ctx context.Context, cwd string, extraEnv map[string]st
 	if next := h.latest.Load(); next != nil {
 		bound = next
 	}
-	if bound.gone.Load() && h.reopen != nil {
+	if (bound.gone.Load() || bound.poisoned.Load()) && h.reopen != nil {
+		if bound.poisoned.Load() && !bound.gone.Load() {
+			if err := bound.quarantine(ctx); err != nil {
+				return nil, err
+			}
+		}
 		next, err := h.reopen(ctx)
 		if err != nil {
 			return nil, err
@@ -237,8 +274,13 @@ func (h *beamHandle) Env(ctx context.Context, cwd string, extraEnv map[string]st
 func (h *beamHandle) operate(ctx context.Context, run func(context.Context) error) error {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	if h.closed || h.gone.Load() {
+	if h.closed || h.gone.Load() || h.poisoned.Load() {
 		return ErrUnavailable
+	}
+	if h.checkBinding != nil {
+		if err := h.checkBinding(ctx); err != nil {
+			return err
+		}
 	}
 	if err := h.client.ttl(ctx, h.id, h.ttl); err != nil {
 		if errors.Is(err, errBeamGone) {
@@ -275,6 +317,9 @@ func (h *beamHandle) operate(ctx context.Context, run func(context.Context) erro
 	result := run(active)
 	stopHeartbeat()
 	renewErr := <-renewed
+	if h.poisoned.Load() {
+		return errors.Join(result, renewErr)
+	}
 	final, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
 	finalErr := h.client.ttl(final, h.id, h.ttl)
@@ -282,4 +327,21 @@ func (h *beamHandle) operate(ctx context.Context, run func(context.Context) erro
 		h.gone.Store(true)
 	}
 	return errors.Join(result, renewErr, finalErr)
+}
+
+// quarantine prevents further work on a sandbox whose command outcome is unknown.
+// A default binding records this state so a server restart cannot reconnect to it.
+func (h *beamHandle) quarantine(ctx context.Context) error {
+	h.poisoned.Store(true)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var persistErr error
+	if h.quarantineBinding != nil {
+		persistErr = h.quarantineBinding(cleanup)
+	}
+	stopErr := h.client.stop(cleanup, h.id)
+	if stopErr == nil {
+		h.gone.Store(true)
+	}
+	return errors.Join(persistErr, stopErr)
 }

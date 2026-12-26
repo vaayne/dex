@@ -128,3 +128,11 @@ SELECT identity FROM tailcat_server WHERE id = 1;
 
 -- name: SaveTailcatIdentity :exec
 INSERT INTO tailcat_server (id, identity) VALUES (1, ?);
+
+
+-- name: QuarantineBotBeamSandbox :execrows
+UPDATE bots
+SET runner_sandbox_id = sqlc.arg(quarantined_id)
+WHERE id = sqlc.arg(bot_id)
+  AND runner_id = sqlc.arg(runner_id)
+  AND runner_sandbox_id = sqlc.arg(sandbox_id);

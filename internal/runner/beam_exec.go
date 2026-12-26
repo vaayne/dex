@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -36,7 +37,10 @@ func (e *beamExecEnv) Exec(ctx context.Context, command any, opts *durableenv.Sh
 	if opts.Cwd != "" {
 		cwd = e.resolve(opts.Cwd)
 	}
-	config, err := e.buildProcessConfig(command, cwd, opts)
+	inherit := opts.InheritEnv == nil || *opts.InheritEnv
+	configOptions := *opts
+	configOptions.InheritEnv = nil
+	config, err := e.buildProcessConfig(command, cwd, &configOptions)
 	if err != nil {
 		return result, err
 	}
@@ -47,16 +51,23 @@ func (e *beamExecEnv) Exec(ctx context.Context, command any, opts *durableenv.Sh
 			return result, durableenv.NewExecutionError(durableenv.ExecutionErrorSpawnError, "Invalid timeout", nil)
 		}
 	}
-	var raw []byte
 	commandArgs, _ := config["args"].([]string)
 	program, _ := config["cmd"].(string)
 	argv := append([]string{program}, commandArgs...)
 	env, _ := config["envs"].(map[string]string)
+	if !inherit {
+		env = opts.Env
+	}
 	if env == nil {
 		env = map[string]string{}
 	}
+	encoded, err := json.Marshal(env)
+	if err != nil {
+		return result, durableenv.NewExecutionError(durableenv.ExecutionErrorSpawnError, "invalid Beam command environment", nil)
+	}
 	dir := "/tmp/dex-beam-" + uuid.NewV7().String()
-	args := map[string]any{"dir": dir, "argv": argv, "env": env, "cwd": cwd, "timeout": timeout}
+	args := map[string]any{"dir": dir, "argv": argv, "inherit": inherit, "cwd": cwd, "timeout": timeout}
+	requestEnv := map[string]string{"DEX_BEAM_CHILD_ENV": string(encoded)}
 	client, id := e.handle.client, e.handle.id
 	code := durableenv.ExecutionErrorSpawnError
 
@@ -64,9 +75,9 @@ func (e *beamExecEnv) Exec(ctx context.Context, command any, opts *durableenv.Sh
 		if err := active.Err(); err != nil {
 			return err
 		}
-		reply, err := client.start(active, id, "run", args, false)
+		reply, err := client.start(active, id, "run", args, false, requestEnv)
 		if err != nil || reply.PID <= 0 {
-			return errors.Join(errors.New("command start and cancellation are unconfirmed because Beam did not return a PID"), err)
+			return errors.Join(errors.New("command start and cancellation are unconfirmed in Beam"), err, e.handle.quarantine(ctx))
 		}
 		confirmed := false
 		defer func() {
@@ -74,7 +85,7 @@ func (e *beamExecEnv) Exec(ctx context.Context, command any, opts *durableenv.Sh
 			defer cancel()
 			if !confirmed {
 				if err := cancelBeamProcess(cleanup, client, id, dir, reply.PID); err != nil {
-					runErr = errors.Join(runErr, fmt.Errorf("command exit in Beam is unconfirmed: %w", err))
+					runErr = errors.Join(runErr, fmt.Errorf("command exit in Beam is unconfirmed: %w", err), e.handle.quarantine(ctx))
 					return
 				}
 			}
@@ -84,7 +95,7 @@ func (e *beamExecEnv) Exec(ctx context.Context, command any, opts *durableenv.Sh
 		}()
 		decoders := [2]*durableenv.StreamDecoder{durableenv.NewStreamDecoder(), durableenv.NewStreamDecoder()}
 		streams := [2]durableenv.ShellStream{durableenv.ShellStdout, durableenv.ShellStderr}
-		var offset int64
+		var offset, outputBytes, outputLines int64
 		var pending []byte
 		for {
 			page, err := pollBeamProcess(active, client, id, dir, reply.PID, offset)
@@ -109,7 +120,8 @@ func (e *beamExecEnv) Exec(ctx context.Context, command any, opts *durableenv.Sh
 				}
 				data := pending[5:end]
 				if opts.Spill != nil {
-					raw = append(raw, data...)
+					outputBytes += int64(len(data))
+					outputLines += int64(bytes.Count(data, []byte{'\n'}))
 				}
 				if text := decoders[stream].Decode(data); text != "" && opts.OnOutput != nil {
 					opts.OnOutput(ctx, text, durableenv.ShellOutputInfo{Stream: streams[stream]})
@@ -139,10 +151,10 @@ func (e *beamExecEnv) Exec(ctx context.Context, command any, opts *durableenv.Sh
 							opts.OnOutput(ctx, tail, durableenv.ShellOutputInfo{Stream: streams[i]})
 						}
 					}
-					if opts.Spill != nil && ((opts.Spill.AfterBytes > 0 && int64(len(raw)) > opts.Spill.AfterBytes) ||
-						(opts.Spill.AfterLines > 0 && int64(bytes.Count(raw, []byte{'\n'})) > opts.Spill.AfterLines)) {
+					if opts.Spill != nil && ((opts.Spill.AfterBytes > 0 && outputBytes > opts.Spill.AfterBytes) ||
+						(opts.Spill.AfterLines > 0 && outputLines > opts.Spill.AfterLines)) {
 						spill := "/tmp/pi-output-" + uuid.NewV7().String() + ".log"
-						if err := client.upload(active, id, spill, raw); err != nil {
+						if err := client.tool(active, id, "spill", map[string]any{"dir": dir, "path": spill, "size": end.Size}, nil); err != nil {
 							return fmt.Errorf("save Beam output: %w", err)
 						}
 						result.SpillPath = spill
@@ -205,7 +217,7 @@ func pollBeamProcess(ctx context.Context, client *beamClient, id, dir string, pi
 		if err != nil {
 			return page, err
 		}
-		if (status.Exit != nil && *status.Exit >= 0) || beamTerminal(status.Status) {
+		if beamProcessDone(status) {
 			// The supervisor may have written the final frame while status was read.
 			err := client.tool(ctx, id, "poll", map[string]any{"dir": dir, "offset": offset}, &page)
 			if err != nil || page.Status == nil {

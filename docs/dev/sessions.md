@@ -1162,20 +1162,22 @@ the command.
 
 #### Prepare a dedicated stub
 
-Use the pinned [Beam JS SDK source][beam-js] at
+Use the published `@beamcloud/beam-js@1.1.2` package. Dex uses the wire
+contract from the [Beam JS SDK source][beam-js] at
 `c61d08b5781fc873184bd14f376820e5e091e778`. Run the SDK in a new process
 with an empty working directory. Install or import the SDK from a separate
 directory. Supply the workspace token through your secret manager in that
 process. Use a dedicated Linux CPU image with `/usr/bin/python3` (Python 3.10
 or later), `/bin/bash`, `/usr/bin/env`, and `tail`. The helper also needs
-Linux child subreaper support and a writable `/tmp` and workspace. Configure
+Linux child subreaper support, `/proc` child lists, and a writable `/tmp` and workspace. Configure
 the stub with a finite initial TTL, such as 60 seconds. Leave secrets, volumes,
 and public ports empty. Use the stub only for Dex.
 
 Run this SDK sequence with the SDK imports available in the setup process.
 
 ```ts
-import { beamOpts, EStubType, Image, Sandbox } from "@beamcloud/beam-js";
+import { beamOpts, Image, Sandbox } from "@beamcloud/beam-js";
+import { EStubType } from "@beamcloud/beam-js/lib/types/stub";
 
 beamOpts.token = process.env.BEAM_SETUP_TOKEN ?? "";
 const imageID = process.env.BEAM_SETUP_IMAGE_ID;
@@ -1201,7 +1203,7 @@ console.log(sandbox.stub.stubId);
 This sequence registers a stub after the SDK prepares the image and the empty
 object. It creates no Sandbox instance. Enter the resulting **stub ID** in
 Dex. Saving the Runner creates no container. **Test connection** creates a
-billable container and requests its stop before it returns. Billing continues
+billable container after confirmation and requests its stop before it returns. Billing continues
 during idle time until the container stops. At an example rate of USD 0.06
 per hour for 1 vCPU and 1 GiB, a 300-second idle period costs USD 0.005 per
 container. Check the [Beam pricing page][beam-pricing] for actual rates.
@@ -1209,8 +1211,12 @@ container. Check the [Beam pricing page][beam-pricing] for actual rates.
 The built-in image helper keeps command output in a private temporary directory
 inside the container. Dex reads records by byte offset in frames of at most
 24 KiB, with stream tags, lengths, and checksums. The Beam workspace token
-stays on the Dex server. If cancellation cannot confirm that all command
-descendants exited, Dex reports an error. Use a dedicated stub with no sensitive
+stays on the Dex server. Command environment values use the exec environment
+field. File writes send bounded chunks to a temporary file in the destination
+directory. The final rename publishes the complete file. A lost rename response
+can leave the final result unknown. Large output stays in the Sandbox.
+If Dex cannot confirm command start or exit, it marks the container for
+cleanup. Dex requires confirmed stop or expiry before it opens a replacement. Use a dedicated stub with no sensitive
 files because commands run with the image user's permissions.
 
 Dex verifies the protocol against a local HTTP fixture and Linux child

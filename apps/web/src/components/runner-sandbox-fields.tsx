@@ -526,9 +526,7 @@ export function SandboxRunnerFields({
 
             <Field
               label={pause ? "Auto-pause timeout (s)" : "Sandbox timeout (s)"}
-              hint={
-                viewProps.autoPause ? "Idle delay before snapshot." : "Lifetime before container expires."
-              }
+              hint={pause ? "Idle delay before snapshot." : "Lifetime before container expires."}
               error={show("timeoutSeconds")}
             >
               {({ id, describedBy, invalid }) => (

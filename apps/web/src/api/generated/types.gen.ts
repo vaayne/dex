@@ -1725,7 +1725,7 @@ export type RunnerInput = {
     kind: RunnerKind;
     config?: RunnerConfig;
     /**
-     * Write-only secret. Required for E2B Cloud; optional for custom E2B endpoints. Empty or omitted on update keeps the saved secret.
+     * Write-only credential. Required for Beam and E2B Cloud. Optional for custom E2B endpoints. On update, an empty or omitted secret keeps the saved credential.
      */
     secret?: string;
 };
@@ -1738,7 +1738,7 @@ export type RunnerProbeInput = {
     kind: RunnerKind;
     config?: RunnerConfig;
     /**
-     * Optional write-only secret. When runnerId is set and secret is omitted or empty, uses the saved secret.
+     * Write-only credential. A new Beam or E2B Cloud probe requires a credential. With a saved Runner ID, an empty or omitted secret uses the saved credential only for the same backend and Beam stub.
      */
     secret?: string;
 };
