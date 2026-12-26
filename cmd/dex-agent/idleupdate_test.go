@@ -34,7 +34,7 @@ func TestUserRunnerRetriesSelfUpdateOnTheSameConnection(t *testing.T) {
 		"v1.0.0": buildAgentArchive(t, "v1.0.0"),
 		"v2.0.0": buildAgentArchive(t, "v2.0.0"),
 	}
-	for _, scenario := range []string{"idle", "busy", "download interrupted", "disconnect", "same version"} {
+	for _, scenario := range []string{"idle", "busy", "resource polling", "download interrupted", "disconnect", "same version"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			testIdleUpdate(t, scenario, archives)
@@ -61,6 +61,7 @@ func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
 	ready := make(chan *outbound.Client, 1)
 	firstCheck := make(chan struct{})
 	retry := make(chan struct{})
+	resume := make(chan struct{})
 	interrupted := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+token {
@@ -102,6 +103,13 @@ func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
 		case "/machine/env-1/release/" + archiveName:
 			if downloads.Add(1) == 1 {
 				close(retry)
+				if scenario == "resource polling" {
+					select {
+					case <-resume:
+					case <-r.Context().Done():
+						return
+					}
+				}
 				if scenario == "download interrupted" || scenario == "disconnect" {
 					<-r.Context().Done()
 					close(interrupted)
@@ -194,6 +202,15 @@ func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
 		if err := awaitIdleUpdate(ctx, t, finished, "busy RPC reply"); err != nil {
 			t.Fatal(err)
 		}
+	case "resource polling":
+		awaitIdleUpdate(ctx, t, retry, "idle update download")
+		// Hold the download across two polls. Neither should preempt the update.
+		for range 2 {
+			if err := client.Call(ctx, outbound.CapResources, &outbound.Identity{}, nil); err == nil {
+				t.Error("resource poll admitted during update")
+			}
+		}
+		close(resume)
 	case "download interrupted":
 		awaitIdleUpdate(ctx, t, retry, "idle update download")
 		exercise()
@@ -231,6 +248,9 @@ func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
 		}
 	case <-ctx.Done():
 		t.Fatalf("runner served compatibility connection but did not re-exec after backoff (asset checks: %d)", checks.Load())
+	}
+	if scenario == "resource polling" && downloads.Load() != 1 {
+		t.Fatalf("archive downloads = %d, want 1", downloads.Load())
 	}
 	wantDials := int32(2)
 	if scenario == "disconnect" {

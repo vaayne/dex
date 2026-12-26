@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Box, ChevronRight, Laptop, SquareTerminal } from "lucide-react";
 import type {
@@ -246,6 +246,29 @@ export function RunnerDialog({
     </>
   );
 
+  const warningId = useId();
+
+  const sandboxWarning =
+    kind === "e2b" ? (
+      <p id={warningId} className="w-full text-sm text-orange">
+        Testing creates a temporary Sandbox and may incur charges.
+      </p>
+    ) : null;
+
+  const testButton = (
+    <Button
+      variant="outline"
+      size={existing ? "sm" : "default"}
+      className={existing ? undefined : "mr-auto"}
+      aria-describedby={sandboxWarning ? warningId : undefined}
+      disabled={pending || testPending}
+      onClick={runProbe}
+    >
+      {testPending ? <Spinner /> : null}
+      {testPending ? "Testing…" : "Test connection"}
+    </Button>
+  );
+
   const title = existing ? `Edit ${existing.name}` : kind ? runnerChoices[kind].title : "Add Runner";
 
   return (
@@ -271,17 +294,8 @@ export function RunnerDialog({
                 Remove
               </Button>
             ) : null}
-            {kind !== "runner" && !existing ? (
-              <Button
-                variant="outline"
-                className="mr-auto"
-                disabled={pending || testPending}
-                onClick={runProbe}
-              >
-                {testPending ? <Spinner /> : null}
-                {testPending ? "Testing…" : "Test connection"}
-              </Button>
-            ) : null}
+            {!existing ? sandboxWarning : null}
+            {kind !== "runner" && !existing ? testButton : null}
             <Button onClick={submit} disabled={pending || testPending}>
               {pending
                 ? "Saving…"
@@ -416,10 +430,8 @@ export function RunnerDialog({
                     Desktop
                   </Button>
                 ) : null}
-                <Button size="sm" variant="outline" disabled={testPending || pending} onClick={runProbe}>
-                  {testPending ? <Spinner /> : null}
-                  {testPending ? "Testing…" : "Test connection"}
-                </Button>
+                {sandboxWarning}
+                {testButton}
                 {kind === "runner" ? (
                   <>
                     <Button size="sm" variant="outline" onClick={() => setAction("install")}>

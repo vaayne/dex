@@ -1,5 +1,6 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import type { RunnerInput } from "../src/api/generated/types.gen";
 
 test("adds an Outbound Machine and waits for it in the same drawer", async ({ app, browser, screen }) => {
   await app.open("/settings/runners");
@@ -56,6 +57,7 @@ test("Quick Connect opens Machine and Sandbox setup directly", async ({ app, scr
   await quick.getByRole("button", /Sandbox/).tap();
   await expect(dialog.getByRole("heading", "Sandbox", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("group", "Sandbox runtime")).toBeVisible();
+  await expect(dialog.getByText(/may incur charges/)).toBeVisible();
   const cloud = dialog.getByRole("button", "E2B Cloud", { exact: true });
   const local = dialog.getByRole("button", "Local Docker / VM", { exact: true });
 
@@ -108,6 +110,101 @@ for (const [action, desc] of [
     }
   });
 }
+
+async function saveTestRunner(api: URL, runner: RunnerInput): Promise<string> {
+  if (api.hostname !== "127.0.0.1") throw new Error("Use the local test server");
+
+  const saved = await fetch(api, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(runner),
+  });
+
+  if (!saved.ok) throw new Error("Could not save the test Runner");
+
+  return (await saved.json()).id;
+}
+
+test("testing a Sandbox requires an explicit choice after the cost warning", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/settings/general");
+  const api = new URL("/api/settings/runners", await browser.url());
+
+  const name = "Isolated Sandbox";
+  const id = await saveTestRunner(api, { name, kind: "e2b", config: { apiUrl: "http://127.0.0.1:1" } });
+  const endpoint = /\/api\/settings\/runners\/(?:[^/]+\/test|probe)$/;
+  let requests = 0;
+
+  try {
+    await browser.route(endpoint, (route) => {
+      requests++;
+
+      return route.continue();
+    });
+
+    await app.open("/settings/runners");
+    const icon = screen.getByRole("button", "Test " + name, { exact: true });
+    const dialog = screen.getByRole("dialog", "Edit " + name, { exact: true });
+    await expect(icon).toBeVisible();
+    expect(requests).toBe(0);
+    await icon.tap();
+    await expect(dialog).toBeVisible();
+    expect(requests).toBe(0);
+    await expect(dialog.getByText(/may incur charges/)).toBeVisible();
+    await dialog.getByRole("button", "Close", { exact: true }).tap();
+    await expect(dialog).not.toBeVisible();
+    expect(requests).toBe(0);
+
+    await icon.tap();
+    await dialog.getByRole("button", "Test connection", { exact: true }).tap();
+    await expect(dialog.getByText("Connection test failed", { exact: true })).toBeVisible();
+    expect(requests).toBe(1);
+  } finally {
+    await browser.unroute(endpoint);
+    await fetch(api + "/" + id, { method: "DELETE" });
+  }
+});
+
+test("Issues hides other connections and All restores them", async ({ app, browser, screen }) => {
+  await app.open("/settings/general");
+  const api = new URL("/api/settings/runners", await browser.url());
+
+  const ids: string[] = [];
+
+  try {
+    ids.push(
+      await saveTestRunner(api, {
+        name: "Filter SSH",
+        kind: "ssh",
+        config: { host: "filter.example.test", user: "dev" },
+      }),
+    );
+    ids.push(
+      await saveTestRunner(api, {
+        name: "Filter Sandbox",
+        kind: "e2b",
+        config: { apiUrl: "http://127.0.0.1:1" },
+      }),
+    );
+
+    await app.open("/settings/runners");
+    const other = screen.getByRole("heading", "Other connections");
+    const rows = screen.getByRole("button", /^Edit Filter /);
+    await expect(rows).toHaveCount(2);
+    await screen.getByRole("button", /^Issues /).tap();
+    await expect(other).toHaveCount(0);
+    await expect(rows).toHaveCount(0);
+    await screen.getByRole("button", /^All [0-9]/).tap();
+    await expect(other).toBeVisible();
+    await expect(rows).toHaveCount(2);
+  } finally {
+    await Promise.all(ids.map((id) => fetch(api + "/" + id, { method: "DELETE" })));
+  }
+});
 
 test("a new session can select a sandbox and shows a disconnected runner", async ({
   app,

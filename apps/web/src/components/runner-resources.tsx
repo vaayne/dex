@@ -281,7 +281,11 @@ const columns =
 const rules =
   "Only online machines with a current CPU value enter the ranking. Issues include offline machines, missing CPU data, CPU or memory use of at least 85%, and less than 15% free disk space. CPU charts show up to five minutes. Rates need two samples. Arrows show incoming and outgoing traffic across non-loopback interfaces, including virtual interfaces.";
 
+export type MachineFilter = "all" | "issues";
+
 export function MachineList({
+  filter,
+  onFilterChange,
   runners,
   observedAt,
   bots,
@@ -289,6 +293,8 @@ export function MachineList({
   open,
   test,
 }: {
+  filter: MachineFilter;
+  onFilterChange: (filter: MachineFilter) => void;
   runners: Runner[];
   observedAt: number;
   bots: Map<string, Bot[]>;
@@ -297,7 +303,6 @@ export function MachineList({
   test: (id: string) => void;
 }) {
   const hosts = useMachines(runners, observedAt);
-  const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState("low");
   const [help, setHelp] = useState(false);
   const [selected, setSelected] = useState<string>();
@@ -415,7 +420,7 @@ export function MachineList({
         <SegmentedControl
           label="Filter machines"
           value={filter}
-          onChange={setFilter}
+          onChange={onFilterChange}
           className="[&_button]:h-11 [&_button]:px-2"
           options={[
             { id: "all", label: `All ${hosts.length}` },

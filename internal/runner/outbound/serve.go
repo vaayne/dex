@@ -150,7 +150,8 @@ func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 		m.mu.Unlock()
 		return
 	}
-	if len(m.active) >= maxInFlight || m.active[id.Tag] != nil {
+	// A resource poll can wait for the next interval. Only work may interrupt an idle update.
+	if len(m.active) >= maxInFlight || m.active[id.Tag] != nil || (req.Method == CapResources && m.cancelIdle != nil) {
 		m.mu.Unlock()
 		_ = conn.ReplyWithError(ctx, req.ID, machineError(ctx, errors.New("the machine is busy or the call tag is already active")))
 		return

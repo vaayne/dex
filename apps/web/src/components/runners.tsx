@@ -14,7 +14,7 @@ import {
 import { useApp } from "../lib/app-state";
 import { reassignedBot, saveBot } from "../lib/bot";
 import { runnerAttention, runnerKindBadge, runnerOptionLabel, formatSshTarget } from "../lib/runners";
-import { MachineList } from "./runner-resources";
+import { MachineList, type MachineFilter } from "./runner-resources";
 import { refreshRunners } from "../lib/queries";
 import { BotAvatarStack } from "./bot-avatar";
 import { Confirm } from "./confirm";
@@ -45,6 +45,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
     desktopRunnerId ? { id: desktopRunnerId, action: "desktop" } : null,
   );
 
+  const [filter, setFilter] = useState<MachineFilter>("all");
   const [removeOpen, setRemoveOpen] = useState(false);
   const [probes, setProbes] = useState<Record<string, RunnerTestResult>>({});
   const serverVersion = healthQuery.data?.version;
@@ -103,6 +104,8 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
       ) : (
         <>
           <MachineList
+            filter={filter}
+            onFilterChange={setFilter}
             runners={envs}
             observedAt={query.dataUpdatedAt}
             bots={usersByEnv}
@@ -110,7 +113,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
             open={(id, next) => select({ id, action: next })}
             test={runTest}
           />
-          {envs.some((env) => env.kind !== "runner") ? (
+          {filter === "all" && envs.some((env) => env.kind !== "runner") ? (
             <section className="mt-5 space-y-2">
               <h2 className="text-xs font-medium text-muted-foreground">Other connections</h2>
               <Panel className="divide-y divide-border">
@@ -165,7 +168,8 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                           disabled={pendingTest === env.id}
                           onClick={() => {
                             select({ id: env.id });
-                            runTest(env.id);
+
+                            if (env.kind === "ssh") runTest(env.id);
                           }}
                         >
                           <Terminal />
