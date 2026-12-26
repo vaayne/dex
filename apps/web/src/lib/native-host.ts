@@ -349,11 +349,16 @@ export function nativeUpgradeURL() {
 }
 
 export function postNativeHost(message: HostMessage) {
+  postNativeHostRaw(JSON.stringify(message));
+}
+
+/** Sends a pre-serialized JSON payload over the active DexShell/2 native bridge. */
+export function postNativeHostRaw(payload: string) {
   if (!hasNativeBridge() || !globalThis.window) return;
   const { __dexHostToken: token, dexHost, webkit } = window;
 
-  if (token && dexHost) dexHost.postMessage(token, JSON.stringify(message));
-  else webkit?.messageHandlers?.dexHost?.postMessage(JSON.stringify(message));
+  if (token && dexHost) dexHost.postMessage(token, payload);
+  else webkit?.messageHandlers?.dexHost?.postMessage(payload);
 }
 
 export function playHaptic(name: Haptic) {

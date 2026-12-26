@@ -5,6 +5,7 @@ import { getPrompt } from "../api/generated/sdk.gen";
 import { ArrowUp, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
 import { type Attachments } from "../lib/attachments";
 import { hasOpenOverlay, isComposing, isPlainKey } from "../lib/keyboard";
+import { deepActiveElement } from "../lib/portal-container";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { DraftAttachment } from "./message-attachments";
 import { Button } from "./ui/button";
@@ -292,7 +293,7 @@ export function Composer({
     setExpanded(next);
 
     // Collapsing hides whatever had focus inside the settings; keep it on the toggle.
-    if (!next && settingsRegion.current?.contains(document.activeElement)) {
+    if (!next && settingsRegion.current?.contains(deepActiveElement(settingsRegion.current))) {
       settingsToggle.current?.focus({ preventScroll: true });
     }
   }

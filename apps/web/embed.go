@@ -1,4 +1,4 @@
-// Package web serves the embedded web UI.
+// Package web serves the embedded web UI and keep-alive Web Surface assets.
 package web
 
 import (
@@ -13,6 +13,9 @@ import (
 
 //go:embed dist/index.html dist/assets/*
 var files embed.FS
+
+//go:embed dist-transcript/transcript-embed.html dist-transcript/manifest.json dist-transcript/assets/*
+var transcriptFiles embed.FS
 
 // BotAvatar returns the static PNG fallback image for this Bot.
 func BotAvatar(id, name string) []byte {
@@ -34,14 +37,74 @@ func BotAvatarFor(id, name, avatar string, uploaded []byte) []byte {
 	return data
 }
 
-// Handler serves build assets and the index page for client routes.
+// TranscriptFS returns the embedded dist-transcript filesystem rooted at dist-transcript/.
+func TranscriptFS() fs.FS {
+	sub, err := fs.Sub(transcriptFiles, "dist-transcript")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+// TranscriptManifest returns the Vite manifest.json emitted by vite.transcript.config.ts.
+func TranscriptManifest() ([]byte, error) {
+	return transcriptFiles.ReadFile("dist-transcript/manifest.json")
+}
+
+// TranscriptHandler serves the keep-alive Web Surface bundle mounted at /transcript/.
+func TranscriptHandler() http.Handler {
+	sub := TranscriptFS()
+	assets := assetHandler(sub)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel, ok := strings.CutPrefix(r.URL.Path, "/transcript")
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		switch rel {
+		case "", "/", "/transcript-embed.html":
+			page, err := transcriptFiles.ReadFile("dist-transcript/transcript-embed.html")
+			if err != nil {
+				panic(err)
+			}
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(page)
+			return
+		case "/manifest.json":
+			manifest, err := TranscriptManifest()
+			if err != nil {
+				panic(err)
+			}
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = w.Write(manifest)
+			return
+		}
+		if strings.HasPrefix(rel, "/assets/") {
+			req := r.Clone(r.Context())
+			req.URL = r.URL.Clone()
+			req.URL.Path = rel
+			assets.ServeHTTP(w, req)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+// Handler serves build assets, /transcript/* surface assets, and the index page for client routes.
 func Handler() http.Handler {
 	assets, err := fs.Sub(files, "dist")
 	if err != nil {
 		panic(err)
 	}
 	server := assetHandler(assets)
+	transcript := TranscriptHandler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/transcript" || strings.HasPrefix(r.URL.Path, "/transcript/") {
+			transcript.ServeHTTP(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			server.ServeHTTP(w, r)
 			return

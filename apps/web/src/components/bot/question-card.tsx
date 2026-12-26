@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionQuestion } from "../../api/generated/types.gen";
 import { InsetCard } from "../page";
+import { deepActiveElement } from "../../lib/portal-container";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "../../lib/utils";
@@ -40,7 +41,7 @@ export function QuestionCard({
 
     const card = cardRef.current;
 
-    if (!card || card.contains(document.activeElement)) return;
+    if (!card || card.contains(deepActiveElement(card))) return;
 
     card.focus({ preventScroll: true });
   }, [autoFocus]);

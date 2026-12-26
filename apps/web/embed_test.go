@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json/v2"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -76,6 +77,41 @@ func TestUserReceivesLongCacheOnlyForSuccessfulHashedAssets(t *testing.T) {
 	} {
 		assertCacheResponse(t, h, tc.method, tc.path, tc.byteRange, tc.status, tc.cache)
 	}
+}
+
+func TestUserReceivesTranscriptSurfaceAssetsAndCachePolicy(t *testing.T) {
+	t.Parallel()
+	h := server.New(server.Config{WebHandler: Handler()})
+	assertCacheResponse(t, h, http.MethodGet, "/transcript/transcript-embed.html", "", http.StatusOK, "no-cache")
+	assertCacheResponse(t, h, http.MethodGet, "/transcript/manifest.json", "", http.StatusOK, "no-cache")
+	assertCacheResponse(t, h, http.MethodGet, "/transcript/assets/missing-aZ09_-bC.js", "", http.StatusNotFound, "")
+	assertCacheResponse(t, h, http.MethodGet, "/transcript/unknown", "", http.StatusNotFound, "")
+
+	rawManifest, err := TranscriptManifest()
+	if err != nil {
+		t.Fatalf("TranscriptManifest(): %v", err)
+	}
+	var manifest map[string]struct {
+		File string   `json:"file"`
+		CSS  []string `json:"css"`
+	}
+	if err := json.Unmarshal(rawManifest, &manifest); err != nil {
+		t.Fatalf("unmarshal transcript manifest: %v", err)
+	}
+	entry, ok := manifest["transcript-embed.html"]
+	if !ok || entry.File == "" {
+		t.Fatalf("manifest missing transcript-embed.html entry: %+v", manifest)
+	}
+	assertCacheResponse(t, h, http.MethodGet, "/transcript/"+entry.File, "", http.StatusOK, immutableCache)
+	if len(entry.CSS) == 0 {
+		t.Fatalf("manifest transcript-embed.html missing css assets: %+v", entry)
+	}
+	assertCacheResponse(t, h, http.MethodGet, "/transcript/"+entry.CSS[0], "", http.StatusOK, immutableCache)
+	docEntry, ok := manifest["transcript-document.css"]
+	if !ok || docEntry.File == "" {
+		t.Fatalf("manifest missing transcript-document.css entry: %+v", manifest)
+	}
+	assertCacheResponse(t, h, http.MethodGet, "/transcript/"+docEntry.File, "", http.StatusOK, immutableCache)
 }
 
 func TestUserPublicAssetsDoNotUseViteCacheNames(t *testing.T) {

@@ -11,7 +11,7 @@ if [[ $# -gt 0 ]]; then
 fi
 
 build_web() {
-  (cd "$root/apps/web" && bunx --no-install vp build)
+  (cd "$root/apps/web" && bunx --no-install vp build && bunx --no-install vp build --config vite.transcript.config.ts)
 }
 
 build_dexoar() {
