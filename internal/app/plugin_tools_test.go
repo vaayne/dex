@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -467,5 +468,43 @@ func TestUserCannotRestoreRevokedToolsFromStaleForms(t *testing.T) {
 		if item.Selected {
 			t.Errorf("stale form granted %s", item.Tool)
 		}
+	}
+}
+
+func TestUserInstallsFxEmbedWithReadAccess(t *testing.T) {
+	t.Parallel()
+	// Given a fresh workspace, FxEmbed is available without an upload.
+	d := startDex(t, t.TempDir(), "")
+	var list api.PluginList
+	d.must(t, http.MethodGet, pluginSettings, nil, &list)
+	if !slices.ContainsFunc(list.Builtins, func(p api.PluginPackageView) bool { return p.Manifest.Name == "fxembed" }) {
+		t.Fatal("missing built-in fxembed")
+	}
+
+	// When the Owner installs FxEmbed and shares its tools with all Bots.
+	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("fxembed"), ToolScope: &api.PluginToolScope{Shared: true}}, nil)
+	d.must(t, http.MethodPut, pluginSettings+"/fxembed/enabled", api.PluginEnableInput{Enabled: true}, nil)
+
+	// Then the Bot can use all four tools until the Owner revokes access.
+	var grants api.BotPluginToolList
+	d.must(t, http.MethodGet, pluginToolsPath, nil, &grants)
+	if len(grants.Tools) != 4 {
+		t.Fatalf("tools: %+v", grants.Tools)
+	}
+	for _, g := range grants.Tools {
+		if !g.Selected {
+			t.Fatalf("unexpected grant: %+v", g)
+		}
+	}
+	waitToolReload(t, d)
+	sid := d.mainSession(t)
+	invalidPost := map[string]string{"post": "https://example.org/42"}
+	if got := taskTool(t, d, sid, "fxembed_status", invalidPost); !strings.Contains(got, "INVALID_INPUT") {
+		t.Fatal(got)
+	}
+	selectPluginTools(t, d, []api.BotPluginToolRef{})
+	waitToolReload(t, d)
+	if got := taskTool(t, d, sid, "fxembed_status", invalidPost); !strings.Contains(got, "not available") {
+		t.Fatal(got)
 	}
 }
