@@ -11,9 +11,11 @@ import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
+import { useShortcutHints } from "../lib/shortcut-hints";
 import { BotAvatar, usePrefersReducedMotion } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
+import { ShortcutBadge } from "./shortcut-badge";
 import { Button, buttonVariants } from "./ui/button";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
@@ -73,8 +75,8 @@ export function Sidebar({
   const sidebar = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useScrollFade(scrollRef);
-  const [preview, setPreview] = useState<{ compact: boolean; width: number } | null>(null);
-  const compact = preview?.compact ?? savedCompact;
+  const compact = savedCompact;
+  const showHints = useShortcutHints() && !compact && !mobileDrawer;
 
   const drag = useRef<{
     pointer: number;
@@ -95,7 +97,6 @@ export function Sidebar({
     const next = commit && active.next ? active.next : { compact: savedCompact, width: resize.width };
 
     if (sidebar.current) sidebar.current.style.width = sidebarSize(next.compact, next.width);
-    setPreview(null);
 
     if (commit && active.next) resize.onCommit(next.compact, next.width);
   }
@@ -120,13 +121,11 @@ export function Sidebar({
 
       if (!active || move.pointerId !== active.pointer) return;
       const raw = move.clientX - active.left;
-      const nextCompact = raw < 140;
-      const width = nextCompact ? resize.width : Math.min(sidebarWidth.max, Math.max(sidebarWidth.min, raw));
+      const width = Math.min(sidebarWidth.max, Math.max(sidebarWidth.min, raw));
 
-      if (nextCompact !== (active.next?.compact ?? savedCompact)) setPreview({ compact: nextCompact, width });
-      active.next = { compact: nextCompact, width };
+      active.next = { compact: false, width };
 
-      if (sidebar.current) sidebar.current.style.width = sidebarSize(nextCompact, width);
+      if (sidebar.current) sidebar.current.style.width = sidebarSize(false, width);
     };
 
     const onUp = (up: globalThis.PointerEvent) => {
@@ -163,17 +162,13 @@ export function Sidebar({
 
     switch (event.key) {
       case "ArrowLeft":
-        if (!compact) {
-          if (width <= min) onCommit(true, width);
-          else onCommit(false, Math.max(min, width - 20));
-        }
-
+        onCommit(false, Math.max(min, width - 20));
         break;
       case "ArrowRight":
-        onCommit(false, compact ? min : Math.min(max, width + 20));
+        onCommit(false, Math.min(max, width + 20));
         break;
       case "Home":
-        onCommit(true, width);
+        onCommit(false, min);
         break;
       case "End":
         onCommit(false, max);
@@ -189,14 +184,67 @@ export function Sidebar({
   }
 
   const workspace = (
-    <WorkspaceNav area={area} attentionCount={attentionCount} compact={compact} mobileDrawer={mobileDrawer} />
+    <WorkspaceNav
+      area={area}
+      attentionCount={attentionCount}
+      compact={compact}
+      mobileDrawer={mobileDrawer}
+      showHints={showHints}
+    />
   );
 
   const settings = (
-    <Footer area={area} compact={compact} mobileDrawer={mobileDrawer}>
+    <Footer area={area} compact={compact} mobileDrawer={mobileDrawer} showHints={showHints}>
       {mobileDrawer ? <WorkspaceSwitcher compact={compact} className="shrink-0" /> : null}
     </Footer>
   );
+
+  const searchControl =
+    compact || mobileDrawer ? (
+      <div className="dex-sidebar-search contents">
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Search bots and sessions"
+          aria-haspopup="dialog"
+          title="Search bots and sessions (⌘K / Ctrl+K)"
+          onClick={onSearch}
+          className={cn(
+            "min-w-0 text-muted-foreground",
+            mobileDrawer && "min-h-11",
+            compact
+              ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
+              : "flex-1 justify-start gap-2 rounded-xl border border-border bg-card px-2 shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover",
+          )}
+        >
+          <Search />
+          {compact ? null : <span className="truncate">Search</span>}
+        </Button>
+      </div>
+    ) : (
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label="Search bots and sessions"
+        aria-haspopup="dialog"
+        title="Search bots and sessions (⌘K / Ctrl+K)"
+        onClick={onSearch}
+        className="h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl border border-border bg-card px-2 text-muted-foreground shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover"
+      >
+        <span className={sidebarRowLead}>
+          <Search size={16} aria-hidden />
+        </span>
+        <span className="truncate">Search</span>
+        <kbd
+          className={cn(
+            "ml-auto shrink-0 rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-xs text-muted-foreground",
+            showHints && "border-primary/40 text-foreground",
+          )}
+        >
+          ⌘K
+        </kbd>
+      </Button>
+    );
 
   const section = mobileDrawer
     ? "text-xs font-semibold uppercase text-muted-foreground"
@@ -208,7 +256,7 @@ export function Sidebar({
       id={resize ? "desktop-sidebar" : undefined}
       aria-label="Sidebar"
       data-compact={compact ? "" : undefined}
-      style={resize ? { width: sidebarSize(compact, preview?.width ?? resize.width) } : undefined}
+      style={resize ? { width: sidebarSize(compact, resize.width) } : undefined}
       className={cn(
         "dex-sidebar relative flex h-full shrink-0 flex-col border-r border-border bg-sidebar",
         compact ? "w-13" : "w-[260px]",
@@ -223,42 +271,17 @@ export function Sidebar({
       ) : null}
       <div
         className={cn(
-          "dex-sidebar-header flex h-12 shrink-0 items-center gap-1 px-2",
+          "dex-sidebar-header flex h-12 shrink-0 items-center gap-1.5 px-2",
           mobileDrawer && "h-16 px-3",
           compact && "h-auto flex-col items-center gap-1 px-0 py-2",
         )}
       >
         {mobileDrawer ? null : lead}
-        <div className="dex-sidebar-search contents">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Search bots and sessions"
-            aria-haspopup="dialog"
-            title="Search bots and sessions (⌘K / Ctrl+K)"
-            onClick={onSearch}
-            className={cn(
-              "min-w-0 text-muted-foreground",
-              mobileDrawer && "min-h-11",
-              compact
-                ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
-                : "flex-1 justify-start gap-2 rounded-xl border border-border bg-card px-2 shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover",
-            )}
-          >
-            <Search />
-            {compact ? null : (
-              <>
-                <span className="truncate">Search</span>
-                {mobileDrawer ? null : (
-                  <kbd className="ml-auto shrink-0 rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-                    ⌘K
-                  </kbd>
-                )}
-              </>
-            )}
-          </Button>
-        </div>
+        {compact || mobileDrawer ? searchControl : showHints ? <ShortcutBadge keys="⌘B" /> : null}
       </div>
+      {compact || mobileDrawer ? null : (
+        <div className="dex-sidebar-search shrink-0 px-2 pb-2">{searchControl}</div>
+      )}
       {mobileDrawer ? null : workspace}
       <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
         <div
@@ -292,7 +315,7 @@ export function Sidebar({
                 </button>
               </div>
             )}
-            {(bots.data?.bots ?? []).map((bot) => (
+            {(bots.data?.bots ?? []).map((bot, index) => (
               <BotContext.Provider key={bot.id} value={bot.id!}>
                 <BotGroup
                   bot={bot}
@@ -300,6 +323,7 @@ export function Sidebar({
                   open={bot.id === openBot}
                   compact={compact}
                   mobileDrawer={mobileDrawer}
+                  shortcut={showHints && index < 9 ? `⌘${index + 1}` : undefined}
                   onNavigate={onNavigate}
                 />
               </BotContext.Provider>
@@ -376,11 +400,13 @@ function WorkspaceNav({
   attentionCount,
   compact,
   mobileDrawer,
+  showHints,
 }: {
   area: string | undefined;
   attentionCount: number;
   compact: boolean;
   mobileDrawer?: boolean;
+  showHints?: boolean;
 }) {
   const boardLabel = attentionCount
     ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
@@ -418,7 +444,9 @@ function WorkspaceNav({
           <ListTodo size={16} aria-hidden />
         </span>
         {compact ? null : "Board"}
-        {attentionCount ? (
+        {showHints ? (
+          <ShortcutBadge keys="⌘⇧B" className="ml-auto" />
+        ) : attentionCount ? (
           compact ? (
             <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-orange-solid" />
           ) : (
@@ -464,11 +492,13 @@ function Footer({
   area,
   compact,
   mobileDrawer,
+  showHints,
   children,
 }: {
   area: string | undefined;
   compact: boolean;
   mobileDrawer?: boolean;
+  showHints?: boolean;
   children?: ReactNode;
 }) {
   const { errors } = useNavigation();
@@ -510,7 +540,9 @@ function Footer({
           <Settings size={16} aria-hidden />
         </span>
         {compact ? null : "Settings"}
-        {errors ? (
+        {showHints ? (
+          <ShortcutBadge keys="⌘," className="ml-auto" />
+        ) : errors ? (
           compact ? (
             <span aria-hidden className={cn(dot, "bg-red-solid")} />
           ) : (
@@ -528,6 +560,7 @@ function BotGroup({
   open,
   compact,
   mobileDrawer,
+  shortcut,
   onNavigate,
 }: {
   bot: Bot;
@@ -535,6 +568,7 @@ function BotGroup({
   open: boolean;
   compact: boolean;
   mobileDrawer: boolean;
+  shortcut?: string;
   onNavigate?: () => void;
 }) {
   const botId = bot.id!;
@@ -607,7 +641,9 @@ function BotGroup({
         <BotAvatar bot={bot} size={32} thinking={status === "working"} className="size-8 shrink-0 text-xs" />
       </span>
       <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-      {status === "needs" ? (
+      {shortcut ? (
+        <ShortcutBadge keys={shortcut} className="ml-auto" />
+      ) : status === "needs" ? (
         <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-orange">
           <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
           <span>Needs you</span>

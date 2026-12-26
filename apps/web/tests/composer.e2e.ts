@@ -106,9 +106,9 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       // composer card, and the menu trigger renders above the draft at every width.
       expect(await more.getAttribute("aria-label")).toBe("More");
       await more.click();
-      const desktopItem = page.getByRole("menuitem", { name: "Remote desktop: Local", exact: true });
+      const desktopItem = page.getByRole("menuitem", { name: /^Desktop\s*Local$/ });
       await desktopItem.waitFor();
-      expect((await desktopItem.textContent())?.trim()).toBe("Remote desktop: Local");
+      expect((await desktopItem.textContent())?.trim()).toBe("DesktopLocal");
       expect(await card.getByRole("menuitem", { name: /Remote desktop/ }).count()).toBe(0);
       await page.keyboard.press("Escape");
       await expect.poll(() => desktopItem.isVisible()).toBe(false);

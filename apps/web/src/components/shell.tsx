@@ -1,4 +1,4 @@
-import { workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
+import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
 import { KeyboardHelp } from "./keyboard-help";
 import { buttonVariants } from "./ui/button";
 import { QuotaScope } from "./provider-quota";
@@ -66,13 +66,13 @@ function useMedia(query: string) {
   return matches;
 }
 
-type SidebarMode = "open" | "rail" | "collapsed";
+type SidebarMode = "open" | "collapsed";
 
 function useSidebarLayout() {
   const [mode, setMode] = useState<SidebarMode>(() => {
     const saved = localStorage.getItem(sidebarKey);
 
-    return saved === "collapsed" || saved === "rail" ? saved : "open";
+    return saved === "collapsed" ? "collapsed" : "open";
   });
 
   const [width, setWidth] = useState(() => {
@@ -247,6 +247,11 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const [search, setSearch] = useState<{ botId?: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const searchOpener = useRef<HTMLElement | null>(null);
+  const sessionRailToggle = useRef<(() => void) | null>(null);
+
+  const registerSessionRail = useCallback((toggle: (() => void) | null) => {
+    sessionRailToggle.current = toggle;
+  }, []);
 
   const changeSearch = useCallback((open: boolean, botId?: string) => {
     if (open) {
@@ -349,7 +354,9 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   );
 
   const receiveCommand = useEffectEvent((command: NativeCommand | "help") => {
-    if (hasOpenOverlay() && !(menu && command === "toggle-sidebar")) return;
+    if (hasOpenOverlay() && !(menu && command === "toggle-sidebar") && command !== "toggle-session-rail") {
+      return;
+    }
 
     switch (command) {
       case "help":
@@ -366,6 +373,9 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         else if (padTouch && padPortrait) togglePad();
         else if (!phone && !padTouch) setMenu((open) => !open);
         break;
+      case "toggle-session-rail":
+        sessionRailToggle.current?.();
+        break;
       case "settings":
         void router.navigate({ to: "/settings" });
         break;
@@ -378,8 +388,28 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     }
   });
 
+  const switchBotByIndex = useEffectEvent((index: number) => {
+    const bot = model.bots[index];
+
+    if (!bot?.id) return false;
+
+    void router.navigate({ to: "/b/$botId", params: { botId: bot.id } });
+
+    return true;
+  });
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (!hasOpenOverlay()) {
+        const botDigit = commandDigit(event, false);
+
+        if (botDigit !== undefined && switchBotByIndex(botDigit - 1)) {
+          event.preventDefault();
+
+          return;
+        }
+      }
+
       const command = workspaceCommand(event);
 
       if (!command) return;
@@ -396,6 +426,27 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   }, []);
 
   const receiveBack = useEffectEvent(() => {
+    if (!isNativeMobile()) {
+      const target =
+        document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+          ? document.activeElement
+          : document.body;
+
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        code: "Escape",
+        keyCode: 27,
+        bubbles: true,
+        cancelable: true,
+      });
+
+      target.dispatchEvent(event);
+
+      if (!event.defaultPrevented) closeTopNativeOverlay();
+
+      return;
+    }
+
     if (closeTopNativeOverlay() || tabRoot) return;
 
     if (!phone && path.startsWith("/settings/")) {
@@ -462,21 +513,26 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       openSwitcher: () => changeSearch(true, routeBot),
       switcherOpen: !!search,
       sidebar: {
-        open: sidebarOpen,
-        toggle: toggleSidebar,
+        open: desktop ? sidebarOpen : padTouch,
+        toggle: desktop ? toggleSidebar : padTouch ? togglePad : () => setMenu((open) => !open),
         attention,
       },
+      registerSessionRail,
     };
   }, [
     attention,
     changeSearch,
+    desktop,
+    padTouch,
     path,
     phone,
+    registerSessionRail,
     routeBot,
     search,
     searchStr,
     sidebarOpen,
     tabRoot,
+    togglePad,
     toggleSidebar,
   ]);
 
@@ -571,7 +627,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
               ) : null
             }
           />
-        ) : (
+        ) : padTouch ? (
           <Sidebar
             path={path}
             openBot={routeBot}
@@ -581,32 +637,20 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             compact
             onSearch={shell.openSearch}
             lead={
-              padTouch ? (
-                <div className="flex h-12 items-center">
-                  <button
-                    type="button"
-                    aria-label="Show sidebar"
-                    title="Show sidebar"
-                    onClick={togglePad}
-                    className="flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    <PanelLeft size={16} />
-                  </button>
-                </div>
-              ) : (
+              <div className="flex h-12 items-center">
                 <button
                   type="button"
-                  aria-label="Open navigation"
-                  title="Open navigation"
-                  onClick={() => setMenu(true)}
-                  className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                  aria-label="Show sidebar"
+                  title="Show sidebar"
+                  onClick={togglePad}
+                  className="flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <PanelLeft size={16} />
                 </button>
-              )
+              </div>
             }
           />
-        )}
+        ) : null}
         {sidebarOpen ? (
           <Sidebar
             path={path}
@@ -614,10 +658,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             statuses={statuses}
             attentionCount={attentionCount}
             className="hidden lg:flex"
-            compact={sidebarMode === "rail"}
+            compact={false}
             resize={{
               width,
-              onCommit: (compact, nextWidth) => commit(compact ? "rail" : "open", nextWidth),
+              onCommit: (_compact, nextWidth) => commit("open", nextWidth),
               onCollapse: toggleSidebar,
             }}
             onSearch={shell.openSearch}
@@ -625,7 +669,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
               <button
                 type="button"
                 aria-label="Hide sidebar"
-                title="Hide sidebar"
+                title="Hide sidebar (⌘B)"
                 onClick={toggleSidebar}
                 className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               >

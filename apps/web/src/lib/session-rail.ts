@@ -1,3 +1,5 @@
+import { switcherGroups, switcherKey, type SwitcherSession } from "./session-switcher";
+
 // Persisted preferences and layout thresholds for the desktop Chat session rail.
 // The rail lives only in the Web Chat layout. Keep these pure helpers separate so
 // the layout component and unit tests share one source of truth.
@@ -7,7 +9,7 @@ export const sessionRailStorageKey = "dex-chat-session-rail";
 /** The rail width in CSS pixels. The Chat column keeps at least 512px at the fit threshold. */
 export const sessionRailWidth = 272;
 
-/** The minimum `.dex-main-pane` width that fits the Chat column and the rail together. */
+/** The minimum stage width beside the left sidebar that fits the Chat column and the rail together. */
 export const sessionRailMinPaneWidth = 840;
 
 /** Desktop pointer windows may show the rail, independent of the left sidebar. */
@@ -59,4 +61,35 @@ export function sessionRailVisible({
   otherPanelOpen?: boolean;
 }) {
   return sessionRailMode(desktop, paneWidth) && !otherPanelOpen && preference === "open";
+}
+
+export type SessionRailShortcut =
+  | { slot: number; target: "main" }
+  | { slot: number; target: "session"; key: string; botId: string; sessionId: number };
+
+export function sessionRailShortcutTargets(
+  groups: Record<
+    (typeof switcherGroups)[number],
+    readonly { root: { session: Pick<SwitcherSession, "id" | "botId"> } }[]
+  >,
+): SessionRailShortcut[] {
+  const shortcuts: SessionRailShortcut[] = [{ slot: 1, target: "main" }];
+
+  for (const id of switcherGroups) {
+    for (const entry of groups[id]) {
+      if (shortcuts.length >= 9) return shortcuts;
+
+      const { session } = entry.root;
+
+      shortcuts.push({
+        slot: shortcuts.length + 1,
+        target: "session",
+        key: switcherKey(session),
+        botId: session.botId,
+        sessionId: session.id,
+      });
+    }
+  }
+
+  return shortcuts;
 }

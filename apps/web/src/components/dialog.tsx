@@ -56,6 +56,32 @@ export function BottomSheet({
   );
 }
 
+/** A side drawer that owns its focus, Escape, and native Back overlay lifecycle. */
+export function SideDrawer({
+  open,
+  onOpenChange,
+  title,
+  className,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  useNativeBackOverlay(open, () => onOpenChange(false));
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent showCloseButton={false} aria-label={title} className={className}>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 type ModalProps = {
   title: string;
   description?: ReactNode;

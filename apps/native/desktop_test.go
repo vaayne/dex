@@ -217,7 +217,8 @@ func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {
 		{"View", "Sessions…", "mod+j", "switcher"},
 		{"File", "Open Board", "mod+shift+b", "board"},
 		{"View", "Search…", "mod+k", "search"},
-		{"View", "Toggle Sidebar", `mod+\`, "toggle-sidebar"},
+		{"View", "Toggle Sidebar", "mod+b", "toggle-sidebar"},
+		{"View", "Toggle Sessions", "mod+alt+b", "toggle-session-rail"},
 	}
 	item := func(menu, label string) nsgotest.MenuItem {
 		t.Helper()

@@ -102,10 +102,12 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   const geometry = await browser.evaluate((selector) => {
     const railElement = document.querySelector<HTMLElement>(selector)!;
     const pane = document.querySelector<HTMLElement>(".dex-main-pane")!;
+    const titlebar = pane.querySelector<HTMLElement>(".dex-pane-titlebar")!;
     const body = document.querySelector<HTMLElement>(".dex-pane-body")!;
     const sidebar = document.getElementById("desktop-sidebar")!;
     const railBox = railElement.getBoundingClientRect();
     const paneBox = pane.getBoundingClientRect();
+    const titlebarBox = titlebar.getBoundingClientRect();
     const bodyBox = body.getBoundingClientRect();
     const sidebarBox = sidebar.getBoundingClientRect();
 
@@ -113,8 +115,11 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
       railWidth: railBox.width,
       railLeft: railBox.left,
       railRight: railBox.right,
+      railTop: railBox.top,
       paneLeft: paneBox.left,
       paneRight: paneBox.right,
+      paneTop: paneBox.top,
+      titlebarRight: titlebarBox.right,
       sidebarRight: sidebarBox.right,
       bodyWidth: bodyBox.width,
       bodyLeft: bodyBox.left,
@@ -122,21 +127,20 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
       titleCount: document.querySelectorAll("#page-title").length,
       titleInButton: Boolean(document.getElementById("page-title")?.closest("button")),
       title: document.getElementById("page-title")?.textContent,
-      searchFocused: document.activeElement?.getAttribute("aria-label") === "Search sessions in this Bot",
       overflow: document.documentElement.scrollWidth - window.innerWidth,
     };
   }, railSelector);
 
   expect(geometry.railWidth).toBe(272);
-  expect(geometry.railLeft).toBeGreaterThanOrEqual(geometry.paneLeft);
-  expect(geometry.railRight).toBeLessThanOrEqual(geometry.paneRight + 1);
-  expect(geometry.railLeft).toBeGreaterThanOrEqual(geometry.bodyRight - 1);
+  expect(geometry.railLeft).toBeGreaterThanOrEqual(geometry.paneRight - 1);
+  expect(Math.abs(geometry.railTop - geometry.paneTop)).toBeLessThanOrEqual(1);
+  expect(geometry.titlebarRight).toBeLessThanOrEqual(geometry.paneRight + 1);
+  expect(geometry.titlebarRight).toBeLessThanOrEqual(geometry.railLeft + 1);
   expect(geometry.bodyLeft).toBeGreaterThanOrEqual(geometry.sidebarRight);
   expect(geometry.bodyWidth).toBeGreaterThanOrEqual(512);
   expect(geometry.titleCount).toBe(1);
   expect(geometry.titleInButton).toBe(false);
   expect(geometry.title).toBe("Main chat");
-  expect(geometry.searchFocused).toBe(false);
   expect(geometry.overflow).toBeLessThanOrEqual(0);
 
   await expect(rail.getByRole("link", { name: "Main chat", exact: true })).toHaveAttribute(
@@ -144,10 +148,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
     "page",
   );
   await expect(inRail('[aria-current="page"]')).toHaveCount(1);
-  await expect(rail.getByRole("button", { name: "New session", exact: true })).toHaveAttribute(
-    "data-emphasis",
-    "secondary",
-  );
+  await expect(rail.getByRole("button", { name: "New session", exact: true })).toBeVisible();
   const alphaLink = inRail(`a[href="/b/${bot.id}/s/${alpha.id}"]`);
   const betaLink = inRail(`a[href="/b/${bot.id}/s/${beta.id}"]`);
 
@@ -167,7 +168,6 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   );
   await expect(browser.locator("#page-title")).toHaveText("Rail alpha");
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
-  await expect(rail.getByRole("searchbox", "Search sessions in this Bot")).not.toBeFocused();
 
   // The rail returns to Main.
   await rail.getByRole("link", { name: "Return to Main chat", exact: true }).click();
@@ -186,7 +186,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
 
   // Collapse releases the full column and stays collapsed after reload.
   const widthBefore = (await browser.locator(".dex-pane-body").boundingBox())!.width;
-  const collapse = screen.getByRole("button", { name: "Collapse session rail", exact: true });
+  const collapse = screen.getByRole("button", { name: "Collapse sessions", exact: true });
 
   await expect(collapse).toHaveAttribute("aria-expanded", "true");
   await collapse.click();
@@ -194,7 +194,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect
     .poll(async () => (await browser.locator(".dex-pane-body").boundingBox())?.width ?? 0)
     .toBeGreaterThanOrEqual(widthBefore + 270);
-  await expect(screen.getByRole("button", { name: "Expand session rail", exact: true })).toHaveAttribute(
+  await expect(screen.getByRole("button", { name: "Expand sessions", exact: true })).toHaveAttribute(
     "aria-expanded",
     "false",
   );
@@ -207,8 +207,8 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await browser.reload();
   await expect(browser).toHaveURL(currentPath);
   await expect(rail).toBeHidden();
-  await expect(screen.getByRole("button", { name: "Expand session rail", exact: true })).toBeVisible();
-  await screen.getByRole("button", { name: "Expand session rail", exact: true }).click();
+  await expect(screen.getByRole("button", { name: "Expand sessions", exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Expand sessions", exact: true }).click();
   await expect(rail).toBeVisible();
   await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-chat-session-rail"))).toBe("open");
 
@@ -240,7 +240,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   }
   /* eslint-enable no-await-in-loop */
 
-  // Narrow desktop keeps the original title trigger and opens the dialog; resizing brings the rail back.
+  // Narrow desktop uses the right Sessions drawer via the same toggle; resizing brings the docked rail back.
   await browser.setViewport({ width: 1024, height: 800 });
   await browser.evaluate(() => {
     localStorage.setItem("dex-sidebar", "open");
@@ -248,19 +248,17 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   });
   await app.open(main);
   await expect(rail).toBeHidden();
+  await expect(screen.getByRole("button", { name: /^Switch session:/ })).toHaveCount(0);
 
-  const narrowTrigger = screen.getByRole("button", {
-    name: new RegExp(`^Switch session: ${bot.name}, Main chat$`),
-  });
+  const expandDrawer = screen.getByRole("button", { name: "Expand sessions", exact: true });
 
-  await expect(narrowTrigger).toBeVisible();
-  await narrowTrigger.click();
-  const dialog = screen.getByRole("dialog", "Search bots and sessions");
+  await expect(expandDrawer).toBeVisible();
+  await expandDrawer.click();
+  const drawer = screen.getByRole("dialog", "Sessions");
 
-  await expect(dialog).toBeVisible();
+  await expect(drawer).toBeVisible();
   await browser.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(narrowTrigger).toBeFocused();
+  await expect(drawer).toBeHidden();
 
   await browser.setViewport({ width: 1280, height: 800 });
   await expect(rail).toBeVisible();
@@ -298,12 +296,12 @@ test("remote desktop temporarily yields the rail and restores it on close", asyn
     window.open = () => null;
   });
   await screen.getByRole("button", { name: "More", exact: true }).click();
-  await screen.getByRole("menuitem", { name: "Remote desktop: Local", exact: true }).click();
+  await screen.getByRole("menuitem", { name: /^Desktop\s*Local$/ }).click();
   const desktop = browser.locator('aside[aria-label="Remote desktop of Local"]');
 
   await expect(desktop).toBeVisible();
   await expect(rail).toBeHidden();
-  await expect(screen.getByRole("button", { name: "Collapse session rail", exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("button", { name: "Collapse sessions", exact: true })).toHaveCount(0);
   await expect(browser.locator("#page-title")).toHaveText("Main chat");
   await screen.getByRole("button", { name: "Close desktop", exact: true }).click();
   await expect(desktop).toHaveCount(0);
@@ -402,7 +400,6 @@ test("session rail switches in place with child Sessions, unread and running sta
     await app.open(main);
     const rail = browser.locator(railSelector);
     const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
-    const search = rail.getByRole("searchbox", "Search sessions in this Bot");
     const composer = () => screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
     const alphaLink = inRail(`a[href="/b/${bot.id}/s/${alpha.id}"]`);
     const betaLink = inRail(`a[href="/b/${bot.id}/s/${beta.id}"]`);
@@ -513,63 +510,12 @@ test("session rail switches in place with child Sessions, unread and running sta
     await expect(rail).toBeVisible();
     await expect(inRail(`a[href="${childPath}"]`)).toHaveAttribute("aria-current", "page");
 
-    // Opening the running Session shows Stop. Rail search Escape must not stop the run.
+    // Opening the running Session shows Stop.
     await runningLink.click();
     await expect(browser).toHaveURL(`/b/${bot.id}/s/${running.id}`);
     const stop = screen.getByRole("button", { name: "Stop run", exact: true });
 
     await expect(stop).toBeEnabled({ timeout: 15_000 });
-    await search.click();
-    await search.fill("Rail work");
-    await search.press("ArrowDown");
-    const activeRow = await inRail('[data-rail-highlighted="true"]').getAttribute("data-rail-key");
-
-    expect(activeRow).toBeTruthy();
-
-    // Composition owns navigation and dismissal keys; Escape still stops before the window listener.
-    const composition = await browser.evaluate(() => {
-      const input = document.querySelector<HTMLInputElement>(
-        '#chat-session-rail input[aria-label="Search sessions in this Bot"]',
-      )!;
-
-      const leaked: string[] = [];
-      const capture = (event: KeyboardEvent) => leaked.push(event.key);
-
-      window.addEventListener("keydown", capture);
-
-      try {
-        const events = ["ArrowDown", "Enter", "Escape"].map((key) => {
-          const event = new KeyboardEvent("keydown", {
-            key,
-            isComposing: true,
-            bubbles: true,
-            cancelable: true,
-          });
-
-          input.dispatchEvent(event);
-
-          return event.defaultPrevented;
-        });
-
-        return { events, leaked, value: input.value, focused: document.activeElement === input };
-      } finally {
-        window.removeEventListener("keydown", capture);
-      }
-    });
-
-    expect(composition.events).toEqual([false, false, false]);
-    expect(composition.leaked).not.toContain("Escape");
-    expect(composition.value).toBe("Rail work");
-    expect(composition.focused).toBe(true);
-    await expect(inRail('[data-rail-highlighted="true"]')).toHaveAttribute("data-rail-key", activeRow!);
-    await expect(stop).toBeEnabled();
-    await search.press("Escape");
-    await expect(search).toHaveValue("");
-    await expect(stop).toBeEnabled();
-    await expect(screen.getByText(/^Stop requested\./)).toHaveCount(0);
-    await search.press("Escape");
-    await expect(search).not.toBeFocused();
-    await expect(stop).toBeEnabled();
 
     // Background run continues after switching back to the drafts.
     await rail.getByRole("link", { name: "Return to Main chat", exact: true }).click();
@@ -584,7 +530,7 @@ test("session rail switches in place with child Sessions, unread and running sta
   }
 });
 
-test("the rail scrolls a long list, keeps filter and scroll position, and uses search keyboard state", async ({
+test("the rail scrolls a long list and keeps scroll position across switches", async ({
   app,
   browser,
   screen,
@@ -607,7 +553,6 @@ test("the rail scrolls a long list, keeps filter and scroll position, and uses s
   await app.open(`/b/${bot.id}`);
   const rail = browser.locator(railSelector);
   const inRail = (selector: string) => browser.locator(`${railSelector} ${selector}`);
-  const search = rail.getByRole("searchbox", "Search sessions in this Bot");
   const scrollerSelector = `${railSelector} [aria-label="Session list"]`;
 
   const scrollerState = () =>
@@ -619,7 +564,6 @@ test("the rail scrolls a long list, keeps filter and scroll position, and uses s
 
   await expect(rail).toBeVisible();
   await expect(inRail('nav[aria-label="Sessions"] a[href*="/s/"]')).toHaveCount(20);
-  await expect(search).not.toBeFocused();
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
 
   // Settle unread state so every row keeps the quiet single-line height.
@@ -635,7 +579,7 @@ test("the rail scrolls a long list, keeps filter and scroll position, and uses s
   expect(dimensions).not.toBeNull();
   expect(dimensions!.scrollHeight).toBeGreaterThan(dimensions!.clientHeight);
 
-  // Scroll to the end, open a row, and keep the rail's scroll and filter position.
+  // Scroll to the end, open a row, and keep the rail's scroll position.
   await browser.evaluate((selector) => {
     const el = document.querySelector<HTMLElement>(selector);
 
@@ -649,42 +593,6 @@ test("the rail scrolls a long list, keeps filter and scroll position, and uses s
   await expect(browser).toHaveURL(targetHref);
   await expect(rail).toBeVisible();
   await expect.poll(async () => Math.abs((await scrollerState())!.top - before)).toBeLessThanOrEqual(2);
-
-  // Search filters in place; keyboard highlight appears on arrow keys and clears on blur.
-  const match = seeded[7]!;
-  const other = seeded[8]!;
-
-  await search.fill(match.title);
-  await expect(rail.getByRole("link", { name: new RegExp(match.title) })).toBeVisible();
-  await expect(inRail(`a[href="/b/${bot.id}/s/${other.id}"]`)).toHaveCount(0);
-  await search.press("ArrowDown");
-  const highlighted = inRail('[data-rail-highlighted="true"]');
-
-  await expect(highlighted).toHaveCount(1);
-  await expect(highlighted).toHaveAttribute("data-rail-key", `${bot.id}:${match.id}`);
-  await expect(search).toHaveAttribute("aria-activedescendant", `session-rail-option-${bot.id}-${match.id}`);
-  await browser.keyboard.press("Tab");
-  await expect(search).not.toBeFocused();
-  await expect(inRail('[data-rail-highlighted="true"]')).toHaveCount(0);
-
-  // The filtered click preserves the query and switches without closing the rail.
-  await inRail(`a[href="/b/${bot.id}/s/${match.id}"]`).click();
-  await expect(browser).toHaveURL(`/b/${bot.id}/s/${match.id}`);
-  await expect(search).toHaveValue(match.title);
-  await expect(rail).toBeVisible();
-  await expect(inRail('nav[aria-label="Sessions"] a[href*="/s/"]')).toHaveCount(1);
-
-  // Clear restores the list; Enter on a filtered match opens it.
-  await search.click();
-  await rail.getByRole("button", { name: "Clear session search", exact: true }).click();
-  await expect(search).toHaveValue("");
-  await expect(search).toBeFocused();
-  await expect(inRail('nav[aria-label="Sessions"] a[href*="/s/"]')).toHaveCount(20);
-
-  await search.fill(seeded[3]!.title);
-  await search.press("Enter");
-  await expect(browser).toHaveURL(`/b/${bot.id}/s/${seeded[3]!.id}`);
-  await expect(rail).toBeVisible();
 });
 
 test("retries a dropped message across a rail switch with the same ID and clears it after success", async ({
