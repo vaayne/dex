@@ -152,10 +152,9 @@ type Service struct {
 
 	// The database holds work. A wake can coalesce without losing a submission.
 	wake          chan struct{}
-	runnerOnline  chan struct{} // broadcast under coordinationMu to admitted CLI turns
-	waiting       sync.Map      // deduplicates Wait goroutines; PiG owns execution state
-	cliTurns      sync.Map      // execution Ref -> turn cleanup channel
-	applying      sync.Map      // session ID -> the worker that applies its queued actions
+	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
+	cliTurns      sync.Map // execution Ref -> turn cleanup channel
+	applying      sync.Map // session ID -> the worker that applies its queued actions
 	ctx           context.Context
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
@@ -170,6 +169,7 @@ type Service struct {
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
 	rebind         map[string]*sync.RWMutex // One fence per bot; see botFence.
 	coordinationMu sync.Mutex               // delivery registry, worker registration, and Run shutdown
+	runnerOnline   chan struct{}            // broadcast under coordinationMu to admitted CLI turns
 
 	admissionTimeout time.Duration
 	dispatchRetry    retryBackoff
@@ -1051,12 +1051,14 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		} else if options.RunnerID != runner.LocalID {
 			// An explicit, paired Machine must wait too. Unpaired environments
 			// keep their normal tool and configuration errors.
-			pairedAt, err := s.q.GetRunnerPairingTime(ctx, options.RunnerID)
+			changedAt, err := s.q.GetRunnerPairingTime(ctx, sqlc.GetRunnerPairingTimeParams{
+				RunnerID: options.RunnerID, CreatedAt: current.CreatedAt,
+			})
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
 			case err != nil:
 				return err
-			case pairedAt > current.CreatedAt:
+			case changedAt > current.CreatedAt:
 				return errRunnerPairingChanged
 			case s.engine.RunnerOffline(ctx, p.BotID, options.RunnerID):
 				runnerErr = outbound.ErrOffline

@@ -461,7 +461,7 @@ type RunnerPairing struct {
 	CodeDigest       string `json:"code_digest"`
 	ExpiresAt        int64  `json:"expires_at"`
 	CredentialDigest string `json:"credential_digest"`
-	PairedAt         int64  `json:"paired_at"`
+	PairingChangedAt int64  `json:"pairing_changed_at"`
 }
 
 type Session struct {

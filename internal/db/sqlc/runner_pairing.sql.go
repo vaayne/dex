@@ -21,21 +21,28 @@ func (q *Queries) GetRunnerCredential(ctx context.Context, runnerID string) (str
 }
 
 const getRunnerPairingTime = `-- name: GetRunnerPairingTime :one
-SELECT paired_at FROM runner_pairing WHERE runner_id = ? AND credential_digest <> ''
+SELECT pairing_changed_at FROM runner_pairing
+WHERE runner_id = ?1 AND (credential_digest <> '' OR pairing_changed_at > ?2)
 `
 
-func (q *Queries) GetRunnerPairingTime(ctx context.Context, runnerID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getRunnerPairingTime, runnerID)
-	var paired_at int64
-	err := row.Scan(&paired_at)
-	return paired_at, err
+type GetRunnerPairingTimeParams struct {
+	RunnerID  string `json:"runner_id"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// Keep the revocation time for older inputs. New unpaired inputs use the normal tool checks.
+func (q *Queries) GetRunnerPairingTime(ctx context.Context, arg GetRunnerPairingTimeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getRunnerPairingTime, arg.RunnerID, arg.CreatedAt)
+	var pairing_changed_at int64
+	err := row.Scan(&pairing_changed_at)
+	return pairing_changed_at, err
 }
 
 const hasStaleRunnerPairing = `-- name: HasStaleRunnerPairing :one
 SELECT EXISTS (
     SELECT 1 FROM runners r LEFT JOIN runner_pairing p ON r.id = p.runner_id
     WHERE r.kind = 'runner' AND r.id IN (?1, ?2)
-      AND (coalesce(p.credential_digest, '') = '' OR p.paired_at > ?3)
+      AND (coalesce(p.credential_digest, '') = '' OR p.pairing_changed_at > ?3)
 )
 `
 
@@ -74,7 +81,7 @@ func (q *Queries) IssueRunnerCode(ctx context.Context, arg IssueRunnerCodeParams
 }
 
 const redeemRunnerCode = `-- name: RedeemRunnerCode :execrows
-UPDATE runner_pairing SET code_digest = '', expires_at = 0, credential_digest = ?1, paired_at = ?2
+UPDATE runner_pairing SET code_digest = '', expires_at = 0, credential_digest = ?1, pairing_changed_at = ?2
 WHERE runner_id = ?3 AND code_digest = ?4 AND expires_at > ?2 AND credential_digest = ''
 `
 
@@ -99,7 +106,9 @@ func (q *Queries) RedeemRunnerCode(ctx context.Context, arg RedeemRunnerCodePara
 }
 
 const revokeRunnerCredential = `-- name: RevokeRunnerCredential :exec
-DELETE FROM runner_pairing WHERE runner_id = ?
+UPDATE runner_pairing SET credential_digest = '', code_digest = '', expires_at = 0,
+    pairing_changed_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+WHERE runner_id = ?
 `
 
 func (q *Queries) RevokeRunnerCredential(ctx context.Context, runnerID string) error {
