@@ -1,0 +1,129 @@
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/vaayne/dex/internal/uiconfig"
+)
+
+type routeKind uint8
+
+const (
+	routeChat routeKind = iota
+	routeBoard
+	routeTaskDetail
+	routeSettings
+	routeWebPassthrough
+)
+
+type appRoute struct {
+	kind       routeKind
+	botID      string
+	sessionID  int64 // 0 means Main session for botID
+	taskKey    string
+	rawPath    string // preserved for routeWebPassthrough (including query/fragment)
+	isEventSes bool
+}
+
+func (r appRoute) isWebSurface() bool {
+	return r.kind == routeChat || r.kind == routeTaskDetail || r.kind == routeWebPassthrough
+}
+
+func parseRoute(raw string) appRoute {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "/" {
+		return appRoute{kind: routeChat}
+	}
+	candidate := trimmed
+	if u, err := url.Parse(trimmed); err == nil && (u.Scheme != "" || u.Host != "") {
+		candidate = u.Path
+		if u.RawQuery != "" {
+			candidate += "?" + u.RawQuery
+		}
+		if u.Fragment != "" {
+			candidate += "#" + u.Fragment
+		}
+	}
+	if candidate == "" || candidate == "/" {
+		return appRoute{kind: routeChat}
+	}
+
+	match, ok := uiconfig.Manifest().Resolve(candidate)
+	if !ok {
+		return appRoute{kind: routeWebPassthrough, rawPath: candidate}
+	}
+
+	switch match.Spec.ID {
+	case "board":
+		return appRoute{kind: routeBoard}
+	case "settings-index", "settings-general":
+		return appRoute{kind: routeSettings}
+	case "bots":
+		return appRoute{kind: routeChat}
+	case "bot-main":
+		return appRoute{kind: routeChat, botID: unescapeSegment(match.Params["botId"])}
+	case "bot-session", "bot-event-session":
+		sid, _ := strconv.ParseInt(match.Params["sessionId"], 10, 64)
+		return appRoute{
+			kind:       routeChat,
+			botID:      unescapeSegment(match.Params["botId"]),
+			sessionID:  sid,
+			isEventSes: match.Spec.ID == "bot-event-session",
+		}
+	case "task-detail":
+		return appRoute{kind: routeTaskDetail, taskKey: unescapeSegment(match.Params["taskKey"])}
+	default:
+		return appRoute{
+			kind:    routeWebPassthrough,
+			botID:   unescapeSegment(match.Params["botId"]),
+			rawPath: match.Path,
+		}
+	}
+}
+
+func unescapeSegment(seg string) string {
+	if seg == "" {
+		return ""
+	}
+	decoded, err := url.PathUnescape(seg)
+	if err != nil || decoded == "" {
+		return seg
+	}
+	return decoded
+}
+
+func formatRoute(r appRoute) string {
+	switch r.kind {
+	case routeBoard:
+		return "/board"
+	case routeSettings:
+		return "/settings"
+	case routeTaskDetail:
+		if r.taskKey == "" {
+			return "/board"
+		}
+		return "/board/" + url.PathEscape(r.taskKey)
+	case routeWebPassthrough:
+		if r.rawPath == "" {
+			return uiconfig.Manifest().DefaultPath
+		}
+		return r.rawPath
+	case routeChat:
+		if r.botID == "" {
+			return "/"
+		}
+		base := "/b/" + url.PathEscape(r.botID)
+		if r.sessionID > 0 {
+			if r.isEventSes {
+				return fmt.Sprintf("%s/event/%d", base, r.sessionID)
+			}
+			return fmt.Sprintf("%s/s/%d", base, r.sessionID)
+		}
+		return base
+	default:
+		return "/"
+	}
+}

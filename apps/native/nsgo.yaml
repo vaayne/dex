@@ -12,6 +12,21 @@ updates:
 icon:
   png: ../assets/dex.png
 
+web:
+  title: Dex
+  compress: off
+
+wasm:
+  split: always
+  mode: shared
+  chunks:
+    - name: board
+      packages:
+        - github.com/vaayne/dex/apps/native/board
+    - name: settings
+      packages:
+        - github.com/vaayne/dex/apps/native/settings
+
 dev:
   target: native
 
