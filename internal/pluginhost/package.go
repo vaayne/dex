@@ -44,7 +44,7 @@ type Builtin struct {
 }
 
 type bundle struct {
-	native           *native.Handlers
+	native           *native.Plugin
 	view             api.PluginPackageView
 	manifest, script []byte
 }

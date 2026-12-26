@@ -3,63 +3,22 @@
 //   sqlc v1.32.0
 // source: email.sql
 
-package sqlc
+package store
 
 import (
 	"context"
 )
 
-const mailAccounts = `-- name: MailAccounts :many
-SELECT id AS account,name,CAST(json_extract(config,'$.from') AS TEXT) AS sender
-FROM event_subscriptions WHERE plugin_name='email' AND enabled=1 AND bot_id=?1
-ORDER BY name,id LIMIT 20 OFFSET ?2
-`
-
-type MailAccountsParams struct {
-	Bot  string `json:"bot"`
-	Skip int64  `json:"skip"`
-}
-
-type MailAccountsRow struct {
-	Account string `json:"account"`
-	Name    string `json:"name"`
-	Sender  string `json:"sender"`
-}
-
-func (q *Queries) MailAccounts(ctx context.Context, arg MailAccountsParams) ([]MailAccountsRow, error) {
-	rows, err := q.db.QueryContext(ctx, mailAccounts, arg.Bot, arg.Skip)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []MailAccountsRow{}
-	for rows.Next() {
-		var i MailAccountsRow
-		if err := rows.Scan(&i.Account, &i.Name, &i.Sender); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const readMail = `-- name: ReadMail :one
 SELECT m.message,m.received,m.sender,m.subject,m.truncated,m.reply_to,m.message_id,
 CAST(substr(m.body,1+CAST(?1 AS INTEGER),4096) AS TEXT) AS body,
 CAST(length(m.body) AS INTEGER) AS size
-FROM email_messages m JOIN event_subscriptions s ON s.id=m.account
-WHERE s.plugin_name='email' AND s.enabled=1 AND s.bot_id=?2 AND m.account=?3 AND m.message=?4
+FROM email_messages m
+WHERE m.account=?2 AND m.message=?3
 `
 
 type ReadMailParams struct {
 	Skip    int64  `json:"skip"`
-	Bot     string `json:"bot"`
 	Account string `json:"account"`
 	Message string `json:"message"`
 }
@@ -77,12 +36,7 @@ type ReadMailRow struct {
 }
 
 func (q *Queries) ReadMail(ctx context.Context, arg ReadMailParams) (ReadMailRow, error) {
-	row := q.db.QueryRowContext(ctx, readMail,
-		arg.Skip,
-		arg.Bot,
-		arg.Account,
-		arg.Message,
-	)
+	row := q.db.QueryRowContext(ctx, readMail, arg.Skip, arg.Account, arg.Message)
 	var i ReadMailRow
 	err := row.Scan(
 		&i.Message,
@@ -141,15 +95,13 @@ func (q *Queries) SaveEmail(ctx context.Context, arg SaveEmailParams) error {
 
 const searchMail = `-- name: SearchMail :many
 SELECT m.message,m.received,m.sender,m.subject,m.truncated FROM email_messages m
-JOIN event_subscriptions s ON s.id=m.account
-WHERE s.plugin_name='email' AND s.enabled=1 AND s.bot_id=?1 AND m.account=?2
-AND (CAST(?3 AS TEXT)='' OR instr(lower(m.subject),lower(?3))>0
-    OR instr(lower(m.sender),lower(?3))>0 OR instr(lower(m.body),lower(?3))>0)
-ORDER BY m.received DESC,m.message DESC LIMIT 10 OFFSET ?4
+WHERE m.account=?1
+AND (CAST(?2 AS TEXT)='' OR instr(lower(m.subject),lower(?2))>0
+    OR instr(lower(m.sender),lower(?2))>0 OR instr(lower(m.body),lower(?2))>0)
+ORDER BY m.received DESC,m.message DESC LIMIT 10 OFFSET ?3
 `
 
 type SearchMailParams struct {
-	Bot     string `json:"bot"`
 	Account string `json:"account"`
 	Term    string `json:"term"`
 	Skip    int64  `json:"skip"`
@@ -164,12 +116,7 @@ type SearchMailRow struct {
 }
 
 func (q *Queries) SearchMail(ctx context.Context, arg SearchMailParams) ([]SearchMailRow, error) {
-	rows, err := q.db.QueryContext(ctx, searchMail,
-		arg.Bot,
-		arg.Account,
-		arg.Term,
-		arg.Skip,
-	)
+	rows, err := q.db.QueryContext(ctx, searchMail, arg.Account, arg.Term, arg.Skip)
 	if err != nil {
 		return nil, err
 	}

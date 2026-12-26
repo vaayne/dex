@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/codemode"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/event"
@@ -162,23 +164,15 @@ func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *
 			return nil, fmt.Errorf("duplicate built-in plugin %q", name)
 		}
 		if b.Native != nil {
-			handlers := b.Native.Bind(native.Host{
-				Queries: s.q,
-				Credentials: func(ctx context.Context, sub sqlc.EventSubscription) (map[string]any, map[string]string, error) {
-					if sub.PluginName != name {
-						return nil, nil, ErrConflict
-					}
-					in, err := s.prepare(ctx, subscriptionState{Subscription: sub, pkg: &pkg})
-					return in.config, in.secrets, err
-				},
-				Ask: func(ctx context.Context, call engine.TaskContext, preview, payload string) error {
-					if s.AskApproval == nil {
-						return ErrUnavailable
-					}
-					return s.AskApproval(ctx, call, name, preview, payload)
-				},
-			})
-			pkg.native = &handlers
+			dir, err := fs.Sub(b.Native.Migrations, "migrations")
+			if err == nil {
+				err = db.Migrate(ctx, conn, dir)
+			}
+			if err != nil {
+				_ = s.Close()
+				return nil, fmt.Errorf("migrate plugin %s: %w", name, err)
+			}
+			pkg.native = b.Native
 		}
 		s.builtins[name] = &pkg
 	}
@@ -330,7 +324,11 @@ func (s *Service) subscriptionSecrets(ctx context.Context, id string) (map[strin
 }
 
 func (s *Service) pluginCredentials(ctx context.Context, name string) (map[string]string, error) {
-	value, err := s.vault.Credential(ctx, name)
+	return s.credentials(ctx, s.q, name)
+}
+
+func (s *Service) credentials(ctx context.Context, q *sqlc.Queries, name string) (map[string]string, error) {
+	value, err := s.vault.CredentialIn(ctx, q, name)
 	values := map[string]string{}
 	if err != nil || value == "" {
 		return values, err
@@ -391,11 +389,4 @@ func (s *Service) subscriptionState(ctx context.Context, id string) (subscriptio
 
 func (s *Service) isBuiltin(state subscriptionState, name string) bool {
 	return state.Subscription.PluginName == name && state.pkg == s.builtins[name]
-}
-
-func (s *Service) Approval(name string) *native.Approval {
-	if p := s.builtins[name]; p != nil && p.native != nil {
-		return &p.native.Approval
-	}
-	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
@@ -30,6 +31,7 @@ import (
 )
 
 type mailCapture struct {
+	auth  *atomic.Pointer[mailGate]
 	fail  *atomic.Bool
 	inbox chan string
 	from  string
@@ -53,6 +55,10 @@ func (c *mailCapture) Data(r io.Reader) error {
 func (c *mailCapture) AuthMechanisms() []string { return []string{"PLAIN"} }
 func (c *mailCapture) Auth(string) (sasl.Server, error) {
 	return sasl.NewPlainServer(func(_, user, password string) error {
+		if gate := c.auth.Swap(nil); gate != nil {
+			close(gate.started)
+			<-gate.release
+		}
 		if user != "work" || password != "synthetic-mail-password" {
 			return errors.New("bad credentials")
 		}
@@ -67,25 +73,26 @@ type mailFixture struct {
 	captured       chan string
 	failAt         atomic.Int32
 	imapDials      atomic.Int32
-	pauseNext      atomic.Pointer[mailSelectGate]
+	pauseNext      atomic.Pointer[mailGate]
+	pauseAuth      atomic.Pointer[mailGate]
 }
 
 func (f *mailFixture) builtins() []pluginhost.Builtin {
 	return append(pluginhost.ScriptBuiltins(), pluginhost.Builtin{Native: email.New(f.network)})
 }
 
-type mailSelectGate struct {
-	selected, release chan struct{}
+type mailGate struct {
+	started, release chan struct{}
 }
 
 type slowMailSession struct {
 	imapserver.Session
-	gate *mailSelectGate
+	gate *mailGate
 }
 
 func (s slowMailSession) Select(name string, options *imap.SelectOptions) (*imap.SelectData, error) {
 	box, err := s.Session.Select(name, options)
-	close(s.gate.selected)
+	close(s.gate.started)
 	<-s.gate.release
 	return box, err
 }
@@ -116,7 +123,7 @@ func localMail(t *testing.T) *mailFixture {
 	t.Cleanup(func() { _ = im.Close() })
 	capture := listen()
 	sm := smtp.NewServer(smtp.BackendFunc(func(*smtp.Conn) (smtp.Session, error) {
-		return &mailCapture{inbox: f.captured, fail: &f.failSubmission}, nil
+		return &mailCapture{auth: &f.pauseAuth, inbox: f.captured, fail: &f.failSubmission}, nil
 	}))
 	sm.TLSConfig = cert.TLS.Clone()
 	sm.Domain = "example.com"
@@ -341,6 +348,30 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 	grant("reply", "read")
 	decide(q, 0, "changed")
 	grant("send", "reply", "read")
+
+	// Revoke access after the host has opened SMTP, before it can submit the message.
+	q = ask("email_send", draft)
+	gate := &mailGate{make(chan struct{}), make(chan struct{})}
+	release := sync.OnceFunc(func() { close(gate.release) })
+	defer release()
+	f.pauseAuth.Store(gate)
+	answer := uuid.NewV7().String()
+	approvalStatus := make(chan int, 1)
+	go func() {
+		code, _ := d.call(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", sid),
+			map[string]string{"id": answer, "text": q.Options[0], "answersQuestionId": q.ID})
+		approvalStatus <- code
+	}()
+	waitSignal(t, gate.started, "SMTP authentication")
+	selectPluginTools(t, d, []api.BotPluginToolRef{{Plugin: "email", Tool: "read"}})
+	release()
+	if code := <-approvalStatus; code != http.StatusAccepted {
+		t.Fatalf("approval status = %d", code)
+	}
+	if got := waitAnswer(t, d, answer); !strings.Contains(got, "changed") || len(f.captured) != 0 {
+		t.Fatalf("SMTP submitted after revocation: %s", got)
+	}
+	grant("send", "reply", "read")
 	q = ask("email_send", draft)
 	if len(f.captured) != 0 {
 		t.Fatal("sent without approval")
@@ -395,6 +426,39 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 	syncedCount := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id)
 	if syncedCount != 0 {
 		t.Fatal("mail retained after deletion")
+	}
+
+	// Disabling either switch keeps the archive private until access resumes.
+	change(b, false, "collect")
+	synced(b.Id, 1)
+	if got := taskTool(t, d, sid, "email_read", map[string]string{"account": b.Id, "message": "1:1"}); !strings.HasPrefix(got, "tool error:") {
+		t.Fatal(got)
+	}
+	change(b, true, "collect")
+	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: false}, nil)
+	synced(b.Id, 1)
+	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: true}, nil)
+	waitToolReload(t, d)
+	if got := taskTool(t, d, sid, "email_read", map[string]string{"account": b.Id, "message": "1:1"}); !strings.Contains(got, "private") {
+		t.Fatal(got)
+	}
+
+	// Deleting the other Bot must leave the default Bot's archive intact.
+	sessionID, question := askDelete(t, d, "Coder")
+	if !strings.Contains(question.Text, "saved email") {
+		t.Fatalf("Bot deletion does not mention saved email: %s", question.Text)
+	}
+	d.setModel(t, "echo")
+	d.answer(t, sessionID, question.ID, "Delete Coder", http.StatusAccepted)
+	d.watch(t, sessionID).until(t, "Bot deleted", answeredWith("is permanently deleted"))
+	if count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", c.Id) != 0 {
+		t.Fatal("mail retained after Bot deletion")
+	}
+	synced(b.Id, 1)
+	d.must(t, http.MethodDelete, pluginSettings+"/email", nil, nil, http.StatusNoContent)
+	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email")}, nil)
+	if count(t, conn, "SELECT count(*) FROM email_messages") != 0 || count(t, conn, "SELECT count(*) FROM event_subscriptions WHERE plugin_name='email'") != 0 {
+		t.Fatal("reinstall restored deleted email data")
 	}
 }
 
@@ -634,8 +698,15 @@ func TestUserCannotStartMailNotificationsWhilePluginIsOff(t *testing.T) {
 	t.Parallel()
 	// Given a paused plugin with an enabled collect subscription.
 	f := localMail(t)
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), BuiltinPlugins: f.builtins(), PluginPollCheck: time.Hour})
+	cfg := app.Config{DataDir: t.TempDir(), BuiltinPlugins: f.builtins(), PluginPollCheck: time.Hour}
+	d := startDexWith(t, cfg)
 	_, a := createMailSubscription(t, d, f)
+	// The scheduler polls once at startup, even with a one-hour interval.
+	// Keep that poll out of the notification probe's connection count.
+	conn := controlWriteDB(t, cfg.DataDir)
+	if _, err := conn.ExecContext(t.Context(), "UPDATE event_subscriptions SET polled_at=? WHERE id=?", time.Now().UnixMilli(), a.Id); err != nil {
+		t.Fatal(err)
+	}
 	path := "/api/settings/events/" + a.Id
 	settings := api.EventSubscriptionSettings{Name: a.Name, Enabled: true, Config: a.Config}
 	d.must(t, http.MethodPut, path, settings, nil)
@@ -713,7 +784,7 @@ func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 			seedMail(t, work, "A", "before switch")
 
 			// When IMAP holds the response to the read-only mailbox selection.
-			gate := &mailSelectGate{make(chan struct{}), make(chan struct{})}
+			gate := &mailGate{make(chan struct{}), make(chan struct{})}
 			release := sync.OnceFunc(func() { close(gate.release) })
 			defer release()
 			f.pauseNext.Store(gate)
@@ -725,7 +796,7 @@ func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 				result <- status
 			}()
 			select {
-			case <-gate.selected:
+			case <-gate.started:
 			case status := <-result:
 				t.Fatalf("save returned %d before IMAP selection", status)
 			case <-time.After(10 * time.Second):
@@ -869,4 +940,80 @@ func TestUserCannotInstallScriptAsNativeEmail(t *testing.T) {
 	}
 	// A regular script with the same handlers can still be installed.
 	installToolOnlyPlugin(t, d)
+}
+
+func TestUserRetriesMailPageAfterStalePollAndFailedCommit(t *testing.T) {
+	t.Parallel()
+	// Given a mailbox with one saved message and a second message due for notification.
+	f := localMail(t)
+	cfg := app.Config{DataDir: t.TempDir(), BuiltinPlugins: f.builtins(), PluginPollCheck: 50 * time.Millisecond}
+	d := startDexWith(t, cfg)
+	conn := controlWriteDB(t, cfg.DataDir)
+	work, a := createMailSubscription(t, d, f)
+	path := "/api/settings/events/" + a.Id
+	seedMail(t, work, "baseline", "old")
+	settings := api.EventSubscriptionSettings{Name: a.Name, Enabled: true, Config: a.Config, Processing: &api.EventSubscriptionProcessing{Mode: "realtime"}}
+	d.must(t, http.MethodPut, path, settings, nil)
+	eventually(t, "baseline", func() (bool, any) {
+		n := count(t, conn, "SELECT count(*) FROM email_messages WHERE account=?", a.Id)
+		return n == 1, n
+	})
+	var cursor string
+	if err := conn.QueryRowContext(t.Context(), "SELECT poll_cursor FROM event_subscriptions WHERE id=?", a.Id).Scan(&cursor); err != nil {
+		t.Fatal(err)
+	}
+	seedMail(t, work, "new", "new")
+	exec := func(query string) {
+		t.Helper()
+		if _, err := conn.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkRollback := func() {
+		t.Helper()
+		if count(t, conn, "SELECT count(*) FROM email_messages") != 1 || count(t, conn, "SELECT count(*) FROM events") != 0 ||
+			count(t, conn, "SELECT count(*) FROM event_receipts") != 0 || count(t, conn, "SELECT count(*) FROM event_subscriptions WHERE id=? AND poll_cursor=?", a.Id, cursor) != 1 {
+			t.Fatal("failed poll changed the archive, Events, receipts or cursor")
+		}
+	}
+
+	// When the Owner saves new settings during SELECT, the old page must not commit.
+	gate := &mailGate{make(chan struct{}), make(chan struct{})}
+	release := sync.OnceFunc(func() { close(gate.release) })
+	defer release()
+	f.pauseNext.Store(gate)
+	exec("UPDATE event_subscriptions SET polled_at=NULL")
+	waitSignal(t, gate.started, "poll reads INBOX")
+	settings.Name = "renamed"
+	d.must(t, http.MethodPut, path, settings, nil)
+	next := &mailGate{make(chan struct{}), make(chan struct{})}
+	resume := sync.OnceFunc(func() { close(next.release) })
+	defer resume()
+	f.pauseNext.Store(next)
+	release()
+	// Polls run serially. A new SELECT proves the stale poll has finished.
+	waitSignal(t, next.started, "retry after stale poll")
+	checkRollback()
+
+	// When the final cursor write fails after the Event and archive writes, roll back both.
+	exec(`CREATE TRIGGER reject_cursor BEFORE UPDATE OF poll_cursor ON event_subscriptions
+		BEGIN SELECT RAISE(ABORT, 'cursor write failed'); END`)
+	resume()
+	eventually(t, "failed commit", func() (bool, any) {
+		n := count(t, conn, "SELECT count(*) FROM event_subscriptions WHERE last_error='Cannot commit poll result'")
+		return n == 1, n
+	})
+	checkRollback()
+
+	// Then the same page can commit exactly once.
+	exec("DROP TRIGGER reject_cursor")
+	exec("UPDATE event_subscriptions SET polled_at=NULL")
+	eventually(t, "committed retry", func() (bool, any) {
+		n := count(t, conn, "SELECT count(*) FROM email_messages")
+		return n == 2, n
+	})
+	if count(t, conn, "SELECT count(*) FROM events") != 1 || count(t, conn, "SELECT count(*) FROM event_receipts") != 1 ||
+		count(t, conn, "SELECT count(*) FROM event_subscriptions WHERE id=? AND poll_cursor<>?", a.Id, cursor) != 1 {
+		t.Fatal("retry did not commit one Event, its receipt and a new cursor")
+	}
 }

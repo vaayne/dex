@@ -188,7 +188,7 @@ func (s *Service) runTool(ctx context.Context, call engine.TaskContext, pkg *bun
 		return toolResult("Dex could not prepare the plugin tool. "+toolNotRun, true), nil
 	}
 	if pkg.native != nil {
-		content, err := pkg.native.Tool(callCtx, call, tool, args)
+		content, err := s.nativeTool(callCtx, call, grant, pkg.native, args)
 		if err != nil || len(content) > maxToolContent {
 			return toolResult("Check plugin access, arguments and Owner input.", true), nil
 		}

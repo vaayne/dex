@@ -173,18 +173,6 @@ type EffectivePluginTool struct {
 	ToolName   string `json:"tool_name"`
 }
 
-type EmailMessage struct {
-	Account   string `json:"account"`
-	Message   string `json:"message"`
-	Received  int64  `json:"received"`
-	Sender    string `json:"sender"`
-	ReplyTo   string `json:"reply_to"`
-	MessageID string `json:"message_id"`
-	Subject   string `json:"subject"`
-	Body      string `json:"body"`
-	Truncated int64  `json:"truncated"`
-}
-
 type Event struct {
 	ID                string         `json:"id"`
 	Namespace         string         `json:"namespace"`

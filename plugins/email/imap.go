@@ -18,8 +18,8 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	_ "github.com/emersion/go-message/charset" // Decode MIME text in non-UTF-8 charsets.
 	"github.com/emersion/go-message/mail"
-	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
+	"github.com/vaayne/dex/plugins/email/store"
 )
 
 type mailCursor struct {
@@ -117,7 +117,7 @@ func quietMailCursor(before, raw sql.NullString, boundary mailBoundary) (sql.Nul
 	return sql.NullString{String: string(data), Valid: true}, nil
 }
 
-func (s *service) pollMail(ctx context.Context, sub sqlc.EventSubscription, config map[string]any, secrets map[string]string, raw sql.NullString) (native.Page, error) {
+func (s *service) pollMail(ctx context.Context, account, mode string, config map[string]any, secrets map[string]string, raw sql.NullString) (native.Page, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var page native.Page
@@ -136,23 +136,24 @@ func (s *service) pollMail(ctx context.Context, sub sqlc.EventSubscription, conf
 	defer cleanup()
 	end := box.UIDNext - 1
 	reset := cursor.ResetArchive
-	var messages []sqlc.SaveEmailParams
+	var messages []store.SaveEmailParams
 	cursor.ResetArchive = false
 	if cursor.Validity != box.UIDValidity {
 		reset = true
 		cursor = mailCursor{Validity: box.UIDValidity, QuietThrough: end}
 	}
-	if sub.Mode == "collect" {
+	if mode == "collect" {
 		cursor.QuietThrough = max(cursor.QuietThrough, end)
 	}
 	if end > cursor.Last {
-		if err := fetchMail(&page, &messages, c, sub.ID, &cursor, end); err != nil {
+		if err := fetchMail(&page, &messages, c, account, &cursor, end); err != nil {
 			return native.Page{}, errors.New("IMAP page failed")
 		}
 	}
-	page.Save = func(ctx context.Context, q *sqlc.Queries) error {
+	page.Save = func(ctx context.Context, tx native.SQL) error {
+		q := store.New(tx)
 		if reset {
-			if err := q.ResetMailbox(ctx, sub.ID); err != nil {
+			if err := q.ResetMailbox(ctx, account); err != nil {
 				return err
 			}
 		}
@@ -167,7 +168,7 @@ func (s *service) pollMail(ctx context.Context, sub sqlc.EventSubscription, conf
 	return page, err
 }
 
-func fetchMail(p *native.Page, messages *[]sqlc.SaveEmailParams, c *imapclient.Client, account string, cursor *mailCursor, end imap.UID) error {
+func fetchMail(p *native.Page, messages *[]store.SaveEmailParams, c *imapclient.Client, account string, cursor *mailCursor, end imap.UID) error {
 	// Limit SEARCH work when an account has a long history.
 	if end-cursor.Last > 4096 {
 		end = cursor.Last + 4096
@@ -201,7 +202,7 @@ func fetchMail(p *native.Page, messages *[]sqlc.SaveEmailParams, c *imapclient.C
 			if data == nil && row.RFC822Size > 0 {
 				return errors.New("missing message body")
 			}
-			msg := sqlc.SaveEmailParams{Account: account, Message: fmt.Sprintf("%d:%d", cursor.Validity, row.UID), Received: row.InternalDate.UnixMilli()}
+			msg := store.SaveEmailParams{Account: account, Message: fmt.Sprintf("%d:%d", cursor.Validity, row.UID), Received: row.InternalDate.UnixMilli()}
 			if row.RFC822Size > int64(len(data)) {
 				msg.Truncated = 1
 			}
@@ -217,7 +218,7 @@ func fetchMail(p *native.Page, messages *[]sqlc.SaveEmailParams, c *imapclient.C
 	return nil
 }
 
-func decodeMail(data []byte, msg *sqlc.SaveEmailParams) {
+func decodeMail(data []byte, msg *store.SaveEmailParams) {
 	r, err := mail.CreateReader(bytes.NewReader(data))
 	if r == nil {
 		msg.Truncated = 1

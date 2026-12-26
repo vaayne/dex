@@ -144,8 +144,8 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 			s.trustGitHub(state, entries, githubSignedWebhook)
 		}
 		s.mu.RLock()
-		_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
-			return s.finishDelivery(ctx, q, state, "")
+		_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, tx sqlc.DBTX) error {
+			return s.finishDelivery(ctx, sqlc.New(tx), state, "")
 		})
 		s.mu.RUnlock()
 		if errors.Is(err, errStale) {
@@ -182,6 +182,11 @@ func (s *Service) prepare(ctx context.Context, state subscriptionState) (callInp
 	if current.pkg != state.pkg || current.Subscription.Generation != row.Generation {
 		return callInput{}, errStale
 	}
+	return s.subscriptionInput(ctx, s.q, current)
+}
+
+func (s *Service) subscriptionInput(ctx context.Context, q *sqlc.Queries, state subscriptionState) (callInput, error) {
+	row := state.Subscription
 	manifest := state.pkg.view.Manifest
 	config, err := decodeConfig(row.Config)
 	if err != nil {
@@ -195,7 +200,7 @@ func (s *Service) prepare(ctx context.Context, state subscriptionState) (callInp
 	}
 	in := callInput{script: state.pkg.script, config: config, secrets: map[string]string{}}
 	if len(manifest.Events.Config.Secrets) != 0 {
-		stored, err := s.subscriptionSecrets(ctx, row.ID)
+		stored, err := s.credentials(ctx, q, credentialName(row.ID))
 		if err != nil {
 			return callInput{}, err
 		}

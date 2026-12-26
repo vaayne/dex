@@ -57,8 +57,9 @@ pairings, Events, Tasks, and Questions. `plugins` stores Plugin settings.
 and `bot_plugin_tools` stores per-Tool Bot grants. `shared_plugin_tools`
 stores grants for all Bots. `blocked_plugin_tools` stores per-Bot exceptions.
 Dex compiles Plugin scripts into memory. Scripts cannot add tables.
-The binary also includes the Go Email plugin. Core migrations define its
-archive tables so the host can commit messages, Events and cursors together.
+The compiled [Email plugin](../../plugins/email/) owns its archive schema,
+migrations and queries in the same database. Dex commits each page of
+messages, Events and the cursor in one transaction.
 
 `internal/event` owns Events and receipts. Event intake commits the Events
 with the poll cursor and matches trusted Monitors. Triage batches enter the

@@ -439,6 +439,47 @@ func (q *Queries) ListBotToolPlugins(ctx context.Context, botID string) ([]ListB
 	return items, nil
 }
 
+const listEnabledPluginAccounts = `-- name: ListEnabledPluginAccounts :many
+SELECT id, name, config FROM event_subscriptions
+WHERE plugin_name = ?1 AND enabled = 1 AND bot_id = ?2
+ORDER BY name, id LIMIT 20 OFFSET ?3
+`
+
+type ListEnabledPluginAccountsParams struct {
+	PluginName string `json:"plugin_name"`
+	BotID      string `json:"bot_id"`
+	Skip       int64  `json:"skip"`
+}
+
+type ListEnabledPluginAccountsRow struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Config string `json:"config"`
+}
+
+func (q *Queries) ListEnabledPluginAccounts(ctx context.Context, arg ListEnabledPluginAccountsParams) ([]ListEnabledPluginAccountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEnabledPluginAccounts, arg.PluginName, arg.BotID, arg.Skip)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEnabledPluginAccountsRow{}
+	for rows.Next() {
+		var i ListEnabledPluginAccountsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Config); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEventSubscriptions = `-- name: ListEventSubscriptions :many
 SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id FROM event_subscriptions ORDER BY plugin_name, name, id
 `

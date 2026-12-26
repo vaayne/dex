@@ -34,7 +34,7 @@ type pollRequest struct {
 }
 
 type pollEffect struct {
-	save                 func(context.Context, *sqlc.Queries) error
+	save                 func(context.Context, native.SQL) error
 	articles             []sqlc.SaveArticleParams
 	authorizedGitHubRead bool
 	Events               []native.Event `json:"events"`
@@ -117,7 +117,7 @@ func (s *Service) runPoll(ctx context.Context, state subscriptionState, cursor s
 		return pollEffect{}, errors.New("cannot prepare subscription input")
 	}
 	if hooks := state.pkg.native; hooks != nil {
-		page, err := hooks.Poll(ctx, state.Subscription, in.config, in.secrets, cursor)
+		page, err := hooks.Poll(ctx, state.Subscription.ID, state.Subscription.Mode, in.config, in.secrets, cursor)
 		return pollEffect{Events: page.Events, Cursor: page.Cursor, Again: page.Again, save: page.Save}, err
 	}
 	data, err := json.Marshal(pollRequest{
@@ -247,12 +247,13 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state subscriptionState, 
 		s.trustGitHub(state, entries, githubReviewRead)
 	}
 	s.mu.RLock()
-	_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
+	_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, tx sqlc.DBTX) error {
+		q := sqlc.New(tx)
 		if err := claimPoll(q); err != nil {
 			return err
 		}
 		if effect.save != nil {
-			if err := effect.save(ctx, q); err != nil {
+			if err := effect.save(ctx, struct{ native.SQL }{tx}); err != nil {
 				return err
 			}
 		}

@@ -22,6 +22,11 @@ SELECT * FROM event_subscriptions ORDER BY plugin_name, name, id;
 -- name: ListPluginEventSubscriptions :many
 SELECT * FROM event_subscriptions WHERE plugin_name = ? ORDER BY name, id;
 
+-- name: ListEnabledPluginAccounts :many
+SELECT id, name, config FROM event_subscriptions
+WHERE plugin_name = @plugin_name AND enabled = 1 AND bot_id = @bot_id
+ORDER BY name, id LIMIT 20 OFFSET @skip;
+
 -- name: GetEventSubscription :one
 SELECT * FROM event_subscriptions WHERE id = ?;
 

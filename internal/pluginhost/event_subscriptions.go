@@ -232,7 +232,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		return out, invalid(err.Error())
 	}
 	if pkg.native != nil {
-		if err := pkg.native.Validate(settings.Config, previous); err != nil {
+		if err := pkg.native.Validate(settings.Config, previous.Config); err != nil {
 			return out, err
 		}
 	}
@@ -422,7 +422,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 }
 
 // Release the write lock for network I/O. Check for stale settings before committing.
-func (s *Service) probeNotifications(ctx context.Context, previous sqlc.EventSubscription, pluginEnabled int64, hooks *native.Handlers) (native.CursorUpdate, error) {
+func (s *Service) probeNotifications(ctx context.Context, previous sqlc.EventSubscription, pluginEnabled int64, hooks *native.Plugin) (native.CursorUpdate, error) {
 	before, err := s.subscriptionSecrets(ctx, previous.ID)
 	if err != nil {
 		return nil, err
@@ -430,7 +430,7 @@ func (s *Service) probeNotifications(ctx context.Context, previous sqlc.EventSub
 	update, err := func() (native.CursorUpdate, error) {
 		s.mu.Unlock()
 		defer s.mu.Lock()
-		return hooks.Notifications(ctx, previous, before)
+		return hooks.Notifications(ctx, previous.Config, previous.PollCursor, before)
 	}()
 	if err != nil {
 		return nil, err

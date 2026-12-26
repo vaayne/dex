@@ -26,12 +26,21 @@ poll interval, tools, access descriptions and initial switch state. A new
 installation starts with Email off. Restarting Dex keeps your choice.
 Saving an enabled subscription also turns the plugin on.
 
-The Go package owns the protocol clients, archive operations, notification
-boundary, tools and approval terms. The host verifies grants and supplies
-subscription credentials. It releases the settings lock during the boundary
-check and verifies the settings and credentials again before commit.
-Only compiled plugins can register Go handlers. Uploaded scripts still use
-the TypeScript SDK and QuickJS.
+The Go package owns the protocol clients, notification boundary, tools,
+approval terms and archive. Its [migrations](../../plugins/email/migrations/)
+run on host startup after the core migrations. Both use the same Goose
+version history in `control.sqlite`. Use a unique timestamp across both
+directories. The original migration version preserves existing messages.
+Run `mise run generate db` to generate the plugin's [store](../../plugins/email/store/)
+from its [queries](../../plugins/email/queries/).
+
+Dex checks the effective tool grant and account ownership in the same
+SQLite snapshot as the archive read. The host supplies credentials only for
+the selected subscription. Dex releases the settings lock during the IMAP
+boundary check and verifies the settings and credentials again before commit.
+Compiled plugins are trusted code. The transaction interface gives their
+queries a common commit point. It does not restrict SQL access. Uploaded
+scripts still use the TypeScript SDK and QuickJS.
 
 1. In **Integrations → Plugins**, install and enable **email**. Add one
    subscription for each account and select its Bot. A Bot can have several
@@ -65,8 +74,12 @@ to 20 messages with its Events and UID cursor. Dex reads up to 512 KiB per
 message and saves plain text or text from HTML. Check `truncated` for
 partial data. Dex does not save attachments or track later flag changes
 and deletions. A change to UIDVALIDITY clears this account's archive and
-starts a new baseline. Deleting the subscription removes its archive.
-Session history has separate retention rules.
+starts a new baseline. Disabling Email or a subscription keeps saved messages.
+The archive has a foreign key to the subscription. Deleting a subscription
+removes its messages. Deleting a Bot removes its subscriptions and messages.
+Uninstalling Email removes all accounts and messages across Bots. Reinstalling
+Email starts with an empty archive. Recorded Events and Session history have
+separate retention rules.
 
 Bulk access grants only the read tools. Grant `email_send` and
 `email_reply` individually. Each requires an interactive Owner input.
@@ -76,9 +89,9 @@ Review the account, recipients, reply target, subject and full body in
 the Session. Select **Send this email** within 10 minutes to approve it.
 Any other answer cancels it.
 
-Dex saves the Owner answer, claims the frozen message once, and checks
-the current account version, reply target and tool grant before SMTP
-submission. SMTP runs outside the database transaction. Acceptance
+Dex saves the Owner answer and claims the frozen message once.
+It checks the account version, credentials, reply target and tool grant
+before it connects and again after SMTP authentication. SMTP runs outside the database transaction. Acceptance
 confirms submission only. If the result is unknown, Dex does not retry.
 Check delivery before you request another send.
 

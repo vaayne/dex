@@ -657,7 +657,11 @@ function PluginRow({
       {dialog?.kind === "delete" ? (
         <Confirm
           title={`Delete ${name}`}
-          description="Dex removes the plugin, its uploaded files, stored data, subscriptions, grants, and credentials. Recorded events and Event Sessions stay available."
+          description={
+            name === "email"
+              ? "Dex removes Email, saved email for all Bots, subscriptions, grants, and credentials. Recorded events and Event Sessions stay available."
+              : "Dex removes the plugin, its uploaded files, stored data, subscriptions, grants, and credentials. Recorded events and Event Sessions stay available."
+          }
           confirmLabel="Delete plugin"
           onCancel={close}
           pending={remove.isPending}

@@ -105,7 +105,7 @@ func (s *Service) ToolAskDelete(ctx context.Context, r engine.TaskContext, botID
 		return QuestionInfo{}, err
 	}
 	approve := "Delete " + name
-	text := fmt.Sprintf("Permanently delete Bot %q (%s)? This removes its Sessions, Tasks, private files and secrets. Shared Artifacts stay.%s Reason: %s", name, botID, warning, reason)
+	text := fmt.Sprintf("Permanently delete Bot %q (%s)? This removes its Sessions, Tasks, subscriptions, saved email, private files and secrets. Shared Artifacts stay.%s Reason: %s", name, botID, warning, reason)
 	if utf8.RuneCountInString(text) > maxQuestion {
 		base := strings.TrimSuffix(text, reason)
 		reason, _ = cutRunes(reason, max(0, maxQuestion-utf8.RuneCountInString(base)))

@@ -24,9 +24,9 @@ func TestUserBatchRejectsInvalidSecondEventBeforeAnyWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := false
-	got, err := s.AcceptBatch(ctx, []event.Event{first, invalid}, func(ctx context.Context, q *sqlc.Queries) error {
+	got, err := s.AcceptBatch(ctx, []event.Event{first, invalid}, func(ctx context.Context, tx sqlc.DBTX) error {
 		called = true
-		return q.SetUpdateChannel(ctx, "prerelease")
+		return sqlc.New(tx).SetUpdateChannel(ctx, "prerelease")
 	})
 	if !errors.Is(err, event.ErrInvalid) || !strings.Contains(err.Error(), "event[1]") || called || got != nil {
 		t.Fatalf("invalid batch: receipts = %+v, callback = %t, err = %v", got, called, err)
@@ -51,9 +51,9 @@ func TestUserBatchSavesCallerStateForDuplicateDeliveries(t *testing.T) {
 	redelivered := original
 	redelivered.ReceiptKey = "another delivery of the same change"
 	calls := 0
-	got, err := s.AcceptBatch(ctx, []event.Event{original, redelivered}, func(ctx context.Context, q *sqlc.Queries) error {
+	got, err := s.AcceptBatch(ctx, []event.Event{original, redelivered}, func(ctx context.Context, tx sqlc.DBTX) error {
 		calls++
-		return q.SetUpdateChannel(ctx, "prerelease")
+		return sqlc.New(tx).SetUpdateChannel(ctx, "prerelease")
 	})
 	if err != nil || len(got) != 2 || calls != 1 {
 		t.Fatalf("duplicate batch: receipts = %+v, callbacks = %d, err = %v", got, calls, err)
@@ -77,7 +77,8 @@ func TestUserBatchCommitsEventsAndCallerCursorTogether(t *testing.T) {
 	s, _, conn, _ := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	seedBatchBot(t, conn)
 	batch := []event.Event{batchEvent("first"), batchEvent("second")}
-	save := func(ctx context.Context, txq *sqlc.Queries) error {
+	save := func(ctx context.Context, tx sqlc.DBTX) error {
+		txq := sqlc.New(tx)
 		assertRowCount(ctx, t, conn, "events", 0)
 		for _, e := range batch {
 			row, err := txq.GetEventByReceipt(ctx, sqlc.GetEventByReceiptParams{Namespace: "source:" + e.SubscriptionID, ReceiptKey: e.ReceiptKey})
@@ -89,8 +90,8 @@ func TestUserBatchCommitsEventsAndCallerCursorTogether(t *testing.T) {
 	}
 
 	failure := errors.New("caller state rejected")
-	if got, err := s.AcceptBatch(ctx, batch, func(ctx context.Context, q *sqlc.Queries) error {
-		if err := save(ctx, q); err != nil {
+	if got, err := s.AcceptBatch(ctx, batch, func(ctx context.Context, tx sqlc.DBTX) error {
+		if err := save(ctx, tx); err != nil {
 			return err
 		}
 		return failure

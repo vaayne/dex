@@ -43,7 +43,7 @@ func (s *Service) runApprovedAction(ctx context.Context, input *sqlc.Submission)
 	}
 	result := action.Expired
 	if s.now().Sub(time.UnixMilli(row.CreatedAt)) < action.Lifetime {
-		result = action.Run(ctx, row)
+		result = action.Run(ctx, row.BotID, row.Text, row.Approval.String)
 	}
 	input.Content = strings.TrimSuffix(input.Content, action.Unknown) + result
 	tx, q, err := s.writeTransaction(ctx)

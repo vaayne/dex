@@ -190,6 +190,10 @@ test("authorizes email tools, shows the frozen message, and sends after Owner ap
   expect(sent.data).toContain(`Subject: ${subject}`);
   expect(sent.data).toContain("First line\r\n\r\nSecond line");
 
+  await app.open(`/integrations/events/${subscriptionId}`);
+  await screen.getByRole("button", "Delete Event", { exact: true }).tap();
+  await screen.getByText(/deletes the credentials and saved email/).waitFor();
+
   const cleanup = await fetch(`${origin}/api/settings/events/${subscriptionId}`, { method: "DELETE" });
   expect(cleanup.status).toBe(204);
 });

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -15,8 +16,8 @@ import (
 	"github.com/emersion/go-message/mail"
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
-	"github.com/vaayne/dex/internal/db/sqlc"
-	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/pluginhost/native"
+	"github.com/vaayne/dex/plugins/email/store"
 )
 
 type mailArgs struct {
@@ -29,36 +30,55 @@ type mailArgs struct {
 	Body    string   `json:"body"`
 }
 
-func (s *service) mailTool(ctx context.Context, call engine.TaskContext, tool string, args map[string]any) (string, error) {
+func mailTool(ctx context.Context, access native.Access, tool string, args map[string]any) (native.Result, error) {
 	var a mailArgs
 	raw, err := json.Marshal(args)
 	if err != nil || json.Unmarshal(raw, &a, json.RejectUnknownMembers(true)) != nil || a.Offset < 0 {
-		return "", errMailAccess
+		return native.Result{}, errMailAccess
 	}
 	var result any
-	switch tool {
-	case "accounts":
-		result, err = s.Queries.MailAccounts(ctx, sqlc.MailAccountsParams{Bot: call.BotID, Skip: a.Offset})
-	case "search":
-		result, err = s.Queries.SearchMail(ctx, sqlc.SearchMailParams{Bot: call.BotID, Account: a.Account, Term: a.Query, Skip: a.Offset})
-	case "read":
-		result, err = s.Queries.ReadMail(ctx, sqlc.ReadMailParams{Bot: call.BotID, Account: a.Account, Message: a.Message, Skip: a.Offset})
-	case "send", "reply":
-		return s.askMail(ctx, call, tool, a)
-	default:
-		return "", errMailAccess
-	}
-	if err != nil {
-		return "", errMailAccess
+	if tool == "accounts" {
+		accounts, err := access.List(a.Offset)
+		if err != nil {
+			return native.Result{}, err
+		}
+		list := make([]map[string]string, len(accounts))
+		for i, account := range accounts {
+			var cfg mailAccount
+			if err := json.Unmarshal([]byte(account.Config), &cfg); err != nil {
+				return native.Result{}, err
+			}
+			list[i] = map[string]string{"account": account.ID, "name": account.Name, "sender": cfg.From}
+		}
+		result = list
+	} else {
+		account, tx, err := access.Open(a.Account)
+		if err != nil {
+			return native.Result{}, err
+		}
+		q := store.New(tx)
+		switch tool {
+		case "search":
+			result, err = q.SearchMail(ctx, store.SearchMailParams{Account: account.ID, Term: a.Query, Skip: a.Offset})
+		case "read":
+			result, err = q.ReadMail(ctx, store.ReadMailParams{Account: account.ID, Message: a.Message, Skip: a.Offset})
+		case "send", "reply":
+			return askMail(ctx, q, account, tool, a)
+		default:
+			return native.Result{}, errMailAccess
+		}
+		if err != nil {
+			return native.Result{}, err
+		}
 	}
 	raw, err = json.Marshal(map[string]any{"untrustedData": result})
-	return string(raw), err
+	return native.Result{Content: string(raw)}, err
 }
 
 type outgoingMail struct {
 	Account, From, Message, InReplyTo, Subject, Body string
-	Generation                                       int64
-	To                                               []string
+
+	To []string
 }
 
 func (m outgoingMail) preview() string {
@@ -86,20 +106,16 @@ func validMailSubject(subject string) bool {
 	return err == nil && decoded == subject
 }
 
-func (s *service) askMail(ctx context.Context, call engine.TaskContext, tool string, a mailArgs) (string, error) {
-	state, err := s.Queries.GetEventSubscriptionState(ctx, a.Account)
-	if err != nil || state.PluginName != "email" || state.BotID != call.BotID {
-		return "", errMailAccess
-	}
+func askMail(ctx context.Context, q *store.Queries, account native.Account, tool string, a mailArgs) (native.Result, error) {
 	var cfg mailAccount
-	if json.Unmarshal([]byte(state.Config), &cfg) != nil {
-		return "", errMailAccess
+	if json.Unmarshal([]byte(account.Config), &cfg) != nil {
+		return native.Result{}, errMailAccess
 	}
-	m := outgoingMail{Account: a.Account, From: cfg.From, Generation: state.Generation, To: a.To, Subject: a.Subject, Body: strings.ReplaceAll(a.Body, "\r\n", "\n")}
+	m := outgoingMail{Account: account.ID, From: cfg.From, To: a.To, Subject: a.Subject, Body: strings.ReplaceAll(a.Body, "\r\n", "\n")}
 	if tool == "reply" {
-		src, err := s.Queries.ReadMail(ctx, sqlc.ReadMailParams{Bot: call.BotID, Account: a.Account, Message: a.Message})
+		src, err := q.ReadMail(ctx, store.ReadMailParams{Account: account.ID, Message: a.Message})
 		if err != nil || src.MessageID == "" || len(src.MessageID) > 512 || strings.ContainsAny(src.MessageID, "<>\r\n\x00") || len(a.To) != 0 || a.Subject != "" {
-			return "", errMailAccess
+			return native.Result{}, errMailAccess
 		}
 		m.Message, m.InReplyTo = src.Message, src.MessageID
 		m.To = []string{src.ReplyTo}
@@ -108,16 +124,16 @@ func (s *service) askMail(ctx context.Context, call engine.TaskContext, tool str
 			m.Subject = "Re: " + m.Subject
 		}
 	} else if a.Message != "" {
-		return "", errMailAccess
+		return native.Result{}, errMailAccess
 	}
 	if len(m.To) == 0 || len(m.To) > 20 || slices.ContainsFunc(m.To, func(to string) bool { return !mailAddress(to) }) || !validMailSubject(m.Subject) || strings.TrimSpace(m.Body) == "" || len(m.Body) > 8192 || strings.ContainsAny(m.Body, "\r\x00") {
-		return "", errMailAccess
+		return native.Result{}, errMailAccess
 	}
 	payload, err := json.Marshal(m)
-	if err != nil || s.Ask(ctx, call, m.preview(), string(payload)) != nil {
-		return "", errMailAccess
+	if err != nil {
+		return native.Result{}, err
 	}
-	return "Waiting for Owner approval. Nothing sent. End this turn.", nil
+	return native.Result{Preview: m.preview(), Payload: payload, Content: "Waiting for Owner approval. Nothing sent. End this turn."}, nil
 }
 
 func (m outgoingMail) encode() (*bytes.Buffer, error) {
@@ -147,44 +163,32 @@ func (m outgoingMail) encode() (*bytes.Buffer, error) {
 	return &data, cmp.Or(err, w.Close())
 }
 
-func (s *service) canSend(ctx context.Context, bot string, m outgoingMail) bool {
-	state, err := s.Queries.GetEventSubscriptionState(ctx, m.Account)
-	if err != nil || state.PluginName != "email" || state.BotID != bot || state.Generation != m.Generation {
-		return false
-	}
-	tool := "send"
-	if m.Message != "" {
-		tool = "reply"
-		src, err := s.Queries.ReadMail(ctx, sqlc.ReadMailParams{Bot: bot, Account: m.Account, Message: m.Message})
-		if err != nil || src.MessageID != m.InReplyTo || !slices.Equal(m.To, []string{src.ReplyTo}) {
-			return false
-		}
-	}
-	_, err = s.Queries.GetPluginToolState(ctx, sqlc.GetPluginToolStateParams{BotID: bot, PluginName: "email", ToolName: tool})
-	return err == nil
-}
-
 // send receives only a claimed Owner answer. No server reply enters the transcript.
-func (s *service) send(ctx context.Context, row sqlc.Question) string {
+func (s *service) send(ctx context.Context, preview string, payload jsontext.Value, authorize native.Authorize) string {
 	const refused = "dex: Mail access or message changed. Nothing sent."
 	const failed = "dex: SMTP connection or authentication failed. Nothing sent."
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var m outgoingMail
-	if json.Unmarshal([]byte(row.Approval.String), &m) != nil || m.preview() != row.Text || !validMailSubject(m.Subject) || !s.canSend(ctx, row.BotID, m) {
+	if json.Unmarshal(payload, &m) != nil || m.preview() != preview || !validMailSubject(m.Subject) {
 		return refused
 	}
-	state, err := s.Queries.GetEventSubscriptionState(ctx, m.Account)
-	if err != nil || state.Generation != m.Generation {
-		return refused
+	var a mailAccount
+	check := func(account native.Account, tx native.SQL) error {
+		if account.ID != m.Account || json.Unmarshal([]byte(account.Config), &a) != nil || a.From != m.From {
+			return errMailAccess
+		}
+		if m.Message != "" {
+			src, err := store.New(tx).ReadMail(ctx, store.ReadMailParams{Account: account.ID, Message: m.Message})
+			if err != nil || src.MessageID != m.InReplyTo || !slices.Equal(m.To, []string{src.ReplyTo}) {
+				return errMailAccess
+			}
+		}
+		return nil
 	}
-	config, secrets, err := s.Credentials(ctx, state)
-	if err != nil {
-		return refused
-	}
-	a, err := mailConfig(config)
+	secrets, err := authorize(ctx, check)
 	password := cmp.Or(secrets["smtpPassword"], secrets["password"])
-	if err != nil || password == "" || a.From != m.From {
+	if err != nil || password == "" {
 		return refused
 	}
 	data, err := m.encode()
@@ -209,7 +213,7 @@ func (s *service) send(ctx context.Context, row sqlc.Question) string {
 	if c.Auth(sasl.NewPlainClient("", a.Username, password)) != nil {
 		return failed
 	}
-	if !s.canSend(ctx, row.BotID, m) {
+	if current, err := authorize(ctx, check); err != nil || cmp.Or(current["smtpPassword"], current["password"]) != password {
 		return refused
 	}
 	if err := c.SendMail(m.From, m.To, data); err != nil {
