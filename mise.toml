@@ -3,12 +3,12 @@ go = "1.27.5"
 golangci-lint = "2.14.0"
 bun = "1.5.0"
 # Development only: the Vite+ launcher and PR policy checks use Node.
-node = "26.11.1"
-dprint = "0.63.0"
-prek = "0.5.5"
+node = "26.15.1"
+dprint = "0.67.2"
+prek = "0.6.2"
 "aqua:sqlc-dev/sqlc" = "1.31.1"
-"aqua:pressly/goose" = "3.29.0"
-goreleaser = "2.18.3"
+"aqua:pressly/goose" = "3.30.2"
+goreleaser = "2.20.7"
 
 [tasks.format]
 description = "Format all files"
