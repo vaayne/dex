@@ -262,7 +262,7 @@ export function FramedPage(props: PageProps) {
               <h1
                 id="page-title"
                 tabIndex={-1}
-                className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
+                className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
               >
                 {title}
               </h1>
@@ -285,7 +285,7 @@ export function FramedPage(props: PageProps) {
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
                 >
                   {title}
                 </h1>
@@ -343,7 +343,7 @@ function PanePage({
                 id="page-title"
                 tabIndex={-1}
                 className={cn(
-                  "font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  "font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
                   titleInBotBreadcrumb && "max-sm:sr-only",
                 )}
               >
@@ -390,7 +390,7 @@ export function Section({
             id={id}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}
-            className="dex-section-label font-display text-lg font-semibold tracking-[-0.015em] dex-touch:font-sans text-foreground dex-touch:text-muted-foreground"
+            className="dex-section-label font-display text-lg font-dex-display tracking-[-0.015em] dex-touch:font-sans text-foreground dex-touch:text-muted-foreground"
           >
             {title}
           </h2>
@@ -515,7 +515,7 @@ export function SettingRow({
           <p className="text-sm font-medium text-foreground">{label}</p>
         )}
         {hint ? (
-          <p id={hintId} className="mt-1 text-xs font-medium text-muted-foreground">
+          <p id={hintId} className="mt-1 text-xs text-muted-foreground">
             {hint}
           </p>
         ) : null}

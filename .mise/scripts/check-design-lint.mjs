@@ -234,7 +234,8 @@ function checkCss(file, text, atLine) {
       add("motion-arbitrary", "cubic-bezier easing outside styles.css", "define motion once in styles.css (--ease-out-strong)");
     if (property === "font-size" && !value.startsWith("var(--dex-"))
       add("font-size-literal", `CSS font-size: ${value}`, "use var(--dex-body) or a text-dex-* token (16px input guard excepted)");
-    if (property === "font-weight" && !value.startsWith("var(--"))
+    const inFontFace = parent.type === "atrule" && parent.name.toLowerCase() === "font-face";
+    if (property === "font-weight" && !inFontFace && !value.startsWith("var(--"))
       add("font-weight-literal", `CSS font-weight: ${value}`, "use var(--dex-weight-name) or font-dex-display");
     if (property === "line-height" && !value.startsWith("var(") && !/^\d(?:\.\d+)?$/.test(value))
       add("line-height-literal", `CSS line-height: ${value}`, "use a unitless ratio in styles.css or a leading-* utility");
@@ -452,6 +453,8 @@ const selfTestCases = [
   ["css", `.a { font-size: 16px; }`, true],
   ["css", `.dex-mobile :is(input, textarea, select, [contenteditable]:not([contenteditable="false"])) { font-size: 16px; }`, false],
   ["css", `.a { font-size: var(--dex-body); }`, false],
+  ["css", `@font-face { font-family: "Geist Fallback"; src: local("Arial"); font-weight: 100 900; }`, false],
+  ["css", `.a { font-weight: 500; }`, true],
   ["css", `.a { animation: pop 160ms ease-out; }`, true],
   ["css", `.a { transition: width var(--dex-duration-240), opacity 240ms; }`, true],
   ["css", `.a {

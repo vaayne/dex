@@ -237,7 +237,7 @@ export function Sidebar({
         <span className="truncate">Search</span>
         <kbd
           className={cn(
-            "ml-auto shrink-0 rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-xs text-muted-foreground",
+            "ml-auto shrink-0 rounded-md border border-border bg-popover px-1.5 py-0.5 font-mono text-dex-micro text-muted-foreground",
             showHints && "border-primary/40 text-foreground",
           )}
         >
@@ -247,7 +247,7 @@ export function Sidebar({
     );
 
   const section = mobileDrawer
-    ? "text-xs font-semibold uppercase text-muted-foreground"
+    ? "text-xs font-semibold tracking-wider uppercase text-muted-foreground"
     : "text-sm font-semibold text-foreground";
 
   return (

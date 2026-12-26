@@ -74,6 +74,9 @@ const markdown: Components = {
   h3: ({ children }) => (
     <h3 className="mt-4 mb-1.5 font-display text-base leading-snug font-semibold">{children}</h3>
   ),
+  h4: ({ children }) => (
+    <h4 className="mt-4 mb-1 font-sans text-sm leading-snug font-semibold text-foreground">{children}</h4>
+  ),
   ul: ({ children }) => (
     <ul className="my-3 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ul>
   ),
@@ -226,7 +229,7 @@ const markdown: Components = {
     return <CodeBlock text={body} language={language} />;
   },
   code: ({ children }) => (
-    <code className="inline rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>
+    <code className="dex-inline-code inline rounded-md bg-muted px-1.5 py-0.5 font-mono">{children}</code>
   ),
 };
 
@@ -414,6 +417,7 @@ export const Markdown = memo(function Markdown({
 
   return (
     <div
+      data-streaming={streaming ? "true" : undefined}
       className={cn(
         "dex-markdown max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-normal [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         cjk && "dex-prose-cjk",

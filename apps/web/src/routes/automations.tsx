@@ -393,14 +393,14 @@ function Rail({ automation, onEdit }: { automation: Automation; onEdit: () => vo
       aria-label="Automation settings"
       className="flex w-full flex-col gap-3 lg:w-72 lg:shrink-0 lg:border-l lg:border-border lg:pl-5"
     >
-      <h2 className="text-xs tracking-wide text-muted-foreground uppercase">Instructions</h2>
+      <h2 className="text-xs tracking-wider text-muted-foreground uppercase">Instructions</h2>
       <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         {automation.prompt}
       </p>
       <Button size="sm" variant="outline" className="self-start" onClick={onEdit}>
         Edit instructions
       </Button>
-      <h2 className="mt-2 text-xs tracking-wide text-muted-foreground uppercase">Each run</h2>
+      <h2 className="mt-2 text-xs tracking-wider text-muted-foreground uppercase">Each run</h2>
       <div role="group" aria-label="Each run" className="flex flex-col gap-1.5">
         {eachRun.map((mode) => {
           const on = automation.session === mode.value;

@@ -11,6 +11,7 @@ type Sizes struct {
 	Detail         core.Points
 	Section        core.Points
 	Caption        core.Points
+	Micro          core.Points
 	WeightTitle    core.FontWeight
 	WeightName     core.FontWeight
 	RadiusRow      core.Points
@@ -30,9 +31,10 @@ func Pointer() Sizes {
 		TitleLg:        24,
 		Title:          18,
 		Body:           14,
-		Detail:         14,
+		Detail:         13,
 		Section:        14,
 		Caption:        12,
+		Micro:          11,
 		WeightTitle:    560,
 		WeightName:     600,
 		RadiusRow:      6,
@@ -56,6 +58,7 @@ func Touch() Sizes {
 		Detail:         15,
 		Section:        13,
 		Caption:        12,
+		Micro:          11,
 		WeightTitle:    700,
 		WeightName:     600,
 		RadiusRow:      12,

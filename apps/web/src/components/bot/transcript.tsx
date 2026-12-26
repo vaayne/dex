@@ -598,7 +598,7 @@ function ProcessCard({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-0 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
+        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-0 text-left text-dex-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
         onClick={() => onOpenChange(!open)}
       >
         {icon}
@@ -630,7 +630,7 @@ function ProcessCard({
         </span>
       </button>
       {lastThought?.kind === "thinking" ? (
-        <div className="dex-process-whisper relative mb-1 max-h-12 overflow-hidden py-0.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
+        <div className="dex-process-whisper relative mb-1 max-h-[2.5lh] overflow-hidden py-0.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
           {lastThought.text}
         </div>
       ) : null}

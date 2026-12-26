@@ -146,9 +146,10 @@
   --dex-title-lg: 24px;
   --dex-title: 18px;
   --dex-body: 14px;
-  --dex-detail: 14px;
+  --dex-detail: 13px;
   --dex-section: 14px;
   --dex-caption: 12px;
+  --dex-micro: 11px;
   --dex-weight-title: 560;
   --dex-weight-name: 600;
   --dex-radius-row: 6px;
@@ -170,6 +171,7 @@
   --dex-detail: 15px;
   --dex-section: 13px;
   --dex-caption: 12px;
+  --dex-micro: 11px;
   --dex-weight-title: 700;
   --dex-weight-name: 600;
   --dex-radius-row: 12px;

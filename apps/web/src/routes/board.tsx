@@ -228,7 +228,7 @@ export function BoardPage({
           <h1
             id="page-title"
             tabIndex={-1}
-            className="mb-4 font-display text-3xl leading-tight font-semibold tracking-[-0.02em] text-foreground outline-none max-sm:sr-only max-sm:mb-0"
+            className="mb-4 font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground outline-none max-sm:sr-only max-sm:mb-0"
           >
             Board
           </h1>
@@ -559,7 +559,7 @@ function BoardSection({
 
   return (
     <section aria-label={title} className="dex-section flex min-w-0 flex-col gap-2">
-      <h2 className="dex-section-label font-display text-base font-semibold tracking-[-0.01em] text-foreground">
+      <h2 className="dex-section-label font-display text-base font-dex-display tracking-[-0.01em] text-foreground">
         {disclosure ? (
           <button
             type="button"

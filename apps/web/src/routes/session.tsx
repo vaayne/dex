@@ -1371,7 +1371,7 @@ function Session({
                           className="relative size-18 rounded-3xl border-2 border-popover shadow-inset-card text-2xl"
                         />
                       </div>
-                      <p className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] text-foreground">
+                      <p className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-balance text-foreground">
                         {`What should ${settings.bot.name} do?`}
                       </p>
                       <p className="mt-2 max-w-md mx-auto text-sm leading-relaxed text-muted-foreground">

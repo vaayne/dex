@@ -12,6 +12,9 @@ const components: Components = {
   h3: ({ children }) => (
     <h5 className="mt-3 mb-1 text-sm font-semibold text-foreground first:mt-0">{children}</h5>
   ),
+  h4: ({ children }) => (
+    <h6 className="mt-3 mb-1 text-sm font-semibold text-foreground first:mt-0">{children}</h6>
+  ),
   ul: ({ children }) => (
     <ul className="my-2 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground first:mt-0 last:mb-0">
       {children}
