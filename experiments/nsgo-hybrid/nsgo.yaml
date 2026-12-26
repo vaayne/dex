@@ -1,0 +1,30 @@
+name: Dex Hybrid Spike
+id: io.recally.dex.hybridspike
+version: 0.1.0
+
+web:
+  title: Dex Hybrid Spike
+  public: public
+  compress: gzip
+
+wasm:
+  split: always
+  mode: shared
+  chunks:
+    - name: board
+      packages:
+        - github.com/vaayne/dex/experiments/nsgo-hybrid/board
+
+build:
+  output: dist
+  installers: false
+  targets: [macos_arm64, web]
+
+apple:
+  info:
+    LSMinimumSystemVersion: "14.0"
+    NSAppTransportSecurity:
+      NSAllowsLocalNetworking: true
+      NSExceptionDomains:
+        "127.0.0.1":
+          NSExceptionAllowsInsecureHTTPLoads: true
