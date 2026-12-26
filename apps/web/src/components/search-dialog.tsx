@@ -47,11 +47,7 @@ function OpenPalette({ onOpenChange, returnFocus, botId, currentBotId }: Omit<Se
   if (mobile) {
     return (
       <Drawer open onOpenChange={onOpenChange}>
-        <DrawerContent
-          initialFocus={inputRef}
-          finalFocus={finalFocus}
-          className="h-[75dvh] [&>[data-drawer-content]]:flex-1"
-        >
+        <DrawerContent finalFocus={finalFocus} className="h-[75dvh] [&>[data-drawer-content]]:flex-1">
           <DrawerTitle className="sr-only">{title}</DrawerTitle>
           <DrawerDescription className="sr-only">{instructions}</DrawerDescription>
           {panel}
