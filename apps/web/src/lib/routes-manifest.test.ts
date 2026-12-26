@@ -16,12 +16,14 @@ test("routes.json keeps /board on the Web Surface and native shell routes on nat
   expect(isSurfacePath("/integrations")).toBe(true);
   expect(isSurfacePath("/settings/providers")).toBe(true);
   expect(isSurfacePath("/settings/runners")).toBe(true);
-  expect(isSurfacePath("/settings/prompts")).toBe(true);
-  expect(isSurfacePath("/settings/about")).toBe(true);
 
   expect(isNativeHostPath("/bots")).toBe(true);
   expect(isNativeHostPath("/settings")).toBe(true);
   expect(isNativeHostPath("/settings/general")).toBe(true);
+  expect(isNativeHostPath("/settings/prompts")).toBe(true);
+  expect(isNativeHostPath("/settings/about")).toBe(true);
+  expect(isSurfacePath("/settings/prompts")).toBe(false);
+  expect(isSurfacePath("/settings/about")).toBe(false);
   expect(isNativeHostPath("/board")).toBe(false);
 });
 
