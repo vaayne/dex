@@ -80,12 +80,14 @@ test("clears the API key on a switch to Beam and fixes the saved backend", async
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("API key", { exact: true }).fill("synthetic-e2b-key");
   await dialog.getByRole("button", "Beam", { exact: true }).tap();
-  await expect(dialog.getByLabel("Beam token", { exact: true })).toHaveValue("");
   await expect(dialog.getByText("A connection test starts a billable Beam container.")).toBeVisible();
 
   try {
-    await dialog.getByLabel("Beam token", { exact: true }).fill("synthetic-beam-token");
     await dialog.getByLabel("Sandbox stub ID").fill("stub-synthetic");
+    await dialog.getByRole("button", "Add Runner", { exact: true }).tap();
+    await expect(dialog.getByText("Enter your Beam token.")).toBeVisible();
+
+    await dialog.getByLabel("Beam token", { exact: true }).fill("synthetic-beam-token");
     await dialog.getByRole("button", "Add Runner", { exact: true }).tap();
     await expect(dialog).not.toBeVisible();
     await screen.getByRole("button", { name: `Edit ${name}`, exact: true }).tap();
