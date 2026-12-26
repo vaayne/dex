@@ -13,10 +13,15 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { ParsedLine } from "sugar-high/core";
-import { resolveArtifactPreview } from "../../lib/artifact-preview";
+import { type ArtifactPreviewRoute, resolveArtifactPreview } from "../../lib/artifact-preview";
 import { highlightCode } from "../../lib/code-highlight";
 import { markdownOptions } from "../../lib/markdown";
-import { artifactLinkTarget, handoffNativeArtifactLink, useNativeBackOverlay } from "../../lib/native-host";
+import {
+  artifactLinkTarget,
+  handoffNativeArtifactLink,
+  hasNativeBridge,
+  useNativeBackOverlay,
+} from "../../lib/native-host";
 import { strongText } from "../../lib/strong";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
@@ -59,6 +64,10 @@ const LinkedImage = createContext(false);
 const frameAction =
   "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
 
+function previewHref({ artifactId, version }: ArtifactPreviewRoute) {
+  return `/artifacts?artifact=${artifactId}&version=${version}`;
+}
+
 const markdown: Components = {
   p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
   h1: ({ children }) => (
@@ -84,10 +93,14 @@ const markdown: Components = {
   a: function MarkdownLink({ href, children }) {
     const { clipped } = useContext(MarkdownState);
     const router = useRouter({ warn: false });
+    const target = href ? artifactLinkTarget(href) : undefined;
+
+    // Native WebViews block raw Artifact documents when they follow the link without a click event.
+    const destination = target?.kind === "version" && hasNativeBridge() ? previewHref(target) : href;
 
     return (
       <a
-        href={href}
+        href={destination}
         tabIndex={clipped ? -1 : undefined}
         className="font-medium text-sidebar-accent-foreground underline"
         onClick={(event) => {
@@ -107,15 +120,11 @@ const markdown: Components = {
           // decision and the viewer are shared Web behavior, so Web and every embedded
           // native shell (macOS, iOS, iPadOS, Android) act the same. Unpreviewable or
           // unknown targets keep the download behavior below.
-          const target = artifactLinkTarget(href);
-
           if (target && router && event.button === 0) {
             event.preventDefault();
             void resolveArtifactPreview(target).then((route) => {
               if (route) {
-                void router.navigate({
-                  href: `/artifacts?artifact=${route.artifactId}&version=${route.version}`,
-                });
+                void router.navigate({ href: previewHref(route) });
               } else if (!handoffNativeArtifactLink(href)) {
                 window.location.href = href;
               }
