@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseGoListJSON, selectAffectedPackages } from "./go-affected-packages.mjs";
+import { checkScope, parseGoListJSON, selectAffectedPackages } from "./go-affected-packages.mjs";
 
 const ROOT = "/repo";
 
@@ -131,4 +131,19 @@ test("go.mod changes select all testable non-integration packages", () => {
     "github.com/vaayne/dex/internal/dexoar",
     "github.com/vaayne/dex/internal/server",
   ]);
+});
+
+test("Check skips Go only for known documentation and version paths", () => {
+  assert.deepEqual(checkScope(["CHANGELOG.md", "VERSION", "docs/dev/web.md"]), { go: false, ui: false });
+  for (const file of ["internal/api/server.gen.go", "plugins/x/x.go", "internal/db/query.sql"]) {
+    assert.deepEqual(checkScope(["README.md", file]), { go: true, ui: false });
+  }
+  for (const file of ["go.mod", "go.sum", "apps/web/bun.lock", "apps/web/src/api/generated/a.ts", "apps/native/a.go", "apps/assets/a", ".mise/scripts/check-go", "unknown"]) {
+    assert.deepEqual(checkScope([file]), { go: true, ui: true }, file);
+  }
+  assert.deepEqual(checkScope([]), { go: true, ui: true });
+});
+
+test("an unknown range includes direct-only packages", () => {
+  assert.ok(selectAffectedPackages(SAMPLE_PACKAGES, [], ROOT).includes("github.com/vaayne/dex/internal/engine"));
 });
