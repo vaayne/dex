@@ -294,6 +294,8 @@ export function Composer({
   }
 
   async function send(modeOverride?: SendMode, fromKeyboard = false) {
+    if (expansion.current) return;
+
     if (fromKeyboard && selected && !dismissed && command?.typingName) {
       if (selectedIndex >= 0 && highlighted) return complete(highlighted);
 

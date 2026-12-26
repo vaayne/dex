@@ -54,6 +54,15 @@ test("Enter inserts the actively selected Prompt before an exact built-in", asyn
     return route.continue();
   });
 
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await browser.route(`**/settings/prompts/${prompt.id}`, async (route) => {
+    requested.resolve();
+    await release.promise;
+
+    return route.continue();
+  });
+
   const draft = screen.getByRole("textbox", "Message Command choice");
   await draft.fill("/clear");
   const suggestion = screen.getByRole("option", { name: /^\/clearance/ });
@@ -61,6 +70,14 @@ test("Enter inserts the actively selected Prompt before an exact built-in", asyn
   await draft.press("ArrowDown");
   await expect(suggestion).toHaveAttribute("aria-selected", "true");
   await draft.press("Enter");
+  await requested.promise;
+
+  try {
+    await screen.getByRole("button", "Run command", { exact: true }).click();
+  } finally {
+    release.resolve();
+  }
+
   await expect(draft).toHaveValue("Review the clearance");
   expect(requests).toEqual([]);
 
