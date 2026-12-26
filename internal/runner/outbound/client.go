@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
@@ -36,6 +37,7 @@ var (
 type Client struct {
 	conn         *jsonrpc2.Conn
 	info         Ready
+	generation   string
 	environment  string
 	done         chan struct{}
 	stop         context.CancelFunc
@@ -52,6 +54,7 @@ type Client struct {
 func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*Client, error) {
 	ready := make(chan Ready, 1)
 	c := &Client{
+		generation:   uuid.NewV4().String(),
 		environment:  environment,
 		done:         make(chan struct{}),
 		calls:        make(map[uint64]*clientCall),
@@ -95,6 +98,9 @@ func (c *Client) Close() {
 
 // Done closes when the session can no longer accept work.
 func (c *Client) Done() <-chan struct{} { return c.done }
+
+// Generation identifies one connection, independent of the machine credential.
+func (c *Client) Generation() string { return c.generation }
 
 // Info reports the platform and the workspace of the machine.
 func (c *Client) Info() Ready { return c.info }

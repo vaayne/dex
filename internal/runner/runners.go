@@ -209,6 +209,8 @@ func (rt *Runners) Revoke(ctx context.Context, id string) error {
 
 // OutboundStatus describes the live connection and version of an Outbound Machine.
 type OutboundStatus struct {
+	Generation       string
+	ReportsResources bool
 	Online           bool
 	OS               string
 	Arch             string
@@ -228,6 +230,8 @@ func (rt *Runners) Status(id string) OutboundStatus {
 	info := session.Info()
 	return OutboundStatus{
 		Online:           true,
+		Generation:       session.Generation(),
+		ReportsResources: info.HasCapability(outbound.CapResources),
 		OS:               info.OS,
 		Arch:             info.Arch,
 		Version:          info.Version,

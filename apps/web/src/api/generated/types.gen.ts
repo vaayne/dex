@@ -1679,9 +1679,32 @@ export type PreviewSettings = {
     domain: string;
 };
 
+export type RunnerResources = {
+    generation: string;
+    /**
+     * Unix time in milliseconds on the target.
+     */
+    sampledAt: number;
+    os: string;
+    arch: string;
+    system?: string;
+    processor?: string;
+    cores: number;
+    busyTicks?: number;
+    totalTicks?: number;
+    memoryUsed?: number;
+    memoryTotal?: number;
+    diskFree?: number;
+    diskTotal?: number;
+    receivedBytes?: number;
+    sentBytes?: number;
+};
+
 export type RunnerStatus = {
     path?: string;
     online: boolean;
+    generation?: string;
+    reportsResources?: boolean;
     os?: string;
     arch?: string;
     version?: string;
@@ -4760,6 +4783,41 @@ export type TestRunnerResponses = {
 };
 
 export type TestRunnerResponse = TestRunnerResponses[keyof TestRunnerResponses];
+
+export type GetRunnerResourcesData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/runners/{runnerId}/resources';
+};
+
+export type GetRunnerResourcesErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    503: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetRunnerResourcesError = GetRunnerResourcesErrors[keyof GetRunnerResourcesErrors];
+
+export type GetRunnerResourcesResponses = {
+    /**
+     * Available host metrics. Missing fields are unknown.
+     */
+    200: RunnerResources;
+};
+
+export type GetRunnerResourcesResponse = GetRunnerResourcesResponses[keyof GetRunnerResourcesResponses];
 
 export type GetRunnerDesktopData = {
     body?: never;

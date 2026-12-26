@@ -35,6 +35,8 @@ const (
 	CodeDexOARNodeNotFound    = "dexoar-node-not-found"
 	CodeDexOARNodeUnsupported = "dexoar-node-unsupported"
 
+	CapResources = "resources-v1"
+
 	CapDesktopStatus    = "tailremote"
 	MethodDesktopStatus = "desktop-status"
 
