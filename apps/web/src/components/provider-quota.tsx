@@ -12,7 +12,7 @@ import {
 } from "react";
 import { type Query, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Gauge, RefreshCw, X } from "lucide-react";
+import { ChevronRight, Gauge, RefreshCw, X } from "lucide-react";
 import { getSettingsOptions, listRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { Provider } from "../api/generated/types.gen";
 import {
@@ -649,10 +649,10 @@ function DualArc({ windows }: Pick<Summary, "windows">) {
 
 export function QuotaButton({
   compact = false,
-  standalone = false,
+  settingsRowClass,
 }: {
   compact?: boolean;
-  standalone?: boolean;
+  settingsRowClass?: string;
 }) {
   const ctx = useContext(Quotas);
   const ref = useRef<HTMLButtonElement>(null);
@@ -699,13 +699,19 @@ export function QuotaButton({
         "relative min-w-0 font-medium transition-colors",
         compact
           ? "size-9 justify-center rounded-lg border-0 p-0 text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-          : standalone
-            ? "h-11 w-full justify-start gap-2.5 rounded-xl border border-border bg-popover px-3 text-sm text-foreground shadow-inset-card hover:bg-accent/60"
+          : settingsRowClass
+            ? cn("h-auto w-full rounded-none border-x-0 border-t-0 border-border", settingsRowClass)
             : "h-9 w-full justify-start gap-2.5 rounded-lg border-0 px-2 text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
       onClick={(e) => ctx.open(e.currentTarget)}
     >
-      {compact ? (
+      {settingsRowClass ? (
+        <>
+          <span className="flex-1 text-left">Quota</span>
+          {dot}
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </>
+      ) : compact ? (
         <DualArc windows={s.windows} />
       ) : (
         <>
@@ -716,9 +722,7 @@ export function QuotaButton({
               <Gauge size={16} aria-hidden />
             )}
           </span>
-          <span
-            className={cn("min-w-0 flex-1 truncate text-left", s.current && !standalone && "text-foreground")}
-          >
+          <span className={cn("min-w-0 flex-1 truncate text-left", s.current && "text-foreground")}>
             {s.current ? s.name : "Quota"}
           </span>
           {s.current && (s.primaryWindow || dot) ? (

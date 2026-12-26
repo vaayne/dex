@@ -142,11 +142,21 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await expect(full).toBeVisible();
     await app.screenshot("quota-panel-dark");
 
-    await browser.evaluate(() => localStorage.setItem("dex-sidebar", "rail"));
+    // Only a collapsed touch tablet shows the compact usage ring.
+    await browser.addInitScript(() => {
+      const matchMedia = window.matchMedia.bind(window);
+
+      window.matchMedia = (query) => matchMedia(query.replace("(pointer: coarse)", "(min-width: 0px)"));
+    });
+    await browser.setViewport({ width: 834, height: 1194 });
     await app.open(path);
+    await screen.getByRole("button", "Collapse sidebar").click();
     await expect(quota.getByRole("img", "Quota usage ring")).toBeVisible();
-    await expect(browser.locator(trigger + " .bg-red-solid")).toHaveCount(1);
+    await expect(
+      browser.locator('aside[data-compact] button[aria-label^="Quota"] .bg-red-solid'),
+    ).toHaveCount(1);
     await app.screenshot("quota-rail-dark");
+    await browser.setViewport({ width: 1280, height: 900 });
 
     // Add a limited snapshot with an old reset time and a named remote Runner.
     await setProvider({
@@ -178,7 +188,9 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await app.open("/bots");
     const tabs = screen.getByRole("navigation", "Primary navigation");
     await expect(tabs).toBeVisible();
-    await screen.getByRole("button", /^Quota,/).click();
+    await expect(genericQuota).toHaveCount(0);
+    await tabs.getByRole("link", /^Settings/).click();
+    await genericQuota.click();
     await expect(browser.locator(".dex-mobile-tabbar")).toHaveCount(0);
     await expect(full).toBeVisible();
     await expect(section.getByText("Claude and GPT models · Five Hour Limit", { exact: true })).toBeVisible();
@@ -204,8 +216,9 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await app.screenshot("quota-drawer-390-light");
     await panel.getByRole("button", "Close", { exact: true }).click();
     await expect(tabs).toBeVisible();
+    await expect(genericQuota).toBeFocused();
 
-    await app.open("/settings/providers");
+    await screen.getByRole("link", "Providers", { exact: true }).click();
     const row = screen.getByRole("button", "Edit Antigravity", { exact: true });
     await expect(row).toContainText("5h");
     await expect(row).toContainText("7d");

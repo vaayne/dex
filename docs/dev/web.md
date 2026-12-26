@@ -29,7 +29,10 @@ and Settings. The tab bar has its own row below the page scroll area. Board
 shows the attention count, with a limit of 99+ in the badge. Settings shows
 a dot for provider errors. Open overlays and the soft keyboard hide the tabs.
 Use the header Back link from a subpage. Search on Bots finds Bot names and
-Session titles across the workspace. Open CLI quota from the Bots page.
+Session titles across the workspace. The Bot list starts directly
+below the filter. If a Provider supports CLI quota, Settings shows Quota
+below Providers. The row uses the same alert as the sidebar. When the Owner
+closes the quota sheet, focus returns to the row.
 
 At 40 rem and above, the sidebar or its rail provides workspace navigation.
 The rail opens a drawer when the sidebar is unavailable. The Settings entry

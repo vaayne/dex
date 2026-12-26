@@ -9,7 +9,6 @@ import { Empty, FramedPage, ShellContext } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { useNavigation } from "../lib/navigation-model";
-import { QuotaButton } from "../components/provider-quota";
 import { playHaptic } from "../lib/native-host";
 import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
 
@@ -103,9 +102,6 @@ export function BotsPage() {
               onChange={(event) => setQuery(event.target.value)}
               className="h-11 pr-3 pl-[calc(2rem_+_4px)]"
             />
-          </div>
-          <div className="empty:hidden sm:hidden">
-            <QuotaButton standalone />
           </div>
           {visible.length ? (
             <ul aria-label="Bots">

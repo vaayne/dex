@@ -660,7 +660,9 @@ sets the order of the shell and workspace changes.
   and Mobile Web: `Artifacts`, `Remote desktop: <Runner>` when available,
   `Automations` (failure dot), and `Bot settings` (unsaved-draft dot). Show one
   `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
-  the Bots header and Quota in the Bots page. Mobile headers use 56px
+  the Bots header. Place the Bot list directly below the filter. On phones,
+  show Quota below Providers in Settings when CLI quota is available.
+  Mobile headers use 56px
   (`h-14`). Web subpages use a 44px Back control in the header.
 - **Pad / iPad:** Use a 320 px touch sidebar. Collapse it in landscape and
   save the portrait choice. Show Board, Artifacts, Integrations, Bots, and Settings.
