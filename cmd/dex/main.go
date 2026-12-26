@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/apps/web"
+	webshell "github.com/vaayne/dex/apps/web/shell"
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/host/service"
@@ -68,6 +69,7 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 	if !ok {
 		return fmt.Errorf("unexpected listener address %T", listener.Addr())
 	}
+	webHandler := web.Handler()
 	appConfig := app.Config{
 		ListenAddr:      tcpAddr.AddrPort(),
 		TelegramAPIURL:  telegramURL,
@@ -77,7 +79,7 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 		DataDir:         cfg.DataDir,
 		FakeModel:       testFakeModel(),
 		Version:         version(),
-		WebHandler:      web.Handler(),
+		WebHandler:      webshell.Handler(webHandler, web.TranscriptHandler(), webHandler),
 		Token:           token,
 		RequireToken:    requireToken,
 		Logs:            logBuf,
