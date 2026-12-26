@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -132,16 +133,24 @@ func botsPage(cx *core.Scope, props botsPageProps) core.Node {
 							core.View{
 								Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0)}),
 								Children: []core.Node{
-									ui.Input{
+									base.Input{
 										Value:       query.Get,
 										OnChange:    query.Set,
 										Placeholder: "Filter by name or model",
 										Label:       "Search bots",
 										TestID:      "bots-filter-input",
 										Style: core.Style{
-											BorderWidth: 0,
-											Background:  0,
-											Padding:     core.All(core.Zero),
+											FontSize: sizes.Detail,
+											Height:   core.Pt(36),
+											Padding:  core.All(core.Zero),
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Color:            colors.Text(),
+												PlaceholderColor: colors.Faint(),
+												SelectionColor:   cx.Palette().Selection,
+												CaretColor:       colors.Accent(),
+											}
 										},
 									},
 								},
