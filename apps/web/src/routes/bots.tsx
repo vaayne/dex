@@ -114,15 +114,28 @@ export function BotsPage() {
                 const status = navBot?.status;
                 const unread = navBot?.unread ?? 0;
 
-                const detail = [needle ? bot.modelId : null, botActivitySummary(bot)]
-                  .filter(Boolean)
-                  .join(" · ");
+                const thinking = status === "working" || (phone && (bot.activity?.activeSessions ?? 0) > 0);
+
+                const label = phone
+                  ? [
+                      bot.name,
+                      status === "needs" ? "Needs you" : thinking ? "Running" : "Idle",
+                      unread > 0 ? `${unread} unread` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")
+                  : undefined;
+
+                const detail = phone
+                  ? ""
+                  : [needle ? bot.modelId : null, botActivitySummary(bot)].filter(Boolean).join(" · ");
 
                 return (
                   <li key={bot.id}>
                     <Link
                       to="/b/$botId"
                       params={{ botId: bot.id! }}
+                      aria-label={label}
                       onClick={() => playHaptic("selection")}
                       onPointerEnter={() =>
                         scheduleHoverPrefetch(`bots-row:${bot.id!}`, () => prefetchBot(bot.id!))
@@ -134,7 +147,7 @@ export function BotsPage() {
                       <BotAvatar
                         bot={bot}
                         size={avatarSize}
-                        thinking={status === "working"}
+                        thinking={thinking}
                         className="size-8 shrink-0 text-xs max-sm:size-10 dex-touch:size-10"
                       />
                       <span className="min-w-0 flex-1">
@@ -143,36 +156,40 @@ export function BotsPage() {
                           <span className="block wrap-anywhere text-xs text-muted-foreground">{detail}</span>
                         ) : null}
                       </span>
-                      {status === "working" ? (
-                        <span
-                          role="status"
-                          className="flex shrink-0 items-center gap-1.5 rounded-full bg-green-tint px-2 py-0.5 text-xs font-medium text-green"
-                        >
-                          <span
-                            aria-hidden
-                            className="size-1.5 shrink-0 rounded-full bg-green-solid motion-safe:animate-pulse"
-                          />
-                          Running
-                        </span>
-                      ) : status === "needs" ? (
-                        <span
-                          role="status"
-                          className="flex shrink-0 items-center gap-1.5 rounded-full bg-orange-tint px-2 py-0.5 text-xs font-medium text-orange"
-                        >
-                          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
-                          Needs you
-                        </span>
-                      ) : (
-                        <span className="sr-only">Idle</span>
-                      )}
-                      {unread > 0 ? (
-                        <span
-                          role="img"
-                          aria-label={`${unread} unread`}
-                          className="shrink-0 rounded-full bg-blue-tint px-2 py-0.5 text-xs font-medium text-blue tabular-nums"
-                        >
-                          {unread}
-                        </span>
+                      {!phone ? (
+                        <>
+                          {status === "working" ? (
+                            <span
+                              role="status"
+                              className="flex shrink-0 items-center gap-1.5 rounded-full bg-green-tint px-2 py-0.5 text-xs font-medium text-green"
+                            >
+                              <span
+                                aria-hidden
+                                className="size-1.5 shrink-0 rounded-full bg-green-solid motion-safe:animate-pulse"
+                              />
+                              Running
+                            </span>
+                          ) : status === "needs" ? (
+                            <span
+                              role="status"
+                              className="flex shrink-0 items-center gap-1.5 rounded-full bg-orange-tint px-2 py-0.5 text-xs font-medium text-orange"
+                            >
+                              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
+                              Needs you
+                            </span>
+                          ) : (
+                            <span className="sr-only">Idle</span>
+                          )}
+                          {unread > 0 ? (
+                            <span
+                              role="img"
+                              aria-label={`${unread} unread`}
+                              className="shrink-0 rounded-full bg-blue-tint px-2 py-0.5 text-xs font-medium text-blue tabular-nums"
+                            >
+                              {unread}
+                            </span>
+                          ) : null}
+                        </>
                       ) : null}
                     </Link>
                   </li>
