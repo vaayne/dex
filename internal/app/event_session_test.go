@@ -54,9 +54,14 @@ func TestUserTunesAnIsolatedEventSession(t *testing.T) {
 		err := conn.QueryRowContext(ctx, `SELECT status, coalesce(answer, '') FROM submissions WHERE id = ?`, id).Scan(&status, &answer)
 		names := strings.Split(answer, ",")
 		return err == nil && status == "done" && slices.Contains(names, "event_read") && slices.Contains(names, "event_report") &&
-				!slices.Contains(names, "bash") && !slices.Contains(names, "codemode") && !slices.Contains(names, "session_new"),
+				!slices.Contains(names, "bash") && !slices.Contains(names, "codemode") && !slices.Contains(names, "session_new") &&
+				!slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, "prompt_") }),
 			fmt.Sprintf("status=%s tools=%q error=%v", status, answer, err)
 	})
+	d.setModel(t, "direct")
+	if got := taskTurn(t, d, view.SessionId, "prompt_list {}"); !strings.Contains(got, "Tool prompt_list is not available") {
+		t.Fatalf("Event Prompt call = %q", got)
+	}
 	for _, item := range d.sessions(t) {
 		if item.ID == view.SessionId {
 			t.Fatal("Event Session appeared in the switcher")

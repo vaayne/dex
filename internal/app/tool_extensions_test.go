@@ -36,10 +36,8 @@ func TestUserOnlyGetsPreviewToolsForInteractiveOwnerInput(t *testing.T) {
 	for _, in := range []engine.Input{{Origin: "web", OwnerInput: true}, {Origin: "event:push", OwnerInput: true}, {Origin: "dream", OwnerInput: true}, {Origin: "web"}} {
 		edit := inputExtensions(in)
 		want := in.Origin == "web" && in.OwnerInput
-		for _, ext := range []string{"previews", "prompts"} {
-			if slices.Contains(edit.Add, ext) != want || slices.Contains(edit.Remove, ext) == want {
-				t.Fatalf("%s selection for %s owner=%v: %+v", ext, in.Origin, in.OwnerInput, edit)
-			}
+		if slices.Contains(edit.Add, "previews") != want || slices.Contains(edit.Remove, "previews") == want {
+			t.Fatalf("preview selection for %s owner=%v: %+v", in.Origin, in.OwnerInput, edit)
 		}
 	}
 }

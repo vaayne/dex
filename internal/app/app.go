@@ -285,7 +285,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
-				prefs.PromptTools(id, rt.CLITools, sessions),
 				prefs.PreviewTools(id, rt.CLITools, sessions),
 				session.FrontDeskExtension(rt.CLITools), session.OutboxExtension(id, rt.CLITools, outbox), session.ChildOutboxExtension(id, rt.CLITools, outbox),
 				session.AskUserExtension(id, rt.CLITools, sessions.ToolAskUser), bot.ReadExtension(id, rt.CLITools, botHandlers), bot.ManageExtension(id, rt.CLITools, botHandlers), prefs.ProviderTools(id, rt.CLITools, sessions),
@@ -309,6 +308,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				Before: map[string][]*engine.Extension{
 					"tool-search": {session.CheckExtension(id, rt.CLITools, sessions.ToolReportCheck)},
 					"vault": {
+						prefs.PromptTools(id, rt.CLITools),
 						automation.ToolExtension(id, rt.CLITools, automation.ToolHandlers{
 							List: routineTools.List, Get: routineTools.Get, Create: routineTools.Create, Update: routineTools.Update, Run: routineTools.Run,
 						}),

@@ -1,16 +1,17 @@
 name: Full Check
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
 
-# The prefix separates this group from the caller's group. The caller name and event keep
-# Release, scheduled Nightly, and manual runs separate.
+# A shared group replaces pending pushes even with cancel-in-progress disabled.
 concurrency:
-  group: full-check-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: full-check-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # The jobs run every step of `mise run check:full`. App tests run without the race detector,
@@ -31,6 +32,7 @@ jobs:
       - run: prek validate-config prek.toml
       - run: dprint check
       - run: .mise/scripts/check-testpolicy
+      - run: bun test ./.mise/scripts/release-check.test.mjs
       - run: node --test .mise/scripts/go-affected-packages.test.mjs
       - run: mise run generate --check
       - run: git diff --check
@@ -58,8 +60,8 @@ jobs:
         with:
           install: true
           cache: true
-      # Without the build cache every run compiles PiG and the other modules again. Only main saves
-      # it, so pull requests cannot fill the repository cache with one entry per commit.
+      # Share one archive per toolchain and dependency set across main pushes.
+      # Only the Go and native jobs on main can save their respective caches.
       - id: go-cache
         uses: actions/cache/restore@v6.1.0
         with:
@@ -67,19 +69,22 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/go/pkg/mod
-          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
           restore-keys: |
-            go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       # Go builds embed the web UI. install also downloads Go modules.
       - run: mise run install
+      # Keep compiled packages but never reuse a test result from the archive.
+      - run: go clean -testcache
       - run: mise run check go without-integration
       # A restored cache keeps the entries of earlier runs, so it grows on each save. Go and
       # golangci-lint update the mtime of an entry they use when it is older than one hour. Delete
       # the entries this job did not use before the save.
-      - if: github.ref == 'refs/heads/main'
+      - name: Trim build cache
+        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         run: find ~/.cache/go-build ~/.cache/golangci-lint -type f -mmin +90 -delete
-      - if: github.ref == 'refs/heads/main'
+      - name: Save build cache
+        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
@@ -111,9 +116,8 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/go/pkg/mod
-          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
           restore-keys: |
-            go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: mise run install
       - run: .mise/scripts/check-go-shard ./internal/app ${{ strategy.job-index }} ${{ strategy.job-total }}
@@ -143,9 +147,8 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/go/pkg/mod
-          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
           restore-keys: |
-            go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: go mod download
       - run: mise run install dexoar
@@ -180,9 +183,8 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/go/pkg/mod
-          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
           restore-keys: |
-            go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: go mod download
       - run: mise run install dexoar
@@ -212,16 +214,17 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-native-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-native-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
           restore-keys: |
-            go-native-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-native-${{ runner.os }}-
       - run: mise run install
       - run: mise run check native
       # Delete the build entries this job did not use, as in the Go job.
-      - if: github.ref == 'refs/heads/main'
+      - name: Trim build cache
+        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         run: find ~/.cache/go-build -type f -mmin +90 -delete
-      - if: github.ref == 'refs/heads/main'
+      - name: Save build cache
+        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
