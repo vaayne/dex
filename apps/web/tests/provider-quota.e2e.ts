@@ -183,49 +183,45 @@ test("the owner reads model pools and stale quota on desktop and phone", async (
     await expect(remote.getByText("MacMini", { exact: true })).toHaveAttribute("title", runnerId);
     await app.screenshot("quota-older-dark");
 
-    await browser.setViewport({ width: 390, height: 852 });
+    await browser.setViewport({ width: 390, height: 844 });
     await browser.evaluate(() => localStorage.setItem("dex-theme", "light"));
     await app.open("/bots");
     const tabs = screen.getByRole("navigation", "Primary navigation");
-    await expect(tabs).toBeVisible();
+    // The offline Runner sets a provider error. Quota stays in Providers on phones.
+    const settings = tabs.getByRole("link", /^Settings, 1 provider needs attention$/);
+    await expect(settings).toBeVisible();
+    await expect(browser.locator('div:has(> input[type="search"]) + ul[aria-label="Bots"]')).toBeVisible();
     await expect(genericQuota).toHaveCount(0);
-    await tabs.getByRole("link", /^Settings/).click();
-    await genericQuota.click();
-    await expect(browser.locator(".dex-mobile-tabbar")).toHaveCount(0);
-    await expect(full).toBeVisible();
-    await expect(section.getByText("Claude and GPT models · Five Hour Limit", { exact: true })).toBeVisible();
-    expect(
-      await browser.evaluate(() => {
-        const drawer = document.querySelector('[data-slot="drawer-content"]:has([role="meter"])')!;
-        const width = drawer.getBoundingClientRect().width;
+    await settings.click();
+    const providers = screen.getByRole("link", "Providers", { exact: true });
+    await expect(providers.getByRole("img", "1 provider error")).toBeVisible();
+    await expect(genericQuota).toHaveCount(0);
+    await expect(
+      browser.locator('a[href="/settings/providers"] + a[href="/settings/runners"]'),
+    ).toBeVisible();
+    await app.screenshot("settings-phone-light");
+    await browser.evaluate(() => localStorage.setItem("dex-theme", "dark"));
+    await app.open("/settings");
+    await expect(providers.getByRole("img", /provider error/)).toBeVisible();
+    await app.screenshot("settings-phone-dark");
 
-        const isInside = (node: Element) => {
-          const rect = node.getBoundingClientRect();
-          const edge = drawer.getBoundingClientRect();
-
-          return rect.left >= edge.left && rect.right <= edge.right;
-        };
-
-        return (
-          width <= 390 &&
-          [...drawer.querySelectorAll("button, [role=meter]")].every(isInside) &&
-          drawer.querySelector('button[aria-label="Refresh all"]')!.getBoundingClientRect().height >= 44
-        );
-      }),
-    ).toBe(true);
-    await app.screenshot("quota-drawer-390-light");
-    await panel.getByRole("button", "Close", { exact: true }).click();
-    await expect(tabs).toBeVisible();
-    await expect(genericQuota).toBeFocused();
-
-    await screen.getByRole("link", "Providers", { exact: true }).click();
+    await providers.click();
     const row = screen.getByRole("button", "Edit Antigravity", { exact: true });
     await expect(row).toContainText("5h");
     await expect(row).toContainText("7d");
+    await app.screenshot("providers-phone-dark");
+    await browser.evaluate(() => localStorage.setItem("dex-theme", "light"));
+    await app.open("/settings/providers");
+    await expect(row).toContainText("5h");
+    await app.screenshot("providers-phone-light");
     await row.click();
     const inline = screen.getByRole("dialog", "Edit Antigravity").getByRole("region", "Antigravity quota");
     await expect(inline.getByRole("meter")).toHaveCount(4);
+    await expect(
+      inline.getByRole("meter", "Google AI Ultra Claude and GPT models · Five Hour Limit"),
+    ).toHaveAttribute("aria-valuetext", "100% used");
     await expect(inline.getByText("Local", { exact: true })).toBeVisible();
+    await app.screenshot("provider-usage-phone-light");
   } finally {
     await updateBot({
       client,

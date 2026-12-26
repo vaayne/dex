@@ -12,7 +12,7 @@ import {
 } from "react";
 import { type Query, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronRight, Gauge, RefreshCw, X } from "lucide-react";
+import { Gauge, RefreshCw, X } from "lucide-react";
 import { getSettingsOptions, listRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { Provider } from "../api/generated/types.gen";
 import {
@@ -28,7 +28,6 @@ import {
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
-import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 import { InsetCard } from "./page";
@@ -371,11 +370,8 @@ function QuotaPanel({
   now: number;
 }) {
   useNativeBackOverlay(true, close);
-  const [sheet] = useState(() => window.matchMedia("(width < 40rem)").matches);
   const [anchor, setAnchor] = useState({ left: 8, bottom: 8 });
   useLayoutEffect(() => {
-    if (sheet) return;
-
     function place() {
       const rect = trigger.current?.getBoundingClientRect();
       setAnchor({
@@ -388,14 +384,13 @@ function QuotaPanel({
     window.addEventListener("resize", place);
 
     return () => window.removeEventListener("resize", place);
-  }, [sheet, trigger]);
-  const Title = sheet ? DrawerTitle : DialogTitle;
+  }, [trigger]);
   const busy = items.filter((i) => i.busy).length;
 
   const content = (
     <>
       <div className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border pl-3 pr-2">
-        <Title className="flex-1 font-display text-xl leading-none">Quota</Title>
+        <DialogTitle className="flex-1 font-display text-xl leading-none">Quota</DialogTitle>
         <div role="group" aria-label="Quota display" className="flex rounded-full bg-muted p-0.5">
           {["Used", "Remaining"].map((m) => (
             <Button
@@ -457,19 +452,6 @@ function QuotaPanel({
   const onOpenChange = (open: boolean) => {
     if (!open) close();
   };
-
-  if (sheet)
-    return (
-      <Drawer open onOpenChange={onOpenChange}>
-        <DrawerContent
-          finalFocus={trigger}
-          className="max-w-none"
-          style={{ maxHeight: "calc(100dvh - 80px)" }}
-        >
-          {content}
-        </DrawerContent>
-      </Drawer>
-    );
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
@@ -647,13 +629,7 @@ function DualArc({ windows }: Pick<Summary, "windows">) {
   );
 }
 
-export function QuotaButton({
-  compact = false,
-  settingsRowClass,
-}: {
-  compact?: boolean;
-  settingsRowClass?: string;
-}) {
+export function QuotaButton({ compact }: { compact: boolean }) {
   const ctx = useContext(Quotas);
   const ref = useRef<HTMLButtonElement>(null);
   const present = !!ctx?.items.length;
@@ -699,19 +675,11 @@ export function QuotaButton({
         "relative min-w-0 font-medium transition-colors",
         compact
           ? "size-9 justify-center rounded-lg border-0 p-0 text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-          : settingsRowClass
-            ? cn("h-auto w-full rounded-none border-x-0 border-t-0 border-border", settingsRowClass)
-            : "h-9 w-full justify-start gap-2.5 rounded-lg border-0 px-2 text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          : "h-9 w-full justify-start gap-2.5 rounded-lg border-0 px-2 text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
       onClick={(e) => ctx.open(e.currentTarget)}
     >
-      {settingsRowClass ? (
-        <>
-          <span className="flex-1 text-left">Quota</span>
-          {dot}
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        </>
-      ) : compact ? (
+      {compact ? (
         <DualArc windows={s.windows} />
       ) : (
         <>

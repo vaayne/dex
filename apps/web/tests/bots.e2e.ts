@@ -8,11 +8,9 @@ import { createClient } from "../src/api/generated/client";
 import {
   createBot,
   createBotSession,
-  deleteProvider,
   deleteTelegram,
   listBots,
   sendMessage,
-  setProvider,
   setTelegram,
 } from "../src/api/generated/sdk.gen";
 
@@ -99,17 +97,9 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     return data.bots.find(({ id }) => id === bot.id)?.activity;
   };
 
-  const quotaPath = { providerId: "bots-list-quota" };
-
   const gate = await mkdtemp(join(tmpdir(), "dex-bots-activity-"));
 
   try {
-    await setProvider({
-      client,
-      path: quotaPath,
-      body: { api: "oar", args: "antigravity", name: "Bots list quota fixture" },
-      throwOnError: true,
-    });
     await setTelegram({
       client,
       path,
@@ -119,28 +109,8 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect.poll(async () => (await readActivity())?.runningChannels).toBe(1);
     expect((await readActivity())?.activeSessions).toBe(0);
     await app.open("/bots");
-    const quota = screen.getByRole("button", /^Quota,/);
-    const quotaPanel = screen.getByRole("dialog", "Quota", { exact: true });
     await expect(screen.getByRole("searchbox", "Search bots")).toBeVisible();
-    await expect(quota).toHaveCount(0);
     await expect(browser.locator('div:has(> input[type="search"]) + ul[aria-label="Bots"]')).toBeVisible();
-    const tabs = screen.getByRole("navigation", "Primary navigation");
-    await tabs.getByRole("link", /^Settings/).tap();
-    const settingsQuota = 'a[href="/settings/providers"] + button[aria-label^="Quota,"]';
-    await expect(browser.locator(settingsQuota)).toBeVisible();
-    await quota.tap();
-    await expect(quotaPanel.getByRole("meter").first()).toBeVisible();
-    await quotaPanel.getByRole("button", "Close", { exact: true }).tap();
-    await expect(quota).toBeFocused();
-    await expect(quota).toHaveAttribute("aria-label", /needs attention/);
-    await expect(browser.locator(settingsQuota + " .bg-red-solid")).toBeVisible();
-    await app.screenshot("settings-phone-light");
-    await browser.emulateMedia({ colorScheme: "dark" });
-    await expect(browser.locator("html.dark")).toHaveCount(1);
-    await app.screenshot("settings-phone-dark");
-    await browser.emulateMedia({ colorScheme: "light" });
-    await tabs.getByRole("link", /^Bots/).tap();
-    await expect(quota).toHaveCount(0);
 
     // A connected channel can stay idle. The name is centered beside the static avatar.
     await expect(avatar).toHaveAttribute("data-avatar-state", "idle");
@@ -199,9 +169,6 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect(row).toContainText("1 running channel");
   } finally {
     await rmdir(gate).catch(() => undefined);
-    await Promise.all([
-      deleteTelegram({ client, path, throwOnError: true }),
-      deleteProvider({ client, path: quotaPath, throwOnError: true }),
-    ]);
+    await deleteTelegram({ client, path, throwOnError: true });
   }
 });
