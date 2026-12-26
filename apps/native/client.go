@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/apitypes"
+	"github.com/vaayne/dex/internal/bloub"
 )
 
 const (
@@ -161,6 +163,126 @@ func (a *workspaceClient) ListBots(ctx context.Context) ([]apitypes.Bot, error) 
 	var out botsListResponse
 	err := a.doJSON(ctx, http.MethodGet, "/api/bots", nil, &out)
 	return out.Bots, err
+}
+
+func (a *workspaceClient) GetSettings(ctx context.Context) (*apitypes.Settings, error) {
+	out := new(apitypes.Settings)
+	return out, a.doJSON(ctx, http.MethodGet, "/api/settings", nil, out)
+}
+
+func (a *workspaceClient) ListModels(ctx context.Context) ([]apitypes.Model, error) {
+	var out apitypes.ModelList
+	err := a.doJSON(ctx, http.MethodGet, "/api/models", nil, &out)
+	return out.Models, err
+}
+
+func (a *workspaceClient) GetBot(ctx context.Context, botID string) (*apitypes.Bot, error) {
+	out := new(apitypes.Bot)
+	return out, a.doJSON(ctx, http.MethodGet, botPath(botID), nil, out)
+}
+
+func (a *workspaceClient) CreateBot(ctx context.Context, input apitypes.CreateBotInput) (*apitypes.Bot, error) {
+	out := new(apitypes.Bot)
+	return out, a.doJSON(ctx, http.MethodPost, "/api/bots", input, out)
+}
+
+// updateBotWire mirrors apitypes.BotInput with omitzero on jsontext.Value fields
+// so an empty ContextWindow or Workdir is omitted (keeping the saved override)
+// instead of marshaling as JSON null (which clears the saved contextWindow).
+type updateBotWire struct {
+	Avatar           *string                 `json:"avatar,omitempty"`
+	ContextWindow    jsontext.Value          `json:"contextWindow,omitzero"`
+	FallbackModelID  *string                 `json:"fallbackModelId,omitempty"`
+	FallbackProvider *string                 `json:"fallbackProvider,omitempty"`
+	Instructions     *string                 `json:"instructions,omitempty"`
+	MainInstructions *string                 `json:"mainInstructions,omitempty"`
+	ModelID          string                  `json:"modelId"`
+	Name             string                  `json:"name"`
+	Provider         string                  `json:"provider"`
+	ThinkingLevel    *apitypes.ThinkingLevel `json:"thinkingLevel,omitempty"`
+	WorkInstructions *string                 `json:"workInstructions,omitempty"`
+	Workdir          jsontext.Value          `json:"workdir,omitzero"`
+}
+
+func (a *workspaceClient) UpdateBot(ctx context.Context, botID string, input apitypes.BotInput) (*apitypes.Bot, error) {
+	wire := updateBotWire{
+		Avatar:           input.Avatar,
+		ContextWindow:    input.ContextWindow,
+		FallbackModelID:  input.FallbackModelId,
+		FallbackProvider: input.FallbackProvider,
+		Instructions:     input.Instructions,
+		MainInstructions: input.MainInstructions,
+		ModelID:          input.ModelId,
+		Name:             input.Name,
+		Provider:         input.Provider,
+		ThinkingLevel:    input.ThinkingLevel,
+		WorkInstructions: input.WorkInstructions,
+		Workdir:          input.Workdir,
+	}
+	out := new(apitypes.Bot)
+	return out, a.doJSON(ctx, http.MethodPut, botPath(botID), wire, out)
+}
+
+func (a *workspaceClient) SetContextWindow(ctx context.Context, value *int64) error {
+	body := struct {
+		ContextWindow *int64 `json:"contextWindow"`
+	}{ContextWindow: value}
+	return a.doJSON(ctx, http.MethodPut, "/api/settings/context-window", body, nil)
+}
+
+func (a *workspaceClient) MarkSessionSeen(ctx context.Context, botID string, sessionID int64) error {
+	return a.doJSON(ctx, http.MethodPost, sessionPath(botID, sessionID)+"/seen", nil, nil)
+}
+
+func (a *workspaceClient) GetProviderQuota(ctx context.Context, providerID string) (*apitypes.ProviderQuota, error) {
+	out := new(apitypes.ProviderQuota)
+	path := "/api/settings/providers/" + url.PathEscape(providerID) + "/quota"
+	return out, a.doJSON(ctx, http.MethodGet, path, nil, out)
+}
+
+// GetBotAvatarImage returns nil data when the cached ETag still matches.
+func (a *workspaceClient) GetBotAvatarImage(ctx context.Context, botID, etag string) ([]byte, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, workspaceProbeTimeout)
+	defer cancel()
+	req, err := a.request(ctx, http.MethodGet, botPath(botID)+"/avatar-image", nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+
+	var resp *http.Response
+	if a.local != nil {
+		resp, err = sendLocalDirect(req, a.local)
+	} else {
+		resp, err = a.send(req, false)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNotModified:
+		if etag == "" {
+			return nil, "", errors.New("avatar response has no cached image")
+		}
+		return nil, etag, nil
+	case http.StatusOK:
+		data, err := io.ReadAll(io.LimitReader(resp.Body, bloub.AvatarMaxSize+1))
+		if err != nil {
+			return nil, "", err
+		}
+		if _, err := bloub.AvatarImageType(data); err != nil {
+			return nil, "", err
+		}
+		return data, resp.Header.Get("ETag"), nil
+	default:
+		if err := workspaceStatusError(resp); err != nil {
+			return nil, "", err
+		}
+		return nil, "", fmt.Errorf("avatar request returned HTTP %d", resp.StatusCode)
+	}
 }
 
 func (a *workspaceClient) GetBoardAttention(ctx context.Context) (*apitypes.BoardAttention, error) {

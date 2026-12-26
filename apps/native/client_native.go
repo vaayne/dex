@@ -21,7 +21,6 @@ import (
 	"github.com/vaayne/dex/apps/native/internal/bridge"
 	"github.com/vaayne/dex/apps/native/internal/webview"
 	"github.com/vaayne/dex/internal/artifact"
-	"github.com/vaayne/dex/internal/bot"
 )
 
 func localRequestOrigin() string {
@@ -37,49 +36,8 @@ func sendLocalWorkspace(req *http.Request, handler http.Handler, stream bool) (*
 	return w.Result(), nil
 }
 
-// GetBotAvatarImage returns nil data when the cached ETag still matches.
-func (a *workspaceClient) GetBotAvatarImage(ctx context.Context, botID, etag string) ([]byte, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, workspaceProbeTimeout)
-	defer cancel()
-	req, err := a.request(ctx, http.MethodGet, botPath(botID)+"/avatar-image", nil)
-	if err != nil {
-		return nil, "", err
-	}
-	if etag != "" {
-		req.Header.Set("If-None-Match", etag)
-	}
-
-	var resp *http.Response
-	if a.local != nil {
-		resp, err = localWorkspaceStream(req, a.local, true)
-	} else {
-		resp, err = a.send(req, false)
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusNotModified:
-		if etag == "" {
-			return nil, "", errors.New("avatar response has no cached image")
-		}
-		return nil, etag, nil
-	case http.StatusOK:
-		data, err := io.ReadAll(io.LimitReader(resp.Body, bot.AvatarMaxSize+1))
-		if err != nil {
-			return nil, "", err
-		}
-		if _, err := bot.AvatarImageType(data); err != nil {
-			return nil, "", err
-		}
-		return data, resp.Header.Get("ETag"), nil
-	default:
-		if err := workspaceStatusError(resp); err != nil {
-			return nil, "", err
-		}
-		return nil, "", fmt.Errorf("avatar request returned HTTP %d", resp.StatusCode)
-	}
+func sendLocalDirect(req *http.Request, handler http.Handler) (*http.Response, error) {
+	return localWorkspaceStream(req, handler, true)
 }
 
 func validArtifactName(name string) bool {
