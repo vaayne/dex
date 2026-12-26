@@ -309,6 +309,24 @@ func (a *workspaceClient) AbortSession(ctx context.Context, botID string, id int
 	return a.doJSON(ctx, http.MethodPost, sessionPath(botID, id)+"/abort?runTarget="+url.QueryEscape(runTarget), nil, nil)
 }
 
+func (a *workspaceClient) ListSessions(ctx context.Context, botID string) ([]apitypes.Session, error) {
+	var out apitypes.SessionList
+	err := a.doJSON(ctx, http.MethodGet, botPath(botID)+"/sessions", nil, &out)
+	return out.Sessions, err
+}
+
+func (a *workspaceClient) CreateSession(ctx context.Context, botID string) (apitypes.Session, error) {
+	var out apitypes.Session
+	err := a.doJSON(ctx, http.MethodPost, botPath(botID)+"/sessions", struct{}{}, &out)
+	return out, err
+}
+
+func (a *workspaceClient) ListTasks(ctx context.Context) ([]apitypes.TaskSummary, error) {
+	var out apitypes.TaskList
+	err := a.doJSON(ctx, http.MethodGet, "/api/tasks", nil, &out)
+	return out.Tasks, err
+}
+
 func (a *workspaceClient) streamSession(ctx context.Context, path string, onEvent func(string, []byte)) error {
 	req, err := a.request(ctx, http.MethodGet, path, nil)
 	if err != nil {

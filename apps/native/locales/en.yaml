@@ -90,3 +90,36 @@ attachChooseFiles: Choose Files
 menuNewSession: New Session
 menuSessions: Sessions…
 incompatibleServer: Update the server to use this version of Dex.
+navWorkspace: Workspace
+navBoard: Board
+navIntegrations: Integrations
+navBots: Bots
+navSettings: Settings
+navSessions: Sessions
+navChat: Chat
+navMainChat: Main chat
+navSearch: Search
+navSearchPlaceholder: Search bots, sessions, or commands…
+navNewSession: New session
+navNewBot: New bot
+navQuota: Quota
+navRefresh: Refresh
+navAllBots: All bots
+navLightTheme: Light
+navDarkTheme: Dark
+navSystemTheme: System
+navToggleTheme: Toggle Light / Dark Theme
+navNavigation: Navigation
+statusConnected: Connected
+statusOffline: Offline
+settingsGeneral: General
+settingsAppearanceTitle: Appearance
+settingsWideWidthTitle: Wide reading width
+settingsWideWidthHint: "760px → 1280px"
+settingsWorkspaceTitle: Workspace
+settingsBotDefaultsTitle: Bot defaults
+settingsBotDefaultsCaption: Only new Bots inherit these models and workdir.
+settingsProviders: Providers
+settingsRunners: Runners
+settingsPrompts: Prompts
+settingsAbout: About

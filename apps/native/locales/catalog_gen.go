@@ -171,6 +171,39 @@ const (
 	textMenuNewSession
 	textMenuSessions
 	textIncompatibleServer
+	textNavWorkspace
+	textNavBoard
+	textNavIntegrations
+	textNavBots
+	textNavSettings
+	textNavSessions
+	textNavChat
+	textNavMainChat
+	textNavSearch
+	textNavSearchPlaceholder
+	textNavNewSession
+	textNavNewBot
+	textNavQuota
+	textNavRefresh
+	textNavAllBots
+	textNavLightTheme
+	textNavDarkTheme
+	textNavSystemTheme
+	textNavToggleTheme
+	textNavNavigation
+	textStatusConnected
+	textStatusOffline
+	textSettingsGeneral
+	textSettingsAppearanceTitle
+	textSettingsWideWidthTitle
+	textSettingsWideWidthHint
+	textSettingsWorkspaceTitle
+	textSettingsBotDefaultsTitle
+	textSettingsBotDefaultsCaption
+	textSettingsProviders
+	textSettingsRunners
+	textSettingsPrompts
+	textSettingsAbout
 	numTexts
 )
 
@@ -265,17 +298,52 @@ var keyOfText = [numTexts]string{
 	"menuNewSession",
 	"menuSessions",
 	"incompatibleServer",
+	"navWorkspace",
+	"navBoard",
+	"navIntegrations",
+	"navBots",
+	"navSettings",
+	"navSessions",
+	"navChat",
+	"navMainChat",
+	"navSearch",
+	"navSearchPlaceholder",
+	"navNewSession",
+	"navNewBot",
+	"navQuota",
+	"navRefresh",
+	"navAllBots",
+	"navLightTheme",
+	"navDarkTheme",
+	"navSystemTheme",
+	"navToggleTheme",
+	"navNavigation",
+	"statusConnected",
+	"statusOffline",
+	"settingsGeneral",
+	"settingsAppearanceTitle",
+	"settingsWideWidthTitle",
+	"settingsWideWidthHint",
+	"settingsWorkspaceTitle",
+	"settingsBotDefaultsTitle",
+	"settingsBotDefaultsCaption",
+	"settingsProviders",
+	"settingsRunners",
+	"settingsPrompts",
+	"settingsAbout",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarToggle SessionsLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.",
+var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarToggle SessionsLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.WorkspaceBoardIntegrationsBotsSettingsSessionsChatMain chatSearchSearch bots, sessions, or commands…New sessionNew botQuotaRefreshAll botsLightDarkSystemToggle Light / Dark ThemeNavigationConnectedOfflineGeneralAppearanceWide reading width760px → 1280pxWorkspaceBot defaultsOnly new Bots inherit these models and workdir.ProvidersRunnersPromptsAbout",
 	[]uint16{
 		14, 16, 8, 16, 20, 8, 4, 4, 4, 9, 8, 12, 11, 19, 10, 9,
 		14, 15, 15, 50, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12,
 		26, 54, 56, 64, 54, 63, 51, 21, 17, 5, 13, 13, 45, 39, 52, 117,
 		60, 53, 73, 47, 50, 19, 21, 12, 6, 18, 68, 12, 9, 11, 16, 22,
 		16, 12, 19, 4, 4, 10, 21, 15, 9, 26, 34, 29, 9, 4, 14, 10,
-		9, 23, 14, 13, 12, 11, 11, 45,
+		9, 23, 14, 13, 12, 11, 11, 45, 9, 5, 12, 4, 8, 8, 4, 9,
+		6, 37, 11, 7, 5, 7, 8, 5, 4, 6, 25, 10, 9, 7, 7, 10,
+		18, 16, 9, 12, 47, 9, 7, 7, 5,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1192,3 +1260,242 @@ func IncompatibleServer(cx *core.Scope) string { return textFor(cx, textIncompat
 
 // IncompatibleServer is the package's IncompatibleServer in the language of msgs.
 func (msgs Messages) IncompatibleServer() string { return msgs.text(textIncompatibleServer) }
+
+// NavWorkspace says "Workspace"
+// in the language the app shows under cx.
+func NavWorkspace(cx *core.Scope) string { return textFor(cx, textNavWorkspace) }
+
+// NavWorkspace is the package's NavWorkspace in the language of msgs.
+func (msgs Messages) NavWorkspace() string { return msgs.text(textNavWorkspace) }
+
+// NavBoard says "Board"
+// in the language the app shows under cx.
+func NavBoard(cx *core.Scope) string { return textFor(cx, textNavBoard) }
+
+// NavBoard is the package's NavBoard in the language of msgs.
+func (msgs Messages) NavBoard() string { return msgs.text(textNavBoard) }
+
+// NavIntegrations says "Integrations"
+// in the language the app shows under cx.
+func NavIntegrations(cx *core.Scope) string { return textFor(cx, textNavIntegrations) }
+
+// NavIntegrations is the package's NavIntegrations in the language of msgs.
+func (msgs Messages) NavIntegrations() string { return msgs.text(textNavIntegrations) }
+
+// NavBots says "Bots"
+// in the language the app shows under cx.
+func NavBots(cx *core.Scope) string { return textFor(cx, textNavBots) }
+
+// NavBots is the package's NavBots in the language of msgs.
+func (msgs Messages) NavBots() string { return msgs.text(textNavBots) }
+
+// NavSettings says "Settings"
+// in the language the app shows under cx.
+func NavSettings(cx *core.Scope) string { return textFor(cx, textNavSettings) }
+
+// NavSettings is the package's NavSettings in the language of msgs.
+func (msgs Messages) NavSettings() string { return msgs.text(textNavSettings) }
+
+// NavSessions says "Sessions"
+// in the language the app shows under cx.
+func NavSessions(cx *core.Scope) string { return textFor(cx, textNavSessions) }
+
+// NavSessions is the package's NavSessions in the language of msgs.
+func (msgs Messages) NavSessions() string { return msgs.text(textNavSessions) }
+
+// NavChat says "Chat"
+// in the language the app shows under cx.
+func NavChat(cx *core.Scope) string { return textFor(cx, textNavChat) }
+
+// NavChat is the package's NavChat in the language of msgs.
+func (msgs Messages) NavChat() string { return msgs.text(textNavChat) }
+
+// NavMainChat says "Main chat"
+// in the language the app shows under cx.
+func NavMainChat(cx *core.Scope) string { return textFor(cx, textNavMainChat) }
+
+// NavMainChat is the package's NavMainChat in the language of msgs.
+func (msgs Messages) NavMainChat() string { return msgs.text(textNavMainChat) }
+
+// NavSearch says "Search"
+// in the language the app shows under cx.
+func NavSearch(cx *core.Scope) string { return textFor(cx, textNavSearch) }
+
+// NavSearch is the package's NavSearch in the language of msgs.
+func (msgs Messages) NavSearch() string { return msgs.text(textNavSearch) }
+
+// NavSearchPlaceholder says "Search bots, sessions, or commands…"
+// in the language the app shows under cx.
+func NavSearchPlaceholder(cx *core.Scope) string { return textFor(cx, textNavSearchPlaceholder) }
+
+// NavSearchPlaceholder is the package's NavSearchPlaceholder in the language of msgs.
+func (msgs Messages) NavSearchPlaceholder() string { return msgs.text(textNavSearchPlaceholder) }
+
+// NavNewSession says "New session"
+// in the language the app shows under cx.
+func NavNewSession(cx *core.Scope) string { return textFor(cx, textNavNewSession) }
+
+// NavNewSession is the package's NavNewSession in the language of msgs.
+func (msgs Messages) NavNewSession() string { return msgs.text(textNavNewSession) }
+
+// NavNewBot says "New bot"
+// in the language the app shows under cx.
+func NavNewBot(cx *core.Scope) string { return textFor(cx, textNavNewBot) }
+
+// NavNewBot is the package's NavNewBot in the language of msgs.
+func (msgs Messages) NavNewBot() string { return msgs.text(textNavNewBot) }
+
+// NavQuota says "Quota"
+// in the language the app shows under cx.
+func NavQuota(cx *core.Scope) string { return textFor(cx, textNavQuota) }
+
+// NavQuota is the package's NavQuota in the language of msgs.
+func (msgs Messages) NavQuota() string { return msgs.text(textNavQuota) }
+
+// NavRefresh says "Refresh"
+// in the language the app shows under cx.
+func NavRefresh(cx *core.Scope) string { return textFor(cx, textNavRefresh) }
+
+// NavRefresh is the package's NavRefresh in the language of msgs.
+func (msgs Messages) NavRefresh() string { return msgs.text(textNavRefresh) }
+
+// NavAllBots says "All bots"
+// in the language the app shows under cx.
+func NavAllBots(cx *core.Scope) string { return textFor(cx, textNavAllBots) }
+
+// NavAllBots is the package's NavAllBots in the language of msgs.
+func (msgs Messages) NavAllBots() string { return msgs.text(textNavAllBots) }
+
+// NavLightTheme says "Light"
+// in the language the app shows under cx.
+func NavLightTheme(cx *core.Scope) string { return textFor(cx, textNavLightTheme) }
+
+// NavLightTheme is the package's NavLightTheme in the language of msgs.
+func (msgs Messages) NavLightTheme() string { return msgs.text(textNavLightTheme) }
+
+// NavDarkTheme says "Dark"
+// in the language the app shows under cx.
+func NavDarkTheme(cx *core.Scope) string { return textFor(cx, textNavDarkTheme) }
+
+// NavDarkTheme is the package's NavDarkTheme in the language of msgs.
+func (msgs Messages) NavDarkTheme() string { return msgs.text(textNavDarkTheme) }
+
+// NavSystemTheme says "System"
+// in the language the app shows under cx.
+func NavSystemTheme(cx *core.Scope) string { return textFor(cx, textNavSystemTheme) }
+
+// NavSystemTheme is the package's NavSystemTheme in the language of msgs.
+func (msgs Messages) NavSystemTheme() string { return msgs.text(textNavSystemTheme) }
+
+// NavToggleTheme says "Toggle Light / Dark Theme"
+// in the language the app shows under cx.
+func NavToggleTheme(cx *core.Scope) string { return textFor(cx, textNavToggleTheme) }
+
+// NavToggleTheme is the package's NavToggleTheme in the language of msgs.
+func (msgs Messages) NavToggleTheme() string { return msgs.text(textNavToggleTheme) }
+
+// NavNavigation says "Navigation"
+// in the language the app shows under cx.
+func NavNavigation(cx *core.Scope) string { return textFor(cx, textNavNavigation) }
+
+// NavNavigation is the package's NavNavigation in the language of msgs.
+func (msgs Messages) NavNavigation() string { return msgs.text(textNavNavigation) }
+
+// StatusConnected says "Connected"
+// in the language the app shows under cx.
+func StatusConnected(cx *core.Scope) string { return textFor(cx, textStatusConnected) }
+
+// StatusConnected is the package's StatusConnected in the language of msgs.
+func (msgs Messages) StatusConnected() string { return msgs.text(textStatusConnected) }
+
+// StatusOffline says "Offline"
+// in the language the app shows under cx.
+func StatusOffline(cx *core.Scope) string { return textFor(cx, textStatusOffline) }
+
+// StatusOffline is the package's StatusOffline in the language of msgs.
+func (msgs Messages) StatusOffline() string { return msgs.text(textStatusOffline) }
+
+// SettingsGeneral says "General"
+// in the language the app shows under cx.
+func SettingsGeneral(cx *core.Scope) string { return textFor(cx, textSettingsGeneral) }
+
+// SettingsGeneral is the package's SettingsGeneral in the language of msgs.
+func (msgs Messages) SettingsGeneral() string { return msgs.text(textSettingsGeneral) }
+
+// SettingsAppearanceTitle says "Appearance"
+// in the language the app shows under cx.
+func SettingsAppearanceTitle(cx *core.Scope) string { return textFor(cx, textSettingsAppearanceTitle) }
+
+// SettingsAppearanceTitle is the package's SettingsAppearanceTitle in the language of msgs.
+func (msgs Messages) SettingsAppearanceTitle() string { return msgs.text(textSettingsAppearanceTitle) }
+
+// SettingsWideWidthTitle says "Wide reading width"
+// in the language the app shows under cx.
+func SettingsWideWidthTitle(cx *core.Scope) string { return textFor(cx, textSettingsWideWidthTitle) }
+
+// SettingsWideWidthTitle is the package's SettingsWideWidthTitle in the language of msgs.
+func (msgs Messages) SettingsWideWidthTitle() string { return msgs.text(textSettingsWideWidthTitle) }
+
+// SettingsWideWidthHint says "760px → 1280px"
+// in the language the app shows under cx.
+func SettingsWideWidthHint(cx *core.Scope) string { return textFor(cx, textSettingsWideWidthHint) }
+
+// SettingsWideWidthHint is the package's SettingsWideWidthHint in the language of msgs.
+func (msgs Messages) SettingsWideWidthHint() string { return msgs.text(textSettingsWideWidthHint) }
+
+// SettingsWorkspaceTitle says "Workspace"
+// in the language the app shows under cx.
+func SettingsWorkspaceTitle(cx *core.Scope) string { return textFor(cx, textSettingsWorkspaceTitle) }
+
+// SettingsWorkspaceTitle is the package's SettingsWorkspaceTitle in the language of msgs.
+func (msgs Messages) SettingsWorkspaceTitle() string { return msgs.text(textSettingsWorkspaceTitle) }
+
+// SettingsBotDefaultsTitle says "Bot defaults"
+// in the language the app shows under cx.
+func SettingsBotDefaultsTitle(cx *core.Scope) string {
+	return textFor(cx, textSettingsBotDefaultsTitle)
+}
+
+// SettingsBotDefaultsTitle is the package's SettingsBotDefaultsTitle in the language of msgs.
+func (msgs Messages) SettingsBotDefaultsTitle() string {
+	return msgs.text(textSettingsBotDefaultsTitle)
+}
+
+// SettingsBotDefaultsCaption says "Only new Bots inherit these models and workdir."
+// in the language the app shows under cx.
+func SettingsBotDefaultsCaption(cx *core.Scope) string {
+	return textFor(cx, textSettingsBotDefaultsCaption)
+}
+
+// SettingsBotDefaultsCaption is the package's SettingsBotDefaultsCaption in the language of msgs.
+func (msgs Messages) SettingsBotDefaultsCaption() string {
+	return msgs.text(textSettingsBotDefaultsCaption)
+}
+
+// SettingsProviders says "Providers"
+// in the language the app shows under cx.
+func SettingsProviders(cx *core.Scope) string { return textFor(cx, textSettingsProviders) }
+
+// SettingsProviders is the package's SettingsProviders in the language of msgs.
+func (msgs Messages) SettingsProviders() string { return msgs.text(textSettingsProviders) }
+
+// SettingsRunners says "Runners"
+// in the language the app shows under cx.
+func SettingsRunners(cx *core.Scope) string { return textFor(cx, textSettingsRunners) }
+
+// SettingsRunners is the package's SettingsRunners in the language of msgs.
+func (msgs Messages) SettingsRunners() string { return msgs.text(textSettingsRunners) }
+
+// SettingsPrompts says "Prompts"
+// in the language the app shows under cx.
+func SettingsPrompts(cx *core.Scope) string { return textFor(cx, textSettingsPrompts) }
+
+// SettingsPrompts is the package's SettingsPrompts in the language of msgs.
+func (msgs Messages) SettingsPrompts() string { return msgs.text(textSettingsPrompts) }
+
+// SettingsAbout says "About"
+// in the language the app shows under cx.
+func SettingsAbout(cx *core.Scope) string { return textFor(cx, textSettingsAbout) }
+
+// SettingsAbout is the package's SettingsAbout in the language of msgs.
+func (msgs Messages) SettingsAbout() string { return msgs.text(textSettingsAbout) }
