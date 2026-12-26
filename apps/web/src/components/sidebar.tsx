@@ -28,7 +28,7 @@ const currentExpanded = cn(
 );
 
 const row =
-  "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-sm font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground";
+  "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-dex-detail dex-touch:text-dex-body font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground";
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
 
@@ -229,7 +229,7 @@ export function Sidebar({
         aria-haspopup="dialog"
         title="Search bots and sessions (⌘K / Ctrl+K)"
         onClick={onSearch}
-        className="h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl border border-border bg-card px-2 text-muted-foreground shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover"
+        className="h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl border border-border bg-card px-2 text-dex-detail text-muted-foreground shadow-input hover:bg-popover hover:text-foreground dark:hover:bg-popover"
       >
         <span className={sidebarRowLead}>
           <Search size={16} aria-hidden />
@@ -248,7 +248,7 @@ export function Sidebar({
 
   const section = mobileDrawer
     ? "text-xs font-semibold tracking-wider uppercase text-muted-foreground"
-    : "text-sm font-semibold text-foreground";
+    : "text-dex-micro font-semibold tracking-wider uppercase text-muted-foreground";
 
   return (
     <aside
@@ -631,7 +631,7 @@ function BotGroup({
       onPointerLeave={onPointerLeave}
       onPointerDown={onPointerDown}
       className={cn(
-        "dex-nav-row flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+        "dex-nav-row flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-dex-detail dex-touch:text-dex-body transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
         mobileDrawer ? "min-h-11" : "h-10",
         currentExpanded,
         open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",

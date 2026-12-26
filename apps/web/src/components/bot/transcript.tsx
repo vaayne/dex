@@ -989,7 +989,7 @@ const UserText = memo(function UserText({ text, queued }: { text: string; queued
     <div
       data-user-message
       className={cn(
-        "max-w-[min(540px,84%)] rounded-2xl rounded-br-sm border border-border bg-background shadow-inset-card dex-touch:rounded-dex-group dex-touch:text-dex-body px-4 py-2.5 text-sm leading-normal text-foreground [overflow-wrap:anywhere] [&_a]:text-foreground [&_code]:bg-background/60 [&_code]:text-foreground",
+        "max-w-[min(540px,84%)] rounded-2xl rounded-br-sm border border-border bg-background shadow-inset-card dex-touch:rounded-dex-group px-4 py-2.5 text-dex-prose text-foreground [overflow-wrap:anywhere] [&_a]:text-foreground [&_code]:bg-background/60 [&_code]:text-foreground",
         queued && "opacity-70",
       )}
     >

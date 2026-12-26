@@ -160,11 +160,14 @@ export function DesignPreviewPage() {
 
           <Section title="Type">
             <div className="space-y-3">
-              <p className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em]">
+              <p className="font-display text-4xl leading-dex-display font-dex-display tracking-[-0.035em]">
                 显示标题 Display title
               </p>
-              <p className="font-display text-lg font-dex-display tracking-[-0.015em]">
-                Section heading 18/560
+              <p className="font-display text-xl font-dex-display tracking-[-0.02em]">
+                Section heading 20/560
+              </p>
+              <p className="text-dex-prose leading-relaxed">
+                Prose 15 / 1.62 — reading voice in Chat replies and descriptions.
               </p>
               <p className="text-dex-body">
                 Body at the generated dex-body size, Geist with system CJK fallbacks.

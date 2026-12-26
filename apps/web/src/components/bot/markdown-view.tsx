@@ -60,28 +60,34 @@ const frameAction =
   "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
 
 const markdown: Components = {
-  p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
+  p: ({ children }) => <p className="my-3.5 first:mt-0 last:mb-0">{children}</p>,
   h1: ({ children }) => (
-    <h1 className="mt-6 mb-2 font-display text-xl leading-snug font-semibold tracking-[-0.015em]">
+    <h1 className="mt-8 mb-3 font-display text-2xl leading-dex-display font-dex-display tracking-[-0.025em]">
       {children}
     </h1>
   ),
   h2: ({ children }) => (
-    <h2 className="mt-6 mb-2 font-display text-lg leading-snug font-semibold tracking-[-0.01em]">
+    <h2 className="mt-6 mb-2 font-display text-xl leading-snug font-dex-display tracking-[-0.02em]">
       {children}
     </h2>
   ),
   h3: ({ children }) => (
-    <h3 className="mt-4 mb-1.5 font-display text-base leading-snug font-semibold">{children}</h3>
+    <h3 className="mt-5 mb-1.5 font-display text-lg leading-snug font-dex-display tracking-[-0.015em]">
+      {children}
+    </h3>
   ),
   h4: ({ children }) => (
-    <h4 className="mt-4 mb-1 font-sans text-sm leading-snug font-semibold text-foreground">{children}</h4>
+    <h4 className="mt-5 mb-1 font-sans text-dex-prose leading-snug font-semibold tracking-[-0.01em] text-foreground">
+      {children}
+    </h4>
   ),
   ul: ({ children }) => (
-    <ul className="my-3 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ul>
+    <ul className="my-3.5 flex list-disc flex-col gap-1.5 pl-5 marker:text-muted-foreground">{children}</ul>
   ),
   ol: ({ children }) => (
-    <ol className="my-3 flex list-decimal flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ol>
+    <ol className="my-3.5 flex list-decimal flex-col gap-1.5 pl-5 marker:text-muted-foreground">
+      {children}
+    </ol>
   ),
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
   a: function MarkdownLink({ href, children }) {
@@ -178,7 +184,9 @@ const markdown: Components = {
     );
   },
   blockquote: ({ children }) => (
-    <blockquote className="my-3 border-l-2 border-border pl-3 text-muted-foreground">{children}</blockquote>
+    <blockquote className="my-4 border-l-2 border-primary/35 pl-4 text-muted-foreground italic">
+      {children}
+    </blockquote>
   ),
   table: function MarkdownTable({ children }) {
     const { clipped } = useContext(MarkdownState);
@@ -419,7 +427,7 @@ export const Markdown = memo(function Markdown({
     <div
       data-streaming={streaming ? "true" : undefined}
       className={cn(
-        "dex-markdown max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-normal [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        "dex-markdown max-w-[var(--dex-chat-prose-max,680px)] text-dex-prose [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         cjk && "dex-prose-cjk",
         user
           ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/60 [&_code]:text-current [&_pre:not(.dex-code-pre)]:bg-background/60 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"

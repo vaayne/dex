@@ -119,7 +119,7 @@ test("markdown h4, calibrated inline code, and streaming wrap flag", () => {
   const html = renderToStaticMarkup(createElement(Markdown, { text: sample }));
 
   expect(html).toContain(
-    '<h4 class="mt-4 mb-1 font-sans text-sm leading-snug font-semibold text-foreground">',
+    '<h4 class="mt-5 mb-1 font-sans text-dex-prose leading-snug font-semibold tracking-[-0.01em] text-foreground">',
   );
   expect(html).toContain('<code class="dex-inline-code inline rounded-md bg-muted px-1.5 py-0.5 font-mono">');
   expect(html).not.toContain('font-mono text-sm">display: grid');

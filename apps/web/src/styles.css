@@ -47,14 +47,14 @@
   --radius: 0.6875rem;
   color-scheme: light;
   --dex-chat-prose-max: 680px;
-  --dex-chat-text-measure: 66ch;
+  --dex-chat-text-measure: 60ch;
   --dex-chat-card-max: 640px;
   --dex-chat-note-max: 560px;
-  --dex-inline-code: 0.875em;
+  --dex-inline-code: 0.85em;
 }
 :root[data-chat-width="wide"] {
   --dex-chat-prose-max: 1280px;
-  --dex-chat-text-measure: 76ch;
+  --dex-chat-text-measure: 65ch;
   --dex-chat-card-max: 1280px;
   --dex-chat-note-max: 1280px;
 }
@@ -64,12 +64,13 @@
 
 @theme inline {
   --text-dex-body: var(--dex-body);
+  --text-dex-prose: var(--dex-prose);
   --text-dex-detail: var(--dex-detail);
   --text-dex-section: var(--dex-section);
   --text-dex-title: var(--dex-title);
   --text-dex-caption: var(--dex-caption);
   --text-dex-micro: var(--dex-micro);
-  --leading-dex-display: 1.15;
+  --leading-dex-display: 1.08;
   --radius-dex-group: var(--dex-radius-group);
   --radius-dex-field: var(--dex-radius-field);
   --spacing-dex-target: var(--dex-target);
@@ -199,6 +200,18 @@ kbd {
   font-feature-settings: "zero" 1;
 }
 
+.dex-markdown {
+  line-height: 1.62;
+}
+
+.dex-markdown:not(.dex-prose-cjk) {
+  letter-spacing: -0.011em;
+}
+
+.dex-markdown.dex-prose-cjk {
+  line-height: 1.75;
+}
+
 .dex-markdown > :is(p, ul, ol, blockquote) {
   max-width: var(--dex-chat-text-measure);
 }
@@ -208,11 +221,11 @@ kbd {
 }
 
 :root[data-chat-width="wide"] .dex-markdown {
-  line-height: 1.56;
+  line-height: 1.66;
 }
 
 :root[data-chat-width="wide"] .dex-markdown.dex-prose-cjk {
-  line-height: 1.74;
+  line-height: 1.78;
 }
 
 .dex-inline-code {
