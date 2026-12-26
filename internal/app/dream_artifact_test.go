@@ -2,16 +2,16 @@ package app
 
 import (
 	"context"
-	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 )
 
-func TestUserDreamDoesNotReceiveArtifactTools(t *testing.T) {
+func TestUserPromptToolsFollowDreamAndEventScopes(t *testing.T) {
 	t.Parallel()
 	// Given a Dream Session running with the real engine.
 	data, home := t.TempDir(), t.TempDir()
@@ -25,41 +25,75 @@ func TestUserDreamDoesNotReceiveArtifactTools(t *testing.T) {
 		}
 	})
 
-	// When the Dream model reports its available tools.
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
 	q := sqlc.New(a.db)
-	if err := q.UpdateBotSettings(ctx, sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: "tool-names", ThinkingLevel: "off"}); err != nil {
-		t.Fatal(err)
-	}
-	const id = "artifact-permissions"
-	if err := a.bots.sessions.EnqueueDream(ctx, DefaultBotID, id, "List your tools."); err != nil {
-		t.Fatal(err)
-	}
-	for tick := time.Tick(20 * time.Millisecond); ; {
-		conv, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: DefaultBotID, ChannelKey: "chat:" + id})
-		if err != nil {
+	runDream := func(id, model, input string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		if err := q.UpdateBotSettings(ctx, sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: model, ThinkingLevel: "off"}); err != nil {
 			t.Fatal(err)
 		}
-		if conv.ExecutionID.Valid {
-			history, err := a.engine.History(ctx, engine.Ref{BotID: DefaultBotID, ID: conv.ExecutionID.Int64}, math.MaxInt64, 10)
+		if err := a.bots.sessions.EnqueueDream(ctx, DefaultBotID, id, input); err != nil {
+			t.Fatal(err)
+		}
+		for tick := time.Tick(20 * time.Millisecond); ; {
+			receipt, err := q.GetSubmission(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, item := range history.Items {
-				if item.Kind == "assistant" && item.Text != "" {
-					// Then only Dream tools are available, with no Artifact tools or notification tool.
-					if !strings.Contains(item.Text, "memory_source_read") || strings.Contains(item.Text, "artifact_") || strings.Contains(item.Text, "notify_user") {
-						t.Fatalf("Dream tool list: %s", item.Text)
-					}
-					return
-				}
+			if receipt.Status == "done" {
+				return receipt.Answer.String
+			}
+			if receipt.Status != "pending" {
+				t.Fatalf("Dream input %s settled with status %q: %s", id, receipt.Status, receipt.Reason.String)
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("Dream input %s has status %q: %v", id, receipt.Status, ctx.Err())
+			case <-tick:
 			}
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("Dream did not report its tools", ctx.Err())
-		case <-tick:
+	}
+	// When the Dream model reports its available tools.
+	names := runDream("artifact-permissions", "all-tools", "List your tools.")
+	if !strings.Contains(names, "memory_source_read") || strings.Contains(names, "artifact_") || strings.Contains(names, "notify_user") {
+		t.Fatalf("Dream tool list: %s", names)
+	}
+	for _, name := range []string{"prompt_list", "prompt_read", "prompt_create", "prompt_update", "prompt_delete"} {
+		if !strings.Contains(names, name) {
+			t.Errorf("Dream tool list missing %s: %s", name, names)
+		}
+	}
+
+	// Then Dream can save a Prompt under its usual tool rules.
+	answer := runDream("dream-prompt", "tool", `prompt_create {"name":"dream-brief","body":"Dream library fixture"}`)
+	rows, err := q.ListPrompts(t.Context())
+	if err != nil || len(rows) != 1 || rows[0].Name != "dream-brief" || !strings.HasPrefix(answer, "tool: ") {
+		t.Fatalf("Dream create = %q, rows = %+v, error = %v", answer, rows, err)
+	}
+	saved, err := q.GetPrompt(t.Context(), rows[0].ID)
+	if err != nil || saved.Body != "Dream library fixture" {
+		t.Fatalf("Stored Dream Prompt = %+v, error = %v", saved, err)
+	}
+
+	// The engine's Event Report and Research profiles still exclude the shared tools.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	options := engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "direct"}, ThinkingLevel: "off"}
+	ref, err := a.engine.Create(ctx, DefaultBotID, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, origin := range []string{session.EventReportOrigin, session.EventResearchOrigin} {
+		sub, err := a.engine.Submit(ctx, ref, engine.Input{
+			RequestID: origin, Content: "prompt_list {}", Kind: "message", Origin: origin, Options: options,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		outcome, err := sub.Wait(ctx)
+		if err != nil || !strings.Contains(outcome.Answer, "Tool prompt_list is not available") {
+			t.Errorf("%s Prompt call = %q, error = %v", origin, outcome.Answer, err)
 		}
 	}
 }

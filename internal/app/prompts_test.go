@@ -3,6 +3,7 @@ package app_test
 import (
 	"encoding/json/v2"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,8 @@ import (
 )
 
 const promptsPath = "/api/settings/prompts"
+
+var promptToolNames = []string{"prompt_list", "prompt_read", "prompt_create", "prompt_update", "prompt_delete"}
 
 type savedPrompt struct {
 	ID   string `json:"id"`
@@ -83,10 +86,13 @@ func TestUserManagesPromptsThroughCLI(t *testing.T) {
 		t.Fatalf("create = %q, %v", result, err)
 	}
 	d.must(t, http.MethodGet, promptsPath+"/"+prompt.ID, nil, &prompt)
-	body["id"], body["body"] = prompt.ID, "Updated in Settings"
-	d.must(t, http.MethodPut, promptsPath+"/"+prompt.ID, body, nil)
+	body["id"], body["body"] = prompt.ID, "Updated by CLI"
+	requireCLIToolText(t, client, "prompt_update", body)
+	if got := requireCLIToolText(t, client, "prompt_list", nil); !strings.Contains(got, prompt.ID) || strings.Contains(got, "Updated by CLI") {
+		t.Fatalf("list = %q", got)
+	}
 	byID := map[string]any{"id": prompt.ID}
-	if got := requireCLIToolText(t, client, "prompt_read", byID); !strings.Contains(got, "Updated in Settings") {
+	if got := requireCLIToolText(t, client, "prompt_read", byID); !strings.Contains(got, "Updated by CLI") {
 		t.Fatalf("read = %q", got)
 	}
 	requireCLIToolText(t, client, "prompt_delete", byID)
@@ -105,25 +111,39 @@ func TestUserSavesPromptsFromSpecialSessions(t *testing.T) {
 	var task tasktools.TaskInfo
 	taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Scoped work", "status": "in_progress"}, &task)
 	var child session.Ref
-	taskToolJSON(t, d, main, "session_new", map[string]string{"title": "Child writing a Prompt", "message": "Start child"}, &child)
+	read := "prompt_read " + taskJSON(t, map[string]string{"id": prompt.ID})
+	taskToolJSON(t, d, main, "session_new", map[string]string{"title": "Child reading a Prompt", "message": read}, &child)
 	childID, err := strconv.ParseInt(child.ID, 10, 64)
 	if err != nil {
 		t.Fatal(err)
 	}
-	routine := d.createAutomation(t, "Automation writing a Prompt", "prompt_list {}", "new", map[string]any{"kind": "daily", "time": "09:00"})
-	run := d.runNow(t, routine.ID)
-	eventually(t, "Automation owns a Session", func() (bool, any) {
-		for _, candidate := range d.runs(t, routine.ID) {
-			if candidate.ID == run.ID && candidate.SessionID != 0 {
-				run = candidate
-				return true, run
-			}
-		}
-		return false, run
-	})
-	waitQuiet(t, sessionDB(t, d))
+	routine := d.createAutomation(t, "Automation reading a Prompt", read, "new", map[string]any{"kind": "daily", "time": "09:00"})
+	started := d.runNow(t, routine.ID)
+	run := settledRoutine(t, d, routine.ID, started.ID)
+	conn := sessionDB(t, d)
+	if got := waitDoneChildTurns(t, conn, childID, 1)[0].answer; !strings.HasPrefix(got, "tool: ") || !strings.Contains(got, prompt.Body) {
+		t.Errorf("initial child input could not read the Prompt: %q", got)
+	}
+	if got := waitAnswer(t, d, run.ID); !strings.HasPrefix(got, "tool: ") || !strings.Contains(got, prompt.Body) {
+		t.Errorf("Automation input could not read the Prompt: %q", got)
+	}
+	waitQuiet(t, conn)
 
-	// When the Owner replies directly, the Session can create and update Prompts.
+	var nudge tasktools.TaskEntryInfo
+	taskToolJSON(t, d, main, "task_post", map[string]string{"id": task.Key, "content": read}, &nudge)
+	var taskAnswer string
+	eventually(t, "Task timeline entry settles", func() (bool, any) {
+		err := conn.QueryRowContext(t.Context(), `SELECT coalesce(answer, '') FROM submissions
+			WHERE session_id = ? AND source = 'task' AND status = 'done' AND instr(content, 'timeline_entry') > 0`,
+			task.ResponsibleSessionID).Scan(&taskAnswer)
+		return err == nil, err
+	})
+	if !strings.HasPrefix(taskAnswer, "tool: ") || !strings.Contains(taskAnswer, prompt.Body) {
+		t.Errorf("Task input could not read the Prompt: %q", taskAnswer)
+	}
+	waitQuiet(t, conn)
+
+	// When each Session receives a Web message, it can manage Prompts.
 	for _, special := range []struct {
 		name string
 		id   int64
@@ -164,29 +184,24 @@ func TestUserSavesPromptsFromSpecialSessions(t *testing.T) {
 					t.Errorf("rejected update changed the Prompt to %+v", stored)
 				}
 			}
-			// Then list, read, and delete still require a direct Owner message in Main or an ordinary Session.
-			for _, operation := range []struct {
-				name string
-				args map[string]string
-			}{
-				{"list", map[string]string{}},
-				{"read", map[string]string{"id": prompt.ID}},
-				{"delete", map[string]string{"id": prompt.ID}},
-			} {
-				got := taskTool(t, d, special.id, "prompt_"+operation.name, operation.args)
-				if !strings.Contains(got, "Prompt tools require a live direct Owner input") ||
-					strings.Contains(got, prompt.Name) || strings.Contains(got, prompt.Body) {
-					t.Fatalf("%s %s = %q", special.name, operation.name, got)
-				}
+			if got := taskTool(t, d, special.id, "prompt_list", map[string]string{}); !strings.Contains(got, created.ID) || strings.Contains(got, body) {
+				t.Errorf("list = %q", got)
 			}
+			if got := taskTool(t, d, special.id, "prompt_read", map[string]string{"id": created.ID}); !strings.Contains(got, body) {
+				t.Errorf("read = %q", got)
+			}
+			if got := taskTool(t, d, special.id, "prompt_delete", map[string]string{"id": created.ID}); !strings.Contains(got, `"status":"deleted"`) {
+				t.Errorf("delete = %q", got)
+			}
+			d.must(t, http.MethodGet, promptsPath+"/"+created.ID, nil, nil, http.StatusNotFound)
 		})
 	}
-	// Then no denied operation changed the library.
+	// Then the shared fixture remains after deleting the new Prompts.
 	var list struct {
 		Prompts []savedPrompt `json:"prompts"`
 	}
 	d.must(t, http.MethodGet, promptsPath, nil, &list)
-	if len(list.Prompts) != 4 {
+	if len(list.Prompts) != 1 {
 		t.Fatalf("list = %+v", list)
 	}
 	var row savedPrompt
@@ -222,7 +237,7 @@ func TestUserPromptWritesRejectInactiveAndIsolatedInputs(t *testing.T) {
 			turn := d.send(t, id, "Try to save a Prompt")
 			client := connectCLIMCP(t, awaitCLIMCP(t, project))
 
-			// When the control change commits before either Prompt tool runs.
+			// When the control change commits before the Prompt tools run.
 			if _, err := conn.ExecContext(t.Context(), boundary.statement, turn); err != nil {
 				t.Fatal(err)
 			}
@@ -230,6 +245,9 @@ func TestUserPromptWritesRejectInactiveAndIsolatedInputs(t *testing.T) {
 				name string
 				args map[string]any
 			}{
+				{"prompt_list", nil},
+				{"prompt_read", map[string]any{"id": prompt.ID}},
+				{"prompt_delete", map[string]any{"id": prompt.ID}},
 				{"prompt_create", map[string]any{"name": "unexpected", "body": "Unexpected body"}},
 				{"prompt_update", map[string]any{"id": prompt.ID, "name": "changed", "body": "Unexpected body"}},
 			} {
@@ -260,47 +278,27 @@ func TestUserPromptWritesRejectInactiveAndIsolatedInputs(t *testing.T) {
 	}
 }
 
-func TestUserPromptWritesUseTheLiveInputWithoutOwnerAuthority(t *testing.T) {
+func TestUserDiscoversAndReadsPromptsFromTelegram(t *testing.T) {
 	t.Parallel()
-	d := startDex(t, t.TempDir(), "")
-	registerCLIProvider(t, d)
-	project := t.TempDir()
-	release := holdCLIMCP(t, project)
-	id := newMachineCLISession(t, d, "", project)
-	turn := d.send(t, id, "Save a Prompt")
-	client := connectCLIMCP(t, awaitCLIMCP(t, project))
-	var original savedPrompt
-	d.must(t, http.MethodPost, promptsPath, map[string]string{"name": "original", "body": "Original body"}, &original, http.StatusCreated)
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
 
-	// Given the real tool catalog, set a non-Owner source on the isolated receipt to test
-	// the write handlers independently of extension selection.
-	conn := sessionDB(t, d)
-	if _, err := conn.ExecContext(t.Context(), `UPDATE submissions SET source = 'automation' WHERE id = ?`, turn); err != nil {
-		t.Fatal(err)
-	}
-	for _, call := range []struct {
-		name string
-		id   string
-		args map[string]any
-	}{
-		{"prompt_create", "", map[string]any{"name": "created", "body": "New body"}},
-		{"prompt_update", original.ID, map[string]any{"id": original.ID, "name": "updated", "body": "Updated body"}},
-	} {
-		result := callCLITool(t, client, call.name, call.args)
-		var saved savedPrompt
-		got := cliMCPText(t, result)
-		if err := json.Unmarshal([]byte(got), &saved); result.IsError || err != nil || saved.ID == "" {
-			t.Errorf("%s = %q, want a saved Prompt", call.name, got)
-			continue
-		}
-		if call.id != "" && saved.ID != call.id {
-			t.Errorf("%s returned ID %q, want %q", call.name, saved.ID, call.id)
-		}
-		var stored savedPrompt
-		d.must(t, http.MethodGet, promptsPath+"/"+saved.ID, nil, &stored)
-		if stored != saved || saved.Name != call.args["name"] || saved.Body != call.args["body"] {
-			t.Errorf("%s returned %+v and stored %+v", call.name, saved, stored)
+	// Given a Prompt saved in the workspace.
+	var prompt savedPrompt
+	d.must(t, http.MethodPost, promptsPath, map[string]string{"name": "im-brief", "body": "Telegram library fixture"}, &prompt, http.StatusCreated)
+
+	// When an authorized Telegram sender asks for the tool catalog and then reads the Prompt.
+	d.setModel(t, "all-tools")
+	f.message(1, 42, 7, "List tool names")
+	names := strings.Split(f.next(t).Text, ",")
+	for _, name := range promptToolNames {
+		if !slices.Contains(names, name) {
+			t.Errorf("Telegram catalog missing %s: %v", name, names)
 		}
 	}
-	finishCLIMCP(t, release, d, turn)
+	d.setModel(t, "tool")
+	f.message(2, 42, 7, "prompt_read "+taskJSON(t, map[string]string{"id": prompt.ID}))
+	if got := f.next(t).Text; !strings.Contains(got, prompt.Body) {
+		t.Fatalf("Telegram read = %q", got)
+	}
 }

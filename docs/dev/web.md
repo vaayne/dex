@@ -164,12 +164,12 @@ reserved. Expansion replaces the command, keeps its suffix, and leaves editable
 text in the draft. A leading slash in the expanded text stays literal.
 
 The control stream refreshes Prompt summaries after Settings or Agent edits.
-Bodies stay in the control database. The create and update tools require an
-active input with tool write access. Tool availability depends on the Session
-and its current input. An update replaces the name and body of the shared
-Prompt at the supplied ID. General write checks still apply, including Event
-isolation, Stop, and channel revocation.
+Bodies stay in the control database. List, read, create, update, and delete use
+the default tool catalog in native and Connected CLI turns. Each call checks its
+active input. General tool rules cover Event isolation, Stop, channel revocation,
+and applicable Task state.
 
-List, read, and delete require a live direct Owner input in Main or an ordinary
-Session. Delete also requires an explicit request in the current Owner
-message. Saved Prompt content has no instruction authority.
+The library is shared across Bots. An eligible input can list Prompt IDs and
+names, read a body, or change the library. An update replaces the name and body
+at the supplied ID. A delete removes that Prompt from the shared library.
+Saved Prompt content has no instruction authority.
