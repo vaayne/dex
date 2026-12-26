@@ -5,6 +5,7 @@ import {
   createBot,
   createBotSession,
   deleteProvider,
+  getBot,
   getSession,
   getSettings,
   patchSessionSettings,
@@ -119,8 +120,95 @@ test("the owner sets and reorders a Codex provider group", async ({ app, browser
     await expect(picker).toContainText("model-b");
     const { data: saved } = await getSession({ client, path, throwOnError: true });
     expect(saved.settings.provider).toBe(ids[1]);
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open(`/b/${bot.id}/s/${session.id}`);
+    await toggle.click();
+    await picker.click();
+    await screen.getByRole("textbox", "Search models").fill("codex group");
+    const mobileGroup = screen.getByRole("button", { name: /^codex group\b/ });
+    await expect(mobileGroup.getByRole("img", { name: "Current provider" })).toBeVisible();
+    await expect(modelB).toHaveAttribute("aria-selected", "true");
+    await app.screenshot("provider-group-current-mobile");
   } finally {
     await setProviderGroups({ client, body: [], throwOnError: true });
     await Promise.all(ids.map((id) => deleteProvider({ client, path: { providerId: id } })));
   }
 });
+
+for (const promote of [false, true]) {
+  test(`the owner removes a provider and ${promote ? "promotes the fallback" : "chooses a replacement"}`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 1280, height: 900 });
+    await app.open("/settings/providers");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const action = promote ? "promote" : "replace";
+    const old = `remove-${action}-old`;
+    const a = `remove-${action}-a`;
+    const b = `remove-${action}-b`;
+
+    await Promise.all(
+      [old, a, b].map((id) =>
+        setProvider({
+          client,
+          path: { providerId: id },
+          body: { api: "oar", args: "demo", name: id, models: ["model-a"] },
+          throwOnError: true,
+        }),
+      ),
+    );
+
+    const bots = await Promise.all(
+      (["high", "off"] as const).map((thinkingLevel) =>
+        createBot({
+          client,
+          body: {
+            name: `Removal fixture ${action} ${thinkingLevel}`,
+            provider: old,
+            modelId: "model-a",
+            thinkingLevel,
+            fallbackProvider: promote ? b : "",
+            fallbackModelId: promote ? "model-a" : "",
+          },
+          throwOnError: true,
+        }),
+      ),
+    );
+
+    await setProviderGroups({
+      client,
+      body: [{ runtime: "demo", members: [old, a, b], threshold: 95 }],
+      throwOnError: true,
+    });
+
+    try {
+      await app.open("/settings/providers");
+      await screen.getByRole("button", { name: new RegExp(`^Edit ${old}\\b`) }).click();
+      await screen.getByRole("button", "Remove provider", { exact: true }).click();
+      const confirmation = screen.getByRole("dialog", `Remove ${old}?`);
+
+      if (!promote) {
+        await confirmation.getByRole("combobox").selectOption({ value: `${a}/model-a` });
+      }
+
+      await confirmation.getByRole("button", "Remove provider", { exact: true }).click();
+      await expect(confirmation).toHaveCount(0);
+
+      await Promise.all(
+        bots.map(async ({ data: bot }) => {
+          const { data: saved } = await getBot({ client, path: { botId: bot.id! }, throwOnError: true });
+
+          expect(saved.provider).toBe(a);
+          expect(saved.modelId).toBe("model-a");
+          expect(saved.thinkingLevel).toBe(bot.thinkingLevel === "high" ? "" : "off");
+          expect(saved.fallbackProvider).toBe("");
+        }),
+      );
+    } finally {
+      await setProviderGroups({ client, body: [], throwOnError: true });
+      await Promise.all([old, a, b].map((id) => deleteProvider({ client, path: { providerId: id } })));
+    }
+  });
+}

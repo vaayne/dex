@@ -715,6 +715,7 @@ function ModelList({
 
   const providers = modelGroups(settings.data, all);
   const searching = Boolean(query.trim());
+  const activeProvider = savedChoice?.provider ?? chosen?.provider;
 
   const shown = searchModelGroups(
     providers.filter((group) => mobile || !provider || group.id === provider),
@@ -734,7 +735,7 @@ function ModelList({
 
   const openIds = searching
     ? (searchExpanded ?? shownIds)
-    : (expanded ?? defaultExpandedProviders(providers, savedChoice?.provider ?? chosen?.provider));
+    : (expanded ?? defaultExpandedProviders(providers, activeProvider));
 
   const allOpen = shownIds.every((id) => openIds.includes(id));
   const setOpenIds = searching ? setSearchExpanded : setExpanded;
@@ -942,7 +943,7 @@ function ModelList({
                 ? empty
                 : shown.map((group) => {
                     const isOpen = openIds.includes(group.id);
-                    const active = group.id === chosen?.provider;
+                    const active = group.id === activeProvider;
 
                     return (
                       <div key={group.id}>

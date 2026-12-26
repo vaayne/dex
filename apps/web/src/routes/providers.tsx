@@ -11,7 +11,7 @@ import {
   setProviderMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { refreshSettings } from "../lib/queries";
-import { saveBot } from "../lib/bot";
+import { findModelChoice, saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { BotAvatarStack } from "../components/bot-avatar";
 import { ProviderDialog } from "../components/provider-dialog";
@@ -285,11 +285,15 @@ function RemoveProvider({
             // Without a replacement, the fallback model becomes the model.
             const primary = model ? { provider: model.provider, modelId: model.id } : fallback;
             const rest = model ? fallback : none;
+            const primaryModel = model ?? findModelChoice(others, fallback.provider, fallback.modelId);
 
             return {
               ...bot,
               provider: primary.provider,
               modelId: primary.modelId,
+              thinkingLevel: primaryModel?.thinkingLevels.includes(bot.thinkingLevel)
+                ? bot.thinkingLevel
+                : "",
               fallbackProvider: rest.provider,
               fallbackModelId: rest.modelId,
             };
@@ -319,7 +323,8 @@ function RemoveProvider({
       onCancel={onClose}
       onConfirm={() => void confirm().catch(() => {})}
       pending={remove.isPending || replace.isPending}
-      error={remove.error ?? replace.error}
+      disabled={current && !models.data}
+      error={remove.error ?? replace.error ?? (current ? models.error : null)}
     >
       {remove.isSuccess && replace.isError ? (
         <Note tone="warn">The provider is removed. Some bot models did not change; try again.</Note>
