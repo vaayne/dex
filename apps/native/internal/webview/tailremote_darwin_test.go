@@ -105,7 +105,7 @@ func TestUserOpensTailRemoteFromChat(t *testing.T) {
 					waitFor(() => document.querySelector('button[aria-label="More"]'), (more) => {
 						more.click();
 						waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find(
-							(item) => item.textContent.trim() === 'Remote desktop: Local'
+							(item) => /^Desktop\s*Local$/.test(item.textContent.trim())
 						), (desktop) => {
 							desktop.click();
 							waitFor(() => document.body.textContent.includes('own desktop'),

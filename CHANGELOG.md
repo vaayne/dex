@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Install the built-in FxEmbed plugin to read public X posts and threads without X credentials. Article text, profiles, and recent posts depend on availability (#879).
 - Save prompts and reuse them with slash commands or Agent tools (#869).
 - Group accounts that use the same OAR runtime. Set their priority and quota threshold. Select a model once per group (#863, #870).
 - Archive RSS articles for later use in Automations. Turn on notifications for individual feeds (#854).

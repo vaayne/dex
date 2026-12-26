@@ -1,23 +1,24 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
 import { Composer, resolveEnterSendMode } from "./composer";
 
 function render(props: Partial<ComponentProps<typeof Composer>>) {
-  return renderToStaticMarkup(
-    createElement(Composer, {
-      text: "A draft",
-      visible: true,
-      running: false,
-      stoppable: false,
-      pending: false,
-      placeholder: "Message Dex",
-      onTextChange: () => {},
-      onSend: async () => {},
-      onStop: () => {},
-      ...props,
-    }),
-  );
+  const composer = createElement(Composer, {
+    text: "A draft",
+    visible: true,
+    running: false,
+    stoppable: false,
+    pending: false,
+    placeholder: "Message Dex",
+    onTextChange: () => {},
+    onSend: async () => {},
+    onStop: () => {},
+    ...props,
+  });
+
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, composer));
 }
 
 test("the card includes session controls and their toggle only when available", () => {

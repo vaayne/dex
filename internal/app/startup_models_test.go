@@ -124,14 +124,16 @@ func TestUserStartupServesHTTPAndRetainsPendingAdmissionDuringDiscovery(t *testi
 	// Cold runtime operations return retryable 503 without changing saved settings.
 	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d/history?before=9007199254740991&limit=100", savedSession), nil, nil, http.StatusServiceUnavailable)
 	d.must(t, http.MethodPost, "/api/bots/default/integrations/reload", nil, nil, http.StatusServiceUnavailable)
-	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Must not save", "provider": "lan", "modelId": "remote", "thinkingLevel": "off"}, nil, http.StatusServiceUnavailable)
+	// A rename keeps the saved model. A new selection must wait for discovery.
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Renamed", "provider": "lan", "modelId": "remote", "thinkingLevel": "off"}, nil, http.StatusOK)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Must not save", "provider": "lan", "modelId": "other", "thinkingLevel": "off"}, nil, http.StatusServiceUnavailable)
 	var saved struct {
 		Name     string `json:"name"`
 		Provider string `json:"provider"`
 		ModelID  string `json:"modelId"`
 	}
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &saved)
-	if saved.Name != "Dex" || saved.Provider != "lan" || saved.ModelID != "remote" {
+	if saved.Name != "Renamed" || saved.Provider != "lan" || saved.ModelID != "remote" {
 		t.Fatalf("pending validation changed saved bot: %+v", saved)
 	}
 	// When input arrives before the cold harness can safely resume, its receipt stays pending.
