@@ -664,7 +664,7 @@ test("keep-alive Web Surface mounts in Shadow DOM with zero iframes, portals, Es
 
     // 9. Verify links from surface Settings tabs back to native /settings/general emit navigate without remounting.
     await browser.evaluate(() => {
-      window.dexSurfaceSend?.("dex-native-navigate", "/settings/providers");
+      window.dexSurfaceSend?.("dex-native-navigate", "/settings/runners");
     });
 
     await expect
