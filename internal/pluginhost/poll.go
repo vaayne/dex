@@ -16,6 +16,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
 
@@ -33,11 +34,10 @@ type pollRequest struct {
 }
 
 type pollEffect struct {
-	emails               []sqlc.SaveEmailParams
-	resetMailbox         bool
+	save                 func(context.Context, *sqlc.Queries) error
 	articles             []sqlc.SaveArticleParams
 	authorizedGitHubRead bool
-	Events               []triggerEvent `json:"events"`
+	Events               []native.Event `json:"events"`
 	Cursor               jsontext.Value `json:"cursor"`
 	Again                bool           `json:"again"`
 }
@@ -86,7 +86,7 @@ func (s *Service) pollNow(ctx context.Context, id string, force bool) error {
 	if force {
 		dueBefore = now.UnixMilli()
 	}
-	if state.Subscription.PolledAt.Valid && state.Subscription.PolledAt.Int64 > dueBefore || !vmbudget.PluginAvailable() {
+	if state.Subscription.PolledAt.Valid && state.Subscription.PolledAt.Int64 > dueBefore || state.pkg.native == nil && !vmbudget.PluginAvailable() {
 		return nil
 	}
 
@@ -116,8 +116,9 @@ func (s *Service) runPoll(ctx context.Context, state subscriptionState, cursor s
 		}
 		return pollEffect{}, errors.New("cannot prepare subscription input")
 	}
-	if s.isBuiltin(state, "email") {
-		return s.pollMail(ctx, state.Subscription, in, cursor)
+	if hooks := state.pkg.native; hooks != nil {
+		page, err := hooks.Poll(ctx, state.Subscription, in.config, in.secrets, cursor)
+		return pollEffect{Events: page.Events, Cursor: page.Cursor, Again: page.Again, save: page.Save}, err
 	}
 	data, err := json.Marshal(pollRequest{
 		Config: in.config, Credentials: credentialHandles(in.secrets), Cursor: jsontext.Value(cmp.Or(cursor.String, "null")),
@@ -250,13 +251,8 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state subscriptionState, 
 		if err := claimPoll(q); err != nil {
 			return err
 		}
-		if effect.resetMailbox {
-			if err := q.ResetMailbox(ctx, state.Subscription.ID); err != nil {
-				return err
-			}
-		}
-		for _, msg := range effect.emails {
-			if err := q.SaveEmail(ctx, msg); err != nil {
+		if effect.save != nil {
+			if err := effect.save(ctx, q); err != nil {
 				return err
 			}
 		}

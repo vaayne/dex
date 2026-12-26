@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 	"uuid"
 
@@ -94,7 +95,7 @@ func NormalizeText(s string) string { return strings.TrimSpace(s) }
 // askQuestion saves a question. An action question also needs a user input as its source, and the
 // action must be allowed now; control runs the action only when the owner approves it.
 func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUserArgs, action *questionAction) (QuestionInfo, error) {
-	text, options, encoded, err := questionText(a, action != nil && action.kind == emailAction)
+	text, options, encoded, err := questionText(a, action != nil && action.kind != deleteAction)
 	if err != nil {
 		return QuestionInfo{}, err
 	}
@@ -119,11 +120,11 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 }
 
 // questionText checks the limits and returns the question, the options, and their JSON.
-func questionText(a AskUserArgs, email bool) (string, []string, string, error) {
-	// Ordinary questions use one line. The Owner must see all email line breaks.
+func questionText(a AskUserArgs, preserveLines bool) (string, []string, string, error) {
+	// Ordinary questions use one line. Preserve the complete preview for a plugin action.
 	text := strings.Join(strings.Fields(a.Question), " ")
 	limit := maxQuestion
-	if email {
+	if preserveLines {
 		text = a.Question
 		limit = 16384
 	}
@@ -213,6 +214,19 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 		return answerDecision{}, ErrQuestionClosed
 	}
 	d := answerDecision{Content: answerPrefix + row.Text + "\n" + answer, SourceSubmissionID: row.SourceSubmissionID}
+	if row.Action.Valid && row.Action.String != deleteAction && s.PluginApproval != nil {
+		if action := s.PluginApproval(row.Action.String); action != nil {
+			switch {
+			case !s.UserOrigin(origin) || NormalizeText(answer) != NormalizeText(row.ApproveText.String):
+				d.setOutcome(action.Declined)
+			case s.now().Sub(time.UnixMilli(row.CreatedAt)) >= action.Lifetime:
+				d.setOutcome(action.Expired)
+			default:
+				d.setOutcome(action.Unknown)
+			}
+			return d, nil
+		}
+	}
 	if row.Action.Valid {
 		return d, d.decide(ctx, tx, q, row, answer, s.UserOrigin(origin), reservation, s.now())
 	}

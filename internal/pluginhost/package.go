@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/schema"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 )
 
 const (
@@ -35,18 +36,23 @@ var (
 	toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 )
 
-// Builtin supplies one embedded package without an import from the host to the plugin.
+// Builtin supplies an embedded script or a compiled Go plugin.
 type Builtin struct {
+	Native           *native.Plugin
 	Source           []byte
 	Manifest, Script []byte
 }
 
 type bundle struct {
+	native           *native.Handlers
 	view             api.PluginPackageView
 	manifest, script []byte
 }
 
 func (b Builtin) bundle() (bundle, error) {
+	if b.Native != nil {
+		return validatedBundle(b.Native.Manifest, nil)
+	}
 	if len(b.Manifest) == 0 || len(b.Script) == 0 || len(b.Manifest)+len(b.Script) > maxPackage {
 		return bundle{}, errors.New("package must contain non-empty manifest and script within 5 MiB")
 	}
@@ -57,7 +63,7 @@ func validatedBundle(manifest, script []byte) (bundle, error) {
 	if !utf8.Valid(script) {
 		return bundle{}, errors.New("index.js must be UTF-8")
 	}
-	m, err := parseManifest(manifest)
+	m, err := parseManifest(manifest, script == nil)
 	if err != nil {
 		return bundle{}, err
 	}
@@ -97,8 +103,9 @@ func decodeBase64(encoded string, limit int) ([]byte, error) {
 // Use plain types to enforce unknown-member checks on manifests with OpenAPI unions.
 type eventsManifest api.PluginEventsModule
 
-func parseManifest(data []byte) (api.PluginManifest, error) {
+func parseManifest(data []byte, compiled bool) (api.PluginManifest, error) {
 	var raw struct {
+		Native     *api.NativePluginInfo        `json:"native"`
 		APIVersion api.PluginManifestApiVersion `json:"apiVersion"`
 		Name       string                       `json:"name"`
 		Version    string                       `json:"version"`
@@ -108,7 +115,10 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
 		return api.PluginManifest{}, errors.New("plugin declaration has an invalid or unknown field")
 	}
-	m := api.PluginManifest{ApiVersion: raw.APIVersion, Name: raw.Name, Version: raw.Version, Events: (*api.PluginEventsModule)(raw.Events), Tools: raw.Tools}
+	if compiled != (raw.Native != nil) {
+		return api.PluginManifest{}, errors.New("native metadata requires a compiled plugin")
+	}
+	m := api.PluginManifest{Native: raw.Native, ApiVersion: raw.APIVersion, Name: raw.Name, Version: raw.Version, Events: (*api.PluginEventsModule)(raw.Events), Tools: raw.Tools}
 	if m.ApiVersion != 2 || !pluginName.MatchString(m.Name) || !validKey(m.Version) || len(m.Version) > 64 || m.Events == nil && m.Tools == nil {
 		return m, errors.New("use apiVersion 2, an available lowercase name, a version, and at least one module")
 	}
@@ -137,7 +147,20 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 			}
 		}
 	}
-	return m, checkTools(m)
+	if err := checkTools(m); err != nil {
+		return m, err
+	}
+	if info := m.Native; info != nil {
+		if m.Events == nil || m.Events.Poll == nil || m.Events.Webhook != nil || m.Tools == nil || !validSet(info.BulkTools, func(name string) bool { return findTool(m, name) != nil }) {
+			return m, errors.New("invalid native plugin capabilities")
+		}
+		for _, tool := range m.Tools.Definitions {
+			if info.ToolAccess[tool.Name] == "" {
+				return m, errors.New("missing native tool permissions")
+			}
+		}
+	}
+	return m, nil
 }
 
 func checkModuleConfig(config api.PluginModuleConfig) error {

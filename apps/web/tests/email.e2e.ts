@@ -33,11 +33,15 @@ test("authorizes email tools, shows the frozen message, and sends after Owner ap
   await screen.getByRole("button", "Add Plugin", { exact: true }).tap();
   const addPlugin = screen.getByRole("dialog", "Add Plugin");
   await addPlugin.getByLabel("Built-in plugin", { exact: true }).selectOption({ value: "email" });
+  await expect(addPlugin.getByRole("button", "View builtin/email/plugin.json")).toBeVisible();
   const readScope = "This grants read access only. Each Bot can use only its own email subscriptions.";
   await expect(addPlugin.getByText(readScope, { exact: false })).toBeVisible();
   await addPlugin.getByRole("button", "Install email", { exact: true }).tap();
   await expect(addPlugin).toHaveCount(0);
-  await expect(screen.getByRole("switch", "Enable email", { exact: true })).toBeChecked();
+  const enable = screen.getByRole("switch", "Enable email", { exact: true });
+  await expect(enable).not.toBeChecked();
+  await enable.tap();
+  await expect(enable).toBeChecked();
 
   await screen.getByRole("link", "Open email", { exact: true }).tap();
   await screen.getByText("Plugin settings", { exact: true }).tap();

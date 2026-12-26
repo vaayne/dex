@@ -23,6 +23,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
 
@@ -45,23 +46,7 @@ type webhookEffect struct {
 		Status int    `json:"status"`
 		Body   string `json:"body"`
 	} `json:"response"`
-	Events []triggerEvent `json:"events"`
-}
-
-type triggerEvent struct {
-	Type       string         `json:"type"`
-	ChangeKey  string         `json:"changeKey"`
-	Objects    []event.Object `json:"objects"`
-	Revision   string         `json:"revision"`
-	Title      string         `json:"title"`
-	Summary    string         `json:"summary"`
-	URL        string         `json:"url"`
-	OccurredAt string         `json:"occurredAt"`
-	// Author is upstream data for the Timeline. It grants no right.
-	Author *struct {
-		Login       string `json:"login"`
-		Association string `json:"association"`
-	} `json:"author"`
+	Events []native.Event `json:"events"`
 }
 
 const (
@@ -246,13 +231,13 @@ func (effect webhookEffect) valid() bool {
 }
 
 // normalizeAll checks every Event before any write, so one invalid Event rejects the whole result.
-func normalizeAll(events []triggerEvent, subscription sqlc.EventSubscription, deliveryKey string) ([]event.Event, error) {
+func normalizeAll(events []native.Event, subscription sqlc.EventSubscription, deliveryKey string) ([]event.Event, error) {
 	if deliveryKey != "" && (!validKey(deliveryKey) || strings.ContainsRune(deliveryKey, 0)) {
 		return nil, errors.New("invalid delivery receipt key")
 	}
 	entries := make([]event.Event, len(events))
 	for i, e := range events {
-		entry, err := e.normalize(subscription, deliveryKey)
+		entry, err := normalizeEvent(e, subscription, deliveryKey)
 		if err != nil {
 			return nil, fmt.Errorf("event %d: %w", i, err)
 		}
@@ -261,7 +246,7 @@ func normalizeAll(events []triggerEvent, subscription sqlc.EventSubscription, de
 	return entries, nil
 }
 
-func (e triggerEvent) normalize(subscription sqlc.EventSubscription, deliveryKey string) (event.Event, error) {
+func normalizeEvent(e native.Event, subscription sqlc.EventSubscription, deliveryKey string) (event.Event, error) {
 	if !validType(e.Type) || e.Type == "*" || !validKey(e.ChangeKey) || strings.ContainsRune(e.ChangeKey, 0) {
 		return event.Event{}, errors.New("event requires a type and stable change key")
 	}

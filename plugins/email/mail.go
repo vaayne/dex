@@ -1,4 +1,4 @@
-package pluginhost
+package email
 
 import (
 	"context"
@@ -6,19 +6,21 @@ import (
 	"crypto/x509"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net"
 	"net/mail"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/pluginhost/native"
+
 	"github.com/vaayne/dex/internal/publichttp"
 )
 
-// MailNetwork lets integration tests route both protocols to a local TLS server.
+// Network lets integration tests route both protocols to a local TLS server.
 // The zero value uses public addresses and the system trust store.
-type MailNetwork struct {
+type Network struct {
 	DialContext func(context.Context, string, string) (net.Conn, error)
 	Roots       *x509.CertPool
 }
@@ -34,11 +36,11 @@ type mailAccount struct {
 	From         string `json:"from"`
 }
 
-func mailConfig(cfg api.PluginConfig) (mailAccount, error) {
+func mailConfig(cfg map[string]any) (mailAccount, error) {
 	var a mailAccount
 	raw, err := json.Marshal(cfg)
 	if err != nil || json.Unmarshal(raw, &a, json.RejectUnknownMembers(true)) != nil || !mailAddress(a.From) {
-		return a, invalid("Use a single email address for the sender.")
+		return a, fmt.Errorf("%w: use a single email address for the sender", native.ErrInvalid)
 	}
 	return a, nil
 }
@@ -49,7 +51,7 @@ func mailAddress(value string) bool {
 }
 
 // Protocol clients can change deadlines. Close the socket on cancellation too.
-func (n MailNetwork) connect(ctx context.Context, host string, port int, security string) (net.Conn, *tls.Config, func(), error) {
+func (n Network) connect(ctx context.Context, host string, port int, security string) (net.Conn, *tls.Config, func(), error) {
 	dial := n.DialContext
 	if dial == nil {
 		dial = publichttp.DialContext(&net.Dialer{Timeout: 10 * time.Second})

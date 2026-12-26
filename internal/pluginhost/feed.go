@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/api"
-	"golang.org/x/net/html"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 )
 
 const maxFeedEntries = 900
@@ -108,9 +108,9 @@ func (item xmlFeedEntry) entry(base *url.URL) feedEntry {
 	if item.Content.Type == "xhtml" {
 		content = item.Content.Markup
 	}
-	entry := feedEntry{Title: feedText(item.Title, 200), Content: content}
+	entry := feedEntry{Title: native.ShortText(item.Title, 200), Content: content}
 	for _, source := range []string{item.Summary, item.Description, item.Content.Text} {
-		if entry.Summary = feedText(source, 2000); entry.Summary != "" {
+		if entry.Summary = native.ShortText(source, 2000); entry.Summary != "" {
 			break
 		}
 	}
@@ -157,12 +157,6 @@ func (item xmlFeedEntry) entry(base *url.URL) feedEntry {
 	return entry
 }
 
-func feedText(value string, limit int) string {
-	value = strings.Join(strings.Fields(plainSummary(value)), " ")
-	runes := []rune(value)
-	return string(runes[:min(len(runes), limit)])
-}
-
 func configuredFeedURL(config api.PluginConfig) (*url.URL, error) {
 	raw, _ := config["url"].(string)
 	u, err := url.Parse(raw)
@@ -170,20 +164,4 @@ func configuredFeedURL(config api.PluginConfig) (*url.URL, error) {
 		return nil, errors.New("enter an absolute HTTPS feed URL up to 2048 bytes without credentials or a fragment")
 	}
 	return u, nil
-}
-
-// plainSummary extracts text without interpreting links or loading resources.
-func plainSummary(value string) string {
-	tokens := html.NewTokenizer(strings.NewReader(value))
-	var text strings.Builder
-	for {
-		switch tokens.Next() {
-		case html.ErrorToken:
-			return strings.TrimSpace(text.String())
-		case html.TextToken:
-			text.Write(tokens.Text())
-		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken, html.CommentToken, html.DoctypeToken:
-			continue
-		}
-	}
 }

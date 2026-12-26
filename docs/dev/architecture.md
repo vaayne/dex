@@ -56,7 +56,9 @@ pairings, Events, Tasks, and Questions. `plugins` stores Plugin settings.
 `event_subscriptions` stores subscriptions, `event_batches` stores frozen triage batches,
 and `bot_plugin_tools` stores per-Tool Bot grants. `shared_plugin_tools`
 stores grants for all Bots. `blocked_plugin_tools` stores per-Bot exceptions.
-Dex compiles Plugin source files into memory. Plugins cannot add tables.
+Dex compiles Plugin scripts into memory. Scripts cannot add tables.
+The binary also includes the Go Email plugin. Core migrations define its
+archive tables so the host can commit messages, Events and cursors together.
 
 `internal/event` owns Events and receipts. Event intake commits the Events
 with the poll cursor and matches trusted Monitors. Triage batches enter the

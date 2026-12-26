@@ -1,4 +1,4 @@
-// Package pluginhost installs and runs JS plugins: Events and Tools.
+// Package pluginhost installs and runs script and compiled plugins: Events and Tools.
 // Only the host commits effects.
 package pluginhost
 
@@ -22,10 +22,12 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/event"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/vault"
 	"github.com/vaayne/dex/internal/vmbudget"
 	"github.com/vaayne/dex/plugins"
+	"github.com/vaayne/dex/plugins/email"
 )
 
 // builtinCompileCache caches compiled built-in bundles by source digest so
@@ -35,6 +37,11 @@ var builtinCompileCache sync.Map
 
 // DefaultBuiltins returns the embedded built-in plugins discovered from plugins/.
 func DefaultBuiltins() []Builtin {
+	return append(ScriptBuiltins(), Builtin{Native: email.New(email.Network{})})
+}
+
+// ScriptBuiltins returns the TypeScript plugins embedded in the binary.
+func ScriptBuiltins() []Builtin {
 	files := plugins.Builtins()
 	out := make([]Builtin, 0, len(files))
 	for _, f := range files {
@@ -44,15 +51,14 @@ func DefaultBuiltins() []Builtin {
 }
 
 var (
-	ErrInvalid     = errors.New("invalid plugin request")
-	ErrConflict    = errors.New("plugin configuration changed")
+	ErrInvalid     = native.ErrInvalid
+	ErrConflict    = native.ErrConflict
 	ErrUnavailable = errors.New("the plugin host is unavailable on this platform")
 )
 
 // Service owns the installed packages, event subscriptions, and their runtime.
 type Service struct {
-	MailNetwork            MailNetwork
-	AskEmail               func(context.Context, engine.TaskContext, string, string) error
+	AskApproval            func(context.Context, engine.TaskContext, string, string, string) error
 	logs                   pluginLogs
 	data                   *DataStore
 	EventSessionModelReady func(context.Context, string, int64) error
@@ -154,6 +160,25 @@ func New(ctx context.Context, conn *sql.DB, events *event.Service, credentials *
 		if _, exists := s.builtins[name]; exists {
 			_ = s.Close()
 			return nil, fmt.Errorf("duplicate built-in plugin %q", name)
+		}
+		if b.Native != nil {
+			handlers := b.Native.Bind(native.Host{
+				Queries: s.q,
+				Credentials: func(ctx context.Context, sub sqlc.EventSubscription) (map[string]any, map[string]string, error) {
+					if sub.PluginName != name {
+						return nil, nil, ErrConflict
+					}
+					in, err := s.prepare(ctx, subscriptionState{Subscription: sub, pkg: &pkg})
+					return in.config, in.secrets, err
+				},
+				Ask: func(ctx context.Context, call engine.TaskContext, preview, payload string) error {
+					if s.AskApproval == nil {
+						return ErrUnavailable
+					}
+					return s.AskApproval(ctx, call, name, preview, payload)
+				},
+			})
+			pkg.native = &handlers
 		}
 		s.builtins[name] = &pkg
 	}
@@ -366,4 +391,11 @@ func (s *Service) subscriptionState(ctx context.Context, id string) (subscriptio
 
 func (s *Service) isBuiltin(state subscriptionState, name string) bool {
 	return state.Subscription.PluginName == name && state.pkg == s.builtins[name]
+}
+
+func (s *Service) Approval(name string) *native.Approval {
+	if p := s.builtins[name]; p != nil && p.native != nil {
+		return &p.native.Approval
+	}
+	return nil
 }

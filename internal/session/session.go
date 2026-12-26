@@ -20,10 +20,10 @@ import (
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db"
-
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 	tasksvc "github.com/vaayne/dex/internal/task"
@@ -131,7 +131,7 @@ const titleLength = 60
 
 // Service stores receipts and projects native execution outcomes.
 type Service struct {
-	SendEmail            func(context.Context, sqlc.Question) string
+	PluginApproval       func(string) *native.Approval
 	q                    *sqlc.Queries
 	engine               *engine.Bots
 	cliMCP               *engine.CLIMCP
@@ -983,7 +983,7 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		return err
 	}
 	if s.ownerInput(current) && strings.HasPrefix(current.Content, answerPrefix) {
-		if err := s.deliverEmail(ctx, &current); err != nil {
+		if err := s.runApprovedAction(ctx, &current); err != nil {
 			return err
 		}
 	}

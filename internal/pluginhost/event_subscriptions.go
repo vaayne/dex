@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"math"
 	"strings"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 )
 
 func (s *Service) ListEventSubscriptions(ctx context.Context, _ api.ListEventSubscriptionsRequestObject) (api.ListEventSubscriptionsResponseObject, error) {
@@ -229,18 +231,9 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	if err := checkConfig(m.Events.Config.Schema, settings.Config); err != nil {
 		return out, invalid(err.Error())
 	}
-	var emailAccount mailAccount
-	if pkg == s.builtins["email"] {
-		account, err := mailConfig(settings.Config)
-		if err != nil {
+	if pkg.native != nil {
+		if err := pkg.native.Validate(settings.Config, previous); err != nil {
 			return out, err
-		}
-		emailAccount = account
-		if id != "" {
-			var prior mailAccount
-			if json.Unmarshal([]byte(previous.Config), &prior) != nil || prior != account {
-				return out, invalid("Create a new subscription to change the mail account or servers.")
-			}
 		}
 	}
 	if pkg == s.builtins["rss"] {
@@ -287,19 +280,18 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	if err != nil {
 		return out, err
 	}
-	var quietBoundary *mailBoundary
-	if pkg == s.builtins["email"] && id != "" {
+	var updateCursor native.CursorUpdate
+	if pkg.native != nil && id != "" {
 		wasNotifying := previous.Enabled != 0 && previous.Mode != "collect"
 		notifying := settings.Enabled && mode != "collect"
 		if !wasNotifying && notifying {
 			if pluginEnabled == 0 && !enableBuiltin {
-				return out, invalid("enable the email plugin before turning on notifications")
+				return out, invalid("enable the plugin before turning on notifications")
 			}
-			boundary, err := s.probeMailBoundary(ctx, previous, pluginEnabled, emailAccount)
+			updateCursor, err = s.probeNotifications(ctx, previous, pluginEnabled, pkg.native)
 			if err != nil {
 				return out, err
 			}
-			quietBoundary = &boundary
 		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -343,7 +335,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 					return out, err
 				}
 			}
-			if _, err := q.EnsureInstalledPlugin(ctx, plugin); err != nil {
+			if _, err := ensureInstalled(ctx, q, m); err != nil {
 				return out, err
 			}
 		}
@@ -381,9 +373,9 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 	} else {
-		mailChanged := pkg == s.builtins["email"] && (previous.Mode == "collect") != (mode == "collect")
+		modeChanged := pkg.native != nil && (previous.Mode == "collect") != (mode == "collect")
 		feedChanged := pkg == s.builtins["rss"] && (target != previous.NotifyBotID || previous.Mode == "collect" && mode == "realtime" || previous.Mode == "realtime" && mode == "collect")
-		if mailChanged || feedChanged {
+		if modeChanged || feedChanged {
 			// Never retry a frozen batch under another Bot or replay a collection gap.
 			if err := q.RetireNotificationBatch(ctx, sqlc.RetireNotificationBatchParams{SubscriptionID: id, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
 				return out, err
@@ -399,8 +391,8 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		if err != nil {
 			return out, err
 		}
-		if quietBoundary != nil {
-			cursor, err := quietMailCursor(previous.PollCursor, subscription.PollCursor, *quietBoundary)
+		if updateCursor != nil {
+			cursor, err := updateCursor(subscription.PollCursor)
 			if err != nil {
 				return out, err
 			}
@@ -429,44 +421,40 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	return s.subscriptionView(ctx, subscription)
 }
 
-// probeMailBoundary drops the caller's write lock for IMAP and returns with it held.
-func (s *Service) probeMailBoundary(ctx context.Context, previous sqlc.EventSubscription, pluginEnabled int64, account mailAccount) (mailBoundary, error) {
-	secrets, err := s.subscriptionSecrets(ctx, previous.ID)
+// Release the write lock for network I/O. Check for stale settings before committing.
+func (s *Service) probeNotifications(ctx context.Context, previous sqlc.EventSubscription, pluginEnabled int64, hooks *native.Handlers) (native.CursorUpdate, error) {
+	before, err := s.subscriptionSecrets(ctx, previous.ID)
 	if err != nil {
-		return mailBoundary{}, err
+		return nil, err
 	}
-	password := secrets["password"]
-	if password == "" {
-		return mailBoundary{}, invalid("set the mailbox password before enabling notifications")
-	}
-	boundary, err := func() (mailBoundary, error) {
+	update, err := func() (native.CursorUpdate, error) {
 		s.mu.Unlock()
 		defer s.mu.Lock()
-		return s.readMailBoundary(ctx, account, password)
+		return hooks.Notifications(ctx, previous, before)
 	}()
 	if err != nil {
-		return mailBoundary{}, invalid("cannot read the mailbox before enabling notifications")
+		return nil, err
 	}
 	current, err := s.q.GetEventSubscription(ctx, previous.ID)
 	if err != nil {
-		return mailBoundary{}, err
+		return nil, err
 	}
 	if current.Generation != previous.Generation || current.Enabled != previous.Enabled || current.Mode != previous.Mode ||
 		current.PluginName != previous.PluginName || current.BotID != previous.BotID || current.Config != previous.Config {
-		return mailBoundary{}, ErrConflict
+		return nil, ErrConflict
 	}
 	installed, err := s.q.GetInstalledPlugin(ctx, current.PluginName)
 	if err != nil {
-		return mailBoundary{}, err
+		return nil, err
 	}
-	secrets, err = s.subscriptionSecrets(ctx, current.ID)
+	secrets, err := s.subscriptionSecrets(ctx, current.ID)
 	if err != nil {
-		return mailBoundary{}, err
+		return nil, err
 	}
-	if installed.Enabled != pluginEnabled || secrets["password"] != password {
-		return mailBoundary{}, ErrConflict
+	if installed.Enabled != pluginEnabled || !maps.Equal(secrets, before) {
+		return nil, ErrConflict
 	}
-	return boundary, nil
+	return update, nil
 }
 
 func (s *Service) DeleteEventSubscription(ctx context.Context, req api.DeleteEventSubscriptionRequestObject) (api.DeleteEventSubscriptionResponseObject, error) {

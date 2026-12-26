@@ -187,10 +187,10 @@ func (s *Service) runTool(ctx context.Context, call engine.TaskContext, pkg *bun
 		slog.ErrorContext(ctx, "prepare plugin tool", "plugin", plugin, "tool", tool, "error", err)
 		return toolResult("Dex could not prepare the plugin tool. "+toolNotRun, true), nil
 	}
-	if pkg == s.builtins["email"] {
-		content, err := s.mailTool(callCtx, call, tool, args)
+	if pkg.native != nil {
+		content, err := pkg.native.Tool(callCtx, call, tool, args)
 		if err != nil || len(content) > maxToolContent {
-			return toolResult("Check mail access, message, arguments and Owner input.", true), nil
+			return toolResult("Check plugin access, arguments and Owner input.", true), nil
 		}
 		if _, err := s.q.GetPluginToolState(callCtx, grant); err != nil {
 			return toolResult("Access changed", true), nil

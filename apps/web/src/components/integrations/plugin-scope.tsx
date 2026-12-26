@@ -34,13 +34,13 @@ export function ScopePicker({
   change,
   pending,
   name,
-  email = name === "email",
+  description,
 }: {
   value: string;
   change: (id: string) => void;
   pending: boolean;
   name?: string;
-  email?: boolean;
+  description?: string;
 }) {
   const bots = useQuery(listBotsOptions());
 
@@ -65,9 +65,7 @@ export function ScopePicker({
         </Select>
       </label>
       <p className="text-muted-foreground">
-        {email
-          ? "This grants read access only. Each Bot can use only its own email subscriptions."
-          : "Bots share tool settings and credentials."}{" "}
+        {description ?? "Bots share tool settings and credentials."}{" "}
         {name
           ? "Applying this choice replaces all individual tool selections. Event subscriptions stay unchanged."
           : "Updates keep existing access."}
@@ -93,10 +91,12 @@ export function ToolAccess({ tools }: { tools: PluginToolsStatus }) {
 
 export function ManageScope({
   name,
+  description,
   tools,
   refresh,
 }: {
   name: string;
+  description?: string;
   tools: PluginToolsStatus;
   refresh: () => Promise<void[]>;
 }) {
@@ -130,6 +130,7 @@ export function ManageScope({
         <>
           <ScopePicker
             name={name}
+            description={description}
             value={choice.botId}
             change={(botId) => setChoice({ ...choice, botId })}
             pending={save.isPending}

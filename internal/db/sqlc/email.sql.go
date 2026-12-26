@@ -7,29 +7,7 @@ package sqlc
 
 import (
 	"context"
-	"database/sql"
 )
-
-const claimApprovedEmail = `-- name: ClaimApprovedEmail :execrows
-UPDATE questions SET approval=NULL WHERE questions.id=?1 AND action='email' AND questions.status='answered'
-AND approval IS NOT NULL AND answer_submission_id=?2 AND outcome=?3
-AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id=?2 AND submissions.status='pending' AND stop_requested=0)
-`
-
-type ClaimApprovedEmailParams struct {
-	ID      string         `json:"id"`
-	Answer  sql.NullString `json:"answer"`
-	Outcome sql.NullString `json:"outcome"`
-}
-
-// Remove the frozen payload before contacting SMTP. A crash leaves the unknown outcome.
-func (q *Queries) ClaimApprovedEmail(ctx context.Context, arg ClaimApprovedEmailParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimApprovedEmail, arg.ID, arg.Answer, arg.Outcome)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
 
 const mailAccounts = `-- name: MailAccounts :many
 SELECT id AS account,name,CAST(json_extract(config,'$.from') AS TEXT) AS sender
@@ -217,32 +195,4 @@ func (q *Queries) SearchMail(ctx context.Context, arg SearchMailParams) ([]Searc
 		return nil, err
 	}
 	return items, nil
-}
-
-const setEmailAnswer = `-- name: SetEmailAnswer :exec
-UPDATE submissions SET content=?1 WHERE id=?2
-`
-
-type SetEmailAnswerParams struct {
-	Content string `json:"content"`
-	ID      string `json:"id"`
-}
-
-func (q *Queries) SetEmailAnswer(ctx context.Context, arg SetEmailAnswerParams) error {
-	_, err := q.db.ExecContext(ctx, setEmailAnswer, arg.Content, arg.ID)
-	return err
-}
-
-const setEmailOutcome = `-- name: SetEmailOutcome :exec
-UPDATE questions SET outcome=?1 WHERE id=?2
-`
-
-type SetEmailOutcomeParams struct {
-	Outcome sql.NullString `json:"outcome"`
-	ID      string         `json:"id"`
-}
-
-func (q *Queries) SetEmailOutcome(ctx context.Context, arg SetEmailOutcomeParams) error {
-	_, err := q.db.ExecContext(ctx, setEmailOutcome, arg.Outcome, arg.ID)
-	return err
 }

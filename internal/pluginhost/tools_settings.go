@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db"
@@ -138,7 +139,11 @@ func (s *Service) botTools(ctx context.Context, botID string) (api.BotPluginTool
 		}
 		for _, tool := range m.Tools.Definitions {
 			ref := api.BotPluginToolRef{Plugin: row.Name, Tool: tool.Name}
-			out.Tools = append(out.Tools, api.BotPluginTool{
+			var access *string
+			if m.Native != nil {
+				access = new(m.Native.ToolAccess[tool.Name])
+			}
+			out.Tools = append(out.Tools, api.BotPluginTool{AccessDescription: access,
 				Plugin: ref.Plugin, Tool: ref.Tool, Description: tool.Description,
 				Enabled: row.Enabled != 0, Selected: selected[ref], Permissions: claims, Identity: identity,
 			})
@@ -163,7 +168,7 @@ func replaceScope(ctx context.Context, q *sqlc.Queries, m api.PluginManifest, sc
 		return err
 	}
 	for _, tool := range m.Tools.Definitions {
-		if m.Name == "email" && (tool.Name == "send" || tool.Name == "reply") {
+		if m.Native != nil && !slices.Contains(m.Native.BulkTools, tool.Name) {
 			continue
 		}
 		if scope.Shared {

@@ -24,15 +24,3 @@ CAST(substr(m.body,1+CAST(@skip AS INTEGER),4096) AS TEXT) AS body,
 CAST(length(m.body) AS INTEGER) AS size
 FROM email_messages m JOIN event_subscriptions s ON s.id=m.account
 WHERE s.plugin_name='email' AND s.enabled=1 AND s.bot_id=@bot AND m.account=@account AND m.message=@message;
-
--- name: ClaimApprovedEmail :execrows
--- Remove the frozen payload before contacting SMTP. A crash leaves the unknown outcome.
-UPDATE questions SET approval=NULL WHERE questions.id=@id AND action='email' AND questions.status='answered'
-AND approval IS NOT NULL AND answer_submission_id=@answer AND outcome=@outcome
-AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id=@answer AND submissions.status='pending' AND stop_requested=0);
-
--- name: SetEmailOutcome :exec
-UPDATE questions SET outcome=@outcome WHERE id=@id;
-
--- name: SetEmailAnswer :exec
-UPDATE submissions SET content=@content WHERE id=@id;

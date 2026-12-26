@@ -245,7 +245,7 @@ func (q *Queries) SearchArchive(ctx context.Context, arg SearchArchiveParams) ([
 const skipCollectedHistory = `-- name: SkipCollectedHistory :exec
 UPDATE event_subscriptions
 SET consumed_seq = max(consumed_seq, coalesce((SELECT max(received_seq) FROM events WHERE subscription_id = ?1), 0))
-WHERE id = ?1 AND plugin_name IN ('rss', 'email')
+WHERE id = ?1
 `
 
 func (q *Queries) SkipCollectedHistory(ctx context.Context, id sql.NullString) error {

@@ -60,6 +60,33 @@ func (q *Queries) AnswerQuestion(ctx context.Context, arg AnswerQuestionParams) 
 	return result.RowsAffected()
 }
 
+const claimApprovedAction = `-- name: ClaimApprovedAction :execrows
+UPDATE questions SET approval=NULL WHERE questions.id=?1 AND action=?2 AND questions.status='answered'
+AND approval IS NOT NULL AND answer_submission_id=?3 AND outcome=?4
+AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id=?3 AND submissions.status='pending' AND stop_requested=0)
+`
+
+type ClaimApprovedActionParams struct {
+	ID      string         `json:"id"`
+	Action  sql.NullString `json:"action"`
+	Answer  sql.NullString `json:"answer"`
+	Outcome sql.NullString `json:"outcome"`
+}
+
+// Remove the frozen payload before running the action. A crash leaves the unknown outcome.
+func (q *Queries) ClaimApprovedAction(ctx context.Context, arg ClaimApprovedActionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimApprovedAction,
+		arg.ID,
+		arg.Action,
+		arg.Answer,
+		arg.Outcome,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const consumeQuestion = `-- name: ConsumeQuestion :exec
 UPDATE questions SET status = 'consumed', settled_at = ?1
 WHERE answer_submission_id = ?2 AND status = 'answered'
@@ -355,4 +382,32 @@ func (q *Queries) ReopenQuestion(ctx context.Context, submissionID sql.NullStrin
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setActionAnswer = `-- name: SetActionAnswer :exec
+UPDATE submissions SET content=?1 WHERE id=?2
+`
+
+type SetActionAnswerParams struct {
+	Content string `json:"content"`
+	ID      string `json:"id"`
+}
+
+func (q *Queries) SetActionAnswer(ctx context.Context, arg SetActionAnswerParams) error {
+	_, err := q.db.ExecContext(ctx, setActionAnswer, arg.Content, arg.ID)
+	return err
+}
+
+const setActionOutcome = `-- name: SetActionOutcome :exec
+UPDATE questions SET outcome=?1 WHERE id=?2
+`
+
+type SetActionOutcomeParams struct {
+	Outcome sql.NullString `json:"outcome"`
+	ID      string         `json:"id"`
+}
+
+func (q *Queries) SetActionOutcome(ctx context.Context, arg SetActionOutcomeParams) error {
+	_, err := q.db.ExecContext(ctx, setActionOutcome, arg.Outcome, arg.ID)
+	return err
 }

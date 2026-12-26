@@ -1941,7 +1941,8 @@ type BotIntegrations struct {
 
 // BotPluginTool defines model for BotPluginTool.
 type BotPluginTool struct {
-	Description string `json:"description"`
+	AccessDescription *string `json:"accessDescription,omitempty"`
+	Description       string  `json:"description"`
 
 	// Enabled The plugin is enabled.
 	Enabled bool `json:"enabled"`
@@ -2706,6 +2707,15 @@ type MonitorUpdate struct {
 // MonitorUpdateAction defines model for MonitorUpdate.Action.
 type MonitorUpdateAction string
 
+// NativePluginInfo defines model for NativePluginInfo.
+type NativePluginInfo struct {
+	AccessDescription string            `json:"accessDescription"`
+	BulkTools         []string          `json:"bulkTools"`
+	DefaultEnabled    bool              `json:"defaultEnabled"`
+	ScopeDescription  string            `json:"scopeDescription"`
+	ToolAccess        map[string]string `json:"toolAccess"`
+}
+
 // NewSession defines model for NewSession.
 type NewSession struct {
 	// Token The access token. `dex token` prints the stored token.
@@ -2839,6 +2849,7 @@ type PluginManifest struct {
 	// Events The event type for which the Owner can create subscriptions.
 	Events  *PluginEventsModule `json:"events,omitempty"`
 	Name    string              `json:"name"`
+	Native  *NativePluginInfo   `json:"native,omitempty"`
 	Tools   *PluginToolsModule  `json:"tools,omitempty"`
 	Version string              `json:"version"`
 }

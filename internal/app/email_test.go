@@ -26,9 +26,11 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/pluginhost"
+	"github.com/vaayne/dex/plugins/email"
 )
 
 type mailCapture struct {
+	fail  *atomic.Bool
 	inbox chan string
 	from  string
 	to    []string
@@ -42,6 +44,9 @@ func (c *mailCapture) Data(r io.Reader) error {
 	data, err := io.ReadAll(r)
 	if err == nil {
 		c.inbox <- c.from + " -> " + strings.Join(c.to, ",") + "\n" + string(data)
+		if c.fail.Swap(false) {
+			return errors.New("lost confirmation")
+		}
 	}
 	return err
 }
@@ -56,12 +61,17 @@ func (c *mailCapture) Auth(string) (sasl.Server, error) {
 }
 
 type mailFixture struct {
-	network   pluginhost.MailNetwork
-	server    *imapmemserver.Server
-	captured  chan string
-	failAt    atomic.Int32
-	imapDials atomic.Int32
-	pauseNext atomic.Pointer[mailSelectGate]
+	failSubmission atomic.Bool
+	network        email.Network
+	server         *imapmemserver.Server
+	captured       chan string
+	failAt         atomic.Int32
+	imapDials      atomic.Int32
+	pauseNext      atomic.Pointer[mailSelectGate]
+}
+
+func (f *mailFixture) builtins() []pluginhost.Builtin {
+	return append(pluginhost.ScriptBuiltins(), pluginhost.Builtin{Native: email.New(f.network)})
 }
 
 type mailSelectGate struct {
@@ -105,12 +115,14 @@ func localMail(t *testing.T) *mailFixture {
 	go func() { _ = im.Serve(inbox) }()
 	t.Cleanup(func() { _ = im.Close() })
 	capture := listen()
-	sm := smtp.NewServer(smtp.BackendFunc(func(*smtp.Conn) (smtp.Session, error) { return &mailCapture{inbox: f.captured}, nil }))
+	sm := smtp.NewServer(smtp.BackendFunc(func(*smtp.Conn) (smtp.Session, error) {
+		return &mailCapture{inbox: f.captured, fail: &f.failSubmission}, nil
+	}))
 	sm.TLSConfig = cert.TLS.Clone()
 	sm.Domain = "example.com"
 	go func() { _ = sm.Serve(capture) }()
 	t.Cleanup(func() { _ = sm.Close() })
-	f.network = pluginhost.MailNetwork{Roots: roots, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+	f.network = email.Network{Roots: roots, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		var dest net.Addr
 		switch addr {
 		case "example.com:993":
@@ -141,7 +153,7 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 	t.Parallel()
 	// Given a real Dex with three inboxes and a local-only SMTP capture server.
 	f := localMail(t)
-	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+	cfg := app.Config{DataDir: t.TempDir(), BuiltinPlugins: f.builtins(), PluginPollCheck: 50 * time.Millisecond}
 	d := startDexWith(t, cfg)
 	conn := controlWriteDB(t, cfg.DataDir)
 	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email"), ToolScope: &api.PluginToolScope{Shared: true}}, nil)
@@ -359,6 +371,15 @@ func TestUserSyncsAndApprovesMail(t *testing.T) {
 	if got := <-f.captured; !strings.Contains(got, "In-Reply-To: <message0@example.org>") || !strings.Contains(got, "Subject: Re: message0") {
 		t.Fatal(got)
 	}
+	// An ambiguous SMTP result consumes the approval even if the Owner sends the answer again.
+	f.failSubmission.Store(true)
+	q = ask("email_send", draft)
+	decide(q, 0, "unconfirmed")
+	d.answer(t, sid, q.ID, q.Options[0], http.StatusConflict)
+	if len(f.captured) != 1 || count(t, conn, "SELECT count(*) FROM questions WHERE id=? AND approval IS NULL", q.ID) != 1 {
+		t.Fatal("failed submission was replayed or retained its payload")
+	}
+	<-f.captured
 	// Then a new UIDVALIDITY clears old keys and rebuilds silently.
 	rebuildInbox(t, work)
 	seedMail(t, work, "replacement", "new baseline")
@@ -423,7 +444,7 @@ func checkMailNotifications(t *testing.T, history string) {
 	t.Helper()
 	// Given a collect subscription with or without a completed poll.
 	f := localMail(t)
-	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+	cfg := app.Config{DataDir: t.TempDir(), BuiltinPlugins: f.builtins(), PluginPollCheck: 50 * time.Millisecond}
 	d := startDexWith(t, cfg)
 	conn := controlWriteDB(t, cfg.DataDir)
 	const base = "/api/settings/events"
@@ -552,7 +573,7 @@ func TestUserKeepsMailCollectionWhenNotificationBoundaryIsUnavailable(t *testing
 	t.Parallel()
 	// Given a completed collect baseline with one new uncollected message.
 	f := localMail(t)
-	cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+	cfg := app.Config{DataDir: t.TempDir(), BuiltinPlugins: f.builtins(), PluginPollCheck: 50 * time.Millisecond}
 	d := startDexWith(t, cfg)
 	conn := controlWriteDB(t, cfg.DataDir)
 	const base = "/api/settings/events"
@@ -613,7 +634,7 @@ func TestUserCannotStartMailNotificationsWhilePluginIsOff(t *testing.T) {
 	t.Parallel()
 	// Given a paused plugin with an enabled collect subscription.
 	f := localMail(t)
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: time.Hour})
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), BuiltinPlugins: f.builtins(), PluginPollCheck: time.Hour})
 	_, a := createMailSubscription(t, d, f)
 	path := "/api/settings/events/" + a.Id
 	settings := api.EventSubscriptionSettings{Name: a.Name, Enabled: true, Config: a.Config}
@@ -660,7 +681,7 @@ func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 			t.Parallel()
 			// Given a collect subscription and an unrelated webhook.
 			f := localMail(t)
-			cfg := app.Config{DataDir: t.TempDir(), PluginMailNetwork: f.network, PluginPollCheck: 50 * time.Millisecond}
+			cfg := app.Config{DataDir: t.TempDir(), BuiltinPlugins: f.builtins(), PluginPollCheck: 50 * time.Millisecond}
 			d := startDexWith(t, cfg)
 			conn := controlWriteDB(t, cfg.DataDir)
 			work, a := createMailSubscription(t, d, f)
@@ -793,11 +814,20 @@ func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 
 func TestUserEnablesBuiltinEmail(t *testing.T) {
 	t.Parallel()
+	// Given a new workspace, the compiled plugin has a read-only declaration.
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
-	// When the Owner installs Email and shares its tools.
+	var source api.PluginSourceFile
+	d.must(t, http.MethodGet, pluginSettings+"/source/file?path=builtin/email/plugin.json", nil, &source)
+	if !source.ReadOnly || !strings.Contains(source.Content, `"defaultEnabled": false`) {
+		t.Fatal("missing opt-in declaration")
+	}
+	// When the Owner installs Email and shares its tools, it stays off until enabled.
 	var installed api.InstalledPlugin
 	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email"), ToolScope: &api.PluginToolScope{Shared: true}}, &installed)
+	if installed.Enabled {
+		t.Fatal("email enabled without consent")
+	}
 	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: true}, nil)
 	d.stop()
 	d = startDex(t, dir, "")
@@ -821,4 +851,22 @@ func TestUserEnablesBuiltinEmail(t *testing.T) {
 			t.Fatal("restart enabled email")
 		}
 	}
+}
+
+func TestUserCannotInstallScriptAsNativeEmail(t *testing.T) {
+	t.Parallel()
+	// Given a script with a valid Tools module, neither a reserved name nor native metadata can grant it compiled handlers.
+	d := startDex(t, t.TempDir(), "")
+	for _, manifest := range []string{
+		strings.Replace(notesToolsManifest, `"notes"`, `"email"`, 1),
+		strings.Replace(notesToolsManifest, `"name":"notes"`, `"name":"notes","native":{"defaultEnabled":true}`, 1),
+	} {
+		files := pluginSourceFixture(manifest, notesToolsScript)
+		status, body := d.call(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Entry: new("index.js"), Files: &files})
+		if status != http.StatusBadRequest {
+			t.Fatalf("script install got %d %s", status, body)
+		}
+	}
+	// A regular script with the same handlers can still be installed.
+	installToolOnlyPlugin(t, d)
 }

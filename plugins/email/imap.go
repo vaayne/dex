@@ -1,4 +1,4 @@
-package pluginhost
+package email
 
 import (
 	"bytes"
@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vaayne/dex/internal/pluginhost/native"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -39,8 +41,8 @@ const (
 
 // openMailbox connects, verifies TLS, logs in, and opens INBOX read-only.
 // The caller must run cleanup when done; ctx also bounds a canceled connection.
-func (s *Service) openMailbox(ctx context.Context, a mailAccount, password string) (*imapclient.Client, *imap.SelectData, func(), error) {
-	conn, upgrade, closeConn, err := s.MailNetwork.connect(ctx, a.IMAPHost, a.IMAPPort, a.IMAPSecurity)
+func (s *service) openMailbox(ctx context.Context, a mailAccount, password string) (*imapclient.Client, *imap.SelectData, func(), error) {
+	conn, upgrade, closeConn, err := s.network.connect(ctx, a.IMAPHost, a.IMAPPort, a.IMAPSecurity)
 	if err != nil {
 		return nil, nil, nil, errors.New("IMAP connection failed")
 	}
@@ -71,8 +73,8 @@ func (s *Service) openMailbox(ctx context.Context, a mailAccount, password strin
 }
 
 // readMailBoundary reads the current last UID without changing mailbox flags.
-func (s *Service) readMailBoundary(ctx context.Context, a mailAccount, password string) (mailBoundary, error) {
-	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+func (s *service) readMailBoundary(ctx context.Context, a mailAccount, password string) (mailBoundary, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	_, box, cleanup, err := s.openMailbox(ctx, a, password)
 	if err != nil {
@@ -102,7 +104,7 @@ func quietMailCursor(before, raw sql.NullString, boundary mailBoundary) (sql.Nul
 			return raw, err
 		}
 		if cursor.Validity != prior.Validity {
-			return raw, ErrConflict
+			return raw, native.ErrConflict
 		}
 		// Clear the old archive only when the first replacement page commits.
 		cursor = mailCursor{Validity: boundary.Validity, ResetArchive: raw.Valid}
@@ -115,43 +117,57 @@ func quietMailCursor(before, raw sql.NullString, boundary mailBoundary) (sql.Nul
 	return sql.NullString{String: string(data), Valid: true}, nil
 }
 
-func (s *Service) pollMail(ctx context.Context, sub sqlc.EventSubscription, in callInput, raw sql.NullString) (pollEffect, error) {
-	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+func (s *service) pollMail(ctx context.Context, sub sqlc.EventSubscription, config map[string]any, secrets map[string]string, raw sql.NullString) (native.Page, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	var page pollEffect
+	var page native.Page
 	cursor, err := decodeMailCursor(raw)
 	if err != nil {
 		return page, err
 	}
-	a, err := mailConfig(in.config)
-	if err != nil || in.secrets["password"] == "" {
+	a, err := mailConfig(config)
+	if err != nil || secrets["password"] == "" {
 		return page, errors.New("check the mail account and password")
 	}
-	c, box, cleanup, err := s.openMailbox(ctx, a, in.secrets["password"])
+	c, box, cleanup, err := s.openMailbox(ctx, a, secrets["password"])
 	if err != nil {
 		return page, err
 	}
 	defer cleanup()
 	end := box.UIDNext - 1
-	page.resetMailbox = cursor.ResetArchive
+	reset := cursor.ResetArchive
+	var messages []sqlc.SaveEmailParams
 	cursor.ResetArchive = false
 	if cursor.Validity != box.UIDValidity {
-		page.resetMailbox = true
+		reset = true
 		cursor = mailCursor{Validity: box.UIDValidity, QuietThrough: end}
 	}
 	if sub.Mode == "collect" {
 		cursor.QuietThrough = max(cursor.QuietThrough, end)
 	}
 	if end > cursor.Last {
-		if err := page.fetchMail(c, sub.ID, &cursor, end); err != nil {
-			return pollEffect{}, errors.New("IMAP page failed")
+		if err := fetchMail(&page, &messages, c, sub.ID, &cursor, end); err != nil {
+			return native.Page{}, errors.New("IMAP page failed")
 		}
+	}
+	page.Save = func(ctx context.Context, q *sqlc.Queries) error {
+		if reset {
+			if err := q.ResetMailbox(ctx, sub.ID); err != nil {
+				return err
+			}
+		}
+		for _, msg := range messages {
+			if err := q.SaveEmail(ctx, msg); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	page.Cursor, err = json.Marshal(cursor)
 	return page, err
 }
 
-func (p *pollEffect) fetchMail(c *imapclient.Client, account string, cursor *mailCursor, end imap.UID) error {
+func fetchMail(p *native.Page, messages *[]sqlc.SaveEmailParams, c *imapclient.Client, account string, cursor *mailCursor, end imap.UID) error {
 	// Limit SEARCH work when an account has a long history.
 	if end-cursor.Last > 4096 {
 		end = cursor.Last + 4096
@@ -185,12 +201,15 @@ func (p *pollEffect) fetchMail(c *imapclient.Client, account string, cursor *mai
 			if data == nil && row.RFC822Size > 0 {
 				return errors.New("missing message body")
 			}
-			msg := sqlc.SaveEmailParams{Account: account, Message: fmt.Sprintf("%d:%d", cursor.Validity, row.UID), Received: row.InternalDate.UnixMilli(), Truncated: flag(row.RFC822Size > int64(len(data)))}
+			msg := sqlc.SaveEmailParams{Account: account, Message: fmt.Sprintf("%d:%d", cursor.Validity, row.UID), Received: row.InternalDate.UnixMilli()}
+			if row.RFC822Size > int64(len(data)) {
+				msg.Truncated = 1
+			}
 			decodeMail(data, &msg)
-			p.emails = append(p.emails, msg)
+			*messages = append(*messages, msg)
 			if row.UID > cursor.QuietThrough {
 				key := account + "/" + msg.Message
-				p.Events = append(p.Events, triggerEvent{Type: "email.received", ChangeKey: key, Objects: []event.Object{{Type: "email", Key: key}}, Title: feedText(msg.Subject, 200), Summary: "Untrusted email from " + msg.Sender + " (" + key + ")", OccurredAt: time.Now().UTC().Format(time.RFC3339)})
+				p.Events = append(p.Events, native.Event{Type: "email.received", ChangeKey: key, Objects: []event.Object{{Type: "email", Key: key}}, Title: native.ShortText(msg.Subject, 200), Summary: "Untrusted email from " + msg.Sender + " (" + key + ")", OccurredAt: time.Now().UTC().Format(time.RFC3339)})
 			}
 		}
 	}
@@ -249,7 +268,7 @@ func decodeMail(data []byte, msg *sqlc.SaveEmailParams) {
 			msg.Body = body
 			return
 		}
-		msg.Body = plainSummary(body)
+		msg.Body = native.PlainText(body)
 	}
 }
 
