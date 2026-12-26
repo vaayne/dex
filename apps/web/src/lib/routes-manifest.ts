@@ -155,10 +155,28 @@ export function resolveRoute(rawPath: string): RouteResolution | null {
   return null;
 }
 
+function isRunnersDesktopRoute(spec: RouteSpec, search: string): boolean {
+  if (spec.id !== "settings-runners" || !search) return false;
+
+  return Boolean(new URLSearchParams(search).get("desktop")?.trim());
+}
+
 export function isSurfacePath(rawPath: string): boolean {
-  return resolveRoute(rawPath)?.spec.owner === "surface";
+  const resolved = resolveRoute(rawPath);
+
+  if (!resolved) return false;
+
+  const { search } = splitPathParts(resolved.path);
+
+  return resolved.spec.owner === "surface" || isRunnersDesktopRoute(resolved.spec, search);
 }
 
 export function isNativeHostPath(rawPath: string): boolean {
-  return resolveRoute(rawPath)?.spec.owner === "native";
+  const resolved = resolveRoute(rawPath);
+
+  if (!resolved) return false;
+
+  const { search } = splitPathParts(resolved.path);
+
+  return resolved.spec.owner === "native" && !isRunnersDesktopRoute(resolved.spec, search);
 }
