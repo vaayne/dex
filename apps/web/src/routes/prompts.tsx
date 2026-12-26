@@ -6,7 +6,7 @@ import {
   listPromptsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { createPrompt, updatePrompt } from "../api/generated/sdk.gen";
-import type { Prompt, PromptInput, PromptSummary, PromptUpdate } from "../api/generated/types.gen";
+import type { Prompt, PromptInput, PromptSummary } from "../api/generated/types.gen";
 import { Confirm } from "../components/confirm";
 import { SettingsDrawer } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
@@ -104,22 +104,13 @@ function ExistingPrompt({ id, close }: { id: string; close: () => void }) {
 }
 
 function PromptForm({ initial, close }: { initial?: Prompt; close: () => void }) {
-  const [edit, setEdit] = useState<{ base: PromptInput; draft: PromptInput }>();
+  const [draft, setDraft] = useState<PromptInput>();
   const saved = { name: initial?.name ?? "", body: initial?.body ?? "" };
-  const draft = edit?.draft ?? saved;
-  const conflict = edit && (edit.base.name !== saved.name || edit.base.body !== saved.body);
+  const value = draft ?? saved;
   const client = useQueryClient();
 
-  function setDraft(next: PromptInput) {
-    setEdit(
-      next.name === saved.name && next.body === saved.body
-        ? undefined
-        : { base: edit?.base ?? saved, draft: next },
-    );
-  }
-
   const save = useMutation({
-    mutationFn: (body: PromptUpdate) =>
+    mutationFn: (body: PromptInput) =>
       initial
         ? updatePrompt({ path: { promptId: initial.id }, body, throwOnError: true })
         : createPrompt({ body, throwOnError: true }),
@@ -127,7 +118,6 @@ function PromptForm({ initial, close }: { initial?: Prompt; close: () => void })
       await invalidatePrompts(client);
       close();
     },
-    onError: () => invalidatePrompts(client),
   });
 
   return (
@@ -139,7 +129,7 @@ function PromptForm({ initial, close }: { initial?: Prompt; close: () => void })
         <Button
           form="prompt-form"
           type="submit"
-          disabled={save.isPending || conflict || !draft.name.trim() || !draft.body.trim()}
+          disabled={save.isPending || !value.name.trim() || !value.body.trim()}
         >
           Save Prompt
         </Button>
@@ -151,17 +141,15 @@ function PromptForm({ initial, close }: { initial?: Prompt; close: () => void })
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (!save.isPending && !conflict) {
-            save.mutate({ ...draft, expected: initial ? (edit?.base ?? saved) : undefined });
-          }
+          if (!save.isPending) save.mutate(value);
         }}
       >
         <label className="flex flex-col gap-1 text-sm">
           Command name
           <Input
             required
-            value={draft.name}
-            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            value={value.name}
+            onChange={(event) => setDraft({ ...value, name: event.target.value })}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
@@ -169,30 +157,11 @@ function PromptForm({ initial, close }: { initial?: Prompt; close: () => void })
           <Textarea
             required
             rows={8}
-            value={draft.body}
-            onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+            value={value.body}
+            onChange={(event) => setDraft({ ...value, body: event.target.value })}
           />
         </label>
-        {conflict ? (
-          <div className="flex flex-col items-start gap-2 text-sm" role="alert">
-            <p>
-              This Prompt changed while you were editing. Loading the saved version discards your unsaved
-              edits.
-            </p>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={save.isPending}
-              onClick={() => {
-                setEdit(undefined);
-                save.reset();
-              }}
-            >
-              Load saved version
-            </Button>
-          </div>
-        ) : null}
-        {save.isError && !conflict ? <Failure title="Could not save Prompt" error={save.error} /> : null}
+        {save.isError ? <Failure title="Could not save Prompt" error={save.error} /> : null}
       </form>
     </SettingsDrawer>
   );

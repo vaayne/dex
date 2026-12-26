@@ -70,6 +70,7 @@ export function SlashMenu({
       ref={list}
       id={id}
       role="listbox"
+      tabIndex={-1}
       aria-label="Commands"
       className="absolute right-0 bottom-full left-0 z-10 mb-2 flex max-h-52 dex-anim-pop-sm flex-col overflow-y-auto overscroll-contain rounded-lg bg-card p-1 shadow-raised"
     >

@@ -7,7 +7,6 @@ package sqlc
 
 import (
 	"context"
-	"database/sql"
 )
 
 const createPrompt = `-- name: CreatePrompt :one
@@ -83,29 +82,17 @@ func (q *Queries) ListPrompts(ctx context.Context) ([]ListPromptsRow, error) {
 }
 
 const updatePrompt = `-- name: UpdatePrompt :one
-UPDATE prompts SET name = ?, body = ?
-WHERE id = ? AND (
-    name = COALESCE(?4, name) AND body = COALESCE(?5, body)
-)
-RETURNING id, name, body
+UPDATE prompts SET name = ?, body = ? WHERE id = ? RETURNING id, name, body
 `
 
 type UpdatePromptParams struct {
-	Name         string         `json:"name"`
-	Body         string         `json:"body"`
-	ID           string         `json:"id"`
-	ExpectedName sql.NullString `json:"expected_name"`
-	ExpectedBody sql.NullString `json:"expected_body"`
+	Name string `json:"name"`
+	Body string `json:"body"`
+	ID   string `json:"id"`
 }
 
 func (q *Queries) UpdatePrompt(ctx context.Context, arg UpdatePromptParams) (Prompt, error) {
-	row := q.db.QueryRowContext(ctx, updatePrompt,
-		arg.Name,
-		arg.Body,
-		arg.ID,
-		arg.ExpectedName,
-		arg.ExpectedBody,
-	)
+	row := q.db.QueryRowContext(ctx, updatePrompt, arg.Name, arg.Body, arg.ID)
 	var i Prompt
 	err := row.Scan(&i.ID, &i.Name, &i.Body)
 	return i, err

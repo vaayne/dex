@@ -38,6 +38,26 @@ func unboundSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool,
 	return !history, err
 }
 
+var errPromptToolCaller = errors.New("saved Prompt tools require a live direct Owner input in Main or an ordinary Session")
+
+// CheckPromptCaller checks the initiating receipt and the Session's ownership.
+func (s *Service) CheckPromptCaller(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) error {
+	c, source, err := liveToolSource(ctx, q, call)
+	if err != nil || !s.ownerInput(source) || source.SessionSenderID.Valid {
+		return errPromptToolCaller
+	}
+	if c.ChannelKey != MainKey && !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+		return errPromptToolCaller
+	}
+	if allowed, err := unboundSession(ctx, q, c); err != nil || !allowed {
+		return cmp.Or(err, errPromptToolCaller)
+	}
+	if taskID, err := taskForInput(ctx, q, source.ID); err != nil || taskID != "" {
+		return cmp.Or(err, errPromptToolCaller)
+	}
+	return nil
+}
+
 func (s *Service) mainOwnerInput(c sqlc.Session, source sqlc.Submission) bool {
 	return c.ChannelKey == MainKey && !c.ParentID.Valid && s.ownerInput(source)
 }

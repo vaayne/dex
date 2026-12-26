@@ -238,6 +238,7 @@ export function Composer({
       if (data.name !== picked.name) throw new Error("Prompt renamed");
 
       onExpandPrompt(data.body + (command?.suffix ?? ""), text);
+      setSelected(undefined);
       area.current?.focus();
     } catch {
       if (!request.signal.aborted) {
