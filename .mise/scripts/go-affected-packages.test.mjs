@@ -11,6 +11,11 @@ const SAMPLE_PACKAGES = [
     Deps: [],
   },
   {
+    ImportPath: "github.com/vaayne/dex/internal/apitypes",
+    Dir: "/repo/internal/apitypes",
+    Deps: [],
+  },
+  {
     ImportPath: "github.com/vaayne/dex/internal/dexoar",
     Dir: "/repo/internal/dexoar",
     TestGoFiles: ["client_test.go"],
@@ -119,6 +124,22 @@ test("direct edits to engine select engine and its test dependents, while api ed
   ]);
   assert.deepEqual(selectAffectedPackages(SAMPLE_PACKAGES, ["api/openapi.yaml"], ROOT), [
     "github.com/vaayne/dex/internal/server",
+  ]);
+  const withWasmClient = [
+    ...SAMPLE_PACKAGES,
+    {
+      ImportPath: "github.com/vaayne/dex/apps/native/client",
+      Dir: "/repo/apps/native/client",
+      TestGoFiles: ["client_test.go"],
+      Deps: ["github.com/vaayne/dex/internal/apitypes"],
+    },
+  ];
+  assert.deepEqual(selectAffectedPackages(withWasmClient, ["api/openapi.yaml"], ROOT), [
+    "github.com/vaayne/dex/apps/native/client",
+    "github.com/vaayne/dex/internal/server",
+  ]);
+  assert.deepEqual(selectAffectedPackages(withWasmClient, ["api/apitypes-overlay.yaml"], ROOT), [
+    "github.com/vaayne/dex/apps/native/client",
   ]);
 });
 
