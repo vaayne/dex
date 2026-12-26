@@ -45,6 +45,8 @@ type beamFixture struct {
 	exits        map[int]int
 	cancelCount  int
 	ttls         int
+	lastLaunch   string
+	launches     map[string]int
 	failStop     bool
 	failConfirm  bool
 	corruptFrame atomic.Bool
@@ -55,6 +57,8 @@ type beamFixture struct {
 	noExitTool   atomic.Bool
 	dropLaunch   atomic.Bool
 	unknownStop  atomic.Bool
+	terminalOnce atomic.Bool
+	onStop       func(string)
 	expired      map[string]bool
 	loseExit     atomic.Bool
 	outputs      map[int]string
@@ -92,6 +96,9 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		root := f.pods[id]
 		expired := f.expired[id]
+		if op == "status" && r.URL.RawQuery == "" && f.terminalOnce.Load() {
+			delete(f.expired, id)
+		}
 		f.mu.Unlock()
 		if op == "status" && r.URL.RawQuery == "" && expired {
 			_ = json.MarshalWrite(w, map[string]any{"ok": true, "status": "timeout"})
@@ -122,7 +129,11 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				delete(f.pods, id)
 				f.expired[id] = true
 			}
+			onStop := f.onStop
 			f.mu.Unlock()
+			if onStop != nil {
+				onStop(id)
+			}
 		case "status":
 			if r.URL.RawQuery == "" {
 				f.mu.Lock()
@@ -219,6 +230,12 @@ func (f *beamFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			pid := cmd.Process.Pid
 			reply["pid"] = pid
+			if !body.Wait {
+				f.mu.Lock()
+				f.lastLaunch = id
+				f.launches[id]++
+				f.mu.Unlock()
+			}
 			if body.Wait && !f.asyncTool.Load() {
 				err := cmd.Wait()
 				reply["done"], reply["exitCode"], reply["stdout"] = true, cmd.ProcessState.ExitCode(), stdout.String()
@@ -269,7 +286,7 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	data := t.TempDir()
-	fixture := &beamFixture{root: data, pods: map[string]string{}, exits: map[int]int{}, expired: map[string]bool{}, outputs: map[int]string{}}
+	fixture := &beamFixture{root: data, pods: map[string]string{}, exits: map[int]int{}, expired: map[string]bool{}, outputs: map[int]string{}, launches: map[string]int{}}
 	server := httptest.NewServer(fixture)
 	defer server.Close()
 	to, err := url.Parse(server.URL)
@@ -329,12 +346,14 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	}
 
 	t.Run("keeps command credentials out of the command", func(t *testing.T) {
-		// Given the Runner supplies an inherited marker, request a clean environment.
-		_, err := env.Exec(ctx, []string{"/usr/bin/python3", "-c",
-			"import os; assert 'BEAM_FIXTURE' not in os.environ; assert 'HOME' not in os.environ; assert os.environ.get('REVIEW_TOKEN')"},
-			&durableenv.ShellExecOptions{InheritEnv: new(false), Env: map[string]string{"REVIEW_TOKEN": "beam-review-env-marker"}})
-		if err != nil || fixture.envInCommand.Load() {
-			t.Fatalf("clean environment or command credential leak: %v", err)
+		for _, inherit := range []bool{true, false} {
+			res, err := env.Exec(ctx, []string{"/usr/bin/python3", "-c",
+				"import os,sys; inherit = sys.argv[1] == 'true'; assert ('BEAM_FIXTURE' in os.environ) == inherit; assert ('HOME' in os.environ) == inherit; assert os.environ.get('REVIEW_TOKEN')",
+				strconv.FormatBool(inherit)},
+				&durableenv.ShellExecOptions{InheritEnv: &inherit, Env: map[string]string{"REVIEW_TOKEN": "beam-review-env-marker"}})
+			if err != nil || res.ExitCode != 0 || fixture.envInCommand.Load() {
+				t.Errorf("inherit=%t exit=%d credential in command=%t err=%v", inherit, res.ExitCode, fixture.envInCommand.Load(), err)
+			}
 		}
 	})
 
@@ -514,6 +533,16 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	t.Run("an unsent command preserves the active workspace", func(t *testing.T) {
+		// JSON cannot encode this argument. The gateway must not run it.
+		if _, err := env.Exec(ctx, []string{"/bin/true", string([]byte{0xff})}, nil); err == nil ||
+			strings.Contains(err.Error(), "unconfirmed") {
+			t.Errorf("unsent command outcome was not known: %v", err)
+		}
+		if count, err := env.ReadTextFile(ctx, "no-replay"); err != nil || count != "x" {
+			t.Errorf("unsent command made the workspace unavailable: %q %v", count, err)
+		}
+	})
 	var escapedOutput strings.Builder
 	commandCtx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -572,6 +601,52 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 	if exists, err := overrideEnv.Exists(ctx, "binary"); err != nil || exists {
 		t.Fatalf("the override shared the default workspace: %t %v", exists, err)
 	}
+	t.Run("an override retries cleanup before replacing the lease", func(t *testing.T) {
+		fixture.mu.Lock()
+		fixture.failStop = true
+		fixture.mu.Unlock()
+		defer func() {
+			fixture.mu.Lock()
+			fixture.failStop = false
+			fixture.mu.Unlock()
+		}()
+		fixture.dropLaunch.Store(true)
+		if _, err := overrideEnv.Exec(ctx, "printf x >> override-attempts", nil); err == nil ||
+			!strings.Contains(err.Error(), "unconfirmed") {
+			t.Fatalf("expected an unconfirmed start: %v", err)
+		}
+		fixture.mu.Lock()
+		oldID := fixture.lastLaunch
+		fixture.mu.Unlock()
+		if _, err := override.Env(ctx, "", nil); err == nil || LeaseExpired(override) {
+			t.Fatalf("override reopened before cleanup confirmation: %v", err)
+		}
+		fixture.mu.Lock()
+		fixture.failStop = false
+		fixture.mu.Unlock()
+		if _, err := override.Env(ctx, "", nil); err == nil || !LeaseExpired(override) {
+			t.Fatalf("override lease was not released after cleanup: %v", err)
+		}
+		fixture.mu.Lock()
+		attempts, stopped := fixture.launches[oldID], fixture.expired[oldID]
+		fixture.mu.Unlock()
+		if !stopped || attempts != 1 {
+			t.Fatalf("old override %q: stopped=%t launches=%d", oldID, stopped, attempts)
+		}
+		next, err := m.Open(ctx, "bot-one", "beam-override")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = next.Close(ctx) }()
+		e, err := next.Env(ctx, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := e.Exec(ctx, "test ! -e override-attempts", nil)
+		if err != nil || res.ExitCode != 0 {
+			t.Fatalf("failed command appeared in the replacement: %+v %v", res, err)
+		}
+	})
 	if err := override.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -686,6 +761,8 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
+		fixture.terminalOnce.Store(true)
+		defer fixture.terminalOnce.Store(false)
 		fixture.loseExit.Store(true)
 		_, err = e.Exec(ctx, "printf once", nil)
 		fixture.loseExit.Store(false)
@@ -695,8 +772,47 @@ func TestUserBeamRunnerStreamsAndCancelsCommandsAndReadsWorkspace(t *testing.T) 
 		if _, err := otherEnv.Exec(ctx, "printf never", nil); err == nil {
 			t.Fatal("second handle reused the quarantined container")
 		}
+		row, err := q.GetBot(ctx, "bot-one")
+		if err != nil || row.RunnerSandboxID != "" {
+			t.Errorf("confirmed stop left the binding %q: %v", row.RunnerSandboxID, err)
+		}
 		if _, err := manager().Open(ctx, "bot-one", ""); err != nil {
 			t.Fatal(err)
+		}
+	})
+
+	t.Run("confirmed stop preserves a changed binding", func(t *testing.T) {
+		h, err := m.Open(ctx, "bot-one", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := h.Env(ctx, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const replacementID = "new-binding"
+		fixture.mu.Lock()
+		fixture.onStop = func(string) {
+			_, err := q.SetBotRunnerSandboxID(ctx, sqlc.SetBotRunnerSandboxIDParams{
+				BotID: "bot-one", RunnerID: "beam", SandboxID: replacementID,
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		fixture.mu.Unlock()
+		defer func() {
+			fixture.mu.Lock()
+			fixture.onStop = nil
+			fixture.mu.Unlock()
+		}()
+		fixture.dropLaunch.Store(true)
+		if _, err := e.Exec(ctx, "true", nil); err == nil {
+			t.Fatal("unconfirmed command start succeeded")
+		}
+		row, err := q.GetBot(ctx, "bot-one")
+		if err != nil || row.RunnerSandboxID != replacementID {
+			t.Fatalf("stop cleared a newer binding: %q %v", row.RunnerSandboxID, err)
 		}
 	})
 

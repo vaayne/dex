@@ -76,6 +76,9 @@ func (e *beamExecEnv) Exec(ctx context.Context, command any, opts *durableenv.Sh
 			return err
 		}
 		reply, err := client.start(active, id, "run", args, false, requestEnv)
+		if errors.Is(err, errBeamRequestUnsent) {
+			return err
+		}
 		if err != nil || reply.PID <= 0 {
 			return errors.Join(errors.New("command start and cancellation are unconfirmed in Beam"), err, e.handle.quarantine(ctx))
 		}

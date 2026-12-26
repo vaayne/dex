@@ -38,21 +38,24 @@ func ValidateSandboxEdit(saved, proposed string) error {
 const beamQuarantinePrefix = "!"
 
 type beamHandle struct {
-	client            *beamClient
-	id                string
-	home              string
-	workspace         string
-	ttl               int
-	override          bool
-	gone              atomic.Bool
-	poisoned          atomic.Bool
-	quarantineBinding func(context.Context) error
-	checkBinding      func(context.Context) error
-	reopen            func(context.Context) (*beamHandle, error)
-	latest            atomic.Pointer[beamHandle]
+	client           *beamClient
+	id               string
+	home             string
+	workspace        string
+	ttl              int
+	override         bool
+	gone             atomic.Bool
+	poisoned         atomic.Bool
+	updateQuarantine func(context.Context, bool) error
+	checkBinding     func(context.Context) error
+	reopen           func(context.Context) (*beamHandle, error)
+	latest           atomic.Pointer[beamHandle]
 
 	mu     sync.RWMutex
 	closed bool
+
+	cleanupMu sync.Mutex
+	stopped   bool
 }
 
 func (r *e2bRuntime) beamClient(cfg e2bConfig, spec Spec) *beamClient {
@@ -141,7 +144,12 @@ func (r *e2bRuntime) openBeam(ctx context.Context, botID string, cfg e2bConfig, 
 		h.reopen = func(next context.Context) (*beamHandle, error) {
 			return r.openBeam(next, botID, cfg, spec, false)
 		}
-		h.quarantineBinding = func(cleanup context.Context) error {
+		h.updateQuarantine = func(cleanup context.Context, stopped bool) error {
+			if stopped {
+				return r.q.ClearBotRunnerSandboxID(cleanup, sqlc.ClearBotRunnerSandboxIDParams{
+					BotID: botID, SandboxID: beamQuarantinePrefix + h.id,
+				})
+			}
 			_, err := r.q.QuarantineBotBeamSandbox(cleanup, sqlc.QuarantineBotBeamSandboxParams{
 				BotID: botID, RunnerID: spec.ID, SandboxID: h.id, QuarantinedID: beamQuarantinePrefix + h.id,
 			})
@@ -154,7 +162,9 @@ func (r *e2bRuntime) openBeam(ctx context.Context, botID string, cfg e2bConfig, 
 				return err
 			}
 			if row.RunnerID != spec.ID || row.RunnerSandboxID != h.id {
-				h.gone.Store(true)
+				if !h.poisoned.Load() {
+					h.gone.Store(true)
+				}
 				return fmt.Errorf("%w: this Beam sandbox is no longer bound to the bot", ErrUnavailable)
 			}
 			return nil
@@ -236,6 +246,9 @@ func (h *beamHandle) Close(ctx context.Context) error {
 	if h.closed || h.gone.Load() {
 		return nil
 	}
+	if h.poisoned.Load() {
+		return h.quarantine(ctx)
+	}
 	if err := h.client.stop(ctx, h.id); err != nil {
 		return err
 	}
@@ -251,11 +264,14 @@ func (h *beamHandle) Env(ctx context.Context, cwd string, extraEnv map[string]st
 	if next := h.latest.Load(); next != nil {
 		bound = next
 	}
-	if (bound.gone.Load() || bound.poisoned.Load()) && h.reopen != nil {
-		if bound.poisoned.Load() && !bound.gone.Load() {
-			if err := bound.quarantine(ctx); err != nil {
-				return nil, err
-			}
+	if bound.poisoned.Load() && !bound.gone.Load() {
+		if err := bound.quarantine(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if bound.gone.Load() {
+		if h.reopen == nil {
+			return nil, ErrUnavailable
 		}
 		next, err := h.reopen(ctx)
 		if err != nil {
@@ -333,15 +349,28 @@ func (h *beamHandle) operate(ctx context.Context, run func(context.Context) erro
 // A default binding records this state so a server restart cannot reconnect to it.
 func (h *beamHandle) quarantine(ctx context.Context) error {
 	h.poisoned.Store(true)
+	h.cleanupMu.Lock()
+	defer h.cleanupMu.Unlock()
+	if h.gone.Load() {
+		return nil
+	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	var persistErr error
-	if h.quarantineBinding != nil {
-		persistErr = h.quarantineBinding(cleanup)
+	if h.updateQuarantine != nil {
+		persistErr = h.updateQuarantine(cleanup, false)
 	}
-	stopErr := h.client.stop(cleanup, h.id)
-	if stopErr == nil {
+	if !h.stopped {
+		if err := h.client.stop(cleanup, h.id); err != nil {
+			return errors.Join(persistErr, err)
+		}
+		h.stopped = true
+	}
+	if h.updateQuarantine != nil {
+		persistErr = errors.Join(persistErr, h.updateQuarantine(cleanup, true))
+	}
+	if persistErr == nil {
 		h.gone.Store(true)
 	}
-	return errors.Join(persistErr, stopErr)
+	return persistErr
 }

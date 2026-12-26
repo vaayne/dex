@@ -44,6 +44,8 @@ type beamResponse struct {
 	Data   []byte `json:"data"`
 }
 
+var errBeamRequestUnsent = errors.New("request to Beam was not sent")
+
 var errBeamGone = fmt.Errorf("%w: Beam sandbox does not exist", ErrUnavailable)
 
 func (b *beamClient) request(ctx context.Context, method, endpoint string, payload any) (beamResponse, error) {
@@ -52,16 +54,19 @@ func (b *beamClient) request(ctx context.Context, method, endpoint string, paylo
 	if payload != nil {
 		data, err := json.Marshal(payload)
 		if err != nil {
-			return reply, errors.New("cannot encode Beam request")
+			return reply, fmt.Errorf("%w: cannot encode request", errBeamRequestUnsent)
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, beamOrigin+beamGateway+endpoint, body)
 	if err != nil {
-		return reply, errors.New("invalid Beam request")
+		return reply, fmt.Errorf("%w: invalid request", errBeamRequestUnsent)
 	}
 	req.Header.Set("Authorization", "Bearer "+b.token)
 	req.Header.Set("Content-Type", "application/json")
+	if err := ctx.Err(); err != nil {
+		return reply, errors.Join(errBeamRequestUnsent, err)
+	}
 	res, err := b.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -154,7 +159,7 @@ func beamTerminal(status string) bool {
 func (b *beamClient) start(ctx context.Context, id, op string, args any, wait bool, env map[string]string) (beamResponse, error) {
 	jsonArgs, err := json.Marshal(args)
 	if err != nil {
-		return beamResponse{}, errors.New("cannot encode Beam tool arguments")
+		return beamResponse{}, fmt.Errorf("%w: cannot encode tool arguments", errBeamRequestUnsent)
 	}
 	argv := []string{"/usr/bin/python3", "-I", "-c", beamHelper, op, string(jsonArgs)}
 	for i, s := range argv {
