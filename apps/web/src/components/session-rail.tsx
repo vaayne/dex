@@ -1,23 +1,16 @@
-import {
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-} from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, CheckCheck, ChevronRight, GitBranch, Plus, Search, X } from "lucide-react";
+import { Check, CheckCheck, ChevronRight, GitBranch, Plus } from "lucide-react";
 import type { BoardAttention, Bot, Session, TaskSummary } from "../api/generated/types.gen";
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { botStatus } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
-import { isComposing } from "../lib/keyboard";
 import { playHaptic } from "../lib/native-host";
 import { cancelHoverPrefetch, prefetchSession, scheduleHoverPrefetch } from "../lib/prefetch";
+import { sessionRailShortcutTargets } from "../lib/session-rail";
 import { markSessionsSeen } from "../lib/session-seen";
+import { useShortcutHints } from "../lib/shortcut-hints";
 import { sessionDisplayTitle } from "../lib/session-title";
 import {
   switcherGroups,
@@ -39,14 +32,17 @@ import { BotAvatar } from "./bot-avatar";
 import { useNewSession } from "./bot-navigation";
 import { Failure, Loading } from "./feedback";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
+import { ShortcutBadge } from "./shortcut-badge";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 import { StatusBadge } from "./ui/status-badge";
 
 const groupLabels = { active: "Active", recent: "Recent" } as const;
 
 const linkClass =
-  "dex-switcher-row flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring data-[rail-highlighted=true]:bg-accent data-[rail-highlighted=true]:text-foreground data-[rail-highlighted=true]:ring-1 data-[rail-highlighted=true]:ring-ring/50 disabled:pointer-events-none disabled:opacity-50";
+  "dex-switcher-row flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-sm font-medium outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
+
+const activeRowClass =
+  'relative bg-sidebar-accent font-semibold text-sidebar-accent-foreground ring-1 ring-primary/15 focus-visible:ring-2 focus-visible:ring-ring before:content-[""] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-1 before:rounded-full before:bg-primary';
 
 function rowOptionId(key: string) {
   return `session-rail-option-${key.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
@@ -62,6 +58,8 @@ function RailStatusDot({ meta }: { meta: SwitcherStatusMeta }) {
 
 export type SessionRailProps = {
   open: boolean;
+  drawer?: boolean;
+  onNavigate?: () => void;
   botId: string;
   bot: Bot;
   currentSessionId?: number;
@@ -76,11 +74,14 @@ export type SessionRailProps = {
 
 /**
  * Desktop Chat session rail. It stays in BotPane so a single click switches
- * Sessions without closing the rail, losing the filter, or resetting the list
- * scroll position. BotPane owns its queries and unread refresh.
+ * Sessions without closing the rail or resetting the list scroll position.
+ * On narrow desktop widths, BotPane renders the same component inside a right
+ * drawer. BotPane owns its queries and unread refresh.
  */
 export function SessionRail({
   open,
+  drawer = false,
+  onNavigate,
   botId,
   bot,
   currentSessionId,
@@ -94,12 +95,10 @@ export function SessionRail({
 }: SessionRailProps) {
   const navigate = useNavigate();
   const now = useNow();
+  const showHints = useShortcutHints();
   const botsQuery = useQuery(listBotsOptions());
-  const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [highlight, setHighlight] = useState<string | undefined>();
   const [pendingReadKeys, setPendingReadKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const searchInput = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
   const listId = useId();
@@ -119,21 +118,28 @@ export function SessionRail({
   );
 
   const current = !onMain && currentSessionId !== undefined ? `${botId}:${currentSessionId}` : undefined;
-  const searching = query.trim().length > 0;
-  const view = switcherView(rows, { query, now, recent, current, attentionTasks });
+  const view = switcherView(rows, { query: "", now, recent, current, attentionTasks });
+
+  const shortcutLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+
+    for (const item of sessionRailShortcutTargets(view.groups)) {
+      if (item.target === "session") labels.set(item.key, `⌘⌥${item.slot}`);
+    }
+
+    return labels;
+  }, [view.groups]);
 
   const unreadRows = rows.filter(
     (row) =>
       !pendingReadKeys.has(switcherKey(row)) && switcherUnread(row, switcherSessionState(row, now), recent),
   );
 
-  const hasRows = searching
-    ? view.matches.length > 0
-    : Object.values(view.groups).some((group) => group.length > 0);
-
+  const hasRows = Object.values(view.groups).some((group) => group.length > 0);
   const hasAnySession = rows.length > 0;
 
   const newSession = useNewSession((targetBotId, id) => {
+    onNavigate?.();
     void navigate({
       to: "/b/$botId/s/$sessionId",
       params: { botId: targetBotId, sessionId: String(id) },
@@ -172,81 +178,13 @@ export function SessionRail({
     if (node) node.scrollTop = savedScroll.current;
   }, [open]);
 
-  function selectSearchRow(direction: 1 | -1) {
-    const links = Array.from(scroller.current?.querySelectorAll<HTMLAnchorElement>("[data-rail-row]") ?? []);
-
-    if (!links.length) return;
-
-    const index = links.findIndex((link) => link.dataset.railKey === highlight);
-
-    const next =
-      index < 0
-        ? direction === 1
-          ? 0
-          : links.length - 1
-        : (index + direction + links.length) % links.length;
-
-    const target = links[next];
-
-    if (!target?.dataset.railKey) return;
-
-    setHighlight(target.dataset.railKey);
-    target.scrollIntoView({ block: "nearest" });
-  }
-
-  function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (isComposing(event.nativeEvent)) {
-      // Let the input method consume composition keys. Escape keeps its default
-      // behavior and does not reach the Chat stop-run listener on window.
-      if (event.key === "Escape") event.stopPropagation();
-
-      return;
-    }
-
-    if (event.key === "Escape") {
-      // The rail search owns Escape: it must neither dismiss anything outside
-      // the rail nor reach the Chat stop-run listener on window.
-      event.preventDefault();
-      event.stopPropagation();
-
-      if (query) {
-        setQuery("");
-        setHighlight(undefined);
-      } else {
-        setHighlight(undefined);
-        event.currentTarget.blur();
-      }
-
-      return;
-    }
-
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      selectSearchRow(event.key === "ArrowDown" ? 1 : -1);
-
-      return;
-    }
-
-    if (event.key === "Enter") {
-      const links = Array.from(
-        scroller.current?.querySelectorAll<HTMLAnchorElement>("[data-rail-row]") ?? [],
-      );
-
-      const chosen =
-        links.find((link) => link.dataset.railKey === highlight) ?? (searching ? links[0] : undefined);
-
-      if (!chosen) return;
-      event.preventDefault();
-      chosen.click();
-    }
-  }
-
   function followLink(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
     if (event.currentTarget.pathname === window.location.pathname) event.preventDefault();
 
     playHaptic("selection");
+    onNavigate?.();
   }
 
   function ownerName(session: { botId?: string; botName?: string }) {
@@ -257,11 +195,23 @@ export function SessionRail({
     );
   }
 
+  function sessionBot(session: { botId?: string; botName?: string }) {
+    if (session.botId === undefined || session.botId === botId) return bot;
+
+    return (
+      botsQuery.data?.bots.find((item) => item.id === session.botId) ?? {
+        id: session.botId,
+        name: session.botName ?? session.botId,
+      }
+    );
+  }
+
   function renderRow(
     node: SwitcherNode,
     options?: {
       history?: boolean;
       branch?: { count: number; open: boolean; unread: boolean };
+      shortcut?: string;
     },
   ) {
     const { session } = node;
@@ -274,10 +224,10 @@ export function SessionRail({
     const statusMeta = switcherRowStatus(session, state, signal, attentionTasks);
     const title = sessionDisplayTitle(session);
     const foreign = ownerName(session);
+    const rowBot = sessionBot(session);
     const hoverKey = `rail-session:${key}`;
     const taskKey = switcherTaskKey(node);
     const quiet = Boolean(options?.history && !isCurrent && !statusMeta);
-    const highlighted = highlight === key;
 
     return (
       <div key={key} className="flex min-w-0 items-center gap-0.5">
@@ -287,7 +237,6 @@ export function SessionRail({
           id={rowOptionId(key)}
           data-rail-row=""
           data-rail-key={key}
-          data-rail-highlighted={highlighted ? "true" : undefined}
           aria-current={isCurrent ? "page" : undefined}
           aria-label={[title, statusMeta?.label, foreign].filter(Boolean).join(", ")}
           title={statusMeta ? `${title} · ${statusMeta.label}` : title}
@@ -300,24 +249,35 @@ export function SessionRail({
           className={cn(
             linkClass,
             "group/row dex-nav-row",
-            statusMeta ? "flex-col items-stretch justify-center gap-0.5 py-1.5" : "min-h-9",
+            statusMeta ? "py-1.5" : "min-h-9",
             isCurrent
-              ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+              ? activeRowClass
               : quiet
                 ? "text-muted-foreground hover:text-foreground"
                 : "text-foreground",
           )}
         >
-          {statusMeta ? (
-            <>
-              <span className="flex min-w-0 items-center gap-2">
+          <span className="relative flex size-5 shrink-0 items-center justify-center">
+            <BotAvatar bot={rowBot} size={20} className="size-5 shrink-0 rounded-full" />
+            {statusMeta ? (
+              <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full ring-2 ring-sidebar">
                 <RailStatusDot meta={statusMeta} />
-                <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                  {switcherTime(session.updatedAt, now)}
-                </span>
               </span>
-              <span className="flex min-w-0 items-center gap-1.5 pl-3.5">
+            ) : null}
+          </span>
+          {statusMeta ? (
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+                {options?.shortcut ? (
+                  <ShortcutBadge keys={options.shortcut} />
+                ) : (
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                    {switcherTime(session.updatedAt, now)}
+                  </span>
+                )}
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5">
                 <StatusBadge
                   size="sm"
                   dot={false}
@@ -335,19 +295,23 @@ export function SessionRail({
                   <span className="min-w-0 truncate text-xs text-muted-foreground">{foreign}</span>
                 ) : null}
               </span>
-            </>
+            </span>
           ) : (
             <>
               <span className="min-w-0 flex-1 truncate">{title}</span>
               {taskKey ? (
-                <span className="shrink-0 font-mono text-xs text-muted-foreground/80">{taskKey}</span>
+                <span className="shrink-0 font-mono text-xs text-muted-foreground">{taskKey}</span>
               ) : null}
               {foreign ? (
                 <span className="max-w-16 shrink-0 truncate text-xs text-muted-foreground">{foreign}</span>
               ) : null}
-              <span className="shrink-0 font-mono text-xs text-muted-foreground/75 tabular-nums">
-                {switcherTime(session.updatedAt, now)}
-              </span>
+              {options?.shortcut ? (
+                <ShortcutBadge keys={options.shortcut} />
+              ) : (
+                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                  {switcherTime(session.updatedAt, now)}
+                </span>
+              )}
             </>
           )}
         </Link>
@@ -411,14 +375,14 @@ export function SessionRail({
         className={cn(
           linkClass,
           "dex-nav-row min-h-9",
-          onMain
-            ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-            : "font-medium text-foreground",
+          onMain ? activeRowClass : "font-medium text-foreground",
         )}
       >
-        <BotAvatar bot={bot} className="size-5 shrink-0 rounded-full" />
+        <BotAvatar bot={bot} size={20} className="size-5 shrink-0 rounded-full" />
         <span className="min-w-0 flex-1 truncate">Main chat</span>
-        {mainStatus ? (
+        {showHints ? (
+          <ShortcutBadge keys="⌘⌥1" className="ml-auto" />
+        ) : mainStatus ? (
           <StatusBadge
             size="sm"
             status={mainStatus === "needs" ? "needs_attention" : "working"}
@@ -434,77 +398,40 @@ export function SessionRail({
     <aside
       id="chat-session-rail"
       data-testid="session-rail"
-      aria-label="Session rail"
-      hidden={!open}
+      aria-label="Sessions"
+      hidden={!drawer && !open}
       className={cn(
-        "dex-session-rail flex w-68 shrink-0 flex-col overflow-hidden border-l border-border bg-sidebar",
-        !open && "hidden",
+        "dex-session-rail flex shrink-0 flex-col overflow-hidden bg-sidebar",
+        drawer ? "w-full flex-1 border-l-0" : "w-68 border-l border-border",
+        !drawer && !open && "hidden",
       )}
     >
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-border p-2">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            ref={searchInput}
-            type="search"
-            aria-label="Search sessions in this Bot"
-            aria-controls={listId}
-            aria-activedescendant={highlight ? rowOptionId(highlight) : undefined}
-            placeholder="Search sessions"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setHighlight(undefined);
-            }}
-            onKeyDown={handleSearchKeyDown}
-            onBlur={() => setHighlight(undefined)}
-            className="h-8 pr-8 pl-8 text-sm"
-          />
-          {query ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              aria-label="Clear session search"
-              className="absolute top-1/2 right-0 size-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              onClick={() => {
-                setQuery("");
-                setHighlight(undefined);
-                searchInput.current?.focus();
-              }}
-            >
-              <X aria-hidden className="size-3.5" />
-            </Button>
-          ) : null}
+      <div className="dex-session-rail-header flex h-12 shrink-0 items-center justify-between gap-2 px-2">
+        <h2 className="px-2.5 text-sm font-semibold text-foreground">Sessions</h2>
+        <div className="flex shrink-0 items-center gap-1">
+          {showHints ? <ShortcutBadge keys="⌘N" /> : null}
+          <button
+            type="button"
+            aria-label="New session"
+            title={`New session in ${bot.name} (⌘N)`}
+            disabled={newSession.isPending}
+            onClick={() => newSession.mutate(botId)}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+          >
+            <Plus className="size-3.5" aria-hidden />
+          </button>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          type="button"
-          aria-label="New session"
-          title={`New session in ${bot.name}`}
-          disabled={newSession.isPending}
-          className="h-8 shrink-0 px-2.5"
-          onClick={() => newSession.mutate(botId)}
-        >
-          <Plus aria-hidden /> New
-        </Button>
       </div>
-      {!searching ? (
-        <div data-testid="rail-main" className="shrink-0 border-b border-border/70 px-1.5 py-1">
-          {renderMain()}
-        </div>
-      ) : null}
+      <div data-testid="rail-main" className="shrink-0 px-2 pb-2">
+        {renderMain()}
+      </div>
       <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scroller}
           id={listId}
           role="region"
           aria-label="Session list"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-3"
           onScroll={(event) => {
             if (open) savedScroll.current = event.currentTarget.scrollTop;
           }}
@@ -515,70 +442,67 @@ export function SessionRail({
               <Loading label="Loading sessions" bare rows={4} className="p-1" />
             ) : null}
             {hasRows ? (
-              <nav aria-label="Sessions" className="flex flex-col gap-0.5">
-                {searching
-                  ? view.matches.map((node) => renderRow(node))
-                  : switcherGroups.map((id) => {
-                      const label = groupLabels[id];
-                      const group = view.groups[id];
+              <nav aria-label="Sessions" className="flex flex-col gap-3">
+                {switcherGroups.map((id) => {
+                  const label = groupLabels[id];
+                  const group = view.groups[id];
 
-                      if (!group.length) return null;
+                  if (!group.length) return null;
 
-                      const isHistory = id !== "active";
+                  const isHistory = id !== "active";
 
-                      return (
-                        <section key={id} aria-label={label} className="flex flex-col gap-0.5">
-                          <div className="flex items-center justify-between gap-2 px-2 py-0.5">
-                            <h3
-                              className={cn(
-                                "text-xs font-medium",
-                                isHistory ? "text-muted-foreground/80" : "text-foreground",
-                              )}
-                            >
-                              {label}
-                            </h3>
-                            {id === "active" && unreadRows.length > 0 ? (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                type="button"
-                                disabled={seen.isPending}
-                                className="h-7 gap-1 px-1.5 text-xs text-muted-foreground"
-                                onClick={() => {
-                                  seen.mutate(unreadRows);
-                                }}
-                              >
-                                <CheckCheck aria-hidden /> Mark all read ({unreadRows.length})
-                              </Button>
+                  return (
+                    <section key={id} aria-label={label} className="flex flex-col gap-0.5">
+                      <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-1.5">
+                        <h3
+                          className={cn(
+                            "text-xs font-semibold",
+                            isHistory ? "text-muted-foreground" : "text-foreground",
+                          )}
+                        >
+                          {label}
+                        </h3>
+                        {id === "active" && unreadRows.length > 0 ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            type="button"
+                            disabled={seen.isPending}
+                            className="h-7 gap-1 px-1.5 text-xs text-muted-foreground"
+                            onClick={() => {
+                              seen.mutate(unreadRows);
+                            }}
+                          >
+                            <CheckCheck aria-hidden /> Mark all read ({unreadRows.length})
+                          </Button>
+                        ) : null}
+                      </div>
+                      {group.map(({ root, descendants, unread, expanded: defaultOpen }) => {
+                        const key = switcherKey(root.session);
+                        const branchOpen = expanded[key] ?? defaultOpen;
+
+                        return (
+                          <div key={key}>
+                            {renderRow(root, {
+                              history: isHistory,
+                              branch: { count: descendants.length, open: branchOpen, unread },
+                              shortcut: showHints ? shortcutLabels.get(key) : undefined,
+                            })}
+                            {branchOpen && descendants.length > 0 ? (
+                              <div className="dex-switcher-children ml-3 flex flex-col gap-0.5 border-l border-border pl-2">
+                                {descendants.map((node) => renderRow(node, { history: isHistory }))}
+                              </div>
                             ) : null}
                           </div>
-                          {group.map(({ root, descendants, unread, expanded: defaultOpen }) => {
-                            const key = switcherKey(root.session);
-                            const branchOpen = expanded[key] ?? defaultOpen;
-
-                            return (
-                              <div key={key}>
-                                {renderRow(root, {
-                                  history: isHistory,
-                                  branch: { count: descendants.length, open: branchOpen, unread },
-                                })}
-                                {branchOpen && descendants.length > 0 ? (
-                                  <div className="dex-switcher-children ml-3 flex flex-col gap-0.5 border-l border-border pl-2">
-                                    {descendants.map((node) => renderRow(node, { history: isHistory }))}
-                                  </div>
-                                ) : null}
-                              </div>
-                            );
-                          })}
-                        </section>
-                      );
-                    })}
+                        );
+                      })}
+                    </section>
+                  );
+                })}
               </nav>
             ) : null}
             {!hasRows && !loading && !error ? (
-              <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-                {searching ? "No matching sessions." : "No sessions yet."}
-              </p>
+              <p className="px-2 py-6 text-center text-sm text-muted-foreground">No sessions yet.</p>
             ) : null}
             {newSession.isError ? (
               <Failure title="Could not create session" error={newSession.error} />

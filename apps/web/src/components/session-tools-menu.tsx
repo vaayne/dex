@@ -1,12 +1,22 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { EllipsisVertical } from "lucide-react";
+import { Clock, EllipsisVertical, Files, Maximize2, Minimize2, Monitor, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { useApp } from "../lib/app-state";
+import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { instructionsDirty } from "../lib/instructions";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { Button } from "./ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
+
+const itemClass = "rounded-lg px-2.5 py-1.5";
+const iconClass = "size-4 text-muted-foreground";
 
 /**
  * The unified ••• menu: tools and Bot management only, in one order on every platform.
@@ -16,11 +26,13 @@ export function SessionToolsMenu({
   bot,
   desktopAvailable,
   desktopRunnerName,
+  showReadingWidth = false,
   onToggleDesktop,
 }: {
   bot: Bot;
   desktopAvailable: boolean;
   desktopRunnerName: string;
+  showReadingWidth?: boolean;
   onToggleDesktop: () => void;
 }) {
   const botId = bot.id!;
@@ -28,7 +40,10 @@ export function SessionToolsMenu({
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot);
   const automationFailed = Boolean(bot.activity?.automationFailed);
+  const wide = useChatWidth() === "wide";
   const [open, setOpen] = useState(false);
+
+  const hasTools = showReadingWidth || desktopAvailable;
 
   useNativeBackOverlay(open, () => setOpen(false));
 
@@ -47,31 +62,57 @@ export function SessionToolsMenu({
       >
         <EllipsisVertical aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56 max-sm:[&_[role=menuitem]]:min-h-11">
-        <DropdownMenuItem
-          onClick={() => {
-            setOpen(false);
-            void navigate({ to: "/artifacts", search: { bot: botId } });
-          }}
-        >
-          <span>Artifacts</span>
-        </DropdownMenuItem>
+      <DropdownMenuContent align="end" className="w-52 rounded-xl p-1 max-sm:[&_[role=menuitem]]:min-h-11">
+        {showReadingWidth ? (
+          <DropdownMenuItem
+            className={itemClass}
+            onClick={() => {
+              setOpen(false);
+              toggleChatWidth();
+            }}
+          >
+            {wide ? (
+              <Minimize2 className={iconClass} aria-hidden />
+            ) : (
+              <Maximize2 className={iconClass} aria-hidden />
+            )}
+            <span>{wide ? "Centered width" : "Wide width"}</span>
+          </DropdownMenuItem>
+        ) : null}
         {desktopAvailable ? (
           <DropdownMenuItem
+            className={itemClass}
             onClick={() => {
               setOpen(false);
               onToggleDesktop();
             }}
           >
-            <span>{desktopRunnerName ? `Remote desktop: ${desktopRunnerName}` : "Remote desktop"}</span>
+            <Monitor className={iconClass} aria-hidden />
+            <span>Desktop</span>
+            {desktopRunnerName ? (
+              <span className="ml-auto truncate text-xs text-muted-foreground">{desktopRunnerName}</span>
+            ) : null}
           </DropdownMenuItem>
         ) : null}
+        {hasTools ? <DropdownMenuSeparator /> : null}
         <DropdownMenuItem
+          className={itemClass}
+          onClick={() => {
+            setOpen(false);
+            void navigate({ to: "/artifacts", search: { bot: botId } });
+          }}
+        >
+          <Files className={iconClass} aria-hidden />
+          <span>Artifacts</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className={itemClass}
           onClick={() => {
             setOpen(false);
             void navigate({ to: "/automations", search: { bot: botId } });
           }}
         >
+          <Clock className={iconClass} aria-hidden />
           <span>Automations</span>
           {automationFailed ? (
             <span
@@ -83,11 +124,13 @@ export function SessionToolsMenu({
           ) : null}
         </DropdownMenuItem>
         <DropdownMenuItem
+          className={itemClass}
           onClick={() => {
             setOpen(false);
             void navigate({ to: "/b/$botId/bot", params: { botId } });
           }}
         >
+          <Settings className={iconClass} aria-hidden />
           <span>Bot settings</span>
           {dirty ? (
             <span

@@ -554,9 +554,7 @@ func root(cx *core.Scope) core.Node {
 		}
 		return phase.Get() == online && shellBack != nil && shellBack()
 	}
-	if isMobile {
-		cx.OnBackPressWith(backHandler, core.BackOptions{Takes: canTakeBack})
-	}
+	cx.OnBackPressWith(backHandler, core.BackOptions{Takes: canTakeBack})
 	showWindow := func() {
 		if w := cx.CurrentWindow(); w != nil {
 			w.Focus()
@@ -732,13 +730,13 @@ func root(cx *core.Scope) core.Node {
 							s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
 							host.nativeStore = s.store
 							shell = s
-							shellCanBack = func() bool { return s.artifactViewer.open() || s.webCanGoBack.Get() }
+							shellCanBack = func() bool { return s.artifactViewer.open() || mac || s.webCanGoBack.Get() }
 							shellBack = func() bool {
 								if s.artifactViewer.open() {
 									s.artifactViewer.close()
 									return true
 								}
-								if s.webCanGoBack.Get() {
+								if mac || s.webCanGoBack.Get() {
 									s.sendBack()
 									return true
 								}

@@ -150,19 +150,19 @@ type Service struct {
 	Changes            *change.Broker // Set before use.
 
 	// The database holds work. A wake can coalesce without losing a submission.
-	wake          chan struct{}
-	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
-	cliTurns      sync.Map // execution Ref -> turn cleanup channel
-	applying      sync.Map // session ID -> the worker that applies its queued actions
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	db            *sql.DB
-	monitorFireMu sync.Mutex // one active scheduler batch; SQLite claims survive restart
-	writeMu       sync.Mutex // writer-first control transactions; per bot if throughput matters
-	checkSettings func(context.Context, Settings) error
-	background    *background.Manager
-	tasks         *tasksvc.Service
+	wake            chan struct{}
+	waiting         sync.Map // deduplicates Wait goroutines; PiG owns execution state
+	cliTurns        sync.Map // execution Ref -> turn cleanup channel
+	applying        sync.Map // session ID -> the worker that applies its queued actions
+	ctx             context.Context
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
+	db              *sql.DB
+	monitorFireMu   sync.Mutex // one active scheduler batch; SQLite claims survive restart
+	writeMu         sync.Mutex // writer-first control transactions; per bot if throughput matters
+	resolveSettings func(context.Context, Settings) (Settings, error)
+	background      *background.Manager
+	tasks           *tasksvc.Service
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.

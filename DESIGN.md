@@ -105,10 +105,13 @@ Integrations. Keep Search, the Bots list with live status, and the footer
 with Quota, workspace switching where available, and Settings. On desktop,
 expanded rows share 8px side padding, a 28px first column, and a 10px column
 gap (36px height for Workspace, Quota, and Settings rows; 40px height for Bot
-rows so 32px Bloub avatars breathe). Body text starts 54px from the sidebar's
-inner edge at every sidebar width (180–380). Center icons, provider logos, and
-Bot avatars in the first column and keep the same links in the 52px icon rail
-(40px Bot targets). Style the footer Quota entry as a lightweight borderless
+rows so 32px Bloub avatars breathe). The full-width `Search ⌘K` control sits
+directly above Board in the same alignment grid so macOS traffic lights never
+crowd it. Body text starts 54px from the sidebar's inner edge at every sidebar
+width (180–380). Desktop uses two states (`open` / `collapsed`, toggled with
+`⌘B`); narrow desktop windows (`640–1023px`) open the left navigation drawer
+via `PanelLeft` or `⌘B`. Center icons, provider logos, and Bot avatars in the
+first column (keeping the 52px icon rail only for touch tablets). Style the footer Quota entry as a lightweight borderless
 navigation row (`rounded-lg`, matching Settings) showing the current provider's
 full name and single tightest window summary (hiding the period prefix below
 208px) or `Quota` with a status dot when no provider is scoped. Give tablet
@@ -116,29 +119,37 @@ drawer rows at least 44px touch targets. Anchor the drawer footer below the
 scrolling Bots list. Keep Session navigation out of the left sidebar.
 
 **Session rail and Session Switcher.** On wide desktop Chat (desktop pointer
-input, 1024 px or wider, and a `.dex-main-pane` at least 840 px wide), show a
-272 px right Session rail by default. Keep the header title static and remove
-the desktop title dropdown. The rail pins the current Bot's Main chat, lists
-active trees and recent history, and keeps search, New, unread and running
-signals, child expansion, and mark-read actions. New uses the secondary
-variant. One click switches Sessions and keeps the rail open with its filter
-and scroll position. Collapse or expand the rail from one quiet header button;
-a collapse releases the full width and the explicit local choice survives
-reload. A narrow window, a coarser pointer, another right panel, or less than
-840 px for the pane yields the rail without changing that choice. Keep the
-rail search unfocused on mount. Clear a keyboard highlight when the search
-loses focus. Escape in rail search clears the query, blurs the field, and
-never reaches the Chat stop-run shortcut.
+input, 1024 px or wider, and a main stage beside the left sidebar at least
+840 px wide), show a 272 px right Sessions sidebar by default beside the inset
+`.dex-main-pane` card, matching the outer left sidebar and macOS vibrancy
+surface. Narrow desktop and tablet Chat open the same Sessions list as a right
+slide-over drawer from the symmetric `PanelRight` toggle or `⌘⌥B`. Keep the
+Chat header title static on desktop and tablet (phones keep the two-line
+switcher trigger), with trailing controls ordered `[⋮] [PanelRight]`. The `⋮`
+menu groups concise icon-backed actions (`Wide width` / `Centered width`,
+`Desktop <Runner>`, separator, `Artifacts`, `Automations`, `Bot settings`).
+The Sessions header shows only `Sessions` and a quiet `+` button (no duplicate
+search box). It pins the current Bot's Main chat, leads Main chat and every
+session row with a 20px `BotAvatar` slot so titles share one vertical edge,
+and keeps unread and running signals, child expansion, and mark-read actions.
+One click switches Sessions and keeps the rail open with its scroll position.
+Collapse or expand the rail from `PanelRight` or `⌘⌥B`; a collapse releases
+the full width and the explicit local choice survives reload. A narrow window,
+a coarser pointer, another right panel, or less than 840 px for the stage
+yields the docked rail without changing that choice.
 
-Use the Session Switcher dialog for narrow, tablet, and phone Chat and for
-global search. Open it from the sidebar or `⌘K` to search all Bots, Sessions,
-and workspace pages. Use `⌘J` to open it with the current Bot, and the Chat
-title trigger on narrow or touch layouts. Use All bots on pages outside a
-Bot. Keep the scope selector and search field visible. Focus the field on
-open. Move the highlight with the arrow keys or `Ctrl+N` and `Ctrl+P`. Scroll
-the highlighted row into view. Escape returns focus to the opener. Click the
-Bot avatar or name to return to Main chat. Use `⌘[` and `⌘]` to cycle through
-Sessions in the current Bot.
+Use the Session Switcher dialog for global search and phone Chat. Open it from
+the sidebar or `⌘K` to search all Bots, Sessions, and workspace pages. Use
+`⌘J` to open it with the current Bot, and the Chat title trigger on phone
+layouts. Use All bots on pages outside a Bot. Direct shortcuts switch Bots
+(`⌘1`–`⌘9`) and Sessions (`⌘⌥1`–`⌘⌥9`, with `1` pinned to Main chat). Holding
+`⌘` (or `Ctrl` off Apple platforms) displays matching shortcut hint badges.
+macOS forwards unhandled `Escape` presses from the native shell to Web so
+dialogs and stop-run respond consistently. Keep the scope selector and search
+field visible. Focus the field on open. Move the highlight with the arrow keys
+or `Ctrl+N` and `Ctrl+P`. Scroll the highlighted row into view. Escape returns
+focus to the opener. Click the Bot avatar or name to return to Main chat. Use
+`⌘[` and `⌘]` to cycle through Sessions in the current Bot.
 
 Keep the same controls and row layout in both scopes. Pin the selected Bot's
 Main chat, or use the route Bot in All bots. New starts a Session with that
@@ -767,7 +778,7 @@ sets the order of the shell and workspace changes.
   card selector (`System` / `Light` / `Dark`). Use 44px touch targets on
   Settings pages and 52px touch rows on the Bot Profile `CapabilitiesSection`.
   Show Providers and Runners as compact lists. Keep errors and recovery actions
-  together. Place Quick Connect below each list. Open add and edit forms in
+  together. Place Quick Connect below Providers and inside Add Runner. Open add and edit forms in
   a 480px right drawer. Below 40 rem, use a full-screen sheet.
   Keep Bot defaults and a compact Workspace row in native clients.
 - **Integrations.** Use `Tools | Events | Skills | Secrets` in shared

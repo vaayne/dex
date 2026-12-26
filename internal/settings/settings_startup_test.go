@@ -66,7 +66,7 @@ func TestUserModelChecksDistinguishPendingDiscoveryFromInvalidModels(t *testing.
 	if err := service.CheckModel(t.Context(), "dynamic", "remote"); !errors.Is(err, engine.ErrModelsPending) || errors.Is(err, ErrInvalid) {
 		t.Fatalf("pending model check: %v", err)
 	}
-	if err := service.CheckSession(t.Context(), session.Settings{Provider: "dynamic", ModelID: "remote"}); !errors.Is(err, engine.ErrModelsPending) {
+	if _, err := service.ResolveSession(t.Context(), session.Settings{Provider: "dynamic", ModelID: "remote"}); !errors.Is(err, engine.ErrModelsPending) {
 		t.Fatalf("pending session check: %v", err)
 	}
 	// Static and builtin checks remain usable while unrelated discovery is held.

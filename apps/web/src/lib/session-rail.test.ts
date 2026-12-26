@@ -4,6 +4,7 @@ import {
   parseSessionRailPreference,
   readSessionRailPreference,
   sessionRailFits,
+  sessionRailShortcutTargets,
   sessionRailStorageKey,
   sessionRailVisible,
   writeSessionRailPreference,
@@ -48,4 +49,23 @@ test("session rail visibility requires desktop pointer input, a 840px pane, and 
   expect(
     sessionRailVisible({ desktop: true, paneWidth: 1200, preference: "open", otherPanelOpen: true }),
   ).toBe(false);
+});
+
+test("session rail shortcuts pin Main at slot 1 and cap root sessions at 9", () => {
+  const make = (id: number) => ({
+    root: {
+      session: { id, botId: "default", title: `S${id}`, updatedAt: "", createdAt: "" },
+    },
+  });
+
+  const shortcuts = sessionRailShortcutTargets({
+    active: [make(10), make(11)],
+    recent: [make(12), make(13), make(14), make(15), make(16), make(17), make(18)],
+  });
+
+  expect(shortcuts).toHaveLength(9);
+  expect(shortcuts[0]).toEqual({ slot: 1, target: "main" });
+  expect(shortcuts.slice(1).map((item) => (item.target === "session" ? item.sessionId : -1))).toEqual([
+    10, 11, 12, 13, 14, 15, 16, 17,
+  ]);
 });

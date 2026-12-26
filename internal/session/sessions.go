@@ -32,9 +32,9 @@ const (
 	maxSearchWords  = 6
 )
 
-// ConfigureSessions sets the check that session_new runs on a model that the caller chose.
-func (s *Service) ConfigureSessions(check func(context.Context, Settings) error) {
-	s.checkSettings = check
+// ConfigureSessions sets the resolver for model selections.
+func (s *Service) ConfigureSessions(resolve func(context.Context, Settings) (Settings, error)) {
+	s.resolveSettings = resolve
 }
 
 // turnID is the ID of the input that one tool call sends. A replay of the call computes the same
@@ -256,8 +256,10 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	if settings.ModelID == "" {
 		return Ref{}, ErrNoModel
 	}
-	if (a.Provider != "" || a.ThinkingLevel != "") && s.checkSettings != nil {
-		if err := s.checkSettings(ctx, settings); err != nil {
+	if (a.Provider != "" || a.ThinkingLevel != "") && s.resolveSettings != nil {
+		var err error
+		settings, err = s.resolveSettings(ctx, settings)
+		if err != nil {
 			return Ref{}, err
 		}
 	}

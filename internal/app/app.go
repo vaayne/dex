@@ -466,7 +466,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := telegramSetup.LoadManager(ctx); err != nil {
 		slog.Warn("telegram: could not open the manager credential")
 	}
-	botsService = bot.New(q, conn, channelMu, prefs.CheckModel)
+	botsService = bot.New(q, conn, channelMu, prefs.ResolveModel)
 	botsService.Changes = changes
 	botsService.RunningChannelCount = bots.RunningCount
 	botsService.ResolvePath = native.ResolveProjectPath
@@ -484,7 +484,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		sessions.RetryNow()
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
-	sessions.ConfigureSessions(prefs.CheckSession)
+	sessions.ConfigureSessions(prefs.ResolveSession)
 	var feishuSetup *feishu.SetupService
 	setFeishu := func(botID string, config *feishu.Config) { //nolint:contextcheck // The manager owns the bot lifetime.
 		manager := bots.Bot(botID).Manager

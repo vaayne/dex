@@ -148,11 +148,16 @@ func TestUserGetsMacCommandsAndAppearanceInTheSameWorkspace(t *testing.T) {
 		{"View", "Search…", "search"},
 		{"View", "Sessions…", "switcher"},
 		{"View", "Toggle Sidebar", "toggle-sidebar"},
+		{"View", "Toggle Sessions", "toggle-session-rail"},
 	} {
 		app.ChooseMenu(cmd.menu, cmd.label)
 		if !webCommand(app, "dex-native-command", strconv.Quote(cmd.name)) {
 			t.Errorf("menu did not send %s", cmd.name)
 		}
+	}
+	app.Back()
+	if webCommandCount(app, "dex-native-back", "true") != 1 {
+		t.Fatalf("macOS Back did not reach the ready WebView: count=%d", webCommandCount(app, "dex-native-back", "true"))
 	}
 	for _, mode := range []string{"dark", "light"} {
 		value := strconv.Quote(mode)

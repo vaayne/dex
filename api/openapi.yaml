@@ -1199,6 +1199,22 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/runners/{runnerId}/resources:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    get:
+      operationId: getRunnerResources
+      description: Read one sample from Local or a connected Machine. Counters apply to one connection.
+      responses:
+        "200":
+          description: Available host metrics. Missing fields are unknown.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerResources" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners/{runnerId}/desktop:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
@@ -1264,7 +1280,12 @@ paths:
   /api/models:
     get:
       operationId: listModels
-      description: The models of the providers that have credentials.
+      description: The selectable models. Explicit OAR groups are represented by their first member.
+      parameters:
+        - name: excludeProvider
+          in: query
+          description: Exclude this account before listing choices for a replacement model.
+          schema: { type: string }
       responses:
         "200":
           description: The models.
@@ -5993,12 +6014,41 @@ components:
       required: [domain]
       properties:
         domain: { type: string }
+    RunnerResources:
+      type: object
+      x-go-type: resources.Snapshot
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/runner/resources
+      required: [generation, sampledAt, os, arch, cores]
+      properties:
+        generation: { type: string }
+        sampledAt: {
+          type: integer,
+          format: int64,
+          description: Unix time in milliseconds on the target.,
+        }
+        os: { type: string }
+        arch: { type: string }
+        system: { type: string }
+        processor: { type: string }
+        cores: { type: integer }
+        busyTicks: { type: integer, format: int64 }
+        totalTicks: { type: integer, format: int64 }
+        memoryUsed: { type: integer, format: int64 }
+        memoryTotal: { type: integer, format: int64 }
+        diskFree: { type: integer, format: int64 }
+        diskTotal: { type: integer, format: int64 }
+        receivedBytes: { type: integer, format: int64 }
+        sentBytes: { type: integer, format: int64 }
+
     RunnerStatus:
       type: object
       required: [online]
       properties:
         path: { type: string }
         online: { type: boolean }
+        generation: { type: string }
+        reportsResources: { type: boolean }
         os: { type: string }
         arch: { type: string }
         version: { type: string }
@@ -6640,6 +6690,13 @@ components:
       required: [provider, id, name, reasoning, input, thinkingLevels]
       properties:
         provider: { type: string }
+        groupRuntime:
+          type: string
+          description: OAR runtime of the model group, if grouped.
+        groupMembers:
+          type: array
+          description: Configured account IDs whose saved references use this model choice.
+          items: { type: string }
         id: { type: string }
         name: { type: string }
         reasoning:

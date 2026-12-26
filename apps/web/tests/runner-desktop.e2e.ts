@@ -44,7 +44,7 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
 
     const openDesktop = async (target: Page) => {
       await target.getByRole("button", { name: "More", exact: true }).click();
-      await target.getByRole("menuitem", { name: "Remote desktop: Local", exact: true }).click();
+      await target.getByRole("menuitem", { name: /^Desktop\s*Local$/ }).click();
     };
 
     // Given the desktop entry, when it is opened, then the Tailnet address
@@ -92,7 +92,7 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
     await page.evaluate(() => {
       window.open = () => null;
     });
-    await page.getByRole("button", { name: "Desktop", exact: true }).click();
+    await page.getByRole("button", { name: "Desktop · Local", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Local desktop", exact: true });
     await drawer.getByRole("button", { name: "Open TailRemote Viewer", exact: true }).waitFor();
     await expect
@@ -100,7 +100,7 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
       .toBe("true");
     await drawer.getByRole("button", { name: "Close", exact: true }).click();
     await drawer.waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "Desktop", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Desktop · Local", exact: true }).waitFor();
   } finally {
     await tailnetPopup?.close().catch(() => undefined);
     await directPopup?.close().catch(() => undefined);
