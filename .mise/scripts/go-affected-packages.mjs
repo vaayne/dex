@@ -11,7 +11,10 @@ const EXPLICIT_PREFIXES = [
   { prefix: "packages/dexoar/", pkg: "github.com/vaayne/dex/internal/dexoar" },
 ];
 const EXPLICIT_FILES = new Map([
-  ["api/openapi.yaml", "github.com/vaayne/dex/internal/api"],
+  ["api/openapi.yaml", ["github.com/vaayne/dex/internal/api", "github.com/vaayne/dex/internal/apitypes"]],
+  ["api/oapi-codegen.yaml", ["github.com/vaayne/dex/internal/api"]],
+  ["api/oapi-codegen-types.yaml", ["github.com/vaayne/dex/internal/apitypes"]],
+  ["api/apitypes-overlay.yaml", ["github.com/vaayne/dex/internal/apitypes"]],
 ]);
 
 function normalizePath(p) {
@@ -80,9 +83,9 @@ export function selectAffectedPackages(packages, changedFiles, root) {
       allNonIntegration = true;
       continue;
     }
-    const exactPkg = EXPLICIT_FILES.get(file);
-    if (exactPkg) {
-      direct.add(exactPkg);
+    const exactPkgs = EXPLICIT_FILES.get(file);
+    if (exactPkgs) {
+      for (const pkg of exactPkgs) direct.add(pkg);
       continue;
     }
     let matchedExplicit = false;

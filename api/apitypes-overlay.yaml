@@ -1,0 +1,9 @@
+overlay: 1.0.0
+info:
+  title: Strip server-only x-go-type annotations for wasm-safe internal/apitypes
+  version: 1.0.0
+actions:
+  - target: "$..[?(@['x-go-type'] && @['x-go-type'] != 'jsontext.Value')]['x-go-type']"
+    remove: true
+  - target: "$..[?(@['x-go-type-import'] && @['x-go-type-import'].path != 'encoding/json/jsontext')]['x-go-type-import']"
+    remove: true
