@@ -492,6 +492,97 @@ func (a *workspaceClient) SetProviderGroups(ctx context.Context, groups []apityp
 	return a.doJSON(ctx, http.MethodPut, "/api/settings/provider-groups", groups, nil)
 }
 
+type runnerPairingCode struct {
+	Code            string `json:"code"`
+	TailcatAddress  string `json:"tailcatAddress,omitempty"`
+	InstallerTag    string `json:"installerTag,omitempty"`
+	InstallerSHA256 string `json:"installerSHA256,omitempty"`
+}
+
+func (a *workspaceClient) CreateRunner(ctx context.Context, input apitypes.RunnerInput) (*apitypes.Runner, error) {
+	var out apitypes.Runner
+	err := a.doJSON(ctx, http.MethodPost, "/api/settings/runners", input, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) UpdateRunner(ctx context.Context, runnerID string, input apitypes.RunnerInput) (*apitypes.Runner, error) {
+	var out apitypes.Runner
+	err := a.doJSON(ctx, http.MethodPut, "/api/settings/runners/"+url.PathEscape(runnerID), input, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) DeleteRunner(ctx context.Context, runnerID string) error {
+	return a.doJSON(ctx, http.MethodDelete, "/api/settings/runners/"+url.PathEscape(runnerID), nil, nil)
+}
+
+func (a *workspaceClient) TestRunner(ctx context.Context, runnerID string) (*apitypes.RunnerTestResult, error) {
+	var out apitypes.RunnerTestResult
+	err := a.doJSON(ctx, http.MethodPost, "/api/settings/runners/"+url.PathEscape(runnerID)+"/test", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) ProbeRunner(ctx context.Context, input apitypes.RunnerProbeInput) (*apitypes.RunnerTestResult, error) {
+	var out apitypes.RunnerTestResult
+	err := a.doJSON(ctx, http.MethodPost, "/api/settings/runners/probe", input, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) DiscoverSSHConfig(ctx context.Context) (*apitypes.SshConfigDiscovery, error) {
+	var out apitypes.SshConfigDiscovery
+	err := a.doJSON(ctx, http.MethodGet, "/api/settings/runners/ssh-config", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) IssueRunnerCode(ctx context.Context, runnerID string) (*runnerPairingCode, error) {
+	var out runnerPairingCode
+	err := a.doJSON(ctx, http.MethodPost, "/api/settings/runners/"+url.PathEscape(runnerID)+"/pairing", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) RevokeRunner(ctx context.Context, runnerID string) error {
+	return a.doJSON(ctx, http.MethodDelete, "/api/settings/runners/"+url.PathEscape(runnerID)+"/pairing", nil, nil)
+}
+
+func (a *workspaceClient) ForgetRunnerHostKey(ctx context.Context, runnerID string) error {
+	return a.doJSON(ctx, http.MethodPost, "/api/settings/runners/"+url.PathEscape(runnerID)+"/forget-host-key", nil, nil)
+}
+
+func (a *workspaceClient) GetPreviewSettings(ctx context.Context) (*apitypes.PreviewSettings, error) {
+	var out apitypes.PreviewSettings
+	err := a.doJSON(ctx, http.MethodGet, "/api/settings/preview", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) SetPreviewSettings(ctx context.Context, domain string) (*apitypes.PreviewSettings, error) {
+	var out apitypes.PreviewSettings
+	err := a.doJSON(ctx, http.MethodPut, "/api/settings/preview", apitypes.PreviewSettings{Domain: domain}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (a *workspaceClient) streamSession(ctx context.Context, path string, onEvent func(string, []byte)) error {
 	req, err := a.request(ctx, http.MethodGet, path, nil)
 	if err != nil {

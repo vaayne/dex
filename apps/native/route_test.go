@@ -91,6 +91,16 @@ func TestParseAndFormatRoute(t *testing.T) {
 			canon: "/settings/providers",
 		},
 		{
+			input: "/settings/runners",
+			want:  appRoute{kind: routeSettingsRunners},
+			canon: "/settings/runners",
+		},
+		{
+			input: "/settings/runners?desktop=local",
+			want:  appRoute{kind: routeWebPassthrough, rawPath: "/settings/runners?desktop=local"},
+			canon: "/settings/runners?desktop=local",
+		},
+		{
 			input: "/artifacts?artifact=abc&version=2",
 			want:  appRoute{kind: routeWebPassthrough, rawPath: "/artifacts?artifact=abc&version=2"},
 			canon: "/artifacts?artifact=abc&version=2",

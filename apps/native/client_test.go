@@ -374,3 +374,94 @@ func TestWorkspaceClientProviderAndRunnerMethods(t *testing.T) {
 		t.Fatalf("DeleteProvider: %v", err)
 	}
 }
+
+func TestWorkspaceClientRunnerAdminAndPreviewMethods(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/settings/runners", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"r1","name":"Box","kind":"ssh","config":{"host":"box.test"},"secretSet":false,"createdAt":1,"updatedAt":1}`)
+	})
+	mux.HandleFunc("PUT /api/settings/runners/r1", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"r1","name":"Box2","kind":"ssh","config":{"host":"box.test"},"secretSet":false,"createdAt":1,"updatedAt":2}`)
+	})
+	mux.HandleFunc("DELETE /api/settings/runners/r1", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/settings/runners/r1/test", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true,"platform":"linux"}`)
+	})
+	mux.HandleFunc("POST /api/settings/runners/probe", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true,"platform":"darwin"}`)
+	})
+	mux.HandleFunc("GET /api/settings/runners/ssh-config", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"hosts":[{"alias":"dev"}],"identityFiles":[]}`)
+	})
+	mux.HandleFunc("POST /api/settings/runners/r1/pairing", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"code":"ABCDEFGHIJ0123456789"}`)
+	})
+	mux.HandleFunc("DELETE /api/settings/runners/r1/pairing", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/settings/runners/r1/forget-host-key", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/settings/preview", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"domain":""}`)
+	})
+	mux.HandleFunc("PUT /api/settings/preview", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"domain":"preview.example.com"}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	client := &workspaceClient{origin: srv.URL}
+
+	created, err := client.CreateRunner(t.Context(), apitypes.RunnerInput{Kind: apitypes.RunnerKindSsh, Name: "Box"})
+	if err != nil || created.Id != "r1" {
+		t.Fatalf("CreateRunner = %+v, %v", created, err)
+	}
+	updated, err := client.UpdateRunner(t.Context(), "r1", apitypes.RunnerInput{Kind: apitypes.RunnerKindSsh, Name: "Box2"})
+	if err != nil || updated.Name != "Box2" {
+		t.Fatalf("UpdateRunner = %+v, %v", updated, err)
+	}
+	res, err := client.TestRunner(t.Context(), "r1")
+	if err != nil || !res.Ok {
+		t.Fatalf("TestRunner = %+v, %v", res, err)
+	}
+	prb, err := client.ProbeRunner(t.Context(), apitypes.RunnerProbeInput{Kind: apitypes.RunnerKindSsh})
+	if err != nil || !prb.Ok {
+		t.Fatalf("ProbeRunner = %+v, %v", prb, err)
+	}
+	cfg, err := client.DiscoverSSHConfig(t.Context())
+	if err != nil || len(cfg.Hosts) != 1 || cfg.Hosts[0].Alias != "dev" {
+		t.Fatalf("DiscoverSSHConfig = %+v, %v", cfg, err)
+	}
+	code, err := client.IssueRunnerCode(t.Context(), "r1")
+	if err != nil || code.Code != "ABCDEFGHIJ0123456789" {
+		t.Fatalf("IssueRunnerCode = %+v, %v", code, err)
+	}
+	if err := client.RevokeRunner(t.Context(), "r1"); err != nil {
+		t.Fatalf("RevokeRunner: %v", err)
+	}
+	if err := client.ForgetRunnerHostKey(t.Context(), "r1"); err != nil {
+		t.Fatalf("ForgetRunnerHostKey: %v", err)
+	}
+	if err := client.DeleteRunner(t.Context(), "r1"); err != nil {
+		t.Fatalf("DeleteRunner: %v", err)
+	}
+	prev, err := client.GetPreviewSettings(t.Context())
+	if err != nil || prev.Domain != "" {
+		t.Fatalf("GetPreviewSettings = %+v, %v", prev, err)
+	}
+	savedPrev, err := client.SetPreviewSettings(t.Context(), "preview.example.com")
+	if err != nil || savedPrev.Domain != "preview.example.com" {
+		t.Fatalf("SetPreviewSettings = %+v, %v", savedPrev, err)
+	}
+}

@@ -177,6 +177,9 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 	aboutLoading := core.NewSignal(cx, false)
 	aboutErr := core.NewSignal(cx, "")
 	runnersList := core.NewSignalFunc(cx, []apitypes.Runner(nil), deepEqual)
+	runnersLoading := core.NewSignal(cx, false)
+	runnersErr := core.NewSignal(cx, "")
+	sshConfig := core.NewSignalFunc(cx, (*apitypes.SshConfigDiscovery)(nil), deepEqual)
 	quotas := core.NewSignalFunc(cx, map[string]quotaState{}, nil)
 
 	paletteColor := func(key string, fallback func() core.Color) core.Color {
@@ -369,16 +372,64 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 		if client == nil {
 			return
 		}
+		runnersLoading.Set(true)
+		runnersErr.Set("")
 		go func() {
 			list, err := client.ListRunners(appCtx)
-			if err != nil {
-				return
-			}
 			postCurrent(appCtx, cx, func() {
+				runnersLoading.Set(false)
+				if err != nil {
+					runnersErr.Set(err.Error())
+					return
+				}
 				runnersList.Set(list)
 			})
 		}()
 	}
+
+	refreshSSHConfig := func() {
+		if client == nil {
+			return
+		}
+		go func() {
+			cfg, err := client.DiscoverSSHConfig(appCtx)
+			if err != nil {
+				return
+			}
+			postCurrent(appCtx, cx, func() {
+				sshConfig.Set(cfg)
+			})
+		}()
+	}
+
+	refreshHealth := func() {
+		if client == nil {
+			return
+		}
+		go func() {
+			h, err := client.GetHealth(appCtx)
+			if err != nil {
+				return
+			}
+			postCurrent(appCtx, cx, func() {
+				healthData.Set(h)
+			})
+		}()
+	}
+
+	cx.Effect(func() {
+		if route.Get().kind != routeSettingsRunners || client == nil {
+			return
+		}
+		hasMachine := slices.ContainsFunc(runnersList.Get(), func(r apitypes.Runner) bool {
+			return r.Kind == apitypes.RunnerKindRunner
+		})
+		if !hasMachine {
+			return
+		}
+		stop := cx.AfterFunc(5*time.Second, refreshRunners)
+		cx.Cleanup(func() { stop() })
+	})
 
 	refreshAllQuotas := func() {
 		if client == nil {
@@ -492,6 +543,11 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 			refreshSettings()
 			refreshRunners()
 			refreshAllQuotas()
+		case routeSettingsRunners:
+			refreshRunners()
+			refreshSSHConfig()
+			refreshHealth()
+			refreshSettings()
 		case routeSettingsPrompts:
 			refreshPrompts()
 		case routeSettingsAbout:
@@ -687,7 +743,7 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				switch {
 				case cur.kind == routeTaskDetail:
 					navigateTo(parseRoute("/board"), true)
-				case cur.kind == routeSettingsGeneral || cur.kind == routeSettingsProviders || cur.kind == routeSettingsPrompts || cur.kind == routeSettingsAbout || (cur.kind == routeWebPassthrough && strings.HasPrefix(cur.rawPath, "/settings/")):
+				case cur.kind == routeSettingsGeneral || cur.kind == routeSettingsProviders || cur.kind == routeSettingsRunners || cur.kind == routeSettingsPrompts || cur.kind == routeSettingsAbout || (cur.kind == routeWebPassthrough && strings.HasPrefix(cur.rawPath, "/settings/")):
 					navigateTo(appRoute{kind: routeSettingsIndex}, true)
 				case cur.kind == routeWebPassthrough && cur.botID != "":
 					navigateTo(appRoute{kind: routeChat, botID: cur.botID}, true)
@@ -776,6 +832,9 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 					refreshSettings()
 					refreshRunners()
 					refreshAllQuotas()
+				case cur.kind == routeSettingsRunners:
+					refreshRunners()
+					refreshHealth()
 				case cur.kind == routeSettingsAbout:
 					refreshAbout()
 				case cur.isSettingsRoute():
@@ -1423,6 +1482,216 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 		},
 		Content: func(cx *core.Scope) core.Node {
 			return settings.ProvidersPage(cx, buildProvidersProps())
+		},
+	}
+
+	buildRunnersProps := func() settings.RunnersProps {
+		serverVersion := func() string {
+			if h := healthData.Get(); h != nil {
+				return h.Version
+			}
+			return ""
+		}
+		origin := func() string {
+			if client != nil && client.origin != "" && client.origin != "local" {
+				return client.origin
+			}
+			return ""
+		}
+		return settings.RunnersProps{
+			Mobile:         isMobileLayout.Get,
+			ProviderErrors: providerErrors,
+			OnOpenPath:     handleSurfaceNavigate,
+			Runners:        runnersList.Get,
+			Bots:           bots.Get,
+			Settings:       settingsData.Get,
+			ServerVersion:  serverVersion,
+			Origin:         origin,
+			SSHConfig:      sshConfig.Get,
+			Loading:        runnersLoading.Get,
+			LoadError:      runnersErr.Get,
+			OnRetry:        refreshRunners,
+			OnCreateRunner: func(input apitypes.RunnerInput, done func(*apitypes.Runner, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					saved, err := client.CreateRunner(appCtx, input)
+					postCurrent(appCtx, cx, func() {
+						if err == nil {
+							refreshRunners()
+						}
+						done(saved, err)
+					})
+				}()
+			},
+			OnUpdateRunner: func(id string, input apitypes.RunnerInput, done func(*apitypes.Runner, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					saved, err := client.UpdateRunner(appCtx, id, input)
+					postCurrent(appCtx, cx, func() {
+						if err == nil {
+							refreshRunners()
+						}
+						done(saved, err)
+					})
+				}()
+			},
+			OnDeleteRunner: func(id string, affected []apitypes.Bot, targetRunnerID string, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					for _, user := range affected {
+						bid := botIDValue(user)
+						if bid == "" {
+							continue
+						}
+						fresh, err := client.GetBot(appCtx, bid)
+						if err != nil {
+							postCurrent(appCtx, cx, func() { done(err) })
+							return
+						}
+						rawWD, err := json.Marshal(apitypes.Workdir{RunnerId: targetRunnerID, Path: ""})
+						if err != nil {
+							postCurrent(appCtx, cx, func() { done(err) })
+							return
+						}
+						tl := fresh.ThinkingLevel
+						fbProv, fbModel := fresh.FallbackProvider, fresh.FallbackModelId
+						input := apitypes.BotInput{
+							Name:             cmp.Or(fresh.Name, bid),
+							Provider:         fresh.Provider,
+							ModelId:          fresh.ModelId,
+							ThinkingLevel:    &tl,
+							FallbackProvider: &fbProv,
+							FallbackModelId:  &fbModel,
+							Workdir:          jsontext.Value(rawWD),
+						}
+						if _, err := client.UpdateBot(appCtx, bid, input); err != nil {
+							postCurrent(appCtx, cx, func() { done(err) })
+							return
+						}
+					}
+					err := client.DeleteRunner(appCtx, id)
+					postCurrent(appCtx, cx, func() {
+						refreshRunners()
+						refreshBots(false)
+						done(err)
+					})
+				}()
+			},
+			OnTestRunner: func(id string, done func(*apitypes.RunnerTestResult, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					res, err := client.TestRunner(appCtx, id)
+					postCurrent(appCtx, cx, func() { done(res, err) })
+				}()
+			},
+			OnProbeRunner: func(input apitypes.RunnerProbeInput, done func(*apitypes.RunnerTestResult, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					res, err := client.ProbeRunner(appCtx, input)
+					postCurrent(appCtx, cx, func() { done(res, err) })
+				}()
+			},
+			OnIssueCode: func(id string, done func(*settings.RunnerPairingCode, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					res, err := client.IssueRunnerCode(appCtx, id)
+					var out *settings.RunnerPairingCode
+					if res != nil {
+						out = &settings.RunnerPairingCode{
+							Code:            res.Code,
+							TailcatAddress:  res.TailcatAddress,
+							InstallerTag:    res.InstallerTag,
+							InstallerSHA256: res.InstallerSHA256,
+						}
+					}
+					postCurrent(appCtx, cx, func() { done(out, err) })
+				}()
+			},
+			OnRevokeRunner: func(id string, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					err := client.RevokeRunner(appCtx, id)
+					postCurrent(appCtx, cx, func() {
+						if err == nil {
+							refreshRunners()
+						}
+						done(err)
+					})
+				}()
+			},
+			OnForgetHostKey: func(id string, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					err := client.ForgetRunnerHostKey(appCtx, id)
+					postCurrent(appCtx, cx, func() { done(err) })
+				}()
+			},
+			OnLoadPreview: func(done func(*apitypes.PreviewSettings, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					res, err := client.GetPreviewSettings(appCtx)
+					postCurrent(appCtx, cx, func() { done(res, err) })
+				}()
+			},
+			OnSavePreview: func(domain string, done func(*apitypes.PreviewSettings, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					res, err := client.SetPreviewSettings(appCtx, domain)
+					postCurrent(appCtx, cx, func() { done(res, err) })
+				}()
+			},
+		}
+	}
+
+	settingsRunnersContent := core.Deferred{
+		Chunk: "settings",
+		Fallback: func(_ *core.Scope) core.Node {
+			return core.View{
+				Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{ui.Spinner{}},
+			}
+		},
+		Error: func(cx *core.Scope, err error, retry func()) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12},
+				Children: []core.Node{
+					core.Text{Content: err.Error(), Style: core.Style{FontSize: sizes.Detail}, StyleFunc: ui.Colored(colors.Danger)},
+					ui.Button{Text: locales.Retry(cx), OnPress: retry},
+				},
+			}
+		},
+		Content: func(cx *core.Scope) core.Node {
+			return settings.RunnersPage(cx, buildRunnersProps())
 		},
 	}
 
@@ -2501,6 +2770,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				Then: func(_ *core.Scope) core.Node { return settingsProvidersContent },
 			},
 			core.Show{
+				When: func() bool { return route.Get().kind == routeSettingsRunners },
+				Then: func(_ *core.Scope) core.Node { return settingsRunnersContent },
+			},
+			core.Show{
 				When: func() bool { return route.Get().kind == routeSettingsPrompts },
 				Then: func(_ *core.Scope) core.Node { return settingsPromptsContent },
 			},
@@ -2628,7 +2901,7 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 						return locales.NavBots(cx), appRoute{kind: routeBots}
 					case r.kind == routeTaskDetail:
 						return locales.NavBoard(cx), parseRoute("/board")
-					case r.kind == routeSettingsGeneral || r.kind == routeSettingsProviders || r.kind == routeSettingsPrompts || r.kind == routeSettingsAbout || (r.kind == routeWebPassthrough && strings.HasPrefix(r.rawPath, "/settings/")):
+					case r.kind == routeSettingsGeneral || r.kind == routeSettingsProviders || r.kind == routeSettingsRunners || r.kind == routeSettingsPrompts || r.kind == routeSettingsAbout || (r.kind == routeWebPassthrough && strings.HasPrefix(r.rawPath, "/settings/")):
 						return locales.NavSettings(cx), appRoute{kind: routeSettingsIndex}
 					case r.kind == routeWebPassthrough && r.botID != "":
 						return currentBotName(), appRoute{kind: routeChat, botID: r.botID}
@@ -2644,6 +2917,8 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 						return locales.SettingsGeneral(cx)
 					case routeSettingsProviders:
 						return locales.SettingsProviders(cx)
+					case routeSettingsRunners:
+						return locales.SettingsRunners(cx)
 					case routeSettingsPrompts:
 						return locales.SettingsPrompts(cx)
 					case routeSettingsAbout:
@@ -2945,6 +3220,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				core.Show{
 					When: func() bool { return route.Get().kind == routeSettingsProviders },
 					Then: func(_ *core.Scope) core.Node { return settingsProvidersContent },
+				},
+				core.Show{
+					When: func() bool { return route.Get().kind == routeSettingsRunners },
+					Then: func(_ *core.Scope) core.Node { return settingsRunnersContent },
 				},
 				core.Show{
 					When: func() bool { return route.Get().kind == routeSettingsPrompts },
