@@ -71,7 +71,7 @@ func (h *handler) GetRunnerResources(ctx context.Context, req api.GetRunnerResou
 	if !h.samples.enter(id) {
 		return unavailable, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	result := make(chan resources.Snapshot, 1)
 	go func() {

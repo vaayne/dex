@@ -50,21 +50,8 @@ if [[ "$mode" == changed ]]; then
   fi
   echo "Running incremental Go tests (${#affected[@]} packages):"
   printf '  %s\n' "${affected[@]}"
-  has_db=0
-  rest=()
-  for package in "${affected[@]}"; do
-    if [[ "$package" == github.com/vaayne/dex/internal/db ]]; then
-      has_db=1
-    else
-      rest+=("$package")
-    fi
-  done
-  if [[ "$has_db" == 1 ]]; then
-    phase go test ./internal/db
-  fi
-  if [[ ${#rest[@]} -gt 0 ]]; then
-    phase go test -timeout 10m "${rest[@]}"
-  fi
+  # All incremental tests use the same timeout and run without -race.
+  phase go test -count=1 -timeout 10m "${affected[@]}"
   exit 0
 fi
 
