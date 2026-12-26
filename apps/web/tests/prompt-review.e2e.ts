@@ -162,6 +162,85 @@ test("Edit restores a queued slash message as text and keeps both attachments", 
   }
 });
 
+test("Edit restores an attachment-only message and Enter still inserts a Prompt", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Attachment queue", provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  await createPrompt({ client, body: { name: "brief", body: "Write a short brief" }, throwOnError: true });
+
+  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const path = { botId: bot.id, sessionId: main.id };
+
+  const dir = await mkdtemp(join(tmpdir(), "dex-prompt-queue-"));
+
+  try {
+    // Given an attachment-only message waiting for a running tool.
+    await app.open(`/b/${bot.id}`);
+    await sendMessage({
+      client,
+      path,
+      throwOnError: true,
+      body: {
+        id: randomUUID(),
+        text: `bash ${JSON.stringify({ command: `deadline=$((SECONDS+75)); while test -d '${dir}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done` })}`,
+      },
+    });
+    const running = screen.getByRole("textbox", "Add to this run…");
+    await expect(running).toBeVisible();
+    const picker = browser.locator('[data-composer-root] input[type="file"]');
+    await picker.setInputFiles({ name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("sample") });
+    await screen.getByRole("button", "Choose when to send").click();
+    const queueMode = screen.getByRole("menuitemradio", /^Queue/);
+    await queueMode.click();
+    await queueMode.press("Escape");
+    const queue = screen.getByRole("button", "Queue message", { exact: true });
+    await expect(queue).toBeEnabled();
+    await queue.click();
+    const edit = screen.getByRole("button", "Edit", { exact: true });
+    await expect(edit).toBeVisible();
+    const attachment = screen.getByRole("button", "Remove sample.txt", { exact: true });
+    await expect(attachment).toHaveCount(0);
+
+    // When the Owner restores the attachment and enters a saved command.
+    await edit.click();
+    await expect(attachment).toBeVisible();
+    await expect(running).toHaveValue("");
+    await rm(dir, { recursive: true, force: true });
+    const idle = screen.getByRole("textbox", "Message Attachment queue");
+    await expect(idle).toBeVisible();
+
+    const posts: string[] = [];
+    await browser.route(`**/sessions/${main.id}/{clear,messages}`, (route) => {
+      if (route.request.method === "POST") posts.push(new URL(route.request.url).pathname);
+
+      return route.continue();
+    });
+
+    await idle.fill("/brief");
+    await idle.press("Enter");
+
+    // Then Enter expands the draft and keeps the attachment in the composer.
+    try {
+      await expect(idle).toHaveValue("Write a short brief");
+      await expect(attachment).toBeVisible();
+    } finally {
+      expect(posts).toEqual([]);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("an open Prompt editor follows saves and protects a dirty draft", async ({ app, browser, screen }) => {
   await app.open("/settings/prompts");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });

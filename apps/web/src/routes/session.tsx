@@ -854,9 +854,12 @@ function Session({
           { path: { botId, sessionId, messageId: id } },
           {
             onSuccess: (message) => {
-              draftState.setLiteralText((prior) =>
-                prior.trim() ? `${message.text}\n\n${prior}` : message.text,
-              );
+              if (message.text) {
+                draftState.setLiteralText((prior) =>
+                  prior.trim() ? `${message.text}\n\n${prior}` : message.text,
+                );
+              }
+
               files.restore(message.attachments);
             },
           },
