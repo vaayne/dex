@@ -43,8 +43,12 @@ func TestUnifiedShellKeepsWebSurfaceAliveAcrossNativeAndSurfaceRoutes(t *testing
 	app.WaitFor("id:settings-general-page", 5*time.Second)
 	app.WaitFor("id:settings-tab-bar", 5*time.Second)
 
-	// Clicking a Settings subpage tab returns to the Web Surface with the exact same node ID.
+	// Clicking native Settings subpage tabs switches inside the NSGo Settings shell.
 	app.Press("id:settings-tab-providers")
+	app.WaitFor("id:settings-providers-page", 5*time.Second)
+
+	// Returning to a Web Surface route keeps the exact same node ID mounted.
+	app.Press("id:sidebar-board")
 	app.WaitFor("id:keep-alive-web-surface", 5*time.Second)
 	after := app.FindMounted("id:keep-alive-web-surface")
 	if after == nil || after.ID != initialID {

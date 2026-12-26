@@ -35,7 +35,7 @@ func TestManifestResolvesCanonicalAndLegacyRoutes(t *testing.T) {
 		{"/settings/plugins", "/integrations?section=plugins", RouteOwnerSurface, "integrations"},
 		{"/settings/integrations", "/integrations?section=plugins", RouteOwnerSurface, "integrations"},
 		{"/settings/prompts", "/settings/prompts", RouteOwnerNative, "settings-prompts"},
-		{"/settings/providers", "/settings/providers", RouteOwnerSurface, "settings-providers"},
+		{"/settings/providers", "/settings/providers", RouteOwnerNative, "settings-providers"},
 		{"/settings/runners", "/settings/runners", RouteOwnerSurface, "settings-runners"},
 		{"/settings/about", "/settings/about", RouteOwnerNative, "settings-about"},
 	}

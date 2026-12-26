@@ -87,7 +87,7 @@ func TestParseAndFormatRoute(t *testing.T) {
 		},
 		{
 			input: "/settings/providers",
-			want:  appRoute{kind: routeWebPassthrough, rawPath: "/settings/providers"},
+			want:  appRoute{kind: routeSettingsProviders},
 			canon: "/settings/providers",
 		},
 		{

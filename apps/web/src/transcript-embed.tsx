@@ -79,7 +79,6 @@ const BotIntegrationsPage = lazyRouteComponent(() => import("./routes/skills"), 
 const ChannelPage = lazyRouteComponent(() => import("./routes/channels"), "ChannelPage");
 const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
 const EventPage = lazyRouteComponent(() => import("./routes/event"), "EventPage");
-const ProvidersPage = lazyRouteComponent(() => import("./routes/providers"), "ProvidersPage");
 const RunnersPage = lazyRouteComponent(() => import("./routes/runners"), "RunnersPage");
 
 const ChatRunnerDesktop = lazy(() =>
@@ -1055,7 +1054,8 @@ function createSurfaceRouter(controller: SurfaceController) {
   const providersRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/settings/providers",
-    component: ProvidersPage,
+    beforeLoad: delegateToHost,
+    component: empty,
   });
 
   const runnersRoute = createRoute({

@@ -453,6 +453,45 @@ func (a *workspaceClient) BackupSystemDatabase(ctx context.Context) (*apitypes.S
 	return &out, nil
 }
 
+func (a *workspaceClient) ListRunners(ctx context.Context) ([]apitypes.Runner, error) {
+	var out apitypes.RunnerList
+	err := a.doJSON(ctx, http.MethodGet, "/api/settings/runners", nil, &out)
+	return out.Runners, err
+}
+
+func (a *workspaceClient) ListModelsExcludingProvider(ctx context.Context, excludeProvider string) ([]apitypes.Model, error) {
+	path := "/api/models"
+	if excludeProvider != "" {
+		path += "?excludeProvider=" + url.QueryEscape(excludeProvider)
+	}
+	var out apitypes.ModelList
+	err := a.doJSON(ctx, http.MethodGet, path, nil, &out)
+	return out.Models, err
+}
+
+func (a *workspaceClient) SetProvider(ctx context.Context, providerID string, input apitypes.ProviderInput) (*apitypes.Provider, error) {
+	var out apitypes.Provider
+	err := a.doJSON(ctx, http.MethodPut, "/api/settings/providers/"+url.PathEscape(providerID), input, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) DeleteProvider(ctx context.Context, providerID string) error {
+	return a.doJSON(ctx, http.MethodDelete, "/api/settings/providers/"+url.PathEscape(providerID), nil, nil)
+}
+
+func (a *workspaceClient) ListProviderModels(ctx context.Context, input apitypes.ProviderModelsInput) ([]apitypes.ProviderModel, error) {
+	var out apitypes.ProviderModelList
+	err := a.doJSON(ctx, http.MethodPost, "/api/settings/provider-models", input, &out)
+	return out.Models, err
+}
+
+func (a *workspaceClient) SetProviderGroups(ctx context.Context, groups []apitypes.ProviderGroup) error {
+	return a.doJSON(ctx, http.MethodPut, "/api/settings/provider-groups", groups, nil)
+}
+
 func (a *workspaceClient) streamSession(ctx context.Context, path string, onEvent func(string, []byte)) error {
 	req, err := a.request(ctx, http.MethodGet, path, nil)
 	if err != nil {
