@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPromptOptions, listPromptsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createPrompt, deletePrompt, updatePrompt } from "../api/generated/sdk.gen";
-import type { Prompt, PromptInput, PromptSummary } from "../api/generated/types.gen";
+import type { Prompt, PromptInput, PromptSummary, PromptUpdate } from "../api/generated/types.gen";
 import { Confirm } from "../components/confirm";
 import { SettingsDrawer } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
@@ -102,11 +102,22 @@ function ExistingPrompt({ id, close }: { id: string; close: () => void }) {
 }
 
 function PromptForm({ initial, close }: { initial?: Prompt; close: () => void }) {
-  const [draft, setDraft] = useState<PromptInput>({ name: initial?.name ?? "", body: initial?.body ?? "" });
+  const [edit, setEdit] = useState<{ base: PromptInput; draft: PromptInput }>();
+  const saved = { name: initial?.name ?? "", body: initial?.body ?? "" };
+  const draft = edit?.draft ?? saved;
+  const conflict = edit && (edit.base.name !== saved.name || edit.base.body !== saved.body);
   const client = useQueryClient();
 
+  function setDraft(next: PromptInput) {
+    setEdit(
+      next.name === saved.name && next.body === saved.body
+        ? undefined
+        : { base: edit?.base ?? saved, draft: next },
+    );
+  }
+
   const save = useMutation({
-    mutationFn: (body: PromptInput) =>
+    mutationFn: (body: PromptUpdate) =>
       initial
         ? updatePrompt({ path: { promptId: initial.id }, body, throwOnError: true })
         : createPrompt({ body, throwOnError: true }),
@@ -114,6 +125,7 @@ function PromptForm({ initial, close }: { initial?: Prompt; close: () => void })
       await invalidatePrompts(client);
       close();
     },
+    onError: () => invalidatePrompts(client),
   });
 
   return (
@@ -125,7 +137,7 @@ function PromptForm({ initial, close }: { initial?: Prompt; close: () => void })
         <Button
           form="prompt-form"
           type="submit"
-          disabled={save.isPending || !draft.name.trim() || !draft.body.trim()}
+          disabled={save.isPending || conflict || !draft.name.trim() || !draft.body.trim()}
         >
           Save Prompt
         </Button>
@@ -136,7 +148,10 @@ function PromptForm({ initial, close }: { initial?: Prompt; close: () => void })
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          save.mutate(draft);
+
+          if (!save.isPending && !conflict) {
+            save.mutate({ ...draft, expected: initial ? (edit?.base ?? saved) : undefined });
+          }
         }}
       >
         <label className="flex flex-col gap-1 text-sm">
@@ -156,7 +171,26 @@ function PromptForm({ initial, close }: { initial?: Prompt; close: () => void })
             onChange={(event) => setDraft({ ...draft, body: event.target.value })}
           />
         </label>
-        {save.isError ? <Failure title="Could not save Prompt" error={save.error} /> : null}
+        {conflict ? (
+          <div className="flex flex-col items-start gap-2 text-sm" role="alert">
+            <p>
+              This Prompt changed while you were editing. Loading the saved version discards your unsaved
+              edits.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={save.isPending}
+              onClick={() => {
+                setEdit(undefined);
+                save.reset();
+              }}
+            >
+              Load saved version
+            </Button>
+          </div>
+        ) : null}
+        {save.isError && !conflict ? <Failure title="Could not save Prompt" error={save.error} /> : null}
       </form>
     </SettingsDrawer>
   );

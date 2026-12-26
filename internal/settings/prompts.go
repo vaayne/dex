@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -88,14 +89,18 @@ func (p Prompts) Get(ctx context.Context, id string) (api.Prompt, error) {
 var promptName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 func (p Prompts) Create(ctx context.Context, input api.PromptInput) (api.Prompt, error) {
-	return p.save(ctx, uuid.NewV7().String(), input, true)
+	return p.save(ctx, uuid.NewV7().String(), input, true, nil)
 }
 
 func (p Prompts) Update(ctx context.Context, id string, input api.PromptInput) (api.Prompt, error) {
-	return p.save(ctx, id, input, false)
+	return p.UpdateIfCurrent(ctx, id, input, nil)
 }
 
-func (p Prompts) save(ctx context.Context, id string, input api.PromptInput, create bool) (api.Prompt, error) {
+func (p Prompts) UpdateIfCurrent(ctx context.Context, id string, input api.PromptInput, expected *api.PromptInput) (api.Prompt, error) {
+	return p.save(ctx, id, input, false, expected)
+}
+
+func (p Prompts) save(ctx context.Context, id string, input api.PromptInput, create bool, expected *api.PromptInput) (api.Prompt, error) {
 	return promptOperation(ctx, p, true, func(q *sqlc.Queries) (api.Prompt, error) {
 		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(input.Name), "/"))
 		if !promptName.MatchString(name) {
@@ -113,7 +118,15 @@ func (p Prompts) save(ctx context.Context, id string, input api.PromptInput, cre
 			row, err := q.CreatePrompt(ctx, sqlc.CreatePromptParams{ID: id, Name: name, Body: input.Body})
 			return promptResult(row, err)
 		}
-		row, err := q.UpdatePrompt(ctx, sqlc.UpdatePromptParams{ID: id, Name: name, Body: input.Body})
+		params := sqlc.UpdatePromptParams{ID: id, Name: name, Body: input.Body}
+		if expected != nil {
+			params.ExpectedName = sql.NullString{String: expected.Name, Valid: true}
+			params.ExpectedBody = sql.NullString{String: expected.Body, Valid: true}
+		}
+		row, err := q.UpdatePrompt(ctx, params)
+		if expected != nil && errors.Is(err, sql.ErrNoRows) {
+			return api.Prompt{}, fmt.Errorf("%w: the saved Prompt changed or was deleted", ErrConflict)
+		}
 		return promptResult(row, err)
 	})
 }

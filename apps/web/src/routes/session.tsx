@@ -839,7 +839,7 @@ function Session({
       });
     } catch (cause) {
       if (!started || retry.get()?.attempt === attempt) {
-        if (draftState.literal) draftState.applyPrompt(previousDraft, "");
+        if (draftState.literal) draftState.setLiteralText(previousDraft, "");
         else setDraft((current) => (current ? current : previousDraft));
       }
 
@@ -854,7 +854,9 @@ function Session({
           { path: { botId, sessionId, messageId: id } },
           {
             onSuccess: (message) => {
-              setDraft((prior) => (prior.trim() ? `${message.text}\n\n${prior}` : message.text));
+              draftState.setLiteralText((prior) =>
+                prior.trim() ? `${message.text}\n\n${prior}` : message.text,
+              );
               files.restore(message.attachments);
             },
           },
@@ -1184,7 +1186,7 @@ function Session({
           onStop={handleStop}
           text={draft}
           literal={draftState.literal}
-          onExpandPrompt={draftState.applyPrompt}
+          onExpandPrompt={draftState.setLiteralText}
           onTextChange={setDraft}
         />
       )}

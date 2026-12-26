@@ -2985,6 +2985,15 @@ type PromptSummary struct {
 	Name string `json:"name"`
 }
 
+// PromptUpdate defines model for PromptUpdate.
+type PromptUpdate struct {
+	Body string `json:"body"`
+
+	// Expected The saved name and body on which the edit is based. A mismatch returns 409.
+	Expected *PromptInput `json:"expected,omitempty"`
+	Name     string       `json:"name"`
+}
+
 // Provider defines model for Provider.
 type Provider struct {
 	// Api Empty for a built-in provider.
@@ -4596,7 +4605,7 @@ type SetPreviewSettingsJSONRequestBody = PreviewSettings
 type CreatePromptJSONRequestBody = PromptInput
 
 // UpdatePromptJSONRequestBody defines body for UpdatePrompt for application/json ContentType.
-type UpdatePromptJSONRequestBody = PromptInput
+type UpdatePromptJSONRequestBody = PromptUpdate
 
 // SetProviderGroupsJSONRequestBody defines body for SetProviderGroups for application/json ContentType.
 type SetProviderGroupsJSONRequestBody = SetProviderGroupsJSONBody

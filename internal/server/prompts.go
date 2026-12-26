@@ -28,7 +28,8 @@ func (h *handler) UpdatePrompt(ctx context.Context, r api.UpdatePromptRequestObj
 	if r.Body == nil {
 		return nil, errInvalid
 	}
-	row, err := h.Prompts.Update(ctx, r.PromptId, *r.Body)
+	input := api.PromptInput{Name: r.Body.Name, Body: r.Body.Body}
+	row, err := h.Prompts.UpdateIfCurrent(ctx, r.PromptId, input, r.Body.Expected)
 	return api.UpdatePrompt200JSONResponse(row), err
 }
 

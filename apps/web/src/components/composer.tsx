@@ -125,7 +125,7 @@ export function Composer({
 
   // The hint stays until the draft changes.
   const [hint, setHint] = useState<{ text: string; for: string }>();
-  const [active, setActive] = useState(0);
+  const [selected, setSelected] = useState<string>();
   const [dismissed, setDismissed] = useState(false);
   const command = commands && !literal ? parseCommand(text) : undefined;
   const expansion = useRef<{ request: AbortController; draft: string } | null>(null);
@@ -154,7 +154,9 @@ export function Composer({
   const options =
     visible && command?.typingName && !dismissed ? matchCommands(menuCommands, command.name) : [];
 
-  const highlighted = options[Math.min(active, options.length - 1)];
+  const selectedIndex = options.findIndex(({ name }) => name === selected);
+  const active = Math.max(0, selectedIndex);
+  const highlighted = options[active];
   const shownHint = hint?.for === text ? hint.text : undefined;
 
   const canAttach = !!files && !disabledReason;
@@ -257,7 +259,7 @@ export function Composer({
     }
 
     onTextChange(`/${picked.name} `);
-    setActive(0);
+    setSelected(undefined);
     area.current?.focus();
   }
 
@@ -291,8 +293,17 @@ export function Composer({
     }
   }
 
-  async function send(completes = true, modeOverride?: SendMode) {
-    if (completes && !exact && highlighted) return complete(highlighted);
+  async function send(modeOverride?: SendMode, fromKeyboard = false) {
+    if (fromKeyboard && selected && !dismissed && command?.typingName) {
+      if (selectedIndex >= 0 && highlighted) return complete(highlighted);
+
+      setSelected(undefined);
+      setHint({ for: text, text: "The selected command is no longer available." });
+
+      return;
+    }
+
+    if (highlighted && !exact) return complete(highlighted);
 
     if (command) {
       if (exact?.promptId) await insertPrompt(exact);
@@ -317,12 +328,7 @@ export function Composer({
         setDismissed(true);
       }}
     >
-      <SlashMenu
-        id={menuId}
-        options={options}
-        active={Math.min(active, options.length - 1)}
-        onPick={complete}
-      />
+      <SlashMenu id={menuId} options={options} active={active} onPick={complete} />
       <form
         data-composer-form=""
         onSubmit={(e) => {
@@ -397,7 +403,7 @@ export function Composer({
           onChange={(e) => {
             expansion.current?.request.abort();
             setDismissed(false);
-            setActive(0);
+            setSelected(undefined);
             onTextChange(e.target.value);
           }}
           onPaste={(e) => {
@@ -434,7 +440,7 @@ export function Composer({
             if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
               e.preventDefault();
               const step = e.key === "ArrowDown" ? 1 : options.length - 1;
-              setActive((Math.min(active, options.length - 1) + step) % options.length);
+              setSelected(options[(active + step) % options.length]?.name);
 
               return;
             }
@@ -462,7 +468,7 @@ export function Composer({
                 alternate: e.metaKey || e.ctrlKey,
               });
 
-              void send(true, nextMode).catch(() => {});
+              void send(nextMode, true).catch(() => {});
             }
           }}
         />

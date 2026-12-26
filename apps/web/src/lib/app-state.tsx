@@ -59,7 +59,7 @@ export type ComposerDraftHandle = {
   key: string;
   text: string;
   literal: boolean;
-  applyPrompt: (text: string, expected?: string) => void;
+  setLiteralText: (value: SetStateAction<string>, expected?: string) => void;
   files: DraftFile[];
   setText: Dispatch<SetStateAction<string>>;
   setFiles: Dispatch<SetStateAction<DraftFile[]>>;
@@ -143,9 +143,11 @@ export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
     key,
     text: draft.text,
     literal: !!draft.literal,
-    applyPrompt: (text, expected) =>
+    setLiteralText: (value, expected) =>
       state.setComposer(key, (current) =>
-        expected === undefined || current.text === expected ? { ...current, text, literal: true } : current,
+        expected === undefined || current.text === expected
+          ? { ...current, text: resolveText(value, current.text), literal: true }
+          : current,
       ),
     files: draft.files,
     setText,

@@ -8,7 +8,11 @@ SELECT * FROM prompts WHERE id = ?;
 INSERT INTO prompts (id, name, body) VALUES (?, ?, ?) RETURNING *;
 
 -- name: UpdatePrompt :one
-UPDATE prompts SET name = ?, body = ? WHERE id = ? RETURNING *;
+UPDATE prompts SET name = ?, body = ?
+WHERE id = ? AND (
+    name = COALESCE(sqlc.narg(expected_name), name) AND body = COALESCE(sqlc.narg(expected_body), body)
+)
+RETURNING *;
 
 -- name: DeletePrompt :execrows
 DELETE FROM prompts WHERE id = ?;
