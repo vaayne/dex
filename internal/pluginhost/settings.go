@@ -106,7 +106,7 @@ func (s *Service) activatePackage(ctx context.Context, pkg bundle, scope *api.Pl
 		}
 	}
 	if err := s.commitWithCredentials(ctx, changes, func(q *sqlc.Queries) error {
-		created, err := q.EnsureInstalledPlugin(ctx, name)
+		created, err := ensureInstalled(ctx, q, manifest)
 		if err != nil {
 			return err
 		}
@@ -369,4 +369,12 @@ func (s *Service) DeleteManagedPlugin(ctx context.Context, name string) error {
 	}
 	_, err := s.DeletePlugin(ctx, api.DeletePluginRequestObject{Name: name})
 	return err
+}
+
+func ensureInstalled(ctx context.Context, q *sqlc.Queries, m api.PluginManifest) (int64, error) {
+	created, err := q.EnsureInstalledPlugin(ctx, m.Name)
+	if err == nil && created != 0 && m.Native != nil && !m.Native.DefaultEnabled {
+		err = affected(q.SetPluginEnabled(ctx, sqlc.SetPluginEnabledParams{Name: m.Name, Enabled: 0}))
+	}
+	return created, err
 }

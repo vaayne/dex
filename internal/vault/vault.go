@@ -182,7 +182,12 @@ func (s *Store) inTx(ctx context.Context, write func(*sqlc.Queries) error) error
 
 // Credential reads a control-service credential. Tools and the vault UI cannot resolve these entries.
 func (s *Store) Credential(ctx context.Context, name string) (string, error) {
-	return s.get(ctx, kindCredential, "", name)
+	return s.CredentialIn(ctx, s.q, name)
+}
+
+// CredentialIn reads the credential in the caller's authorization snapshot.
+func (s *Store) CredentialIn(ctx context.Context, q *sqlc.Queries, name string) (string, error) {
+	return s.get(ctx, q, kindCredential, "", name)
 }
 
 // PutCredential writes a control-service credential through q, inside the caller's transaction.
@@ -210,7 +215,7 @@ func DeleteCredentials(ctx context.Context, q *sqlc.Queries, names ...string) er
 
 // MCPGrant stores credentials apart from the user vault and its reference resolver.
 func (s *Store) MCPGrant(ctx context.Context, key [32]byte) (string, error) {
-	return s.get(ctx, kindMCP, "", hex.EncodeToString(key[:]))
+	return s.get(ctx, s.q, kindMCP, "", hex.EncodeToString(key[:]))
 }
 
 func (s *Store) SaveMCPGrant(ctx context.Context, key [32]byte, value string) error {
@@ -250,7 +255,7 @@ func (s *Store) Exact(ctx context.Context, botID, name string) (string, error) {
 	if botID != "" {
 		kind = kindAgent
 	}
-	value, err := s.get(ctx, kind, botID, name)
+	value, err := s.get(ctx, s.q, kind, botID, name)
 	if err != nil {
 		return "", err
 	}
@@ -261,8 +266,8 @@ func (s *Store) Exact(ctx context.Context, botID, name string) (string, error) {
 }
 
 // get returns "" for a missing entry.
-func (s *Store) get(ctx context.Context, kind, owner, name string) (string, error) {
-	row, err := s.q.VaultGetEntry(ctx, sqlc.VaultGetEntryParams{Kind: kind, Owner: owner, Name: name})
+func (s *Store) get(ctx context.Context, q *sqlc.Queries, kind, owner, name string) (string, error) {
+	row, err := q.VaultGetEntry(ctx, sqlc.VaultGetEntryParams{Kind: kind, Owner: owner, Name: name})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

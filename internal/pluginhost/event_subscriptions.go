@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"math"
 	"strings"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 )
 
 func (s *Service) ListEventSubscriptions(ctx context.Context, _ api.ListEventSubscriptionsRequestObject) (api.ListEventSubscriptionsResponseObject, error) {
@@ -192,6 +194,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	defer s.mu.Unlock()
 	var out api.EventSubscription
 	var previous sqlc.EventSubscription
+	var pluginEnabled int64
 	enableBuiltin := activateBuiltin && settings.Enabled
 	if id != "" {
 		row, err := s.q.GetEventSubscription(ctx, id)
@@ -211,6 +214,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		if err != nil {
 			return out, err
 		}
+		pluginEnabled = installed.Enabled
 		if id == "" && installed.Enabled == 0 {
 			return out, invalid("enable the plugin in Plugins before adding an Event")
 		}
@@ -226,6 +230,11 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	}
 	if err := checkConfig(m.Events.Config.Schema, settings.Config); err != nil {
 		return out, invalid(err.Error())
+	}
+	if pkg.native != nil {
+		if err := pkg.native.Validate(settings.Config, previous.Config); err != nil {
+			return out, err
+		}
 	}
 	if pkg == s.builtins["rss"] {
 		if _, err := configuredFeedURL(settings.Config); err != nil {
@@ -271,6 +280,20 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	if err != nil {
 		return out, err
 	}
+	var updateCursor native.CursorUpdate
+	if pkg.native != nil && id != "" {
+		wasNotifying := previous.Enabled != 0 && previous.Mode != "collect"
+		notifying := settings.Enabled && mode != "collect"
+		if !wasNotifying && notifying {
+			if pluginEnabled == 0 && !enableBuiltin {
+				return out, invalid("enable the plugin before turning on notifications")
+			}
+			updateCursor, err = s.probeNotifications(ctx, previous, pluginEnabled, pkg.native)
+			if err != nil {
+				return out, err
+			}
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
@@ -312,7 +335,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 					return out, err
 				}
 			}
-			if _, err := q.EnsureInstalledPlugin(ctx, plugin); err != nil {
+			if _, err := ensureInstalled(ctx, q, m); err != nil {
 				return out, err
 			}
 		}
@@ -350,7 +373,9 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			return out, err
 		}
 	} else {
-		if pkg == s.builtins["rss"] && (target != previous.NotifyBotID || previous.Mode == "collect" && mode == "realtime" || previous.Mode == "realtime" && mode == "collect") {
+		modeChanged := pkg.native != nil && (previous.Mode == "collect") != (mode == "collect")
+		feedChanged := pkg == s.builtins["rss"] && (target != previous.NotifyBotID || previous.Mode == "collect" && mode == "realtime" || previous.Mode == "realtime" && mode == "collect")
+		if modeChanged || feedChanged {
 			// Never retry a frozen batch under another Bot or replay a collection gap.
 			if err := q.RetireNotificationBatch(ctx, sqlc.RetireNotificationBatchParams{SubscriptionID: id, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
 				return out, err
@@ -365,6 +390,15 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		})
 		if err != nil {
 			return out, err
+		}
+		if updateCursor != nil {
+			cursor, err := updateCursor(subscription.PollCursor)
+			if err != nil {
+				return out, err
+			}
+			if err := affected(q.SetEventSubscriptionPollCursor(ctx, sqlc.SetEventSubscriptionPollCursorParams{ID: id, PollCursor: cursor})); err != nil {
+				return out, err
+			}
 		}
 	}
 	if target.Valid {
@@ -385,6 +419,42 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		s.notifyTools(ctx, plugin)
 	}
 	return s.subscriptionView(ctx, subscription)
+}
+
+// Release the write lock for network I/O. Check for stale settings before committing.
+func (s *Service) probeNotifications(ctx context.Context, previous sqlc.EventSubscription, pluginEnabled int64, hooks *native.Plugin) (native.CursorUpdate, error) {
+	before, err := s.subscriptionSecrets(ctx, previous.ID)
+	if err != nil {
+		return nil, err
+	}
+	update, err := func() (native.CursorUpdate, error) {
+		s.mu.Unlock()
+		defer s.mu.Lock()
+		return hooks.Notifications(ctx, previous.Config, previous.PollCursor, before)
+	}()
+	if err != nil {
+		return nil, err
+	}
+	current, err := s.q.GetEventSubscription(ctx, previous.ID)
+	if err != nil {
+		return nil, err
+	}
+	if current.Generation != previous.Generation || current.Enabled != previous.Enabled || current.Mode != previous.Mode ||
+		current.PluginName != previous.PluginName || current.BotID != previous.BotID || current.Config != previous.Config {
+		return nil, ErrConflict
+	}
+	installed, err := s.q.GetInstalledPlugin(ctx, current.PluginName)
+	if err != nil {
+		return nil, err
+	}
+	secrets, err := s.subscriptionSecrets(ctx, current.ID)
+	if err != nil {
+		return nil, err
+	}
+	if installed.Enabled != pluginEnabled || !maps.Equal(secrets, before) {
+		return nil, ErrConflict
+	}
+	return update, nil
 }
 
 func (s *Service) DeleteEventSubscription(ctx context.Context, req api.DeleteEventSubscriptionRequestObject) (api.DeleteEventSubscriptionResponseObject, error) {

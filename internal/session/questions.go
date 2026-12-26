@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 	"uuid"
 
@@ -40,7 +41,7 @@ type Question struct {
 	Status string
 	// Answer is the text of an answered question.
 	Answer string
-	// Action is what control does when the owner approves ("delete"), or empty for a plain question.
+	// Action is what control does when the owner approves, or empty for a plain question.
 	Action string
 	// Outcome is the decision of control on an answered action question.
 	Outcome string
@@ -94,7 +95,7 @@ func NormalizeText(s string) string { return strings.TrimSpace(s) }
 // askQuestion saves a question. An action question also needs a user input as its source, and the
 // action must be allowed now; control runs the action only when the owner approves it.
 func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUserArgs, action *questionAction) (QuestionInfo, error) {
-	text, options, encoded, err := questionText(a)
+	text, options, encoded, err := questionText(a, action != nil && action.kind != deleteAction)
 	if err != nil {
 		return QuestionInfo{}, err
 	}
@@ -118,12 +119,17 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 	return info, nil
 }
 
-// questionText checks the limits and returns the one-line question, the options, and their JSON.
-func questionText(a AskUserArgs) (string, []string, string, error) {
-	// One line, so the answer wrapper "Answer to: <question>" has an unambiguous first line.
+// questionText checks the limits and returns the question, the options, and their JSON.
+func questionText(a AskUserArgs, preserveLines bool) (string, []string, string, error) {
+	// Ordinary questions use one line. Preserve the complete preview for a plugin action.
 	text := strings.Join(strings.Fields(a.Question), " ")
-	if text == "" || utf8.RuneCountInString(text) > maxQuestion || len(a.Options) < 2 || len(a.Options) > 4 {
-		return "", nil, "", fmt.Errorf("%w: a question of 1 to %d characters and 2 to 4 options", ErrQuestionInvalid, maxQuestion)
+	limit := maxQuestion
+	if preserveLines {
+		text = a.Question
+		limit = 16384
+	}
+	if text == "" || utf8.RuneCountInString(text) > limit || len(a.Options) < 2 || len(a.Options) > 4 {
+		return "", nil, "", fmt.Errorf("%w: a question of 1 to %d characters and 2 to 4 options", ErrQuestionInvalid, limit)
 	}
 	options := make([]string, len(a.Options))
 	for i, option := range a.Options {
@@ -208,6 +214,19 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 		return answerDecision{}, ErrQuestionClosed
 	}
 	d := answerDecision{Content: answerPrefix + row.Text + "\n" + answer, SourceSubmissionID: row.SourceSubmissionID}
+	if row.Action.Valid && row.Action.String != deleteAction && s.PluginApproval != nil {
+		if action := s.PluginApproval(row.Action.String); action != nil {
+			switch {
+			case !s.UserOrigin(origin) || NormalizeText(answer) != NormalizeText(row.ApproveText.String):
+				d.setOutcome(action.Declined)
+			case s.now().Sub(time.UnixMilli(row.CreatedAt)) >= action.Lifetime:
+				d.setOutcome(action.Expired)
+			default:
+				d.setOutcome(action.Unknown)
+			}
+			return d, nil
+		}
+	}
 	if row.Action.Valid {
 		return d, d.decide(ctx, tx, q, row, answer, s.UserOrigin(origin), reservation, s.now())
 	}

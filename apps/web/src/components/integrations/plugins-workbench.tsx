@@ -267,6 +267,10 @@ export function PluginsWorkbench({
   );
 }
 
+function builtinPath(manifest: PluginManifest) {
+  return manifest.native ? `builtin/${manifest.name}/plugin.json` : `builtin/${manifest.name}.ts`;
+}
+
 function AddPlugin({
   builtins,
   initial,
@@ -298,7 +302,7 @@ function AddPlugin({
   });
 
   if (view === "source" && builtin)
-    return <PluginSourceViewer path={`builtin/${builtin.name}.ts`} close={() => setView(undefined)} />;
+    return <PluginSourceViewer path={builtinPath(builtin)} close={() => setView(undefined)} />;
 
   if (view && view !== "source")
     return <AgentRequest kind={view} initial={initial.trim()} close={() => setView(undefined)} />;
@@ -340,7 +344,7 @@ function AddPlugin({
         </label>
         {builtin ? (
           <Button variant="outline" size="sm" onClick={() => setView("source")}>
-            View builtin/{builtin.name}.ts
+            View {builtinPath(builtin)}
           </Button>
         ) : null}
         <UploadButtons
@@ -355,7 +359,12 @@ function AddPlugin({
         ) : null}
         {source ? (
           !builtin || builtin.tools ? (
-            <ScopePicker value={scope} change={setScope} pending={install.isPending} />
+            <ScopePicker
+              value={scope}
+              change={setScope}
+              pending={install.isPending}
+              description={builtin?.native?.scopeDescription}
+            />
           ) : (
             <p>Events only. Add subscriptions separately.</p>
           )
@@ -428,7 +437,7 @@ function PluginRow({
   const refresh = useRefreshPlugins();
   const path = { name };
   const manifest = plugin?.manifest ?? builtin;
-  const files = reload?.files?.length ? reload.files : builtin ? [`builtin/${name}.ts`] : [];
+  const files = reload?.files?.length ? reload.files : builtin ? [builtinPath(builtin)] : [];
 
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => setPluginEnabled({ path, body: { enabled }, throwOnError: true }),
@@ -541,7 +550,14 @@ function PluginRow({
       {expanded ? (
         <div className="space-y-4 border-t border-border pt-3">
           <p className="text-sm text-muted-foreground">Version {manifest?.version}</p>
-          {plugin?.tools ? <ManageScope name={name} tools={plugin.tools} refresh={refresh} /> : null}
+          {plugin?.tools ? (
+            <ManageScope
+              description={manifest?.native?.scopeDescription}
+              name={name}
+              tools={plugin.tools}
+              refresh={refresh}
+            />
+          ) : null}
           {reload?.error ? <Failure title="Could not reload the source" error={reload.error} /> : null}
           {plugin?.tools ? (
             <div className="space-y-2">
@@ -559,8 +575,8 @@ function PluginRow({
                 </Select>
               </label>
               <p className="text-sm text-muted-foreground">
-                Bots share tool settings and credentials
-                {plugin.tools.identity ? " · " + plugin.tools.identity : ""}.
+                {manifest?.native?.accessDescription ??
+                  `Bots share tool settings and credentials${plugin.tools.identity ? " · " + plugin.tools.identity : ""}.`}
               </p>
               {selectedBot ? (
                 <BotPluginsWorkbench key={selectedBot} botId={selectedBot} pluginName={name} />
@@ -641,7 +657,11 @@ function PluginRow({
       {dialog?.kind === "delete" ? (
         <Confirm
           title={`Delete ${name}`}
-          description="Dex removes the plugin, its uploaded files, stored data, subscriptions, grants, and credentials. Recorded events and Event Sessions stay available."
+          description={
+            name === "email"
+              ? "Dex removes Email, saved email for all Bots, subscriptions, grants, and credentials. Recorded events and Event Sessions stay available."
+              : "Dex removes the plugin, its uploaded files, stored data, subscriptions, grants, and credentials. Recorded events and Event Sessions stay available."
+          }
           confirmLabel="Delete plugin"
           onCancel={close}
           pending={remove.isPending}
@@ -817,7 +837,9 @@ export function BotPluginsWorkbench({ botId, pluginName }: { botId: string; plug
                     {item.plugin}_{item.tool}
                   </p>
                   <p>{item.description}</p>
-                  {!pluginName ? (
+                  {item.accessDescription ? (
+                    <p className="text-muted-foreground">{item.accessDescription}</p>
+                  ) : !pluginName ? (
                     <>
                       <p className="text-muted-foreground">
                         Identity: {item.identity || `Shared ${item.plugin} Tools credentials`}

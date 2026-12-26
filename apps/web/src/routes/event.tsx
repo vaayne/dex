@@ -231,7 +231,11 @@ function EventDetails({
       {dialog === "delete" ? (
         <Confirm
           title={`Delete ${subscription.name}`}
-          description="Dex stops intake and processing and deletes the credentials. Recorded events and the Event Session stay readable."
+          description={
+            subscription.plugin === "email"
+              ? "Dex stops collection and deletes the credentials and saved email. Recorded events and the Event Session stay readable."
+              : "Dex stops intake and processing and deletes the credentials. Recorded events and the Event Session stay readable."
+          }
           confirmLabel="Delete Event"
           onCancel={close}
           pending={remove.isPending}

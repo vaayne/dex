@@ -1,11 +1,13 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { E2EConfig } from "e2e";
+import { defineConfig } from "e2e";
 import { web } from "@e2e-dev/web";
+import { mail } from "./tests/fixtures/mail.ts";
 
 const fixtureBin = join(dirname(fileURLToPath(import.meta.url)), "tests", "fixtures", "bin");
 
-export default {
+export default defineConfig({
+  services: { mail },
   targets: [
     {
       engine: web(),
@@ -27,16 +29,17 @@ export default {
             process.env.DEX_E2E_DATA_DIR || "apps/web/.e2e/data",
           ],
           cwd: "../..",
-          env: {
+          env: ({ services }) => ({
             DEX_FAKE_MODEL: "1",
             DEX_E2E_SSH_STATE_DIR: "apps/web/.e2e/ssh",
             DEX_E2E_OAR_SCRIPT: "apps/web/tests/fixtures/oar-dexoar.mjs",
+            DEX_E2E_MAIL_CA: services.mail.caPath,
             PATH: `${fixtureBin}:${process.env.PATH ?? ""}`,
-          },
+          }),
           startupTimeout: 60000,
           log: ".e2e/logs/app.log",
         },
       },
     },
   ],
-} satisfies E2EConfig;
+});

@@ -3951,6 +3951,26 @@ components:
           minItems: 1
           maxItems: 16
           items: { $ref: "#/components/schemas/PluginToolDefinition" }
+    NativePluginInfo:
+      type: object
+      additionalProperties: false
+      required: [
+        defaultEnabled,
+        bulkTools,
+        scopeDescription,
+        accessDescription,
+        toolAccess,
+      ]
+      properties:
+        defaultEnabled: { type: boolean }
+        bulkTools:
+          type: array
+          items: { type: string }
+        scopeDescription: { type: string }
+        accessDescription: { type: string }
+        toolAccess:
+          type: object
+          additionalProperties: { type: string }
     PluginManifest:
       type: object
       additionalProperties: false
@@ -3961,6 +3981,7 @@ components:
         apiVersion: { type: integer, enum: [2] }
         name: { type: string, pattern: "^[a-z][a-z0-9-]{0,63}$" }
         version: { type: string, minLength: 1, maxLength: 64 }
+        native: { $ref: "#/components/schemas/NativePluginInfo" }
         events: { $ref: "#/components/schemas/PluginEventsModule" }
         tools: { $ref: "#/components/schemas/PluginToolsModule" }
     PluginToolsPermissions:
@@ -4032,6 +4053,7 @@ components:
           description: The definition name in the manifest.,
         }
         description: { type: string }
+        accessDescription: { type: string }
         enabled: { type: boolean, description: The plugin is enabled. }
         selected: {
           type: boolean,
@@ -4922,8 +4944,8 @@ components:
           description: The text of the answer. Present when the status is answered.
         action:
           type: string
-          enum: [delete]
-          description: Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
+          enum: [delete, email]
+          description: Present when the question asks the Owner to approve Bot deletion or one outgoing email. Only the first option approves.
         outcome:
           type: string
           description: What control decided for the answer. Present for an answered action question.

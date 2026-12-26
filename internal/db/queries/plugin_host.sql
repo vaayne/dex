@@ -22,6 +22,11 @@ SELECT * FROM event_subscriptions ORDER BY plugin_name, name, id;
 -- name: ListPluginEventSubscriptions :many
 SELECT * FROM event_subscriptions WHERE plugin_name = ? ORDER BY name, id;
 
+-- name: ListEnabledPluginAccounts :many
+SELECT id, name, config FROM event_subscriptions
+WHERE plugin_name = @plugin_name AND enabled = 1 AND bot_id = @bot_id
+ORDER BY name, id LIMIT 20 OFFSET @skip;
+
 -- name: GetEventSubscription :one
 SELECT * FROM event_subscriptions WHERE id = ?;
 
@@ -38,6 +43,9 @@ VALUES (@id, @plugin_name, @name, @enabled, @config, @bot_id, @mode, @interval_s
 UPDATE event_subscriptions SET name = @name, enabled = @enabled, config = @config,
     mode = @mode, interval_seconds = @interval_seconds, notify_bot_id = @notify_bot_id, generation = generation + 1
 WHERE id = @id AND bot_id = @bot_id RETURNING *;
+
+-- name: SetEventSubscriptionPollCursor :execrows
+UPDATE event_subscriptions SET poll_cursor = @poll_cursor WHERE id = @id;
 
 -- name: GetEventSubscriptionEventSession :one
 -- The stable channel key also locates the read-only Session after subscription deletion.

@@ -966,12 +966,15 @@ func (e SessionActivityState) Valid() bool {
 // Defines values for SessionQuestionAction.
 const (
 	Delete SessionQuestionAction = "delete"
+	Email  SessionQuestionAction = "email"
 )
 
 // Valid indicates whether the value is a known member of the SessionQuestionAction enum.
 func (e SessionQuestionAction) Valid() bool {
 	switch e {
 	case Delete:
+		return true
+	case Email:
 		return true
 	default:
 		return false
@@ -1938,7 +1941,8 @@ type BotIntegrations struct {
 
 // BotPluginTool defines model for BotPluginTool.
 type BotPluginTool struct {
-	Description string `json:"description"`
+	AccessDescription *string `json:"accessDescription,omitempty"`
+	Description       string  `json:"description"`
 
 	// Enabled The plugin is enabled.
 	Enabled bool `json:"enabled"`
@@ -2703,6 +2707,15 @@ type MonitorUpdate struct {
 // MonitorUpdateAction defines model for MonitorUpdate.Action.
 type MonitorUpdateAction string
 
+// NativePluginInfo defines model for NativePluginInfo.
+type NativePluginInfo struct {
+	AccessDescription string            `json:"accessDescription"`
+	BulkTools         []string          `json:"bulkTools"`
+	DefaultEnabled    bool              `json:"defaultEnabled"`
+	ScopeDescription  string            `json:"scopeDescription"`
+	ToolAccess        map[string]string `json:"toolAccess"`
+}
+
 // NewSession defines model for NewSession.
 type NewSession struct {
 	// Token The access token. `dex token` prints the stored token.
@@ -2836,6 +2849,7 @@ type PluginManifest struct {
 	// Events The event type for which the Owner can create subscriptions.
 	Events  *PluginEventsModule `json:"events,omitempty"`
 	Name    string              `json:"name"`
+	Native  *NativePluginInfo   `json:"native,omitempty"`
 	Tools   *PluginToolsModule  `json:"tools,omitempty"`
 	Version string              `json:"version"`
 }
@@ -3438,7 +3452,7 @@ type SessionOrigin struct {
 
 // SessionQuestion The question that the bot asked with ask_user. It waits for the user, or its answer waits in the queue.
 type SessionQuestion struct {
-	// Action Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
+	// Action Present when the question asks the Owner to approve Bot deletion or one outgoing email. Only the first option approves.
 	Action *SessionQuestionAction `json:"action,omitempty"`
 
 	// Answer The text of the answer. Present when the status is answered.
@@ -3454,7 +3468,7 @@ type SessionQuestion struct {
 	Text   string                `json:"text"`
 }
 
-// SessionQuestionAction Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
+// SessionQuestionAction Present when the question asks the Owner to approve Bot deletion or one outgoing email. Only the first option approves.
 type SessionQuestionAction string
 
 // SessionQuestionStatus open waits for an answer. answered means the answer is saved and runs after the current reply.

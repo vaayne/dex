@@ -107,7 +107,7 @@ func TestUserTrustsOnlyAuthorizedEventsForEventMonitors(t *testing.T) {
 	}
 	match.ReceiptKey, match.ChangeKey = "verified", "verified"
 	saveErr := errors.New("cursor update failed")
-	if got, err := s.AcceptBatch(ctx, []event.Event{match}, func(context.Context, *sqlc.Queries) error {
+	if got, err := s.AcceptBatch(ctx, []event.Event{match}, func(context.Context, sqlc.DBTX) error {
 		return saveErr
 	}); !errors.Is(err, saveErr) || got != nil || monitorDueAt(ctx, t, conn, monID) != deadline {
 		t.Fatalf("rolled-back event changed the Monitor: %+v, %v", got, err)

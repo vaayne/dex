@@ -58,3 +58,15 @@ INSERT OR IGNORE INTO question_messages (bot_id, peer, remote_id, question_id) V
 
 -- name: GetQuestionByMessage :one
 SELECT question_id FROM question_messages WHERE bot_id = ? AND peer = ? AND remote_id = ?;
+
+-- name: ClaimApprovedAction :execrows
+-- Remove the frozen payload before running the action. A crash leaves the unknown outcome.
+UPDATE questions SET approval=NULL WHERE questions.id=@id AND action=@action AND questions.status='answered'
+AND approval IS NOT NULL AND answer_submission_id=@answer AND outcome=@outcome
+AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id=@answer AND submissions.status='pending' AND stop_requested=0);
+
+-- name: SetActionOutcome :exec
+UPDATE questions SET outcome=@outcome WHERE id=@id;
+
+-- name: SetActionAnswer :exec
+UPDATE submissions SET content=@content WHERE id=@id;

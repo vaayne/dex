@@ -374,6 +374,14 @@ func (s *Service) ReadSourceFile(_ context.Context, file string) (api.PluginSour
 	if s == nil {
 		return api.PluginSourceFile{}, ErrUnavailable
 	}
+	if rest, ok := strings.CutPrefix(file, "builtin/"); ok {
+		if name, ok := strings.CutSuffix(rest, "/plugin.json"); ok {
+			if pkg := s.builtins[name]; pkg != nil && pkg.native != nil {
+				return api.PluginSourceFile{Path: file, Content: string(pkg.manifest), ReadOnly: true}, nil
+			}
+			return api.PluginSourceFile{}, sql.ErrNoRows
+		}
+	}
 	if file == "builtin/sdk.d.ts" {
 		return api.PluginSourceFile{Path: file, Content: plugins.SDK, ReadOnly: true}, nil
 	}

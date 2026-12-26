@@ -59,9 +59,9 @@ package "Plugin host" {
   rectangle "Events
 Credentials per subscription" as subscriptions
   rectangle "Tools
-Shared credentials, global or per-Bot grants" as tools
+Global or per-Bot grants" as tools
 }
-database "Events + receipts + poll cursor" as events
+database "Events + receipts + archive + poll cursor" as events
 rectangle "Trusted Monitor
 Wake the waiter" as monitor
 rectangle "Event Session
@@ -69,6 +69,11 @@ Read frozen batch" as triage
 rectangle "Bot Main
 Decide under existing permissions" as main
 rectangle "Declared HTTPS operations" as upstream
+rectangle "Email account
+Subscription credentials" as account
+rectangle "Owner approval
+One frozen message" as approval
+rectangle "SMTP over TLS" as smtp
 
 intake --> subscriptions
 subscriptions --> events : Commit
@@ -78,5 +83,8 @@ triage --> main : References after settlement
 catalog --> code
 catalog --> tools : Direct call
 code --> tools
-tools --> upstream : Host-managed credentials
+tools --> upstream : Shared tool credentials
+subscriptions --> account : Read INBOX over TLS
+tools --> approval : Send or reply
+approval --> smtp : Check access and claim once
 @enduml

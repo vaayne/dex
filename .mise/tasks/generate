@@ -26,7 +26,10 @@ gen_db() {
     mkdir -p "$tmp/internal/db"
     cp sqlc.yaml "$tmp/"
     cp -R internal/db/queries internal/db/migrations "$tmp/internal/db/"
+    mkdir -p "$tmp/plugins/email"
+    cp -R plugins/email/queries plugins/email/migrations "$tmp/plugins/email/"
     (cd "$tmp" && sqlc generate)
+    diff -r plugins/email/store "$tmp/plugins/email/store"
     diff -r internal/db/sqlc "$tmp/internal/db/sqlc"
     rm -rf "$tmp"
     trap - RETURN

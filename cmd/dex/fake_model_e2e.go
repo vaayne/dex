@@ -3,11 +3,17 @@
 package main
 
 import (
+	"context"
+	"crypto/x509"
+	"net"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/pluginhost"
 	"github.com/vaayne/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/plugins/email"
 )
 
 func dispatchTestRunner() { runnertest.DispatchHelperMain() }
@@ -35,5 +41,26 @@ func configureHostEnv(cfg *app.Config, environ []string) {
 			panic(err)
 		}
 		cfg.DexOARScript = abs
+	}
+	if caPath := os.Getenv("DEX_E2E_MAIL_CA"); caPath != "" {
+		pem, err := os.ReadFile(caPath)
+		if err != nil {
+			panic(err)
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(pem) {
+			panic("invalid DEX_E2E_MAIL_CA certificate")
+		}
+		network := email.Network{
+			Roots: roots,
+			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+				_, port, err := net.SplitHostPort(address)
+				if err != nil {
+					return nil, err
+				}
+				return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port))
+			},
+		}
+		cfg.BuiltinPlugins = append(pluginhost.ScriptBuiltins(), pluginhost.Builtin{Native: email.New(network)})
 	}
 }

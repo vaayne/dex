@@ -102,7 +102,7 @@ type Config struct {
 	// RequireToken is set, and no authentication otherwise.
 	Token        string
 	RequireToken bool
-	// BuiltinPlugins are JS packages that the Owner can install without a restart.
+	// BuiltinPlugins are compiled or script packages that the Owner can install without a restart.
 	BuiltinPlugins []pluginhost.Builtin
 	// PluginHTTPClient replaces the public-address client of dex.fetch, for a local upstream in tests.
 	PluginHTTPClient *http.Client
@@ -410,6 +410,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 	pluginHost = a.pluginHost
+	pluginHost.AskApproval = sessions.AskApproval
+	sessions.PluginApproval = pluginHost.Approval
 	pluginHost.EventSessionModelReady = sessions.EventSessionModelReady
 	events.OnEventSubscription = func(ctx context.Context, id string) {
 		if err := sessions.WakeEventSubscription(ctx, id); err != nil && ctx.Err() == nil {

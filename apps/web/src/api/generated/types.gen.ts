@@ -121,6 +121,16 @@ export type PluginToolsModule = {
     definitions: Array<PluginToolDefinition>;
 };
 
+export type NativePluginInfo = {
+    defaultEnabled: boolean;
+    bulkTools: Array<string>;
+    scopeDescription: string;
+    accessDescription: string;
+    toolAccess: {
+        [key: string]: string;
+    };
+};
+
 /**
  * Declare at least one of Events and Tools.
  */
@@ -128,6 +138,7 @@ export type PluginManifest = {
     apiVersion: 2;
     name: string;
     version: string;
+    native?: NativePluginInfo;
     events?: PluginEventsModule;
     tools?: PluginToolsModule;
 };
@@ -180,6 +191,7 @@ export type BotPluginTool = {
      */
     tool: string;
     description: string;
+    accessDescription?: string;
     /**
      * The plugin is enabled.
      */
@@ -809,9 +821,9 @@ export type SessionQuestion = {
      */
     answer?: string;
     /**
-     * Present when the question asks the Owner to approve Bot deletion. Only the first option approves.
+     * Present when the question asks the Owner to approve Bot deletion or one outgoing email. Only the first option approves.
      */
-    action?: 'delete';
+    action?: 'delete' | 'email';
     /**
      * What control decided for the answer. Present for an answered action question.
      */

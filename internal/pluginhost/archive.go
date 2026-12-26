@@ -12,6 +12,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 	"golang.org/x/net/html"
 )
 
@@ -82,7 +83,7 @@ func (s *Service) articles(ctx context.Context, row sqlc.EventSubscription, item
 		if err != nil {
 			at = s.now()
 		}
-		body := plainSummary(item.Content)
+		body := native.PlainText(item.Content)
 		status := "feed"
 		if body == "" {
 			status = "pending"
@@ -125,7 +126,7 @@ func (s *Service) feedName(ctx context.Context, config api.PluginConfig, items *
 	if err := xml.Unmarshal([]byte(res.Body), &doc); err != nil {
 		return "", invalid("cannot read feed title")
 	}
-	return cmp.Or(feedText(cmp.Or(doc.Channel, doc.Title), 160), u.Hostname()), nil
+	return cmp.Or(native.ShortText(cmp.Or(doc.Channel, doc.Title), 160), u.Hostname()), nil
 }
 
 func (s *Service) QueryEventArchive(ctx context.Context, req api.QueryEventArchiveRequestObject) (api.QueryEventArchiveResponseObject, error) {

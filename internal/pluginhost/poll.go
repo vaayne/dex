@@ -16,6 +16,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/pluginhost/native"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
 
@@ -33,9 +34,10 @@ type pollRequest struct {
 }
 
 type pollEffect struct {
+	save                 func(context.Context, native.SQL) error
 	articles             []sqlc.SaveArticleParams
 	authorizedGitHubRead bool
-	Events               []triggerEvent `json:"events"`
+	Events               []native.Event `json:"events"`
 	Cursor               jsontext.Value `json:"cursor"`
 	Again                bool           `json:"again"`
 }
@@ -84,7 +86,7 @@ func (s *Service) pollNow(ctx context.Context, id string, force bool) error {
 	if force {
 		dueBefore = now.UnixMilli()
 	}
-	if state.Subscription.PolledAt.Valid && state.Subscription.PolledAt.Int64 > dueBefore || !vmbudget.PluginAvailable() {
+	if state.Subscription.PolledAt.Valid && state.Subscription.PolledAt.Int64 > dueBefore || state.pkg.native == nil && !vmbudget.PluginAvailable() {
 		return nil
 	}
 
@@ -113,6 +115,10 @@ func (s *Service) runPoll(ctx context.Context, state subscriptionState, cursor s
 			return pollEffect{}, err
 		}
 		return pollEffect{}, errors.New("cannot prepare subscription input")
+	}
+	if hooks := state.pkg.native; hooks != nil {
+		page, err := hooks.Poll(ctx, state.Subscription.ID, state.Subscription.Mode, in.config, in.secrets, cursor)
+		return pollEffect{Events: page.Events, Cursor: page.Cursor, Again: page.Again, save: page.Save}, err
 	}
 	data, err := json.Marshal(pollRequest{
 		Config: in.config, Credentials: credentialHandles(in.secrets), Cursor: jsontext.Value(cmp.Or(cursor.String, "null")),
@@ -241,9 +247,15 @@ func (s *Service) pollPage(vmCtx, ctx context.Context, state subscriptionState, 
 		s.trustGitHub(state, entries, githubReviewRead)
 	}
 	s.mu.RLock()
-	_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
+	_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, tx sqlc.DBTX) error {
+		q := sqlc.New(tx)
 		if err := claimPoll(q); err != nil {
 			return err
+		}
+		if effect.save != nil {
+			if err := effect.save(ctx, struct{ native.SQL }{tx}); err != nil {
+				return err
+			}
 		}
 		for _, article := range effect.articles {
 			if err := q.SaveArticle(ctx, article); err != nil {

@@ -72,9 +72,9 @@ const maxBatchSize = 100
 
 // AcceptBatch validates up to 100 Events before any write and returns receipts in input order.
 // If save is set, it runs inside the same transaction, even when all Events are
-// duplicates or the batch is empty. Save may write caller state through q; it must not use q
+// duplicates or the batch is empty. Save can write caller state through the transaction. Do not use it
 // after it returns or make external changes. Any error aborts the batch.
-func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(context.Context, *sqlc.Queries) error) ([]Receipt, error) {
+func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(context.Context, sqlc.DBTX) error) ([]Receipt, error) {
 	if len(events) > maxBatchSize {
 		return nil, fmt.Errorf("%w: batch limit is %d events", ErrInvalid, maxBatchSize)
 	}
@@ -101,7 +101,7 @@ func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(con
 		receipts[i] = receipt
 	}
 	if save != nil {
-		if err := save(ctx, q); err != nil {
+		if err := save(ctx, tx); err != nil {
 			return nil, fmt.Errorf("save caller state: %w", err)
 		}
 	}
