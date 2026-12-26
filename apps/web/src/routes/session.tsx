@@ -634,13 +634,13 @@ function Session({
 
   const settingsPending = locationPending || savingModel;
 
+  const sendPaused = connection !== "ready" || session.isError;
+
   const reason = !modelReady
     ? "Choose an available model before you send."
-    : connection !== "ready"
-      ? "dex is reconnecting to the bot…"
-      : savingModel
-        ? "Saving the Session settings…"
-        : runnerBlock;
+    : savingModel
+      ? "Saving the Session settings…"
+      : runnerBlock;
 
   const continueRun = useMutation({
     ...continueSessionMutation(),
@@ -766,6 +766,8 @@ function Session({
     attempt = newId(),
     onStarted?: () => void,
   ) {
+    if (sendPaused) throw new Error("Wait for the chat to reconnect.");
+
     if (runnerBlock || settingsPending) throw new Error(reason ?? "Saving session settings");
     abort.reset();
     continueRun.reset();
@@ -1089,7 +1091,7 @@ function Session({
             key={openQuestion.id}
             question={openQuestion}
             botName={settings.bot.name}
-            pending={send.isPending || !!runnerBlock || settingsPending}
+            pending={sendPaused || send.isPending || !!runnerBlock || settingsPending}
             autoFocus={visible}
             stoppable={stoppable}
             stopPending={pending}
@@ -1193,6 +1195,7 @@ function Session({
           stoppable={stoppable}
           pending={pending}
           disabledReason={reason}
+          sendPaused={sendPaused}
           placeholder={`Message ${settings.bot.name}`}
           visible={visible}
           onSend={(text, mode) => sendFromComposer(text, mode)}
@@ -1212,7 +1215,8 @@ function Session({
     sendReplyRef.current = sendText;
   });
 
-  const canReplyGenUI = hasSession && !eventSession && !reason;
+  const canWrite = hasSession && !eventSession && !sendPaused;
+  const canReplyGenUI = canWrite && !reason;
 
   const genUIActions = useMemo(
     () => ({
@@ -1287,11 +1291,11 @@ function Session({
               notifications={showingPreview ? undefined : state.notifications?.entries}
               running={showingPreview ? false : running}
               retry={retryText}
-              canRetry={!eventSession && !showingPreview && !isCli && hasSession && !reason && !pending}
+              canRetry={canWrite && !isCli && !reason && !pending}
               memory={memory}
               runners={runnerNames}
-              queuedActions={!eventSession && !showingPreview && hasSession ? queuedActions : undefined}
-              messageActions={!eventSession && !showingPreview && hasSession ? messageActions : undefined}
+              queuedActions={canWrite ? queuedActions : undefined}
+              messageActions={canWrite ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
