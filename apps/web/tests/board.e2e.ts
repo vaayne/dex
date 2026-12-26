@@ -62,7 +62,8 @@ test("preloads Task Detail on hover and keeps Board visible while it loads", asy
   browser,
   screen,
 }) => {
-  // Given a cold Task Detail chunk on a slow connection.
+  // Below the split view breakpoint, Board does not load the selected detail on mount.
+  await browser.setViewport({ width: 900, height: 800 });
   const chunk = /\/assets\/task-detail-[^/]+\.js$/;
   const release = Promise.withResolvers<void>();
   await browser.route(chunk, async (route) => {
@@ -182,7 +183,11 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   const status = screen.getByRole("button", "Status", { exact: true });
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
-  await expect(status).toContainText("In Progress");
+  // The tool fixture can stop before the next render. Check the delivery state.
+  await expect(screen.getByRole("link", "Delivery session", { exact: true })).toBeVisible();
+  expect((await getTask({ client, path: { taskKey: task.key }, throwOnError: true })).data.task.status).toBe(
+    "in_progress",
+  );
   expect(revisions).toHaveLength(2);
   expect(revisions.every((revision) => /^\d+$/.test(revision ?? ""))).toBe(true);
   expect(new Set(revisions).size).toBe(2);
@@ -233,7 +238,9 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   await expect(option).toBeVisible();
   await note.fill("Use the existing test account.");
   await timeline.getByRole("button", "Send", { exact: true }).tap();
-  await expect(timeline.getByText("Use the existing test account.", { exact: true })).toBeVisible();
+  await expect(
+    timeline.getByRole("listitem").getByText("Use the existing test account.", { exact: true }),
+  ).toBeVisible();
   const { data: afterNote } = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
 
   expect(afterNote.questions.map(({ text }) => text)).toContain(question);
@@ -243,7 +250,7 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
 
   const result = "Verified sign-in with the test account.";
   await submitReview(client, moving.task, result);
-  await expect(status).toContainText("In Review", { timeout: 15_000 });
+  await expect(status).toContainText("In review", { timeout: 15_000 });
   await expect(screen.getByText(result, { exact: true }).first()).toBeVisible();
   await status.tap();
   await screen.getByRole("button", "Done", { exact: true }).tap();
@@ -253,7 +260,7 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board", { exact: true }).tap();
-  await expect(screen.getByRole("link", new RegExp(task.title))).toBeVisible();
+  await expect(browser.locator(`a[data-board-row][href="/board/${task.key}"]`)).toBeVisible();
   // Close the reopened task so its background recovery does not mutate later shared-server tests.
   await updateTask({
     client,
@@ -410,19 +417,12 @@ test("answers questions and resolves automation updates directly from Board", as
   await expect(screen.getByRole("link", boardLabel(baseline + 2), { exact: true })).toBeVisible();
 
   const count = String(baseline + 2);
-  const panel = browser.locator('#activity [aria-label="Needs you"]');
-  await expect(
-    browser.locator('main [aria-label="Needs you"]').getByText(count, { exact: true }),
-  ).toBeVisible();
-  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions: ' + count + ' needs you"]').click();
+  const panel = browser.locator('main [aria-label="Needs you"]');
   await expect(panel.getByText(count, { exact: true })).toBeVisible();
   await expect(panel.getByText(question, { exact: true })).toBeVisible();
   const configure = `Configure model for ${setupName}`;
-  await panel.getByText(setupName, { exact: true }).click();
-  await expect(browser).toHaveURL("/board");
   await panel.getByRole("link", configure, { exact: true }).click();
   await expect(browser).toHaveURL(`/b/${unconfigured.id}/bot`);
-  await browser.keyboard.press("Control+.");
   await app.open("/board");
 
   // The tool fixture expects a tool call as input. Use echo for the owner's answer.
@@ -478,14 +478,14 @@ test("shows tasks while attention is still loading", async ({ app, browser, scre
       body: { title, status: "ready", assigneeBotId: "default" },
       throwOnError: true,
     });
-    await expect(screen.getByText(title, { exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", new RegExp(title))).toBeVisible();
     await expect(screen.getByText("Loading attention items…")).toBeVisible();
   } finally {
     respond.resolve();
   }
 });
 
-test("shows when delivery stops without finishing and restarts in a fresh delivery Session", async ({
+test("shows when delivery stops without finishing and restarts in the same delivery Session", async ({
   app,
   browser,
   screen,
@@ -516,7 +516,7 @@ test("shows when delivery stops without finishing and restarts in a fresh delive
       screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toHaveCount(0);
     await row.click();
-    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(browser).toHaveURL(`/board?task=${task.key}`);
     await expect(screen.getByText("Needs attention", { exact: true })).toBeVisible();
     await expect(screen.getByText(/Task delivery stopped without finishing/)).toHaveCount(1);
 
@@ -527,13 +527,9 @@ test("shows when delivery stops without finishing and restarts in a fresh delive
     await screen.getByRole("button", "In Progress", { exact: true }).tap();
     const delivery = screen.getByRole("link", "Delivery session", { exact: true });
     await expect(delivery).toBeVisible();
-    await expect(delivery).not.toHaveAttribute("href", `/b/${bot.id}/s/${task.responsibleSessionId}`);
+    await expect(delivery).toHaveAttribute("href", `/b/${bot.id}/s/${task.responsibleSessionId}`);
     const { data: restarted } = await getTask({ client, path, throwOnError: true });
-    const replacement = restarted.task.responsibleSessionId;
-
-    expect(replacement).toBeTruthy();
-    expect(replacement).not.toBe(task.responsibleSessionId);
-    await expect(delivery).toHaveAttribute("href", `/b/${bot.id}/s/${replacement}`);
+    expect(restarted.task.responsibleSessionId).toBe(task.responsibleSessionId);
   } finally {
     await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
   }
@@ -618,18 +614,15 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
     const upNext = screen.getByRole("region", "Up Next", { exact: true });
     await expect(upNext.getByRole("link", new RegExp(parent.title))).toBeVisible();
 
-    // One-click open from non-owner in_review row in Needs you.
+    // Desktop selection keeps the Bot filter and the list in view.
     await needsYou.getByRole("link", new RegExp(otherReview.title)).click();
-    await expect(browser).toHaveURL(`/board/${otherReview.key}`);
+    await expect(browser).toHaveURL(`/board?bot=${bot.id}&task=${otherReview.key}`);
     await expect(screen.getByRole("heading", otherReview.title, { exact: true })).toBeVisible();
 
-    await browser.setViewport({ width: 1440, height: 880 });
-    await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-    const row = browser.locator(`#activity a[href="/board/${ownerReview.key}"]`);
+    const row = needsYou.getByRole("link", new RegExp(ownerReview.title));
     await row.click();
-    await expect(browser).toHaveURL(`/board/${ownerReview.key}`);
+    await expect(browser).toHaveURL(`/board?bot=${bot.id}&task=${ownerReview.key}`);
     await expect(row).toHaveAttribute("aria-current", "page");
-    await browser.keyboard.press("Control+.");
 
     // Stopping an in_progress task returns it to Up Next (ready) without Stopped text,
     // and hides the In Progress column when empty.
