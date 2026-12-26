@@ -2,12 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { Bot, Cable, ListTodo, Settings } from "lucide-react";
 import { formatTabBadge } from "../lib/mobile-nav";
 import { playHaptic } from "../lib/native-host";
+import { prefetchBoard, prefetchBots, prefetchIntegrations, prefetchSettings } from "../lib/prefetch";
 
 const tabs = [
-  { to: "/bots", label: "Bots", icon: Bot },
-  { to: "/board", label: "Board", icon: ListTodo },
-  { to: "/integrations", label: "Integrations", icon: Cable },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/bots", label: "Bots", icon: Bot, prefetch: () => prefetchBots() },
+  { to: "/board", label: "Board", icon: ListTodo, prefetch: () => prefetchBoard() },
+  { to: "/integrations", label: "Integrations", icon: Cable, prefetch: () => prefetchIntegrations() },
+  { to: "/settings", label: "Settings", icon: Settings, prefetch: () => prefetchSettings() },
 ] as const;
 
 export function MobileTabBar({ attention, providerErrors }: { attention: number; providerErrors: number }) {
@@ -16,7 +17,7 @@ export function MobileTabBar({ attention, providerErrors }: { attention: number;
   return (
     <nav aria-label="Primary navigation" className="dex-mobile-tabbar shrink-0 border-t border-border/80">
       <div className="grid min-h-14 grid-cols-4 items-center gap-1 px-2">
-        {tabs.map(({ to, label, icon: Icon }) => (
+        {tabs.map(({ to, label, icon: Icon, prefetch }) => (
           <Link
             key={to}
             to={to}
@@ -28,6 +29,8 @@ export function MobileTabBar({ attention, providerErrors }: { attention: number;
                   ? `Settings, ${providerErrors} ${providerErrors === 1 ? "provider needs" : "providers need"} attention`
                   : undefined
             }
+            onPointerDown={prefetch}
+            onFocus={prefetch}
             onClick={() => playHaptic("selection")}
             className="dex-mobile-tab flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground"
           >

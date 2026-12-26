@@ -6,7 +6,6 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, FileText, Link2, MessageSquare, MoreHorizontal, Plus } from "lucide-react";
 import {
-  getTaskOptions,
   listArtifactVersionsOptions,
   listBotsOptions,
   listSessionMonitorsOptions,
@@ -55,6 +54,7 @@ import { Textarea } from "../components/ui/textarea";
 import { useAttachments } from "../lib/attachments";
 import { BotContext } from "../lib/bot-scope";
 import { invalidateTasks } from "../lib/change-stream";
+import { taskDetailOptions } from "../lib/prefetch";
 import {
   taskPrimaryStatus,
   waitDescription,
@@ -77,7 +77,8 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
 }
 
 export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
-  const detail = useQuery(getTaskOptions({ path: { taskKey } }));
+  const client = useQueryClient();
+  const detail = useQuery(taskDetailOptions(taskKey, client));
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
 
   if (detail.isPending) {
@@ -108,17 +109,26 @@ export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string;
     );
   }
 
-  return <TaskWorkspace detail={detail.data} bots={bots} embedded={embedded} />;
+  return (
+    <TaskWorkspace
+      detail={detail.data}
+      bots={bots}
+      embedded={embedded}
+      loadingDetails={detail.isPlaceholderData}
+    />
+  );
 }
 
 function TaskWorkspace({
   detail,
   bots,
   embedded = false,
+  loadingDetails = false,
 }: {
   detail: TaskDetail;
   bots: Bot[];
   embedded?: boolean;
+  loadingDetails?: boolean;
 }) {
   const { task } = detail;
   const open = !isClosed(task.status);
@@ -181,19 +191,21 @@ function TaskWorkspace({
         }
       />
       <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem onClick={() => setDialog("rename")}>Rename task</DropdownMenuItem>
+        <DropdownMenuItem disabled={loadingDetails} onClick={() => setDialog("rename")}>
+          Rename task
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         {open ? (
           <DropdownMenuItem
             variant="destructive"
-            disabled={patchTask.isPending}
+            disabled={patchTask.isPending || loadingDetails}
             onClick={() => patchTask.mutate({ status: "cancelled" })}
           >
             Cancel task
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem
-            disabled={patchTask.isPending}
+            disabled={patchTask.isPending || loadingDetails}
             onClick={() => patchTask.mutate({ status: "in_progress" })}
           >
             Reopen task
@@ -208,7 +220,11 @@ function TaskWorkspace({
       <BlockerActionCard key={task.key} detail={detail} />
       <TaskBriefCard task={task} />
 
-      <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
+      {loadingDetails ? (
+        <Loading />
+      ) : (
+        <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
+      )}
     </div>
   );
 
@@ -219,7 +235,7 @@ function TaskWorkspace({
         assignee={assignee}
         bots={bots}
         latestSession={latestSession}
-        pending={patchTask.isPending}
+        pending={patchTask.isPending || loadingDetails}
         onPatch={(changes) => patchTask.mutate(changes)}
       />
 

@@ -1,7 +1,7 @@
 import { playHaptic } from "../lib/native-host";
 import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ListFilter, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
@@ -26,6 +26,7 @@ import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib
 import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
+import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
 import { taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
 
@@ -102,7 +103,11 @@ export function BoardPage({
   const botList = useQuery(listBotsOptions());
   const summary = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
-  const tasks = useQuery(listTasksOptions({ query: { botId: bot, includeClosed: true } }));
+
+  const tasks = useQuery({
+    ...listTasksOptions({ query: { botId: bot, includeClosed: true } }),
+    placeholderData: keepPreviousData,
+  });
 
   const bots = botList.data?.bots ?? [];
   const botById = new Map<string | undefined, Bot>(bots.map((item) => [item.id, item]));
@@ -697,6 +702,9 @@ function TaskRow({
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
         aria-current={selected ? "page" : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch(`task:${task.key}`, () => prefetchTask(task.key))}
+        onPointerLeave={() => cancelHoverPrefetch(`task:${task.key}`)}
+        onPointerDown={() => prefetchTask(task.key)}
         onClick={(event) => onSelectTask?.(task.key, event)}
         data-board-row
         className={cn(

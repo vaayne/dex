@@ -4,6 +4,7 @@ import type { TaskSummary } from "../api/generated/types.gen";
 import { type attentionItems, compactAgo } from "../lib/board-attention";
 import type { partitionBoardTasks } from "../lib/tasks";
 import { useNow } from "../lib/clock";
+import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
 import { BotAvatar, BotMeta, type RowBotIdentity } from "./bot-avatar";
 import { QuestionRow } from "./board-results";
@@ -168,6 +169,9 @@ function NeedsYouTaskRow({
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
         aria-current={selected ? "page" : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch(`task:${task.key}`, () => prefetchTask(task.key))}
+        onPointerLeave={() => cancelHoverPrefetch(`task:${task.key}`)}
+        onPointerDown={() => prefetchTask(task.key)}
         onClick={(event) => {
           onNavigate?.();
           onSelectTask?.(task.key, event);
