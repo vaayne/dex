@@ -187,7 +187,7 @@ function createSurfaceController(options: {
     },
     setPath: (rawPath) => {
       const resolved = resolveRoute(rawPath);
-      const nextPath = resolved && resolved.spec.owner === "surface" ? resolved.path : "";
+      const nextPath = resolved && isSurfacePath(resolved.path) ? resolved.path : "";
 
       if (nextPath && state.path !== nextPath) {
         state = { ...state, path: nextPath };
@@ -1062,6 +1062,9 @@ function createSurfaceRouter(controller: SurfaceController) {
     getParentRoute: () => rootRoute,
     path: "/settings/runners",
     validateSearch: z.object({ desktop: z.string().min(1).optional().catch(undefined) }).catch({}),
+    beforeLoad: ({ search, location }) => {
+      if (!search.desktop?.trim()) delegateToHost({ location });
+    },
     component: withPagePreload(function SurfaceRunnersRoute() {
       const { desktop } = runnersRoute.useSearch();
 

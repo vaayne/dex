@@ -18,6 +18,7 @@ const (
 	routeSettingsIndex
 	routeSettingsGeneral
 	routeSettingsProviders
+	routeSettingsRunners
 	routeSettingsPrompts
 	routeSettingsAbout
 	routeWebPassthrough
@@ -56,7 +57,7 @@ func (r appRoute) isIntegrationsSurface() bool {
 
 func (r appRoute) isSettingsRoute() bool {
 	switch r.kind {
-	case routeSettingsIndex, routeSettingsGeneral, routeSettingsProviders, routeSettingsPrompts, routeSettingsAbout:
+	case routeSettingsIndex, routeSettingsGeneral, routeSettingsProviders, routeSettingsRunners, routeSettingsPrompts, routeSettingsAbout:
 		return true
 	case routeWebPassthrough:
 		return strings.HasPrefix(r.rawPath, "/settings/")
@@ -107,6 +108,13 @@ func parseRoute(raw string) appRoute {
 		return appRoute{kind: routeSettingsGeneral}
 	case "settings-providers":
 		return appRoute{kind: routeSettingsProviders}
+	case "settings-runners":
+		if _, rawQ, ok := strings.Cut(match.Path, "?"); ok {
+			if q, err := url.ParseQuery(rawQ); err == nil && strings.TrimSpace(q.Get("desktop")) != "" {
+				return appRoute{kind: routeWebPassthrough, rawPath: match.Path}
+			}
+		}
+		return appRoute{kind: routeSettingsRunners}
 	case "settings-prompts":
 		return appRoute{kind: routeSettingsPrompts}
 	case "settings-about":
@@ -153,6 +161,8 @@ func formatRoute(r appRoute) string {
 		return "/settings/general"
 	case routeSettingsProviders:
 		return "/settings/providers"
+	case routeSettingsRunners:
+		return "/settings/runners"
 	case routeSettingsPrompts:
 		return "/settings/prompts"
 	case routeSettingsAbout:
