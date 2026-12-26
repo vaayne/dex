@@ -41,7 +41,7 @@ import {
 } from "./lib/native-host";
 import { NavigationContext, useNavigationModel } from "./lib/navigation-model";
 import { deepActiveElement, PortalContainerContext, registerSurfaceRoot } from "./lib/portal-container";
-import { sessionDetailOptions } from "./lib/prefetch";
+import { scheduleWorkspaceWarmup, sessionDetailOptions } from "./lib/prefetch";
 import { errorText, queryClient } from "./lib/queries";
 import { isSurfacePath, resolveRoute, routeManifest } from "./lib/routes-manifest";
 import { putMainSessionDraft } from "./lib/session-draft";
@@ -1188,6 +1188,19 @@ function SurfaceBridgeApp({ controller }: { controller: SurfaceController }) {
   const router = useMemo(() => createSurfaceRouter(controller), [controller]);
   const hostSyncingRef = useRef(false);
   const lastHostPathRef = useRef(controller.getState().path);
+
+  useEffect(() => {
+    return scheduleWorkspaceWarmup(queryClient, {
+      preloadRoutes: () => {
+        void Promise.all([
+          BoardPage.preload?.(),
+          ArtifactsPage.preload?.(),
+          IntegrationsPage.preload?.(),
+          SessionsPage.preload?.(),
+        ]);
+      },
+    });
+  }, []);
 
   useEffect(() => {
     const syncFromHost = () => {
