@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"io/fs"
 	"log"
 	"mime"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func findDefaultWebDir() string {
@@ -41,35 +43,35 @@ func main() {
 	// Flush immediately so SSE streams (/api/events/stream, /events) do not buffer.
 	proxy.FlushInterval = -1
 
-	webFS := http.FileServer(http.Dir(*webDir))
+	webRoot := os.DirFS(*webDir)
+	webFS := http.FileServerFS(webRoot)
 	transcriptFS := http.StripPrefix("/transcript/", http.FileServer(http.Dir(*transcriptDir)))
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", proxy)
 	mux.Handle("/transcript/", transcriptFS)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		clean := filepath.Clean(r.URL.Path)
-		if clean != "/" && !strings.HasPrefix(clean, "/..") {
-			candidate := filepath.Join(*webDir, strings.TrimPrefix(clean, "/"))
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+		rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+r.URL.Path)), "/")
+		if rel != "" && rel != "." && !strings.HasPrefix(rel, "..") {
+			if info, err := fs.Stat(webRoot, rel); err == nil && !info.IsDir() {
 				// Negotiate precompressed .br/.gz when serving raw .wasm.
-				if strings.HasSuffix(clean, ".wasm") {
+				if strings.HasSuffix(rel, ".wasm") {
 					ae := r.Header.Get("Accept-Encoding")
 					if strings.Contains(ae, "br") {
-						if _, err := os.Stat(candidate + ".br"); err == nil {
+						if data, err := fs.ReadFile(webRoot, rel+".br"); err == nil {
 							w.Header().Set("Content-Type", "application/wasm")
 							w.Header().Set("Content-Encoding", "br")
 							w.Header().Set("Vary", "Accept-Encoding")
-							http.ServeFile(w, r, candidate+".br")
+							_, _ = w.Write(data) //nolint:gosec // G705: serves static application/wasm bytes from local dist dir
 							return
 						}
 					}
 					if strings.Contains(ae, "gzip") {
-						if _, err := os.Stat(candidate + ".gz"); err == nil {
+						if data, err := fs.ReadFile(webRoot, rel+".gz"); err == nil {
 							w.Header().Set("Content-Type", "application/wasm")
 							w.Header().Set("Content-Encoding", "gzip")
 							w.Header().Set("Vary", "Accept-Encoding")
-							http.ServeFile(w, r, candidate+".gz")
+							_, _ = w.Write(data) //nolint:gosec // G705: serves static application/wasm bytes from local dist dir
 							return
 						}
 					}
@@ -85,12 +87,17 @@ func main() {
 	})
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("%s %s (ua=%q)", r.Method, r.URL.RequestURI(), r.UserAgent())
+		log.Printf("%s %s", r.Method, r.URL.Path) //nolint:gosec // G706: local preview request logging
 		mux.ServeHTTP(w, r)
 	})
 
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 	log.Printf("nsgo-hybrid preview listening on http://%s (web=%s, api=%s)", *addr, *webDir, *apiTarget)
-	if err := http.ListenAndServe(*addr, handler); err != nil {
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

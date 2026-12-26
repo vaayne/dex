@@ -55,7 +55,7 @@ func formatRoute(r appRoute) string {
 	switch r.kind {
 	case routeBoard:
 		return "/board"
-	default:
+	case routeChat:
 		if r.botID == "" {
 			return "/"
 		}
@@ -64,6 +64,8 @@ func formatRoute(r appRoute) string {
 			return fmt.Sprintf("%s/s/%d", base, r.sessionID)
 		}
 		return base
+	default:
+		return "/"
 	}
 }
 

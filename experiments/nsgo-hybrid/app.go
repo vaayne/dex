@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"uuid"
 
@@ -797,9 +798,7 @@ func root(cx *core.Scope) core.Node {
 						return
 					}
 					if sidStr, ok := strings.CutPrefix(id, "session:"); ok {
-						var sid int64
-						fmt.Sscanf(sidStr, "%d", &sid)
-						if sid > 0 {
+						if sid, err := strconv.ParseInt(sidStr, 10, 64); err == nil && sid > 0 {
 							navigateTo(appRoute{kind: routeChat, botID: curBot, sessionID: sid}, true)
 						}
 					}
@@ -944,9 +943,9 @@ func root(cx *core.Scope) core.Node {
 				case strings.HasPrefix(id, "session:"):
 					rest := strings.TrimPrefix(id, "session:")
 					if botID, sidStr, ok := strings.Cut(rest, ":"); ok {
-						var sid int64
-						fmt.Sscanf(sidStr, "%d", &sid)
-						navigateTo(appRoute{kind: routeChat, botID: botID, sessionID: sid}, true)
+						if sid, err := strconv.ParseInt(sidStr, 10, 64); err == nil {
+							navigateTo(appRoute{kind: routeChat, botID: botID, sessionID: sid}, true)
+						}
 					}
 				}
 			},
