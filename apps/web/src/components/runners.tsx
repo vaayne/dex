@@ -35,7 +35,7 @@ import { SettingsPage } from "./settings-switcher";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 
-type Selection = { kind: RunnerKind | null } | { id: string; action?: "desktop" | "install" };
+type Selection = { kind: RunnerKind | null } | { id: string; action?: "desktop" | "install" | "test" };
 
 export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   const quickId = useId();
@@ -199,8 +199,12 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                         aria-label={`Test ${env.name}`}
                         disabled={pendingTest === env.id}
                         onClick={() => {
-                          select({ id: env.id });
-                          runTest(env.id);
+                          if (env.kind === "e2b" && env.config.backend === "beam") {
+                            select({ id: env.id, action: "test" });
+                          } else {
+                            select({ id: env.id });
+                            runTest(env.id);
+                          }
                         }}
                       >
                         Test

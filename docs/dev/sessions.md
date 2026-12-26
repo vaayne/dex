@@ -971,7 +971,7 @@ using a temporary `known_hosts` file for new SSH endpoints and reusing saved
 trust entries when the host and port match an existing Runner. When a remote
 SSH host key rotates, probes report `hostKeyChanged`, and
 `POST /api/settings/runners/{runnerId}/forget-host-key` clears the
-saved entry. For `e2b`, each Sandbox can select E2B Cloud or override
+saved entry. For `e2b`, each Sandbox can select [Beam](#beam-sandboxes), use E2B Cloud, or override
 `apiUrl`, `domain`, `envdUrl` (header-routed or `{sandboxId}`/`{port}`
 templates), and `autoPause`, with optional secrets on custom endpoints,
 HTTP `*.localhost` loopback dialing, `/timeout` + `GET /sandboxes/{id}` fallback
@@ -1075,7 +1075,7 @@ selected Runner and use the normal file tools. See [Skills](skills-and-integrati
 MCP servers keep their bot-level configuration and transport;
 selecting a Runner does not move them or grant access to new MCP tools.
 
-Sandbox presets are **E2B Cloud**, **Local Docker / VM**, and **Custom endpoint**.
+Sandbox presets are **E2B Cloud**, **Beam**, **Local Docker / VM**, and **Custom endpoint**.
 Local Docker / VM defaults to `autoPause: false` and `timeoutSeconds: 3600`.
 A Bot's default E2B Runner keeps its per-Bot Sandbox and auto-pause setting. An explicit selection of that same default uses the same lease.
 A non-default E2B selection uses a separate sandbox per open Bot and Runner.
@@ -1142,3 +1142,87 @@ Process, and a Process with an unknown outcome still block the change. A
 missing control admission marker does not prove that native execution did
 not accept the input. Messages with attachments and internal inputs must
 settle before the move.
+
+### Beam Sandboxes
+
+Beam is an optional backend of the existing Sandbox Runner. Existing Sandbox
+Runners keep their E2B settings. Set the runtime to **Beam** when you create the
+Runner. Enter a Beam workspace token and a Sandbox stub ID from that workspace.
+The saved backend and stub ID are fixed. You can replace the token with another
+token for the same workspace.
+
+The workspace directory defaults to `/workspace`. Each Bot gets its own
+container. A non-default selection gets a separate container for the lease.
+Dex extends the same container's TTL during operations. The last operation
+resets the idle TTL, which defaults to 300 seconds. The workspace is temporary.
+Expiry and Reset Sandbox remove its files. Reset keeps the saved container ID
+until Beam confirms that it stopped. A failed command or lost response can
+leave an uncertain command outcome. Dex reports the error and does not repeat
+the command.
+
+#### Prepare a dedicated stub
+
+Use the published `@beamcloud/beam-js@1.1.2` package. Dex uses the wire
+contract from the [Beam JS SDK source][beam-js] at
+`c61d08b5781fc873184bd14f376820e5e091e778`. Run the SDK in a new process
+with an empty working directory. Install or import the SDK from a separate
+directory. Supply the workspace token through your secret manager in that
+process. Use a dedicated Linux CPU image with `/usr/bin/python3` (Python 3.10
+or later), `/bin/bash`, `/usr/bin/env`, and `tail`. The helper also needs
+Linux child subreaper support, `/proc` child lists, and a writable `/tmp` and workspace. Configure
+the stub with a finite initial TTL, such as 60 seconds. Leave secrets, volumes,
+and public ports empty. Use the stub only for Dex.
+
+Run this SDK sequence with the SDK imports available in the setup process.
+
+```ts
+import { beamOpts, Image, Sandbox } from "@beamcloud/beam-js";
+import { EStubType } from "@beamcloud/beam-js/lib/types/stub";
+
+beamOpts.token = process.env.BEAM_SETUP_TOKEN ?? "";
+const imageID = process.env.BEAM_SETUP_IMAGE_ID;
+if (!beamOpts.token || !imageID) throw new Error("Set the setup token and image ID.");
+
+const sandbox = new Sandbox({
+  name: "dex-sandbox",
+  image: Image.fromId(imageID),
+  cpu: 1,
+  memory: 1024,
+  keepWarmSeconds: 60,
+  secrets: [],
+  volumes: [],
+  ports: [],
+});
+sandbox.stub.config.entrypoint = ["tail", "-f", "/dev/null"];
+if (!(await sandbox.stub.prepareRuntime(undefined, EStubType.Sandbox, true, ["*"]))) {
+  throw new Error("Cannot prepare the Sandbox stub.");
+}
+console.log(sandbox.stub.stubId);
+```
+
+This sequence registers a stub after the SDK prepares the image and the empty
+object. It creates no Sandbox instance. Enter the resulting **stub ID** in
+Dex. Saving the Runner creates no container. **Test connection** creates a
+billable container after confirmation and requests its stop before it returns. Billing continues
+during idle time until the container stops. At an example rate of USD 0.06
+per hour for 1 vCPU and 1 GiB, a 300-second idle period costs USD 0.005 per
+container. Check the [Beam pricing page][beam-pricing] for actual rates.
+
+The built-in image helper keeps command output in a private temporary directory
+inside the container. Dex reads records by byte offset in frames of at most
+24 KiB, with stream tags, lengths, and checksums. The Beam workspace token
+stays on the Dex server. Command environment values use the exec environment
+field. File writes send bounded chunks to a temporary file in the destination
+directory. The final rename publishes the complete file. A lost rename response
+can leave the final result unknown. Large output stays in the Sandbox.
+If Dex cannot confirm command start or exit, it marks the container for
+cleanup. Dex requires confirmed stop or expiry before it opens a replacement. Use a dedicated stub with no sensitive
+files because commands run with the image user's permissions.
+
+Dex verifies the protocol against a local HTTP fixture and Linux child
+processes. Before production use, verify the image, the inline completion
+frame size, actual Beam isolation, expiry, stop responses, and billing on
+a dedicated cloud workspace.
+
+[beam-js]: https://github.com/beam-cloud/beam-js/tree/c61d08b5781fc873184bd14f376820e5e091e778
+[beam-pricing]: https://www.beam.cloud/pricing

@@ -400,6 +400,34 @@ func (q *Queries) ListRunners(ctx context.Context) ([]Runner, error) {
 	return items, nil
 }
 
+const quarantineBotBeamSandbox = `-- name: QuarantineBotBeamSandbox :execrows
+UPDATE bots
+SET runner_sandbox_id = ?1
+WHERE id = ?2
+  AND runner_id = ?3
+  AND runner_sandbox_id = ?4
+`
+
+type QuarantineBotBeamSandboxParams struct {
+	QuarantinedID string `json:"quarantined_id"`
+	BotID         string `json:"bot_id"`
+	RunnerID      string `json:"runner_id"`
+	SandboxID     string `json:"sandbox_id"`
+}
+
+func (q *Queries) QuarantineBotBeamSandbox(ctx context.Context, arg QuarantineBotBeamSandboxParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, quarantineBotBeamSandbox,
+		arg.QuarantinedID,
+		arg.BotID,
+		arg.RunnerID,
+		arg.SandboxID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const runnerHasCLIProviders = `-- name: RunnerHasCLIProviders :one
 SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api = 'oar')
 `
@@ -420,7 +448,7 @@ func (q *Queries) SaveTailcatIdentity(ctx context.Context, identity string) erro
 	return err
 }
 
-const setBotRunnerSandboxID = `-- name: SetBotRunnerSandboxID :exec
+const setBotRunnerSandboxID = `-- name: SetBotRunnerSandboxID :execrows
 UPDATE bots
 SET runner_sandbox_id = ?1
 WHERE id = ?2 AND runner_id = ?3
@@ -432,9 +460,12 @@ type SetBotRunnerSandboxIDParams struct {
 	RunnerID  string `json:"runner_id"`
 }
 
-func (q *Queries) SetBotRunnerSandboxID(ctx context.Context, arg SetBotRunnerSandboxIDParams) error {
-	_, err := q.db.ExecContext(ctx, setBotRunnerSandboxID, arg.SandboxID, arg.BotID, arg.RunnerID)
-	return err
+func (q *Queries) SetBotRunnerSandboxID(ctx context.Context, arg SetBotRunnerSandboxIDParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setBotRunnerSandboxID, arg.SandboxID, arg.BotID, arg.RunnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setSessionRunner = `-- name: SetSessionRunner :execrows

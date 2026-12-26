@@ -231,3 +231,78 @@ func TestUserManagesCustomE2BEndpointWithoutKeyOverHTTP(t *testing.T) {
 		t.Fatalf("expected sandbox delete on keyless reset, counts=%+v", fake.Counts())
 	}
 }
+
+func TestUserCannotSendSavedBeamTokenToCustomSandboxEndpoint(t *testing.T) {
+	t.Parallel()
+	fake := runnertest.NewFakeE2B(t, "synthetic-beam-token")
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	const settings = "/api/settings/runners"
+	var saved struct {
+		ID     string `json:"id"`
+		Config struct {
+			Backend  string `json:"backend"`
+			Template string `json:"template"`
+		} `json:"config"`
+		SecretSet bool `json:"secretSet"`
+	}
+	d.must(t, http.MethodPost, settings, map[string]any{
+		"name": "Beam fixture", "kind": "e2b", "secret": "synthetic-beam-token",
+		"config": map[string]any{"backend": "beam", "template": "stub-synthetic"},
+	}, &saved, http.StatusCreated)
+	if saved.Config.Backend != "beam" || saved.Config.Template != "stub-synthetic" || !saved.SecretSet {
+		t.Fatalf("Beam configuration did not round-trip: %+v", saved)
+	}
+	changed := map[string]any{
+		"name": "Beam fixture", "kind": "e2b",
+		"config": map[string]any{"apiUrl": fake.APIURL(), "envdUrl": fake.EnvdURL()},
+	}
+	d.must(t, http.MethodPut, settings+"/"+saved.ID, changed, nil, http.StatusBadRequest)
+	changed["runnerId"] = saved.ID
+	d.must(t, http.MethodPost, settings+"/probe", changed, nil, http.StatusBadRequest)
+	if got := fake.Counts(); got.Created != 0 {
+		t.Fatalf("rejected Settings request provisioned a sandbox: %+v", got)
+	}
+}
+
+func TestUserCannotSwitchDefaultRunnerUntilBeamCleanupConfirms(t *testing.T) {
+	t.Parallel()
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	// Given a Beam Runner with an unresolved container, represented by its retained binding.
+	var saved apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "Beam fixture", "kind": "e2b", "secret": "synthetic-beam-token",
+		"config": map[string]any{"backend": "beam", "template": "stub-synthetic"},
+	}, &saved, http.StatusCreated)
+	var original apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &original)
+	original.Workdir.RunnerID = saved.ID
+	d.must(t, http.MethodPut, "/api/bots/default", original, &original)
+	conn := sessionDB(t, d)
+	const quarantined = "!container-synthetic"
+	if _, err := conn.ExecContext(t.Context(), "UPDATE bots SET runner_sandbox_id = ? WHERE id = 'default'", quarantined); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the Owner tries to change the default Runner, the unresolved binding stays available for reset.
+	next := original
+	next.Workdir = botWorkdir{}
+	d.must(t, http.MethodPut, "/api/bots/default", next, nil, http.StatusConflict)
+	var runnerID, sandboxID string
+	if err := conn.QueryRowContext(t.Context(), "SELECT runner_id, runner_sandbox_id FROM bots WHERE id = 'default'").Scan(&runnerID, &sandboxID); err != nil {
+		t.Fatal(err)
+	}
+	if runnerID != saved.ID || sandboxID != quarantined {
+		t.Fatalf("lost the unresolved Beam binding: %q %q", runnerID, sandboxID)
+	}
+
+	// Then the switch succeeds after confirmed cleanup clears the binding. The Beam protocol
+	// test exercises the failed and successful cleanup requests against a local service.
+	if _, err := conn.ExecContext(t.Context(), "UPDATE bots SET runner_sandbox_id = '' WHERE id = 'default'"); err != nil {
+		t.Fatal(err)
+	}
+	var switched apiBot
+	d.must(t, http.MethodPut, "/api/bots/default", next, &switched)
+	if switched.Workdir.RunnerID != "" && switched.Workdir.RunnerID != "local" {
+		t.Fatalf("did not switch to Local: %+v", switched.Workdir)
+	}
+}

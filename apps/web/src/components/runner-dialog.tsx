@@ -71,7 +71,7 @@ export function RunnerDialog({
 }: {
   existing?: Runner;
   initialKind: RunnerKind | null;
-  initialAction?: "desktop" | "install";
+  initialAction?: "desktop" | "install" | "test";
   runners: readonly Runner[];
   serverVersion?: string;
   users: readonly Bot[];
@@ -88,7 +88,12 @@ export function RunnerDialog({
 }) {
   const { notify } = useApp();
   const [kind, setKind] = useState<RunnerKind | null>(existing?.kind ?? initialKind);
-  const [action, setAction] = useState(initialAction);
+  const [action, setAction] = useState(initialAction === "test" ? undefined : initialAction);
+
+  const [beamTest, setBeamTest] = useState<"saved" | "draft" | null>(
+    initialAction === "test" ? "saved" : null,
+  );
+
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [tried, setTried] = useState(false);
   const [runnerId, setRunnerId] = useState("");
@@ -179,7 +184,8 @@ export function RunnerDialog({
     if (kind === "runner" && existing) {
       onTest(existing.id);
     } else if (kind !== "runner" && !active.hasConfigErrors) {
-      probe.mutate({ body: active.probeBody(existing?.id) });
+      if (kind === "e2b" && sandbox.viewProps.preset === "beam") setBeamTest("draft");
+      else probe.mutate({ body: active.probeBody(existing?.id) });
     }
   }
 
@@ -535,6 +541,21 @@ export function RunnerDialog({
         </>
       )}
 
+      {beamTest ? (
+        <Confirm
+          title="Start a Beam connection test?"
+          description="This test starts a billable Beam container."
+          confirmLabel="Start test"
+          pending={testPending}
+          onCancel={() => setBeamTest(null)}
+          onConfirm={() => {
+            setBeamTest(null);
+
+            if (beamTest === "saved" && existing) onTest(existing.id);
+            else if (beamTest === "draft") probe.mutate({ body: sandbox.probeBody(existing?.id) });
+          }}
+        />
+      ) : null}
       {existing && confirmRevoke ? (
         <Confirm
           title={`Revoke ${existing.name}?`}

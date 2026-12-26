@@ -51,7 +51,7 @@ FROM bots a
 LEFT JOIN runners e ON e.id = a.runner_id
 WHERE a.id = ?;
 
--- name: SetBotRunnerSandboxID :exec
+-- name: SetBotRunnerSandboxID :execrows
 UPDATE bots
 SET runner_sandbox_id = @sandbox_id
 WHERE id = @bot_id AND runner_id = @runner_id;
@@ -128,3 +128,11 @@ SELECT identity FROM tailcat_server WHERE id = 1;
 
 -- name: SaveTailcatIdentity :exec
 INSERT INTO tailcat_server (id, identity) VALUES (1, ?);
+
+
+-- name: QuarantineBotBeamSandbox :execrows
+UPDATE bots
+SET runner_sandbox_id = sqlc.arg(quarantined_id)
+WHERE id = sqlc.arg(bot_id)
+  AND runner_id = sqlc.arg(runner_id)
+  AND runner_sandbox_id = sqlc.arg(sandbox_id);

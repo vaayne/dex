@@ -107,6 +107,9 @@ func ReadFileIn(ctx context.Context, h Handle, dir, relPath string, maxBytes int
 	if err != nil {
 		return nil, err
 	}
+	if beam, ok := env.(*beamExecEnv); ok {
+		return beam.readFileIn(ctx, dir, relPath, maxBytes)
+	}
 	return readWorkspaceFile(ctx, env, dir, relPath, maxBytes)
 }
 

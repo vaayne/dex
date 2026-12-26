@@ -881,6 +881,24 @@ func (e RunEventType) Valid() bool {
 	}
 }
 
+// Defines values for RunnerConfigBackend.
+const (
+	RunnerConfigBackendBeam RunnerConfigBackend = "beam"
+	RunnerConfigBackendE2b  RunnerConfigBackend = "e2b"
+)
+
+// Valid indicates whether the value is a known member of the RunnerConfigBackend enum.
+func (e RunnerConfigBackend) Valid() bool {
+	switch e {
+	case RunnerConfigBackendBeam:
+		return true
+	case RunnerConfigBackendE2b:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerKind.
 const (
 	RunnerKindE2b    RunnerKind = "e2b"
@@ -3148,12 +3166,15 @@ type Runner struct {
 
 // RunnerConfig defines model for RunnerConfig.
 type RunnerConfig struct {
-	ApiUrl       *string `json:"apiUrl,omitempty"`
-	AutoPause    *bool   `json:"autoPause,omitempty"`
-	Domain       *string `json:"domain,omitempty"`
-	EnvdUrl      *string `json:"envdUrl,omitempty"`
-	Host         *string `json:"host,omitempty"`
-	IdentityFile *string `json:"identityFile,omitempty"`
+	ApiUrl    *string `json:"apiUrl,omitempty"`
+	AutoPause *bool   `json:"autoPause,omitempty"`
+
+	// Backend Sandbox backend. Defaults to E2B and cannot change after creation.
+	Backend      *RunnerConfigBackend `json:"backend,omitempty"`
+	Domain       *string              `json:"domain,omitempty"`
+	EnvdUrl      *string              `json:"envdUrl,omitempty"`
+	Host         *string              `json:"host,omitempty"`
+	IdentityFile *string              `json:"identityFile,omitempty"`
 
 	// LoginShell Starts the remote SSH runtime and captures environment variables through the user's login shell ($SHELL -l). Defaults to true when omitted.
 	LoginShell     *bool   `json:"loginShell,omitempty"`
@@ -3164,6 +3185,9 @@ type RunnerConfig struct {
 	User           *string `json:"user,omitempty"`
 	WorkspaceDir   *string `json:"workspaceDir,omitempty"`
 }
+
+// RunnerConfigBackend Sandbox backend. Defaults to E2B and cannot change after creation.
+type RunnerConfigBackend string
 
 // RunnerDesktop defines model for RunnerDesktop.
 type RunnerDesktop struct {
@@ -3198,7 +3222,7 @@ type RunnerInput struct {
 	Kind RunnerKind `json:"kind"`
 	Name string     `json:"name"`
 
-	// Secret Write-only secret. Required for E2B Cloud; optional for custom E2B endpoints. Empty or omitted on update keeps the saved secret.
+	// Secret Write-only credential. Required for Beam and E2B Cloud. Optional for custom E2B endpoints. On update, an empty or omitted secret keeps the saved credential.
 	Secret *string `json:"secret,omitempty"`
 }
 
@@ -3218,7 +3242,7 @@ type RunnerProbeInput struct {
 	// RunnerId Optional existing Runner ID when testing unsaved edits (reuses saved secret and known host key when host and port are unchanged).
 	RunnerId *string `json:"runnerId,omitempty"`
 
-	// Secret Optional write-only secret. When runnerId is set and secret is omitted or empty, uses the saved secret.
+	// Secret Write-only credential. A new Beam or E2B Cloud probe requires a credential. With a saved Runner ID, an empty or omitted secret uses the saved credential only for the same backend and Beam stub.
 	Secret *string `json:"secret,omitempty"`
 }
 

@@ -64,6 +64,121 @@ test("Quick Connect opens Machine and Sandbox setup directly", async ({ app, scr
   await expect(cloud).toHaveAttribute("aria-pressed", "false");
 });
 
+test("clears the API key on a switch to Beam and fixes the saved backend", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/settings/runners");
+  const api = new URL("/api/settings/runners", await browser.url());
+
+  if (api.hostname !== "127.0.0.1") throw new Error("Use the local test server");
+
+  const name = "Beam fixture";
+  const dialog = screen.getByRole("dialog");
+  await screen.getByRole("region", "Quick Connect").getByRole("button", "Sandbox").tap();
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByLabel("API key", { exact: true }).fill("synthetic-e2b-key");
+  await dialog.getByRole("button", "Beam", { exact: true }).tap();
+  await expect(dialog.getByText("A connection test starts a billable Beam container.")).toBeVisible();
+
+  try {
+    await dialog.getByLabel("Sandbox stub ID").fill("stub-synthetic");
+    await dialog.getByRole("button", "Add Runner", { exact: true }).tap();
+    await expect(dialog.getByText("Enter your Beam token.")).toBeVisible();
+
+    await dialog.getByLabel("Beam token", { exact: true }).fill("synthetic-beam-token");
+    await dialog.getByRole("button", "Add Runner", { exact: true }).tap();
+    await expect(dialog).not.toBeVisible();
+    await screen.getByRole("button", { name: `Edit ${name}`, exact: true }).tap();
+    await expect(dialog.getByLabel("Sandbox stub ID")).toHaveValue("stub-synthetic");
+    await expect(dialog.getByLabel("Sandbox stub ID")).toHaveAttribute("readonly", "");
+    await expect(dialog.getByRole("button", "E2B Cloud", { exact: true })).toHaveCount(0);
+  } finally {
+    const { runners } = await (await fetch(api)).json();
+    const saved = runners.find((runner: { name: string }) => runner.name === name);
+
+    if (saved) await fetch(`${api}/${saved.id}`, { method: "DELETE" });
+  }
+});
+
+test("asks before starting a paid Beam test from Settings", async ({ app, browser, screen }) => {
+  await app.open("/settings/runners");
+  const api = new URL("/api/settings/runners", await browser.url());
+
+  if (api.hostname !== "127.0.0.1") throw new Error("Use the local test server");
+
+  const saved = await fetch(api, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "Beam probe fixture",
+      kind: "e2b",
+      config: { backend: "beam", template: "stub-synthetic" },
+      secret: "synthetic-beam-token",
+    }),
+  });
+
+  if (!saved.ok) throw new Error(`Could not create the Runner fixture (${saved.status})`);
+  const { id }: { id: string } = await saved.json();
+  const savedTest = `${api}/${id}/test`;
+  const draftTest = `${api}/probe`;
+  const endpoints: string[] = [];
+  const confirm = screen.getByRole("dialog", "Start a Beam connection test?");
+
+  try {
+    await Promise.all(
+      [savedTest, draftTest].map((url) =>
+        browser.route(url, async (route) => {
+          endpoints.push(url);
+          await route.fulfill({ status: 200, json: { ok: true } });
+        }),
+      ),
+    );
+    await app.open("/settings/runners");
+    await screen.getByRole("button", "Test Beam probe fixture").tap();
+    await expect(confirm.getByText("This test starts a billable Beam container.")).toBeVisible();
+
+    if (endpoints.length !== 0) throw new Error("The list started a test before confirmation");
+    await confirm.getByRole("button", "Cancel").tap();
+    await expect(confirm).not.toBeVisible();
+
+    await screen.getByRole("dialog").getByRole("button", "Test connection").tap();
+    await expect(confirm).toBeVisible();
+
+    if (endpoints.length !== 0) throw new Error("The editor started a test before confirmation");
+    await Promise.all([browser.waitForRequest(draftTest), confirm.getByRole("button", "Start test").tap()]);
+
+    if (endpoints.join() !== draftTest) throw new Error("Expected one draft test");
+
+    await app.open("/settings/runners");
+    await screen.getByRole("button", "Test Beam probe fixture").tap();
+    await Promise.all([browser.waitForRequest(savedTest), confirm.getByRole("button", "Start test").tap()]);
+
+    if (endpoints.join(",") !== [draftTest, savedTest].join(",")) {
+      throw new Error("Expected one saved test after confirmation");
+    }
+
+    await app.open("/settings/runners");
+    await screen.getByRole("region", "Quick Connect").getByRole("button", "Sandbox").tap();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("button", "Beam", { exact: true }).tap();
+    await dialog.getByLabel("Sandbox stub ID").fill("stub-synthetic");
+    await dialog.getByLabel("Beam token", { exact: true }).fill("synthetic-beam-token");
+    await dialog.getByRole("button", "Test connection").tap();
+    await expect(confirm).toBeVisible();
+
+    if (endpoints.join(",") !== [draftTest, savedTest].join(",")) {
+      throw new Error("The create form started a test before confirmation");
+    }
+
+    await confirm.getByRole("button", "Cancel").tap();
+  } finally {
+    await Promise.all([browser.unroute(savedTest), browser.unroute(draftTest)]);
+    await fetch(`${api}/${id}`, { method: "DELETE" });
+  }
+});
+
 for (const [action, desc] of [
   ["edits", "<strong>Run UI checks</strong>"],
   ["clears", ""],

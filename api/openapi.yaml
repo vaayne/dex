@@ -5851,6 +5851,10 @@ components:
         apiUrl: { type: string }
         domain: { type: string }
         envdUrl: { type: string }
+        backend:
+          type: string
+          enum: [e2b, beam]
+          description: Sandbox backend. Defaults to E2B and cannot change after creation.
         template: { type: string }
         timeoutSeconds: { type: integer }
         autoPause: { type: boolean }
@@ -5956,7 +5960,7 @@ components:
         config: { $ref: "#/components/schemas/RunnerConfig" }
         secret:
           type: string
-          description: Write-only secret. Required for E2B Cloud; optional for custom E2B endpoints. Empty or omitted on update keeps the saved secret.
+          description: Write-only credential. Required for Beam and E2B Cloud. Optional for custom E2B endpoints. On update, an empty or omitted secret keeps the saved credential.
 
     RunnerProbeInput:
       type: object
@@ -5969,7 +5973,7 @@ components:
         config: { $ref: "#/components/schemas/RunnerConfig" }
         secret:
           type: string
-          description: Optional write-only secret. When runnerId is set and secret is omitted or empty, uses the saved secret.
+          description: Write-only credential. A new Beam or E2B Cloud probe requires a credential. With a saved Runner ID, an empty or omitted secret uses the saved credential only for the same backend and Beam stub.
 
     RunnerTestResult:
       type: object
