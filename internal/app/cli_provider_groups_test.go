@@ -354,3 +354,177 @@ func TestUserDoesNotRouteToRecreatedProviderDuringQuotaProbe(t *testing.T) {
 		t.Fatalf("changed group receipt: %+v, %v", got, err)
 	}
 }
+
+const groupPromptSeparator = "\x1e"
+
+func startReconnectGroup(t *testing.T, local, remote string) (*dex, *machine, outbound.Ready) {
+	t.Helper()
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), DexOARScript: writeTestDexOAR(t, local)})
+	m := enrollMachine(t, d)
+	m.loginPath = writeDexOARNode(t, writeTestDexOAR(t, remote), map[string]string{"FIXTURE_PROMPT_SEPARATOR": groupPromptSeparator}) + string(os.PathListSeparator) + os.Getenv("PATH")
+	info := outbound.Ready{CLIHostKey: "test-machine", CLIMCPCommand: "dex-agent", CLIMCPURL: d.srv.URL + engine.CLIMCPPath}
+	m.connectWithInfo(d, info)
+	saveGroupProviders(t, d, m)
+	setTestGroup(t, d, 95, "group-mini", cliProviderID)
+	return d, m, info
+}
+
+func TestUserWaitsForRunnableGroupMember(t *testing.T) {
+	for _, tc := range []struct {
+		name, effort, failure string
+		quota                 bool
+	}{
+		{name: "missing model"},
+		{name: "unsupported effort", effort: "high"},
+		{name: "quota", quota: true},
+		{name: "offline member lacks model", failure: "selected model is unavailable"},
+		{name: "offline member lacks effort", effort: "high", failure: "selected thinking level is unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a group with a local account and a remote account.
+			log := t.TempDir()
+			const limited = `{"kind":"available","rateLimited":true}`
+			script := func(account string, compatible bool, quota string) string {
+				src := groupOARFixture(t, quota, filepath.Join(log, account))
+				if tc.effort != "" && compatible {
+					return strings.Replace(src, `{ id: "default" }`, `{ id: "default", effortLevels: ["off", "high"] }`, 1)
+				}
+				if tc.effort == "" && !compatible {
+					return strings.Replace(src, `{ id: "default" }, `, "", 1)
+				}
+				return src
+			}
+			localQuota, selected := "null", "group-mini"
+			if tc.quota || tc.failure != "" {
+				localQuota, selected = limited, cliProviderID
+			}
+			local := script("local", tc.quota || tc.failure != "", localQuota)
+			remote := script("mini", tc.failure == "", "null")
+			d, m, info := startReconnectGroup(t, local, remote)
+			id := d.newSession(t).ID
+			d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": selected, "modelId": "default", "thinkingLevel": tc.effort}, nil)
+
+			// When the remote account goes offline, only compatible accounts can justify waiting.
+			m.disconnect()
+			m.waitOnline(d, false)
+			conn := sessionDB(t, d)
+			request := d.send(t, id, "run once")
+			if tc.failure != "" {
+				row := waitResultSubmission(t, conn, request, "unanswered")
+				if !strings.Contains(row.reason, tc.failure) {
+					t.Fatalf("group failure: %s", row.reason)
+				}
+				return
+			}
+			waitForOfflineCLIProvider(t, d, id)
+			requireQueuedCLI(t, conn, request)
+
+			// Then the original input runs once on the returning account.
+			m.connectWithInfo(d, info)
+			waitResultSubmission(t, conn, request, "done")
+			if got := waitTaskFile(t, filepath.Join(log, "mini")); got != "run once\n" {
+				t.Fatalf("remote prompts = %q", got)
+			}
+			if _, err := os.Stat(filepath.Join(log, "local")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected local input: %v", err)
+			}
+		})
+	}
+}
+
+func TestUserDisconnectsAfterClaimBeforePin(t *testing.T) {
+	for _, action := range []string{"reconnect", "stop", "revoke", "new generation"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			// Given a remote account whose quota probe pauses after the claim and before PinCLITurn.
+			log := t.TempDir()
+			marker := filepath.Join(log, "before-pin")
+			local := groupOARFixture(t, `{"kind":"available","rateLimited":true}`, filepath.Join(log, "local"))
+			remote := groupOARFixture(t, "null", filepath.Join(log, "mini"))
+			remote = strings.Replace(remote, `case "runtime.accountUsage":`, fmt.Sprintf(`case "runtime.accountUsage":
+      if (!fs.existsSync(%q)) {
+        fs.writeFileSync(%q, "waiting");
+        return;
+      }`, marker, marker), 1)
+			d, m, info := startReconnectGroup(t, local, remote)
+			conn := sessionDB(t, d)
+			var id int64
+			var request string
+			var task api.TaskSummary
+			if action == "new generation" {
+				var bot apiBot
+				d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+				bot.Provider, bot.ModelID = cliProviderID, "default"
+				d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+				d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Resume delivery", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
+				id = *task.ResponsibleSessionId
+				if err := conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id=? AND source='task'`, id).Scan(&request); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				id = newMachineCLISession(t, d, "local", t.TempDir())
+				request = d.send(t, id, "run once")
+			}
+			waitTaskFile(t, marker)
+			if n := count(t, conn, `SELECT count(*) FROM cli_attempts WHERE submission_id=? AND answer IS NULL AND failure IS NULL`, request); n != 1 {
+				t.Fatalf("claims before pin = %d", n)
+			}
+			// When the connection drops during the probe, no prompt has reached either account.
+			m.disconnect()
+			m.waitOnline(d, false)
+			waitForOfflineCLIProvider(t, d, id)
+			if receipt, err := sqlc.New(conn).GetCliAttempt(t.Context(), request); err != nil || receipt.Unsent != 1 || receipt.Failure.Valid || receipt.ProviderID != "" {
+				t.Fatalf("waiting before pin: %+v, %v", receipt, err)
+			}
+			for _, name := range []string{"mini", "local"} {
+				if _, err := os.Stat(filepath.Join(log, name)); !os.IsNotExist(err) {
+					t.Fatalf("unexpected %s input: %v", name, err)
+				}
+			}
+
+			// Then Stop, a new pairing or a new generation must fence the old claim.
+			original := request
+			switch action {
+			case "stop":
+				d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
+				waitResultSubmission(t, conn, request, "unanswered")
+			case "revoke":
+				d.must(t, http.MethodDelete, "/api/settings/runners/"+m.envID+"/pairing", nil, nil)
+				waitResultSubmission(t, conn, request, "unanswered")
+				status, token := m.pair(d, m.issue(d))
+				if status != http.StatusOK {
+					t.Fatalf("pair: %d", status)
+				}
+				m.token = token
+			case "new generation":
+				d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"deliveryAction": "stop"}, &task)
+				waitResultSubmission(t, conn, request, "unanswered")
+				d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"status": "in_progress"}, &task)
+				if err := conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id=? AND source='task' AND id<>? AND status='pending'`, id, request).Scan(&request); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.connectWithInfo(d, info)
+			waitQuiet(t, conn)
+			if action == "new generation" {
+				if old, err := sqlc.New(conn).GetCliAttempt(t.Context(), original); err != nil || old.Answer.Valid || old.ProviderID != "" {
+					t.Fatalf("stale claim: %+v, %v", old, err)
+				}
+			}
+			if action == "stop" || action == "revoke" {
+				waitResultSubmission(t, conn, request, "unanswered")
+				if _, err := os.Stat(filepath.Join(log, "mini")); !os.IsNotExist(err) {
+					t.Fatalf("stale input reached remote: %v", err)
+				}
+				return
+			}
+			waitResultSubmission(t, conn, request, "done")
+			// Main can receive a separate stopped wake on the same provider.
+			prompts := waitTaskFile(t, filepath.Join(readCLIBinding(t, d, id).Cwd, "cli-prompts"))
+			if strings.Count(prompts, groupPromptSeparator) != 1 {
+				t.Fatalf("Session %d prompts = %q", id, prompts)
+			}
+		})
+	}
+}

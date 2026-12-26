@@ -1,4 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { listPromptsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { getPrompt } from "../api/generated/sdk.gen";
 import { ArrowUp, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
 import { type Attachments } from "../lib/attachments";
 import { hasOpenOverlay, isComposing, isPlainKey } from "../lib/keyboard";
@@ -71,6 +74,8 @@ export function Composer({
   onStop,
   text,
   onTextChange,
+  literal,
+  onExpandPrompt,
   placeholder,
   commands,
   visible,
@@ -91,6 +96,8 @@ export function Composer({
   onStop: () => void;
   text: string;
   onTextChange: (text: string) => void;
+  literal?: boolean;
+  onExpandPrompt?: (text: string, expected: string) => void;
   placeholder: string;
   /** Slash commands that Dex runs locally. */
   commands?: SlashCommand[];
@@ -117,18 +124,39 @@ export function Composer({
 
   // The hint stays until the draft changes.
   const [hint, setHint] = useState<{ text: string; for: string }>();
-  const [active, setActive] = useState(0);
+  const [selected, setSelected] = useState<string>();
   const [dismissed, setDismissed] = useState(false);
-  const command = commands ? parseCommand(text) : undefined;
+  const command = commands && !literal ? parseCommand(text) : undefined;
+  const expansion = useRef<AbortController | null>(null);
+  const { data: library } = useQuery({ ...listPromptsOptions(), enabled: visible && !!onExpandPrompt });
 
-  const menuCommands: SlashChoice[] = commands ?? [];
+  useLayoutEffect(() => {
+    if (!visible || literal || !text) return;
+
+    return () => {
+      expansion.current?.abort();
+      expansion.current = null;
+    };
+  }, [text, visible, literal]);
+
+  const menuCommands: SlashChoice[] = [
+    ...(commands ?? []),
+    ...(library?.prompts ?? []).map(({ id, name }) => ({
+      name,
+      promptId: id,
+      args: "",
+      help: "Insert saved Prompt",
+    })),
+  ];
 
   const exact = command && findCommand(menuCommands, command.name);
 
   const options =
     visible && command?.typingName && !dismissed ? matchCommands(menuCommands, command.name) : [];
 
-  const highlighted = options[Math.min(active, options.length - 1)];
+  const selectedIndex = options.findIndex(({ name }) => name === selected);
+  const active = Math.max(0, selectedIndex);
+  const highlighted = options[active];
   const shownHint = hint?.for === text ? hint.text : undefined;
 
   const canAttach = !!files && !disabledReason;
@@ -191,9 +219,48 @@ export function Composer({
     if (text) element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
   }, [text]);
 
+  async function insertPrompt(picked: SlashChoice) {
+    if (!picked.promptId || !onExpandPrompt || pending || expansion.current) return;
+
+    const request = new AbortController();
+    expansion.current = request;
+
+    try {
+      const { data } = await getPrompt({
+        path: { promptId: picked.promptId },
+        cache: "no-store",
+        signal: request.signal,
+        throwOnError: true,
+      });
+
+      if (request.signal.aborted) return;
+
+      if (data.name !== picked.name) throw new Error("Prompt renamed");
+
+      onExpandPrompt(data.body + (command?.suffix ?? ""), text);
+      setSelected(undefined);
+      area.current?.focus();
+    } catch {
+      if (!request.signal.aborted) {
+        setHint({
+          for: text,
+          text: `Could not insert /${picked.name}. Select a current Prompt and try again.`,
+        });
+      }
+    } finally {
+      if (expansion.current === request) expansion.current = null;
+    }
+  }
+
   function complete(picked: SlashChoice) {
+    if (picked.promptId) {
+      void insertPrompt(picked);
+
+      return;
+    }
+
     onTextChange(`/${picked.name} `);
-    setActive(0);
+    setSelected(undefined);
     area.current?.focus();
   }
 
@@ -227,11 +294,23 @@ export function Composer({
     }
   }
 
-  async function send(completes = true, modeOverride?: SendMode) {
-    if (completes && !exact && highlighted) return complete(highlighted);
+  async function send(modeOverride?: SendMode, fromKeyboard = false) {
+    if (expansion.current) return;
+
+    if (fromKeyboard && selected && !dismissed && command?.typingName) {
+      if (selectedIndex >= 0 && highlighted) return complete(highlighted);
+
+      setSelected(undefined);
+      setHint({ for: text, text: "The selected command is no longer available." });
+
+      return;
+    }
+
+    if (highlighted && !exact) return complete(highlighted);
 
     if (command) {
-      if (!pending) await runCommand(command.name, command.arg);
+      if (exact?.promptId) await insertPrompt(exact);
+      else if (!pending) await runCommand(command.name, command.arg);
 
       return;
     }
@@ -252,12 +331,7 @@ export function Composer({
         setDismissed(true);
       }}
     >
-      <SlashMenu
-        id={menuId}
-        options={options}
-        active={Math.min(active, options.length - 1)}
-        onPick={complete}
-      />
+      <SlashMenu id={menuId} options={options} active={active} onPick={complete} />
       <form
         data-composer-form=""
         onSubmit={(e) => {
@@ -330,8 +404,10 @@ export function Composer({
           value={text}
           disabled={!!disabledReason}
           onChange={(e) => {
+            expansion.current?.abort();
+            expansion.current = null;
             setDismissed(false);
-            setActive(0);
+            setSelected(undefined);
             onTextChange(e.target.value);
           }}
           onPaste={(e) => {
@@ -368,7 +444,7 @@ export function Composer({
             if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
               e.preventDefault();
               const step = e.key === "ArrowDown" ? 1 : options.length - 1;
-              setActive((Math.min(active, options.length - 1) + step) % options.length);
+              setSelected(options[(active + step) % options.length]?.name);
 
               return;
             }
@@ -396,7 +472,7 @@ export function Composer({
                 alternate: e.metaKey || e.ctrlKey,
               });
 
-              void send(true, nextMode).catch(() => {});
+              void send(nextMode, true).catch(() => {});
             }
           }}
         />
@@ -563,8 +639,14 @@ export function Composer({
               type="submit"
               variant="default"
               size="icon-sm"
-              aria-label={command ? "Run command" : sendLabel}
-              title={command ? "Run command (Enter)" : blocked || sendLabel}
+              aria-label={exact?.promptId ? "Insert Prompt" : command ? "Run command" : sendLabel}
+              title={
+                exact?.promptId
+                  ? "Insert Prompt (Enter)"
+                  : command
+                    ? "Run command (Enter)"
+                    : blocked || sendLabel
+              }
               disabled={command ? pending : !canSend}
               className={cn(
                 "shrink-0 rounded-xl transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:rounded-full @lg/composer:px-3",

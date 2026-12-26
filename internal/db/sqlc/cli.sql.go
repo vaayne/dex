@@ -11,16 +11,11 @@ import (
 )
 
 const claimCliAttempt = `-- name: ClaimCliAttempt :exec
-INSERT INTO cli_attempts (submission_id, failure) VALUES (?, ?)
+INSERT INTO cli_attempts (submission_id, unsent) VALUES (?, 1)
 `
 
-type ClaimCliAttemptParams struct {
-	SubmissionID string         `json:"submission_id"`
-	Failure      sql.NullString `json:"failure"`
-}
-
-func (q *Queries) ClaimCliAttempt(ctx context.Context, arg ClaimCliAttemptParams) error {
-	_, err := q.db.ExecContext(ctx, claimCliAttempt, arg.SubmissionID, arg.Failure)
+func (q *Queries) ClaimCliAttempt(ctx context.Context, submissionID string) error {
+	_, err := q.db.ExecContext(ctx, claimCliAttempt, submissionID)
 	return err
 }
 
@@ -62,8 +57,21 @@ func (q *Queries) DeleteCliBinding(ctx context.Context, sessionID int64) error {
 	return err
 }
 
+const dispatchCliAttempt = `-- name: DispatchCliAttempt :execrows
+UPDATE cli_attempts SET unsent = 0
+WHERE submission_id = ? AND unsent = 1 AND answer IS NULL AND failure IS NULL
+`
+
+func (q *Queries) DispatchCliAttempt(ctx context.Context, submissionID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dispatchCliAttempt, submissionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const finishCliAttempt = `-- name: FinishCliAttempt :execrows
-UPDATE cli_attempts SET answer = ?1, failure = ?2
+UPDATE cli_attempts SET unsent = 0, answer = ?1, failure = ?2
 WHERE submission_id = ?3 AND answer IS NULL AND failure IS NULL
 `
 
@@ -82,7 +90,7 @@ func (q *Queries) FinishCliAttempt(ctx context.Context, arg FinishCliAttemptPara
 }
 
 const getCliAttempt = `-- name: GetCliAttempt :one
-SELECT submission_id, answer, failure, fork_anchor, provider_id FROM cli_attempts WHERE submission_id = ?
+SELECT submission_id, answer, failure, fork_anchor, provider_id, unsent FROM cli_attempts WHERE submission_id = ?
 `
 
 func (q *Queries) GetCliAttempt(ctx context.Context, submissionID string) (CliAttempt, error) {
@@ -94,6 +102,7 @@ func (q *Queries) GetCliAttempt(ctx context.Context, submissionID string) (CliAt
 		&i.Failure,
 		&i.ForkAnchor,
 		&i.ProviderID,
+		&i.Unsent,
 	)
 	return i, err
 }
@@ -136,6 +145,19 @@ type ReplaceCliSessionParams struct {
 
 func (q *Queries) ReplaceCliSession(ctx context.Context, arg ReplaceCliSessionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, replaceCliSession, arg.SessionID, arg.ExternalID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const resetUnsentCliAttempt = `-- name: ResetUnsentCliAttempt :execrows
+UPDATE cli_attempts SET unsent = 1
+WHERE submission_id = ? AND unsent = 0 AND answer IS NULL AND failure IS NULL
+`
+
+func (q *Queries) ResetUnsentCliAttempt(ctx context.Context, submissionID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, resetUnsentCliAttempt, submissionID)
 	if err != nil {
 		return 0, err
 	}

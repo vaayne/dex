@@ -18,6 +18,65 @@ security:
   - bearer: []
   - session: []
 paths:
+  /api/settings/prompts:
+    get:
+      operationId: listPrompts
+      summary: List saved Prompts
+      responses:
+        "200":
+          description: List saved Prompts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PromptList" }
+    post:
+      operationId: createPrompt
+      summary: Create a Prompt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PromptInput" }
+      responses:
+        "201":
+          description: Create a Prompt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prompt" }
+  /api/settings/prompts/{promptId}:
+    parameters:
+      - name: promptId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getPrompt
+      summary: Read a Prompt
+      responses:
+        "200":
+          description: Read a Prompt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prompt" }
+    put:
+      operationId: updatePrompt
+      summary: Update a Prompt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PromptUpdate" }
+      responses:
+        "200":
+          description: Update a Prompt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prompt" }
+    delete:
+      operationId: deletePrompt
+      summary: Delete a Prompt
+      responses:
+        "204":
+          description: Delete a Prompt
   /api/tasks:
     get:
       operationId: listTasks
@@ -5772,6 +5831,42 @@ components:
           maximum: 2147483647
           description: Default API model context window cap in tokens. Absent to use the model window.
 
+    PromptSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    PromptList:
+      type: object
+      required: [prompts]
+      properties:
+        prompts:
+          type: array
+          items: { $ref: "#/components/schemas/PromptSummary" }
+    PromptInput:
+      type: object
+      required: [name, body]
+      properties:
+        name: { type: string }
+        body: { type: string }
+    PromptUpdate:
+      type: object
+      required: [name, body]
+      properties:
+        name: { type: string }
+        body: { type: string }
+        expected:
+          description: The saved name and body on which the edit is based. A mismatch returns 409.
+          allOf:
+            - $ref: "#/components/schemas/PromptInput"
+    Prompt:
+      type: object
+      required: [id, name, body]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        body: { type: string }
     ProviderGroup:
       x-go-type: db.ProviderGroup
       x-go-type-import:

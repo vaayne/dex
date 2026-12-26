@@ -44,6 +44,7 @@ const GeneralSettingsPage = lazyRouteComponent(
   "GeneralSettingsPage",
 );
 
+const PromptsPage = lazyRouteComponent(() => import("./routes/prompts"), "PromptsPage");
 const SettingsIndexPage = lazyRouteComponent(() => import("./routes/settings-index"), "SettingsIndexPage");
 const ProvidersPage = lazyRouteComponent(() => import("./routes/providers"), "ProvidersPage");
 const ChannelPage = lazyRouteComponent(() => import("./routes/channels"), "ChannelPage");
@@ -300,6 +301,7 @@ function TaskDetailRoute() {
   return <TaskDetailPage key={taskKey} taskKey={taskKey} />;
 }
 
+const prompts = page("/settings/prompts", PromptsPage);
 const generalSettings = page("/settings/general", GeneralSettingsPage);
 const providers = page("/settings/providers", ProvidersPage);
 
@@ -584,6 +586,7 @@ const router = createRouter({
     eventDetail,
     taskDetail,
     generalSettings,
+    prompts,
     providers,
     runners,
     sharedSecrets,

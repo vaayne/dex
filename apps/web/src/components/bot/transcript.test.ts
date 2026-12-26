@@ -1262,3 +1262,23 @@ test("a terminal error remains visible after both progress disclosures", async (
 
   expect(html).toMatch(/Worked · 1 step.*Narration.*Worked · 1 step.*Show error details/s);
 });
+
+test("a lost CLI result asks for inspection and never offers a retry", async () => {
+  const items: Item[] = [
+    { kind: "user", id: "u", text: "Run the job" },
+    {
+      kind: "error",
+      id: "e",
+      failure: "model_error",
+      reason: "provider: CLI prompt outcome is unknown. Check the project before sending a new message.",
+    },
+  ];
+
+  const html = await render(
+    createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: true }),
+  );
+
+  expect(html).toContain("CLI result unknown. Check the project before sending a new message.");
+  expect(html).not.toContain(">Retry</button>");
+  expect(html).not.toContain("provider:");
+});

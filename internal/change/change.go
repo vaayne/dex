@@ -10,6 +10,7 @@ import (
 type Topic string
 
 const (
+	TopicPrompts     Topic = "prompts"
 	TopicBots        Topic = "bots"
 	TopicSettings    Topic = "settings"
 	TopicSessions    Topic = "sessions"

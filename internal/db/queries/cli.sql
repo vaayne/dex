@@ -29,10 +29,18 @@ WHERE session_id = @session_id AND external_id IS NULL;
 SELECT * FROM cli_attempts WHERE submission_id = ?;
 
 -- name: ClaimCliAttempt :exec
-INSERT INTO cli_attempts (submission_id, failure) VALUES (?, ?);
+INSERT INTO cli_attempts (submission_id, unsent) VALUES (?, 1);
+
+-- name: DispatchCliAttempt :execrows
+UPDATE cli_attempts SET unsent = 0
+WHERE submission_id = ? AND unsent = 1 AND answer IS NULL AND failure IS NULL;
+
+-- name: ResetUnsentCliAttempt :execrows
+UPDATE cli_attempts SET unsent = 1
+WHERE submission_id = ? AND unsent = 0 AND answer IS NULL AND failure IS NULL;
 
 -- name: FinishCliAttempt :execrows
-UPDATE cli_attempts SET answer = @answer, failure = @failure
+UPDATE cli_attempts SET unsent = 0, answer = @answer, failure = @failure
 WHERE submission_id = @submission_id AND answer IS NULL AND failure IS NULL;
 
 -- name: SetCliForkAnchor :execrows

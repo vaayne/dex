@@ -1647,7 +1647,10 @@ SELECT
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(?1 AS INTEGER) = 0 OR s.session_id = ?1)
-ORDER BY (s.source = 'task'), s.rowid
+ORDER BY CASE WHEN s.source = 'task' AND s.admitted_at IS NULL THEN EXISTS (
+    SELECT 1 FROM submissions running
+    WHERE running.session_id = s.session_id AND running.status = 'pending' AND running.admitted_at IS NOT NULL
+) ELSE 0 END, s.rowid
 `
 
 type ListPendingSubmissionsRow struct {
@@ -1661,7 +1664,8 @@ type ListPendingSubmissionsRow struct {
 	ChannelKey string        `json:"channel_key"`
 }
 
-// SQLite assigns rowids under the writer lock. Keep receipt order, with Task wakes last.
+// SQLite assigns rowids under the writer lock. An offline assignment keeps its place.
+// Only a running turn needs other inputs to pass a Task wake that waits for idle.
 func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) ([]ListPendingSubmissionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingSubmissions, sessionID)
 	if err != nil {

@@ -33,7 +33,7 @@ export function instructionChanges(draft: InstructionDraft | null, saved: Instru
 
 type Notice = { id: number; text: string };
 
-type ComposerDraft = { text: string; files: DraftFile[] };
+type ComposerDraft = { text: string; files: DraftFile[]; literal?: boolean };
 
 const emptyComposer: ComposerDraft = { text: "", files: [] };
 
@@ -58,6 +58,8 @@ export type ComposerRetryHandle = {
 export type ComposerDraftHandle = {
   key: string;
   text: string;
+  literal: boolean;
+  setLiteralText: (value: SetStateAction<string>, expected?: string) => void;
   files: DraftFile[];
   setText: Dispatch<SetStateAction<string>>;
   setFiles: Dispatch<SetStateAction<DraftFile[]>>;
@@ -115,7 +117,11 @@ export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
   const draft = state.composers[key] ?? emptyComposer;
 
   const setText: Dispatch<SetStateAction<string>> = (value) =>
-    state.setComposer(key, (current) => ({ ...current, text: resolveText(value, current.text) }));
+    state.setComposer(key, (current) => {
+      const text = resolveText(value, current.text);
+
+      return { ...current, text, literal: current.literal && text !== "" };
+    });
 
   const setFiles: Dispatch<SetStateAction<DraftFile[]>> = (value) =>
     state.setComposer(key, (current) => ({ ...current, files: resolveFiles(value, current.files) }));
@@ -123,6 +129,13 @@ export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
   return {
     key,
     text: draft.text,
+    literal: !!draft.literal,
+    setLiteralText: (value, expected) =>
+      state.setComposer(key, (current) =>
+        expected === undefined || current.text === expected
+          ? { ...current, text: resolveText(value, current.text), literal: true }
+          : current,
+      ),
     files: draft.files,
     setText,
     setFiles,

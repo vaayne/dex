@@ -534,6 +534,10 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 		res, err := api.OpenSession(ctx, openParams, handle.dispatchEvent)
 		if err != nil {
+			// The open RPC can have an unknown result. It carries no input.
+			if h.OnUnsent != nil && (errors.Is(err, outbound.ErrOffline) || errors.Is(err, outbound.ErrUnknown)) {
+				h.OnUnsent()
+			}
 			close(doneCh)
 			handle.setEventSink(nil)
 			if sessionCleanup != nil {
@@ -614,6 +618,12 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 	// A steer selected for the previous turn must reach the runtime before this input.
 	handle.inputMu.Lock()
+	if h.BeforeInput != nil {
+		if err := h.BeforeInput(ctx); err != nil {
+			handle.inputMu.Unlock()
+			return "", err.Error()
+		}
+	}
 	outcome, err := api.Input(ctx, dexoar.InputParams{
 		HandleID: handle.handleID,
 		Text:     text,
@@ -622,6 +632,9 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	})
 	handle.inputMu.Unlock()
 	if err != nil {
+		if errors.Is(err, outbound.ErrOffline) && h.OnUnsent != nil {
+			h.OnUnsent()
+		}
 		if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
 			return "", cliIdleLimitMessage
 		}

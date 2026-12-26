@@ -16,7 +16,14 @@ import (
 )
 
 func standaloneSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
-	if c.ParentID.Valid || !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+	if !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+		return false, nil
+	}
+	return unboundSession(ctx, q, c)
+}
+
+func unboundSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
+	if c.ParentID.Valid {
 		return false, nil
 	}
 	owner, err := q.GetSessionOwner(ctx, c.ID)
@@ -29,6 +36,26 @@ func standaloneSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bo
 	}
 	history, err := q.HasTaskDeliveryHistory(ctx, c.ID)
 	return !history, err
+}
+
+var errPromptToolCaller = errors.New("saved Prompt tools require a live direct Owner input in Main or an ordinary Session")
+
+// CheckPromptCaller checks the initiating receipt and the Session's ownership.
+func (s *Service) CheckPromptCaller(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) error {
+	c, source, err := liveToolSource(ctx, q, call)
+	if err != nil || !s.ownerInput(source) || source.SessionSenderID.Valid {
+		return errPromptToolCaller
+	}
+	if c.ChannelKey != MainKey && !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+		return errPromptToolCaller
+	}
+	if allowed, err := unboundSession(ctx, q, c); err != nil || !allowed {
+		return cmp.Or(err, errPromptToolCaller)
+	}
+	if taskID, err := taskForInput(ctx, q, source.ID); err != nil || taskID != "" {
+		return cmp.Or(err, errPromptToolCaller)
+	}
+	return nil
 }
 
 func (s *Service) mainOwnerInput(c sqlc.Session, source sqlc.Submission) bool {

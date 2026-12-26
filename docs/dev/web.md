@@ -155,3 +155,16 @@ content opens in a bottom sheet. Only the provider list scrolls.
 
 An inactive host window suspends automatic reads. Manual refreshes finish
 after the user closes the panel.
+
+## Saved Prompts
+
+Settings → Prompts manages one workspace library. The current chat matches names
+after `/` and fetches the body on selection. Built-in commands and aliases stay
+reserved. Expansion replaces the command, keeps its suffix, and leaves editable
+text in the draft. A leading slash in the expanded text stays literal.
+
+The control stream refreshes Prompt summaries after Settings or Agent edits.
+Bodies stay in the control database. Agent access requires a live direct Owner
+input in Main or an ordinary Session. Task delivery, child, Dream, Automation
+and Event sessions cannot access the library. Write tools require an explicit
+request in the current Owner message.
