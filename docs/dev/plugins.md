@@ -47,6 +47,15 @@ Grant the read tools separately. A shared tool still filters rows by the
 calling Bot. Use `rss_sources`, `rss_search` and `rss_read` in an Automation.
 Search times use Unix milliseconds. Read offsets count Unicode characters.
 
+## FxEmbed
+
+Install **fxembed** and grant the public read tools. Use `fxembed_status`
+or `fxembed_thread` with a post ID or an HTTPS X or Twitter post URL.
+Pass the article's `next_offset` as `offset` for the next page.
+`fxembed_profile` and `fxembed_recent` accept a handle or `id:<author ID>`.
+The plugin uses GET on `https://api.fxtwitter.com` without credentials.
+Profiles, timelines and article text depend on upstream availability.
+
 ## Install and reload
 
 Write a single `.ts` or `.js` file, or a directory with `index.ts` or
