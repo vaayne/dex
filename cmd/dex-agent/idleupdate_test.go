@@ -29,6 +29,8 @@ func TestUserRunnerRetriesSelfUpdateOnTheSameConnection(t *testing.T) {
 		buildVersion = "v1.0.0"
 		t.Fatalf("agent returned instead of re-execing: %v", runWithUpdateDelay(t.Context(), state, false, idleUpdateTestDelay))
 	}
+	// Close the only writer before parallel forks can inherit it and cause ETXTBSY on Linux.
+	binary := copyIdleUpdateAgent(t)
 	t.Parallel()
 	archives := map[string][]byte{
 		"v1.0.0": buildAgentArchive(t, "v1.0.0"),
@@ -37,12 +39,36 @@ func TestUserRunnerRetriesSelfUpdateOnTheSameConnection(t *testing.T) {
 	for _, scenario := range []string{"idle", "busy", "resource polling", "download interrupted", "disconnect", "same version"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			testIdleUpdate(t, scenario, archives)
+			testIdleUpdate(t, scenario, binary, archives)
 		})
 	}
 }
 
-func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
+func copyIdleUpdateAgent(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(t.TempDir(), "dex-agent")
+	src, err := os.Open(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(exe, os.O_CREATE|os.O_WRONLY, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, copyErr := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if copyErr != nil || closeErr != nil {
+		t.Fatalf("copy agent: %v, %v", copyErr, closeErr)
+	}
+	return exe
+}
+
+func testIdleUpdate(t *testing.T, scenario, binary string, archives map[string][]byte) {
 	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
 	defer stop()
@@ -129,24 +155,10 @@ func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
 	if err := os.WriteFile(filepath.Join(state, "device.json"), cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The updater replaces this directory entry by rename. Each scenario keeps its own backup.
 	exe := filepath.Join(state, "dex-agent")
-	src, err := os.Open(self)
-	if err != nil {
+	if err := os.Link(binary, exe); err != nil {
 		t.Fatal(err)
-	}
-	defer src.Close()
-	dst, err := os.OpenFile(exe, os.O_CREATE|os.O_WRONLY, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, copyErr := io.Copy(dst, src)
-	closeErr := dst.Close()
-	if copyErr != nil || closeErr != nil {
-		t.Fatalf("copy agent: %v, %v", copyErr, closeErr)
 	}
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestUserRunnerRetriesSelfUpdateOnTheSameConnection$") //nolint:gosec // Re-run the test binary.
 	cmd.Env = append(os.Environ(), "HOME="+state, "DEX_TEST_IDLE_UPDATE_STATE="+state)
@@ -160,9 +172,19 @@ func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
 	defer func() {
 		stop()
 		<-done
+		if t.Failed() {
+			t.Logf("agent exit: %v, connections: %d, checks: %d, downloads: %d\n%s", runErr, dials.Load(), checks.Load(), downloads.Load(), output)
+		}
 	}()
 
-	client := awaitIdleUpdate(ctx, t, ready, "compatible connection")
+	var client *outbound.Client
+	select {
+	case client = <-ready:
+	case <-done:
+		t.Fatal("agent exited before the compatible connection")
+	case <-ctx.Done():
+		t.Fatalf("waiting for compatible connection: %v", ctx.Err())
+	}
 	initialChecks := int32(1)
 	if scenario == "same version" {
 		initialChecks = 0
@@ -244,7 +266,7 @@ func testIdleUpdate(t *testing.T, scenario string, archives map[string][]byte) {
 		logs := string(output)
 		if runErr != nil || !strings.HasSuffix(logs, "dex-agent "+target+"\n") ||
 			strings.Count(logs, "502 Bad Gateway") != failures || strings.Count(logs, "next attempt at ") != failures {
-			t.Fatalf("agent did not recover from HTTP 502 and re-exec: %v\n%s", runErr, logs)
+			t.Fatal("agent did not recover from HTTP 502 and re-exec")
 		}
 	case <-ctx.Done():
 		t.Fatalf("runner served compatibility connection but did not re-exec after backoff (asset checks: %d)", checks.Load())
