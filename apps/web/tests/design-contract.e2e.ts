@@ -403,8 +403,10 @@ test.describe("design contracts", () => {
     });
 
     expect(prose, "seeded chat answer renders a paragraph").not.toBeNull();
-    expect(prose!.ratio, "Body prose line height is the Spectrum 150% spacious value").toBeGreaterThan(1.4);
-    expect(prose!.ratio).toBeLessThan(1.6);
+    expect(prose!.ratio, "Body prose line height uses the spacious editorial 1.62 ratio").toBeGreaterThan(
+      1.5,
+    );
+    expect(prose!.ratio).toBeLessThan(1.7);
 
     // A CJK-dominant reply takes the Spectrum CJK Body line height (170%).
     const cjkPrompt = `请用三句话总结发布流程，并说明每一步的注意事项与回滚办法。`;
@@ -425,8 +427,8 @@ test.describe("design contracts", () => {
     }, "请用三句话总结发布流程");
 
     expect(cjkProse, "seeded chat answer renders the CJK paragraph").not.toBeNull();
-    expect(cjkProse!.ratio, "CJK Body prose line height is the Spectrum 170% value").toBeGreaterThan(1.6);
-    expect(cjkProse!.ratio).toBeLessThan(1.8);
+    expect(cjkProse!.ratio, "CJK Body prose line height is the spacious 1.75 value").toBeGreaterThan(1.6);
+    expect(cjkProse!.ratio).toBeLessThan(1.85);
 
     const focusStyle = () =>
       browser.evaluate(() => {

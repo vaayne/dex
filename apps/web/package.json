@@ -10,7 +10,6 @@
     "@base-ui/react": "1.10.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/newsreader": "^5.3.1",
     "@json-render/core": "^0.24.0",
     "@json-render/react": "^0.24.0",

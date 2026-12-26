@@ -7,9 +7,28 @@
 @import "tw-animate-css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
-@import "@fontsource-variable/jetbrains-mono";
-@import "@fontsource-variable/newsreader";
+@import "@fontsource-variable/newsreader/opsz.css";
 @import "../theme/tokens.gen.css";
+
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial");
+  font-weight: 100 900;
+  size-adjust: 105.85%;
+  ascent-override: 94.94%;
+  descent-override: 27.87%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Newsreader Fallback";
+  src: local("Georgia");
+  font-weight: 200 800;
+  size-adjust: 91.52%;
+  ascent-override: 80.31%;
+  descent-override: 28.95%;
+  line-gap-override: 0%;
+}
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -28,11 +47,14 @@
   --radius: 0.6875rem;
   color-scheme: light;
   --dex-chat-prose-max: 680px;
+  --dex-chat-text-measure: 64ch;
   --dex-chat-card-max: 640px;
   --dex-chat-note-max: 560px;
+  --dex-inline-code: 0.85em;
 }
 :root[data-chat-width="wide"] {
   --dex-chat-prose-max: 1280px;
+  --dex-chat-text-measure: 100%;
   --dex-chat-card-max: 1280px;
   --dex-chat-note-max: 1280px;
 }
@@ -42,10 +64,13 @@
 
 @theme inline {
   --text-dex-body: var(--dex-body);
+  --text-dex-prose: var(--dex-prose);
   --text-dex-detail: var(--dex-detail);
   --text-dex-section: var(--dex-section);
   --text-dex-title: var(--dex-title);
   --text-dex-caption: var(--dex-caption);
+  --text-dex-micro: var(--dex-micro);
+  --leading-dex-display: 1.08;
   --radius-dex-group: var(--dex-radius-group);
   --radius-dex-field: var(--dex-radius-field);
   --spacing-dex-target: var(--dex-target);
@@ -88,15 +113,14 @@
   --shadow-md: var(--dex-shadow-lg);
   --shadow-2xl: var(--dex-shadow-xl);
 
-  /* type — Geist carries Latin UI text; the system faces carry CJK. Code and IDs use the bundled
-     mono faces, Geist Mono first. */
+  /* type — Geist carries Latin UI text; the system faces carry CJK. Code and IDs use Geist Mono. */
   --font-sans:
-    "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
-    "Noto Sans SC", "Segoe UI", sans-serif;
+    "Geist Variable", "Geist Fallback", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans SC", "Segoe UI", sans-serif;
   --font-display:
-    "Newsreader Variable", "New York", "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", "STSong",
-    "Noto Serif CJK SC", serif;
-  --font-mono: "Geist Mono Variable", "JetBrains Mono Variable", ui-monospace, monospace;
+    "Newsreader Variable", "Newsreader Fallback", "New York", "Iowan Old Style", "Palatino Linotype", Georgia,
+    "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   /* Display weight for page titles: between medium and semibold, paired with tight tracking. */
   --font-weight-dex-display: 560;
 
@@ -163,6 +187,49 @@ body {
    CJK-dominant (see isCjkDominant in markdown-view.tsx). */
 .dex-prose-cjk {
   line-height: 1.7;
+}
+
+.font-display {
+  font-optical-sizing: auto;
+}
+
+.font-mono,
+code,
+pre,
+kbd {
+  font-feature-settings: "zero" 1;
+}
+
+.dex-markdown {
+  line-height: 1.62;
+}
+
+.dex-markdown:not(.dex-prose-cjk) {
+  letter-spacing: -0.011em;
+}
+
+.dex-markdown.dex-prose-cjk {
+  line-height: 1.75;
+}
+
+.dex-markdown > :is(p, ul, ol, blockquote) {
+  max-width: var(--dex-chat-text-measure);
+}
+
+.dex-markdown[data-streaming="true"] p {
+  text-wrap: wrap;
+}
+
+:root[data-chat-width="wide"] .dex-markdown {
+  line-height: 1.68;
+}
+
+:root[data-chat-width="wide"] .dex-markdown.dex-prose-cjk {
+  line-height: 1.8;
+}
+
+.dex-inline-code {
+  font-size: var(--dex-inline-code);
 }
 
 html,
@@ -253,7 +320,7 @@ body,
 }
 
 .dex-mobile .dex-section-label {
-  @apply text-dex-section font-semibold uppercase;
+  @apply text-dex-section font-semibold tracking-wider uppercase;
 }
 
 .dex-mobile .dex-directory {
@@ -1362,6 +1429,11 @@ p:has(+ .stream-caret) {
   color: var(--sidebar-accent-foreground);
 }
 
+[data-slot="badge"] {
+  overflow-y: visible;
+  line-height: 1.2;
+}
+
 [data-slot="status-badge"][data-tone="accent"] {
   background-color: var(--sidebar-accent);
   color: var(--sidebar-accent-foreground);
@@ -1484,6 +1556,12 @@ p:has(+ .stream-caret) {
   box-shadow: var(--dex-shadow-pane);
 }
 
+[data-slot="trace"],
+[data-slot="trace-collapsible-trigger"] {
+  font-size: var(--dex-detail);
+  line-height: 1.4;
+}
+
 [data-slot="trace-collapsible-trigger"] {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -1515,7 +1593,13 @@ p:has(+ .stream-caret) {
   }
 }
 
-.dex-process-timeline [data-slot="trace-collapsible-trigger"] {
+.dex-process-timeline [data-slot="trace"],
+[data-slot="trace-collapsible-trigger"] {
+  font-size: var(--dex-detail);
+  line-height: 1.4;
+}
+
+[data-slot="trace-collapsible-trigger"] {
   border-color: transparent;
   background-color: transparent;
 
@@ -1641,10 +1725,6 @@ p:has(+ .stream-caret) {
     -webkit-text-fill-color: currentColor;
     animation: none;
   }
-}
-
-@theme {
-  --text-dex-context-footnote: 0.6875rem;
 }
 
 @keyframes dex-context-shimmer {

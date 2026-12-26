@@ -39,7 +39,7 @@ import { StatusBadge } from "./ui/status-badge";
 const groupLabels = { active: "Active", recent: "Recent" } as const;
 
 const linkClass =
-  "dex-switcher-row flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-sm font-medium outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
+  "dex-switcher-row flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-dex-detail dex-touch:text-dex-body font-medium outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
 const activeRowClass =
   'relative bg-sidebar-accent font-semibold text-sidebar-accent-foreground ring-1 ring-primary/15 focus-visible:ring-2 focus-visible:ring-ring before:content-[""] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-1 before:rounded-full before:bg-primary';
@@ -407,7 +407,7 @@ export function SessionRail({
       )}
     >
       <div className="dex-session-rail-header flex h-12 shrink-0 items-center justify-between gap-2 px-2">
-        <h2 className="px-2.5 text-sm font-semibold text-foreground">Sessions</h2>
+        <h2 className="px-2.5 text-dex-detail font-semibold text-foreground">Sessions</h2>
         <div className="flex shrink-0 items-center gap-1">
           {showHints ? <ShortcutBadge keys="⌘N" /> : null}
           <button
@@ -456,7 +456,7 @@ export function SessionRail({
                       <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-1.5">
                         <h3
                           className={cn(
-                            "text-xs font-semibold",
+                            "text-xs font-medium",
                             isHistory ? "text-muted-foreground" : "text-foreground",
                           )}
                         >
