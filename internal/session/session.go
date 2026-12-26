@@ -1036,7 +1036,13 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		return checkAdmission(ctx, s.q, p.ID)
+		if err := checkAdmission(ctx, s.q, p.ID); err != nil {
+			return err
+		}
+		if input.CLI {
+			return s.checkCLIRunners(ctx, p.BotID, options)
+		}
+		return nil
 	}
 	if taskWake {
 		// The wake stays mutable in control storage while its Session is busy.

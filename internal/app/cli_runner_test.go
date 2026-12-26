@@ -14,6 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 const cliSettingsPath = "/api/settings/providers/" + cliProviderID
@@ -195,10 +196,94 @@ func TestUserNeedsAnOnlineWorkdirForLocalCLI(t *testing.T) {
 	finishCLIMCP(t, release, d, turn)
 	grant.requireUnauthorized(t, grant.URL, http.MethodPost)
 	d.waitSettled(t, id)
-	// When the Machine disconnects, the next turn fails before the prompt.
+	// When only the workdir goes offline, the next input waits before admission.
 	m.disconnect()
 	m.waitOnline(d, false)
-	waitCLIFailure(t, d, d.send(t, id, "offline"), "Runner is offline")
+	request := d.send(t, id, "offline")
+	requireQueuedCLI(t, sessionDB(t, d), request)
+	withdraw := d.send(t, id, "withdraw this")
+	d.must(t, http.MethodPost, withdrawPath(id, withdraw), nil, nil)
+	// Then the same input runs once when the workdir returns.
+	m.connect(d)
+	finishCLIMCP(t, release, d, request)
+	if got := waitTaskFile(t, filepath.Join(cwd, "cli-prompts")); strings.Count(got, "offline\n") != 1 || strings.Contains(got, "withdraw this") {
+		t.Fatalf("workdir reconnect prompts: %q", got)
+	}
+}
+
+func requireQueuedCLI(t *testing.T, conn *sql.DB, request string) {
+	t.Helper()
+	q := sqlc.New(conn)
+	r, err := q.GetSubmission(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.AdmittedAt.Valid {
+		waitSettled(t, conn, request)
+		r, err = q.GetSubmission(t.Context(), request)
+	}
+	claims := count(t, conn, `SELECT count(*) FROM cli_attempts WHERE submission_id = ?`, request)
+	if err != nil || r.Status != "pending" || r.AdmittedAt.Valid || claims != 0 {
+		t.Fatalf("want queued CLI input, got status=%s admitted=%t claims=%d reason=%q err=%v", r.Status, r.AdmittedAt.Valid, claims, r.Reason.String, err)
+	}
+}
+
+func TestUserQueuesTaskWhileCLIProviderRunnerIsOffline(t *testing.T) {
+	t.Parallel()
+	// Given a local workdir and a CLI provider on a disconnected Machine.
+	d := startDex(t, t.TempDir(), "")
+	m := enrollMachine(t, d)
+	configureMachineDexOAR(t, m, nil)
+	m.connect(d)
+	saveMachineCLI(t, d, m, machineCLIInput(m))
+	var bot apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	bot.Provider, bot.ModelID = cliProviderID, "default"
+	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+	m.disconnect()
+	m.waitOnline(d, false)
+	// When an assignment and a follow-up arrive, both keep their receipts.
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Reconnect delivery", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
+	sid := *task.ResponsibleSessionId
+	follow := d.send(t, sid, "check the queue")
+	conn := sessionDB(t, d)
+	var wake string
+	if err := conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id = ? AND source = 'task'`, sid).Scan(&wake); err != nil {
+		t.Fatal(err)
+	}
+	requireQueuedCLI(t, conn, wake)
+	requireQueuedCLI(t, conn, follow)
+	// Then the provider receives the original assignment and follow-up once.
+	m.connectWithInfo(d, outbound.Ready{CLIHostKey: "test-machine", CLIMCPCommand: "dex-agent", CLIMCPURL: d.srv.URL + engine.CLIMCPPath})
+	waitResultSubmission(t, conn, wake, "done")
+	waitResultSubmission(t, conn, follow, "done")
+	got := waitTaskFile(t, filepath.Join(readCLIBinding(t, d, sid).Cwd, "cli-prompts"))
+	if strings.Count(got, `"reason":"assigned"`) != 1 || strings.Count(got, "check the queue") != 1 {
+		t.Fatalf("provider reconnect prompts: %q", got)
+	}
+}
+
+func TestUserUsesAnOnlineGroupMemberWhileTheSelectedRunnerIsOffline(t *testing.T) {
+	t.Parallel()
+	// Given a remote primary and a local provider in one group.
+	d := startDex(t, t.TempDir(), "")
+	d.app.SetDexOARScript(writeTestDexOAR(t, dexoarFixtureScript))
+	m := enrollMachine(t, d)
+	configureMachineDexOAR(t, m, nil)
+	m.connect(d)
+	saveGroupProviders(t, d, m)
+	setTestGroup(t, d, 95, "group-mini", cliProviderID)
+	id := d.newSession(t).ID
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": "group-mini", "modelId": "default"}, nil)
+	// When the selected provider goes offline, the local member can still run.
+	m.disconnect()
+	m.waitOnline(d, false)
+	request := d.send(t, id, "use the local member")
+	waitAnswer(t, d, request)
+	if got := readCLIBinding(t, d, id).ProviderID; got != cliProviderID {
+		t.Fatalf("expected local group member, got %s", got)
+	}
 }
 
 func TestUserRecoversAfterOARDisconnect(t *testing.T) {

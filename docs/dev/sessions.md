@@ -186,8 +186,14 @@ Automation, and Dream inputs use `followUp`.
 bundle the `dex-oar` daemon (built on `@botiverse/oar`), which requires
 Node.js 24 or newer on the provider Runner. The provider Runner starts the
 runtime. The Session Runner owns the workdir. If they differ, Dex starts the
-CLI in a separate directory and requires the Dex MCP bridge. An offline workdir
-Runner or a missing bridge blocks the turn.
+CLI in a separate directory and requires the Dex MCP bridge. A missing bridge
+blocks the turn.
+
+Before native admission, a new CLI input waits in control storage if the
+workdir Machine is offline or all provider Machines are offline. An online
+group member can still take the turn. Reconnection triggers admission with
+the same request ID. Stop and withdrawal still apply to waiting inputs.
+Reconnection does not replay a claimed prompt or reopen a settled input.
 
 In **Settings > Providers**, select **Add provider > CLI**. Dex probes
 runtime installations and account status through `dex-oar` on the selected

@@ -13,11 +13,35 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 type cliProviderGroup struct {
 	db.ProviderGroup
 	providers []sqlc.Provider
+}
+
+// Keep new inputs in control storage until the workdir and at least one
+// provider Runner are online. The turn still owns model and quota selection.
+func (s *Service) checkCLIRunners(ctx context.Context, botID string, options engine.Options) error {
+	if s.engine.RunnerOffline(ctx, botID, options.RunnerID) {
+		return outbound.ErrOffline
+	}
+	if options.CLIRunnerID == options.RunnerID || !s.engine.RunnerOffline(ctx, botID, options.CLIRunnerID) {
+		return nil
+	}
+	_, group, err := s.cliSelection(ctx, engine.CLITarget{Model: options.Model, CliRunnerID: options.CLIRunnerID})
+	if err != nil {
+		return err
+	}
+	if group != nil {
+		for _, member := range group.providers {
+			if !s.engine.RunnerOffline(ctx, botID, cliRunnerID(member)) {
+				return nil
+			}
+		}
+	}
+	return outbound.ErrOffline
 }
 
 func (s *Service) cliSelection(ctx context.Context, target engine.CLITarget) (sqlc.Provider, *cliProviderGroup, error) {

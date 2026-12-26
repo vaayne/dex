@@ -80,6 +80,16 @@ func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*outbound.C
 	return client, nil
 }
 
+// RunnerOffline reports a disconnected Machine without opening a workspace.
+// Other configuration errors belong to the normal launch checks.
+func (a *Bots) RunnerOffline(ctx context.Context, botID, runnerID string) bool {
+	if runnerID == runner.LocalID {
+		return false
+	}
+	envs := a.environments(botID)
+	return envs != nil && envs.status(ctx, runnerID) == "offline"
+}
+
 func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (string, error) {
 	envs := a.environments(botID)
 	if envs == nil {
