@@ -27,8 +27,6 @@ test("the Owner manages Prompts in Settings and expands them as editable drafts"
   const suffix = randomUUID().slice(0, 8);
   const briefName = `brief-${suffix}`;
   const recapName = `recap-${suffix}`;
-  const syncedName = `recap-sync-${suffix}`;
-  const externalName = `recap-ext-${suffix}`;
 
   // Given the Owner saves a slash-prefixed name and a body that starts with a built-in alias.
   await app.open("/settings");
@@ -119,49 +117,121 @@ test("the Owner manages Prompts in Settings and expands them as editable drafts"
 
   await expect(draft).toHaveValue("The newer draft");
 
-  // An open editor follows external saves while clean and keeps unsaved local edits when dirty.
+  // Then deletion removes the candidate and built-ins stay compatible.
   await app.open("/settings/prompts");
   await screen.getByRole("button", `/${recapName}`, { exact: true }).click();
-  const edit = screen.getByRole("dialog");
+  const edit = screen.getByRole("dialog", `Edit /${recapName}`);
   await expect(edit.getByLabel("Prompt body")).toHaveValue("Updated by the Agent");
-  await updatePrompt({
-    client,
-    path: { promptId: prompt.id },
-    body: { name: syncedName, body: "Version 2" },
-    throwOnError: true,
-  });
-  await expect(edit.getByRole("heading", `Edit /${syncedName}`)).toBeVisible();
-  await expect(edit.getByLabel("Command name")).toHaveValue(syncedName);
-  await expect(edit.getByLabel("Prompt body")).toHaveValue("Version 2");
-
-  await edit.getByLabel("Prompt body").fill("Unsaved local edit");
-  await updatePrompt({
-    client,
-    path: { promptId: prompt.id },
-    body: { name: externalName, body: "External edit" },
-    throwOnError: true,
-  });
-  await expect(edit.getByRole("heading", `Edit /${externalName}`)).toBeVisible();
-  await expect(edit.getByLabel("Prompt body")).toHaveValue("Unsaved local edit");
   await app.screenshot("prompts-settings-desktop");
   await edit.getByRole("button", "Close", { exact: true }).click();
-  expect((await getPrompt({ client, path: { promptId: prompt.id } })).data?.body).toBe("External edit");
-
-  // Then deletion removes the candidate and built-ins stay compatible.
-  await screen.getByRole("button", `Delete /${externalName}`).click();
+  await screen.getByRole("button", `Delete /${recapName}`).click();
   await screen.getByRole("button", "Delete Prompt", { exact: true }).click();
-  await expect(screen.getByRole("button", `/${externalName}`, { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("button", `/${recapName}`, { exact: true })).toHaveCount(0);
   await app.open(`/b/${chat.id}`);
 
-  await draft.fill(`/${externalName}`);
+  await draft.fill(`/${recapName}`);
   await draft.press("Enter");
-  await expect(screen.getByText(new RegExp(`^Unknown command /${externalName}`))).toBeVisible();
-  await expect(draft).toHaveValue(`/${externalName}`);
+  await expect(screen.getByText(new RegExp(`^Unknown command /${recapName}`))).toBeVisible();
+  await expect(draft).toHaveValue(`/${recapName}`);
 
   await draft.fill("/new");
   await expect(screen.getByRole("option", { name: /^\/clear/ })).toBeVisible();
   await draft.fill("/compact");
   await expect(screen.getByRole("option", { name: /^\/compact/ })).toBeVisible();
+});
+
+test("an open Prompt editor follows external saves and blocks stale overwrites", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const suffix = randomUUID().slice(0, 8);
+  const beforeName = `ed-before-${suffix}`;
+  const syncedName = `ed-synced-${suffix}`;
+  const externalName = `ed-ext-${suffix}`;
+  const racedName = `ed-raced-${suffix}`;
+
+  await app.open("/settings/prompts");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: prompt } = await createPrompt({
+    client,
+    body: { name: beforeName, body: "Version 1" },
+    throwOnError: true,
+  });
+
+  const path = { promptId: prompt.id };
+
+  const change = (name: string, body: string) =>
+    updatePrompt({ client, path, body: { name, body }, throwOnError: true });
+
+  try {
+    // Clean editor follows an external rename and body update.
+    await screen.getByRole("button", `/${beforeName}`, { exact: true }).click();
+    const dialog = screen.getByRole("dialog");
+    const name = dialog.getByLabel("Command name");
+    const body = dialog.getByLabel("Prompt body");
+    const save = dialog.getByRole("button", "Save Prompt");
+    await expect(body).toHaveValue("Version 1");
+    await change(syncedName, "Version 2");
+    await expect(dialog.getByRole("heading", `Edit /${syncedName}`)).toBeVisible();
+    await expect(name).toHaveValue(syncedName);
+    await expect(body).toHaveValue("Version 2");
+
+    // External update arriving after local edits keeps the draft and blocks stale save.
+    await body.fill("Local edit");
+    await change(externalName, "External edit");
+    await expect(dialog.getByRole("heading", `Edit /${externalName}`)).toBeVisible();
+    await expect(body).toHaveValue("Local edit");
+    await expect(dialog.getByRole("alert")).toContainText("changed");
+    await expect(save).toBeDisabled();
+    const storedAfterExternal = (await getPrompt({ client, path })).data;
+    expect(storedAfterExternal?.name).toBe(externalName);
+    expect(storedAfterExternal?.body).toBe("External edit");
+
+    await dialog.getByRole("button", "Load saved version").click();
+    await expect(name).toHaveValue(externalName);
+    await expect(body).toHaveValue("External edit");
+
+    // An external save landing while PUT is in flight returns 409 without overwriting DB or draft.
+    const intercepted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const status = Promise.withResolvers<number>();
+    await browser.route(`**/api/settings/prompts/${prompt.id}`, async (route) => {
+      if (route.request.method !== "PUT") return route.continue();
+
+      intercepted.resolve();
+      await release.promise;
+      const response = await route.fetch();
+
+      status.resolve(response.status);
+      await route.fulfill({
+        status: response.status,
+        headers: response.headers,
+        body: await response.body(),
+      });
+    });
+
+    try {
+      await body.fill("Second local edit");
+      await save.click();
+      await intercepted.promise;
+      await change(racedName, "Saved before the local PUT");
+    } finally {
+      release.resolve();
+    }
+
+    expect(await status.promise).toBe(409);
+    await expect(body).toHaveValue("Second local edit");
+    await expect(dialog.getByRole("alert")).toContainText("changed");
+    await expect(save).toBeDisabled();
+    await expect(dialog.getByRole("button", "Load saved version")).toBeEnabled();
+    const storedAfterRace = (await getPrompt({ client, path })).data;
+    expect(storedAfterRace?.name).toBe(racedName);
+    expect(storedAfterRace?.body).toBe("Saved before the local PUT");
+  } finally {
+    await deletePrompt({ client, path });
+  }
 });
 
 test("Enter inserts the actively selected Prompt before an exact built-in", async ({

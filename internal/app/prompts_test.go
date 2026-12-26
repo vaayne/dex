@@ -55,6 +55,13 @@ func TestUserReusesSavedPromptsAcrossSettingsAndAgent(t *testing.T) {
 	if prompt.Name != "recap" || prompt.Body != "/clear as text" {
 		t.Fatalf("updated Prompt = %+v", prompt)
 	}
+	d.must(t, http.MethodPut, promptsPath+"/"+prompt.ID, map[string]any{
+		"name": "brief", "body": "Stale edit", "expected": map[string]string{"name": "brief", "body": "Original body"},
+	}, nil, http.StatusConflict)
+	d.must(t, http.MethodGet, promptsPath+"/"+prompt.ID, nil, &prompt)
+	if prompt.Name != "recap" || prompt.Body != "/clear as text" {
+		t.Fatalf("Prompt after stale PUT = %+v", prompt)
+	}
 	d.must(t, http.MethodDelete, promptsPath+"/"+prompt.ID, nil, nil, http.StatusNoContent)
 	d.must(t, http.MethodGet, promptsPath+"/"+prompt.ID, nil, nil, http.StatusNotFound)
 }

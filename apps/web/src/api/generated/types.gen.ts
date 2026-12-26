@@ -1576,6 +1576,15 @@ export type PromptInput = {
     body: string;
 };
 
+export type PromptUpdate = {
+    name: string;
+    body: string;
+    /**
+     * The saved name and body on which the edit is based. A mismatch returns 409.
+     */
+    expected?: PromptInput;
+};
+
 export type Prompt = {
     id: string;
     name: string;
@@ -2893,7 +2902,7 @@ export type GetPromptResponses = {
 export type GetPromptResponse = GetPromptResponses[keyof GetPromptResponses];
 
 export type UpdatePromptData = {
-    body: PromptInput;
+    body: PromptUpdate;
     path: {
         promptId: string;
     };

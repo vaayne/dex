@@ -92,14 +92,14 @@ func (s *Service) getPrompt(ctx context.Context, id string, check promptCheck) (
 var promptName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 func (s *Service) CreatePrompt(ctx context.Context, input api.PromptInput) (api.Prompt, error) {
-	return s.savePrompt(ctx, uuid.NewV7().String(), input, true, nil)
+	return s.savePrompt(ctx, uuid.NewV7().String(), input, true, nil, nil)
 }
 
-func (s *Service) UpdatePrompt(ctx context.Context, id string, input api.PromptInput) (api.Prompt, error) {
-	return s.savePrompt(ctx, id, input, false, nil)
+func (s *Service) UpdatePrompt(ctx context.Context, id string, input api.PromptInput, expected *api.PromptInput) (api.Prompt, error) {
+	return s.savePrompt(ctx, id, input, false, expected, nil)
 }
 
-func (s *Service) savePrompt(ctx context.Context, id string, input api.PromptInput, create bool, check promptCheck) (api.Prompt, error) {
+func (s *Service) savePrompt(ctx context.Context, id string, input api.PromptInput, create bool, expected *api.PromptInput, check promptCheck) (api.Prompt, error) {
 	return promptOp(ctx, s, true, check, func(q *sqlc.Queries) (api.Prompt, error) {
 		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(input.Name), "/"))
 		if !promptName.MatchString(name) {
@@ -117,7 +117,15 @@ func (s *Service) savePrompt(ctx context.Context, id string, input api.PromptInp
 			row, err := q.CreatePrompt(ctx, sqlc.CreatePromptParams{ID: id, Name: name, Body: input.Body})
 			return promptResult(row, err)
 		}
-		row, err := q.UpdatePrompt(ctx, sqlc.UpdatePromptParams{ID: id, Name: name, Body: input.Body})
+		params := sqlc.UpdatePromptParams{ID: id, Name: name, Body: input.Body}
+		if expected != nil {
+			params.ExpectedName = sql.NullString{String: expected.Name, Valid: true}
+			params.ExpectedBody = sql.NullString{String: expected.Body, Valid: true}
+		}
+		row, err := q.UpdatePrompt(ctx, params)
+		if expected != nil && errors.Is(err, sql.ErrNoRows) {
+			return api.Prompt{}, promptError{ErrConflict, "the saved Prompt changed or was deleted"}
+		}
 		return promptResult(row, err)
 	})
 }
@@ -185,11 +193,11 @@ func (s *Service) PromptTools(botID string, cli engine.CLITools, sessions *sessi
 			}),
 		add("create", "Save a new Prompt with a name and a text body.", false, []string{"name", "body"}, map[string]any{"name": str, "body": str},
 			func(ctx context.Context, check promptCheck, a promptArgs) (any, error) {
-				return s.savePrompt(ctx, uuid.NewV7().String(), api.PromptInput{Name: a.Name, Body: a.Body}, true, check)
+				return s.savePrompt(ctx, uuid.NewV7().String(), api.PromptInput{Name: a.Name, Body: a.Body}, true, nil, check)
 			}),
 		add("update", "Update the name and body of an existing Prompt by ID.", false, []string{"id", "name", "body"}, map[string]any{"id": str, "name": str, "body": str},
 			func(ctx context.Context, check promptCheck, a promptArgs) (any, error) {
-				return s.savePrompt(ctx, a.ID, api.PromptInput{Name: a.Name, Body: a.Body}, false, check)
+				return s.savePrompt(ctx, a.ID, api.PromptInput{Name: a.Name, Body: a.Body}, false, nil, check)
 			}),
 		add("delete", "Delete a saved Prompt by ID.", false, []string{"id"}, map[string]any{"id": str},
 			func(ctx context.Context, check promptCheck, a promptArgs) (any, error) {

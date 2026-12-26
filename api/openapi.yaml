@@ -64,7 +64,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PromptInput" }
+            schema: { $ref: "#/components/schemas/PromptUpdate" }
       responses:
         "200":
           description: Update a Prompt
@@ -5829,6 +5829,16 @@ components:
       properties:
         name: { type: string }
         body: { type: string }
+    PromptUpdate:
+      type: object
+      required: [name, body]
+      properties:
+        name: { type: string }
+        body: { type: string }
+        expected:
+          description: The saved name and body on which the edit is based. A mismatch returns 409.
+          allOf:
+            - $ref: "#/components/schemas/PromptInput"
     Prompt:
       type: object
       required: [id, name, body]
