@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package webview hosts the Dex workspace in a native view.
 package webview
 

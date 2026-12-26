@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -17,7 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/widget"
-	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/apitypes"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/engine"
 	"golang.org/x/image/draw"
@@ -58,7 +60,7 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 			BotID:     "default",
 			BotName:   "Dex",
 			SessionID: 1,
-			State:     api.BoardAttentionSessionStateRunning,
+			State:     apitypes.BoardAttentionSessionStateRunning,
 			Busy:      true,
 			Since:     since,
 			StalledAt: stale,
@@ -73,7 +75,7 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 			BotID:     "coder",
 			BotName:   "Coder",
 			SessionID: 5,
-			State:     api.BoardAttentionSessionStateRunning,
+			State:     apitypes.BoardAttentionSessionStateRunning,
 			Busy:      true,
 			Since:     since,
 		},
@@ -81,13 +83,13 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 			BotID:     "donebot",
 			BotName:   "Done Bot",
 			SessionID: 8,
-			State:     api.BoardAttentionSessionStateDone,
+			State:     apitypes.BoardAttentionSessionStateDone,
 		},
 		{
 			BotID:     "failbot",
 			BotName:   "Fail Bot",
 			SessionID: 9,
-			State:     api.BoardAttentionSessionStateFailed,
+			State:     apitypes.BoardAttentionSessionStateFailed,
 		},
 	}, now)
 
@@ -117,7 +119,7 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 	}
 
 	// Transition default to attention with a question -> fires Alert and shows option actions.
-	q := &api.BoardAttentionQuestion{
+	q := &apitypes.BoardAttentionQuestion{
 		Id:      "q-1",
 		Text:    "Deploy v0.30.0?",
 		Options: []string{"Approve", "Deny"},
@@ -127,14 +129,14 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 			BotID:     "default",
 			BotName:   "Dex",
 			SessionID: 1,
-			State:     api.BoardAttentionSessionStateAttention,
+			State:     apitypes.BoardAttentionSessionStateAttention,
 			Question:  q,
 		},
 		{
 			BotID:     "coder",
 			BotName:   "Coder",
 			SessionID: 5,
-			State:     api.BoardAttentionSessionStateFailed,
+			State:     apitypes.BoardAttentionSessionStateFailed,
 			Transcript: mainTranscriptSummary{
 				failure: "model timeout",
 			},
@@ -171,7 +173,7 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 	// Default transitions to done -> ends with ~2m dismissal.
 	endNow := now.Add(30 * time.Second)
 	host.status.syncMainActivities(target, []mainActivityInput{
-		{BotID: "default", BotName: "Dex", SessionID: 1, State: api.BoardAttentionSessionStateDone},
+		{BotID: "default", BotName: "Dex", SessionID: 1, State: apitypes.BoardAttentionSessionStateDone},
 	}, endNow)
 	for _, r := range app.LiveActivities() {
 		if r.Activity.ID() == priorLegacy.ID() {
@@ -186,7 +188,7 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 
 	// Workspace switch ends any remaining running activities immediately and resets dex_status.
 	host.status.syncMainActivities(target, []mainActivityInput{
-		{BotID: "default", BotName: "Dex", SessionID: 1, State: api.BoardAttentionSessionStateRunning, Busy: true, Since: endNow.UnixMilli()},
+		{BotID: "default", BotName: "Dex", SessionID: 1, State: apitypes.BoardAttentionSessionStateRunning, Busy: true, Since: endNow.UnixMilli()},
 	}, endNow)
 	host.switchTarget("https://other.example")
 	for _, r := range app.LiveActivities() {
@@ -217,7 +219,7 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 				BotID:     "default",
 				BotName:   "Dex Assistant",
 				SessionID: 1,
-				State:     api.BoardAttentionSessionStateRunning,
+				State:     apitypes.BoardAttentionSessionStateRunning,
 				Busy:      true,
 				Since:     now.UnixMilli(),
 				StalledAt: now.Add(2 * time.Minute).UnixMilli(),
@@ -237,10 +239,10 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 				BotID:     "default",
 				BotName:   "Dex Assistant",
 				SessionID: 1,
-				State:     api.BoardAttentionSessionStateAttention,
+				State:     apitypes.BoardAttentionSessionStateAttention,
 				TaskKey:   "T-1234",
 				TaskTitle: strings.Repeat("升级生产发布流水线并验证回滚能力", 3),
-				Question: &api.BoardAttentionQuestion{
+				Question: &apitypes.BoardAttentionQuestion{
 					Id:      "q-long-cjk",
 					Text:    longCJK,
 					Options: []string{longOpt, longOpt + "二", longOpt + "三"},
@@ -254,7 +256,7 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 				BotID:     "default",
 				BotName:   "Dex",
 				SessionID: 1,
-				State:     api.BoardAttentionSessionStateFailed,
+				State:     apitypes.BoardAttentionSessionStateFailed,
 				Transcript: mainTranscriptSummary{
 					failure:       strings.Repeat("上游模型返回错误状态并重试失败 ", 6),
 					promptPreview: collapseLine(longPrompt, maxActivityPromptRunes),
@@ -268,7 +270,7 @@ func TestUserSeesLiveActivityAvatarWithinPayloadLimit(t *testing.T) {
 				BotID:     "default",
 				BotName:   "Dex",
 				SessionID: 1,
-				State:     api.BoardAttentionSessionStateDone,
+				State:     apitypes.BoardAttentionSessionStateDone,
 				Transcript: mainTranscriptSummary{
 					promptPreview: collapseLine(longPrompt, maxActivityPromptRunes),
 				},
@@ -564,7 +566,7 @@ func TestMainSessionLiveActivityActions(t *testing.T) {
 
 	var mu sync.Mutex
 	var aborts []string
-	var answers []api.MessageInput
+	var answers []apitypes.MessageInput
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/bots/default/sessions/7/abort":
@@ -574,7 +576,7 @@ func TestMainSessionLiveActivityActions(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/bots/default/sessions/7/messages":
-			var msg api.MessageInput
+			var msg apitypes.MessageInput
 			if err := json.UnmarshalRead(r.Body, &msg); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -601,7 +603,7 @@ func TestMainSessionLiveActivityActions(t *testing.T) {
 		BotID:     "default",
 		BotName:   "Dex",
 		SessionID: 7,
-		State:     api.BoardAttentionSessionStateRunning,
+		State:     apitypes.BoardAttentionSessionStateRunning,
 		Busy:      true,
 		Since:     now.UnixMilli(),
 		Transcript: mainTranscriptSummary{
@@ -634,12 +636,12 @@ func TestMainSessionLiveActivityActions(t *testing.T) {
 	}
 
 	// Transition to question and verify stale + valid answers.
-	q := &api.BoardAttentionQuestion{Id: "q-42", Text: "Proceed?", Options: []string{"Yes", "No"}}
+	q := &apitypes.BoardAttentionQuestion{Id: "q-42", Text: "Proceed?", Options: []string{"Yes", "No"}}
 	host.status.syncMainActivities(server.URL, []mainActivityInput{{
 		BotID:     "default",
 		BotName:   "Dex",
 		SessionID: 7,
-		State:     api.BoardAttentionSessionStateAttention,
+		State:     apitypes.BoardAttentionSessionStateAttention,
 		Question:  q,
 	}}, now.Add(5*time.Second))
 
@@ -674,7 +676,7 @@ func TestMainSessionLiveActivityRespectsUserDismissal(t *testing.T) {
 
 	host.status.syncMainActivities(target, []mainActivityInput{{
 		BotID: "default", BotName: "Dex", SessionID: 1,
-		State: api.BoardAttentionSessionStateRunning, Busy: true, Since: firstSince,
+		State: apitypes.BoardAttentionSessionStateRunning, Busy: true, Since: firstSince,
 	}}, now)
 	first := app.LiveActivities()[0].Activity
 
@@ -685,7 +687,7 @@ func TestMainSessionLiveActivityRespectsUserDismissal(t *testing.T) {
 	// Updating the same run receives ErrActivityEnded and must not respawn it.
 	host.status.syncMainActivities(target, []mainActivityInput{{
 		BotID: "default", BotName: "Dex", SessionID: 1,
-		State: api.BoardAttentionSessionStateRunning, Busy: true, Since: firstSince,
+		State: apitypes.BoardAttentionSessionStateRunning, Busy: true, Since: firstSince,
 		Transcript: mainTranscriptSummary{phase: mainPhaseThinking},
 	}}, now.Add(time.Second))
 	if got := len(app.LiveActivities()); got != 1 {
@@ -695,7 +697,7 @@ func TestMainSessionLiveActivityRespectsUserDismissal(t *testing.T) {
 	// Re-syncing the same dismissed run stays suppressed.
 	host.status.syncMainActivities(target, []mainActivityInput{{
 		BotID: "default", BotName: "Dex", SessionID: 1,
-		State: api.BoardAttentionSessionStateRunning, Busy: true, Since: firstSince,
+		State: apitypes.BoardAttentionSessionStateRunning, Busy: true, Since: firstSince,
 		Transcript: mainTranscriptSummary{phase: mainPhaseWriting},
 	}}, now.Add(2*time.Second))
 	if got := len(app.LiveActivities()); got != 1 {
@@ -705,7 +707,7 @@ func TestMainSessionLiveActivityRespectsUserDismissal(t *testing.T) {
 	// A new run (new Since) starts a fresh Live Activity.
 	host.status.syncMainActivities(target, []mainActivityInput{{
 		BotID: "default", BotName: "Dex", SessionID: 1,
-		State: api.BoardAttentionSessionStateRunning, Busy: true, Since: now.Add(10 * time.Second).UnixMilli(),
+		State: apitypes.BoardAttentionSessionStateRunning, Busy: true, Since: now.Add(10 * time.Second).UnixMilli(),
 	}}, now.Add(10*time.Second))
 	if got := app.LiveActivities(); len(got) != 2 || got[1].End != nil {
 		t.Fatalf("new run did not start a fresh activity: %+v", got)

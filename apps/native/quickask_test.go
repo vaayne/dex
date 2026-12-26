@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -15,7 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/apitypes"
 )
 
 func waitQuickAsk[T any](t *testing.T, events <-chan T) T {
@@ -32,7 +34,7 @@ func waitQuickAsk[T any](t *testing.T, events <-chan T) T {
 
 func TestUserSendsRetriesAndStopsFromQuickAsk(t *testing.T) {
 	t.Parallel()
-	messages := make(chan api.MessageInput, 2)
+	messages := make(chan apitypes.MessageInput, 2)
 	aborts := make(chan string, 2)
 	stopped := make(chan struct{}, 1)
 	const runTarget = "run /?+"
@@ -58,7 +60,7 @@ func TestUserSendsRetriesAndStopsFromQuickAsk(t *testing.T) {
 	})
 	var sent atomic.Bool
 	mux.HandleFunc("POST /api/bots/default/sessions/4/messages", func(w http.ResponseWriter, r *http.Request) {
-		var input api.MessageInput
+		var input apitypes.MessageInput
 		if err := json.UnmarshalRead(r.Body, &input); err != nil {
 			t.Error(err)
 		}
@@ -169,7 +171,7 @@ func TestUserKeepsQuickAskDraftAcrossHideAndClearsOnWorkspaceChange(t *testing.T
 	t.Parallel()
 
 	// Given Quick Ask is connected to a workspace where the first send fails.
-	messages := make(chan api.MessageInput, 2)
+	messages := make(chan apitypes.MessageInput, 2)
 	var sent atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/bots", func(w http.ResponseWriter, _ *http.Request) {
@@ -185,7 +187,7 @@ func TestUserKeepsQuickAskDraftAcrossHideAndClearsOnWorkspaceChange(t *testing.T
 		<-r.Context().Done()
 	})
 	mux.HandleFunc("POST /api/bots/default/sessions/5/messages", func(w http.ResponseWriter, r *http.Request) {
-		var input api.MessageInput
+		var input apitypes.MessageInput
 		if err := json.UnmarshalRead(r.Body, &input); err != nil {
 			t.Error(err)
 		}

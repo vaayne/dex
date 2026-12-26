@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -13,7 +15,7 @@ import (
 	"uuid"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/apitypes"
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/server"
 )
@@ -58,11 +60,11 @@ func startNativeDexInDir(t *testing.T, token, dir string) *app.App {
 
 func setNativeTestModel(t *testing.T, client *workspaceClient, model string) {
 	t.Helper()
-	var bot api.Bot
+	var bot apitypes.Bot
 	if err := client.doJSON(t.Context(), http.MethodGet, "/api/bots/default", nil, &bot); err != nil {
 		t.Fatal(err)
 	}
-	bot.Provider, bot.ModelID, bot.ThinkingLevel = "faux", model, "off"
+	bot.Provider, bot.ModelId, bot.ThinkingLevel = "faux", model, apitypes.ThinkingLevelOff
 	if err := client.doJSON(t.Context(), http.MethodPut, "/api/bots/default", bot, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -87,11 +89,11 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	setNativeTestModel(t, client, "tool")
 	newQuestion := func(text string) int64 {
 		t.Helper()
-		var session api.Session
+		var session apitypes.Session
 		if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &session); err != nil {
 			t.Fatal(err)
 		}
-		if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
+		if err := client.SendMessage(t.Context(), "default", session.Id, apitypes.MessageInput{
 			Id: uuid.NewV7().String(), Text: fmt.Sprintf(`ask_user {"question":%q,"options":["Yes","No"]}`, text),
 		}); err != nil {
 			t.Fatal(err)
@@ -169,11 +171,11 @@ func sessionPathForNotice(id int64) string { return "/b/default/s/" + strconv.Fo
 
 func TestAttentionForBotCountsTaskAttention(t *testing.T) {
 	t.Parallel()
-	taskAttention := []api.BoardAttentionTaskReview{
+	taskAttention := []apitypes.BoardAttentionTaskReview{
 		{Key: "T-11", Title: "Stalled job", AssigneeBotId: "coder"},
 		{Key: "T-12", Title: "Other bot job", AssigneeBotId: "default"},
 	}
-	board := &api.BoardAttention{
+	board := &apitypes.BoardAttention{
 		TaskAttention: &taskAttention,
 	}
 	if count, _ := attentionForBot(board, ""); count != 2 {
@@ -192,22 +194,23 @@ func TestAttentionForBotCountsTaskAttention(t *testing.T) {
 
 func TestQuestionNotificationTitleIncludesTaskKeyAndBotName(t *testing.T) {
 	t.Parallel()
-	bots := []api.Bot{
-		{ID: "default", Name: "Dex"},
-		{ID: "coder", Name: "Coder Bot"},
+	defaultID, coderID := "default", "coder"
+	bots := []apitypes.Bot{
+		{Id: &defaultID, Name: "Dex"},
+		{Id: &coderID, Name: "Coder Bot"},
 	}
 	taskKey := "T-42"
-	if got := questionNotificationTitle("Dex: Question for you", api.BoardAttentionSession{
+	if got := questionNotificationTitle("Dex: Question for you", apitypes.BoardAttentionSession{
 		Id: 9, BotId: "coder", Main: false, TaskKey: &taskKey,
 	}, bots); got != "Dex: Question for you · T-42 · Coder Bot" {
 		t.Fatalf("child task title = %q", got)
 	}
-	if got := questionNotificationTitle("Dex: Question for you", api.BoardAttentionSession{
+	if got := questionNotificationTitle("Dex: Question for you", apitypes.BoardAttentionSession{
 		Id: 9, BotId: "coder", Main: false,
 	}, bots); got != "Dex: Question for you · Coder Bot" {
 		t.Fatalf("child bot-only title = %q", got)
 	}
-	if got := questionNotificationTitle("Dex: Question for you", api.BoardAttentionSession{
+	if got := questionNotificationTitle("Dex: Question for you", apitypes.BoardAttentionSession{
 		Id: 1, BotId: "default", Main: true,
 	}, bots); got != "Dex: Question for you" {
 		t.Fatalf("main session title = %q", got)

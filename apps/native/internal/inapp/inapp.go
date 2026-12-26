@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package inapp embeds Dex. The desktop CLI bridge and local OAuth use separate loopback listeners.
 package inapp
 

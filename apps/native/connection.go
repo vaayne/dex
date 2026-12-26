@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -82,8 +84,6 @@ func (w *localWorkspace) close() error {
 	w.dataDir = ""
 	return runtime.Close()
 }
-
-var errDexAuthRequired = errors.New("remote Dex authentication is required")
 
 type probeResult struct {
 	authRequired bool

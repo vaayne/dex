@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -21,7 +23,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/widget"
 	tokens "github.com/vaayne/dex/apps/native/internal/theme"
-	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/apitypes"
 	"github.com/vaayne/dex/internal/engine"
 )
 
@@ -237,7 +239,7 @@ type mainActivityInput struct {
 	Avatar         string
 	AvatarImage    botAvatarImage
 	SessionID      int64
-	State          api.BoardAttentionSessionState
+	State          apitypes.BoardAttentionSessionState
 	Busy           bool
 	Since          int64
 	StalledAt      int64
@@ -245,7 +247,7 @@ type mainActivityInput struct {
 	ActiveMonitors int
 	TaskKey        string
 	TaskTitle      string
-	Question       *api.BoardAttentionQuestion
+	Question       *apitypes.BoardAttentionQuestion
 	Transcript     mainTranscriptSummary
 }
 
@@ -329,24 +331,24 @@ func collapseLine(s string, maxRunes int) string {
 }
 
 func resolveMainPhase(in mainActivityInput, now time.Time) (mainActivityPhase, bool) {
-	if in.Question != nil || in.State == api.BoardAttentionSessionStateAttention {
+	if in.Question != nil || in.State == apitypes.BoardAttentionSessionStateAttention {
 		return mainPhaseAttention, true
 	}
 	switch in.State {
-	case api.BoardAttentionSessionStateAttention:
+	case apitypes.BoardAttentionSessionStateAttention:
 		return mainPhaseAttention, true
-	case api.BoardAttentionSessionStateOffline:
+	case apitypes.BoardAttentionSessionStateOffline:
 		return mainPhaseOffline, true
-	case api.BoardAttentionSessionStateQueued:
+	case apitypes.BoardAttentionSessionStateQueued:
 		return mainPhaseQueued, true
-	case api.BoardAttentionSessionStateFailed:
+	case apitypes.BoardAttentionSessionStateFailed:
 		return mainPhaseFailed, false
-	case api.BoardAttentionSessionStateDone:
+	case apitypes.BoardAttentionSessionStateDone:
 		return mainPhaseDone, false
-	case api.BoardAttentionSessionStateRunning:
+	case apitypes.BoardAttentionSessionStateRunning:
 		// Handled below with Busy.
 	}
-	if in.State == api.BoardAttentionSessionStateRunning || in.Busy {
+	if in.State == apitypes.BoardAttentionSessionStateRunning || in.Busy {
 		if in.StalledAt > 0 && now.UnixMilli() >= in.StalledAt {
 			return mainPhaseStalled, true
 		}
@@ -1170,7 +1172,7 @@ func (n *nativeStatus) handleAction(ctx context.Context, client *workspaceClient
 
 		_ = activity.Update(optimistic)
 		reqCtx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
-		err := client.SendMessage(reqCtx, botID, sessionID, api.MessageInput{
+		err := client.SendMessage(reqCtx, botID, sessionID, apitypes.MessageInput{
 			Id:                uuid.NewV7().String(),
 			Text:              optionText,
 			AnswersQuestionId: &questionID,
