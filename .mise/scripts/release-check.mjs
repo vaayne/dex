@@ -2,19 +2,34 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// The API can report success even if a job was skipped. Require each shard
-// and its check step in the same attempt. Changes to this list fail closed.
+// A successful job can have missing or skipped steps. Check every required
+// step in check.yml. Actions adds the version to each action name.
+const setup = ["actions/checkout", "jdx/mise-action"];
+const goSetup = [...setup, "actions/cache/restore"];
+const goInstall = [...goSetup, "mise run install"];
+const race = [...goSetup, "go mod download", "mise run install dexoar"];
+const upload = "actions/upload-artifact";
 const checks = new Map([
-  ["Lint and drift", "Run mise run generate --check"],
-  ["Web", "Run mise run check web"],
-  ["Go lint and tests", "Run mise run check go without-integration"],
-  ["Native builds", "Run mise run check native"],
-  ["Engine race tests", "Run .mise/scripts/check-go-shard ./internal/engine 0 1"],
-  ["Session race tests (1)", "Run .mise/scripts/check-go-shard ./internal/session 0 2"],
-  ["Session race tests (2)", "Run .mise/scripts/check-go-shard ./internal/session 1 2"],
-  ["App tests (1)", "Run .mise/scripts/check-go-shard ./internal/app 0 3"],
-  ["App tests (2)", "Run .mise/scripts/check-go-shard ./internal/app 1 3"],
-  ["App tests (3)", "Run .mise/scripts/check-go-shard ./internal/app 2 3"],
+  ["Lint and drift", [
+    ...setup,
+    "mise run install",
+    "prek validate-config prek.toml",
+    "dprint check",
+    ".mise/scripts/check-testpolicy",
+    "bun test ./.mise/scripts/release-check.test.mjs",
+    "node --test .mise/scripts/go-affected-packages.test.mjs",
+    "mise run generate --check",
+    "git diff --check",
+  ]],
+  ["Web", [...setup, "mise run install web", "mise run check web"]],
+  ["Go lint and tests", [...goInstall, "go clean -testcache", "mise run check go without-integration"]],
+  ["Native builds", [...goInstall, "mise run check native"]],
+  ["Engine race tests", [...race, ".mise/scripts/check-go-shard ./internal/engine 0 1", upload]],
+  ["Session race tests (1)", [...race, ".mise/scripts/check-go-shard ./internal/session 0 2", upload]],
+  ["Session race tests (2)", [...race, ".mise/scripts/check-go-shard ./internal/session 1 2", upload]],
+  ["App tests (1)", [...goInstall, ".mise/scripts/check-go-shard ./internal/app 0 3", upload]],
+  ["App tests (2)", [...goInstall, ".mise/scripts/check-go-shard ./internal/app 1 3", upload]],
+  ["App tests (3)", [...goInstall, ".mise/scripts/check-go-shard ./internal/app 2 3", upload]],
 ]);
 
 function passed(item) {
@@ -39,11 +54,13 @@ export function findFullCheck(repo, sha, api) {
     for (const job of jobs) {
       if (job.run_id !== run.id || job.run_attempt !== run.run_attempt || job.head_sha !== sha ||
           !passed(job) || !remaining.has(job.name)) return null;
-      if (!job.steps.some(step => step.name === remaining.get(job.name) && passed(step))) return null;
+      const required = new Set(remaining.get(job.name).map(command => "Run " + command));
       for (const step of job.steps) {
         if (step.conclusion === "skipped" && ["Trim build cache", "Save build cache"].includes(step.name)) continue;
         if (!passed(step)) return null;
+        required.delete(step.name.replace(/^(Run [^ ]+)@v[0-9.]+$/, "$1"));
       }
+      if (required.size) return null;
       remaining.delete(job.name);
     }
     return run.id;

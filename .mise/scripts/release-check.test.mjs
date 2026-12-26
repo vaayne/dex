@@ -76,6 +76,24 @@ test("only a complete main push for this workflow and commit can replace release
   expect(findFullCheck(repo, sha, () => ({}))).toBeNull();
 });
 
+test("release rejects a truncated lint job", () => {
+  expect(lookup((_, page) => page.jobs[0].steps.pop())).toBeNull();
+});
+
+test("release rejects missing checks even when the job reports success", () => {
+  const { jobs } = fixture()["runs/71/attempts/1/jobs"];
+  for (const [index, job] of jobs.entries()) {
+    for (const step of job.steps) {
+      if (["Trim build cache", "Save build cache"].includes(step.name)) continue;
+      const result = lookup((_, page) => {
+        const target = page.jobs[index];
+        target.steps = target.steps.filter(s => s.name !== step.name);
+      });
+      expect(result, job.name + " without " + step.name).toBeNull();
+    }
+  }
+});
+
 test("missing, duplicate, failed or skipped work forces a fresh check", () => {
   for (const change of [
     p => p.jobs.pop(),
