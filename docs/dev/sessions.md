@@ -1060,8 +1060,11 @@ Sequence dependent operations explicitly. SSH and runner
 use the same `<base>/<bot-id>/workspace` layout under their respective base
 directories. These workspaces are not permission boundaries.
 
-Settings requests `GET /api/settings/runners/{runnerId}/resources` every 10 seconds
-while the Runners page is visible. Only Local and connected Machines with
+When the Runners page enters the foreground, it requests
+`GET /api/settings/runners/{runnerId}/resources`. If the first sample has
+counters, the page requests a second sample after two seconds. It then
+refreshes resources every 60 seconds. If the list includes a Machine, the
+page also refreshes the list every 60 seconds. Only Local and connected Machines with
 the `resources-v1` capability supply samples. During an idle update, the Agent
 declines resource polls. Work can still interrupt the update.
 The Agent reads host counters
@@ -1069,7 +1072,7 @@ and the volume of its default Bot workspace root. The request cannot specify
 a path. Dex does not open a workspace, an SSH connection, or a Sandbox for
 this operation. The browser keeps up to five minutes of CPU data on the page.
 It derives CPU use and network rates from successive samples on the same
-connection. A gap over 20 seconds breaks the series. Offline data is historical.
+connection. A gap over 120 seconds or a move to the background breaks the series. Offline data is historical.
 The last online time is the last observation on the page.
 
 The engine resolves the Runner of a Session at each call, through the

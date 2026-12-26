@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { type Query, useQueries } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
@@ -60,7 +60,7 @@ function rate(n?: number) {
   return n > 0 && n < 5000 ? "<0.01" : (n / 1e6).toFixed(2);
 }
 
-function useMachines(runners: Runner[], observedAt: number) {
+function useMachines(runners: Runner[], observedAt: number, foreground: boolean) {
   const now = Math.max(useNow(), observedAt);
   const [seen, setSeen] = useState({ at: 0, times: new Map<string, number>() });
 
@@ -83,15 +83,26 @@ function useMachines(runners: Runner[], observedAt: number) {
   const queries = useQueries({
     queries: hosts.map(([runnerId, env]) => {
       const path = { runnerId };
-      const queryKey = getRunnerResourcesQueryKey({ path });
+      // Drop the old counters and cancel pending reads when the page goes into the background.
+      const queryKey = [...getRunnerResourcesQueryKey({ path }), foreground];
 
       return {
         queryKey,
-        enabled: !env || Boolean(env.runner?.online && env.runner.reportsResources),
+        enabled: foreground && (!env || Boolean(env.runner?.online && env.runner.reportsResources)),
         gcTime: 0,
         staleTime: 0,
+        refetchOnWindowFocus: false,
         retry: false,
-        refetchInterval: sampleInterval,
+        refetchInterval: ({ state }: Query<Reading>) => {
+          const sample = state.data?.sample;
+
+          const counters =
+            sample?.totalTicks != null || sample?.receivedBytes != null || sample?.sentBytes != null;
+
+          return state.status === "success" && state.dataUpdateCount === 1 && counters
+            ? 2_000
+            : sampleInterval;
+        },
         queryFn: async ({ client, signal }) => {
           const prior = client.getQueryState<Reading>(queryKey);
           const { data } = await getRunnerResources({ path, signal, throwOnError: true });
@@ -284,6 +295,7 @@ const rules =
 export type MachineFilter = "all" | "issues";
 
 export function MachineList({
+  foreground,
   filter,
   onFilterChange,
   runners,
@@ -293,6 +305,7 @@ export function MachineList({
   open,
   test,
 }: {
+  foreground: boolean;
   filter: MachineFilter;
   onFilterChange: (filter: MachineFilter) => void;
   runners: Runner[];
@@ -302,7 +315,7 @@ export function MachineList({
   open: (id: string, action?: "desktop" | "install") => void;
   test: (id: string) => void;
 }) {
-  const hosts = useMachines(runners, observedAt);
+  const hosts = useMachines(runners, observedAt, foreground);
   const [sort, setSort] = useState("low");
   const [help, setHelp] = useState(false);
   const [selected, setSelected] = useState<string>();
