@@ -1041,6 +1041,17 @@ function createSurfaceRouter(controller: SurfaceController) {
     }, EventPage),
   });
 
+  // Native host-owned routes forward to the NSGo host without unmounting Chat.
+  const delegateToHost = ({ location }: { location: { href: string } }) => {
+    const resolved = resolveRoute(location.href);
+
+    if (resolved) controller.emit({ op: "navigate", path: resolved.path });
+
+    throw redirect({ href: controller.getState().path, replace: true });
+  };
+
+  const empty = () => null;
+
   const providersRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/settings/providers",
@@ -1095,17 +1106,6 @@ function createSurfaceRouter(controller: SurfaceController) {
       throw redirect({ to: "/integrations", search: { section: "plugins" }, replace: true });
     },
   });
-
-  // Native host-owned routes forward to the NSGo host without unmounting Chat.
-  const delegateToHost = ({ location }: { location: { href: string } }) => {
-    const resolved = resolveRoute(location.href);
-
-    if (resolved) controller.emit({ op: "navigate", path: resolved.path });
-
-    throw redirect({ href: controller.getState().path, replace: true });
-  };
-
-  const empty = () => null;
 
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,

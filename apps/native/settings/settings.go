@@ -338,9 +338,7 @@ func settingsTabBar(cx *core.Scope, sizes tokens.Sizes, activePath string, isMob
 							}
 						}
 						return core.Style{
-							Borders:     core.Edges{Bottom: 2},
-							BorderColor: 0,
-							Hover:       &core.Style{Background: colors.Hover()},
+							Hover: &core.Style{Background: colors.Hover()},
 						}
 					},
 					OnPress: func(core.PressEvent) {
@@ -813,9 +811,7 @@ func GeneralPage(cx *core.Scope, props Props) core.Node {
 							}
 						}
 						return core.Style{
-							Borders:     core.Edges{Bottom: 2},
-							BorderColor: 0,
-							Hover:       &core.Style{Background: colors.Hover()},
+							Hover: &core.Style{Background: colors.Hover()},
 						}
 					},
 					OnPress: func(core.PressEvent) {
