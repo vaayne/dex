@@ -28,9 +28,9 @@ test("Workspace commands open help, toggle the sidebar, navigate and start a cha
   await expect(help).toBeVisible();
   await browser.keyboard.press("Escape");
   await expect(help).toBeHidden();
-  await browser.keyboard.press("Meta+\\");
+  await browser.keyboard.press("Meta+b");
   await expect(sidebar).toBeHidden();
-  await browser.keyboard.press("Meta+\\");
+  await browser.keyboard.press("Meta+b");
   await expect(sidebar).toBeVisible();
   await browser.keyboard.press("Meta+,");
   await expect(browser).toHaveURL("/settings/general");
@@ -38,6 +38,25 @@ test("Workspace commands open help, toggle the sidebar, navigate and start a cha
   await expect(browser).toHaveURL("/board");
   await browser.keyboard.press("Meta+n");
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+  const rail = screen.getByTestId("session-rail");
+  await expect(rail).toBeVisible();
+  await browser.keyboard.press("Meta+Alt+b");
+  await expect(rail).toBeHidden();
+  await browser.keyboard.press("Meta+Alt+b");
+  await expect(rail).toBeVisible();
+  await browser.keyboard.press("Meta+1");
+  await expect(browser).toHaveURL(/\/b\/[^/]+$/);
+
+  const firstSession = browser
+    .locator('#chat-session-rail nav[aria-label="Sessions"] a[href*="/s/"]')
+    .first();
+
+  const firstSessionHref = await firstSession.getAttribute("href");
+  expect(firstSessionHref).toBeTruthy();
+  await browser.keyboard.press("Meta+Alt+2");
+  await expect(browser).toHaveURL(firstSessionHref!);
+  await browser.keyboard.press("Meta+Alt+1");
+  await expect(browser).toHaveURL(/\/b\/[^/]+$/);
 });
 
 test("Global search opens a different Bot's Session and focuses its composer", async ({

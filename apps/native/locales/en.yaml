@@ -17,6 +17,7 @@ menuSwitchWorkspace: Switch Workspace…
 menuOpenBoard: Open Board
 menuSearch: Search…
 menuToggleSidebar: Toggle Sidebar
+menuToggleSessions: Toggle Sessions
 localWorkspace: Local Workspace
 localHelp: Private to this device. No server or token needed.
 remoteServer: Remote Server

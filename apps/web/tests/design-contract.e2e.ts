@@ -139,6 +139,7 @@ test.describe("design contracts", () => {
 
       return {
         sidebarWidth: sidebar.getBoundingClientRect().width,
+        search: row(sidebar.querySelector('button[aria-label="Search bots and sessions"]')),
         board: row(sidebar.querySelector('nav[aria-label="Workspace"] a[href="/board"]')),
         bot: row(sidebar.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')),
         settings: row(sidebar.querySelector('nav[aria-label="Settings"] a[href="/settings"]')),
@@ -177,8 +178,10 @@ test.describe("design contracts", () => {
       expect(measured, `sidebar measures at width ${width}`).not.toBeNull();
       expect(Math.abs(measured!.sidebarWidth - width)).toBeLessThanOrEqual(1);
 
-      const rows = [measured!.board, measured!.bot, measured!.settings];
-      expect(rows.every(Boolean), `board, bot, and settings rows render at width ${width}`).toBe(true);
+      const rows = [measured!.search, measured!.board, measured!.bot, measured!.settings];
+      expect(rows.every(Boolean), `search, board, bot, and settings rows render at width ${width}`).toBe(
+        true,
+      );
       let sessionsLists = 0;
       // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
       sessionsLists = await browser.locator('#desktop-sidebar nav[aria-label="Sessions"]').count();
@@ -198,7 +201,7 @@ test.describe("design contracts", () => {
       expect(Math.abs(measured!.bot!.height - 40)).toBeLessThanOrEqual(1);
     }
 
-    // Collapsed rail: 52px wide, 40px bot targets, keyboard-resizable.
+    // Legacy "rail" preference falls back cleanly to the open desktop sidebar (no 52px icon rail).
     await browser.addInitScript(() => {
       if (location.protocol !== "about:") localStorage.setItem("dex-sidebar", "rail");
     });
@@ -208,22 +211,19 @@ test.describe("design contracts", () => {
       browser.locator('#desktop-sidebar nav[aria-label="Bots"] a[href^="/b/"]').first(),
     ).toBeVisible();
 
-    const rail = await browser.evaluate(() => {
+    const fallback = await browser.evaluate(() => {
       const sidebar = document.querySelector<HTMLElement>("#desktop-sidebar");
-      const bot = sidebar?.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')?.getBoundingClientRect();
 
       return {
         width: sidebar?.getBoundingClientRect().width ?? 0,
-        botWidth: bot?.width ?? 0,
-        botHeight: bot?.height ?? 0,
+        compact: sidebar?.hasAttribute("data-compact") ?? false,
         separatorTabIndex: sidebar?.querySelector('[aria-label="Resize sidebar"]')?.getAttribute("tabindex"),
       };
     });
 
-    expect(Math.abs(rail.width - 52)).toBeLessThanOrEqual(1);
-    expect(Math.abs(rail.botWidth - 40)).toBeLessThanOrEqual(1);
-    expect(Math.abs(rail.botHeight - 40)).toBeLessThanOrEqual(1);
-    expect(rail.separatorTabIndex).toBe("0");
+    expect(fallback.compact).toBe(false);
+    expect(fallback.width).toBeGreaterThanOrEqual(180);
+    expect(fallback.separatorTabIndex).toBe("0");
 
     // The phone Bots directory keeps a full-size row.
     await browser.setViewport({ width: 390, height: 800 });

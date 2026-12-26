@@ -77,7 +77,11 @@ test("opens shared Artifacts from the Workspace after visiting Bot Artifacts", a
   await expect(artifacts).toHaveAttribute("aria-current", "page");
 });
 
-test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ app, browser, screen }) => {
+test("resizes the desktop sidebar and opens the drawer on narrow desktop", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/b/default");
   const sidebar = screen.getByRole("complementary", "Sidebar");
@@ -118,11 +122,11 @@ test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ a
   await app.open("/b/default");
   await expectWidth(320);
   await dragTo(120);
-  await expectWidth(52);
+  await expectWidth(180);
   const expand = await beginDrag();
   await browser.mouse.move(expand.left + 210, expand.y);
   await expectWidth(210);
-  await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("320");
+  await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("180");
   // WebKit can fire lostpointercapture before pointerup; releasing must still commit the drag.
   await browser.evaluate((selector) => {
     document
@@ -138,7 +142,7 @@ test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ a
   await browser.mouse.move(cancel.left + 430, cancel.y);
   await expectWidth(380);
   await browser.mouse.move(cancel.left + 120, cancel.y);
-  await expectWidth(52);
+  await expectWidth(180);
   await browser.evaluate((selector) => {
     document
       .querySelector(selector)!
@@ -149,28 +153,26 @@ test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ a
   await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("210");
 
   await dragTo(139);
-  await expectWidth(52);
+  await expectWidth(180);
   await separator.dblclick();
   await expectWidth(260);
   await dragTo(150);
   await expectWidth(180);
   await separator.press("ArrowLeft");
-  await expectWidth(52);
-  await separator.press("ArrowRight");
   await expectWidth(180);
   await separator.press("ArrowRight");
   await expectWidth(200);
   await separator.press("End");
   await expectWidth(380);
   await separator.press("Home");
-  await expectWidth(52);
+  await expectWidth(180);
   await separator.press("Enter");
   await expect(show).toBeVisible();
   await expect
     .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
     .toMatch(/^Show sidebar/);
   await show.click();
-  await expectWidth(380);
+  await expectWidth(180);
   await expect
     .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
     .toBe("Hide sidebar");
@@ -181,7 +183,7 @@ test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ a
   await sidebar.getByRole("button", "Hide sidebar").click();
   await expect(show).toBeVisible();
   await show.click();
-  await expectWidth(380);
+  await expectWidth(180);
   await dragTo(120);
 
   await sidebar.getByRole("button", "Search bots and sessions").click();
@@ -201,13 +203,10 @@ test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ a
   await expect(browser).toHaveURL("/b/default");
 
   await app.open("/b/default");
-  await expectWidth(52);
+  await expectWidth(180);
   await browser.setViewport({ width: 1023, height: 800 });
   await expect(separator).toBeHidden();
-  await expect(
-    screen.getByRole("navigation", "Workspace", { exact: true }).getByRole("link", /^Board/),
-  ).toBeVisible();
-  await screen.getByRole("button", /^Open navigation/).click();
+  await screen.getByRole("button", /^Show sidebar/).click();
   const drawer = screen.getByRole("dialog", "Navigation");
   await expect(drawer.getByText("Search", { exact: true })).toBeVisible();
   await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
@@ -220,7 +219,7 @@ test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ a
   await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
   await browser.setViewport({ width: 1024, height: 800 });
   await expect(drawer).toBeHidden();
-  await expectWidth(52);
+  await expectWidth(180);
 });
 
 test("docks the 320px sidebar on a touch tablet instead of the drawer", async ({ app, browser }) => {
@@ -419,7 +418,7 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   });
   await browser.setViewport({ width: 844, height: 390 });
   await app.open(`/b/${first.id}`);
-  await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).press("Meta+k");
+  await browser.keyboard.press("Meta+k");
   await expect(browser.locator("html.dex-mobile")).toHaveCount(1);
   await expect(all).toHaveAttribute("aria-pressed", "true");
 
@@ -1243,7 +1242,7 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
       expect(box.y + box.height).toBeLessThanOrEqual(search.y);
       const header = page.locator(".dex-chat-titlebar");
-      const title = (await header.getByRole("button", { name: /^Switch session:/ }).boundingBox())!;
+      const title = (await header.locator("#page-title").boundingBox())!;
       const avatar = (await header.getByRole("link", { name: "Tablet Main chat" }).boundingBox())!;
 
       for (const item of [title, avatar]) {

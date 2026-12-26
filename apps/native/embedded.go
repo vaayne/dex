@@ -270,7 +270,7 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 		if h.pane != controller || !ready.GetUntracked() {
 			return
 		}
-		if slices.Contains([]string{"settings", "new-session", "board", "search", "switcher", "toggle-sidebar"}, command) {
+		if slices.Contains([]string{"settings", "new-session", "board", "search", "switcher", "toggle-sidebar", "toggle-session-rail"}, command) {
 			controller.Send("dex-native-command", command)
 		}
 	}

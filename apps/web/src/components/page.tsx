@@ -10,6 +10,8 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeft, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
 import { playHaptic } from "../lib/native-host";
+import { useShortcutHints } from "../lib/shortcut-hints";
+import { ShortcutBadge } from "./shortcut-badge";
 
 export const ShellContext = createContext<{
   phone?: boolean;
@@ -24,6 +26,7 @@ export const ShellContext = createContext<{
     toggle: () => void;
     attention: boolean;
   };
+  registerSessionRail?: (toggle: (() => void) | null) => void;
 }>({
   openSearch: () => {},
 });
@@ -109,6 +112,7 @@ export function MobileBackLink() {
 /** Restores the desktop sidebar after the user hides it. */
 export function MenuButton() {
   const { sidebar } = useContext(ShellContext);
+  const showHints = useShortcutHints();
   const sidebarLabel = sidebar?.attention ? "Show sidebar, Board needs attention" : "Show sidebar";
 
   return sidebar && !sidebar.open ? (
@@ -117,7 +121,7 @@ export function MenuButton() {
       aria-label={sidebarLabel}
       title={sidebarLabel}
       onClick={sidebar.toggle}
-      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:flex"
+      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:flex"
     >
       <PanelLeft size={16} />
       {sidebar.attention ? (
@@ -125,6 +129,9 @@ export function MenuButton() {
           aria-hidden
           className="absolute top-1 right-1 size-2 rounded-full bg-orange-solid ring-2 ring-background"
         />
+      ) : null}
+      {showHints ? (
+        <ShortcutBadge keys="⌘B" className="pointer-events-none absolute top-full left-0 z-40 mt-1" />
       ) : null}
     </button>
   ) : null;

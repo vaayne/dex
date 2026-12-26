@@ -68,7 +68,8 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 			}},
 			{Label: locales.MenuView(cx), Items: []core.MenuItem{
 				item(locales.MenuSearch(cx), "mod+k", "search"),
-				item(locales.MenuToggleSidebar(cx), `mod+\`, "toggle-sidebar"),
+				item(locales.MenuToggleSidebar(cx), "mod+b", "toggle-sidebar"),
+				item(locales.MenuToggleSessions(cx), "mod+alt+b", "toggle-session-rail"),
 				item(locales.MenuSessions(cx), "mod+j", "switcher"),
 				separator,
 				{Role: core.MenuToggleFullScreen},

@@ -7,6 +7,7 @@ const nativeCommandSchema = z.enum([
   "search",
   "switcher",
   "toggle-sidebar",
+  "toggle-session-rail",
   "settings",
   "board",
   "new-session",
@@ -147,6 +148,14 @@ function agentTokens(userAgent?: string) {
 
 export function isNativeWorkspace(userAgent?: string): boolean {
   return agentTokens(userAgent).includes("DexWorkspace/1");
+}
+
+export function isApplePlatform(): boolean {
+  const nav = globalThis.navigator;
+  const platform = nav?.platform ?? "";
+  const ua = nav?.userAgent ?? "";
+
+  return /Mac|iPhone|iPad|iPod/i.test(platform) || /Mac OS X|Macintosh|iPhone|iPad|iPod/i.test(ua);
 }
 
 export function isNativeMobileThinShell() {
