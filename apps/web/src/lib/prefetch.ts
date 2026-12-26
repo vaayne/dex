@@ -121,12 +121,11 @@ export function prefetchSettings(page?: SettingsPagePath, client: QueryClient = 
     void client.prefetchQuery(getBotOptions({ path: { botId: "default" } }));
   }
 
-  if (page === undefined || page === "/settings/providers") {
+  if (page === "/settings/providers") {
     void client.prefetchQuery(listRunnersOptions());
   }
 
   if (page === "/settings/runners") {
-    void client.prefetchQuery(listRunnersOptions());
     void client.prefetchQuery(getHealthOptions());
   }
 

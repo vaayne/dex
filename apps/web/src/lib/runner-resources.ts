@@ -1,6 +1,6 @@
 import type { RunnerResources } from "../api/generated/types.gen";
 
-export const sampleInterval = 10_000;
+export const sampleInterval = 60_000;
 export const maxGap = 2 * sampleInterval;
 
 export type Reading = {

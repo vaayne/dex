@@ -1,3 +1,4 @@
+import { useForeground } from "../lib/use-foreground";
 import { useNow } from "../lib/clock";
 import {
   useMemo,
@@ -151,29 +152,6 @@ function summaryFor(items: Item[], mode: string): Summary {
       : undefined,
     kind: providerKind(current?.p),
   };
-}
-
-function useForeground() {
-  const [active, set] = useState(false);
-  useEffect(() => {
-    let focused = document.documentElement.dataset.windowFocused !== "false";
-
-    const update = (event?: Event) => {
-      if (event instanceof CustomEvent && event.type === "dex-native-window-focus") {
-        focused = event.detail !== false;
-      }
-
-      set(navigator.onLine && !document.hidden && focused);
-    };
-
-    update();
-    const events = ["online", "offline", "visibilitychange", "dex-native-window-focus"];
-    events.forEach((e) => window.addEventListener(e, update));
-
-    return () => events.forEach((e) => window.removeEventListener(e, update));
-  }, []);
-
-  return active;
 }
 
 export function QuotaScope({ children }: { children: ReactNode }) {
