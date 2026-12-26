@@ -566,8 +566,8 @@ func applyDexAppleBackground(container, view objc.ID, local, dark bool) {
 			rgb = tokens.Dark().Sidebar
 		}
 	}
-	r := float64(rgb>>16&0xff) / 255.0
-	g := float64(rgb>>8&0xff) / 255.0
+	r := float64((rgb>>16)&0xff) / 255.0
+	g := float64((rgb>>8)&0xff) / 255.0
 	b := float64(rgb&0xff) / 255.0
 	var color objc.ID
 	if runtime.GOOS == "darwin" {
