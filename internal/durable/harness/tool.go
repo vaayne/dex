@@ -283,8 +283,8 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 	if err != nil {
 		return end(Error("invalid_arguments", err.Error()))
 	}
-	if ok, err := validator.Check(args); err != nil || !ok {
-		return end(Error("invalid_arguments", "Arguments do not match the tool schema."))
+	if err := validator.Validate(args); err != nil {
+		return end(Error("invalid_arguments", err.Error()))
 	}
 	var executionEnv env.ExecutionEnv
 	if h.options.Env != nil {

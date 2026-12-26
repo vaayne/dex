@@ -192,7 +192,7 @@ func (h *harness) makeRequest(ctx context.Context, task durable.RawTask, agent d
 	if len(sections) > 0 || len(tools) > 0 {
 		sysMsg := ai.SystemMessage{Sections: sections, ToolsAdded: tools, Timestamp: int64(now())}
 		current := ai.GetCurrentSystemMessage(messages)
-		if current == nil || !reflect.DeepEqual(current.Sections, sections) || !reflect.DeepEqual(current.ToolsAdded, tools) {
+		if current == nil || !jsonValuesEqual(current.Sections, sections) || !jsonValuesEqual(current.ToolsAdded, tools) {
 			sysEntry = &sysMsg
 			request.Messages = append(request.Messages, sysMsg)
 		}
@@ -210,6 +210,12 @@ func (h *harness) makeRequest(ctx context.Context, task durable.RawTask, agent d
 		}
 	}
 	return ai.Context{Messages: request.Messages}, sysEntry, nil
+}
+
+func jsonValuesEqual(a, b any) bool {
+	na, errA := durable.ToJSONValue(a)
+	nb, errB := durable.ToJSONValue(b)
+	return errA == nil && errB == nil && reflect.DeepEqual(na, nb)
 }
 
 func (h *harness) recordModelAttempt(ctx context.Context, task durable.RawTask, checkpoint generationCheckpoint, sysEntry *ai.SystemMessage) error {

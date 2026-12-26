@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
+	"strings"
 
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 type UnresolvedRefs uint8
@@ -53,6 +56,62 @@ func Compile(document map[string]any, _ CompileOptions) (*Validator, error) {
 		return nil, err
 	}
 	return &Validator{schema: compiled}, nil
+}
+
+func (v *Validator) Validate(value any) error {
+	if v.schema == nil {
+		return nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	var normalized any
+	if err := json.Unmarshal(data, &normalized); err != nil {
+		return err
+	}
+	err = v.schema.Validate(normalized)
+	if invalid, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
+		return errors.New(formatValidationError(invalid))
+	}
+	return err
+}
+
+func formatValidationError(err *jsonschema.ValidationError) string {
+	var parts []string
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) > 0 {
+			for _, cause := range e.Causes {
+				walk(cause)
+			}
+			return
+		}
+		prefix := strings.Join(e.InstanceLocation, ".")
+		if add, ok := e.ErrorKind.(*kind.AdditionalProperties); ok && len(add.Properties) > 0 {
+			props := slices.Clone(add.Properties)
+			slices.Sort(props)
+			for _, prop := range props {
+				field := prop
+				if prefix != "" {
+					field = prefix + "." + prop
+				}
+				parts = append(parts, field+": unknown field")
+			}
+			return
+		}
+		msg := e.Error()
+		if prefix != "" {
+			parts = append(parts, prefix+": "+msg)
+		} else {
+			parts = append(parts, msg)
+		}
+	}
+	walk(err)
+	if len(parts) == 0 {
+		return "Arguments do not match the tool schema."
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (v *Validator) Check(value any) (bool, error) {
