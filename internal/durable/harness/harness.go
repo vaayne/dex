@@ -121,13 +121,21 @@ func (h *harness) Snapshot(ctx context.Context, address durable.DocumentAddress,
 }
 
 func (h *harness) settings() Settings {
+	defaults := Settings{
+		Retry:        durable.ConversationRetryPolicy{Enabled: true, MaxRetries: 3, BaseDelayMs: 2000},
+		Compaction:   durable.CompactionPolicy{Enabled: true, ReserveTokens: 16_384, KeepRecentTokens: 20_000},
+		SteeringMode: durable.QueueOneAtATime, FollowUpMode: durable.QueueOneAtATime,
+	}
 	if h.options.Settings != nil {
 		if settings := h.options.Settings(); settings != nil {
-			return *settings
+			out := *settings
+			if !out.Compaction.Enabled && out.Compaction.ReserveTokens == 0 && out.Compaction.KeepRecentTokens == 0 {
+				out.Compaction = defaults.Compaction
+			}
+			return out
 		}
 	}
-	return Settings{Retry: durable.ConversationRetryPolicy{Enabled: true, MaxRetries: 3, BaseDelayMs: 2000},
-		SteeringMode: durable.QueueOneAtATime, FollowUpMode: durable.QueueOneAtATime}
+	return defaults
 }
 
 func (h *harness) queueModes() QueueModes {

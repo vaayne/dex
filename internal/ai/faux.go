@@ -147,12 +147,24 @@ func (p *FauxProvider) stream(ctx context.Context, model *Model, t TranscriptCon
 		response.Provider, response.API, response.Model, response.Timestamp = message.Provider, message.API, message.Model, message.Timestamp
 		estimate := EstimateContextTokens(t.Messages())
 		if response.Usage.Input == 0 {
-			response.Usage.Input = estimate.EstimatedTokens
+			hasAssistant := slices.ContainsFunc(t.Messages(), func(m Message) bool { return m.MessageRole() == "assistant" })
+			tokens := estimate.UsageTokens + estimate.EstimatedTokens
+			switch {
+			case hasAssistant && tokens > 1:
+				response.Usage.CacheRead = max(1, tokens/2)
+				response.Usage.CacheWrite = max(1, tokens/4)
+				response.Usage.Input = max(1, tokens-response.Usage.CacheRead-response.Usage.CacheWrite)
+			case tokens > 1:
+				response.Usage.CacheWrite = max(1, tokens/2)
+				response.Usage.Input = tokens - response.Usage.CacheWrite
+			default:
+				response.Usage.Input = tokens
+			}
 		}
 		if response.Usage.Output == 0 {
 			response.Usage.Output = EstimateTextTokens(ContentText(content))
 		}
-		response.Usage.TotalTokens = response.Usage.Input + response.Usage.Output
+		response.Usage.TotalTokens = response.Usage.Input + response.Usage.Output + response.Usage.CacheRead + response.Usage.CacheWrite
 		if response.StopReason == StopReasonError {
 			failResponse(ctx, out, &response, fmt.Errorf("%s", response.ErrorMessage))
 			return

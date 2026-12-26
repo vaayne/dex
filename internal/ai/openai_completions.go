@@ -82,7 +82,7 @@ func chatRequest(model *Model, transcript TranscriptContext, options StreamOptio
 						text.WriteString(block.Thinking)
 					}
 				case ToolCall:
-					raw, err := json.Marshal(block.Arguments)
+					raw, err := json.Marshal(block.Arguments, json.Deterministic(true))
 					if err != nil {
 						return nil, err
 					}
@@ -170,7 +170,7 @@ func streamOpenAICompletions(ctx context.Context, model *Model, transcript Trans
 			body = override
 		}
 	}
-	raw, err := json.Marshal(body)
+	raw, err := json.Marshal(body, json.Deterministic(true))
 	if err != nil {
 		return nil, err
 	}

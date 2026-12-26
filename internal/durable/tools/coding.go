@@ -156,14 +156,18 @@ func CreateWriteTool() *durable.ToolRegistration {
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
-		parent, err := files.JoinPath(ctx, []string{input.Path, ".."})
+		target, err := files.AbsolutePath(ctx, input.Path)
+		if err != nil {
+			return durable.ToolExecutionResult{}, err
+		}
+		parent, err := files.JoinPath(ctx, []string{target, ".."})
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
 		if err := files.CreateDir(ctx, parent, &env.CreateDirOptions{Recursive: new(true)}); err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
-		if err := files.WriteFile(ctx, input.Path, input.Content); err != nil {
+		if err := files.WriteFile(ctx, target, input.Content); err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
 		return textResult(fmt.Sprintf("Wrote %d bytes to %s.", len(input.Content), input.Path)), nil
@@ -200,7 +204,11 @@ func edit(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
-	original, err := files.ReadTextFile(ctx, input.Path)
+	target, err := files.AbsolutePath(ctx, input.Path)
+	if err != nil {
+		return durable.ToolExecutionResult{}, err
+	}
+	original, err := files.ReadTextFile(ctx, target)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
@@ -234,14 +242,14 @@ func edit(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 		end = change.end
 	}
 	next.WriteString(original[end:])
-	current, err := files.ReadTextFile(ctx, input.Path)
+	current, err := files.ReadTextFile(ctx, target)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
 	if current != original {
 		return durable.ToolExecutionResult{}, fmt.Errorf("%s changed during edit", input.Path)
 	}
-	if err := files.WriteFile(ctx, input.Path, next.String()); err != nil {
+	if err := files.WriteFile(ctx, target, next.String()); err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
 	return textResult(fmt.Sprintf("Applied %d edits to %s.", len(changes), input.Path)), nil

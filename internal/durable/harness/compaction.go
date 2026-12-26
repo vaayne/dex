@@ -98,7 +98,7 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 		return fmt.Errorf("compaction produced no summary")
 	}
 	entry := durable.EntryDraft{Kind: durable.CompactionEntry.Kind, Head: &firstKept, Data: durable.JSONObject{"reason": input.Reason},
-		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("<summary>\n" + summary + "\n</summary>"), Timestamp: int64(now())}}, ByTaskID: &task.ID}
+		Model: []ai.Message{ai.UserMessage{Content: ai.UserText("The conversation history before this point was compacted into the following summary:\n\n<summary>\n" + summary + "\n</summary>"), Timestamp: int64(now())}}, ByTaskID: &task.ID}
 	_, err = h.commit(ctx, func(tx durable.Tx) (any, error) {
 		current, err := tx.Task(task.ID)
 		if err != nil {

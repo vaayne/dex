@@ -64,6 +64,9 @@ func CreateExtension(options ToolOptions) *durable.Extension {
 				if options.InlineBudget != nil {
 					budget = *options.InlineBudget
 				}
+				if budget <= 0 {
+					return nil, nil
+				}
 				section := catalogOf(input.Agent).section(budget)
 				if section == "" {
 					return nil, nil

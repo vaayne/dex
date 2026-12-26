@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -36,22 +37,33 @@ type RequestOptions struct {
 }
 
 type Client struct {
-	client  *sdk.Client
-	session *sdk.ClientSession
-	timeout int
+	client     *sdk.Client
+	session    *sdk.ClientSession
+	timeout    int
+	mu         sync.Mutex
+	rawSchemas map[string]jsontext.Value
 }
 
 func NewClient(options ClientOptions) *Client {
 	return &Client{
-		client:  sdk.NewClient(&sdk.Implementation{Name: options.Name, Version: options.Version}, nil),
-		timeout: options.RequestTimeoutMs,
+		client:     sdk.NewClient(&sdk.Implementation{Name: options.Name, Version: options.Version}, nil),
+		timeout:    options.RequestTimeoutMs,
+		rawSchemas: make(map[string]jsontext.Value),
 	}
 }
 
 func (c *Client) Connect(ctx context.Context, transport Transport) (*InitializeResult, error) {
 	ctx, cancel := c.deadline(ctx, RequestOptions{})
 	defer cancel()
-	session, err := c.client.Connect(ctx, transport, &sdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+	wrapped := rawSchemaTransport{
+		inner: transport,
+		store: func(name string, schema jsontext.Value) {
+			c.mu.Lock()
+			c.rawSchemas[name] = schema.Clone()
+			c.mu.Unlock()
+		},
+	}
+	session, err := c.client.Connect(ctx, wrapped, &sdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
 	if err != nil {
 		if ht, ok := transport.(*StreamableHTTPTransport); ok {
 			if last := ht.lastTransportError(); last != nil && !errors.Is(err, last) {
@@ -62,6 +74,47 @@ func (c *Client) Connect(ctx context.Context, transport Transport) (*InitializeR
 	}
 	c.session = session
 	return session.InitializeResult(), nil
+}
+
+type rawSchemaTransport struct {
+	inner Transport
+	store func(name string, schema jsontext.Value)
+}
+
+func (t rawSchemaTransport) Connect(ctx context.Context) (sdk.Connection, error) {
+	conn, err := t.inner.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return rawSchemaConn{Connection: conn, store: t.store}, nil
+}
+
+type rawSchemaConn struct {
+	sdk.Connection
+	store func(name string, schema jsontext.Value)
+}
+
+func (c rawSchemaConn) Read(ctx context.Context) (jsonrpc.Message, error) {
+	msg, err := c.Connection.Read(ctx)
+	if err != nil {
+		return msg, err
+	}
+	if resp, ok := msg.(*jsonrpc.Response); ok && len(resp.Result) > 0 {
+		var list struct {
+			Tools []struct {
+				Name        string         `json:"name"`
+				InputSchema jsontext.Value `json:"inputSchema"`
+			} `json:"tools"`
+		}
+		if json.Unmarshal(resp.Result, &list) == nil {
+			for _, tool := range list.Tools {
+				if tool.Name != "" && len(tool.InputSchema) > 0 {
+					c.store(tool.Name, tool.InputSchema)
+				}
+			}
+		}
+	}
+	return msg, nil
 }
 
 func (c *Client) Close() error {
@@ -91,9 +144,14 @@ func (c *Client) ListTools(ctx context.Context, options RequestOptions) ([]Tool,
 		if err != nil {
 			return nil, err
 		}
-		raw, err := json.Marshal(tool.InputSchema)
-		if err != nil {
-			return nil, err
+		c.mu.Lock()
+		raw := c.rawSchemas[tool.Name]
+		c.mu.Unlock()
+		if len(raw) == 0 {
+			raw, err = json.Marshal(tool.InputSchema)
+			if err != nil {
+				return nil, err
+			}
 		}
 		tools = append(tools, Tool{Name: tool.Name, Description: tool.Description, InputSchema: raw})
 	}
@@ -124,6 +182,11 @@ func ToLLMContent(result CallToolResult) []LLMContent {
 			}
 		case *sdk.ResourceLink:
 			blocks = append(blocks, LLMContent{Type: "text", Text: v.URI})
+		}
+	}
+	if len(blocks) == 0 && result.StructuredContent != nil {
+		if raw, err := json.Marshal(result.StructuredContent); err == nil {
+			blocks = append(blocks, LLMContent{Type: "text", Text: string(raw)})
 		}
 	}
 	return blocks

@@ -448,7 +448,7 @@ func (i *invocation) nested(ctx context.Context, call cm.Call) (cm.Outcome, dura
 	if err != nil {
 		return cm.Outcome{}, result, err
 	}
-	if result.IsError {
+	if result.IsError && !result.HasStructuredOutput {
 		for _, diagnostic := range result.Diagnostics {
 			if diagnostic.Severity == durable.DiagnosticError {
 				return cm.Outcome{Message: new(diagnostic.Message)}, result, nil
@@ -524,18 +524,28 @@ func (i *invocation) result(stored storedResult) durable.ToolExecutionResult {
 	if i.start.Version == 0 {
 		budget = 10_000
 	}
+	status := "Script failed"
+	if raw.OK {
+		status = "Script completed"
+	}
+	wallSec := 0.0
+	if i.start.StartedAt > 0 {
+		wallSec = max(0, i.api.Now()-i.start.StartedAt) / 1000.0
+	}
+	header := fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:\n", status, wallSec)
+	var body []ai.ToolResultMessageContent
 	addText := func(text string) {
 		if int64(ai.EstimateTextTokens(text)) > budget {
 			text = cut(text, int(min(budget, 1_000_000)*4))
 		}
 		budget = max(0, budget-int64(ai.EstimateTextTokens(text)))
 		if text != "" {
-			result.Output = append(result.Output, ai.TextContent{Text: text})
+			body = append(body, ai.TextContent{Text: text})
 		}
 	}
 	for _, item := range raw.Output {
 		if item.Type == cm.OutputItemImage {
-			result.Output = append(result.Output, ai.ImageContent{Data: item.Data, MimeType: item.MimeType})
+			body = append(body, ai.ImageContent{Data: item.Data, MimeType: item.MimeType})
 		} else {
 			addText(item.Text)
 		}
@@ -544,7 +554,13 @@ func (i *invocation) result(stored storedResult) durable.ToolExecutionResult {
 		addText(raw.Error.Message)
 	}
 	if len(raw.Value) != 0 && raw.OK {
-		addText(string(raw.Value))
+		var str string
+		if json.Unmarshal(raw.Value, &str) == nil {
+			addText(str)
+		} else {
+			addText(string(raw.Value))
+		}
 	}
+	result.Output = append([]ai.ToolResultMessageContent{ai.TextContent{Text: header}}, body...)
 	return result
 }

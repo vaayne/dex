@@ -13,9 +13,34 @@ import (
 )
 
 type generationCheckpoint struct {
-	Phase   string           `json:"phase"`
-	Attempt int              `json:"attempt"`
-	Round   []durable.TaskID `json:"round,omitempty"`
+	Phase     string           `json:"phase"`
+	Attempt   int              `json:"attempt"`
+	Round     []durable.TaskID `json:"round,omitempty"`
+	Compacted bool             `json:"compacted,omitempty"`
+}
+
+func (h *harness) shouldAutoCompact(agent durable.Agent, contextWindow int, messages []ai.Message) bool {
+	settings := h.settings().Compaction
+	if !settings.Enabled {
+		return false
+	}
+	if agent.Compaction != nil && agent.Compaction.Enabled != nil && !*agent.Compaction.Enabled {
+		return false
+	}
+	const defaultReserveTokens = 16_384
+	reserve := settings.ReserveTokens
+	if reserve == 0 {
+		reserve = defaultReserveTokens
+	}
+	if agent.Compaction != nil && agent.Compaction.ReserveTokens != nil {
+		reserve = *agent.Compaction.ReserveTokens
+	}
+	threshold := contextWindow - reserve
+	if threshold <= 0 {
+		return false
+	}
+	estimate := ai.EstimateContextTokens(messages)
+	return estimate.UsageTokens+estimate.EstimatedTokens > threshold
 }
 
 func saveCheckpoint(tx durable.Tx, task *durable.RawTask, checkpoint any) error {
@@ -113,10 +138,36 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if err != nil {
 			return err
 		}
+		var lastNonSystem ai.Message
+		for _, msg := range slices.Backward(view.Messages) {
+			if msg.MessageRole() != "system" {
+				lastNonSystem = msg
+				break
+			}
+		}
+		if lastNonSystem == nil || (lastNonSystem.MessageRole() != "user" && lastNonSystem.MessageRole() != "toolResult") {
+			return h.endGeneration(ctx, task, 0, RunNothingToAnswer, "")
+		}
 		requestEnv = EnvTarget{ConversationID: c.id, Cwd: agent.Cwd, Read: h}
 		request, sysEntry, err := h.makeRequest(ctx, task, agent, requestEnv, view.Messages)
 		if err != nil {
 			return err
+		}
+		if !checkpoint.Compacted && model.Capabilities.ContextWindow > 0 && h.shouldAutoCompact(agent, model.Capabilities.ContextWindow, request.Messages) {
+			var compactID durable.TaskID
+			if _, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
+				var err error
+				ownerID := task.ID
+				compactID, err = CreateCompaction(tx, task.ConversationID, CompactionInput{Reason: durable.CompactionThreshold}, &ownerID)
+				return nil, err
+			}); err != nil {
+				return err
+			}
+			if _, err := h.WaitForTask(ctx, compactID); err != nil {
+				return err
+			}
+			checkpoint.Compacted = true
+			continue
 		}
 		checkpoint.Phase = "request"
 		checkpoint.Attempt = max(1, checkpoint.Attempt)
@@ -147,12 +198,18 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 					}
 					continue
 				}
+				_, _ = h.commit(ctx, func(tx durable.Tx) (any, error) {
+					_, err := tx.AppendEntry(task.ConversationID, durable.EntryDraft{
+						Kind: durable.AssistantEntry.Kind, Model: []ai.Message{*message}, ByTaskID: &task.ID,
+					})
+					return nil, err
+				})
 			}
 			return h.endGeneration(ctx, task, 0, RunModelError, message.ErrorMessage)
 		}
-		var offered []ai.ToolSchema
-		if system := ai.GetCurrentSystemMessage(request.Messages); system != nil {
-			offered = system.ToolsAdded
+		offered := make([]ai.ToolSchema, 0, len(agent.Tools))
+		for _, tool := range agent.Tools {
+			offered = append(offered, tool.ToolSchema)
 		}
 		settled, round, err := h.commitAssistant(ctx, task, message, offered)
 		if err != nil {
@@ -171,7 +228,12 @@ func (h *harness) makeRequest(ctx context.Context, task durable.RawTask, agent d
 		var err error
 		input.Env, err = h.options.Env(ctx, target)
 		if err != nil {
-			return ai.Context{}, nil, err
+			if ctx.Err() != nil {
+				return ai.Context{}, nil, err
+			}
+			if h.options.OnReport != nil {
+				h.options.OnReport(durable.Report{Kind: "host", Error: err})
+			}
 		}
 	}
 	var tools []ai.ToolSchema
@@ -190,9 +252,30 @@ func (h *harness) makeRequest(ctx context.Context, task durable.RawTask, agent d
 	request := GenerationRequest{Messages: slices.Clone(messages)}
 	var sysEntry *ai.SystemMessage
 	if len(sections) > 0 || len(tools) > 0 {
-		sysMsg := ai.SystemMessage{Sections: sections, ToolsAdded: tools, Timestamp: int64(now())}
 		current := ai.GetCurrentSystemMessage(messages)
 		if current == nil || !jsonValuesEqual(current.Sections, sections) || !jsonValuesEqual(current.ToolsAdded, tools) {
+			var removedTools []ai.ToolReference
+			if current != nil {
+				desiredTools := make(map[string]bool, len(tools))
+				for _, t := range tools {
+					desiredTools[t.Name] = true
+				}
+				for _, prev := range current.ToolsAdded {
+					if !desiredTools[prev.Name] {
+						removedTools = append(removedTools, ai.ToolReference{Name: prev.Name})
+					}
+				}
+				desiredSections := make(map[string]bool, len(sections))
+				for _, s := range sections {
+					desiredSections[s.Name] = true
+				}
+				for _, prev := range current.Sections {
+					if !desiredSections[prev.Name] {
+						sections = append(sections, ai.Section{Name: prev.Name, Value: nil})
+					}
+				}
+			}
+			sysMsg := ai.SystemMessage{Sections: sections, ToolsAdded: tools, ToolsRemoved: removedTools, Timestamp: int64(now())}
 			sysEntry = &sysMsg
 			request.Messages = append(request.Messages, sysMsg)
 		}

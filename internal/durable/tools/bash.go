@@ -70,9 +70,17 @@ func CreateBashTool(options *BashToolOptions) *durable.ToolRegistration {
 				}
 			}
 			result.Diagnostics = []durable.ToolDiagnostic{{Severity: durable.DiagnosticError, Message: msg}}
-		} else if done.ExitCode != 0 {
-			result.IsError = new(true)
-			result.Diagnostics = []durable.ToolDiagnostic{{Severity: durable.DiagnosticError, Message: fmt.Sprintf("Command exited with code %d.", done.ExitCode)}}
+		} else {
+			result.HasStructuredOutput = true
+			result.StructuredOutput = map[string]any{
+				"output":    text,
+				"truncated": truncated,
+				"exitCode":  done.ExitCode,
+			}
+			if done.ExitCode != 0 {
+				result.IsError = new(true)
+				result.Diagnostics = []durable.ToolDiagnostic{{Severity: durable.DiagnosticError, Message: fmt.Sprintf("Command exited with code %d.", done.ExitCode)}}
+			}
 		}
 		return result, nil
 	})

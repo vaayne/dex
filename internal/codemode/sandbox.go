@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -472,8 +473,99 @@ func cmpTimeout(values ...float64) float64 {
 }
 
 func RenderToolSignature(tool Tool, _ ToolRenderOptions) string {
-	// Keep the full schema in CLI tool discovery output.
-	return strings.TrimSpace(fmt.Sprintf("%s(args: unknown): Promise<unknown>", ToCodemodeIdentifier(tool.Name)))
+	id := ToCodemodeIdentifier(tool.Name)
+	if len(tool.InputSchema) == 0 {
+		return fmt.Sprintf("%s(args?: Record<string, unknown>): Promise<unknown>", id)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(tool.InputSchema, &root); err != nil || root == nil {
+		return fmt.Sprintf("%s(args: unknown): Promise<unknown>", id)
+	}
+	argsType := renderSchemaType(root, 0)
+	return fmt.Sprintf("%s(args: %s): Promise<unknown>", id, argsType)
+}
+
+func renderSchemaType(s map[string]any, depth int) string {
+	if depth > 4 {
+		return "unknown"
+	}
+	if c, ok := s["const"]; ok {
+		b, err := json.Marshal(c)
+		if err == nil {
+			return string(b)
+		}
+	}
+	if enums, ok := s["enum"].([]any); ok && len(enums) > 0 {
+		parts := make([]string, 0, len(enums))
+		for _, v := range enums {
+			b, err := json.Marshal(v)
+			if err == nil {
+				parts = append(parts, string(b))
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, " | ")
+		}
+	}
+	if props, ok := s["properties"].(map[string]any); ok {
+		required := map[string]bool{}
+		if reqs, ok := s["required"].([]any); ok {
+			for _, r := range reqs {
+				if name, ok := r.(string); ok {
+					required[name] = true
+				}
+			}
+		}
+		if len(props) == 0 {
+			return "{}"
+		}
+		names := make([]string, 0, len(props))
+		for name := range props {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		var out strings.Builder
+		out.WriteString("{\n")
+		indent := strings.Repeat("  ", depth+1)
+		for _, name := range names {
+			propMap, _ := props[name].(map[string]any)
+			if desc, ok := propMap["description"].(string); ok && strings.TrimSpace(desc) != "" {
+				fmt.Fprintf(&out, "%s// %s\n", indent, strings.ReplaceAll(strings.TrimSpace(desc), "\n", " "))
+			}
+			for _, constraint := range []string{"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "default"} {
+				if val, ok := propMap[constraint]; ok {
+					fmt.Fprintf(&out, "%s// @%s %v\n", indent, constraint, val)
+				}
+			}
+			opt := "?"
+			if required[name] {
+				opt = ""
+			}
+			typ := "unknown"
+			if propMap != nil {
+				typ = renderSchemaType(propMap, depth+1)
+			}
+			fmt.Fprintf(&out, "%s%s%s: %s;\n", indent, name, opt, typ)
+		}
+		out.WriteString(strings.Repeat("  ", depth) + "}")
+		return out.String()
+	}
+	if t, ok := s["type"].(string); ok {
+		switch t {
+		case "string", "boolean", "null":
+			return t
+		case "integer", "number":
+			return "number"
+		case "array":
+			if items, ok := s["items"].(map[string]any); ok {
+				return renderSchemaType(items, depth+1) + "[]"
+			}
+			return "unknown[]"
+		case "object":
+			return "Record<string, unknown>"
+		}
+	}
+	return "unknown"
 }
 
 type ToolRenderOptions struct{}
