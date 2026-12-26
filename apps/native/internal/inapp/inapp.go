@@ -26,6 +26,8 @@ type Config struct {
 	DataDir string
 	Version string
 	Mobile  bool
+	// LabHome keeps the desktop CLI bridge but disables host environment capture.
+	LabHome string
 }
 
 const oauthRelayTTL = 11 * time.Minute
@@ -65,7 +67,16 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 		config.Home = cfg.DataDir
 		config.ToolEnv = map[string]string{"HOME": cfg.DataDir, "TMPDIR": os.TempDir()}
 	} else {
-		app.ApplyHostEnv(&config, os.Environ())
+		if cfg.LabHome == "" {
+			app.ApplyHostEnv(&config, os.Environ())
+		} else {
+			config.Home = cfg.LabHome
+			config.FakeModel = true
+			config.ToolEnv = map[string]string{
+				"HOME": cfg.LabHome, "PATH": "/usr/bin:/bin", "TMPDIR": cfg.LabHome,
+				"CODEX_HOME": cfg.LabHome + "/.codex", "CLAUDE_CONFIG_DIR": cfg.LabHome + "/.claude", "PI_CODING_AGENT_DIR": cfg.LabHome + "/.pi/agent",
+			}
+		}
 		var err error
 		listener, err = new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0")
 		if err != nil {

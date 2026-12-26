@@ -276,6 +276,9 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 	}
 	raw := config.Origin
 	address, storeID := bridge.AppleOrigin, dexStoreID(LocalTarget)
+	if config.Ephemeral {
+		storeID = uuid.Nil()
+	}
 	if raw != LocalTarget {
 		canonical, ok := CanonicalOrigin(raw, runtime.GOOS == "darwin")
 		if !ok || canonical != raw {
@@ -302,6 +305,9 @@ func (h *dexWorkspaceHost) mount(page *dexAppleWebView, err error, address strin
 		return
 	}
 	h.page = page
+	if config.Ephemeral {
+		page.fixedURL = address + config.InitialPath
+	}
 	// A failed local isolation rule must also suppress the capability in geometry.
 	h.emit("htmlPreview", page.previews != nil)
 	applyDexAppleBackground(h.container, page.view, page.local != nil, h.dark)
@@ -371,6 +377,7 @@ func (h *dexWorkspaceHost) Close() {
 }
 
 type dexAppleWebView struct {
+	fixedURL    string
 	viewer      objc.ID
 	viewerStore objc.ID
 	view        objc.ID
@@ -559,9 +566,9 @@ func applyDexAppleBackground(container, view objc.ID, local, dark bool) {
 			rgb = tokens.Dark().Sidebar
 		}
 	}
-	r := float64(uint8(rgb>>16)) / 255.0
-	g := float64(uint8(rgb>>8)) / 255.0
-	b := float64(uint8(rgb)) / 255.0
+	r := float64(rgb>>16&0xff) / 255.0
+	g := float64(rgb>>8&0xff) / 255.0
+	b := float64(rgb&0xff) / 255.0
 	var color objc.ID
 	if runtime.GOOS == "darwin" {
 		class := dexClass("NSColor")
@@ -714,7 +721,7 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 		}
 	case "dexHost":
 		raw := dexGoString(body)
-		if w.viewerMessage(raw) {
+		if w.fixedURL == "" && w.viewerMessage(raw) {
 			return
 		}
 		w.emit("hostMessage", raw)
@@ -787,7 +794,7 @@ func (w *dexAppleWebView) command(name, raw string) {
 
 func dexRunOpenPanel(self objc.ID, _ objc.SEL, view, params, frame, completion objc.ID) {
 	w := dexWebViews[self]
-	if w == nil || w.view != view || w.pickingFiles || !objc.Send[bool](frame, dexSel("isMainFrame")) {
+	if w == nil || w.fixedURL != "" || w.view != view || w.pickingFiles || !objc.Send[bool](frame, dexSel("isMainFrame")) {
 		dexCompleteOpenPanel(completion, 0)
 		return
 	}
@@ -834,6 +841,10 @@ func dexNavigationAction(self objc.ID, _ objc.SEL, view, action, decision objc.I
 	main := target == 0 || objc.Send[bool](target, dexSel("isMainFrame"))
 	request := action.Send(dexSel("request"))
 	raw := dexRequestURL(request)
+	if main && w.fixedURL != "" && raw != w.fixedURL {
+		dexDecide(decision, false)
+		return
+	}
 	if main {
 		source := action.Send(dexSel("sourceFrame"))
 		if !objc.Send[bool](source, dexSel("isMainFrame")) && dexRequestURL(source.Send(dexSel("request"))) != "" {

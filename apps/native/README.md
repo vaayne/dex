@@ -22,6 +22,14 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 
+## Try the macOS chat lab
+
+On Apple silicon, run `mise run lab-mac native probe` for a local message test without a window. Use `control` in place of `native` to build the full Web workspace for comparison. Each run creates a separate app ID and a temporary workspace with two Bots on `faux/echo`. It deletes the workspace on exit. Do not use credentials or personal files.
+
+On an unlocked Mac, run `mise run lab-mac native window`. Use Cmd+N to start a Session. Type a draft, drop the sample file from the path in the terminal, then use Cmd+K to switch Sessions. Return to the draft and press Return to send it. Use Settings to change quiet hours in UTC. Clear the field to turn them off. Use Edit bot to change the name of the Bot that runs the Session.
+
+Quit before you run `mise run lab-mac control window`. The control uses the same local runtime and the regular Web UI. Neither build installs Dex, starts the workspace switcher, or registers global shortcuts.
+
 ## Download the Android app
 
 On a 64-bit ARM phone with Android 9 or later, download `dex-<version>-android-arm64.apk` and its `.sha256` file from the same GitHub Release. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. A stable release checks for the next stable release when you open it, at most once a day, and you can also check manually from **Settings → About**. Confirm the prompt to install it. You can also install later releases over the existing app yourself; the app keeps your workspace data and selection. Debug builds use another key and cannot update a release install.

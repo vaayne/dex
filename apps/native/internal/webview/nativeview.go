@@ -61,6 +61,7 @@ type HostController struct {
 }
 
 type Config struct {
+	Ephemeral   bool   `json:"ephemeral,omitzero"`
 	Origin      string `json:"origin"`
 	InitialPath string `json:"path"`
 	AuthToken   string `json:"token"`
@@ -73,7 +74,7 @@ func validInitialPath(raw string) bool {
 
 //nolint:gosec // G124: This checks syntax only. The platform sets Secure when writing the HTTPS cookie.
 func (c Config) valid() bool {
-	return validInitialPath(c.InitialPath) && (c.AuthToken == "" ||
+	return (!c.Ephemeral || c.Origin == LocalTarget) && validInitialPath(c.InitialPath) && (c.AuthToken == "" ||
 		(c.Origin != LocalTarget && (&http.Cookie{Name: "dex_session", Value: c.AuthToken}).Valid() == nil))
 }
 

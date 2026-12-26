@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#MISE description="Build and run a disposable macOS chat lab (native|control) (probe|window)"
+set -euo pipefail
+umask 077
+[[ ${1:-} =~ ^(native|control)$ && ${2:-} =~ ^(probe|window)$ ]] || exit 2
+mode=$1
+root=$(mktemp -d /private/tmp/dex-lab-XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+id="io.recally.dex.lab.$mode.${root##*-}"
+mise run build web
+mise run build dexoar
+cd apps/native
+unset NSGO_NOTARY_KEY
+go tool nsgo build -target macos_arm64 -id "$id" -ldflags "-X main.labMode=$mode" \
+  -channel none -installers=false -open=false -sign=- -notarize= -output "$root/build"
+app=$(find "$root/build" -type d -name Dex.app -print -quit)
+mv "$app" "$root/Dex.app"
+app="$root/Dex.app"
+plist="$app/Contents/Info.plist"
+[[ $(plutil -extract CFBundleIdentifier raw -o - "$plist") == "$id" ]]
+plutil -remove CFBundleURLTypes "$plist"
+codesign --force --sign - "$app"
+codesign --verify --strict --deep "$app"
+mkdir "$root/ready-$id"
+printf 'Sample notes for the chat lab.\n' > "$root/notes.txt"
+printf 'Test file: %s/notes.txt\n' "$root"
+cd "$root"
+env -i PATH=/usr/bin:/bin HOME="$root/home" CFFIXED_USER_HOME="$root/home" \
+  DEX_DATA_DIR="$root/data" DEX_LAB_ROOT="$root" TMPDIR="$root/tmp" XDG_CACHE_HOME="$root/cache" \
+  CODEX_HOME="$root/home/.codex" CLAUDE_CONFIG_DIR="$root/home/.claude" PI_CODING_AGENT_DIR="$root/home/.pi/agent" \
+  "$app/Contents/MacOS/Dex" "--$2"

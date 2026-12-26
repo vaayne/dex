@@ -30,6 +30,18 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   the workspace switcher, file pickers, the separate HTML preview, notices,
   the status widget, Live Activities, and macOS Quick Ask.
 
+## Optional macOS chat lab
+
+The [chat lab](../../apps/native/README.md#try-the-macos-chat-lab) starts before the normal connection flow.
+Both variants use a new local workspace and a nonpersistent WebKit store.
+Only the native variant moves Session selection, drafts, and input to NSGo.
+Go reads one selected transcript and sends snapshots to the shared Web
+`Transcript` component. The local page can read assets, attachments, tool
+details, and Artifact Versions. It cannot open a Session stream or write
+through the bridge. Each selection cancels the old stream and advances a
+generation number so that queued events cannot change a later selection.
+The lab does not load older history or send replies from GenUI.
+
 ## Connection and sign-in
 
 Native checks `/api/health` without a credential. Only macOS `127.0.0.1`

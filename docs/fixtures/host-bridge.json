@@ -30,6 +30,7 @@
   ],
   "hostToWeb": {
     "dex-native-command": "search",
+    "dex-native-transcript": { "generation": 1, "botId": "default", "sessionId": 1, "items": [], "running": false },
     "dex-native-navigate": "/board",
     "dex-native-share": { "text": "Note", "files": [], "botId": "default" },
     "dex-native-oauth": true,

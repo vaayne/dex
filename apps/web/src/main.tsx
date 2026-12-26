@@ -9,6 +9,7 @@ import {
   lazyRouteComponent,
   type RouteComponent,
   RouterProvider,
+  RouterContextProvider,
   redirect,
   notFound,
   Link,
@@ -26,9 +27,15 @@ import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
 import { SignIn } from "./components/sign-in";
 import { reportNativeAuthRequired, useSignedOut } from "./lib/session";
-import { applyNativeShellClass, hasNativeBridge, isNativeMobileThinShell } from "./lib/native-host";
+import {
+  applyNativeShellClass,
+  hasNativeBridge,
+  isLocalNativeWorkspace,
+  isNativeMobileThinShell,
+} from "./lib/native-host";
 import "./styles.css";
 
+const LabTranscript = lazyRouteComponent(() => import("./lab-transcript"), "LabTranscript");
 const BoardPage = lazyRouteComponent(() => import("./routes/board"), "BoardPage");
 const BotsPage = lazyRouteComponent(() => import("./routes/bots"), "BotsPage");
 const SessionsPage = lazyRouteComponent(() => import("./routes/sessions"), "SessionsPage");
@@ -638,7 +645,13 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <AppProvider>
-        <App />
+        {hasNativeBridge() && isLocalNativeWorkspace() && window.location.pathname === "/__lab/transcript" ? (
+          <RouterContextProvider router={router}>
+            <LabTranscript />
+          </RouterContextProvider>
+        ) : (
+          <App />
+        )}
       </AppProvider>
     </QueryClientProvider>
   </StrictMode>,

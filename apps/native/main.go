@@ -41,12 +41,18 @@ const (
 
 var mainWindowConstraints = core.WindowConstraints{MinWidth: 760, MinHeight: 520}
 
+var launchLab func()
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == cliproc.CLIMCPBridge {
 		if err := runCLIMCPBridge(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		return
+	}
+	if launchLab != nil {
+		launchLab()
 		return
 	}
 	widget.OnAction(dispatchWidgetAction)

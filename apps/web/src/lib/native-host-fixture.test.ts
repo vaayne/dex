@@ -54,7 +54,12 @@ const events = fixture.hostToWeb;
 test("the fixture covers the Web listeners, including component-only signals", () => {
   const names = new Set<string>();
 
-  for (const file of ["native-host.ts", "../components/theme.tsx", "../components/provider-quota.tsx"]) {
+  for (const file of [
+    "native-host.ts",
+    "../components/theme.tsx",
+    "../components/provider-quota.tsx",
+    "../lab-transcript.tsx",
+  ]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
 
     for (const match of source.matchAll(/addEventListener\("(dex-native-[a-z-]+)"/g)) names.add(match[1]);
