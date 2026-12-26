@@ -246,10 +246,17 @@ func TestUserQueuesTaskWhileCLIProviderRunnerIsOffline(t *testing.T) {
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Reconnect delivery", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
 	sid := *task.ResponsibleSessionId
+	// The local workdir is online. Only the provider check can put this assignment offline.
+	eventually(t, "assignment waiting for the CLI provider Runner", func() (bool, any) {
+		var detail api.Session
+		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", sid), nil, &detail)
+		return detail.Activity != nil && detail.Activity.State == api.SessionActivityStateOffline, detail.Activity
+	})
 	for _, note := range []string{"First note", "Second note"} {
 		d.must(t, http.MethodPost, "/api/tasks/"+task.Key+"/entries", map[string]string{"content": note}, nil, http.StatusCreated)
 	}
-	follow := d.send(t, sid, "check the queue")
+	const followUp = "check the queue"
+	follow := d.send(t, sid, followUp)
 	conn := sessionDB(t, d)
 	var wake string
 	if err := conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id = ? AND source = 'task'`, sid).Scan(&wake); err != nil {
@@ -265,8 +272,12 @@ func TestUserQueuesTaskWhileCLIProviderRunnerIsOffline(t *testing.T) {
 	waitResultSubmission(t, conn, wake, "done")
 	waitResultSubmission(t, conn, follow, "done")
 	got := waitTaskFile(t, filepath.Join(readCLIBinding(t, d, sid).Cwd, "cli-prompts"))
-	if strings.Count(got, `"reason":"assigned"`) != 1 || strings.Count(got, "check the queue") != 1 {
+	const assigned = `"reason":"assigned"`
+	if strings.Count(got, assigned) != 1 || strings.Count(got, followUp) != 1 {
 		t.Fatalf("provider reconnect prompts: %q", got)
+	}
+	if strings.Index(got, assigned) >= strings.Index(got, followUp) {
+		t.Fatalf("expected assignment before follow-up: %q", got)
 	}
 }
 
