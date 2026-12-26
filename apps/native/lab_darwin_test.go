@@ -34,14 +34,15 @@ func TestUserSwitchesLabSessionsWithDrafts(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	a := startMacDesktop(t, func(cx *core.Scope) core.Node {
-		return labView(cx, &workspaceClient{origin: localWorkspaceTarget, local: rt.Handler()}, dir)
-	})
+	c := &workspaceClient{origin: localWorkspaceTarget, local: rt.Handler()}
+	created := watchLabCreates(t, c)
+	a := startMacDesktop(t, func(cx *core.Scope) core.Node { return labView(cx, c, dir) })
 	// When the user changes sessions and searches for Main.
 	a.WaitFor("id:composer", 10*time.Second)
 	a.WaitFor("text:Ready", 10*time.Second)
 	a.Type("id:composer", "保留草稿")
 	a.Key("mod+n")
+	a.WaitFor(fmt.Sprintf("text:\"Session %d\"", created()), 10*time.Second)
 	a.WaitUntil(10*time.Second, func() bool { return a.Find("id:composer").Text == "" })
 	a.Key("mod+k")
 	a.WaitFor("id:lab-search", 10*time.Second)
@@ -62,9 +63,10 @@ func TestUserSwitchesLabSessionsWithDrafts(t *testing.T) {
 		t.Fatal("focus left the composer")
 	}
 	for _, pref := range []struct{ button, initial, updated string }{
-		{"Settings", "", "22:00-06:00"}, {"Edit bot", "Dex", "Renamed"},
+		{"Edit bot", "Dex", "Renamed"}, {"Settings", "", "22:00-06:00"},
 	} {
 		edit := func(want string) {
+			t.Helper()
 			a.Press("role:button " + pref.button)
 			a.WaitFor("id:lab-setting", 10*time.Second)
 			a.WaitUntil(10*time.Second, func() bool { v := a.Find("id:lab-setting"); return !v.Props.Disabled && v.Text == want })
@@ -75,6 +77,10 @@ func TestUserSwitchesLabSessionsWithDrafts(t *testing.T) {
 		a.Type("id:lab-setting", pref.updated)
 		a.Press("role:button Save")
 		a.WaitForGone("id:lab-setting", 10*time.Second)
+		// The refresh replaces the Edit bot button in the details pane.
+		if pref.button == "Edit bot" {
+			a.WaitFor("text:"+pref.updated+" >> nth=1", 10*time.Second)
+		}
 		edit(pref.updated)
 		a.Press("role:button Cancel")
 		a.WaitForGone("id:lab-setting", 10*time.Second)
@@ -129,6 +135,7 @@ func TestUserFollowsLabChildAcrossBots(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+	created := watchLabCreates(t, c)
 	a := startMacDesktop(t, func(cx *core.Scope) core.Node { return labView(cx, c, root) })
 	a.WaitFor("text:Ready", 10*time.Second)
 	a.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","embedded":false}`)
@@ -235,15 +242,55 @@ func TestUserFollowsLabChildAcrossBots(t *testing.T) {
 		a.Press("id:" + source + sessionPath(*child.BotId, child.Id))
 		a.WaitFor(fmt.Sprintf("text:\"Session %d\"", child.Id), 10*time.Second)
 		a.Key("mod+n")
-		a.WaitForGone(fmt.Sprintf("text:\"Session %d\"", child.Id), 10*time.Second)
-		if !a.Exists("text:Research >> nth=1") {
+		id := created()
+		a.WaitFor(fmt.Sprintf("text:\"Session %d\"", id), 10*time.Second)
+		if id == child.Id || len(a.Query("id:"+*child.BotId+sessionPath(*child.BotId, id))) != 1 || !a.Exists("text:Research >> nth=1") {
 			t.Errorf("new session from group %s did not open under Research", source)
+		}
+	}
+}
+
+// Observe the server's ID even when the sidebar omits an empty session.
+func watchLabCreates(t *testing.T, c *workspaceClient) func() int64 {
+	t.Helper()
+	handler := c.local
+	responses := make(chan []byte, 1)
+	c.local = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r)
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/sessions") {
+			responses <- w.(*httptest.ResponseRecorder).Body.Bytes()
+		}
+	})
+	return func() int64 {
+		t.Helper()
+		select {
+		case body := <-responses:
+			var session api.Session
+			if err := json.Unmarshal(body, &session); err != nil || session.Id == 0 {
+				t.Fatalf("create response %s: %v", body, err)
+			}
+			return session.Id
+		case <-time.After(10 * time.Second):
+			t.Fatal("no create response")
+			return 0
 		}
 	}
 }
 
 func TestUserKeepsLabSelectionDuringCreation(t *testing.T) {
 	t.Parallel()
+	t.Run("delayed response reuses the named session", func(t *testing.T) {
+		t.Parallel()
+		checkLabCreation(t, false)
+	})
+	t.Run("delayed request creates a different session", func(t *testing.T) {
+		t.Parallel()
+		checkLabCreation(t, true)
+	})
+}
+
+func checkLabCreation(t *testing.T, delayRequest bool) {
+	t.Helper()
 	// Given a real local workspace with delayed create responses.
 	dir := t.TempDir()
 	rt, err := inapp.Start(t.Context(), inapp.Config{DataDir: dir, LabHome: t.TempDir()})
@@ -259,24 +306,32 @@ func TestUserKeepsLabSelectionDuringCreation(t *testing.T) {
 	if err := seedLab(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	created := make(chan chan struct{}, 1)
+	paused := make(chan chan struct{}, 1)
 	c.local = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rt.Handler().ServeHTTP(w, r)
-		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/sessions") {
-			release := make(chan struct{})
-			created <- release
-			select {
-			case <-release:
-			case <-r.Context().Done():
+		if r.Method != http.MethodPost || r.URL.Path != botPath("default")+"/sessions" {
+			rt.Handler().ServeHTTP(w, r)
+			return
+		}
+		if !delayRequest {
+			rt.Handler().ServeHTTP(w, r)
+		}
+		release := make(chan struct{})
+		paused <- release
+		select {
+		case <-release:
+			if delayRequest {
+				rt.Handler().ServeHTTP(w, r)
 			}
+		case <-r.Context().Done():
 		}
 	})
+	created := watchLabCreates(t, c)
 	a := startMacDesktop(t, func(cx *core.Scope) core.Node { return labView(cx, c, dir) })
 	a.WaitFor("text:Ready", 10*time.Second)
 	start := func() chan struct{} {
 		a.Key("mod+n")
 		select {
-		case release := <-created:
+		case release := <-paused:
 			return release
 		case <-time.After(10 * time.Second):
 			t.Fatal("no create request")
@@ -291,21 +346,73 @@ func TestUserKeepsLabSelectionDuringCreation(t *testing.T) {
 	a.WaitFor("text:keep typing", 10*time.Second)
 	close(release)
 	// Then the session is available without taking focus from the current draft.
-	a.WaitFor("role:button New session >> nth=1", 10*time.Second)
+	first := created()
+	row := func(id int64) string { return "id:default" + sessionPath("default", id) }
+	details := func(id int64) string { return fmt.Sprintf("text:\"Session %d\"", id) }
+	a.WaitFor(row(first), 10*time.Second)
 	if v := a.Find("id:composer"); !v.Focused || v.Text != "keep typing" {
 		t.Error("late create replaced the current draft or took focus")
 	}
 
-	// A list refresh without a selection change must still open the new session.
-	a.Press("role:button New session >> nth=1")
+	// When the first message refreshes the list during another create.
+	a.Press(row(first))
+	a.WaitFor(details(first), 10*time.Second)
 	a.WaitFor("text:Ready", 10*time.Second)
 	release = start()
 	a.Type("id:composer", "Name this session")
 	a.Key("Return")
-	a.WaitForGone("role:button New session >> nth=1", 15*time.Second)
+	a.WaitFor(row(first)+` >> text:"Name this session"`, 15*time.Second)
+	// The create callback closes search even when it selects the same ID.
+	a.Key("mod+k")
+	a.WaitFor("id:lab-search", 10*time.Second)
 	close(release)
-	a.WaitFor("role:button New session >> nth=1", 10*time.Second)
-	a.WaitFor("text:New session >> nth=1", 10*time.Second)
+	current := created()
+	a.WaitForGone("id:lab-search", 10*time.Second)
+
+	// Then only a request that reached the server after the send gets a new ID.
+	t.Logf("first session %d, create returned %d", first, current)
+	if (current != first) != delayRequest || !a.Exists(details(current)) {
+		t.Fatalf("first session %d, create returned %d, wrong ID or selection", first, current)
+	}
+	checkRow := func(id int64, title string) {
+		t.Helper()
+		if n := len(a.Query(row(id))); n != 1 {
+			t.Errorf("Studio session %d has %d rows, want 1", id, n)
+		}
+		if !a.Exists(row(id) + fmt.Sprintf(" >> text:%q", title)) {
+			t.Errorf("session %d missing title %q", id, title)
+		}
+	}
+	checkRow(first, "Name this session")
+	title := "Name this session"
+	if delayRequest {
+		title = "New session"
+		checkRow(current, title)
+	}
+	if n := len(a.Query(fmt.Sprintf("text:%q", title))); n != 2 {
+		t.Errorf("expected %q in the sidebar and title bar, got %d matches", title, n)
+	}
+
+	// Verify the next reply in the selected session's real transcript.
+	a.WaitFor("text:Ready", 10*time.Second)
+	a.Type("id:composer", "follow up")
+	a.Key("Return")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var state transcriptState
+	found := false
+	err = c.readTranscript(ctx, sessionPath("default", current), func(e transcriptEvent) {
+		state.apply(e)
+		for _, item := range state.live {
+			if !state.running && item.Kind == "assistant" && item.Text == "echo: follow up" {
+				found = true
+				cancel()
+			}
+		}
+	})
+	if !found {
+		t.Fatalf("session %d did not receive the follow-up: %v", current, err)
+	}
 }
 
 func TestUserRetriesLabDraft(t *testing.T) {

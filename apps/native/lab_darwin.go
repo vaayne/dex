@@ -97,9 +97,13 @@ func labView(cx *core.Scope, c *workspaceClient, root string) core.Node {
 					return
 				}
 				row := labSession(root, target.bot, session)
-				row.unsent = true
 				list := index.GetUntracked()
-				if !slices.Contains(list.rows, row) {
+				// A reused empty session can get its first message before this response arrives.
+				key := row.key()
+				if i := slices.IndexFunc(list.rows, func(r labRow) bool { return r.key() == key }); i >= 0 {
+					row = list.rows[i]
+				} else {
+					row.unsent = true
 					list.rows = append(list.rows, row)
 					index.Set(list)
 				}
