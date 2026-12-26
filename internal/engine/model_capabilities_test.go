@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/internal/ai"
 )
 
 func TestUserCustomModelCapabilitiesAutoCompleteAndOverride(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv1 "encoding/json" // PiG uses the original RawMessage type at its VM boundary.
+	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/codemode"
+	"github.com/vaayne/dex/internal/codemode"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
 

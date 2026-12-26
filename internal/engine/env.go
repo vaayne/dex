@@ -6,8 +6,8 @@ import (
 	"maps"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/tools"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/tools"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 )
@@ -15,7 +15,7 @@ import (
 // bashDefaultTimeout leaves validation and process cancellation to the native bash tool.
 func bashDefaultTimeout(timeoutSeconds float64) func(any) (any, error) {
 	return func(raw any) (any, error) {
-		input, err := durable.FromJsonValue[map[string]any](raw)
+		input, err := durable.FromJSONValue[map[string]any](raw)
 		if err != nil {
 			return nil, err
 		}
@@ -41,7 +41,7 @@ func CommandVaultSchema() map[string]any {
 
 // codingTools has the command and file tools. session returns the environment of the calling
 // session; the Harness Env hook resolves the same environment for the file tools.
-func codingTools(session func(context.Context, durable.ConversationId) (sessionEnv, error), bashTimeout time.Duration, secrets vault.Snapshot) *durable.Extension {
+func codingTools(session func(context.Context, durable.ConversationID) (sessionEnv, error), bashTimeout time.Duration, secrets vault.Snapshot) *durable.Extension {
 	timeoutSeconds := cmp.Or(bashTimeout, 600*time.Second).Seconds()
 	extension := tools.CreateCodingTools(nil)
 	for i, tool := range extension.Tools {
@@ -49,16 +49,16 @@ func codingTools(session func(context.Context, durable.ConversationId) (sessionE
 			protectSkillTool(tool)
 		}
 		if tool.Name == "bash" {
-			bash := tools.CreateBashTool(&tools.BashToolOptions{Prepare: func(ctx context.Context, execution *tools.BashExecution, api durable.ToolExecutionApi) error {
+			bash := tools.CreateBashTool(&tools.BashToolOptions{Prepare: func(ctx context.Context, execution *tools.BashExecution, api durable.ToolExecutionAPI) error {
 				s, ok := ctx.Value(toolSessionEnvKey{}).(sessionEnv)
 				if !ok {
 					var err error
-					s, err = session(ctx, api.ConversationId())
+					s, err = session(ctx, api.ConversationID())
 					if err != nil {
 						return err
 					}
 				}
-				execution.InheritEnv = s.Inherit
+				execution.InheritEnv = new(s.Inherit)
 				execution.Env = make(map[string]string, len(s.Vars)+1)
 				maps.Copy(execution.Env, s.Vars)
 				execution.Env["DEX_SKILL_CACHE"] = runner.JoinTargetPath(s.Handle.Workspace(), ".dex", "cache", "skills")
@@ -76,16 +76,16 @@ func codingTools(session func(context.Context, durable.ConversationId) (sessionE
 			}
 			bash.PrepareArguments = bashDefaultTimeout(timeoutSeconds)
 			execute := bash.Execute
-			bash.Execute = func(ctx context.Context, args any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+			bash.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 				// Keep the saved arguments intact. Send resolved values through the execution context only.
-				input, err := durable.FromJsonValue[map[string]any](args)
+				input, err := durable.FromJSONValue[map[string]any](args)
 				if err != nil {
 					return durable.ToolExecutionResult{}, err
 				}
 				rawEnv, hasEnv := input["env"]
 				rawVault, hasVault := input["vault"]
 				if hasEnv || hasVault {
-					extra, err := durable.FromJsonValue[map[string]string](rawEnv)
+					extra, err := durable.FromJSONValue[map[string]string](rawEnv)
 					if err != nil {
 						return durable.ToolExecutionResult{}, err
 					}

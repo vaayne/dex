@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 
 	"github.com/vaayne/dex/internal/runner"
 )
@@ -55,17 +55,17 @@ func checkRunnerResourcesIdle(ctx context.Context, res *botResources, pinned map
 		return fmt.Errorf("%w: the native queue cannot be checked", ErrBusy)
 	}
 	for _, sub := range state.Submissions {
-		if !pinned[int64(sub.ConversationId)] {
+		if !pinned[int64(sub.ConversationID)] {
 			return fmt.Errorf("%w: native input waits or runs", ErrBusy)
 		}
 	}
 	for _, task := range state.Tasks {
-		if !pinned[int64(task.Record.ConversationId)] {
+		if !pinned[int64(task.Record.ConversationID)] {
 			return fmt.Errorf("%w: a native task runs", ErrBusy)
 		}
 	}
 	for id, requests := range pending {
-		conversation, err := h.Conversation(ctx, durable.ConversationId(id))
+		conversation, err := h.Conversation(ctx, durable.ConversationID(id))
 		if err != nil {
 			return fmt.Errorf("%w: the native conversation cannot be checked", ErrBusy)
 		}
@@ -75,7 +75,7 @@ func checkRunnerResourcesIdle(ctx context.Context, res *botResources, pinned map
 		var recorded bool
 		if _, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 			for _, request := range requests {
-				record, err := tx.SubmissionByRequest(conversation.Id(), request)
+				record, err := tx.SubmissionByRequest(conversation.ID(), request)
 				if err != nil {
 					return nil, err
 				}

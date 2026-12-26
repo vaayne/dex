@@ -1,0 +1,566 @@
+package harness
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"slices"
+	"time"
+
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/chord/delta"
+	"github.com/vaayne/dex/internal/durable"
+)
+
+type generationCheckpoint struct {
+	Phase   string           `json:"phase"`
+	Attempt int              `json:"attempt"`
+	Round   []durable.TaskID `json:"round,omitempty"`
+}
+
+func saveCheckpoint(tx durable.Tx, task *durable.RawTask, checkpoint any) error {
+	value, err := durable.ToJSONValue(checkpoint)
+	if err != nil {
+		return err
+	}
+	task.State.Checkpoint = &value
+	return tx.SaveTask(*task)
+}
+
+func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
+	c := &conversation{h: h, id: task.ConversationID}
+	checkpoint := generationCheckpoint{Phase: "prepare", Attempt: 1}
+	if task.State.Checkpoint != nil {
+		var err error
+		checkpoint, err = durable.FromJSONValue[generationCheckpoint](*task.State.Checkpoint)
+		if err != nil {
+			return err
+		}
+	}
+	switch checkpoint.Phase {
+	case "prepare", "request", "tools":
+	default:
+		return h.endGeneration(ctx, task, 0, RunInterrupted, "unrecognized generation checkpoint")
+	}
+
+	var requestEnv EnvTarget
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		live, err := durable.Snapshot(ctx, h, LiveDoc, c.id)
+		if err != nil {
+			return err
+		}
+		if live == nil || live.Run == nil || live.Run.TaskID != task.ID {
+			return h.settleTask(ctx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeOrphaned})
+		}
+		agent, _, err := h.agent(ctx, c.id)
+		if err != nil {
+			return err
+		}
+		if checkpoint.Phase == "tools" {
+			var addedTools []string
+			var terminate bool
+			var lastEntry durable.EntryID
+			for _, id := range checkpoint.Round {
+				settled, err := h.WaitForTask(ctx, id)
+				if err != nil {
+					return err
+				}
+				if settled.State.Outcome != nil && settled.State.Outcome.Status == durable.OutcomeCompleted && settled.State.Outcome.Result != nil {
+					if outcome, err := durable.FromJSONValue[struct {
+						EntryID durable.EntryID      `json:"entryId,omitzero"`
+						Control *durable.ToolControl `json:"control,omitempty"`
+					}](*settled.State.Outcome.Result); err == nil {
+						if outcome.EntryID != 0 {
+							lastEntry = outcome.EntryID
+						}
+						if outcome.Control != nil {
+							addedTools = append(addedTools, outcome.Control.AddTools...)
+							if outcome.Control.Terminate {
+								terminate = true
+							}
+						}
+					}
+				}
+			}
+			if terminate {
+				if len(addedTools) > 0 {
+					_, _ = h.commit(ctx, func(tx durable.Tx) (any, error) {
+						return nil, addModelTools(tx, task.ConversationID, addedTools)
+					})
+				}
+				return h.endGeneration(ctx, task, lastEntry, "", "")
+			}
+			if agent.MaxTurns != nil && live.Run.Turns >= *agent.MaxTurns {
+				return h.endGeneration(ctx, task, 0, RunTurnLimit, "")
+			}
+			if err := h.advanceGeneration(ctx, task, true, addedTools); err != nil {
+				return err
+			}
+			checkpoint = generationCheckpoint{Phase: "prepare", Attempt: 1}
+			continue
+		}
+		if agent.Model == nil || h.options.Models == nil {
+			return h.endGeneration(ctx, task, 0, RunNoModel, "")
+		}
+		model := h.options.Models.GetModel(agent.Model.Provider, agent.Model.ModelID)
+		if model == nil {
+			return h.endGeneration(ctx, task, 0, RunNoModel, "")
+		}
+		view, err := c.Context(ctx, nil)
+		if err != nil {
+			return err
+		}
+		requestEnv = EnvTarget{ConversationID: c.id, Cwd: agent.Cwd, Read: h}
+		request, sysEntry, err := h.makeRequest(ctx, task, agent, requestEnv, view.Messages)
+		if err != nil {
+			return err
+		}
+		checkpoint.Phase = "request"
+		checkpoint.Attempt = max(1, checkpoint.Attempt)
+		if err := h.recordModelAttempt(ctx, task, checkpoint, sysEntry); err != nil {
+			return err
+		}
+		message, err := h.streamGeneration(ctx, task, agent, model, request, checkpoint.Attempt)
+		if err != nil {
+			return err
+		}
+		if message == nil {
+			return fmt.Errorf("model returned no result")
+		}
+		if message.StopReason == ai.StopReasonError || message.StopReason == ai.StopReasonAborted || message.StopReason == ai.StopReasonDeferred {
+			if message.StopReason == ai.StopReasonError {
+				policy := h.settings().Retry
+				if policy.Enabled && checkpoint.Attempt <= policy.MaxRetries {
+					checkpoint.Attempt++
+					if err := h.recordModelAttempt(ctx, task, checkpoint, nil); err != nil {
+						return err
+					}
+					timer := time.NewTimer(time.Duration(policy.BaseDelayMs) * time.Millisecond)
+					select {
+					case <-ctx.Done():
+						timer.Stop()
+						return ctx.Err()
+					case <-timer.C:
+					}
+					continue
+				}
+			}
+			return h.endGeneration(ctx, task, 0, RunModelError, message.ErrorMessage)
+		}
+		var offered []ai.ToolSchema
+		if system := ai.GetCurrentSystemMessage(request.Messages); system != nil {
+			offered = system.ToolsAdded
+		}
+		settled, round, err := h.commitAssistant(ctx, task, message, offered)
+		if err != nil {
+			return err
+		}
+		if settled {
+			return nil
+		}
+		checkpoint = generationCheckpoint{Phase: "tools", Round: round, Attempt: 1}
+	}
+}
+
+func (h *harness) makeRequest(ctx context.Context, task durable.RawTask, agent durable.Agent, target EnvTarget, messages []ai.Message) (ai.Context, *ai.SystemMessage, error) {
+	input := durable.PromptInput{ConversationID: task.ConversationID, Agent: agent, Read: h}
+	if h.options.Env != nil {
+		var err error
+		input.Env, err = h.options.Env(ctx, target)
+		if err != nil {
+			return ai.Context{}, nil, err
+		}
+	}
+	var tools []ai.ToolSchema
+	for _, tool := range agent.Tools {
+		tools = append(tools, tool.ToolSchema)
+	}
+	var sections ai.OrderedSections
+	rendered, err := RenderSections(ctx, agent.Sections, input, NewOrderedMap[string](), nil)
+	if err != nil {
+		return ai.Context{}, nil, err
+	}
+	for _, key := range rendered.Keys() {
+		value, _ := rendered.Get(key)
+		sections = append(sections, ai.Section{Name: key, Value: new(value)})
+	}
+	request := GenerationRequest{Messages: slices.Clone(messages)}
+	var sysEntry *ai.SystemMessage
+	if len(sections) > 0 || len(tools) > 0 {
+		sysMsg := ai.SystemMessage{Sections: sections, ToolsAdded: tools, Timestamp: int64(now())}
+		current := ai.GetCurrentSystemMessage(messages)
+		if current == nil || !reflect.DeepEqual(current.Sections, sections) || !reflect.DeepEqual(current.ToolsAdded, tools) {
+			sysEntry = &sysMsg
+			request.Messages = append(request.Messages, sysMsg)
+		}
+	}
+	for _, hook := range hooksFor[*GenerationHooks](agent, task.Kind) {
+		if hook.BeforeRequest == nil {
+			continue
+		}
+		change, err := hook.BeforeRequest(ctx, request, hookAPI{h, task})
+		if err != nil {
+			return ai.Context{}, nil, err
+		}
+		if change != nil {
+			request = *change
+		}
+	}
+	return ai.Context{Messages: request.Messages}, sysEntry, nil
+}
+
+func (h *harness) recordModelAttempt(ctx context.Context, task durable.RawTask, checkpoint generationCheckpoint, sysEntry *ai.SystemMessage) error {
+	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
+		current, err := tx.Task(task.ID)
+		if err != nil {
+			return nil, err
+		}
+		if current.AbortRequested {
+			return nil, context.Canceled
+		}
+		if sysEntry != nil {
+			if _, err := tx.AppendEntry(task.ConversationID, durable.EntryDraft{
+				Kind: durable.SystemEntry.Kind, Model: []ai.Message{*sysEntry}, ByTaskID: &task.ID,
+			}); err != nil {
+				return nil, err
+			}
+		}
+		live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if err := setObject(live, "generation", LiveGeneration{Attempt: checkpoint.Attempt}); err != nil {
+			return nil, err
+		}
+		return nil, saveCheckpoint(tx, current, checkpoint)
+	})
+	return err
+}
+
+func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, agent durable.Agent, model *ai.Model, request ai.Context, attempt int) (*ai.AssistantMessage, error) {
+	settings := h.settings()
+	timeout := settings.Stream.TimeoutMs
+	if timeout != nil && *timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(*timeout)*time.Millisecond)
+		defer cancel()
+	}
+	headers := make(ai.ProviderHeaders, len(settings.Stream.Headers))
+	for key, value := range settings.Stream.Headers {
+		headers[key] = new(value)
+	}
+	stream := h.options.Models.StreamSimple(ctx, model, request, ai.StreamOptions{
+		Thinking: ai.ThinkingLevel(agent.ThinkingLevel), Headers: headers,
+		SessionID: fmt.Sprint(task.ConversationID), CacheRetention: string(settings.Stream.CacheRetention),
+	})
+	last := time.Time{}
+	interval := time.Duration(max(100, settings.Progress.PartialIntervalMs)) * time.Millisecond
+	commitPartial := func(message *ai.AssistantMessage) error {
+		last = time.Now()
+		_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
+			live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
+			if err != nil {
+				return nil, err
+			}
+			return nil, setObject(live, "generation", LiveGeneration{Attempt: attempt, Message: message})
+		}, durable.CommitOptions{Persistence: durable.PersistDeferred})
+		return err
+	}
+	var result *ai.AssistantMessage
+	var pending *ai.AssistantMessage
+	var timer *time.Timer
+	var timerCh <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	events := stream.Events(ctx)
+	nextEvent := make(chan ai.AssistantMessageEvent, 1)
+	go func() {
+		defer close(nextEvent)
+		for event := range events {
+			nextEvent <- event
+		}
+	}()
+	for {
+		select {
+		case event, ok := <-nextEvent:
+			if !ok {
+				if pending != nil {
+					if err := commitPartial(pending); err != nil {
+						return nil, err
+					}
+				}
+				if result != nil {
+					return result, nil
+				}
+				return stream.ResultContext(ctx)
+			}
+			var message *ai.AssistantMessage
+			immediate := false
+			switch event := event.(type) {
+			case ai.StartEvent:
+				message = event.Partial
+			case ai.TextStartEvent:
+				message = event.Partial
+			case ai.TextDeltaEvent:
+				message = event.Partial
+			case ai.TextEndEvent:
+				message, immediate = event.Partial, true
+			case ai.ThinkingStartEvent:
+				message = event.Partial
+			case ai.ThinkingDeltaEvent:
+				message = event.Partial
+			case ai.ThinkingEndEvent:
+				message, immediate = event.Partial, true
+			case ai.ToolCallStartEvent:
+				message, immediate = event.Partial, true
+			case ai.ToolCallDeltaEvent:
+				message = event.Partial
+			case ai.ToolCallEndEvent:
+				message, immediate = event.Partial, true
+			case ai.DoneEvent:
+				result = event.Message
+				pending = nil
+			case ai.ErrorEvent:
+				result = event.Error
+				pending = nil
+			}
+			if message != nil && len(message.Content) > 0 {
+				if immediate || time.Since(last) >= interval {
+					if timer != nil {
+						timer.Stop()
+						timerCh = nil
+					}
+					pending = nil
+					if err := commitPartial(message); err != nil {
+						return nil, err
+					}
+				} else {
+					pending = message
+					if timer == nil {
+						timer = time.NewTimer(interval - time.Since(last))
+					} else {
+						timer.Reset(interval - time.Since(last))
+					}
+					timerCh = timer.C
+				}
+			}
+		case <-timerCh:
+			timerCh = nil
+			if pending != nil {
+				msg := pending
+				pending = nil
+				if err := commitPartial(msg); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+}
+
+func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, message *ai.AssistantMessage, tools []ai.ToolSchema) (bool, []durable.TaskID, error) {
+	var round []durable.TaskID
+	settled := true
+	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
+		current, err := tx.Task(task.ID)
+		if err != nil {
+			return nil, err
+		}
+		if current.AbortRequested {
+			return nil, context.Canceled
+		}
+		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
+		if err != nil {
+			return nil, err
+		}
+		live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		state, err := durable.DecodeDoc[LiveState](live.Snapshot())
+		if err != nil {
+			return nil, err
+		}
+		if state.Run == nil || state.Run.TaskID != task.ID {
+			return nil, fmt.Errorf("generation %d no longer owns its conversation", task.ID)
+		}
+		entry, err := tx.AppendEntry(task.ConversationID, durable.EntryDraft{
+			Kind: durable.AssistantEntry.Kind, Model: []ai.Message{*message}, ByTaskID: &task.ID,
+		})
+		if err != nil {
+			return nil, err
+		}
+		var slots []ToolSlot
+		if message.StopReason == ai.StopReasonToolUse {
+			for _, block := range message.Content {
+				call, ok := block.(ai.ToolCall)
+				if !ok {
+					continue
+				}
+				offered := slices.ContainsFunc(tools, func(tool ai.ToolSchema) bool { return tool.Name == call.Name })
+				input := toolInput{Kind: "model", Assistant: entry.ID, CallID: call.ID, Unoffered: !offered}
+				id, err := createToolTask(tx, task.ConversationID, task.ID, input)
+				if err != nil {
+					return nil, err
+				}
+				round = append(round, id)
+				slots = append(slots, ToolSlot{CallID: call.ID, Name: call.Name, Status: ToolSlotPending,
+					TaskID: new(id), Unoffered: !offered})
+			}
+		}
+		if len(round) == 0 {
+			return nil, h.settleGeneration(tx, current, live, next, state, entry.ID, "", "")
+		}
+		settled = false
+		state.Run.Turns++
+		if err := setObject(live, "run", state.Run); err != nil {
+			return nil, err
+		}
+		if err := setObject(live, "tools", slots); err != nil {
+			return nil, err
+		}
+		if err := live.Delete("generation"); err != nil {
+			return nil, err
+		}
+		return nil, saveCheckpoint(tx, current, generationCheckpoint{Phase: "tools", Round: round, Attempt: 1})
+	})
+	return settled, round, err
+}
+
+func (h *harness) advanceGeneration(ctx context.Context, task durable.RawTask, boundaryInputs bool, addedTools []string) error {
+	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
+		current, err := tx.Task(task.ID)
+		if err != nil {
+			return nil, err
+		}
+		if current.AbortRequested {
+			return nil, context.Canceled
+		}
+		if len(addedTools) > 0 {
+			if err := addModelTools(tx, task.ConversationID, addedTools); err != nil {
+				return nil, err
+			}
+		}
+		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
+		if err != nil {
+			return nil, err
+		}
+		live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		state, err := durable.DecodeDoc[LiveState](live.Snapshot())
+		if err != nil {
+			return nil, err
+		}
+		if state.Run == nil || state.Run.TaskID != task.ID {
+			return nil, fmt.Errorf("generation %d no longer owns its conversation", task.ID)
+		}
+		if boundaryInputs {
+			if hasResetItems(next) {
+				return nil, h.settleGeneration(tx, current, live, next, state, 0, RunReset, "")
+			}
+			placed, err := next.apply(tx, false, now())
+			if err != nil {
+				return nil, err
+			}
+			state.Run.Inputs = append(state.Run.Inputs, placed.inputs...)
+			if err := setObject(live, "run", state.Run); err != nil {
+				return nil, err
+			}
+		}
+		if err := live.Delete("tools"); err != nil {
+			return nil, err
+		}
+		return nil, saveCheckpoint(tx, current, generationCheckpoint{Phase: "prepare", Attempt: 1})
+	})
+	return err
+}
+
+func hasResetItems(next boundary) bool {
+	state, err := durable.DecodeDoc[InboxState](next.inbox.Snapshot())
+	return err == nil && hasReset(state.Items)
+}
+
+func (h *harness) endGeneration(ctx context.Context, task durable.RawTask, answer durable.EntryID, reason RunFailureReason, detail string) error {
+	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
+		current, err := tx.Task(task.ID)
+		if err != nil || current == nil || current.State.Status == durable.TaskTerminal {
+			return nil, err
+		}
+		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
+		if err != nil {
+			return nil, err
+		}
+		live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		state, err := durable.DecodeDoc[LiveState](live.Snapshot())
+		if err != nil {
+			return nil, err
+		}
+		return nil, h.settleGeneration(tx, current, live, next, state, answer, reason, detail)
+	})
+	return err
+}
+
+func (h *harness) settleGeneration(tx durable.Tx, task *durable.RawTask, live *delta.Object, next boundary, state LiveState, answer durable.EntryID, reason RunFailureReason, detail string) error {
+	outcome := durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeCompleted}
+	if state.Run == nil || state.Run.TaskID != task.ID {
+		outcome.Status = durable.OutcomeOrphaned
+		return finishTask(tx, task, outcome)
+	}
+	for _, id := range state.Run.Inputs {
+		settlement := durable.SubmissionSettlement{Status: durable.SubmissionDone, Answer: answer}
+		if reason != "" {
+			settlement.Status, settlement.Reason = durable.SubmissionUnanswered, string(reason)
+			if detail != "" {
+				settlement.Detail = durable.JSONObject{"message": detail}
+			}
+		}
+		if err := tx.SettleSubmission(id, settlement); err != nil {
+			return err
+		}
+	}
+	for _, key := range []string{"run", "generation", "tools", "nestedTools", "runFailure"} {
+		if err := live.Delete(key); err != nil {
+			return err
+		}
+	}
+	if reason != "" {
+		failure := RunFailure{TaskID: task.ID, Inputs: state.Run.Inputs, Reason: reason, First: state.Run.First}
+		if detail != "" {
+			failure.Detail = &detail
+			outcome.Error = &durable.TaskOutcomeError{Message: detail}
+		}
+		outcome.Status, outcome.Reason = durable.OutcomeFailed, new(string(reason))
+		if reason == RunAborted {
+			outcome.Status = durable.OutcomeAborted
+		}
+		if err := setObject(live, "runFailure", failure); err != nil {
+			return err
+		}
+	}
+	if err := finishTask(tx, task, outcome); err != nil {
+		return err
+	}
+	if reason != RunAborted && (reason == "" || reason == RunReset || h.settings().AfterFailedRun == durable.AfterFailedRunContinue) {
+		placed, err := next.apply(tx, true, now())
+		if err != nil {
+			return err
+		}
+		if len(placed.inputs) > 0 {
+			return startRun(tx, task.ConversationID, live, placed, reason != "")
+		}
+	}
+	if reason != "" && h.settings().AfterFailedRun == durable.AfterFailedRunWithdraw {
+		return WithdrawQueuedInputsFor(tx, task.ConversationID, string(reason))
+	}
+	return nil
+}

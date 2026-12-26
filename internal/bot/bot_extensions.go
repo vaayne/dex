@@ -8,8 +8,8 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 // Info is what bot_list and bot_get return. It holds no vault values.
@@ -158,13 +158,14 @@ func botDeleteTool(botID string, cli engine.CLITools, h Handlers) *durable.ToolR
 	}
 	native := &durable.ToolRegistration{
 		Name: "bot_delete", Description: description, Parameters: schema,
+
 		// The question row has the tool operation key, so a replay returns the same question.
 		Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			if h.Delete == nil {
 				return durable.ToolExecutionResult{}, errBotsUnavailable
 			}
-			args, err := durable.FromJsonValue[DeleteArgs](raw)
+			args, err := durable.FromJSONValue[DeleteArgs](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}

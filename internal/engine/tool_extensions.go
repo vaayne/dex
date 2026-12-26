@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 )
@@ -136,9 +136,9 @@ func TaskDeliveryTools() *Extension {
 func automationReportPrompt(store durable.Storage) *Extension {
 	return &Extension{Name: "automation-report-prompt", Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
-			BeforeRequest: func(ctx context.Context, req harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
-				live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationId())
-				if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) == 0 {
+			BeforeRequest: func(ctx context.Context, req harness.GenerationRequest, api harness.HookAPI) (*harness.GenerationRequest, error) {
+				live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationID())
+				if err != nil || live == nil || live.Run == nil || live.Run.TaskID != api.TaskID() || len(live.Run.Inputs) == 0 {
 					return nil, err
 				}
 				sub, err := store.Submission(ctx, live.Run.Inputs[0])
@@ -231,7 +231,9 @@ func eventReportTools() harness.AgentChange {
 	}
 	tools := make([]*durable.ToolRegistration, 0, len(names))
 	for _, name := range names {
-		tools = append(tools, &durable.ToolRegistration{Name: name})
+		tools = append(tools, &durable.ToolRegistration{
+			Name: name,
+		})
 	}
 	return harness.AgentChange{
 		Extensions: harness.SetTo(harness.ExtensionChange{List: extensions}),

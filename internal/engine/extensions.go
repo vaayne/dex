@@ -16,10 +16,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/mcp"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/mcp"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 	"go.yaml.in/yaml/v3"
@@ -94,7 +94,7 @@ type sessionPromptEnv struct {
 	durableenv.ExecutionEnv
 	files        *botExtensions
 	botID        string
-	conversation durable.ConversationId
+	conversation durable.ConversationID
 }
 
 type loadedExtensions struct {
@@ -695,29 +695,31 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		if description == "" {
 			description = tool.Name
 		}
-		tools = append(tools, &durable.ToolRegistration{Name: name, Description: description, Parameters: schema, Deferred: true, Execute: func(ctx context.Context, args any, _ durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-			result, err := client.CallTool(ctx, tool.Name, args, mcp.RequestOptions{TimeoutMs: 600000})
-			if err != nil {
-				if errors.Is(err, errMCPAuthorize) || errors.Is(err, errMCPReauthorize) {
-					return durable.ToolExecutionResult{}, errMCPReauthorize
-				}
-				return durable.ToolExecutionResult{}, &privateError{message: "MCP tool call failed", cause: err}
-			}
-			output := []ai.ToolResultMessageContent{}
-			for _, block := range mcp.ToLLMContent(*result) {
-				if block.Type == "image" {
-					if auth == nil || (auth.mask(block.Data) == block.Data && auth.mask(block.MimeType) == block.MimeType) {
-						output = append(output, ai.ImageContent{Data: block.Data, MimeType: block.MimeType})
+		tools = append(tools, &durable.ToolRegistration{
+			Name: name, Description: description, Parameters: schema,
+			Deferred: true, Execute: func(ctx context.Context, args any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+				result, err := client.CallTool(ctx, tool.Name, args, mcp.RequestOptions{TimeoutMs: 600000})
+				if err != nil {
+					if errors.Is(err, errMCPAuthorize) || errors.Is(err, errMCPReauthorize) {
+						return durable.ToolExecutionResult{}, errMCPReauthorize
 					}
-				} else {
-					if auth != nil {
-						block.Text = maskJSONOrText(block.Text, auth.mask)
-					}
-					output = append(output, ai.TextContent{Text: block.Text})
+					return durable.ToolExecutionResult{}, &privateError{message: "MCP tool call failed", cause: err}
 				}
-			}
-			return durable.ToolExecutionResult{Output: output, IsError: result.IsError}, nil
-		}})
+				output := []ai.ToolResultMessageContent{}
+				for _, block := range mcp.ToLLMContent(*result) {
+					if block.Type == "image" {
+						if auth == nil || (auth.mask(block.Data) == block.Data && auth.mask(block.MimeType) == block.MimeType) {
+							output = append(output, ai.ImageContent{Data: block.Data, MimeType: block.MimeType})
+						}
+					} else {
+						if auth != nil {
+							block.Text = maskJSONOrText(block.Text, auth.mask)
+						}
+						output = append(output, ai.TextContent{Text: block.Text})
+					}
+				}
+				return durable.ToolExecutionResult{Output: output, IsError: new(result.IsError)}, nil
+			}})
 	}
 	return client, tools, nil
 }
@@ -734,7 +736,7 @@ func mcpFailure(err error) string {
 	if e, ok := errors.AsType[*vault.MissingError](err); ok {
 		return e.Error()
 	}
-	if e, ok := errors.AsType[*mcp.McpHttpError](err); ok {
+	if e, ok := errors.AsType[*mcp.HTTPError](err); ok {
 		return fmt.Sprintf("the server answered with HTTP status %d", e.Status)
 	}
 	if err.Error() == "missing header environment key" {

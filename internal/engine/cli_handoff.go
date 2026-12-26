@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 const (
@@ -45,14 +45,14 @@ func (a *Bots) CLIHistory(ctx context.Context, ref Ref, before int64) (CLIHistor
 	}
 	var options *durable.ContextOptions
 	if before != 0 {
-		options = &durable.ContextOptions{At: new(durable.EntryId(before))}
+		options = &durable.ContextOptions{At: new(durable.EntryID(before))}
 	}
 	view, err := conversation.Context(ctx, options)
 	if err != nil {
 		return CLIHistory{}, err
 	}
 	if before != 0 {
-		i := slices.IndexFunc(view.Entries, func(entry durable.EntryRecord) bool { return int64(entry.Id) == before })
+		i := slices.IndexFunc(view.Entries, func(entry durable.EntryRecord) bool { return int64(entry.ID) == before })
 		if i < 0 {
 			return CLIHistory{}, fmt.Errorf("CLI input %d is not in the active context", before)
 		}
@@ -64,11 +64,11 @@ func (a *Bots) CLIHistory(ctx context.Context, ref Ref, before int64) (CLIHistor
 // Since returns the context the bound CLI has not seen. A new context head
 // invalidates the anchor even if compaction kept the input.
 func (h CLIHistory) Since(seenInput int64) (CLIHistory, bool) {
-	if seenInput == 0 || (h.view.Head != nil && int64(h.view.Head.Id) > seenInput) {
+	if seenInput == 0 || (h.view.Head != nil && int64(h.view.Head.ID) > seenInput) {
 		return CLIHistory{}, false
 	}
 	for i, entry := range slices.Backward(h.view.Entries) {
-		if int64(entry.Id) == seenInput {
+		if int64(entry.ID) == seenInput {
 			h.view.Entries, h.view.Contributions = h.view.Entries[i+1:], h.view.Contributions[i+1:]
 			h.missed = true
 			return h, true
@@ -97,7 +97,7 @@ func (h CLIHistory) LastCLIInput() (entryID int64, requestID string, ok bool) {
 		}
 		m := metadata(entry.Data)
 		if m.CLI != nil && m.RequestID != "" {
-			return int64(entry.Id), m.RequestID, true
+			return int64(entry.ID), m.RequestID, true
 		}
 	}
 	return 0, "", false
@@ -109,7 +109,7 @@ func (h CLIHistory) InputRequestID(entryID int64) string {
 		return ""
 	}
 	for _, entry := range slices.Backward(h.view.Entries) {
-		if int64(entry.Id) == entryID {
+		if int64(entry.ID) == entryID {
 			if isDexInputEntry(entry.Kind) {
 				return metadata(entry.Data).RequestID
 			}

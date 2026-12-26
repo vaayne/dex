@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
+	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -38,7 +38,7 @@ func connectAgent(t *testing.T) *outbound.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: t.TempDir()})
+	env := node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: t.TempDir()})
 	done := make(chan struct{})
 	go func() { defer close(done); _ = outbound.Serve(t.Context(), socket, env) }()
 	t.Cleanup(func() { _ = socket.CloseNow(); <-done })

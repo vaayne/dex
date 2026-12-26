@@ -189,42 +189,36 @@ func runFakeSSH(stateDir string, sshArgs []string) int {
 	pubFields := strings.Fields(string(pubRaw))
 	keyType, keyData := pubFields[0], pubFields[1]
 
-	switch strict {
-	case "accept-new":
-		if knownHosts != "" && alias != "" {
-			f, openErr := os.OpenFile(knownHosts, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // test known_hosts path from PiG.
-			if openErr != nil {
+	if strict == "yes" || strict == "accept-new" {
+		knownRaw, readErr := os.ReadFile(knownHosts) //nolint:gosec // test SSH known_hosts path in temp dir
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			fmt.Fprintln(os.Stderr, "Host key verification failed.")
+			return 255
+		}
+		matched := false
+		for line := range strings.SplitSeq(string(knownRaw), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && fields[0] == alias && fields[1] == keyType {
+				if fields[2] != keyData {
+					fmt.Fprintln(os.Stderr, "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @")
+					fmt.Fprintln(os.Stderr, "Host key verification failed.")
+					return 255
+				}
+				matched = true
+			}
+		}
+		if !matched {
+			if strict == "yes" {
+				fmt.Fprintln(os.Stderr, "No ED25519 host key is known for "+alias+".")
+				fmt.Fprintln(os.Stderr, "Host key verification failed.")
+				return 255
+			}
+			f, err := os.OpenFile(knownHosts, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // test SSH known_hosts path in temp dir
+			if err != nil {
 				return 255
 			}
 			_, _ = fmt.Fprintf(f, "%s %s %s\n", alias, keyType, keyData)
 			_ = f.Close()
-		}
-	case "yes":
-		knownRaw, readErr := os.ReadFile(knownHosts) //nolint:gosec // test known_hosts path from PiG.
-		if readErr != nil {
-			fmt.Fprintln(os.Stderr, "Host key verification failed.")
-			return 255
-		}
-		matched, changed := false, false
-		for line := range strings.SplitSeq(string(knownRaw), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) >= 3 && fields[0] == alias && fields[1] == keyType {
-				if fields[2] == keyData {
-					matched = true
-				} else {
-					changed = true
-				}
-			}
-		}
-		if changed {
-			fmt.Fprintln(os.Stderr, "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @")
-			fmt.Fprintln(os.Stderr, "Host key verification failed.")
-			return 255
-		}
-		if !matched {
-			fmt.Fprintln(os.Stderr, "No ED25519 host key is known for "+alias+".")
-			fmt.Fprintln(os.Stderr, "Host key verification failed.")
-			return 255
 		}
 	}
 

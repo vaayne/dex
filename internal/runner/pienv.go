@@ -13,21 +13,18 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"uuid"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	pienv "github.com/Pi-in-Go/PiG/env"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 const (
 	defaultPiEnvWorkspaceBase = "~/.dex/agents"
-	pigModulePath             = "github.com/Pi-in-Go/PiG"
-	piEnvDaemonSubpkg         = "./env/cmd/pi-env"
 	remoteLoginEnvMarker      = "__DEX_LOGIN_ENV__"
 )
 
@@ -82,7 +79,7 @@ func validatePiEnvConfig(dataDir, envID string, cfg piEnvConfig, sshProgram stri
 		}
 	}
 	target := sshTarget(dataDir, envID, cfg, sshProgram)
-	if _, err := pienv.SshArguments(target); err != nil {
+	if _, err := sshArguments(target, "yes"); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	return nil
@@ -92,7 +89,7 @@ func forgetPiEnvHostKey(dataDir, envID string) error {
 	if dataDir == "" || envID == "" {
 		return nil
 	}
-	return pienv.ForgetHostKey(sshTarget(dataDir, envID, piEnvConfig{Host: "placeholder"}, ""))
+	return forgetSSHHostKey(sshTarget(dataDir, envID, piEnvConfig{Host: "placeholder"}, ""))
 }
 
 func samePiEnvEndpoint(a, b piEnvConfig) bool {
@@ -106,7 +103,7 @@ func samePiEnvEndpoint(a, b piEnvConfig) bool {
 	return a.Host == b.Host && portA == portB
 }
 
-func sshTarget(dataDir, envID string, cfg piEnvConfig, sshProgram string) pienv.SshTarget {
+func sshTarget(dataDir, envID string, cfg piEnvConfig, sshProgram string) sshHost {
 	return sshTargetWithKnownHosts(
 		filepath.Join(dataDir, "ssh_known_hosts"),
 		"dex-pi-env-"+envID,
@@ -115,8 +112,8 @@ func sshTarget(dataDir, envID string, cfg piEnvConfig, sshProgram string) pienv.
 	)
 }
 
-func sshTargetWithKnownHosts(knownHostsFile, hostKeyAlias string, cfg piEnvConfig, sshProgram string) pienv.SshTarget {
-	target := pienv.SshTarget{
+func sshTargetWithKnownHosts(knownHostsFile, hostKeyAlias string, cfg piEnvConfig, sshProgram string) sshHost {
+	target := sshHost{
 		Host:           cfg.Host,
 		Port:           cfg.Port,
 		KnownHostsFile: knownHostsFile,
@@ -129,7 +126,7 @@ func sshTargetWithKnownHosts(knownHostsFile, hostKeyAlias string, cfg piEnvConfi
 		target.IdentityFile = new(cfg.IdentityFile)
 	}
 	if sshProgram != "" {
-		target.Ssh = new(sshProgram)
+		target.SSH = new(sshProgram)
 	}
 	return target
 }
@@ -141,7 +138,7 @@ type piEnvRuntime struct {
 
 	mu     sync.Mutex
 	closed bool
-	// conns holds one shared connection for each environment ID. PiG multiplexes the requests
+	// conns holds one shared connection for each environment ID. The daemon multiplexes the requests
 	// of all leases on it. A connection stays open until its environment changes or dex stops;
 	// add an idle close if many environments stay idle.
 	conns map[string]*piEnvConn
@@ -158,7 +155,7 @@ var errPiEnvClosed = errors.New("execution environment manager is closed")
 
 // piEnvSession is what one SSH connection learned about its remote host.
 type piEnvSession struct {
-	conn     *pienv.Connection
+	conn     *outbound.Client
 	home     string
 	sep      string
 	base     string
@@ -218,7 +215,7 @@ func (r *piEnvRuntime) acquire(ctx context.Context, spec Spec) (*piEnvConn, erro
 		return nil, errPiEnvClosed
 	}
 	c := r.conns[spec.ID]
-	var stale *pienv.Connection
+	var stale *outbound.Client
 	if c != nil && c.key != key {
 		stale = r.retireLocked(spec.ID)
 		c = nil
@@ -236,7 +233,7 @@ func (r *piEnvRuntime) acquire(ctx context.Context, spec Spec) (*piEnvConn, erro
 
 	if dial {
 		session, err := r.dial(ctx, spec)
-		var late *pienv.Connection
+		var late *outbound.Client
 		r.mu.Lock()
 		if err == nil && r.closed {
 			// close ran during the dial and found no connection to close: close it here and fail every waiter.
@@ -273,7 +270,7 @@ func (r *piEnvRuntime) acquire(ctx context.Context, spec Spec) (*piEnvConn, erro
 func (r *piEnvRuntime) drop(c *piEnvConn) {
 	r.mu.Lock()
 	c.refs--
-	var conn *pienv.Connection
+	var conn *outbound.Client
 	if c.refs == 0 && c.retired {
 		conn = c.conn
 	}
@@ -285,7 +282,7 @@ func (r *piEnvRuntime) drop(c *piEnvConn) {
 
 // retireLocked removes the connection of envID from conns. It returns the connection to close
 // now, or nil when leases still use it or its dial has not ended. r.mu must be held.
-func (r *piEnvRuntime) retireLocked(envID string) *pienv.Connection {
+func (r *piEnvRuntime) retireLocked(envID string) *outbound.Client {
 	c := r.conns[envID]
 	if c == nil {
 		return nil
@@ -312,7 +309,7 @@ func (r *piEnvRuntime) retire(envID string) {
 func (r *piEnvRuntime) close() {
 	r.mu.Lock()
 	r.closed = true
-	var conns []*pienv.Connection
+	var conns []*outbound.Client
 	for _, c := range r.conns {
 		c.retired = true
 		if c.conn != nil {
@@ -344,26 +341,19 @@ func (r *piEnvRuntime) dial(ctx context.Context, spec Spec) (piEnvSession, error
 	if err != nil {
 		return piEnvSession{}, err
 	}
-	loginShell := cfg.loginShellEnabled()
-	conn, detected, err := pienv.ConnectSsh(ctx, pienv.SshConnectOptions{
-		SshTarget:  target,
-		Binary:     &binary,
-		LoginShell: loginShell,
-	})
+	conn, err := launchSSHEnv(ctx, target, binary)
 	if err != nil {
 		return piEnvSession{}, err
 	}
+	detected := conn.Info()
 	sep := "/"
-	if detected.Platform == "windows" {
-		sep = `\`
-	}
 	base, err := resolveRemoteWorkspaceBase(detected.Home, sep, cfg.WorkspaceDir)
 	if err != nil {
 		conn.Close()
 		return piEnvSession{}, err
 	}
 	var loginEnv map[string]string
-	if loginShell && detected.Platform != "windows" {
+	if cfg.loginShellEnabled() {
 		loginEnv = captureRemoteLoginEnv(ctx, conn, detected.Home)
 	}
 	return piEnvSession{conn: conn, home: detected.Home, sep: sep, base: base, loginEnv: loginEnv}, nil
@@ -387,7 +377,7 @@ func (r *piEnvRuntime) probe(ctx context.Context, saved *Spec, spec Spec) (TestR
 		return TestResult{}, err
 	}
 
-	var target pienv.SshTarget
+	var target sshHost
 	if ephemeralKnownHosts || envID == "" {
 		tmpDir, err := os.MkdirTemp("", "dex-ssh-probe-*")
 		if err != nil {
@@ -410,11 +400,7 @@ func (r *piEnvRuntime) probe(ctx context.Context, saved *Spec, spec Spec) (TestR
 	if err != nil {
 		return TestResult{OK: false, Platform: remote.Platform, Arch: remote.Arch, Home: remote.Home, Error: err.Error()}, nil
 	}
-	conn, detected, err := pienv.ConnectSsh(ctx, pienv.SshConnectOptions{
-		SshTarget:  target,
-		Binary:     &binary,
-		LoginShell: cfg.loginShellEnabled(),
-	})
+	conn, err := launchSSHEnv(ctx, target, binary)
 	if err != nil {
 		return TestResult{
 			OK:             false,
@@ -426,29 +412,20 @@ func (r *piEnvRuntime) probe(ctx context.Context, saved *Spec, spec Spec) (TestR
 		}, nil
 	}
 	defer conn.Close()
-
+	detected := conn.Info()
 	sep := "/"
-	if detected.Platform == "windows" {
-		sep = `\`
-	}
 	baseWS, err := resolveRemoteWorkspaceBase(detected.Home, sep, cfg.WorkspaceDir)
 	if err != nil {
-		return TestResult{OK: false, Platform: detected.Platform, Arch: detected.Arch, Home: detected.Home, Error: err.Error()}, nil
+		return TestResult{OK: false, Platform: detected.OS, Arch: detected.Arch, Home: detected.Home, Error: err.Error()}, nil
 	}
-	env := pienv.NewRemoteExecutionEnv(pienv.RemoteExecutionEnvOptions{
-		Connection: conn,
-		ID:         "pi-env:test:" + probeAlias,
-		Cwd:        detected.Home,
-	})
-	if err := env.CreateDir(ctx, baseWS, &durableenv.CreateDirOptions{Recursive: new(true)}); err != nil {
-		return TestResult{OK: false, Platform: detected.Platform, Arch: detected.Arch, Home: detected.Home, Error: err.Error()}, nil
+	if err := createMachineBotWorkspace(ctx, conn, baseWS); err != nil {
+		return TestResult{OK: false, Platform: detected.OS, Arch: detected.Arch, Home: detected.Home, Error: err.Error()}, nil
 	}
 	return TestResult{
 		OK:       true,
-		Platform: detected.Platform,
+		Platform: detected.OS,
 		Arch:     detected.Arch,
 		Home:     detected.Home,
-		Warnings: detected.Warnings,
 	}, nil
 }
 
@@ -497,37 +474,21 @@ func (r *piEnvRuntime) forgetHostKey(spec Spec) error {
 	return nil
 }
 
-func captureRemoteLoginEnv(ctx context.Context, conn *pienv.Connection, home string) map[string]string {
+func captureRemoteLoginEnv(ctx context.Context, conn *outbound.Client, home string) map[string]string {
 	probeCtx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
-	env := pienv.NewRemoteExecutionEnv(pienv.RemoteExecutionEnvOptions{
-		Connection: conn,
-		ID:         "pi-env:login-env",
-		Cwd:        cmp.Or(home, "/"),
-	})
-	var (
-		mu     sync.Mutex
-		stdout bytes.Buffer
-	)
-	res, err := env.Exec(probeCtx, []string{
+	var stdout bytes.Buffer
+	code, err := conn.Exec(probeCtx, []string{
 		"sh", "-c", `exec "${SHELL:-/bin/sh}" -l -i -c 'printf "%s" ` + remoteLoginEnvMarker + `; env -0'`,
-	}, &durableenv.ShellExecOptions{
-		Timeout:    new(5.0),
-		InheritEnv: new(true),
-		OnOutput: func(_ context.Context, text string, info durableenv.ShellOutputInfo) {
-			if info.Stream == durableenv.ShellStdout {
-				mu.Lock()
-				stdout.WriteString(text)
-				mu.Unlock()
-			}
-		},
+	}, outbound.ExecParams{Cwd: cmp.Or(home, "/"), Timeout: new(5.0), InheritEnv: new(true)}, func(text string, stream durableenv.ShellStream) {
+		if stream == durableenv.ShellStdout {
+			stdout.WriteString(text)
+		}
 	})
-	if err != nil || res.ExitCode != 0 {
+	if err != nil || code != 0 {
 		return nil
 	}
-	mu.Lock()
-	rawOut := bytes.Clone(stdout.Bytes())
-	mu.Unlock()
+	rawOut := stdout.Bytes()
 	_, data, ok := bytes.Cut(rawOut, []byte(remoteLoginEnvMarker))
 	if !ok {
 		return nil
@@ -550,43 +511,29 @@ func captureRemoteLoginEnv(ctx context.Context, conn *pienv.Connection, home str
 	return parsed
 }
 
-func isHostKeyChanged(err error) bool {
-	_, changed := errors.AsType[*pienv.HostKeyChangedError](err)
-	return changed
-}
-
-func (r *piEnvRuntime) detectWithTOFU(ctx context.Context, target pienv.SshTarget) (pienv.RemotePlatform, error) {
+func (r *piEnvRuntime) detectWithTOFU(ctx context.Context, target sshHost) (sshPlatform, error) {
+	sshKnownHostsMu.Lock()
+	defer sshKnownHostsMu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(target.KnownHostsFile), 0o700); err != nil {
-		return pienv.RemotePlatform{}, err
+		return sshPlatform{}, err
 	}
-	remote, err := pienv.DetectPlatform(ctx, target)
-	if err == nil {
-		return remote, nil
-	}
-	if _, unknown := errors.AsType[*pienv.HostKeyUnknownError](err); !unknown {
-		return pienv.RemotePlatform{}, err
-	}
-	lines, _, scanErr := pienv.ScanHostKey(ctx, target)
-	if scanErr != nil {
-		return pienv.RemotePlatform{}, scanErr
-	}
-	if acceptErr := pienv.AcceptHostKey(target, lines); acceptErr != nil {
-		return pienv.RemotePlatform{}, acceptErr
-	}
-	return pienv.DetectPlatform(ctx, target)
+	return detectSSHPlatform(ctx, target, "accept-new")
 }
 
-func (r *piEnvRuntime) resolveDaemon(ctx context.Context, remote pienv.RemotePlatform) (string, error) {
-	packaged := pienv.PackagedDaemon(remote)
-	if info, err := os.Stat(packaged); err == nil && !info.IsDir() && info.Size() > 0 {
-		return packaged, nil
-	}
+func (r *piEnvRuntime) resolveDaemon(ctx context.Context, remote sshPlatform) (string, error) {
 	goos, goarch, binName, err := daemonBuildTarget(remote)
 	if err != nil {
 		return "", err
 	}
-	cacheVer := cmp.Or(pigVersionFromBuildInfo(), "dev")
-	cachePath := filepath.Join(r.dataDir, "cache", "pi-env", cacheVer, remote.Platform+"-"+remote.Arch, binName)
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	packaged := filepath.Join(filepath.Dir(executable), binName+"-"+goos+"-"+goarch)
+	if info, err := os.Stat(packaged); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+		return packaged, nil
+	}
+	cachePath := filepath.Join(r.dataDir, "cache", "dex-ssh-env", sshEnvSourceVersion(), goos+"-"+goarch, binName)
 
 	r.buildMu.Lock()
 	defer r.buildMu.Unlock()
@@ -614,17 +561,15 @@ func (r *piEnvRuntime) resolveDaemon(ctx context.Context, remote pienv.RemotePla
 	return cachePath, nil
 }
 
-func daemonBuildTarget(remote pienv.RemotePlatform) (goos, goarch, binName string, err error) {
+func daemonBuildTarget(remote sshPlatform) (goos, goarch, binName string, err error) {
 	switch remote.Platform {
 	case "linux", "android", "darwin":
-		binName, goos = "pi-env", remote.Platform
-	case "windows":
-		binName, goos = "pi-env.exe", remote.Platform
+		binName, goos = "dex-ssh-env", remote.Platform
 	default:
 		return "", "", "", fmt.Errorf("unsupported pi-env remote platform %q", remote.Platform)
 	}
 	switch remote.Arch {
-	case "x64", "amd64":
+	case "x64", "amd64", "x86_64":
 		goarch = "amd64"
 	case "arm64", "aarch64":
 		goarch = "arm64"
@@ -632,75 +577,6 @@ func daemonBuildTarget(remote pienv.RemotePlatform) (goos, goarch, binName strin
 		return "", "", "", fmt.Errorf("unsupported pi-env remote architecture %q", remote.Arch)
 	}
 	return goos, goarch, binName, nil
-}
-
-func buildPiEnvDaemon(ctx context.Context, goBin, goos, goarch, outPath string) error {
-	absOutPath, err := filepath.Abs(outPath)
-	if err != nil {
-		return err
-	}
-	pigDir, err := locatePiGModuleDir(ctx, goBin)
-	if err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, goBin, "build", "-mod=readonly", "-trimpath", "-ldflags=-s -w", "-o", absOutPath, piEnvDaemonSubpkg) //nolint:gosec // goBin comes from exec.LookPath("go") with fixed arguments.
-	cmd.Dir = pigDir
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "GOTOOLCHAIN=local", "GOOS="+goos, "GOARCH="+goarch)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("build pi-env daemon (%s/%s): %w: %s", goos, goarch, err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
-func locatePiGModuleDir(ctx context.Context, goBin string) (string, error) {
-	listCmd := exec.CommandContext(ctx, goBin, "list", "-m", "-f", "{{.Dir}}", pigModulePath) //nolint:gosec // goBin comes from exec.LookPath("go").
-	listCmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
-	if out, err := listCmd.Output(); err == nil {
-		if dir := strings.TrimSpace(string(out)); dir != "" {
-			if _, statErr := os.Stat(filepath.Join(dir, "env", "cmd", "pi-env")); statErr == nil {
-				return dir, nil
-			}
-		}
-	}
-	ver := pigVersionFromBuildInfo()
-	if ver == "" {
-		return "", fmt.Errorf("cannot locate %s module for pi-env daemon build", pigModulePath)
-	}
-	dlCmd := exec.CommandContext(ctx, goBin, "mod", "download", "-json", pigModulePath+"@"+ver) //nolint:gosec // fixed module path and build-info version.
-	dlCmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
-	out, dlErr := dlCmd.CombinedOutput()
-	var mod struct {
-		Dir   string `json:"Dir"`
-		Error string `json:"Error"`
-	}
-	if err := json.Unmarshal(out, &mod); err == nil {
-		if mod.Error != "" {
-			return "", fmt.Errorf("locate %s@%s: %s", pigModulePath, ver, mod.Error)
-		}
-		if mod.Dir != "" {
-			return mod.Dir, nil
-		}
-	}
-	if dlErr != nil {
-		return "", fmt.Errorf("locate %s@%s: %w: %s", pigModulePath, ver, dlErr, strings.TrimSpace(string(out)))
-	}
-	return "", fmt.Errorf("cannot locate %s@%s directory", pigModulePath, ver)
-}
-
-func pigVersionFromBuildInfo() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return ""
-	}
-	for _, dep := range info.Deps {
-		if dep.Path == pigModulePath {
-			if dep.Replace != nil && dep.Replace.Version != "" {
-				return dep.Replace.Version
-			}
-			return dep.Version
-		}
-	}
-	return ""
 }
 
 func resolveRemoteWorkspaceBase(home, sep, configured string) (string, error) {
@@ -764,12 +640,14 @@ func (h *piEnvHandle) Env(ctx context.Context, cwd string, extraEnv map[string]s
 		}
 		maps.Copy(merged, extraEnv)
 	}
-	return pienv.NewRemoteExecutionEnv(pienv.RemoteExecutionEnvOptions{
-		Connection: h.c.conn,
-		ID:         "pi-env:" + h.id,
-		Cwd:        cmp.Or(cwd, h.workspace),
-		ShellEnv:   merged,
-	}), nil
+	e := &runnerEnv{
+		id: "ssh:" + h.id, home: h.Home(), workspace: h.Workspace(), extra: merged,
+		do: func(ctx context.Context, _ string, call func(context.Context, *outbound.Client) error) error {
+			return call(ctx, h.c.conn)
+		},
+	}
+	e.SetCwd(cmp.Or(cwd, h.workspace))
+	return e, nil
 }
 
 // Close releases the lease. The runtime closes the connection after the last lease of a retired connection.

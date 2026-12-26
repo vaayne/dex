@@ -8,9 +8,9 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 // ChannelTools connects owner tools to the control plane. The model can propose
@@ -64,10 +64,10 @@ func ChannelExtensions(botID string, h ChannelTools) []*engine.Extension {
 
 var errChannelToolInvalid = errors.New("invalid channel tool arguments")
 
-// PiG can include the complete input in a validation error. Do not return it
+// A validation error can include the complete input. Do not return it
 // to the model or store it in the tool result.
 func channelValidationHook(botID string, write bool) durable.HookRegistration {
-	return harness.Hook(harness.ToolTask, &harness.ToolHooks{AfterTool: func(ctx context.Context, call harness.ToolHookCall, result durable.ToolExecutionResult, _ harness.HookApi) (*durable.ToolExecutionResult, error) {
+	return harness.Hook(harness.ToolTask, &harness.ToolHooks{AfterTool: func(ctx context.Context, call harness.ToolHookCall, result durable.ToolExecutionResult, _ harness.HookAPI) (*durable.ToolExecutionResult, error) {
 		if !IsChannelTool(call.Name) || (call.Name == channelChangeTool) != write {
 			return nil, nil
 		}
@@ -76,7 +76,7 @@ func channelValidationHook(botID string, write bool) durable.HookRegistration {
 				if write {
 					slog.InfoContext(ctx, "channel tool mutation", "outcome", "denied", "caller", botID)
 				}
-				return new(harness.HarnessError(d.Code, errChannelToolInvalid.Error())), nil
+				return new(harness.Error(d.Code, errChannelToolInvalid.Error())), nil
 			}
 		}
 		return nil, nil
@@ -88,14 +88,16 @@ func channelTool(botID, name, description string, fields map[string]any, require
 	if write {
 		replay = durable.ReplayUnsafe
 	}
-	return &durable.ToolRegistration{Name: name, Description: description, Parameters: engine.ObjectSchema(required, fields), Replay: replay,
+	return &durable.ToolRegistration{
+		Name: name, Description: description, Parameters: engine.ObjectSchema(required, fields),
+		Replay:  replay,
 		Callers: []durable.ToolCaller{durable.CallerModel},
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			call, err := invocation.Context(ctx)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			args, err := durable.FromJsonValue[map[string]string](raw)
+			args, err := durable.FromJSONValue[map[string]string](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, errChannelToolInvalid
 			}

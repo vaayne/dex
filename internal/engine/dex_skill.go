@@ -3,7 +3,7 @@ package engine
 import (
 	"context"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 // DexGuideSection shares the Dex workflow entry points across interactive sessions.

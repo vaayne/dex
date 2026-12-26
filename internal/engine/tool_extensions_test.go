@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/durable/harness"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 	tasktools "github.com/vaayne/dex/internal/task/tools"

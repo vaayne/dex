@@ -5,9 +5,9 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -57,7 +57,7 @@ func vaultExtension(botID string, secrets vault.Snapshot, cliTools CLITools) *du
 				}).CLINative(botID, cliTools, true),
 		},
 		Hooks: []durable.HookRegistration{harness.Hook(harness.ToolTask, &harness.ToolHooks{
-			AfterTool: func(_ context.Context, call harness.ToolHookCall, result durable.ToolExecutionResult, _ harness.HookApi) (*durable.ToolExecutionResult, error) {
+			AfterTool: func(_ context.Context, call harness.ToolHookCall, result durable.ToolExecutionResult, _ harness.HookAPI) (*durable.ToolExecutionResult, error) {
 				if call.Parent != nil || !secrets.HasMask() {
 					return nil, nil
 				}
@@ -100,13 +100,6 @@ func maskVaultJSON(value any, secrets vault.Snapshot) any {
 	case map[string]any:
 		out := make(map[string]any, len(value))
 		for key, item := range value {
-			out[secrets.Mask(key)] = maskVaultJSON(item, secrets)
-		}
-		return out
-	case durable.JsonObject:
-		out := make(map[string]any, value.Len())
-		for _, key := range value.Keys() {
-			item, _ := value.Get(key)
 			out[secrets.Mask(key)] = maskVaultJSON(item, secrets)
 		}
 		return out

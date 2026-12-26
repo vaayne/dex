@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -151,7 +151,7 @@ func connectTaskRunner(t *testing.T, d *dex, machineID, token string) string {
 	}
 	cancelDial()
 	machineDir := t.TempDir()
-	local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(machineDir, "agent")})
+	local := node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: filepath.Join(machineDir, "agent")})
 	if err := os.MkdirAll(local.Cwd(), 0o700); err != nil {
 		t.Fatal(err)
 	}

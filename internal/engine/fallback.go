@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
@@ -104,7 +104,11 @@ func (m *botModels) limitContextWindow(ctx context.Context, model *ai.Model) *ai
 }
 
 func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessage {
-	return m.StreamSimple(ctx, model, request, options...).Result()
+	msg, err := m.StreamSimple(ctx, model, request, options...).ResultContext(ctx)
+	if err != nil {
+		return &ai.AssistantMessage{StopReason: ai.StopReasonAborted, ErrorMessage: err.Error()}
+	}
+	return msg
 }
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
@@ -307,4 +311,12 @@ func fallbackStreamOptions(options []ai.StreamOptions) []ai.StreamOptions {
 		fbOpts[0].Thinking = ""
 	}
 	return fbOpts
+}
+
+func (m *botModels) FetchDeferred(ctx context.Context, model *ai.Model, handle ai.DeferredHandle, options ...ai.DeferredFetchOptions) *ai.AssistantMessage {
+	return m.catalog.Models.FetchDeferred(ctx, model, handle, options...)
+}
+
+func (m *botModels) CancelDeferred(ctx context.Context, model *ai.Model, handle ai.DeferredHandle, options ...ai.DeferredCancelOptions) error {
+	return m.catalog.Models.CancelDeferred(ctx, model, handle, options...)
 }

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 func compactionExtension() *durable.Extension {
@@ -20,7 +20,7 @@ func compactionExtension() *durable.Extension {
 
 // localCompaction projects a short view of the history that PiG plans to replace.
 // PiG owns the cut and keeps the original entries available in session history.
-func localCompaction(_ context.Context, request harness.CompactionRequest, _ harness.HookApi) (*harness.CompactionDecision, error) {
+func localCompaction(_ context.Context, request harness.CompactionRequest, _ harness.HookAPI) (*harness.CompactionDecision, error) {
 	const (
 		budget  = 4096
 		preview = 360
@@ -44,7 +44,7 @@ func localCompaction(_ context.Context, request harness.CompactionRequest, _ har
 			if text == "" {
 				continue
 			}
-			line := fmt.Sprintf("\n[%d %s] %s\n", entry.Id, role, compactPreview(text, preview))
+			line := fmt.Sprintf("\n[%d %s] %s\n", entry.ID, role, compactPreview(text, preview))
 			if len(line) > remaining {
 				break
 			}

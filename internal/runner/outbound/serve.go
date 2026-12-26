@@ -4,17 +4,18 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/durable/env"
 	"github.com/vaayne/dex/internal/runner/resources"
 )
 
@@ -51,6 +52,19 @@ func ServeWithIdleTask(ctx context.Context, socket *websocket.Conn, local env.Ex
 }
 
 func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string, oarCfg dexoar.Config, idle *IdleTask) error {
+	return serveStream(ctx, func(ctx context.Context) jsonrpc2.ObjectStream { return NewStream(ctx, socket) },
+		func(ctx context.Context, stop func()) { go heartbeat(ctx, socket, stop) }, local, meta, loginPath, oarCfg, idle)
+}
+
+// ServeStdio serves a Runner connection established by an authenticated SSH process.
+func ServeStdio(ctx context.Context, stream io.ReadWriteCloser, local env.ExecutionEnv) error {
+	return serveStream(ctx, func(context.Context) jsonrpc2.ObjectStream {
+		return jsonrpc2.NewBufferedStream(stream, jsonrpc2.VarintObjectCodec{})
+	}, nil, local, Ready{}, "", dexoar.Config{IdleTimeout: defaultDexOARIdleTimeout}, nil)
+}
+
+func serveStream(ctx context.Context, stream func(context.Context) jsonrpc2.ObjectStream,
+	startHeartbeat func(context.Context, func()), local env.ExecutionEnv, meta Ready, loginPath string, oarCfg dexoar.Config, idle *IdleTask) error {
 	ctx, cancel := context.WithCancel(ctx)
 	home, _ := os.UserHomeDir()
 	path := cmp.Or(loginPath, os.Getenv("PATH"))
@@ -63,7 +77,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 		dexoarEventDone: make(chan struct{}),
 	}
 	m.dexoar = dexoar.NewSupervisor(m.buildDexOARConfig(oarCfg))
-	conn := jsonrpc2.NewConn(ctx, NewStream(ctx, socket), m)
+	conn := jsonrpc2.NewConn(ctx, stream(ctx), m)
 	m.conn = conn
 	go m.pumpDexOAREvents(ctx, conn)
 	defer func() {
@@ -98,9 +112,14 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 	if err := conn.Notify(ready, MethodReady, info); err != nil {
 		return err
 	}
-	go heartbeat(ctx, socket, cancel)
+	if startHeartbeat != nil {
+		startHeartbeat(ctx, cancel)
+	}
 	if idle == nil {
-		<-conn.DisconnectNotify()
+		select {
+		case <-conn.DisconnectNotify():
+		case <-ctx.Done():
+		}
 		return nil
 	}
 	m.serveIdle(ctx, conn.DisconnectNotify(), *idle)

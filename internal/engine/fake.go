@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/internal/ai"
 )
 
 func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {

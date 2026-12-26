@@ -15,8 +15,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	_ "github.com/Pi-in-Go/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
+	"github.com/vaayne/dex/internal/ai"
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -442,9 +441,7 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
 			models, err := c.fetchModels(refresh.Signal, p, r)
 			out := make([]ai.AnyModel, len(models))
-			for i, m := range models {
-				out[i] = m
-			}
+			copy(out, models)
 			return out, err
 		}
 	}

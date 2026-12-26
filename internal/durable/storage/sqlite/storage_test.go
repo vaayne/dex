@@ -1,0 +1,215 @@
+package sqlite_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/storage/sqlite"
+)
+
+func TestUserStoredPrefixSurvivesRefusedBatch(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	ctx := t.Context()
+	store, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close(ctx)
+
+	// A refused batch must roll back even when part of that batch was valid.
+	conversation := durable.ConversationRecord{ID: 1}
+	makeEntry := func(id durable.EntryID) durable.EntryWrite {
+		return durable.EntryWrite{Value: durable.EntryRecord{ID: id, ConversationID: 1, Kind: "note"}}
+	}
+	var received []durable.Seq
+	result, err := store.Commit(ctx, [][]durable.StorageWrite{
+		{durable.ConversationWrite{Value: conversation}, makeEntry(2)},
+		{makeEntry(3), makeEntry(2)},
+		{makeEntry(4)},
+	}, func(index int, seq durable.Seq) {
+		if index != len(received) {
+			t.Errorf("receipt index = %d, want %d", index, len(received))
+		}
+		received = append(received, seq)
+		entry, err := store.Entry(ctx, 2)
+		if err != nil || entry == nil || entry.CommitSeq != seq {
+			t.Errorf("receipt published before its entry is durable: %+v, %v", entry, err)
+		}
+	})
+	if err != nil || result.Kind != durable.CommitRefused || result.Stored != 1 || result.Refused == nil ||
+		!slices.Equal(received, []durable.Seq{1}) {
+		t.Fatalf("commit = %+v, %v; receipts = %v", result, err, received)
+	}
+	if err := store.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close(ctx)
+	entries, err := reopened.ScanEntries(ctx, durable.EntryQuery{ConversationID: 1}, 10, nil)
+	if err != nil || len(entries.Items) != 1 || entries.Items[0].ID != 2 {
+		t.Fatalf("reopened entries = %+v, %v", entries, err)
+	}
+}
+
+func TestUserOldStateHistoryReadsFromCopy(t *testing.T) {
+	t.Parallel()
+	fixture := os.Getenv("DEX_LEGACY_ENGINE_FIXTURE")
+	if fixture == "" {
+		t.Skip("set DEX_LEGACY_ENGINE_FIXTURE to the T-211 legacy database")
+	}
+	data, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	store, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close(ctx)
+
+	type row struct {
+		id   durable.EntryID
+		role string
+		text string
+	}
+	query := durable.EntryQuery{ConversationID: 2, Order: new(durable.ScanAscending)}
+	var actual []row
+	var ids []durable.EntryID
+	var cursor durable.Cursor
+	for {
+		page, err := store.ScanEntries(ctx, query, 2, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range page.Items {
+			ids = append(ids, entry.ID)
+			for _, message := range entry.Model {
+				switch m := message.(type) {
+				case ai.UserMessage:
+					actual = append(actual, row{entry.ID, "user", string(m.Content.(ai.UserText))})
+				case ai.AssistantMessage:
+					actual = append(actual, row{entry.ID, "assistant", ai.ContentText(m.Content)})
+				}
+			}
+		}
+		if page.Next == nil {
+			break
+		}
+		cursor = *page.Next
+	}
+	want := []row{
+		{8, "user", "fixture first message"},
+		{12, "assistant", "echo: fixture first message"},
+		{13, "user", "fixture second message"},
+		{16, "assistant", "echo: fixture second message"},
+	}
+	if !slices.Equal(actual, want) || !slices.Equal(ids, []durable.EntryID{8, 11, 12, 13, 16}) {
+		t.Fatalf("old history = %+v, IDs = %v", actual, ids)
+	}
+	for i, request := range []string{"legacy-request-1", "legacy-request-2"} {
+		before, err := store.SubmissionByRequest(ctx, 2, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == nil || before.ID != []durable.SubmissionID{9, 14}[i] || before.Status != durable.SubmissionDone ||
+			before.Answer == nil || *before.Answer != []durable.EntryID{12, 16}[i] {
+			t.Fatalf("stored receipt for %s = %+v", request, before)
+		}
+		again, err := store.SubmissionByRequest(ctx, 2, request)
+		if err != nil || !reflect.DeepEqual(before, again) {
+			t.Fatalf("repeated stored receipt for %s = %+v, %v", request, again, err)
+		}
+	}
+}
+
+func TestUserRewindableDocumentChangesAndCopies(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.sqlite"), sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close(ctx)
+	source := durable.DocumentRecord{
+		ID: 2, Kind: "notes", History: durable.HistoryRewindable, Fork: durable.ForkAsOf,
+		Scope: durable.DocumentRecordScope{Kind: durable.ScopeConversation, ConversationID: 1},
+	}
+	dest := source
+	dest.ID, dest.Scope.ConversationID = 3, 4
+	result, err := store.Commit(ctx, [][]durable.StorageWrite{
+		{durable.DocumentCreateWrite{Record: source, Content: durable.DocumentContent{
+			Kind: durable.ContentBase, Version: 1, Value: durable.JSONObject{"note": "draft"},
+		}}},
+		{durable.DocumentChangeWrite{ID: source.ID, Content: durable.DocumentContent{
+			Kind: durable.ContentDelta, Version: 1, Ops: []durable.Op{{"s", []any{"note"}, "final"}},
+		}}},
+		{durable.DocumentCopyWrite{Record: dest, Source: durable.DocumentCopySource{ID: source.ID, At: durable.DocumentPoint{Seq: 1}}}},
+	}, nil)
+	if err != nil || result.Stored != 3 || result.Kind != durable.CommitStored {
+		t.Fatalf("commit = %+v, %v", result, err)
+	}
+	for _, want := range []struct {
+		id   durable.DocumentID
+		at   durable.DocumentPoint
+		note string
+	}{
+		{source.ID, durable.CurrentDocumentPoint, "final"},
+		{source.ID, durable.DocumentPoint{Seq: 1}, "draft"},
+		{dest.ID, durable.CurrentDocumentPoint, "draft"},
+	} {
+		got, err := store.Document(ctx, want.id, want.at)
+		if err != nil || got == nil || got.Value["note"] != want.note {
+			t.Fatalf("document %d at %+v = %+v, %v; want note %q", want.id, want.at, got, err, want.note)
+		}
+	}
+}
+
+func TestUserDatabaseFailureDoesNotPublishEarlierWrites(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	ctx := t.Context()
+	store, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close(ctx)
+
+	var receipts []durable.Seq
+	result, err := store.Commit(ctx, [][]durable.StorageWrite{
+		{durable.ConversationWrite{Value: durable.ConversationRecord{ID: 1}}},
+		{durable.TaskWrite{Value: durable.RawTask{
+			ID: 2, ConversationID: 1, Kind: "invalid",
+			State: durable.TaskState[durable.JSONValue, durable.JSONValue]{Status: "violates SQLite constraint"},
+		}}},
+	}, func(_ int, seq durable.Seq) { receipts = append(receipts, seq) })
+	if err == nil || result.Stored != 0 || len(receipts) != 0 {
+		t.Fatalf("commit = %+v, %v; receipts = %v", result, err, receipts)
+	}
+	if err := store.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close(ctx)
+	got, err := reopened.Conversation(ctx, 1)
+	if err != nil || got != nil {
+		t.Fatalf("reopened conversation = %+v, %v; want rolled-back write", got, err)
+	}
+}

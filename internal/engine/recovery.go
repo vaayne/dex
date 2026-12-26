@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	storage "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
+	"github.com/vaayne/dex/internal/durable"
+	storage "github.com/vaayne/dex/internal/durable/storage/sqlite/node"
 )
 
 // RecoveryState is how far native execution got with one input.
@@ -59,12 +59,12 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 	} else if err != nil {
 		return Recovered{}, err
 	}
-	store, err := storage.OpenNodeSqliteStorage(path, storage.NodeSqliteStorageOptions{})
+	store, err := storage.OpenNodeSqliteStorage(ctx, path, storage.SqliteStorageOptions{})
 	if err != nil {
 		return Recovered{}, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, store.Close(context.WithoutCancel(ctx))) }()
-	record, err := store.SubmissionByRequest(readCtx, durable.ConversationId(ref.ID), requestID)
+	record, err := store.SubmissionByRequest(readCtx, durable.ConversationID(ref.ID), requestID)
 	if err != nil {
 		return Recovered{}, err
 	}
@@ -94,7 +94,7 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 			return Recovered{}, errors.New("completed native input has no answer entry")
 		}
 		outcome.Answer = answerText(entry.Entry.Model)
-		runInputs, err := runInputIDsForAnswer(storeEntryScanner{ctx: readCtx, store: store}, durable.ConversationId(ref.ID), *record.Answer)
+		runInputs, err := runInputIDsForAnswer(storeEntryScanner{ctx: readCtx, store: store}, durable.ConversationID(ref.ID), *record.Answer)
 		if err != nil {
 			slog.Warn("resolve recovered run input membership", "agent", ref.BotID, "conversation", ref.ID, "answer_id", *record.Answer, "error", err)
 			runInputs = nil
@@ -113,6 +113,6 @@ func (s storeEntryScanner) ScanEntries(q durable.EntryQuery, limit int, cursor d
 	return s.store.ScanEntries(s.ctx, q, limit, cursor)
 }
 
-func (s storeEntryScanner) SubmissionByRequest(convID durable.ConversationId, reqID string) (*durable.SubmissionRecord, error) {
+func (s storeEntryScanner) SubmissionByRequest(convID durable.ConversationID, reqID string) (*durable.SubmissionRecord, error) {
 	return s.store.SubmissionByRequest(s.ctx, convID, reqID)
 }

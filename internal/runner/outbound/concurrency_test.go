@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -157,7 +157,7 @@ func TestUserRunnerCapsRawCallsAndSendsStartBeforeOutput(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if err := outbound.Serve(ctx, socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work})); err != nil {
+		if err := outbound.Serve(ctx, socket, node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: work})); err != nil {
 			t.Error(err)
 		}
 	}))

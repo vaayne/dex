@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	envnode "github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/mcptest"
 )
 
@@ -84,7 +84,7 @@ func TestUserProjectSkillsFollowTheConversationCwd(t *testing.T) {
 	}
 
 	// When the conversation's cwd is the repository, then the project level is the repository
-	env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: repo})
+	env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: repo})
 	prompt, err = section.Render(t.Context(), durable.PromptInput{Env: env})
 	if err != nil || prompt == nil || !strings.Contains(*prompt, "- lint: repo lint") || strings.Contains(*prompt, "workspace notes") {
 		t.Fatalf("repository prompt: %v %v", prompt, err)

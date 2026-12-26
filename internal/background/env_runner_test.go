@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/vaayne/dex/internal/background"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/runnertest"
 )

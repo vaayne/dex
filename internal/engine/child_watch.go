@@ -2,10 +2,8 @@ package engine
 
 import (
 	"context"
-	"sync"
 
-	"github.com/Pi-in-Go/PiG/chord"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 type childActivityWatch struct {
@@ -72,45 +70,24 @@ func (a *Bots) startActivityWatch(ctx context.Context, ref Ref, conversation har
 			}
 			return nil
 		}
-		if err := update(native.Value()); err != nil {
+		if err := update(native.Snapshot); err != nil {
 			cancel()
-			_, _ = native.Stop()
+			native.Close()
 			a.mu.Lock()
 			delete(a.activityWatches, ref)
 			close(owned.done)
 			a.mu.Unlock()
 			return nil, err
 		}
-		var delivery sync.Mutex
-		closed := false
-		native.Start(func(_ context.Context, call chord.WatchCall[harness.ConversationView]) error {
-			if call.Kind != chord.WatchCallValue {
-				cancel()
-				return call.Error
-			}
-			chord.DeliveryEntered()
-			delivery.Lock()
-			defer delivery.Unlock()
-			if closed {
-				return watchCtx.Err()
-			}
-			err := update(call.Value)
-			if err != nil {
-				cancel()
-			}
-			return err
-		})
 		go func() {
 			defer close(owned.done)
-			select {
-			case <-watchCtx.Done():
-			case <-native.Closed():
+			for value := range native.Changes {
+				if err := update(value); err != nil {
+					break
+				}
 			}
 			cancel()
-			_, _ = native.Stop()
-			delivery.Lock()
-			closed = true
-			delivery.Unlock()
+			native.Close()
 			a.mu.Lock()
 			delete(a.activity, ref)
 			if a.activityWatches[ref] == owned {

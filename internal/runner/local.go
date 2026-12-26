@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	envnode "github.com/vaayne/dex/internal/durable/env/node"
 )
 
 const localStamp = string(KindLocal)
@@ -111,7 +111,7 @@ func (h *localHandle) Env(ctx context.Context, cwd string, extraEnv map[string]s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{
+	return envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{
 		Cwd:      cmp.Or(cwd, h.workspace),
 		ShellEnv: maps.Clone(extraEnv),
 	}), nil

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable/env"
+	"github.com/vaayne/dex/internal/durable/env"
 )
 
 func TestUserGetsNotSupportedForE2BDirectoryFlush(t *testing.T) {
@@ -26,7 +26,7 @@ func TestUserGetsNotSupportedForRemoteFileSearch(t *testing.T) {
 	// Given remote environments without a search service.
 	for name, remote := range map[string]env.ExecutionEnv{
 		"e2b":    &e2bExecEnv{cwd: "/work"},
-		"runner": &runnerEnv{cwd: "/work", handle: &runnerHandle{}},
+		"runner": &runnerEnv{cwd: "/work"},
 	} {
 		// When completion requests a search below the working directory.
 		search, err := remote.OpenFileSearch(t.Context(), "dir", nil)

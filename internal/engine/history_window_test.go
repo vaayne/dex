@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 func TestUserKeepsToolResultsAcrossNativeHistoryWindow(t *testing.T) {
@@ -23,15 +23,15 @@ func TestUserKeepsToolResultsAcrossNativeHistoryWindow(t *testing.T) {
 	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		call := transcriptAssistant("")
 		call.Content = []ai.AssistantContentBlock{ai.ToolCall{ID: "window-tool", Name: "bash", Arguments: map[string]any{"command": "pwd"}}}
-		if _, err := tx.AppendEntry(conversation.Id(), durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{call}}); err != nil {
+		if _, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "pi.assistant", Model: []ai.Message{call}}); err != nil {
 			return nil, err
 		}
 		for range 120 {
-			if _, err := tx.AppendEntry(conversation.Id(), durable.EntryDraft{Kind: "test.progress"}); err != nil {
+			if _, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "test.progress"}); err != nil {
 				return nil, err
 			}
 		}
-		_, err := tx.AppendEntry(conversation.Id(), durable.EntryDraft{Kind: "pi.tool-result", Model: []ai.Message{ai.ToolResultMessage{
+		_, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "pi.tool-result", Model: []ai.Message{ai.ToolResultMessage{
 			ToolCallID: "window-tool", Content: []ai.ToolResultMessageContent{ai.TextContent{Text: "/workspace"}},
 		}}})
 		return nil, err

@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	envnode "github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner"
 )
 
@@ -60,7 +60,7 @@ func (h *isolatedHandle) Env(ctx context.Context, cwd string, extraEnv map[strin
 	}
 	merged := maps.Clone(h.baseEnv)
 	maps.Copy(merged, extraEnv)
-	base := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: cmp.Or(cwd, h.ws)})
+	base := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: cmp.Or(cwd, h.ws)})
 	return &isolatedExecEnv{ExecutionEnv: base, env: merged}, nil
 }
 

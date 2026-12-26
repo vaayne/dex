@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -20,7 +20,7 @@ func TestUserMemoryRecoversChangesAndRefreshesPrompt(t *testing.T) {
 	}
 	from := "dex:a/chat/one"
 	ext := repo.Extension("a", CLITools{}, vault.Snapshot{})
-	metadata := memoryContextExtension("a", CLITools{}, func(context.Context, durable.ConversationId) (string, error) { return from, nil })
+	metadata := memoryContextExtension("a", CLITools{}, func(context.Context, durable.ConversationID) (string, error) { return from, nil })
 	if err := os.WriteFile(filepath.Join(repo.Dir, "MEMORY.md"), []byte("remember today"), 0600); err != nil {
 		t.Fatal(err)
 	}

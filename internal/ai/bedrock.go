@@ -1,0 +1,249 @@
+package ai
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/aws/smithy-go/eventstream"
+)
+
+func BedrockConverseStreamAPI() *ProviderStreams {
+	return &ProviderStreams{Stream: streamBedrock, StreamSimple: streamBedrock}
+}
+
+func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
+	payload := JSONObject{}
+	var messages, tools []any
+	if system := GetCurrentSystemMessage(t.messages); system != nil {
+		if text := GetSystemMessageText(*system); text != "" {
+			payload["system"] = []any{JSONObject{"text": text}}
+		}
+		for _, tool := range system.ToolsAdded {
+			tools = append(tools, JSONObject{"toolSpec": JSONObject{"name": tool.Name, "description": tool.Description, "inputSchema": JSONObject{"json": tool.Parameters}}})
+		}
+	}
+	if len(tools) > 0 {
+		payload["toolConfig"] = JSONObject{"tools": tools}
+	}
+	config := JSONObject{}
+	if o.MaxTokens > 0 {
+		config["maxTokens"] = o.MaxTokens
+	}
+	if o.TemperatureSet {
+		config["temperature"] = o.Temperature
+	}
+	if len(config) > 0 {
+		payload["inferenceConfig"] = config
+	}
+	for _, message := range t.messages {
+		switch message := message.(type) {
+		case UserMessage:
+			var content []any
+			switch user := message.Content.(type) {
+			case UserText:
+				content = []any{JSONObject{"text": string(user)}}
+			case UserContentBlocks:
+				content = bedrockUserBlocks(user)
+			}
+			messages = appendAnthropic(messages, "user", content)
+		case AssistantMessage:
+			var content []any
+			for _, item := range message.Content {
+				switch item := item.(type) {
+				case TextContent:
+					content = append(content, JSONObject{"text": item.Text})
+				case ToolCall:
+					content = append(content, JSONObject{"toolUse": JSONObject{"toolUseId": item.ID, "name": item.Name, "input": item.Arguments}})
+				}
+			}
+			messages = appendAnthropic(messages, "assistant", content)
+		case ToolResultMessage:
+			status := "success"
+			if message.IsError {
+				status = "error"
+			}
+			messages = appendAnthropic(messages, "user", []any{JSONObject{"toolResult": JSONObject{"toolUseId": message.ToolCallID, "content": bedrockUserBlocks(message.Content), "status": status}}})
+		}
+	}
+	payload["messages"] = messages
+	region := cmp.Or(o.Region, o.Env["AWS_REGION"], o.Env["AWS_DEFAULT_REGION"], "us-east-1")
+	base := cmp.Or(model.ProviderMeta.BaseURL, "https://bedrock-runtime."+region+".amazonaws.com")
+	endpoint, err := url.JoinPath(base, "model", url.PathEscape(model.ID), "converse-stream")
+	if err != nil {
+		return nil, err
+	}
+	headers := map[string]string{}
+	bearer := cmp.Or(o.BearerToken, o.APIKey, o.Env["AWS_BEARER_TOKEN_BEDROCK"])
+	if bearer != "" && bearer != "none" {
+		headers["Authorization"] = "Bearer " + bearer
+	}
+	request, err := providerRequest(ctx, model, o, endpoint, "application/vnd.amazon.eventstream", payload, headers)
+	if err != nil {
+		return nil, err
+	}
+	if request.Header.Get("Authorization") == "" {
+		cred := aws.Credentials{AccessKeyID: o.Env["AWS_ACCESS_KEY_ID"], SecretAccessKey: o.Env["AWS_SECRET_ACCESS_KEY"], SessionToken: o.Env["AWS_SESSION_TOKEN"]}
+		if cred.AccessKeyID == "" || cred.SecretAccessKey == "" {
+			return nil, fmt.Errorf("bedrock credentials are unavailable")
+		}
+		raw, err := io.ReadAll(request.Body)
+		if err != nil {
+			return nil, err
+		}
+		request.Body = io.NopCloser(bytes.NewReader(raw))
+		sum := sha256.Sum256(raw)
+		if err := v4.NewSigner().SignHTTP(ctx, cred, request, hex.EncodeToString(sum[:]), "bedrock", region, time.Now()); err != nil {
+			return nil, err
+		}
+	}
+	return consumeProvider(ctx, model, o, request, func(reader io.Reader, w *streamWriter) error {
+		return readBedrock(ctx, model, o, reader, w)
+	}), nil
+}
+
+func bedrockUserBlocks(content []UserContentBlock) []any {
+	var blocks []any
+	for _, item := range content {
+		switch item := item.(type) {
+		case TextContent:
+			if item.Text != "" {
+				blocks = append(blocks, JSONObject{"text": item.Text})
+			}
+		case ImageContent:
+			blocks = append(blocks, JSONObject{"image": JSONObject{"format": strings.TrimPrefix(item.MimeType, "image/"), "source": JSONObject{"bytes": item.Data}}})
+		}
+	}
+	return blocks
+}
+
+func readBedrock(ctx context.Context, model *Model, o StreamOptions, reader io.Reader, w *streamWriter) error {
+	decoder := eventstream.NewDecoder()
+	type block struct {
+		index int
+		args  string
+		tool  bool
+	}
+	blocks := make(map[int]block)
+	for {
+		event, err := decoder.Decode(reader, nil)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var payload struct {
+			ContentBlockIndex int `json:"contentBlockIndex"`
+			Start             struct {
+				ToolUse *struct {
+					ToolUseID string `json:"toolUseId"`
+					Name      string `json:"name"`
+				} `json:"toolUse"`
+			} `json:"start"`
+			Delta struct {
+				Text      *string `json:"text"`
+				Reasoning *struct {
+					Text      string `json:"text"`
+					Signature string `json:"signature"`
+				} `json:"reasoningContent"`
+				ToolUse *struct {
+					Input string `json:"input"`
+				} `json:"toolUse"`
+			} `json:"delta"`
+			Stop  string `json:"stopReason"`
+			Usage struct {
+				Input      int `json:"inputTokens"`
+				Output     int `json:"outputTokens"`
+				Total      int `json:"totalTokens"`
+				CacheRead  int `json:"cacheReadInputTokens"`
+				CacheWrite int `json:"cacheWriteInputTokens"`
+			} `json:"usage"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			return err
+		}
+		if o.OnProviderStreamEvent != nil {
+			var value JSONObject
+			if err := json.Unmarshal(event.Payload, &value); err != nil {
+				return err
+			}
+			if err := o.OnProviderStreamEvent(ctx, value, model); err != nil {
+				return err
+			}
+		}
+		switch event.Headers.Get(":message-type") {
+		case eventstream.StringValue("exception"), eventstream.StringValue("error"):
+			return fmt.Errorf("%s", cmp.Or(payload.Message, "Bedrock stream failed"))
+		}
+		id := payload.ContentBlockIndex
+		switch event.Headers.Get(":event-type") {
+		case eventstream.StringValue("contentBlockStart"):
+			if tool := payload.Start.ToolUse; tool != nil {
+				blocks[id] = block{index: w.append(ToolCall{ID: tool.ToolUseID, Name: tool.Name}), tool: true}
+			}
+		case eventstream.StringValue("contentBlockDelta"):
+			item, found := blocks[id]
+			switch delta := payload.Delta; {
+			case delta.Text != nil:
+				if !found {
+					item = block{index: w.append(TextContent{})}
+					blocks[id] = item
+				}
+				if err := w.text(item.index, *delta.Text); err != nil {
+					return err
+				}
+			case delta.Reasoning != nil:
+				if !found {
+					item = block{index: w.append(ThinkingContent{})}
+					blocks[id] = item
+				}
+				if err := w.thinking(item.index, delta.Reasoning.Text); err != nil {
+					return err
+				}
+				if block, ok := w.message.Content[item.index].(ThinkingContent); ok {
+					block.ThinkingSignature += delta.Reasoning.Signature
+					w.message.Content[item.index] = block
+				}
+			case delta.ToolUse != nil:
+				if !found || !item.tool {
+					return fmt.Errorf("bedrock sent arguments for unknown tool")
+				}
+				item.args += delta.ToolUse.Input
+				blocks[id] = item
+				w.emit(ToolCallDeltaEvent{ContentIndex: item.index, Delta: delta.ToolUse.Input, Partial: w.snapshot()})
+			}
+		case eventstream.StringValue("contentBlockStop"):
+			if item, ok := blocks[id]; ok && item.tool {
+				if err := w.args(item.index, item.args); err != nil {
+					return err
+				}
+			}
+		case eventstream.StringValue("messageStop"):
+			w.message.RawStopReason = payload.Stop
+			switch payload.Stop {
+			case "max_tokens":
+				w.finish(StopReasonLength)
+			case "tool_use":
+				w.finish(StopReasonToolUse)
+			default:
+				w.finish(StopReasonStop)
+			}
+		case eventstream.StringValue("metadata"):
+			usage := payload.Usage
+			w.message.Usage = Usage{Input: usage.Input, Output: usage.Output, TotalTokens: usage.Total, CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite}
+		}
+	}
+}

@@ -4,10 +4,10 @@ import (
 	"context"
 	"slices"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 type ContextReport struct {
@@ -118,14 +118,14 @@ func (a *Bots) modelContextWindow(ctx context.Context, botID string, ref ModelRe
 // Read the original messages, including those before the active head and those
 // with no display item. A tool round contributes usage to the same user turn.
 func readSessionUsage(ctx context.Context, c harness.Conversation, active durable.ContextView, out *ContextReport) error {
-	var tail durable.EntryId
+	var tail durable.EntryID
 	for _, entry := range active.Entries {
-		tail = max(tail, entry.Id)
+		tail = max(tail, entry.ID)
 	}
 	if tail == 0 {
 		return nil
 	}
-	query := durable.EntryQuery{Order: new(durable.ScanAscending), MaxEntryId: &tail}
+	query := durable.EntryQuery{Order: new(durable.ScanAscending), MaxEntryID: &tail}
 	var cursor durable.Cursor
 	var turn TurnUsage
 	open, measured, failed := false, false, false
@@ -188,7 +188,7 @@ func cliCompacted(entry durable.EntryRecord) bool {
 	if entry.Kind != compactionNoteKind {
 		return false
 	}
-	note, err := durable.FromJsonValue[compactionNote](entry.Data)
+	note, err := durable.FromJSONValue[compactionNote](entry.Data)
 	return err == nil && note.Outcome == ""
 }
 

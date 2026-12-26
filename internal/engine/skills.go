@@ -16,11 +16,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
-	"github.com/Pi-in-Go/PiG/durable/tools"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	envnode "github.com/vaayne/dex/internal/durable/env/node"
+	"github.com/vaayne/dex/internal/durable/tools"
 	"github.com/vaayne/dex/internal/runner"
 )
 
@@ -276,11 +276,10 @@ func (a *botExtensions) skillExtension(cliTools CLITools, envs *environments, bu
 		return &sessionPromptEnv{ExecutionEnv: env, files: target.Files}, nil
 	}
 	list := &durable.ToolRegistration{
-		Name:        "skill_list",
-		Description: "List read-only built-in skills and managed Dex and Bot skills, including overrides and warnings.",
-		Parameters:  skillObject([]string{}, map[string]any{}),
-		Replay:      durable.ReplaySafe,
-		Execute: func(ctx context.Context, _ any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+		Name: "skill_list", Description: "List read-only built-in skills and managed Dex and Bot skills, including overrides and warnings.", Parameters: skillObject([]string{}, map[string]any{}),
+
+		Replay: durable.ReplaySafe,
+		Execute: func(ctx context.Context, _ any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 			target := a
 			if bound, ok := api.Env().(*sessionPromptEnv); ok {
 				target = bound.files
@@ -330,8 +329,8 @@ func (a *botExtensions) wrapSkillFileTool(builtins builtinSkillStore, base *dura
 	} else {
 		t.StructuredOutputSchema = skillPathSchema()
 	}
-	t.Execute = func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-		args, err := durable.FromJsonValue[map[string]any](raw)
+	t.Execute = func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+		args, err := durable.FromJSONValue[map[string]any](raw)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
@@ -369,8 +368,8 @@ func (a *botExtensions) wrapSkillFileTool(builtins builtinSkillStore, base *dura
 				}
 			}
 			absolute := filepath.Join(dir, filepath.FromSlash(rel))
-			env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: dir})
-			result, err := base.Execute(ctx, args, memoryToolAPI{ToolExecutionApi: api, env: confinedFileEnv{env, absolute}})
+			env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: dir})
+			result, err := base.Execute(ctx, args, memoryToolAPI{ToolExecutionAPI: api, env: confinedFileEnv{env, absolute}})
 			if err == nil && !isToolError(result) && mode != "" {
 				err = os.Chmod(absolute, os.FileMode(perm))
 			}
@@ -398,7 +397,7 @@ func isToolError(result durable.ToolExecutionResult) bool {
 	return result.IsError != nil && *result.IsError
 }
 
-func (a *botExtensions) syncSkillResult(ctx context.Context, api durable.ToolExecutionApi, scope, dir, rel string) (durable.ToolExecutionResult, error) {
+func (a *botExtensions) syncSkillResult(ctx context.Context, api durable.ToolExecutionAPI, scope, dir, rel string) (durable.ToolExecutionResult, error) {
 	if a.onSkillChange != nil {
 		a.onSkillChange(scope)
 	}

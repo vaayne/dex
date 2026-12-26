@@ -15,21 +15,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/chord"
-	"github.com/Pi-in-Go/PiG/codemode"
-	"github.com/Pi-in-Go/PiG/durable"
-	durablecode "github.com/Pi-in-Go/PiG/durable/codemode"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/harness"
-	storage "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/codemode"
+	"github.com/vaayne/dex/internal/durable"
+	durablecode "github.com/vaayne/dex/internal/durable/codemode"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/durable/harness"
+	storage "github.com/vaayne/dex/internal/durable/storage/sqlite/node"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/vault"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
-
-var configureReporter sync.Once
 
 var botIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
@@ -94,7 +91,7 @@ type Bots struct {
 	activity            map[Ref]*activityRecord
 	activityWatches     map[Ref]*childActivityWatch // one watch shared by live submissions
 	opening             map[string]*botOpening
-	recovering          map[string]map[durable.ConversationId]bool
+	recovering          map[string]map[durable.ConversationID]bool
 	recoveryWithdrawals map[string][]RecoveryWithdrawal
 	serial              map[Ref]chan struct{}
 	paused, closed      bool
@@ -112,9 +109,6 @@ type Bots struct {
 }
 
 func New(config Config) (*Bots, error) {
-	configureReporter.Do(func() {
-		chord.SetUncaughtErrorReporter(func(err error) { slog.Error("uncaught execution listener error", "error", err) })
-	})
 	if config.DataDir == "" {
 		return nil, fmt.Errorf("%w: data directory is required", ErrInvalidInput)
 	}
@@ -137,7 +131,7 @@ func New(config Config) (*Bots, error) {
 	if err != nil {
 		return nil, err
 	}
-	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationId]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
+	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationID]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.cliRunners = config.CLIRunners
 	bots.Catalog.modelsDev = newModelsDevStore(config.DataDir, config.ModelsDevURL, config.FakeModel)
@@ -289,9 +283,9 @@ func (a *Bots) Recover(ctx context.Context, refs []Ref, withdrawals ...RecoveryW
 	for _, ref := range refs {
 		key := ref.BotID
 		if a.recovering[key] == nil {
-			a.recovering[key] = map[durable.ConversationId]bool{}
+			a.recovering[key] = map[durable.ConversationID]bool{}
 		}
-		a.recovering[key][durable.ConversationId(ref.ID)] = true
+		a.recovering[key][durable.ConversationID(ref.ID)] = true
 	}
 	return nil
 }
@@ -379,7 +373,7 @@ func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpe
 	withdrawals := a.recoveryWithdrawals[botID]
 	a.mu.Unlock()
 	for _, w := range withdrawals {
-		conversation, err := resource.harness.Conversation(ctx, durable.ConversationId(w.Ref.ID))
+		conversation, err := resource.harness.Conversation(ctx, durable.ConversationID(w.Ref.ID))
 		if err != nil {
 			return nil, err
 		}
@@ -389,7 +383,7 @@ func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpe
 			}
 		}
 	}
-	isolated := map[durable.ConversationId]bool{}
+	isolated := map[durable.ConversationID]bool{}
 	for {
 		a.mu.Lock()
 		if a.closed {
@@ -400,7 +394,7 @@ func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpe
 			a.mu.Unlock()
 			return nil, err
 		}
-		pending := map[durable.ConversationId]bool{}
+		pending := map[durable.ConversationID]bool{}
 		for id := range a.recovering[botID] {
 			if !isolated[id] {
 				pending[id] = true
@@ -480,7 +474,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		return nil, err
 	}
 	files.trySyncSkills(ctx, nil, true)
-	session := func(ctx context.Context, id durable.ConversationId) (sessionEnv, error) {
+	session := func(ctx context.Context, id durable.ConversationID) (sessionEnv, error) {
 		return envs.session(ctx, int64(id))
 	}
 	files.sessionPrompts = true
@@ -514,7 +508,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		loaded.Extension, a.memory.Extension(botID, cliTools, loaded.Vault),
 		{Name: "project-context", Sections: []*durable.PromptSection{files.projectSection()}},
 		runnerCoding,
-		memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
+		memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationID) (string, error) {
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
 		}),
 		{Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
@@ -537,7 +531,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 	}
-	store, err := storage.OpenNodeSqliteStorage(filepath.Join(dir, "state.sqlite"), storage.NodeSqliteStorageOptions{})
+	store, err := storage.OpenNodeSqliteStorage(ctx, filepath.Join(dir, "state.sqlite"), storage.SqliteStorageOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -556,17 +550,17 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		return nil, err
 	}
 	cli := cliCatalog{tools: cliTools, defaults: extensions, registry: registry.Snapshot()}
-	h, err := harness.OpenHarness(ctx, store, harness.HarnessOptions{
+	h, err := harness.OpenHarness(ctx, store, harness.Options{
 		Models: a.modelsFor(botID, store), Registry: registry,
-		Settings: func() *harness.HarnessSettings {
-			return &harness.HarnessSettings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
+		Settings: func() *harness.Settings {
+			return &harness.Settings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 		},
 		Env: func(envCtx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
-			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationId)
+			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationID)
 			if err != nil || hasCLIExtension(agent) || storedEventExtension(agent) != "" {
 				return nil, err
 			}
-			s, err := envs.session(envCtx, int64(target.ConversationId))
+			s, err := envs.session(envCtx, int64(target.ConversationID))
 			if err != nil {
 				return nil, err
 			}
@@ -578,7 +572,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			if err != nil {
 				return nil, err
 			}
-			return &sessionPromptEnv{ExecutionEnv: exec, files: s.Files, botID: botID, conversation: target.ConversationId}, nil
+			return &sessionPromptEnv{ExecutionEnv: exec, files: s.Files, botID: botID, conversation: target.ConversationID}, nil
 		},
 		OnReport: func(report durable.Report) {
 			slog.Error("bot execution", "agent", botID, "type", report.Kind, "error", report.Error)
@@ -591,7 +585,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 }
 
 // Withdrawal and abort marks commit before the paused Harness can run saved work.
-func isolateConversations(ctx context.Context, h harness.Harness, isolated map[durable.ConversationId]bool) error {
+func isolateConversations(ctx context.Context, h harness.Harness, isolated map[durable.ConversationID]bool) error {
 	for id := range isolated {
 		conversation, err := h.Conversation(ctx, id)
 		if err == nil && conversation != nil {
@@ -606,8 +600,8 @@ func isolateConversations(ctx context.Context, h harness.Harness, isolated map[d
 		return err
 	}
 	for _, task := range state.Tasks {
-		if isolated[task.Record.ConversationId] {
-			if _, err := h.AbortTask(ctx, task.Record.Id); err != nil {
+		if isolated[task.Record.ConversationID] {
+			if _, err := h.AbortTask(ctx, task.Record.ID); err != nil {
 				return err
 			}
 		}
@@ -623,7 +617,7 @@ func (a *Bots) conversation(ctx context.Context, ref Ref) (harness.Conversation,
 	if err != nil {
 		return nil, err
 	}
-	conversation, err := h.Conversation(ctx, durable.ConversationId(ref.ID))
+	conversation, err := h.Conversation(ctx, durable.ConversationID(ref.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -637,7 +631,7 @@ func botChange(options Options) harness.AgentChange {
 	if options.CLI {
 		return cliChange(options.Model)
 	}
-	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string](), Compaction: harness.Cleared[durable.CompactionSettings]()}
+	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelID: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string](), Compaction: harness.Cleared[durable.CompactionSettings]()}
 	if options.Cwd != "" {
 		change.Cwd = harness.SetTo(options.Cwd)
 	}
@@ -682,7 +676,7 @@ func (a *Bots) Create(ctx context.Context, botID string, options Options) (Ref, 
 	if err != nil {
 		return Ref{}, err
 	}
-	return Ref{BotID: botID, ID: int64(conversation.Id())}, nil
+	return Ref{BotID: botID, ID: int64(conversation.ID())}, nil
 }
 
 // Fork copies the committed history of ref into a new native conversation, which keeps the
@@ -704,7 +698,7 @@ func (a *Bots) Fork(ctx context.Context, ref Ref, entryID int64, before bool, mo
 	// Entries lists the history newest first, so the first entry up to an ID is that entry when
 	// the conversation can see it.
 	latest := func(id int64) (*durable.EntryRecord, error) {
-		page, err := conversation.Entries(ctx, durable.EntryQuery{MaxEntryId: new(durable.EntryId(id))}, 1, nil)
+		page, err := conversation.Entries(ctx, durable.EntryQuery{MaxEntryID: new(durable.EntryID(id))}, 1, nil)
 		if err != nil || len(page.Items) == 0 {
 			return nil, err
 		}
@@ -721,7 +715,7 @@ func (a *Bots) Fork(ctx context.Context, ref Ref, entryID int64, before bool, mo
 			}
 			for _, e := range page.Items {
 				if finishedAnswer(e) {
-					entryID = int64(e.Id)
+					entryID = int64(e.ID)
 					break scan
 				}
 			}
@@ -735,16 +729,16 @@ func (a *Bots) Fork(ctx context.Context, ref Ref, entryID int64, before bool, mo
 	if err != nil {
 		return Ref{}, false, err
 	}
-	if entry == nil || int64(entry.Id) != entryID {
+	if entry == nil || int64(entry.ID) != entryID {
 		return Ref{}, false, fmt.Errorf("%w: entry %d is not in this chat", ErrInvalidInput, entryID)
 	}
-	at := entry.Id
+	at := entry.ID
 	if before {
 		previous, err := latest(entryID - 1)
 		if err != nil || previous == nil {
 			return Ref{}, false, err
 		}
-		at = previous.Id
+		at = previous.ID
 	} else if !finishedAnswer(*entry) {
 		return Ref{}, false, fmt.Errorf("%w: a fork must start from a finished answer", ErrInvalidInput)
 	}
@@ -763,19 +757,19 @@ func (a *Bots) Fork(ctx context.Context, ref Ref, entryID int64, before bool, mo
 		return Ref{}, false, err
 	}
 	if m.Text != "" {
-		data, err := durable.ToJsonValue(runnerMove{From: m.From})
+		data, err := durable.ToJSONValue(runnerMove{From: m.From})
 		if err != nil {
 			return Ref{}, false, err
 		}
 		// The copy has no owner yet, so no input can come before the notice.
 		_, err = copied.Commit(ctx, func(tx durable.Tx) (any, error) {
-			return tx.AppendEntry(copied.Id(), durable.EntryDraft{Kind: runnerNoticeKind, Data: data, Model: []ai.Message{ai.UserMessage{Content: ai.UserText(m.Text), Timestamp: time.Now().UnixMilli()}}})
+			return tx.AppendEntry(copied.ID(), durable.EntryDraft{Kind: runnerNoticeKind, Data: data, Model: []ai.Message{ai.UserMessage{Content: ai.UserText(m.Text), Timestamp: time.Now().UnixMilli()}}})
 		})
 		if err != nil {
 			return Ref{}, false, err
 		}
 	}
-	return Ref{BotID: ref.BotID, ID: int64(copied.Id())}, true, nil
+	return Ref{BotID: ref.BotID, ID: int64(copied.ID())}, true, nil
 }
 
 // Move is the environment change at a fork. From is the environment that the copied history last
@@ -796,11 +790,11 @@ type runnerMove struct {
 // excludedMove returns the environment that the history up to at last ran in, when a later
 // environment notice of the conversation is not in that history. The oldest such notice tells it.
 // It returns "" when the history ran in the environment of the conversation.
-func excludedMove(ctx context.Context, conversation harness.Conversation, at durable.EntryId) (string, error) {
+func excludedMove(ctx context.Context, conversation harness.Conversation, at durable.EntryID) (string, error) {
 	ranIn := ""
 	var cursor durable.Cursor
 	for {
-		page, err := conversation.Entries(ctx, durable.EntryQuery{MinEntryId: new(at + 1)}, 100, cursor)
+		page, err := conversation.Entries(ctx, durable.EntryQuery{MinEntryID: new(at + 1)}, 100, cursor)
 		if err != nil {
 			return "", err
 		}
@@ -808,9 +802,9 @@ func excludedMove(ctx context.Context, conversation harness.Conversation, at dur
 			if e.Kind != runnerNoticeKind {
 				continue
 			}
-			notice, err := durable.FromJsonValue[runnerMove](e.Data)
+			notice, err := durable.FromJSONValue[runnerMove](e.Data)
 			if err != nil {
-				return "", fmt.Errorf("environment notice %d: %w", e.Id, err)
+				return "", fmt.Errorf("environment notice %d: %w", e.ID, err)
 			}
 			ranIn = notice.From
 		}
@@ -841,12 +835,12 @@ func finishedAnswer(entry durable.EntryRecord) bool {
 
 func (a *Bots) checkIdle(ctx context.Context, conversation harness.Conversation) error {
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		return nil, checkIdleIn(tx, conversation.Id())
+		return nil, checkIdleIn(tx, conversation.ID())
 	})
 	return err
 }
 
-func checkIdleIn(tx durable.Tx, id durable.ConversationId) error {
+func checkIdleIn(tx durable.Tx, id durable.ConversationID) error {
 	live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
 	if err != nil {
 		return err
@@ -888,7 +882,7 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 	var existing *durable.SubmissionRecord
 	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		var err error
-		existing, err = tx.SubmissionByRequest(conversation.Id(), requestID)
+		existing, err = tx.SubmissionByRequest(conversation.ID(), requestID)
 		return nil, err
 	})
 	if err != nil {
@@ -903,7 +897,7 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 	if handoff != "" {
 		entry.Model = []ai.Message{ai.UserMessage{Content: ai.UserText(handoff), Timestamp: time.Now().UnixMilli()}}
 	}
-	submission, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeWrite, RequestId: &requestID, Entry: &entry})
+	submission, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeWrite, RequestID: &requestID, Entry: &entry})
 	if err != nil {
 		return err
 	}
@@ -930,8 +924,8 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
 		return nil, err
 	}
-	native, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
-	if _, ok := errors.AsType[*durable.ConversationBusy](err); ok {
+	native, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestID: &requestID})
+	if _, ok := errors.AsType[*durable.ConversationBusyError](err); ok {
 		return nil, errors.Join(ErrBusy, err)
 	}
 	if err != nil {
@@ -965,16 +959,16 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	if err != nil {
 		return err
 	}
-	var id durable.TaskId
+	var id durable.TaskID
 	if requestID == "" {
 		var keep *string
 		if instructions != "" {
 			keep = &instructions
 		}
-		id, err = conversation.Compact(ctx, keep)
+		id, err = conversation.Compact(ctx, &harness.CompactionInput{Reason: durable.CompactionManual, Instructions: keep})
 	} else {
 		var admission compactAdmission
-		admission, err = compactOnce(ctx, conversation, durable.ConversationId(ref.ID), requestID, instructions, input.BeforeAdmission)
+		admission, err = compactOnce(ctx, conversation, durable.ConversationID(ref.ID), requestID, instructions, input.BeforeAdmission)
 		id = admission.id
 		if err == nil && !admission.created {
 			return nil
@@ -1004,7 +998,7 @@ type compactionNote struct {
 // noteCompaction waits for a manual compaction and records an outcome that leaves no summary.
 // The note is a write submission, so during a run it joins at the next boundary. A process
 // restart before the task ends loses the note; the compaction itself still completes.
-func noteCompaction(ctx context.Context, h harness.Harness, conversation harness.Conversation, id durable.TaskId) error {
+func noteCompaction(ctx context.Context, h harness.Harness, conversation harness.Conversation, id durable.TaskID) error {
 	settled, err := h.WaitForTask(ctx, id)
 	if err != nil {
 		return err
@@ -1019,17 +1013,17 @@ func noteCompaction(ctx context.Context, h harness.Harness, conversation harness
 		if outcome.Result == nil {
 			return fmt.Errorf("compaction task %d completed without a result", id)
 		}
-		result, err := durable.FromJsonValue[harness.CompactionResult](*outcome.Result)
+		result, err := durable.FromJSONValue[harness.CompactionResult](*outcome.Result)
 		if err != nil {
 			return err
 		}
-		if result.EntryId != nil {
+		if result.EntryID != nil {
 			return nil
 		}
-		if result.SubmissionId != nil {
+		if result.SubmissionID != nil {
 			// A busy chat places the summary at the next boundary. A reset or another summary placed
 			// before it makes it stale, and nothing else would tell the user.
-			placed, err := waitSubmission(ctx, h, *result.SubmissionId)
+			placed, err := waitSubmission(ctx, h, *result.SubmissionID)
 			if err != nil || placed.Status == durable.SubmissionDone {
 				return err
 			}
@@ -1056,16 +1050,16 @@ func noteCompaction(ctx context.Context, h harness.Harness, conversation harness
 			note.Error = outcome.Error.Message
 		}
 	}
-	data, err := durable.ToJsonValue(note)
+	data, err := durable.ToJSONValue(note)
 	if err != nil {
 		return err
 	}
 	requestID := fmt.Sprintf("dex.compaction:%d", id)
-	_, err = conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeWrite, RequestId: &requestID, Entry: &durable.EntryDraft{Kind: compactionNoteKind, Data: data}})
+	_, err = conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeWrite, RequestID: &requestID, Entry: &durable.EntryDraft{Kind: compactionNoteKind, Data: data}})
 	return err
 }
 
-func waitSubmission(ctx context.Context, h harness.Harness, id durable.SubmissionId) (durable.SettledSubmissionRecord, error) {
+func waitSubmission(ctx context.Context, h harness.Harness, id durable.SubmissionID) (durable.SettledSubmissionRecord, error) {
 	submission, err := h.Submission(ctx, id)
 	if err != nil {
 		return durable.SettledSubmissionRecord{}, err
@@ -1084,10 +1078,10 @@ func (a *Bots) beginSessionStop(ref Ref) error {
 	a.trackLocked(key)
 	if a.resources[key] == nil || a.opening[key] != nil {
 		if a.recovering[key] == nil {
-			a.recovering[key] = map[durable.ConversationId]bool{}
+			a.recovering[key] = map[durable.ConversationID]bool{}
 		}
 		// Opening must isolate stored work before Harness.Resume can start it.
-		a.recovering[key][durable.ConversationId(ref.ID)] = true
+		a.recovering[key][durable.ConversationID(ref.ID)] = true
 	}
 	return nil
 }
@@ -1098,7 +1092,7 @@ func (a *Bots) stopSession(ctx context.Context, ref Ref, conversation harness.Co
 	if err := withdrawQueuedInputs(bounded, conversation); err != nil {
 		return err
 	}
-	if err := conversation.Abort(bounded, &durable.ConversationAbortOptions{Background: true}); err != nil {
+	if _, err := conversation.Abort(bounded, &durable.ConversationAbortOptions{Background: true}); err != nil {
 		return err
 	}
 	return a.dropQueuedSummaries(bounded, ref, conversation)
@@ -1108,9 +1102,9 @@ func (a *Bots) stopSession(ctx context.Context, ref Ref, conversation harness.Co
 // writes for the next run, so a summary made during the stopped run would wait for the next
 // message and hold off maintenance until then. The compaction note reports the drop.
 func (a *Bots) dropQueuedSummaries(ctx context.Context, ref Ref, conversation harness.Conversation) error {
-	var queue *harness.InboxState
+	var queue harness.InboxState
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.Id())
+		inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.ID())
 		if err != nil {
 			return nil, err
 		}
@@ -1124,15 +1118,15 @@ func (a *Bots) dropQueuedSummaries(ctx context.Context, ref Ref, conversation ha
 	if err != nil {
 		return err
 	}
-	id := conversation.Id()
+	id := conversation.ID()
 	for _, item := range queue.Items {
 		if item.Mode != harness.InboxWrite || item.Entry == nil {
 			continue
 		}
-		if kind, _ := item.Entry.Get("kind"); kind != durable.CompactionEntry.Kind {
+		if kind, _ := item.Entry["kind"]; kind != durable.CompactionEntry.Kind {
 			continue
 		}
-		if _, err := h.AbortSubmission(ctx, item.Id, &id); err != nil {
+		if _, err := h.AbortSubmission(ctx, item.ID, &id); err != nil {
 			return err
 		}
 	}
@@ -1142,7 +1136,7 @@ func (a *Bots) dropQueuedSummaries(ctx context.Context, ref Ref, conversation ha
 // Queue settlement and passive display entries commit together before recovery resumes.
 func withdrawQueuedInputs(ctx context.Context, conversation harness.Conversation) error {
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.Id())
+		inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.ID())
 		if err != nil {
 			return nil, err
 		}
@@ -1150,7 +1144,7 @@ func withdrawQueuedInputs(ctx context.Context, conversation harness.Conversation
 		if err != nil {
 			return nil, err
 		}
-		if err := harness.WithdrawQueuedInputsFor(tx, conversation.Id(), "aborted"); err != nil {
+		if err := harness.WithdrawQueuedInputsFor(tx, conversation.ID(), "aborted"); err != nil {
 			return nil, err
 		}
 		for _, item := range queue.Items {
@@ -1159,7 +1153,7 @@ func withdrawQueuedInputs(ctx context.Context, conversation harness.Conversation
 			}
 			input := inputMetadata{Reason: "aborted"}
 			if item.Entry != nil {
-				data, _ := item.Entry.Get("data")
+				data, _ := item.Entry["data"]
 				encoded, err := json.Marshal(data)
 				if err != nil {
 					return nil, err
@@ -1167,16 +1161,16 @@ func withdrawQueuedInputs(ctx context.Context, conversation harness.Conversation
 				if err := json.Unmarshal(encoded, &input); err != nil {
 					return nil, err
 				}
-				rawKind, _ := item.Entry.Get("kind")
+				rawKind, _ := item.Entry["kind"]
 				kind, _ := rawKind.(string)
 				input.Kind = inputKindForEntry(kind, input)
 				input.Reason = "aborted"
 			}
-			data, err := durable.ToJsonValue(input)
+			data, err := durable.ToJSONValue(input)
 			if err != nil {
 				return nil, err
 			}
-			if _, err := tx.AppendEntry(conversation.Id(), durable.EntryDraft{Kind: "dex.withdrawn", Data: data}); err != nil {
+			if _, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "dex.withdrawn", Data: data}); err != nil {
 				return nil, err
 			}
 		}

@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
 )
 
 const (
@@ -56,7 +56,7 @@ func (e *e2bExecEnv) renew(ctx context.Context, sbID string) {
 
 var _ durableenv.ExecutionEnv = (*e2bExecEnv)(nil)
 
-func (e *e2bExecEnv) Id() string { return e.id } //nolint:revive // implements durableenv.FileSystem.Id
+func (e *e2bExecEnv) ID() string { return e.id } //nolint:revive // implements durableenv.FileSystem.Id
 
 func (e *e2bExecEnv) Cwd() string {
 	e.cwdMu.RLock()

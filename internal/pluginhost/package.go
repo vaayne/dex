@@ -11,9 +11,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/schema"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/schema"
 )
 
 const (

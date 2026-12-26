@@ -7,8 +7,8 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 // AskUserArgs is the input of the ask_user tool.
@@ -45,12 +45,13 @@ func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Contex
 	}
 	native := &durable.ToolRegistration{
 		Name: "ask_user", Description: description, Parameters: schema,
+
 		Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			if ask == nil {
 				return durable.ToolExecutionResult{}, errors.New("question service is unavailable")
 			}
-			args, err := durable.FromJsonValue[AskUserArgs](raw)
+			args, err := durable.FromJSONValue[AskUserArgs](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}

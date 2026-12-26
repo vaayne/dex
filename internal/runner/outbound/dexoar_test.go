@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/durable/env/node"
 )
 
 func connectWithDexOAR(t *testing.T, oarCfg dexoar.Config) (*Client, <-chan struct{}) {
@@ -49,7 +49,7 @@ func connectWithDexOAR(t *testing.T, oarCfg dexoar.Config) (*Client, <-chan stru
 		t.Fatal(err)
 	}
 	work := t.TempDir()
-	local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work})
+	local := node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: work})
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)

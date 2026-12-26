@@ -8,8 +8,8 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 // NotifyUserArgs is the input of the notify_user tool.
@@ -84,9 +84,11 @@ func notifyUserTool(botID string, cli engine.CLITools, tools OutboxTools) *durab
 		return "Queued via Outbox: " + string(data), err
 	}
 	native := &durable.ToolRegistration{
-		Name: "notify_user", Description: description, Parameters: schema, Replay: durable.ReplaySafe,
+		Name: "notify_user", Description: description, Parameters: schema,
+
+		Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
-			args, err := durable.FromJsonValue[NotifyUserArgs](raw)
+			args, err := durable.FromJSONValue[NotifyUserArgs](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -140,7 +142,7 @@ func ChildOutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) 
 		if tools.ReportParent == nil {
 			return durable.ToolExecutionResult{}, errors.New("parent reporting is unavailable")
 		}
-		args, err := durable.FromJsonValue[ReportParentArgs](raw)
+		args, err := durable.FromJSONValue[ReportParentArgs](raw)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
@@ -176,6 +178,7 @@ func ChildOutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) 
 	}
 	report := &durable.ToolRegistration{
 		Name: "session_report", Description: description, Parameters: schema,
+
 		Replay:  durable.ReplaySafe,
 		Execute: engine.BindTool(botID, execute),
 	}

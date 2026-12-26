@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	"github.com/vaayne/dex/internal/durable"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
 )
 
 func withinSkillPath(base, target string) bool {
@@ -73,9 +73,9 @@ func (e skillProtectedEnv) AbsolutePath(ctx context.Context, raw string) (string
 
 func protectSkillTool(tool *durable.ToolRegistration) {
 	execute := tool.Execute
-	tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+	tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 		if bound, ok := api.Env().(*sessionPromptEnv); ok {
-			api = memoryToolAPI{ToolExecutionApi: api, env: skillProtectedEnv{bound}}
+			api = memoryToolAPI{ToolExecutionAPI: api, env: skillProtectedEnv{bound}}
 		}
 		return execute(ctx, args, api)
 	}

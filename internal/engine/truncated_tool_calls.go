@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 func truncatedNotice(m ai.AssistantMessage) string {
@@ -71,7 +71,7 @@ func rewriteTruncatedToolResults(messages []ai.Message) ([]ai.Message, bool) {
 func truncatedToolCallsExtension() *durable.Extension {
 	return &durable.Extension{Name: "dex-truncated-tool-calls", Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
-			BeforeRequest: func(_ context.Context, request harness.GenerationRequest, _ harness.HookApi) (*harness.GenerationRequest, error) {
+			BeforeRequest: func(_ context.Context, request harness.GenerationRequest, _ harness.HookAPI) (*harness.GenerationRequest, error) {
 				messages, changed := rewriteTruncatedToolResults(request.Messages)
 				if !changed {
 					return nil, nil

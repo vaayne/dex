@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 func TestUserNativeTranscriptSubscriptionsAndHistory(t *testing.T) {
@@ -145,9 +145,9 @@ func transcriptBots(t *testing.T) (*Bots, Ref, harness.Conversation) {
 	return bots, ref, conversation
 }
 
-func appendEntry(tx durable.Tx, conversation harness.Conversation, kind string, msg ai.Message) (durable.EntryId, error) {
-	entry, err := tx.AppendEntry(conversation.Id(), durable.EntryDraft{Kind: kind, Model: []ai.Message{msg}})
-	return entry.Id, err
+func appendEntry(tx durable.Tx, conversation harness.Conversation, kind string, msg ai.Message) (durable.EntryID, error) {
+	entry, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: kind, Model: []ai.Message{msg}})
+	return entry.ID, err
 }
 
 func TestUserWatchShowsRecentTurnsAndPagesTheRest(t *testing.T) {
@@ -156,7 +156,7 @@ func TestUserWatchShowsRecentTurnsAndPagesTheRest(t *testing.T) {
 	ctx := t.Context()
 	bots, ref, conversation := transcriptBots(t)
 	user := ai.UserMessage{Content: ai.UserText("hello")}
-	starts := []durable.EntryId{}
+	starts := []durable.EntryID{}
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		for turn := range 25 {
 			id, err := appendEntry(tx, conversation, "pi.user", user)
@@ -209,7 +209,7 @@ func TestUserWatchShowsRecentTurnsAndPagesTheRest(t *testing.T) {
 	}
 	// When a later compaction keeps a short context, a new reader gets all of it.
 	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		_, err := tx.AppendEntry(conversation.Id(), durable.EntryDraft{Kind: "pi.compaction", Head: &starts[23]})
+		_, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "pi.compaction", Head: &starts[23]})
 		return nil, err
 	})
 	if err != nil {
@@ -283,7 +283,7 @@ func TestUserOpensLongToolOutputAndThought(t *testing.T) {
 	bots, ref, conversation := transcriptBots(t)
 	long := strings.Repeat("x", detailLimit+1)
 	thought := "Plan the check\n" + long
-	var callEntry durable.EntryId
+	var callEntry durable.EntryID
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		if _, err := appendEntry(tx, conversation, "pi.user", ai.UserMessage{Content: ai.UserText("check")}); err != nil {
 			return nil, err
@@ -393,7 +393,7 @@ func TestUserStopKeepsToolOutputAcrossHistory(t *testing.T) {
 			// Given finished turns and a tool result after withdrawn queued inputs.
 			ctx := t.Context()
 			bots, ref, conversation := transcriptBots(t)
-			var resultID durable.EntryId
+			var resultID durable.EntryID
 			_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 				for range 25 {
 					if _, err := appendEntry(tx, conversation, "pi.user", ai.UserMessage{Content: ai.UserText("earlier")}); err != nil {
@@ -412,11 +412,11 @@ func TestUserStopKeepsToolOutputAcrossHistory(t *testing.T) {
 					return nil, err
 				}
 				for i := range withdrawn {
-					data, err := durable.ToJsonValue(inputMetadata{RequestID: fmt.Sprintf("withdrawn-%d", i), Content: "queued", Reason: "aborted"})
+					data, err := durable.ToJSONValue(inputMetadata{RequestID: fmt.Sprintf("withdrawn-%d", i), Content: "queued", Reason: "aborted"})
 					if err != nil {
 						return nil, err
 					}
-					if _, err := tx.AppendEntry(conversation.Id(), durable.EntryDraft{Kind: "dex.withdrawn", Data: data}); err != nil {
+					if _, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "dex.withdrawn", Data: data}); err != nil {
 						return nil, err
 					}
 				}

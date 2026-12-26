@@ -4,36 +4,34 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 type compactReceipt struct {
-	TaskID         durable.TaskId         `json:"taskId"`
-	ConversationID durable.ConversationId `json:"conversationId"`
+	TaskID         durable.TaskID         `json:"taskId"`
+	ConversationID durable.ConversationID `json:"conversationId"`
 	Instructions   string                 `json:"instructions"`
 }
 
-var compactReceipts = durable.DefineDocFamily(durable.DocFamilyDefinition[compactReceipt, string]{
-	Kind: "dex.compact.receipt", Version: 1, Family: true,
-	DocumentSemantics: durable.DocumentSemantics{Scope: durable.ScopeSession}, //nolint:modernize // Generic literals require the explicit embedded type.
-	Initial:           func(string) compactReceipt { return compactReceipt{} },
-	CheckpointWhen:    func(compactReceipt, []durable.Op, durable.CheckpointInfo) bool { return false },
-})
+var compactReceipts = durable.DocumentDefinition{
+	Kind: "dex.compact.receipt", Version: 1,
+	Initial: func() (durable.JSONObject, error) { return durable.JSONObject{}, nil },
+}
 
 type compactAdmission struct {
-	id      durable.TaskId
+	id      durable.TaskID
 	created bool
 }
 
 // compactOnce commits the operation key with the PiG compaction task.
-func compactOnce(ctx context.Context, conversation harness.Conversation, conversationID durable.ConversationId, requestID, instructions string, beforeAdmission func(context.Context) error) (compactAdmission, error) {
+func compactOnce(ctx context.Context, conversation harness.Conversation, conversationID durable.ConversationID, requestID, instructions string, beforeAdmission func(context.Context) error) (compactAdmission, error) {
 	result, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		doc, err := tx.Doc(compactReceipts, requestID, requestID)
+		doc, err := tx.Document(durable.DocumentAddress{Kind: compactReceipts.Kind, Scope: durable.DocumentRecordScope{Kind: durable.ScopeSession}, Key: &requestID}, compactReceipts)
 		if err != nil {
 			return nil, err
 		}
-		receipt, err := durable.FromJsonValue[compactReceipt](doc.Snapshot())
+		receipt, err := durable.FromJSONValue[compactReceipt](doc.Snapshot())
 		if err != nil {
 			return nil, err
 		}

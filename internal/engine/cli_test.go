@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/internal/ai"
 )
 
 func fixtureCLIHooks(binding *CLIBinding) CLITurnHooks {
@@ -67,7 +67,7 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	response.finish("")
 	// Pre-OAR transcripts can also have a title and kind.
 	response.msg.Content = append(response.msg.Content, ai.ToolCall{ID: "bash", Namespace: cliToolNamespace,
-		Arguments: ai.JsonObject{"name": "Bash", "title": "mcp__dex__session_new", "kind": "execute"}})
+		Arguments: ai.JSONObject{"name": "Bash", "title": "mcp__dex__session_new", "kind": "execute"}})
 	// Then each Dex call looks like a native call. Other calls keep the CLI title and get a CLI kind.
 	items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
 	var names []string

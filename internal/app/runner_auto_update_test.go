@@ -16,10 +16,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -146,7 +146,7 @@ func TestUserRunnerHandshakeReportsVersionAndCachesReleaseProxy(t *testing.T) {
 	serveDone := make(chan struct{})
 	go func() {
 		defer close(serveDone)
-		_ = outbound.ServeWithInfo(t.Context(), conn, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: t.TempDir()}), outbound.Ready{
+		_ = outbound.ServeWithInfo(t.Context(), conn, node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: t.TempDir()}), outbound.Ready{
 			Version:       "v1.0.0",
 			CanSelfUpdate: true,
 		}, "")

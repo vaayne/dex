@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/tools"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/tools"
 )
 
 //go:embed builtin
@@ -59,7 +59,7 @@ func (b builtinSkillStore) readFile(file string) ([]byte, error) {
 }
 
 func (b builtinSkillStore) read(raw any) (durable.ToolExecutionResult, error) {
-	input, err := durable.FromJsonValue[tools.ReadToolInput](raw)
+	input, err := durable.FromJSONValue[tools.ReadToolInput](raw)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}

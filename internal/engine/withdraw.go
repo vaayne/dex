@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 // Withdrawal is the native outcome of withdrawing one input.
@@ -38,7 +38,7 @@ func (a *Bots) PeekWithdrawal(ctx context.Context, ref Ref, requestID string) (W
 	var record *durable.SubmissionRecord
 	if _, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		var err error
-		record, err = tx.SubmissionByRequest(conversation.Id(), requestID)
+		record, err = tx.SubmissionByRequest(conversation.ID(), requestID)
 		return nil, err
 	}); err != nil {
 		return "", err
@@ -74,7 +74,7 @@ func withdrawNative(ctx context.Context, h harness.Harness, conversation harness
 	var record *durable.SubmissionRecord
 	if _, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		var err error
-		record, err = tx.SubmissionByRequest(conversation.Id(), requestID)
+		record, err = tx.SubmissionByRequest(conversation.ID(), requestID)
 		return nil, err
 	}); err != nil {
 		return "", err
@@ -82,7 +82,7 @@ func withdrawNative(ctx context.Context, h harness.Harness, conversation harness
 	if record == nil {
 		return NotAdmitted, nil
 	}
-	native, err := h.Submission(ctx, record.Id)
+	native, err := h.Submission(ctx, record.ID)
 	if err != nil {
 		return "", err
 	}

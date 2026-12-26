@@ -6,8 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 // mcpServerView is the mcp_server_get result. Error explains why dex refuses
@@ -54,14 +54,16 @@ func (a *Bots) mcpServerTools(botID string, loaded *loadedExtensions) []*durable
 		if action == "set" || action == "remove" {
 			replay = durable.ReplayUnsafe
 		}
-		tools = append(tools, &durable.ToolRegistration{Name: "mcp_server_" + action, Description: description, Replay: replay,
-			Parameters: map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false},
-			Execute: func(ctx context.Context, raw any, _ durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+		tools = append(tools, &durable.ToolRegistration{
+			Name: "mcp_server_" + action, Description: description, Parameters: map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false},
+			Replay: replay,
+
+			Execute: func(ctx context.Context, raw any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 				var args arguments
 				var levelID string
 				if action != "list" {
 					var err error
-					args, err = durable.FromJsonValue[arguments](raw)
+					args, err = durable.FromJSONValue[arguments](raw)
 					if err != nil || !serverName.MatchString(args.Name) {
 						return durable.ToolExecutionResult{}, errors.New("invalid MCP server arguments")
 					}

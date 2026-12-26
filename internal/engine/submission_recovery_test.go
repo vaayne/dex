@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 func TestUserSubmissionReplayNeedsNoCurrentModel(t *testing.T) {

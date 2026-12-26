@@ -23,9 +23,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/host/loginenv"
 	"github.com/vaayne/dex/internal/runner/outbound"
 	"tailscale.com/types/key"
@@ -419,8 +419,8 @@ func runWithUpdateDelay(ctx context.Context, state string, noAutoUpdate bool, in
 }
 
 // runnerExecutionOptions captures the Runner account's PATH once for all connections.
-func runnerExecutionOptions(ctx context.Context, workspace string) node.NodeExecutionEnvOptions {
-	opts := node.NodeExecutionEnvOptions{Cwd: workspace}
+func runnerExecutionOptions(ctx context.Context, workspace string) node.ExecutionEnvOptions {
+	opts := node.ExecutionEnvOptions{Cwd: workspace}
 	path, err := loginenv.Path(ctx)
 	if err == nil {
 		opts.ShellEnv = map[string]string{"PATH": path}

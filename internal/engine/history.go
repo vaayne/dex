@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 // History reads durable entries. A page extends through the oldest result's assistant call.
@@ -23,7 +23,7 @@ func (a *Bots) History(ctx context.Context, ref Ref, before int64, limit int) (H
 	if err != nil {
 		return out, err
 	}
-	query := durable.EntryQuery{MaxEntryId: new(durable.EntryId(before - 1))}
+	query := durable.EntryQuery{MaxEntryID: new(durable.EntryID(before - 1))}
 	page, err := conversation.Entries(ctx, query, limit, nil)
 	if err != nil {
 		return out, err
@@ -39,7 +39,7 @@ func (a *Bots) History(ctx context.Context, ref Ref, before int64, limit int) (H
 		cursor = more.Next
 	}
 	if cursor != nil && len(entries) > 0 {
-		out.NextBefore = int64(entries[len(entries)-1].Id)
+		out.NextBefore = int64(entries[len(entries)-1].ID)
 	}
 	out.Items = brief((projection{entries: entries, hideToolArguments: a.config.HideToolArguments}).render())
 	return out, nil
@@ -84,12 +84,12 @@ func (a *Bots) Detail(ctx context.Context, ref Ref, entryID int64, itemID string
 		return Item{}, err
 	}
 	order := durable.ScanAscending
-	query := durable.EntryQuery{MinEntryId: new(durable.EntryId(entryID)), Order: &order}
+	query := durable.EntryQuery{MinEntryID: new(durable.EntryID(entryID)), Order: &order}
 	page, err := conversation.Entries(ctx, query, 1, nil)
 	if err != nil {
 		return Item{}, err
 	}
-	if len(page.Items) == 0 || int64(page.Items[0].Id) != entryID {
+	if len(page.Items) == 0 || int64(page.Items[0].ID) != entryID {
 		return Item{}, ErrItemNotFound
 	}
 	entries := page.Items

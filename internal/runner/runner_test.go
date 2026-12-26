@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/preview"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -90,7 +90,7 @@ func (f *machineFixture) connect() func() {
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		_ = outbound.Serve(context.WithoutCancel(f.t.Context()), socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: f.work}))
+		_ = outbound.Serve(context.WithoutCancel(f.t.Context()), socket, node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: f.work}))
 	}()
 	drop := func() { _ = socket.CloseNow(); <-served }
 	f.t.Cleanup(drop)

@@ -1,0 +1,335 @@
+package harness
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/vaayne/dex/internal/durable"
+)
+
+type Conversation interface {
+	durable.ConversationHandle
+	Commit(context.Context, func(durable.Tx) (any, error), ...durable.CommitOptions) (any, error)
+	Configure(context.Context, AgentChange) error
+	Context(context.Context, *durable.ContextOptions) (durable.ContextView, error)
+	Entries(context.Context, durable.EntryQuery, int, durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error)
+	Fork(context.Context, durable.EntryID, ConversationCreateOptions) (Conversation, error)
+	Watch(context.Context, *WatchOptions) (*ConversationWatch, error)
+	Compact(context.Context, *CompactionInput) (durable.TaskID, error)
+}
+
+type ConversationCreateOptions struct {
+	Ownership durable.ConversationOwnership
+	Agent     *AgentChange
+}
+
+type conversation struct {
+	h  *harness
+	id durable.ConversationID
+}
+
+func (c *conversation) ID() durable.ConversationID { return c.id }
+
+func (c *conversation) Commit(ctx context.Context, update func(durable.Tx) (any, error), options ...durable.CommitOptions) (any, error) {
+	return c.h.commit(ctx, update, options...)
+}
+
+func (c *conversation) Configure(ctx context.Context, change AgentChange) error {
+	_, err := c.Commit(ctx, func(tx durable.Tx) (any, error) { return nil, Configure(tx, c.id, change) })
+	return err
+}
+
+func (c *conversation) Admit(tx durable.Tx, draft durable.SubmissionDraft) (durable.SubmissionID, error) {
+	return admitSubmission(tx, c.id, draft, now(), c.h.queueModes())
+}
+
+func (c *conversation) Submit(ctx context.Context, draft durable.SubmissionDraft) (durable.Submission, error) {
+	var id durable.SubmissionID
+	_, err := c.Commit(ctx, func(tx durable.Tx) (any, error) {
+		var err error
+		id, err = c.Admit(tx, draft)
+		return nil, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return submissionHandle{h: c.h, id: id}, nil
+}
+
+func (c *conversation) Entries(ctx context.Context, query durable.EntryQuery, limit int, cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
+	query.ConversationID = c.id
+	return c.h.store.ScanEntries(ctx, query, limit, cursor)
+}
+
+func (c *conversation) Context(ctx context.Context, options *durable.ContextOptions) (view durable.ContextView, err error) {
+	err = c.h.session.ReadView(ctx, func(durable.DocumentReader) error {
+		var at *durable.EntryID
+		if options != nil && options.At != nil {
+			entry, err := c.h.store.VisibleEntry(ctx, c.id, *options.At)
+			if err != nil {
+				return err
+			}
+			if entry == nil {
+				return fmt.Errorf("entry %d is not visible in conversation %d", *options.At, c.id)
+			}
+			at = options.At
+		}
+		marker, err := c.h.store.FindLatestHeadMarker(ctx, c.id, at)
+		if err != nil {
+			return err
+		}
+		query := durable.EntryQuery{MaxEntryID: at, Order: new(durable.ScanAscending)}
+		if marker != nil {
+			query.MinEntryID = marker.Head
+		}
+		entries, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
+			return c.Entries(ctx, query, 256, cursor)
+		})
+		if err != nil {
+			return err
+		}
+		view = deriveContext(marker, entries)
+		return nil
+	})
+	return view, err
+}
+
+func (c *conversation) Fork(ctx context.Context, at durable.EntryID, options ConversationCreateOptions) (Conversation, error) {
+	return c.h.createConversation(ctx, options, &durable.ConversationParent{ConversationID: c.id, At: at})
+}
+
+func (c *conversation) Compact(ctx context.Context, input *CompactionInput) (durable.TaskID, error) {
+	draft := CompactionInput{Reason: durable.CompactionManual}
+	if input != nil {
+		draft = *input
+	}
+	value, err := c.Commit(ctx, func(tx durable.Tx) (any, error) {
+		return CreateCompaction(tx, c.id, draft, nil)
+	})
+	if err != nil {
+		return 0, err
+	}
+	id, _ := value.(durable.TaskID)
+	return id, nil
+}
+
+func (c *conversation) Abort(ctx context.Context, options *durable.ConversationAbortOptions) (durable.ConversationAbortResult, error) {
+	background := options != nil && options.Background
+	var reached []durable.TaskID
+	var withdrawn []durable.WithdrawnInput
+	_, err := c.h.commit(ctx, func(tx durable.Tx) (any, error) {
+		reached = nil
+		withdrawn = nil
+		convs, liveTasks, err := c.h.walkScope(ctx, c.id, background)
+		if err != nil {
+			return nil, err
+		}
+		var toMark []durable.RawTask
+		for _, task := range liveTasks {
+			current, err := tx.Task(task.ID)
+			if err != nil {
+				return nil, err
+			}
+			if current == nil || current.State.Status == durable.TaskTerminal {
+				continue
+			}
+			reached = append(reached, current.ID)
+			if !current.AbortRequested || current.AbortReason != "" {
+				toMark = append(toMark, withAbortMark(*current))
+			}
+		}
+		for _, task := range toMark {
+			if err := tx.SaveTask(task); err != nil {
+				return nil, err
+			}
+		}
+		for _, convID := range convs {
+			items, err := withdrawInputs(tx, convID, "aborted", true)
+			if err != nil {
+				return nil, err
+			}
+			withdrawn = append(withdrawn, items...)
+		}
+		return nil, nil
+	})
+	if err != nil {
+		return durable.ConversationAbortResult{}, err
+	}
+	c.h.cancelRunning(reached)
+	if background {
+		for _, id := range reached {
+			if _, err := c.h.WaitForTask(ctx, id); err != nil {
+				return durable.ConversationAbortResult{}, err
+			}
+		}
+	}
+	if err := c.WaitForIdle(ctx); err != nil {
+		return durable.ConversationAbortResult{}, err
+	}
+	return durable.ConversationAbortResult{Withdrawn: withdrawn}, nil
+}
+
+func (c *conversation) WaitForIdle(ctx context.Context) error {
+	for {
+		changed := c.h.change()
+		idle, err := c.h.isConversationIdle(ctx, c.id)
+		if err != nil || idle {
+			return err
+		}
+		if err := c.h.wait(ctx, changed); err != nil {
+			return err
+		}
+	}
+}
+
+func (h *harness) cancelRunning(ids []durable.TaskID) {
+	if len(ids) == 0 {
+		return
+	}
+	h.mu.Lock()
+	var cancels []context.CancelFunc
+	for _, id := range ids {
+		if cancel := h.running[id]; cancel != nil {
+			cancels = append(cancels, cancel)
+		}
+	}
+	h.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (h *harness) isConversationIdle(ctx context.Context, id durable.ConversationID) (bool, error) {
+	var idle bool
+	err := h.session.ReadView(ctx, func(durable.DocumentReader) error {
+		liveTasks, err := h.scanLiveTasks(ctx)
+		if err != nil {
+			return err
+		}
+		if len(liveTasks) == 0 {
+			idle = true
+			return nil
+		}
+		_, reachedLive, err := h.walkScopeWithLive(ctx, id, false, liveTasks)
+		if err != nil {
+			return err
+		}
+		idle = len(reachedLive) == 0
+		return nil
+	})
+	return idle, err
+}
+
+func (h *harness) walkScope(ctx context.Context, root durable.ConversationID, crossBackground bool) ([]durable.ConversationID, []durable.RawTask, error) {
+	liveTasks, err := h.scanLiveTasks(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return h.walkScopeWithLive(ctx, root, crossBackground, liveTasks)
+}
+
+func (h *harness) walkScopeWithLive(ctx context.Context, root durable.ConversationID, crossBackground bool, liveTasks []durable.RawTask) ([]durable.ConversationID, []durable.RawTask, error) {
+	liveByID := make(map[durable.TaskID]durable.RawTask, len(liveTasks))
+	liveInConv := make(map[durable.ConversationID][]durable.RawTask)
+	for _, task := range liveTasks {
+		liveByID[task.ID] = task
+		liveInConv[task.ConversationID] = append(liveInConv[task.ConversationID], task)
+	}
+
+	bgCache := make(map[durable.TaskID]bool)
+	isTaskBackground := func(id durable.TaskID) (bool, error) {
+		if bg, ok := bgCache[id]; ok {
+			return bg, nil
+		}
+		visited := make(map[durable.TaskID]bool)
+		cur := id
+		for {
+			if bg, ok := bgCache[cur]; ok {
+				bgCache[id] = bg
+				return bg, nil
+			}
+			if visited[cur] {
+				bgCache[id] = false
+				return false, nil
+			}
+			visited[cur] = true
+			var task durable.RawTask
+			if live, ok := liveByID[cur]; ok {
+				task = live
+			} else {
+				stored, err := h.store.Task(ctx, cur)
+				if err != nil {
+					return false, err
+				}
+				if stored == nil {
+					bgCache[id] = false
+					return false, nil
+				}
+				task = *stored
+			}
+			if task.Background {
+				bgCache[id] = true
+				return true, nil
+			}
+			if task.Owner == nil {
+				bgCache[id] = false
+				return false, nil
+			}
+			cur = *task.Owner
+		}
+	}
+
+	visitedConvs := map[durable.ConversationID]bool{root: true}
+	convQueue := []durable.ConversationID{root}
+	var reachedConvs []durable.ConversationID
+	var reachedLive []durable.RawTask
+
+	for len(convQueue) > 0 {
+		convID := convQueue[0]
+		convQueue = convQueue[1:]
+		reachedConvs = append(reachedConvs, convID)
+		for _, task := range liveInConv[convID] {
+			if !crossBackground {
+				bg, err := isTaskBackground(task.ID)
+				if err != nil {
+					return nil, nil, err
+				}
+				if bg {
+					continue
+				}
+			}
+			reachedLive = append(reachedLive, task)
+		}
+		ownerConvID := convID
+		childConvs, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.ConversationRecord, durable.Cursor], error) {
+			return h.store.ScanConversations(ctx, durable.ConversationQuery{OwnerConversationID: &ownerConvID}, 256, cursor)
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, childConv := range childConvs {
+			if childConv.Owner == nil || visitedConvs[childConv.ID] {
+				continue
+			}
+			if !crossBackground {
+				bg, err := isTaskBackground(childConv.Owner.TaskID)
+				if err != nil {
+					return nil, nil, err
+				}
+				if bg {
+					continue
+				}
+			}
+			visitedConvs[childConv.ID] = true
+			convQueue = append(convQueue, childConv.ID)
+		}
+	}
+
+	slices.Sort(reachedConvs)
+	slices.SortFunc(reachedLive, func(a, b durable.RawTask) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return reachedConvs, reachedLive, nil
+}

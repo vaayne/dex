@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -69,15 +69,16 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	var agent *harness.AgentState
 	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		var err error
-		existing, err = tx.SubmissionByRequest(conversation.Id(), input.RequestID)
+		existing, err = tx.SubmissionByRequest(conversation.ID(), input.RequestID)
 		if err != nil {
 			return nil, err
 		}
-		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, conversation.Id())
+		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, conversation.ID())
 		if err != nil {
 			return nil, err
 		}
-		agent, err = durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+		value, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+		agent = &value
 		if err != nil {
 			return nil, err
 		}
@@ -106,7 +107,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		if err != nil {
 			return nil, err
 		}
-		native, err = h.Submission(ctx, record.Id)
+		native, err = h.Submission(ctx, record.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +132,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		kind := inputEntryKind(input)
 		whenBusy := durable.WhenBusy(cmp.Or(input.WhenBusy, string(durable.WhenBusyFollowUp)))
 		edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
-		var id durable.SubmissionId
+		var id durable.SubmissionID
 		_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 			if input.BeforeAdmission != nil {
 				if err := input.BeforeAdmission(ctx); err != nil {
@@ -139,7 +140,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				}
 			}
 			if whenBusy == durable.WhenBusySteer {
-				isolated, err := independentRunIn(tx, conversation.Id())
+				isolated, err := independentRunIn(tx, conversation.ID())
 				if err != nil {
 					return nil, err
 				}
@@ -148,7 +149,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				}
 			}
 			if whenBusy == durable.WhenBusyFollowUp && input.Kind != "task_wake" {
-				inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.Id())
+				inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.ID())
 				if err != nil {
 					return nil, err
 				}
@@ -166,7 +167,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					if item.Entry == nil {
 						continue
 					}
-					data, _ := item.Entry.Get("data")
+					data, _ := item.Entry["data"]
 					m := metadata(data)
 					// Task wakes have no reply destination of their own.
 					if m.Kind == "task_wake" {
@@ -181,7 +182,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					}
 				}
 			}
-			if err := a.configureAdmission(tx, conversation.Id(), input, edit); err != nil {
+			if err := a.configureAdmission(tx, conversation.ID(), input, edit); err != nil {
 				return nil, err
 			}
 			if input.ValidateAdmission != nil {
@@ -193,12 +194,12 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				if whenBusy == durable.WhenBusyReject {
 					// Match Admit's busy check in the same transaction. A rejected
 					// input must not freeze a snapshot in control storage.
-					live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, conversation.Id())
+					live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, conversation.ID())
 					if err != nil {
 						return nil, err
 					}
 					if live.Has("run") {
-						return nil, durable.NewConversationBusy(conversation.Id())
+						return nil, durable.NewConversationBusy(conversation.ID())
 					}
 				}
 				content, err := input.RefreshContent(ctx)
@@ -214,17 +215,17 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					ThinkingLevel: input.ThinkingLevel, Instructions: input.Instructions,
 				}
 			}
-			data, err := durable.ToJsonValue(metadata)
+			data, err := durable.ToJSONValue(metadata)
 			if err != nil {
 				return nil, err
 			}
 			text := inputText(input, inputDirectory)
-			draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, RequestId: &input.RequestID, Content: ai.UserText(text), WhenBusy: whenBusy, InputEntry: &durable.InputEntry{Kind: kind, Data: data}}
+			draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, RequestID: &input.RequestID, Content: ai.UserText(text), WhenBusy: whenBusy, InputEntry: &durable.InputEntry{Kind: kind, Data: data}}
 			id, err = conversation.Admit(tx, draft)
 			return nil, err
 		})
 		if err != nil {
-			if _, ok := errors.AsType[*durable.ConversationBusy](err); ok {
+			if _, ok := errors.AsType[*durable.ConversationBusyError](err); ok {
 				return nil, errors.Join(ErrBusy, err)
 			}
 			return nil, err
@@ -352,7 +353,7 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 }
 
 // independentRunIn checks the first placed input, which owns the run's reply.
-func independentRunIn(tx durable.Tx, id durable.ConversationId) (bool, error) {
+func independentRunIn(tx durable.Tx, id durable.ConversationID) (bool, error) {
 	doc, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
 	if err != nil {
 		return false, err
@@ -370,7 +371,7 @@ func independentRunIn(tx durable.Tx, id durable.ConversationId) (bool, error) {
 }
 
 // configureAdmission commits tool selection with the input it authorizes.
-func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationId, input Input, edit ExtensionEdit) error {
+func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationID, input Input, edit ExtensionEdit) error {
 	doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
 	if err != nil {
 		return err
@@ -380,8 +381,8 @@ func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationId, inpu
 		return err
 	}
 	role := eventExtension(input.Origin)
-	previousRole := storedEventExtension(state)
-	wasCLI := hasCLIExtension(state)
+	previousRole := storedEventExtension(&state)
+	wasCLI := hasCLIExtension(&state)
 	if previousRole != role || wasCLI || input.CLI {
 		if err := checkIdleIn(tx, id); err != nil {
 			if !errors.Is(err, ErrBusy) {
@@ -431,7 +432,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 	a.clearMissingThinking(&input)
 	change := a.botChange(ctx, ref, input.Options)
 	edit := a.inputExtensionEdit(input, a.pluginExtensions(ref.BotID))
-	id := conversation.Id()
+	id := conversation.ID()
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
 		if err != nil {
@@ -441,7 +442,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 		if err != nil {
 			return nil, err
 		}
-		if hasCLIExtension(state) {
+		if hasCLIExtension(&state) {
 			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
 			if err := checkIdleIn(tx, id); err != nil {
 				return nil, err
@@ -453,7 +454,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 }
 
 func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
-	result := &Submission{ID: int64(native.Id()), CLI: input.CLI, native: native, done: make(chan struct{})}
+	result := &Submission{ID: int64(native.ID()), CLI: input.CLI, native: native, done: make(chan struct{})}
 	stopActivity, watchErr := a.startActivityWatch(ctx, ref, conversation, input)
 	if watchErr != nil {
 		slog.Error("track session activity", "agent", ref.BotID, "conversation", ref.ID, "error", watchErr)
@@ -485,7 +486,7 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 						return nil, err
 					}
 					var scanErr error
-					runInputs, scanErr = runInputIDsForAnswer(tx, conversation.Id(), *settled.Answer)
+					runInputs, scanErr = runInputIDsForAnswer(tx, conversation.ID(), *settled.Answer)
 					if scanErr != nil {
 						slog.Warn("resolve run input membership", "agent", ref.BotID, "conversation", ref.ID, "answer_id", *settled.Answer, "error", scanErr)
 						runInputs = nil
@@ -587,17 +588,17 @@ func isDexInputEntry(kind string) bool {
 
 type entryScanner interface {
 	ScanEntries(durable.EntryQuery, int, durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error)
-	SubmissionByRequest(durable.ConversationId, string) (*durable.SubmissionRecord, error)
+	SubmissionByRequest(durable.ConversationID, string) (*durable.SubmissionRecord, error)
 }
 
-func runInputIDsForAnswer(scanner entryScanner, convID durable.ConversationId, answerID durable.EntryId) ([]string, error) {
+func runInputIDsForAnswer(scanner entryScanner, convID durable.ConversationID, answerID durable.EntryID) ([]string, error) {
 	maxID := answerID
 	var cursor durable.Cursor
 	var reversed []string
 	for {
 		page, err := scanner.ScanEntries(durable.EntryQuery{
-			ConversationId: convID,
-			MaxEntryId:     &maxID,
+			ConversationID: convID,
+			MaxEntryID:     &maxID,
 			Order:          new(durable.ScanDescending),
 		}, 64, cursor)
 		if err != nil {
@@ -605,7 +606,7 @@ func runInputIDsForAnswer(scanner entryScanner, convID durable.ConversationId, a
 		}
 		stop := false
 		for _, e := range page.Items {
-			if e.Id == answerID {
+			if e.ID == answerID {
 				continue
 			}
 			if e.Kind == "pi.reset" || e.Kind == "dex.reset" {
