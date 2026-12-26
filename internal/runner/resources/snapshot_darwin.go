@@ -37,9 +37,11 @@ func collect(s *Snapshot) {
 		// HOST_VM_INFO starts with free, active and inactive page counts.
 		var vm [32]uint32
 		if stats(host, 2, &vm[0], new(uint32(len(vm)))) == 0 {
-			available := (uint64(vm[0]) + uint64(vm[2])) * uint64(unix.Getpagesize())
-			if available <= total {
-				s.MemoryUsed = new(total - available)
+			if pageSize := unix.Getpagesize(); pageSize > 0 {
+				available := (uint64(vm[0]) + uint64(vm[2])) * uint64(pageSize)
+				if available <= total {
+					s.MemoryUsed = new(total - available)
+				}
 			}
 		}
 	}
