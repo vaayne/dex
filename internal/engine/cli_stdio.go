@@ -67,6 +67,10 @@ type CLIUsage struct {
 
 // CLITurnHooks update the claimed turn's binding and revoke its tool grant.
 type CLITurnHooks struct {
+	// BeforeInput commits the dispatch boundary. OnUnsent reports a disconnect
+	// only when the transport proves that no input reached the Runner.
+	BeforeInput func(context.Context) error
+	OnUnsent    func()
 	// OnQuotaRejection runs only for a refused initial input after cleanup succeeds.
 	OnQuotaRejection func()
 	SetExternalID    func(context.Context, string) error

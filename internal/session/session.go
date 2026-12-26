@@ -25,6 +25,7 @@ import (
 	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -151,9 +152,10 @@ type Service struct {
 
 	// The database holds work. A wake can coalesce without losing a submission.
 	wake          chan struct{}
-	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
-	cliTurns      sync.Map // execution Ref -> turn cleanup channel
-	applying      sync.Map // session ID -> the worker that applies its queued actions
+	runnerOnline  chan struct{} // broadcast under coordinationMu to admitted CLI turns
+	waiting       sync.Map      // deduplicates Wait goroutines; PiG owns execution state
+	cliTurns      sync.Map      // execution Ref -> turn cleanup channel
+	applying      sync.Map      // session ID -> the worker that applies its queued actions
 	ctx           context.Context
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
@@ -223,6 +225,10 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) RetryNow() {
 	s.coordinationMu.Lock()
 	s.resetRetries()
+	if s.runnerOnline != nil {
+		close(s.runnerOnline)
+		s.runnerOnline = nil
+	}
 	s.coordinationMu.Unlock()
 	s.Wake()
 }
@@ -1039,10 +1045,25 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		if err := checkAdmission(ctx, s.q, p.ID); err != nil {
 			return err
 		}
+		var runnerErr error
 		if input.CLI {
-			return s.checkCLIRunners(ctx, p.BotID, options)
+			runnerErr = s.checkCLIRunners(ctx, p.BotID, options, current.CreatedAt)
+		} else if options.RunnerID != runner.LocalID {
+			// An explicit, paired Machine must wait too. Unpaired environments
+			// keep their normal tool and configuration errors.
+			pairedAt, err := s.q.GetRunnerPairingTime(ctx, options.RunnerID)
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
+			case err != nil:
+				return err
+			case pairedAt > current.CreatedAt:
+				return errRunnerPairingChanged
+			case s.engine.RunnerOffline(ctx, p.BotID, options.RunnerID):
+				runnerErr = outbound.ErrOffline
+			}
 		}
-		return nil
+		s.showRunnerWait(conv.ID, &s.sessionGate(conv.ID).queuedOffline, errors.Is(runnerErr, outbound.ErrOffline))
+		return runnerErr
 	}
 	if taskWake {
 		// The wake stays mutable in control storage while its Session is busy.

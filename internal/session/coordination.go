@@ -29,9 +29,11 @@ func (s *Service) WakeSession(sessionID int64) {
 
 // The gate orders native operations for one Session. SQLite orders receipt insertion.
 type deliveryGate struct {
-	token      chan struct{}
-	cliBlocked atomic.Bool // the native CLI follow-up slot is full
-	retry      retryBackoff
+	token         chan struct{}
+	queuedOffline atomic.Bool
+	turnOffline   atomic.Bool
+	cliBlocked    atomic.Bool // the native CLI follow-up slot is full
+	retry         retryBackoff
 }
 
 func (s *Service) sessionGate(id int64) *deliveryGate {

@@ -20,6 +20,38 @@ func (q *Queries) GetRunnerCredential(ctx context.Context, runnerID string) (str
 	return credential_digest, err
 }
 
+const getRunnerPairingTime = `-- name: GetRunnerPairingTime :one
+SELECT paired_at FROM runner_pairing WHERE runner_id = ? AND credential_digest <> ''
+`
+
+func (q *Queries) GetRunnerPairingTime(ctx context.Context, runnerID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getRunnerPairingTime, runnerID)
+	var paired_at int64
+	err := row.Scan(&paired_at)
+	return paired_at, err
+}
+
+const hasStaleRunnerPairing = `-- name: HasStaleRunnerPairing :one
+SELECT EXISTS (
+    SELECT 1 FROM runners r LEFT JOIN runner_pairing p ON r.id = p.runner_id
+    WHERE r.kind = 'runner' AND r.id IN (?1, ?2)
+      AND (coalesce(p.credential_digest, '') = '' OR p.paired_at > ?3)
+)
+`
+
+type HasStaleRunnerPairingParams struct {
+	Workdir   string `json:"workdir"`
+	Provider  string `json:"provider"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func (q *Queries) HasStaleRunnerPairing(ctx context.Context, arg HasStaleRunnerPairingParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasStaleRunnerPairing, arg.Workdir, arg.Provider, arg.CreatedAt)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const issueRunnerCode = `-- name: IssueRunnerCode :execrows
 INSERT INTO runner_pairing (runner_id, code_digest, expires_at)
 SELECT id, ?1, ?2 FROM runners WHERE id = ?3 AND kind = 'runner'
@@ -42,23 +74,23 @@ func (q *Queries) IssueRunnerCode(ctx context.Context, arg IssueRunnerCodeParams
 }
 
 const redeemRunnerCode = `-- name: RedeemRunnerCode :execrows
-UPDATE runner_pairing SET code_digest = '', expires_at = 0, credential_digest = ?1
-WHERE runner_id = ?2 AND code_digest = ?3 AND expires_at > ?4 AND credential_digest = ''
+UPDATE runner_pairing SET code_digest = '', expires_at = 0, credential_digest = ?1, paired_at = ?2
+WHERE runner_id = ?3 AND code_digest = ?4 AND expires_at > ?2 AND credential_digest = ''
 `
 
 type RedeemRunnerCodeParams struct {
 	CredentialDigest string `json:"credential_digest"`
+	Now              int64  `json:"now"`
 	RunnerID         string `json:"runner_id"`
 	CodeDigest       string `json:"code_digest"`
-	Now              int64  `json:"now"`
 }
 
 func (q *Queries) RedeemRunnerCode(ctx context.Context, arg RedeemRunnerCodeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, redeemRunnerCode,
 		arg.CredentialDigest,
+		arg.Now,
 		arg.RunnerID,
 		arg.CodeDigest,
-		arg.Now,
 	)
 	if err != nil {
 		return 0, err

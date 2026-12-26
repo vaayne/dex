@@ -16,6 +16,7 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -82,8 +83,8 @@ func (s *Service) waitCLITurn(ctx context.Context, ref engine.Ref) (func(), erro
 	return nil, ctx.Err()
 }
 
-// RunCLITurn claims an admitted input before the CLI can see it. A claim without
-// a result means Dex cannot tell whether a prompt ran, so it must never replay it.
+// RunCLITurn claims an admitted input before the CLI can see it. Only an explicit
+// unsent receipt can resume. An older claim without a result stays unknown.
 func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, stream engine.CLIStream) (answer, failure string) {
 	release, err := s.waitCLITurn(ctx, request.Ref)
 	if err != nil {
@@ -111,7 +112,7 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 	s.signal(sessionID)
 	log := receiptTrace(sessionID, id)
 	var forkAnchor string
-	answer, failure = s.promptCLITurn(ctx, request, turn, stream, &forkAnchor)
+	answer, failure = s.runUntilDispatch(ctx, request, turn, stream, &forkAnchor)
 	if failure == "" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -144,7 +145,7 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 	return answer, failure
 }
 
-func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest, turn cliTurn, stream engine.CLIStream, forkAnchor *string) (answer, failure string, rejected bool) {
+func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest, turn cliTurn, stream engine.CLIStream, forkAnchor *string) (answer, failure string, rejected, offline bool) {
 	sessionID, id := turn.session.ID, request.RequestID
 	log := receiptTrace(sessionID, id)
 	var hooks engine.CLITurnHooks
@@ -202,12 +203,33 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 			log.WarnContext(write, "save CLI instructions record", "err", err)
 		}
 	}
+	dispatched := false
+	hooks.BeforeInput = func(ctx context.Context) error {
+		err := s.dispatchCLI(ctx, request, turn)
+		dispatched = err == nil
+		if dispatched {
+			s.showRunnerWait(sessionID, &s.sessionGate(sessionID).turnOffline, false)
+		}
+		offline = errors.Is(err, outbound.ErrOffline)
+		return err
+	}
+	hooks.OnUnsent = func() { offline = true }
 	hooks.OnQuotaRejection = func() { rejected = true }
 	if stream.OnProvider != nil {
 		stream.OnProvider(request.Target.Model.Provider)
 	}
 	answer, failure = s.engine.PromptCLI(ctx, turn.pin, turn.prompt, stream, hooks)
-	return answer, failure, rejected
+	if dispatched && (offline || rejected) {
+		// Only an unsent RPC or an explicit quota refusal permits a new dispatch.
+		if err := cliWrite(s.q.ResetUnsentCliAttempt(ctx, id)); err != nil {
+			return "", engine.CLIUnknownOutcome, false, false
+		}
+	}
+	if !dispatched && failure != "" && !offline {
+		offline = s.engine.RunnerOffline(ctx, request.Ref.BotID, turn.pin.RunnerID) ||
+			s.engine.RunnerOffline(ctx, request.Ref.BotID, request.Target.RunnerID)
+	}
+	return answer, failure, rejected, offline
 }
 
 func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (cliTurn, error) {
@@ -222,8 +244,10 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	}
 	// Read the receipt before any host or history work, including after a restart.
 	if receipt, err := s.q.GetCliAttempt(ctx, id); err == nil {
-		turn.receipt = &receipt
-		return turn, nil
+		if receipt.Unsent == 0 {
+			turn.receipt = &receipt
+			return turn, nil
+		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return turn, err
 	}
@@ -237,11 +261,14 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 		return turn, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if receipt, err := q.GetCliAttempt(ctx, id); err == nil {
+	receipt, err := q.GetCliAttempt(ctx, id)
+	newClaim := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !newClaim {
+		return turn, err
+	}
+	if !newClaim && receipt.Unsent == 0 {
 		turn.receipt = &receipt
 		return turn, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return turn, err
 	}
 	if err := checkAdmission(ctx, q, id); err != nil {
 		return turn, err
@@ -249,8 +276,10 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {
 		return turn, err
 	}
-	if err := q.ClaimCliAttempt(ctx, sqlc.ClaimCliAttemptParams{SubmissionID: id}); err != nil {
-		return turn, err
+	if newClaim {
+		if err := q.ClaimCliAttempt(ctx, id); err != nil {
+			return turn, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return turn, err

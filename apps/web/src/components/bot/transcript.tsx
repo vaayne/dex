@@ -970,6 +970,7 @@ export type MessageActions = {
 };
 
 export type QueuedActions = {
+  waitingForRunner?: boolean;
   /** Item IDs that the live stream confirms as queued. A message that is only local cannot be withdrawn yet. */
   ids: ReadonlySet<string>;
   pending: boolean;
@@ -1152,7 +1153,11 @@ const TranscriptItem = memo(function TranscriptItem({
           {item.queued ? (
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
-                {item.steer ? (
+                {queuedActions?.waitingForRunner ? (
+                  <>
+                    <Clock3 size={12} /> Queued
+                  </>
+                ) : item.steer ? (
                   <>
                     <CornerDownLeft size={12} /> Steer · joins after the current tool step
                   </>
@@ -1298,6 +1303,17 @@ const TranscriptItem = memo(function TranscriptItem({
         </article>
       );
     case "error":
+      // Provider groups prefix the saved CLI warning with the member ID.
+      // Show the action even when diagnostics are collapsed or the model changed.
+      if (
+        item.reason.endsWith("CLI prompt outcome is unknown. Check the project before sending a new message.")
+      )
+        return (
+          <p role="alert" className="dex-rail py-2.5 pr-3 text-sm text-red dex-touch:text-dex-body">
+            CLI result unknown. Check the project before sending a new message.
+          </p>
+        );
+
       // Native continue found nothing to answer: this is a note, not a failure.
       if (item.failure === "nothing_to_answer")
         return (

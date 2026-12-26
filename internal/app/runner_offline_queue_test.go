@@ -282,3 +282,25 @@ func TestUserSeesProcessesAndUnfinishedStopsBlockARunnerChange(t *testing.T) {
 		t.Fatalf("move with an unknown Process result: %d %s", status, body)
 	}
 }
+
+func TestUserWaitsForAnExplicitMachineBeforeAnAPIChat(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	id := d.newSession(t).ID
+	d.must(t, http.MethodPut, sessionPath(id, "runner"), map[string]string{"runnerId": m.envID}, nil)
+	m.disconnect()
+	m.waitOnline(d, false)
+	request := d.send(t, id, "wait here")
+	conn := sessionDB(t, d)
+	if rows := queuedReceipts(t, conn, id); len(rows) != 1 || rows[0].admitted || rows[0].status != "pending" {
+		t.Fatalf("offline receipts: %+v", rows)
+	}
+	m.connect(d)
+	result := waitResultSubmission(t, conn, request, "done")
+	if result.answer != "echo: wait here" {
+		t.Fatalf("reply=%q", result.answer)
+	}
+}

@@ -132,6 +132,7 @@ type CliAttempt struct {
 	Failure      sql.NullString `json:"failure"`
 	ForkAnchor   string         `json:"fork_anchor"`
 	ProviderID   string         `json:"provider_id"`
+	Unsent       int64          `json:"unsent"`
 }
 
 type CliBinding struct {
@@ -460,6 +461,7 @@ type RunnerPairing struct {
 	CodeDigest       string `json:"code_digest"`
 	ExpiresAt        int64  `json:"expires_at"`
 	CredentialDigest string `json:"credential_digest"`
+	PairedAt         int64  `json:"paired_at"`
 }
 
 type Session struct {

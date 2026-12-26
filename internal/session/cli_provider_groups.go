@@ -23,7 +23,10 @@ type cliProviderGroup struct {
 
 // Keep new inputs in control storage until the workdir and at least one
 // provider Runner are online. The turn still owns model and quota selection.
-func (s *Service) checkCLIRunners(ctx context.Context, botID string, options engine.Options) error {
+func (s *Service) checkCLIRunners(ctx context.Context, botID string, options engine.Options, createdAt int64) error {
+	if err := checkRunnerPairing(ctx, s.q, options.RunnerID, options.CLIRunnerID, createdAt); err != nil {
+		return err
+	}
 	if s.engine.RunnerOffline(ctx, botID, options.RunnerID) {
 		return outbound.ErrOffline
 	}
@@ -96,43 +99,56 @@ func (g *cliProviderGroup) validate(ctx context.Context, q *sqlc.Queries) error 
 	return nil
 }
 
-func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, turn cliTurn, stream engine.CLIStream, anchor *string) (string, string) {
+func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, turn cliTurn, stream engine.CLIStream, anchor *string) (string, string, bool) {
 	target := *request.Target
 	selected, group, err := s.cliSelection(ctx, target)
 	if errors.Is(err, errCLINotRun) {
-		return "", cliNotRun
+		return "", cliNotRun, false
 	}
 	if err != nil {
 		receiptTrace(turn.session.ID, request.RequestID).WarnContext(ctx, "read OAR provider selection", "err", err)
-		return "", "Could not read the OAR provider selection."
+		return "", "Could not read the OAR provider selection.", false
 	}
 	if group == nil {
+		if err := s.engine.Catalog.WaitProvider(ctx, selected.ID); err != nil {
+			return "", cliNotRun, errors.Is(err, outbound.ErrOffline)
+		}
 		if s.engine.Catalog.Models.GetModel(selected.ID, target.Model.ModelID) == nil {
-			return "", cliNotRun
+			return "", cliNotRun, false
 		}
 		pin, err := s.engine.PinCLITurn(ctx, cliRunnerID(selected), request.Ref.BotID, turn.session.ID, target)
 		if err != nil {
-			return "", err.Error()
+			return "", err.Error(), runnerSetupOffline(err)
 		}
 		bound, err := s.bindCLIMember(ctx, request, turn, selected, pin, nil)
 		if err != nil {
-			return "", err.Error()
+			return "", err.Error(), false
 		}
-		answer, failure, _ := s.promptCLIMember(ctx, request, bound, stream, anchor)
-		return answer, failure
+		answer, failure, _, offline := s.promptCLIMember(ctx, request, bound, stream, anchor)
+		return answer, failure, offline
 	}
 
+	var disconnected bool
 	reasons := make([]string, 0, len(group.providers))
 	seen := make(map[string]bool, len(group.providers))
 	for _, member := range group.providers {
 		if ctx.Err() != nil {
-			return "", engine.CLIUnknownOutcome
+			return "", engine.CLIUnknownOutcome, false
 		}
 		id := member.ID
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
+		if s.engine.RunnerOffline(ctx, request.Ref.BotID, cliRunnerID(member)) {
+			disconnected = true
+			continue
+		}
+		if err := s.engine.Catalog.WaitProvider(ctx, id); err != nil {
+			disconnected = disconnected || errors.Is(err, outbound.ErrOffline)
+			reasons = append(reasons, id+": "+err.Error())
+			continue
+		}
 		if reason := s.cliMemberUnavailable(ctx, member, group.ProviderGroup, target); reason != "" {
 			reasons = append(reasons, id+": "+reason)
 			continue
@@ -144,27 +160,32 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 		request.Target = &candidate
 		pin, err := s.engine.PinCLITurn(ctx, candidate.CliRunnerID, request.Ref.BotID, turn.session.ID, candidate)
 		if err != nil {
+			disconnected = disconnected || runnerSetupOffline(err)
 			reasons = append(reasons, id+": "+err.Error())
 			continue
 		}
 		bound, err := s.bindCLIMember(ctx, request, turn, member, pin, group)
 		if err != nil {
-			return "", id + ": " + err.Error()
+			return "", id + ": " + err.Error(), false
 		}
 		*anchor = ""
-		answer, failure, rejected := s.promptCLIMember(ctx, request, bound, stream, anchor)
+		answer, failure, rejected, offline := s.promptCLIMember(ctx, request, bound, stream, anchor)
+		if offline {
+			disconnected = true
+			continue
+		}
 		if !rejected || ctx.Err() != nil {
 			if failure != "" {
 				failure = id + ": " + failure
 			}
-			return answer, failure
+			return answer, failure, offline
 		}
 		reasons = append(reasons, id+": "+failure)
 	}
 	if ctx.Err() != nil {
-		return "", engine.CLIUnknownOutcome
+		return "", engine.CLIUnknownOutcome, false
 	}
-	return "", "No OAR provider in the group is available. " + strings.Join(reasons, "; ")
+	return "", "No OAR provider in the group is available. " + strings.Join(reasons, "; "), disconnected
 }
 
 func providerGroupIndex(groups []db.ProviderGroup, selected sqlc.Provider) int {
@@ -198,12 +219,6 @@ func (s *Service) cliMemberUnavailable(ctx context.Context, p sqlc.Provider, gro
 	catalog := s.engine.Catalog
 	if p.Api != "oar" || p.Args != group.Runtime || !catalog.IsCLI(p.ID) {
 		return "provider does not use the group runtime"
-	}
-	if err := catalog.ModelReady(p.ID); err != nil {
-		// Discovery can still be in progress on a cold start.
-		if err := catalog.WaitProvider(ctx, p.ID); err != nil {
-			return err.Error()
-		}
 	}
 	if reason := catalog.Failure(p.ID); reason != "" {
 		return reason
