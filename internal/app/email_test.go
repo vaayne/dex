@@ -790,3 +790,35 @@ func TestUserChangesMailSettingsDuringSlowIMAP(t *testing.T) {
 		})
 	}
 }
+
+func TestUserEnablesBuiltinEmail(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	// When the Owner installs Email and shares its tools.
+	var installed api.InstalledPlugin
+	d.must(t, http.MethodPost, pluginSettings, api.PluginPackageInput{Builtin: new("email"), ToolScope: &api.PluginToolScope{Shared: true}}, &installed)
+	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: true}, nil)
+	d.stop()
+	d = startDex(t, dir, "")
+	// Then only the three read tools are available after restart.
+	var grants api.BotPluginToolList
+	d.must(t, http.MethodGet, pluginToolsPath, nil, &grants)
+	if len(grants.Tools) != 5 {
+		t.Fatalf("tools: %+v", grants.Tools)
+	}
+	for _, g := range grants.Tools {
+		if !g.Enabled || g.Selected == (g.Tool == "send" || g.Tool == "reply") {
+			t.Fatalf("unexpected grant: %+v", g)
+		}
+	}
+	d.must(t, http.MethodPut, pluginSettings+"/email/enabled", api.PluginEnableInput{Enabled: false}, nil)
+	d.stop()
+	d = startDex(t, dir, "")
+	d.must(t, http.MethodGet, pluginToolsPath, nil, &grants)
+	for _, g := range grants.Tools {
+		if g.Enabled {
+			t.Fatal("restart enabled email")
+		}
+	}
+}

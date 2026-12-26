@@ -212,39 +212,3 @@ test("GitHub records signed review requests separately by recipient, revision, a
     events: [],
   });
 });
-
-test("FxEmbed reads public X data, pages articles, and preserves upstream errors", async () => {
-  const author = { id: "123", screen_name: "example" };
-  const status = {
-    id: "42", text: "Post", created_at: time, author,
-    article: { content: { blocks: [{ text: "x".repeat(7999) + "📬end" }] } },
-  };
-  let code = 200;
-  const paths: string[] = [];
-  const { tools } = load("fxembed", {
-    fetch: async (request: { url: string; method: string }) => {
-      expect(request.method).toBe("GET");
-      expect(request).not.toHaveProperty("credential");
-      const url = new URL(request.url);
-      expect(url.origin).toBe("https://api.fxtwitter.com");
-      paths.push(url.pathname);
-      return {
-        status: code,
-        body: JSON.stringify({ code, status, user: author, thread: [status], results: [status] }),
-      };
-    },
-  });
-  async function read(name: string, args: object) {
-    const result = await tools![name]({ args, config: {}, credentials: {}, operationKey: name });
-    return JSON.parse(result.content);
-  }
-  const first = await read("status", { post: "https://x.com/example/status/42" });
-  expect(first.status.article.next_offset).toBe(7999);
-  expect((await read("status", { post: "42", offset: 7999 })).status.article.body).toBe("📬end");
-  expect((await read("thread", { post: "42" })).items).toHaveLength(1);
-  expect((await read("profile", { handle: "@example" })).user.id).toBe("123");
-  expect((await read("recent", { handle: "id:123" })).items).toHaveLength(1);
-  expect(paths).toEqual(["/2/status/42", "/2/status/42", "/2/thread/42", "/2/profile/example", "/2/profile/id:123/statuses"]);
-  code = 429;
-  expect((await read("status", { post: "42" })).error).toBe("HTTP_429_RATE_LIMITED");
-});

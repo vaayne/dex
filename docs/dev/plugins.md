@@ -98,15 +98,6 @@ submission. SMTP runs outside the database transaction. Acceptance
 confirms submission only. If the result is unknown, Dex does not retry.
 Check delivery before you request another send.
 
-## FxEmbed
-
-Install **fxembed** and grant the public read tools. Use `fxembed_status`
-or `fxembed_thread` with a post ID or an HTTPS X or Twitter post URL.
-Pass the article's `next_offset` as `offset` for the next page.
-`fxembed_profile` and `fxembed_recent` accept a handle or `id:<author ID>`.
-The plugin uses GET on `https://api.fxtwitter.com` without credentials.
-Profiles, timelines and article text depend on upstream availability.
-
 ## Install and reload
 
 Write a single `.ts` or `.js` file, or a directory with `index.ts` or
