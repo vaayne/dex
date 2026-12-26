@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.36.0] - 2026-12-26
+
+### Upgrade notes
+
+- Back up the Dex data directory before upgrading. New Plugin installations share tools with all Bots by default. Select a specific Bot at installation to limit access. Existing grants stay in place. Event subscriptions have separate settings (#853).
+
+### Added
+
+- Save prompts and reuse them with slash commands or Agent tools (#869).
+- Group accounts that use the same OAR runtime. Set their priority and quota threshold. Select a model once per group (#863, #870).
+- Archive RSS articles for later use in Automations. Turn on notifications for individual feeds (#854).
+- Compare machine resources in Settings and preview Runner services with temporary links (#875, #861).
+- Connect a machine through experimental Tailcat when Dex has no public URL. HTTPS remains the default (#858).
+- Track Tasks that wait for external progress and resume them from the Board (#856).
+
+### Changed
+
+- Switch Sessions with a collapsible desktop sidebar or a larger search window. Use consistent shortcuts and improved text layout (#862, #864, #871, #872).
+- Restore the macOS window position and size. Show shortcut conflicts in the menu bar (#865).
+- Use interactive answers in Dex chat and keep direct replies concise (#866).
+- Update runtime and build dependencies (#877).
+
+### Fixed
+
+- Resume queued inputs after a Runner reconnects. Dex does not resend an input if it cannot confirm whether the CLI received it (#874).
+- Open versioned Artifact links in the current workspace viewer when a native WebView follows the link directly (#873).
+
 ## [v0.35.0] - 2026-12-24
 
 ### Upgrade notes
@@ -516,7 +543,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.36.0...HEAD
+[v0.36.0]: https://github.com/vaayne/dex/compare/v0.35.0...v0.36.0
 [v0.35.0]: https://github.com/vaayne/dex/compare/v0.34.0...v0.35.0
 [v0.34.0]: https://github.com/vaayne/dex/compare/v0.33.0...v0.34.0
 [v0.33.0]: https://github.com/vaayne/dex/compare/v0.32.0...v0.33.0
