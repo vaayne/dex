@@ -153,6 +153,8 @@ public final class WorkspaceView extends FrameLayout {
         });
     }
 
+    // NSGo applies DisplayNone via View.GONE (keeping this view attached), so
+    // onDetachedFromWindow only runs on actual teardown (workspace switch/close).
     @Override protected void onDetachedFromWindow() {
         resetHost();
         if (page != null) {
@@ -287,6 +289,10 @@ public final class WorkspaceView extends FrameLayout {
 
     public void eval(String js) {
         if (local && page != null) page.evaluateJavascript(js, null);
+    }
+
+    public void closeTailRemote() {
+        closeViewer();
     }
 
     public void hostEvent(String json) {

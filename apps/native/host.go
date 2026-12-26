@@ -18,6 +18,7 @@ type workspaceHost struct {
 	target      string
 	generation  uint64
 	send        func(string, any)
+	onNavigate  func(string)
 	ready       bool
 	route       string
 	shares      []sharedDraft
@@ -40,10 +41,15 @@ func (h *workspaceHost) switchTarget(target string) {
 }
 
 func (h *workspaceHost) openRoute(route string) {
-	if validStatusRoute(route) {
-		h.route = route
-		h.deliver()
+	if !validStatusRoute(route) {
+		return
 	}
+	if h.onNavigate != nil {
+		h.onNavigate(route)
+		return
+	}
+	h.route = route
+	h.deliver()
 }
 
 func (h *workspaceHost) setReady(ready bool) {
@@ -52,6 +58,15 @@ func (h *workspaceHost) setReady(ready bool) {
 		h.pane.SetReady(ready)
 	}
 	h.deliver()
+}
+
+func (h *workspaceHost) setNavigator(fn func(string)) {
+	h.onNavigate = fn
+	if fn != nil && h.route != "" {
+		pending := h.route
+		h.route = ""
+		fn(pending)
+	}
 }
 
 func (h *workspaceHost) reset() {

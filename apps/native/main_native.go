@@ -57,7 +57,10 @@ func main() {
 		nsgo.WindowConstraints(mainWindowConstraints),
 	}
 	if runtime.GOOS == "darwin" {
-		options = append(options, nsgo.WindowTitleBar(core.TitleBarHidden, macTitleBarHeight))
+		options = append(options,
+			nsgo.WindowTitleBar(core.TitleBarHidden, macTitleBarHeight),
+			nsgo.WindowMaterial(core.WindowMaterialSidebar),
+		)
 	}
 	nsgo.Run(root, append(options, webview.Options()...)...)
 }
@@ -236,9 +239,13 @@ func root(cx *core.Scope) core.Node {
 				probe.err = err
 				if err == nil {
 					client.local = instance.Handler()
+					client.surfaceSupported = client.supportsWebSurface(ctx)
 				}
 			} else {
 				probe = authorizeWorkspace(ctx, client, mac, secrets, token)
+				if probe.err == nil && !probe.authRequired {
+					client.surfaceSupported = client.supportsWebSurface(ctx)
+				}
 			}
 			cx.Post(func() {
 				if client.local != nil {
@@ -715,6 +722,7 @@ func root(cx *core.Scope) core.Node {
 								switcherOpen: switcherOpen, switchWorkspace: openSettings,
 								authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
 								webCanGoBack: core.NewSignal(view, false), artifactViewer: newArtifactViewer(view),
+								unified: activeClient != nil && activeClient.surfaceSupported,
 								paneFailed: func() {
 									if !active() {
 										return
@@ -732,11 +740,22 @@ func root(cx *core.Scope) core.Node {
 							s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
 							host.nativeStore = s.store
 							shell = s
-							shellCanBack = func() bool { return s.artifactViewer.open() || mac || s.webCanGoBack.Get() }
+							shellCanBack = func() bool {
+								if s.artifactViewer.open() {
+									return true
+								}
+								if s.unified && s.unifiedCanBack != nil {
+									return s.unifiedCanBack()
+								}
+								return mac || s.webCanGoBack.Get()
+							}
 							shellBack = func() bool {
 								if s.artifactViewer.open() {
 									s.artifactViewer.close()
 									return true
+								}
+								if s.unified && s.unifiedBack != nil {
+									return s.unifiedBack()
 								}
 								if mac || s.webCanGoBack.Get() {
 									s.sendBack()

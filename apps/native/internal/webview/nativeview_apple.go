@@ -356,6 +356,10 @@ func (h *dexWorkspaceHost) Command(name string, value any) {
 	if h.page == nil {
 		return
 	}
+	if name == "closeTailRemote" {
+		h.page.command(name, "")
+		return
+	}
 	if raw, ok := value.(string); ok {
 		h.page.command(name, raw)
 	}
@@ -722,6 +726,10 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 }
 
 func (w *dexAppleWebView) command(name, raw string) {
+	if name == "closeTailRemote" {
+		w.closeViewer()
+		return
+	}
 	if name == "hostEvent" {
 		origin, _ := dexParseOrigin(dexGoString(w.view.Send(dexSel("URL")).Send(dexSel("absoluteString"))))
 		if origin != w.origin {

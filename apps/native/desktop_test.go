@@ -73,7 +73,7 @@ func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
 		return root(cx)
 	})
 	workspace := app.WaitFor("id:workspace-shell", 15*time.Second).ID
-	assertMacTitleBar(t, app)
+	assertMacTitleBarHeight(t, app, 48)
 
 	if app.CloseWindow() {
 		t.Fatal("closing the main window destroyed it instead of hiding it")
@@ -175,7 +175,11 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 
 func assertMacTitleBar(t *testing.T, app *nsgotest.App) {
 	t.Helper()
-	const height core.Points = 52
+	assertMacTitleBarHeight(t, app, 52)
+}
+
+func assertMacTitleBarHeight(t *testing.T, app *nsgotest.App, height core.Points) {
+	t.Helper()
 	for _, request := range slices.Backward(app.Window) {
 		if request.Action == nsgotest.WindowSetTitleBar {
 			if request.TitleBar != core.TitleBarHidden || request.Height != height {
