@@ -3,8 +3,11 @@ package settings
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"sync/atomic"
 	"testing"
 
 	"github.com/vaayne/dex/internal/db"
@@ -81,5 +84,77 @@ func TestRunnerSlugIDsAndProviderResolution(t *testing.T) {
 	p.RunnerID = r2.ID
 	if _, err := svc.SetProvider(ctx, p); !errors.Is(err, ErrConflict) {
 		t.Fatalf("change OAR Runner: %v", err)
+	}
+}
+
+func TestUserCannotReuseSandboxCredentialsAcrossBackends(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	data := t.TempDir()
+	conn, err := db.Open(ctx, filepath.Join(data, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	q := sqlc.New(conn)
+	var outbound atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		outbound.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+	manager := runner.NewManager(runner.ManagerConfig{DataDir: data, Queries: q, E2BAPIURL: server.URL})
+	t.Cleanup(func() { _ = manager.Close(ctx) })
+	service := New(conn, nil, nil, manager)
+	beamConfig := `{"backend":"beam","template":"stub-synthetic"}`
+	e2bConfig := `{"apiUrl":"` + server.URL + `"}`
+	for _, config := range []struct{ id, secret, raw string }{
+		{"sample-beam", "synthetic-beam-token", beamConfig},
+		{"sample-e2b", "synthetic-e2b-key", e2bConfig},
+	} {
+		if _, err := service.CreateRunner(ctx, RunnerInput{
+			ID: config.id, Name: config.id, Secret: config.secret, Kind: "e2b", Config: []byte(config.raw),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ id, config string }{
+		{"sample-beam", e2bConfig},
+		{"sample-beam", `{"backend":"e2b"}`},
+		{"sample-beam", `{"backend":"beam","template":"different-stub"}`},
+		{"sample-beam", `{"backend":"unknown"}`},
+		{"sample-e2b", beamConfig},
+	} {
+		input := RunnerInput{Name: tc.id, Kind: "e2b", Config: []byte(tc.config)}
+		before, err := q.GetRunner(ctx, tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := service.UpdateRunner(ctx, tc.id, input); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted a conflicting Sandbox edit for %s: %v", tc.id, err)
+		}
+		if _, err := service.ProbeRunner(ctx, tc.id, input); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted a conflicting Sandbox probe for %s: %v", tc.id, err)
+		}
+		after, err := q.GetRunner(ctx, tc.id)
+		if err != nil || after != before {
+			t.Fatalf("conflicting edit changed %s: %v", tc.id, err)
+		}
+	}
+	for _, tc := range []struct{ id, config string }{
+		{"sample-beam", beamConfig},
+		{"sample-e2b", `{"template":"new-template","apiUrl":"` + server.URL + `"}`},
+	} {
+		input := RunnerInput{Name: tc.id, Kind: "e2b", Secret: "rotated-synthetic", Config: []byte(tc.config)}
+		if _, _, err := service.UpdateRunner(ctx, tc.id, input); err != nil {
+			t.Fatalf("same-backend rotation for %s: %v", tc.id, err)
+		}
+		after, err := q.GetRunner(ctx, tc.id)
+		if err != nil || after.Secret != input.Secret {
+			t.Fatalf("rotation did not save the new key for %s: %v", tc.id, err)
+		}
+	}
+	if outbound.Load() != 0 {
+		t.Fatal("a rejected probe contacted the gateway, or an update allocated a sandbox")
 	}
 }

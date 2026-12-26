@@ -6,7 +6,7 @@ import type {
   SshHostEntry,
 } from "../api/generated/types.gen";
 
-export type SandboxPreset = "cloud" | "local" | "custom";
+export type SandboxPreset = "cloud" | "local" | "custom" | "beam";
 
 export const runnerIdPattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -76,6 +76,8 @@ function urlHostname(raw: string): string {
 }
 
 export function detectSandboxPreset(cfg: RunnerConfig): SandboxPreset {
+  if (cfg.backend === "beam") return "beam";
+
   if (!isCustomE2BConfig(cfg)) return "cloud";
 
   if (
@@ -99,7 +101,7 @@ export function runnerKindBadge(env: Pick<Runner, "kind" | "config">): string {
 
   const preset = detectSandboxPreset(env.config);
 
-  return `Sandbox · ${{ cloud: "E2B", local: "Local Docker / VM", custom: "Custom" }[preset]}`;
+  return `Sandbox · ${{ cloud: "E2B", local: "Local Docker / VM", custom: "Custom", beam: "Beam" }[preset]}`;
 }
 
 export function runnerOptionLabel(env: Pick<Runner, "name" | "kind" | "config">): string {
@@ -116,6 +118,8 @@ export function runnerBotHint(env: Pick<Runner, "name" | "kind" | "config">): st
   if (detectSandboxPreset(env.config) === "local") {
     return `Runs tools in ${env.name}, a local sandbox.`;
   }
+
+  if (env.config.backend === "beam") return `Runs tools in ${env.name}, a Beam sandbox.`;
 
   return `Runs tools in ${env.name}, an E2B sandbox.`;
 }

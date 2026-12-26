@@ -10,6 +10,7 @@ const sandboxPresets = [
   { value: "cloud", label: "E2B Cloud" },
   { value: "local", label: "Local Docker / VM" },
   { value: "custom", label: "Custom endpoint" },
+  { value: "beam", label: "Beam" },
 ] as const;
 
 type SandboxFormController = {
@@ -27,6 +28,7 @@ type SandboxFormController = {
   };
   viewProps: {
     preset: SandboxPreset;
+    existing: boolean;
     onPresetChange: (next: SandboxPreset) => void;
     name: string;
     onNameChange: (value: string) => void;
@@ -117,7 +119,7 @@ export function useSandboxRunnerForm(
     errors.name = nameError;
   }
 
-  if (preset !== "cloud") {
+  if (preset === "local" || preset === "custom") {
     if (!trimmedApiUrl && !trimmedDomain && !trimmedEnvdUrl) {
       errors.apiUrl =
         preset === "local"
@@ -127,10 +129,12 @@ export function useSandboxRunnerForm(
       errors.apiUrl = "Enter a clean http or https URL without credentials or query parameters.";
     }
   } else if (!existing?.secretSet && !secret.trim()) {
-    errors.secret = "Enter your E2B API key.";
+    errors.secret = preset === "beam" ? "Enter your Beam token." : "Enter your E2B API key.";
   }
 
-  if (!template.trim()) {
+  if (preset === "beam" && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(template.trim())) {
+    errors.template = "Enter a prepared Beam Sandbox stub ID.";
+  } else if (!template.trim()) {
     errors.template = "Enter a template or image ID (for example base).";
   }
 
@@ -143,6 +147,16 @@ export function useSandboxRunnerForm(
   }
 
   function handlePresetChange(next: SandboxPreset) {
+    if ((next === "beam") !== (preset === "beam")) {
+      if (existing) return;
+      setSecret("");
+      setApiUrl("");
+      setDomain("");
+      setEnvdUrl("");
+      setWorkspaceDir("");
+      setTemplate(next === "beam" ? "" : "base");
+    }
+
     setPreset(next);
     onChangeResetProbe();
 
@@ -158,6 +172,15 @@ export function useSandboxRunnerForm(
   }
 
   function buildConfig(): RunnerConfig {
+    if (preset === "beam") {
+      return {
+        backend: "beam",
+        template: template.trim(),
+        timeoutSeconds: parsedTimeout,
+        workspaceDir: trimmedWS || undefined,
+      };
+    }
+
     return {
       apiUrl: preset === "cloud" ? undefined : trimmedApiUrl || undefined,
       domain: preset === "cloud" ? undefined : trimmedDomain || undefined,
@@ -193,6 +216,7 @@ export function useSandboxRunnerForm(
     }),
     viewProps: {
       preset,
+      existing: !!existing,
       onPresetChange: handlePresetChange,
       name,
       onNameChange: setName,
@@ -253,11 +277,16 @@ export function SandboxRunnerFields({
   show: (key: keyof SandboxFormController["errors"]) => string | undefined;
 }) {
   const { viewProps } = controller;
-  const effectiveWS = viewProps.workspaceDir.trim() || "/home/user/workspace";
+  const beam = viewProps.preset === "beam";
+  const pause = !beam && viewProps.autoPause;
+  const defaultWS = beam ? "/workspace" : "/home/user/workspace";
+  const effectiveWS = viewProps.workspaceDir.trim() || defaultWS;
+  const tokenLabel = beam ? "Beam token" : "API key";
   const effectiveTimeout = viewProps.timeoutSeconds.trim() || (viewProps.preset === "local" ? "3600" : "300");
 
-  const namePlaceholder =
-    viewProps.preset === "cloud"
+  const namePlaceholder = beam
+    ? "Beam Sandbox"
+    : viewProps.preset === "cloud"
       ? "E2B Sandbox"
       : viewProps.preset === "local"
         ? "Local Docker sandbox"
@@ -267,8 +296,8 @@ export function SandboxRunnerFields({
     if (viewProps.secretSet && !viewProps.replaceSecret) {
       return (
         <SavedSecret
-          label="API key"
-          text="Saved API key"
+          label={tokenLabel}
+          text={`Saved ${tokenLabel}`}
           hint="Stored write-only on this computer. Leave unchanged or replace it."
           action="Replace"
           onReplace={viewProps.onStartReplaceSecret}
@@ -278,11 +307,11 @@ export function SandboxRunnerFields({
 
     return (
       <Field
-        label={optional ? "API key (optional)" : "API key"}
+        label={optional ? "API key (optional)" : tokenLabel}
         hint={
           optional
             ? "Optional write-only key. Leave blank if your gateway requires no auth."
-            : "Write-only E2B API key. Never shown after saving."
+            : "Write-only. Never shown after saving."
         }
         error={show("secret")}
       >
@@ -294,7 +323,7 @@ export function SandboxRunnerFields({
             aria-describedby={describedBy}
             aria-invalid={invalid}
             className="font-mono"
-            placeholder="e2b_..."
+            placeholder={beam ? undefined : "e2b_..."}
             value={viewProps.secret}
             onChange={(event) => viewProps.onSecretChange(event.target.value)}
           />
@@ -309,7 +338,16 @@ export function SandboxRunnerFields({
         <span className="text-xs font-medium text-foreground">Runtime</span>
         <RadioSegments
           label="Sandbox runtime"
-          options={sandboxPresets}
+          className={
+            !viewProps.existing
+              ? "[&_[data-slot=toggle-group]]:grid [&_[data-slot=toggle-group]]:grid-cols-2"
+              : undefined
+          }
+          options={
+            viewProps.existing
+              ? sandboxPresets.filter((preset) => (preset.value === "beam") === beam)
+              : sandboxPresets
+          }
           value={viewProps.preset}
           onChange={viewProps.onPresetChange}
         />
@@ -340,7 +378,29 @@ export function SandboxRunnerFields({
         )}
       </Field>
 
-      {viewProps.preset === "cloud" ? renderSecretField(false) : null}
+      {beam || viewProps.preset === "cloud" ? renderSecretField(false) : null}
+
+      {beam ? (
+        <>
+          <Field
+            label="Sandbox stub ID"
+            hint="Use a prepared Beam Sandbox stub from the token’s workspace."
+            error={show("template")}
+          >
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                value={viewProps.template}
+                readOnly={viewProps.existing}
+                onChange={(event) => viewProps.onTemplateChange(event.target.value)}
+              />
+            )}
+          </Field>
+          <Note>A connection test starts a billable Beam container.</Note>
+        </>
+      ) : null}
 
       {viewProps.preset === "local" ? (
         <>
@@ -408,12 +468,10 @@ export function SandboxRunnerFields({
 
       <Note>
         <p className="font-medium text-foreground">
-          {viewProps.autoPause
-            ? `Disk: Snapshot-persisted at ${effectiveWS}`
-            : `Disk: Ephemeral at ${effectiveWS}`}
+          {pause ? `Disk: Snapshot-persisted at ${effectiveWS}` : `Disk: Ephemeral at ${effectiveWS}`}
         </p>
         <p className="mt-1">
-          {viewProps.autoPause
+          {pause
             ? `Isolated from this computer. Files survive idle pauses (snapshot after ${effectiveTimeout}s) until you click Reset sandbox.`
             : `Isolated from this computer (no host folder mounts unless your template provides them). Files are wiped when the sandbox expires after ${effectiveTimeout}s or when you click Reset sandbox.`}
         </p>
@@ -425,30 +483,32 @@ export function SandboxRunnerFields({
         </Button>
         {!viewProps.showAdvanced ? (
           <span className="text-xs text-muted-foreground">
-            {viewProps.template || "base"} · {effectiveTimeout}s ·{" "}
-            {viewProps.autoPause ? "auto-pause on" : "auto-pause off"}
+            {viewProps.template || "base"} · {effectiveTimeout}s
+            {beam ? "" : pause ? " · auto-pause on" : " · auto-pause off"}
           </span>
         ) : null}
       </div>
 
       {viewProps.showAdvanced ? (
         <div className="flex flex-col gap-4 rounded-md border border-border p-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium text-foreground">Auto-pause on idle</p>
-              <p className="text-xs text-muted-foreground">
-                Keep on for cloud or microVM snapshots. Turn off for Docker gateways without snapshot pause.
-              </p>
+          {!beam ? (
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-foreground">Auto-pause on idle</p>
+                <p className="text-xs text-muted-foreground">
+                  Keep on for cloud or microVM snapshots. Turn off for Docker gateways without snapshot pause.
+                </p>
+              </div>
+              <Switch
+                checked={viewProps.autoPause}
+                onCheckedChange={viewProps.onAutoPauseChange}
+                aria-label="Auto-pause on idle"
+              />
             </div>
-            <Switch
-              checked={viewProps.autoPause}
-              onCheckedChange={viewProps.onAutoPauseChange}
-              aria-label="Auto-pause on idle"
-            />
-          </div>
+          ) : null}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            {viewProps.preset !== "local" ? (
+            {!beam && viewProps.preset !== "local" ? (
               <Field label="Template" hint="Sandbox template or image ID." error={show("template")}>
                 {({ id, describedBy, invalid }) => (
                   <Input
@@ -465,7 +525,7 @@ export function SandboxRunnerFields({
             ) : null}
 
             <Field
-              label={viewProps.autoPause ? "Auto-pause timeout (s)" : "Sandbox timeout (s)"}
+              label={pause ? "Auto-pause timeout (s)" : "Sandbox timeout (s)"}
               hint={
                 viewProps.autoPause ? "Idle delay before snapshot." : "Lifetime before container expires."
               }
@@ -487,7 +547,7 @@ export function SandboxRunnerFields({
 
           <Field
             label="Workspace directory"
-            hint="Directory inside the sandbox (default /home/user/workspace)."
+            hint={`Directory inside the sandbox (default ${defaultWS}).`}
             error={show("workspaceDir")}
           >
             {({ id, describedBy, invalid }) => (
@@ -505,7 +565,7 @@ export function SandboxRunnerFields({
 
           {viewProps.preset === "local" ? renderSecretField(true) : null}
 
-          {viewProps.preset !== "cloud" ? (
+          {!beam && viewProps.preset !== "cloud" ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Sandbox domain" hint="Optional; derived from API URL if omitted.">
                 {({ id, describedBy }) => (

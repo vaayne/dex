@@ -1632,6 +1632,10 @@ export type RunnerConfig = {
     apiUrl?: string;
     domain?: string;
     envdUrl?: string;
+    /**
+     * Sandbox backend. Defaults to E2B and cannot change after creation.
+     */
+    backend?: 'e2b' | 'beam';
     template?: string;
     timeoutSeconds?: number;
     autoPause?: boolean;

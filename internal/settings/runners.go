@@ -212,6 +212,11 @@ func (s *Service) UpdateRunner(ctx context.Context, id string, in RunnerInput) (
 	if err != nil {
 		return Runner{}, false, err
 	}
+	if runner.Kind(saved.Kind) == runner.KindE2B {
+		if err := runner.ValidateSandboxEdit(saved.Config, normalizeRawJSON(in.Config)); err != nil {
+			return Runner{}, false, wrapInvalidConfig(err)
+		}
+	}
 	secret := saved.Secret
 	if trimmed := strings.TrimSpace(in.Secret); trimmed != "" {
 		secret = trimmed
@@ -336,6 +341,11 @@ func (s *Service) ProbeRunner(ctx context.Context, existingID string, in RunnerI
 		}
 		spec := runner.SpecFromRow(saved)
 		savedSpec = &spec
+		if spec.Kind == runner.KindE2B && kind == runner.KindE2B {
+			if err := runner.ValidateSandboxEdit(spec.Config, normalizeRawJSON(in.Config)); err != nil {
+				return runner.TestResult{}, wrapInvalidConfig(err)
+			}
+		}
 		if secret == "" && spec.Kind == kind {
 			secret = spec.Secret
 		}

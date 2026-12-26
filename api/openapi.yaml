@@ -5851,6 +5851,10 @@ components:
         apiUrl: { type: string }
         domain: { type: string }
         envdUrl: { type: string }
+        backend:
+          type: string
+          enum: [e2b, beam]
+          description: Sandbox backend. Defaults to E2B and cannot change after creation.
         template: { type: string }
         timeoutSeconds: { type: integer }
         autoPause: { type: boolean }

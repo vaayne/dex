@@ -51,7 +51,7 @@ FROM bots a
 LEFT JOIN runners e ON e.id = a.runner_id
 WHERE a.id = ?;
 
--- name: SetBotRunnerSandboxID :exec
+-- name: SetBotRunnerSandboxID :execrows
 UPDATE bots
 SET runner_sandbox_id = @sandbox_id
 WHERE id = @bot_id AND runner_id = @runner_id;

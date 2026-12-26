@@ -881,6 +881,24 @@ func (e RunEventType) Valid() bool {
 	}
 }
 
+// Defines values for RunnerConfigBackend.
+const (
+	RunnerConfigBackendBeam RunnerConfigBackend = "beam"
+	RunnerConfigBackendE2b  RunnerConfigBackend = "e2b"
+)
+
+// Valid indicates whether the value is a known member of the RunnerConfigBackend enum.
+func (e RunnerConfigBackend) Valid() bool {
+	switch e {
+	case RunnerConfigBackendBeam:
+		return true
+	case RunnerConfigBackendE2b:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerKind.
 const (
 	RunnerKindE2b    RunnerKind = "e2b"
@@ -3148,12 +3166,15 @@ type Runner struct {
 
 // RunnerConfig defines model for RunnerConfig.
 type RunnerConfig struct {
-	ApiUrl       *string `json:"apiUrl,omitempty"`
-	AutoPause    *bool   `json:"autoPause,omitempty"`
-	Domain       *string `json:"domain,omitempty"`
-	EnvdUrl      *string `json:"envdUrl,omitempty"`
-	Host         *string `json:"host,omitempty"`
-	IdentityFile *string `json:"identityFile,omitempty"`
+	ApiUrl    *string `json:"apiUrl,omitempty"`
+	AutoPause *bool   `json:"autoPause,omitempty"`
+
+	// Backend Sandbox backend. Defaults to E2B and cannot change after creation.
+	Backend      *RunnerConfigBackend `json:"backend,omitempty"`
+	Domain       *string              `json:"domain,omitempty"`
+	EnvdUrl      *string              `json:"envdUrl,omitempty"`
+	Host         *string              `json:"host,omitempty"`
+	IdentityFile *string              `json:"identityFile,omitempty"`
 
 	// LoginShell Starts the remote SSH runtime and captures environment variables through the user's login shell ($SHELL -l). Defaults to true when omitted.
 	LoginShell     *bool   `json:"loginShell,omitempty"`
@@ -3164,6 +3185,9 @@ type RunnerConfig struct {
 	User           *string `json:"user,omitempty"`
 	WorkspaceDir   *string `json:"workspaceDir,omitempty"`
 }
+
+// RunnerConfigBackend Sandbox backend. Defaults to E2B and cannot change after creation.
+type RunnerConfigBackend string
 
 // RunnerDesktop defines model for RunnerDesktop.
 type RunnerDesktop struct {

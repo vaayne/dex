@@ -30,6 +30,7 @@ const (
 )
 
 type e2bConfig struct {
+	Backend        string `json:"backend,omitempty"`
 	APIURL         string `json:"apiUrl,omitempty"`
 	Domain         string `json:"domain,omitempty"`
 	EnvdURL        string `json:"envdUrl,omitempty"`
@@ -59,8 +60,13 @@ func parseE2BConfig(raw string) (e2bConfig, error) {
 	cfg.APIURL = strings.TrimRight(strings.TrimSpace(cfg.APIURL), "/")
 	cfg.Domain = strings.TrimRight(strings.TrimSpace(cfg.Domain), "/")
 	cfg.EnvdURL = strings.TrimRight(strings.TrimSpace(cfg.EnvdURL), "/")
-	cfg.Template = cmp.Or(strings.TrimSpace(cfg.Template), defaultE2BTemplate)
-	cfg.WorkspaceDir = cmp.Or(strings.TrimSpace(cfg.WorkspaceDir), defaultE2BWorkspaceDir)
+	cfg.Template = strings.TrimSpace(cfg.Template)
+	if cfg.Backend == "beam" {
+		cfg.WorkspaceDir = cmp.Or(strings.TrimSpace(cfg.WorkspaceDir), "/workspace")
+	} else {
+		cfg.Template = cmp.Or(cfg.Template, defaultE2BTemplate)
+		cfg.WorkspaceDir = cmp.Or(strings.TrimSpace(cfg.WorkspaceDir), defaultE2BWorkspaceDir)
+	}
 	timeout := defaultE2BTimeoutSeconds
 	if cfg.TimeoutSeconds != nil {
 		timeout = *cfg.TimeoutSeconds
@@ -69,10 +75,22 @@ func parseE2BConfig(raw string) (e2bConfig, error) {
 	if cfg.AutoPause != nil {
 		cfg.AutoPause = new(*cfg.AutoPause)
 	}
+	if cfg.Backend == "e2b" {
+		cfg.Backend = ""
+	}
 	return cfg, nil
 }
 
 func validateE2BConfig(cfg e2bConfig) error {
+	switch cfg.Backend {
+	case "", "e2b":
+	case "beam":
+		if cfg.isCustomEndpoint() || cfg.AutoPause != nil || !beamIdentifier.MatchString(cfg.Template) {
+			return fmt.Errorf("%w: Beam requires a stub ID and does not accept custom endpoints or auto-pause", ErrInvalidConfig)
+		}
+	default:
+		return fmt.Errorf("%w: unknown sandbox backend", ErrInvalidConfig)
+	}
 	if cfg.APIURL != "" {
 		if err := validateE2BURL("apiUrl", cfg.APIURL); err != nil {
 			return err
@@ -148,6 +166,7 @@ type e2bRuntime struct {
 	apiURL     string
 	envdURL    string
 	httpClient *http.Client
+	beamHTTP   *http.Client
 
 	mu       sync.Mutex
 	botLocks map[string]*sync.Mutex
@@ -160,8 +179,12 @@ func newE2BRuntime(q *sqlc.Queries, apiURL, envdURL string) *e2bRuntime {
 		apiURL:     cmp.Or(strings.TrimSpace(apiURL), defaultE2BAPIURL),
 		envdURL:    strings.TrimSpace(envdURL),
 		httpClient: newE2BHTTPClient(),
-		botLocks:   map[string]*sync.Mutex{},
-		sessions:   map[string]cachedE2BSession{},
+		beamHTTP: &http.Client{
+			Timeout:       30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		botLocks: map[string]*sync.Mutex{},
+		sessions: map[string]cachedE2BSession{},
 	}
 }
 
@@ -177,10 +200,18 @@ func (r *e2bRuntime) normalize(spec Spec) (string, error) {
 	return string(encoded), nil
 }
 
-func (r *e2bRuntime) probe(ctx context.Context, _ *Spec, spec Spec) (TestResult, error) {
+func (r *e2bRuntime) probe(ctx context.Context, saved *Spec, spec Spec) (TestResult, error) {
+	if saved != nil {
+		if err := ValidateSandboxEdit(saved.Config, spec.Config); err != nil {
+			return TestResult{}, err
+		}
+	}
 	cfg, err := r.validate(spec)
 	if err != nil {
 		return TestResult{}, err
+	}
+	if cfg.Backend == "beam" {
+		return r.probeBeam(ctx, cfg, spec), nil
 	}
 	ctrl := r.control(cfg, spec.Secret)
 	sb, err := ctrl.createSandbox(ctx, cfg.Template, 60, cfg.autoPauseEnabled(), map[string]string{"dex_probe": "true"})
@@ -245,6 +276,9 @@ func (r *e2bRuntime) validate(spec Spec) (e2bConfig, error) {
 		return e2bConfig{}, err
 	}
 	if !cfg.isCustomEndpoint() && strings.TrimSpace(spec.Secret) == "" {
+		if cfg.Backend == "beam" {
+			return e2bConfig{}, fmt.Errorf("%w: Beam token is required", ErrInvalidConfig)
+		}
 		return e2bConfig{}, fmt.Errorf("%w: e2b api key is required", ErrInvalidConfig)
 	}
 	return cfg, nil
@@ -328,7 +362,7 @@ func (r *e2bRuntime) acquire(ctx context.Context, botID string, spec Spec) (cach
 		if err != nil {
 			return cachedE2BSession{}, err
 		}
-		if err := r.q.SetBotRunnerSandboxID(ctx, sqlc.SetBotRunnerSandboxIDParams{
+		if _, err := r.q.SetBotRunnerSandboxID(ctx, sqlc.SetBotRunnerSandboxIDParams{
 			SandboxID: sb.SandboxID,
 			BotID:     botID,
 			RunnerID:  spec.ID,
@@ -370,6 +404,13 @@ func (r *e2bRuntime) acquire(ctx context.Context, botID string, spec Spec) (cach
 }
 
 func (r *e2bRuntime) open(ctx context.Context, botID string, spec Spec) (lease, error) {
+	cfg, err := r.validate(spec)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Backend == "beam" {
+		return r.openBeam(ctx, botID, cfg, spec, false)
+	}
 	session, err := r.acquire(ctx, botID, spec)
 	if err != nil {
 		return nil, err
@@ -390,6 +431,9 @@ func (r *e2bRuntime) openOverride(ctx context.Context, botID string, spec Spec) 
 	cfg, err := r.validate(spec)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Backend == "beam" {
+		return r.openBeam(ctx, botID, cfg, spec, true)
 	}
 	ctrl := r.control(cfg, spec.Secret)
 	sb, err := ctrl.createSandbox(ctx, cfg.Template, *cfg.TimeoutSeconds, false, map[string]string{
@@ -512,6 +556,12 @@ func (r *e2bRuntime) release(ctx context.Context, botID string, spec Spec, sandb
 	if sandboxID == "" {
 		return nil
 	}
+	if cfg, err := parseE2BConfig(spec.Config); err == nil && cfg.Backend == "beam" {
+		if err := r.stopBeam(ctx, spec, sandboxID); err != nil {
+			return err
+		}
+		return r.q.ClearBotRunnerSandboxID(ctx, sqlc.ClearBotRunnerSandboxIDParams{BotID: botID, SandboxID: sandboxID})
+	}
 	if err := r.q.ClearBotRunnerSandboxID(ctx, sqlc.ClearBotRunnerSandboxIDParams{BotID: botID, SandboxID: sandboxID}); err != nil {
 		return err
 	}
@@ -585,6 +635,9 @@ func (r *e2bRuntime) releaseDeleted(ctx context.Context, botID string, spec Spec
 	cfg, err := r.validate(spec)
 	if err != nil {
 		return err
+	}
+	if cfg.Backend == "beam" {
+		return r.stopBeam(ctx, spec, sandboxID)
 	}
 	killCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

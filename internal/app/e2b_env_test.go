@@ -231,3 +231,35 @@ func TestUserManagesCustomE2BEndpointWithoutKeyOverHTTP(t *testing.T) {
 		t.Fatalf("expected sandbox delete on keyless reset, counts=%+v", fake.Counts())
 	}
 }
+
+func TestUserCannotSendSavedBeamTokenToCustomSandboxEndpoint(t *testing.T) {
+	t.Parallel()
+	fake := runnertest.NewFakeE2B(t, "synthetic-beam-token")
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	const settings = "/api/settings/runners"
+	var saved struct {
+		ID     string `json:"id"`
+		Config struct {
+			Backend  string `json:"backend"`
+			Template string `json:"template"`
+		} `json:"config"`
+		SecretSet bool `json:"secretSet"`
+	}
+	d.must(t, http.MethodPost, settings, map[string]any{
+		"name": "Beam fixture", "kind": "e2b", "secret": "synthetic-beam-token",
+		"config": map[string]any{"backend": "beam", "template": "stub-synthetic"},
+	}, &saved, http.StatusCreated)
+	if saved.Config.Backend != "beam" || saved.Config.Template != "stub-synthetic" || !saved.SecretSet {
+		t.Fatalf("Beam configuration did not round-trip: %+v", saved)
+	}
+	changed := map[string]any{
+		"name": "Beam fixture", "kind": "e2b",
+		"config": map[string]any{"apiUrl": fake.APIURL(), "envdUrl": fake.EnvdURL()},
+	}
+	d.must(t, http.MethodPut, settings+"/"+saved.ID, changed, nil, http.StatusBadRequest)
+	changed["runnerId"] = saved.ID
+	d.must(t, http.MethodPost, settings+"/probe", changed, nil, http.StatusBadRequest)
+	if got := fake.Counts(); got.Created != 0 {
+		t.Fatalf("rejected Settings request provisioned a sandbox: %+v", got)
+	}
+}
