@@ -6,98 +6,82 @@
 
 ## Goal
 
-Validate whether Dex can move most UI chrome and workspace pages (Sidebar, Header, Composer, Command Palette, Board) into a single cross-platform NSGo codebase while keeping **only Chat Transcript** rendered by the existing React `<Transcript />` component:
+Validate whether Dex can run a single cross-platform **NSGo shell + lightweight native workspace pages (`Board`, `Settings`)** across macOS and Web while keeping complex interactive views (**full Chat `<SessionPage />` with Composer, Model Picker, attachments, and interactive cards, plus `<TaskDetailPane embedded />`**) inside a single **keep-alive Web Surface**:
 
-- **macOS (and future iOS/Android):** `core.WebView` loading `transcript-embed.html`
-- **Web (`GOOS=js GOARCH=wasm`):** `core.Native` mounting an open **Shadow DOM** root directly in the same page DOM (**zero `<iframe>`**)
+- **macOS (and future iOS/Android):** persistent `core.WebView` loading `transcript-embed.html` (hidden via `Display: core.DisplayNone` while viewing native pages, never destroyed)
+- **Web (`GOOS=js GOARCH=wasm`):** persistent `core.Native` mounting an open **Shadow DOM** root directly in the same page DOM (**zero `<iframe>`**)
 
-Both targets share the exact same JSON host/transcript message protocol (`frame`, `theme`, `scrollToBottom` ↔ `ready`, `navigate`, `openExternal`, `shortcut`, `retry`).
+Both targets share a minimal JSON bridge (`navigate`, `theme(dark, chatWidth)` ↔ `ready`, `navigate`, `openExternal`, `shortcut`). Keeping the Composer and interactive cards inside `<SessionPage />` eliminates the heavy transcript/composer state synchronization that v1 required.
 
 ## What was built
 
+- `apps/web/src/lib/portal-container.tsx` + 5 Base UI primitives (`popover.tsx`, `dialog.tsx`, `dropdown-menu.tsx`, `tooltip.tsx`, `drawer.tsx`)
+  - Wires optional `PortalContainerContext` so `@base-ui/react` portals mount inside the ShadowRoot when embedded (normal Web mode passes `undefined` and keeps default `document.body` behavior).
+  - `dropdown-menu.tsx` defaults `modal={false}` when `PortalContainerContext` is set so Base UI's full-viewport backdrop does not block clicks on the native NSGo sidebar.
 - `apps/web/src/transcript-embed.tsx` + `transcript-embed.html` + `vite.transcript.config.ts`
-  - Standalone Vite entry that wraps the real `apps/web/src/components/bot/transcript.tsx` with `QueryClientProvider` and a memory-history TanStack Router without touching `apps/web/src/main.tsx` or `apps/web/vite.config.ts`.
-  - Inline `shadowDomCompatPlugin` extracts `@font-face` and `@property` rules into `transcript-document.css` (browsers ignore those rules inside Shadow DOM) and rewrites `:root` → `:host, :root` in `transcript-embed.css` so Tailwind v4 + Dex tokens resolve cleanly inside both ShadowRoot and standalone HTML.
+  - Standalone Vite entry hosting full `<SessionPage />` and `<TaskDetailPane embedded />` with `QueryClientProvider`, `AppProvider`, `InPaneContext`, `ShellContext`, and memory-history TanStack Router without modifying `apps/web/src/main.tsx` or `apps/web/vite.config.ts`.
+  - Intercepts host-owned paths (`/board`, `/settings`, `/b/*/bot`) before navigation so the active Chat session is never unmounted.
+  - Inline `shadowDomCompatPlugin` extracts `@font-face` and `@property` rules into `transcript-document.css` and rewrites `:root` → `:host, :root` in `transcript-embed.css`.
 - `experiments/nsgo-hybrid/`
+  - `main.go`: enables `nsgo.WindowMaterial(core.WindowMaterialSidebar)` on macOS and lets `ui.SidebarShell` own its 48pt titlebar for aligned traffic lights.
   - `theme.go`: Dex Warm Editorial Atelier light/dark palette mirrored from `apps/native/internal/theme/tokens_gen.go`.
-  - `dto.go` + `transcript_state.go` + `client*.go`: Minimal DTOs, SSE reducer (`snapshot`/`run`/`item`/`append`), `net/http` SSE on native, and native browser `EventSource` on Web.
+  - `dto.go` + `transcript_state.go` + `client*.go`: minimal DTOs, route parser/formatter (`/`, `/board`, `/settings`, `/tasks/<key>`, `/b/<botId>`, `/b/<botId>/s/<sid>`), and lean API client (dead Go-side SSE transcript reducer removed).
   - `transcript_host.go` + `transcript_native.go` (`core.WebView`) + `transcript_web.go` (`core.Native` Shadow DOM).
-  - `board/board.go`: Separate package mounted via `core.Deferred{Chunk: "board", ...}`.
-  - `app.go`: `ui.SidebarShell` (`SidebarShellInset`), live Bot list, session switcher, native `ui.Input` Composer with per-session drafts, `ui.CommandDialog` (`⌘K`), `⌘B` sidebar toggle, `Escape` close/abort, light/dark toggle, and `cx.AppURL()` / `cx.OnAppURLChange` browser history sync.
-  - `preview/main.go`: Local static + SSE reverse-proxy server with `.br`/`.gz` negotiation for `.wasm`.
+  - `board/board.go` (`core.Deferred{Chunk: "board"}`): native Board page opening `/tasks/<key>` inside the keep-alive Web Surface.
+  - `settings/settings.go` (`core.Deferred{Chunk: "settings"}`): native Settings page syncing Light/Dark appearance and Centered (`760px`) / Wide (`1280px`) chat width live with the Web Surface.
+  - `app.go`: desktop 3-column shell with transparent sibling right Sessions rail (`272pt`), elevated active navigation pills with terracotta left bar, `Search ⌘K` pill, native macOS application menu (with `Edit` copy/paste), `⌘K`/`⌘B`/`⌘⌥B`/`⌘,` shortcuts, and `DisplayNone` keep-alive mounting for the Web Surface.
+  - `preview/main.go`: local static + SSE reverse-proxy server with `.br`/`.gz` negotiation for `.wasm`.
 
 ## Measurements
 
 ### Bundle & binary sizes
 
-| Artifact                                      |      Raw |                   Gzip |              Brotli | Notes                                                                                                                     |
-| --------------------------------------------- | -------: | ---------------------: | ------------------: | ------------------------------------------------------------------------------------------------------------------------- |
-| NSGo Web `app.*.wasm`                         | 24.85 MB | 6.12 MB (`.wasm.gzip`) | 4.8 MB (`.wasm.br`) | `wasm.split: always` with explicit `board` chunk did **not** emit a separate chunk (shared `core`/`ui` runtime dominates) |
-| `nsgo.*.js` + `wasm_exec.*.js` + `page.*.css` |   ~55 KB |                      — |                   — | NSGo web loader & runtime                                                                                                 |
-| `transcript-embed.js` (core)                  |  1.02 MB |                 323 KB |                   — | React + `<Transcript />` + Router + Query (Mermaid/KaTeX/Cytoscape/ELK are separate lazy chunks)                          |
-| `transcript-embed.css` (Shadow DOM)           |   187 KB |                  30 KB |                   — | Full Tailwind v4 + Dex styles scoped with `:host, :root`                                                                  |
-| `transcript-document.css` (doc `<head>`)      |    10 KB |                 1.5 KB |                   — | Hoisted `@font-face` + `@property` rules                                                                                  |
-| `geist-latin-wght-normal.woff2`               |  29.4 KB |                      — |                   — | Loaded inside doc head, applied seamlessly in Shadow DOM                                                                  |
-| macOS `.app` (`macos_arm64`)                  |  15.3 MB |                      — |                   — | Built in 6.7s; zero custom ObjC/Swift                                                                                     |
+| Artifact                                 |     Raw |                  Gzip |              Brotli | Notes                                                                                                    |
+| ---------------------------------------- | ------: | --------------------: | ------------------: | -------------------------------------------------------------------------------------------------------- |
+| NSGo Web `app.*.wasm`                    |   23 MB | 5.7 MB (`.wasm.gzip`) | 4.7 MB (`.wasm.br`) | Smaller than v1 (24.85 MB raw) after removing Go-side SSE/message reducer                                |
+| `transcript-embed.js` (core)             | 1.30 MB |                413 KB |                   — | Full `<SessionPage />` + `<TaskDetailPane />` + Router + Query (Mermaid/KaTeX/Cytoscape/ELK lazy-loaded) |
+| `transcript-embed.css` (Shadow DOM)      |  183 KB |                     — |                   — | Full Tailwind v4 + Dex styles scoped with `:host, :root`                                                 |
+| `transcript-document.css` (doc `<head>`) |  9.8 KB |                     — |                   — | Hoisted `@font-face` + `@property` rules                                                                 |
+| macOS `.app` (`macos_arm64`)             | 15.2 MB |                     — |                   — | Built in ~0.8–2.0s; zero custom ObjC/Swift                                                               |
 
 ### Cold load & runtime (localhost, headless Chromium 159)
 
-- Browser fetched `/app.*.wasm.gzip` (6.12 MB via NSGo's `DecompressionStream`)
-- `nsgo:wasm-fetch-start`: **15 ms**
-- `nsgo:wasm-response-end`: **39 ms**
-- `nsgo:wasm-compile-end` / `nsgo:main-start`: **54 ms** (compile **14 ms**; prior run **6 ms**)
-- Note: On slow/mobile networks, downloading **6.12 MB gzip** (or **4.8 MB Brotli** with server negotiation) **plus** **323 KB gzip** React Transcript JS is the primary Web trade-off compared to a pure React SPA.
+- `nsgo:main-start`: **64–65 ms** (compile **13–15 ms**) via `DecompressionStream`.
 
 ## Verification results
 
-1. **Unit tests & cross-target checks**
-   - `go test -v ./experiments/nsgo-hybrid/...` → PASS (`TestParseAndFormatRoute`, `TestTranscriptStateReducer`, `TestBoardGroupTasks`)
+1. **Static checks, lint, and unit tests**
+   - `vp fmt`, `vp lint` (0 warnings, 0 errors), `tsc --noEmit` → PASS
+   - `gofmt`, `golangci-lint run ./experiments/nsgo-hybrid/...` (0 issues), `go test ./experiments/nsgo-hybrid/...` → PASS (`TestParseAndFormatRoute`, `TestBoardGroupTasks`)
    - `go tool nsgo check -target macos_arm64,web ./experiments/nsgo-hybrid` → PASS
-   - `go tool nsgo build -target macos_arm64,web ./experiments/nsgo-hybrid` → PASS (11.5s total)
+   - `go tool nsgo build -target macos_arm64,web ./experiments/nsgo-hybrid` → PASS (4.6s)
 2. **Web E2E (disposable `dex-e2e` with `DEX_FAKE_MODEL=1`, `faux/echo`)**
-   - Zero `<iframe>` elements; open Shadow DOM root confirmed (`hasShadowRoot: true`, `docCssLoaded: true`).
-   - Exact Dex tokens resolved inside Shadow DOM:
-     - Light: `rgb(250, 249, 242)` bg (`#faf9f2`), `rgb(59, 53, 43)` text (`#3b352b`), `"Geist Variable"`.
-     - Dark: `rgb(36, 35, 31)` bg (`#24231f`), `rgb(232, 226, 217)` text (`#e8e2d9`).
-   - Native Composer send → live streaming reply rendered inside React `<Transcript />` (`"Hello from NSGo hybrid spike"` → `"echo: Hello from NSGo hybrid spike"`).
-   - Theme toggle updated NSGo shell and Shadow DOM `.dex-transcript-root.dark` together.
-   - Shortcut forwarding from focused Transcript Shadow DOM: `Meta+k` opened NSGo `command-dialog`, `Escape` closed it.
-   - Sidebar `Board` → URL `/board` rendered seeded tasks (`T-1`, `T-2`); clicking a task navigated to `/b/default`; browser `goBack()` returned to `/board`.
-   - `consoleErrors: []`, `pageErrors: []`.
-3. **macOS native smoke check**
-   - `Dex Hybrid Spike.app` stayed alive cleanly against `DEX_API_URL=http://127.0.0.1:19587`.
-   - Preview logs confirmed Go backend client (`Go-http-client/1.1`) opened `/api/events/stream`, fetched `/api/bots`, `/api/tasks`, `/api/board/attention`, `/api/bots/default/sessions/main`, `/api/bots/default/sessions`, and streamed `/api/bots/default/sessions/1/events`.
-   - `WKWebView` loaded `/transcript/transcript-embed.html`, `transcript-embed.js`, `transcript-embed.css`, and `geist-latin-wght-normal-*.woff2`.
+   - `iframes: 0`, `hasShadowRoot: true`, `docCssLoaded: true`, `mountCount: 1`, `consoleErrors: []`, `pageErrors: []`.
+   - Model Picker `Popover` and Task Detail Actions `DropdownMenu` both rendered **inside the ShadowRoot** (`leakedToBody: false`) with exact theme colors (`rgb(253, 253, 252)` light / `rgb(45, 43, 38)` dark).
+   - Live message send/reply streaming via React Composer succeeded (`echo: Hello from NSGo hybrid v2!`).
+   - Draft preservation across native routes: typed `"keep-alive draft test"` (unsent) → **Board** → **Settings** (Dark + Wide) → **Board** → **Task Detail (`/tasks/T-2`)** → **Chat (`/b/default`)** → `mountCount === 1`, `draftValue === "keep-alive draft test"`, `darkClass: true`, `chatWidth: "wide"`.
+   - Screenshots visually confirmed symmetric left/right rail fills, 4-sided rounded inset card with shadow, zero stray borders on inactive rows, and `PanelRight` toggle hidden on Board/Settings.
+3. **macOS native check**
+   - Rebuilt `Dex Hybrid Spike.app` launched against `DEX_API_URL=http://127.0.0.1:19587`; logs confirmed `Go-http-client/1.1` API calls and `WKWebView` loading `SessionPage` assets, fonts, SSE `/events`, `/api/models`, and `/api/bots/default/runners`.
 
 ## Real seams & friction found
 
-1. **`internal/api` and `internal/engine` cannot be imported from Wasm**:
-   - Under `GOOS=js GOARCH=wasm`, `internal/api` and `internal/engine` pull in **1,052 transitive packages**, including `tailscale.com`, `gvisor`, and `modernc.org/sqlite` (which fails to compile on `js/wasm`).
-   - Fix: extract lightweight shared API DTO types into a pure-Go package (e.g., `internal/dto` or generated OpenAPI structs with zero server imports), or keep client DTOs standalone.
-2. **`apps/native/internal/theme` is inaccessible outside `apps/native`**:
-   - Generated theme tokens should live in a shared non-internal package if multiple Go clients consume them.
-3. **NSGo Web Wasm size & splitting**:
-   - Even with `wasm.split: always` and a dedicated `board` package, Go's Wasm binary stayed at **24.8 MB raw / 6.1 MB gzip / 4.8 MB Brotli** because shared `core`/`ui` dominates. Always configure HTTP `Content-Encoding: br` (not `.wasm.gzip` fallback) if shipping NSGo Web.
-   - Also, React Transcript still ships a dual runtime (**1.02 MB JS / 323 KB gzip** + lazy Mermaid/KaTeX chunks).
-4. **Shadow DOM CSS nuance with Tailwind v4**:
-   - `@font-face` and `@property` must be hoisted to document `<head>`, and `:root` must be rewritten to `:host, :root` inside the shadow stylesheet.
-   - Once hoisted/rewritten, Tailwind v4 utilities, fonts, and dark tokens worked cleanly with zero style leakage into NSGo Web.
-5. **UI parity seams addressed during the spike**:
-   - `ui.SidebarShell` (`SidebarShellInset`): passed `ChromeStyle` with the warm `sidebar` role (`#f2f0e7` / `#121211`) and aligned `Palette.Background` to `Card` (`#faf9f2` / `#24231f`) so the floating inset card shares one seamless surface with `<Transcript />`.
-   - Restored Dex's desktop **3-column layout** using `ui.SidebarShell`'s built-in `Right` panel (272 px Sessions rail with pinned `Main chat`, `Recent` sessions, `+` New session button, `PanelRight` toggle, and `⌘⌥B` shortcut forwarded from both NSGo and Transcript).
-   - `ui.Input` draws its own focus border via `StyleFunc` (`core.Style.Merge` treats `0` as unset), so the custom-framed Composer pill uses `core.Input` directly for a single crisp outer ring.
-   - `Board` keeps a single visible content heading (no duplicate pane title bar heading), hides the right Sessions rail automatically, and toggles the header button to `Chat` when viewing `/board`.
-   - `ui.Input` / `core.Input` expose `SubmitBehavior: core.SubmitBehaviorSubmit` + `OnSubmit` rather than `OnKeyDown`.
-   - `transcript-embed.js` builds with `publicDir: false` so unrelated `apps/web/public/assets/` files (like `assets.go`) are not copied.
+1. **`ui.SidebarShell.Right` breaks macOS vibrancy symmetry**:
+   - NSGo's built-in `Right` panel hardcodes `Background: Alpha(colors.Background(), 0.8)` and attaches flush to the center card with a hard 1px line.
+   - Fix: rendered the right Sessions rail as a **sibling transparent `core.View`** outside `ui.SidebarShell`, moved the outer fill/vibrancy backdrop to `rootRow`, and placed `PanelRight` in `Actions` only on `routeChat`.
+2. **Base UI `DropdownMenu` inside Shadow DOM**:
+   - Default `modal` mode placed a full-viewport `role="presentation"` backdrop inside the ShadowRoot that blocked clicks on the native NSGo sidebar; mitigated with `modal={false}` when `PortalContainerContext` is active.
+   - Known gap: `DropdownMenu` inside Shadow DOM did not close on `Escape` (clicking outside closes it; `Popover` closes on `Escape` normally).
+3. **`core.Style` border defaults**:
+   - Setting `BorderWidth: 1` with `BorderColor: 0` draws a visible outline using NSGo's default foreground border color. Inactive rows must set `BorderWidth: 0`.
+4. **Shared Go packages & Wasm size**:
+   - `internal/api` and `internal/engine` still pull in `modernc.org/sqlite`, `tailscale.com`, and `gvisor` under `js/wasm`; `apps/native/internal/theme` is package-scoped.
+   - Web still ships a dual runtime (**4.7 MB br Wasm + 413 KB gzip React Web Surface**).
 
 ## Recommendation
 
-**Go — conditionally, starting with incremental migration of shell/chrome and native-first evaluation:**
+Moving the **shell + lightweight workspace pages (`Board`, `Settings`) to NSGo** while keeping **full Chat + complex pages (`TaskDetail`) inside a single keep-alive Web Surface** is dramatically cleaner and lower-risk than splitting the Composer away from `<Transcript />`:
 
-- The **dual-mode `TranscriptHost`** (`core.WebView` on native, `core.Native` + Shadow DOM on Web) is **solid, fast to build, and eliminates iframes on Web**.
-- Visual and interaction consistency across shell + Transcript (light/dark tokens, typography, shortcuts, history routing, live SSE) is **high (~90%+)** and clearly viable.
-- Before committing to replacing the production React Web client (`apps/web`):
-  1. Extract pure-Go shared API DTOs (no `modernc.org/sqlite` / `tailscale` imports) and shared theme token package.
-  2. Measure **mobile / 4G cold start** of the 4.8 MB Brotli Wasm + 323 KB gzip Transcript dual runtime vs current React SPA.
-  3. Validate the same `TranscriptHost` boundary on **`ios_simulator`** and **`android`** (keyboard insets, safe areas, focus/Back, HTML Artifact preview sandboxing).
-  4. Turn the remaining interactive Transcript features (`QuestionCard`, `TaskCard`, `VersionCard` preview/save, `loadOlder`) into explicit host-bridge events instead of direct React Query calls.
+- Bridge surface shrinks to just `navigate` + `theme(dark, chatWidth)` + `shortcut`/`openExternal`.
+- Visual parity on macOS now closely matches `main` thanks to `WindowMaterialSidebar` and the symmetric sibling right rail.
+- Next evaluations before committing beyond spike: test `ios_simulator` and `android` builds (where NSGo's native navigation/gestures/sheets have the largest advantage over thin-shell WebView), measure 4G cold start on Web, and resolve `DropdownMenu` `Escape` handling inside Shadow DOM.

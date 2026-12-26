@@ -22,9 +22,9 @@ func loadTimingsSummary() string {
 	return fmt.Sprintf("Wasm %dms (compile %dms)", t.MainStart.Milliseconds(), (t.CompileEnd - t.ResponseEnd).Milliseconds())
 }
 
-func openEventSource(ctx context.Context, url string, events []string, handler func(kind string, data string), onErr func()) {
+func openEventSource(ctx context.Context, url string, events []string, handler func(kind string, data string)) {
 	es := js.Global().Get("EventSource").New(url)
-	funcs := make([]js.Func, 0, len(events)+1)
+	funcs := make([]js.Func, 0, len(events))
 
 	for _, name := range events {
 		eventName := name
@@ -42,17 +42,6 @@ func openEventSource(ctx context.Context, url string, events []string, handler f
 		es.Call("addEventListener", eventName, fn)
 	}
 
-	if onErr != nil {
-		errFn := js.FuncOf(func(_ js.Value, _ []js.Value) any {
-			if ctx.Err() == nil {
-				onErr()
-			}
-			return nil
-		})
-		funcs = append(funcs, errFn)
-		es.Set("onerror", errFn)
-	}
-
 	go func() {
 		<-ctx.Done()
 		es.Call("close")
@@ -60,17 +49,6 @@ func openEventSource(ctx context.Context, url string, events []string, handler f
 			fn.Release()
 		}
 	}()
-}
-
-func (c *apiClient) StreamTranscript(ctx context.Context, botID string, sessionID int64, onEvent func(kind string, raw []byte), onError func(error)) {
-	url := c.origin + sessionAPIPath(botID, sessionID) + "/events"
-	openEventSource(ctx, url, []string{"snapshot", "run", "item", "append"}, func(kind, data string) {
-		onEvent(kind, []byte(data))
-	}, func() {
-		if onError != nil {
-			onError(nil)
-		}
-	})
 }
 
 func (c *apiClient) StreamChanges(ctx context.Context, onReady func(), onInvalidate func()) {
@@ -82,5 +60,5 @@ func (c *apiClient) StreamChanges(ctx context.Context, onReady func(), onInvalid
 		case "invalidate":
 			onInvalidate()
 		}
-	}, nil)
+	})
 }

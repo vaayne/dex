@@ -37,11 +37,6 @@ type SessionsResponse struct {
 	Sessions []SessionDTO `json:"sessions"`
 }
 
-type MessageInputDTO struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
-}
-
 type TaskDTO struct {
 	ID                   string `json:"id"`
 	Key                  string `json:"key"`
@@ -72,24 +67,4 @@ func (a *BoardAttentionDTO) Count() int {
 		return 0
 	}
 	return len(a.Sessions) + len(a.Automations) + len(a.Results) + len(a.TaskAttention)
-}
-
-// TranscriptItem preserves the exact JSON object from Dex's session SSE stream
-// so React's <Transcript /> receives every field untouched.
-type TranscriptItem struct {
-	ID     string         `json:"id"`
-	Kind   string         `json:"kind"`
-	Queued bool           `json:"queued,omitempty"`
-	Text   string         `json:"text,omitempty"`
-	Raw    jsontext.Value `json:"-"`
-}
-
-type TranscriptEvent struct {
-	Type      string           `json:"type"`
-	Items     []jsontext.Value `json:"items,omitempty"`
-	Item      jsontext.Value   `json:"item,omitempty"`
-	ID        string           `json:"id,omitempty"`
-	Text      string           `json:"text,omitempty"`
-	Running   bool             `json:"running,omitempty"`
-	RunTarget string           `json:"runTarget,omitempty"`
 }

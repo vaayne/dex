@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json/jsontext"
 	"testing"
 
 	"github.com/vaayne/dex/experiments/nsgo-hybrid/board"
@@ -12,13 +11,17 @@ func TestParseAndFormatRoute(t *testing.T) {
 		raw  string
 		want appRoute
 		fmt  string
+		web  bool
 	}{
-		{"", appRoute{kind: routeChat}, "/"},
-		{"/", appRoute{kind: routeChat}, "/"},
-		{"/board", appRoute{kind: routeBoard}, "/board"},
-		{"/board/DEX-1", appRoute{kind: routeBoard}, "/board"},
-		{"/b/default", appRoute{kind: routeChat, botID: "default"}, "/b/default"},
-		{"/b/alpha/s/42", appRoute{kind: routeChat, botID: "alpha", sessionID: 42}, "/b/alpha/s/42"},
+		{"", appRoute{kind: routeChat}, "/", true},
+		{"/", appRoute{kind: routeChat}, "/", true},
+		{"/board", appRoute{kind: routeBoard}, "/board", false},
+		{"/board/DEX-1", appRoute{kind: routeBoard}, "/board", false},
+		{"/settings", appRoute{kind: routeSettings}, "/settings", false},
+		{"/tasks/DEX-1", appRoute{kind: routeTaskDetail, taskKey: "DEX-1"}, "/tasks/DEX-1", true},
+		{"/b/default", appRoute{kind: routeChat, botID: "default"}, "/b/default", true},
+		{"/b/default/bot", appRoute{kind: routeSettings, botID: "default"}, "/settings", false},
+		{"/b/alpha/s/42", appRoute{kind: routeChat, botID: "alpha", sessionID: 42}, "/b/alpha/s/42", true},
 	}
 	for _, tc := range cases {
 		got := parseRoute(tc.raw)
@@ -28,34 +31,9 @@ func TestParseAndFormatRoute(t *testing.T) {
 		if formatted := formatRoute(got); formatted != tc.fmt {
 			t.Errorf("formatRoute(%+v) = %q, want %q", got, formatted, tc.fmt)
 		}
-	}
-}
-
-func TestTranscriptStateReducer(t *testing.T) {
-	var s transcriptState
-	if !s.apply("snapshot", jsontext.Value(`{"running":true,"runTarget":"r1","items":[{"id":"u1","kind":"user","text":"hi"}]}`)) {
-		t.Fatal("snapshot apply failed")
-	}
-	if len(s.live) != 1 || !s.running || s.runTarget != "r1" {
-		t.Fatalf("unexpected snapshot state: %+v", s)
-	}
-	if !s.apply("item", jsontext.Value(`{"item":{"id":"a1","kind":"assistant","text":"hel"}}`)) {
-		t.Fatal("item apply failed")
-	}
-	if !s.apply("append", jsontext.Value(`{"id":"a1","text":"lo"}`)) {
-		t.Fatal("append apply failed")
-	}
-	if s.live[1].Text != "hello" {
-		t.Fatalf("expected appended text 'hello', got %q", s.live[1].Text)
-	}
-	if string(s.live[1].Raw) != `{"id":"a1","kind":"assistant","text":"hello"}` {
-		t.Fatalf("expected updated raw JSON, got %s", string(s.live[1].Raw))
-	}
-	if !s.apply("run", jsontext.Value(`{"running":false,"runTarget":"r1"}`)) {
-		t.Fatal("run apply failed")
-	}
-	if s.running || s.runTarget != "" {
-		t.Fatalf("expected run cleared, got running=%v target=%q", s.running, s.runTarget)
+		if got.isWebSurface() != tc.web {
+			t.Errorf("route(%q).isWebSurface() = %v, want %v", tc.raw, got.isWebSurface(), tc.web)
+		}
 	}
 }
 

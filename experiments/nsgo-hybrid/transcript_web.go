@@ -9,13 +9,13 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-const transcriptComponentName = "DexTranscript"
+const webSurfaceComponentName = "DexTranscript"
 
-func transcriptOptions() []nsgo.Option {
-	return []nsgo.Option{nsgo.Component(transcriptComponentName, newWebTranscriptComponent)}
+func webSurfaceOptions() []nsgo.Option {
+	return []nsgo.Option{nsgo.Component(webSurfaceComponentName, newWebSurfaceComponent)}
 }
 
-type webTranscriptComponent struct {
+type webSurfaceComponent struct {
 	el       js.Value
 	cx       *core.NativeContext
 	handle   js.Value
@@ -27,12 +27,12 @@ type webTranscriptComponent struct {
 	hasReady bool
 }
 
-func newWebTranscriptComponent(cx *core.NativeContext) core.NativeComponent {
+func newWebSurfaceComponent(cx *core.NativeContext) core.NativeComponent {
 	doc := js.Global().Get("document")
 	el := doc.Call("createElement", "div")
 	el.Get("style").Set("cssText", "width:100%;height:100%;display:flex;flex-direction:column;min-height:0;overflow:hidden;")
 
-	c := &webTranscriptComponent{el: el, cx: cx}
+	c := &webSurfaceComponent{el: el, cx: cx}
 	c.eventFn = js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if c.closed || len(args) == 0 {
 			return nil
@@ -72,7 +72,7 @@ func newWebTranscriptComponent(cx *core.NativeContext) core.NativeComponent {
 	return c
 }
 
-func (c *webTranscriptComponent) mountWith(mountFn js.Value) {
+func (c *webSurfaceComponent) mountWith(mountFn js.Value) {
 	c.handle = mountFn.Invoke(c.el, "/transcript/transcript-embed.css", c.eventFn)
 	c.hasReady = true
 	for _, msg := range c.pending {
@@ -81,11 +81,11 @@ func (c *webTranscriptComponent) mountWith(mountFn js.Value) {
 	c.pending = nil
 }
 
-func (c *webTranscriptComponent) View() any { return c.el }
+func (c *webSurfaceComponent) View() any { return c.el }
 
-func (c *webTranscriptComponent) SetProp(string, any) {}
+func (c *webSurfaceComponent) SetProp(string, any) {}
 
-func (c *webTranscriptComponent) Command(name string, args any) {
+func (c *webSurfaceComponent) Command(name string, args any) {
 	if c.closed || name != "post" {
 		return
 	}
@@ -94,7 +94,7 @@ func (c *webTranscriptComponent) Command(name string, args any) {
 		return
 	}
 	if !c.hasReady {
-		// Keep the latest frame/theme messages bounded while the module loads.
+		// Keep the latest navigate/theme messages bounded while the module loads.
 		if len(c.pending) >= 8 {
 			c.pending = append(c.pending[len(c.pending)-7:], payload)
 		} else {
@@ -105,7 +105,7 @@ func (c *webTranscriptComponent) Command(name string, args any) {
 	c.handle.Call("post", payload)
 }
 
-func (c *webTranscriptComponent) Close() {
+func (c *webSurfaceComponent) Close() {
 	if c.closed {
 		return
 	}
@@ -125,10 +125,10 @@ func (c *webTranscriptComponent) Close() {
 	}
 }
 
-func transcriptPane(cx *core.Scope, props transcriptPaneProps) core.Node {
+func webSurfacePane(cx *core.Scope, props webSurfaceProps) core.Node {
 	ref := new(core.Ref)
 	ready := false
-	pendingFrame := ""
+	pendingPath := ""
 	pendingTheme := ""
 
 	flush := func() {
@@ -139,31 +139,31 @@ func transcriptPane(cx *core.Scope, props transcriptPaneProps) core.Node {
 			ref.Command("post", pendingTheme)
 			pendingTheme = ""
 		}
-		if pendingFrame != "" {
-			ref.Command("post", pendingFrame)
-			pendingFrame = ""
+		if pendingPath != "" {
+			ref.Command("post", pendingPath)
+			pendingPath = ""
 		}
 	}
 
 	cx.Effect(func() {
-		if encoded, ok := encodeTranscriptFrame(props.Frame()); ok {
-			pendingFrame = encoded
+		if encoded, ok := encodeSurfaceNavigate(props.Path()); ok {
+			pendingPath = encoded
 			flush()
 		}
 	})
 
 	cx.Effect(func() {
-		if encoded, ok := encodeTranscriptTheme(props.Dark()); ok {
+		if encoded, ok := encodeSurfaceTheme(props.Dark(), props.ChatWidth()); ok {
 			pendingTheme = encoded
 			flush()
 		}
 	})
 
 	return core.Native{
-		Component: transcriptComponentName,
+		Component: webSurfaceComponentName,
 		Ref:       ref,
-		TestID:    "dex-transcript-native",
-		Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+		TestID:    "dex-web-surface-native",
+		Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100)},
 		OnEvent: func(event string, data any) {
 			if event != "message" {
 				return
@@ -172,13 +172,13 @@ func transcriptPane(cx *core.Scope, props transcriptPaneProps) core.Node {
 			if !ok {
 				return
 			}
-			dispatchTranscriptEvent(raw, props, func() {
+			dispatchSurfaceEvent(raw, props, func() {
 				ready = true
-				if encoded, ok := encodeTranscriptTheme(props.Dark()); ok {
+				if encoded, ok := encodeSurfaceTheme(props.Dark(), props.ChatWidth()); ok {
 					pendingTheme = encoded
 				}
-				if encoded, ok := encodeTranscriptFrame(props.Frame()); ok {
-					pendingFrame = encoded
+				if encoded, ok := encodeSurfaceNavigate(props.Path()); ok {
+					pendingPath = encoded
 				}
 				flush()
 			})

@@ -7,12 +7,12 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-func transcriptOptions() []nsgo.Option { return nil }
+func webSurfaceOptions() []nsgo.Option { return nil }
 
-func transcriptPane(cx *core.Scope, props transcriptPaneProps) core.Node {
+func webSurfacePane(cx *core.Scope, props webSurfaceProps) core.Node {
 	ref := new(core.Ref)
 	ready := false
-	pendingFrame := ""
+	pendingPath := ""
 	pendingTheme := ""
 
 	flush := func() {
@@ -23,21 +23,21 @@ func transcriptPane(cx *core.Scope, props transcriptPaneProps) core.Node {
 			ref.PostMessage(pendingTheme)
 			pendingTheme = ""
 		}
-		if pendingFrame != "" {
-			ref.PostMessage(pendingFrame)
-			pendingFrame = ""
+		if pendingPath != "" {
+			ref.PostMessage(pendingPath)
+			pendingPath = ""
 		}
 	}
 
 	cx.Effect(func() {
-		if encoded, ok := encodeTranscriptFrame(props.Frame()); ok {
-			pendingFrame = encoded
+		if encoded, ok := encodeSurfaceNavigate(props.Path()); ok {
+			pendingPath = encoded
 			flush()
 		}
 	})
 
 	cx.Effect(func() {
-		if encoded, ok := encodeTranscriptTheme(props.Dark()); ok {
+		if encoded, ok := encodeSurfaceTheme(props.Dark(), props.ChatWidth()); ok {
 			pendingTheme = encoded
 			flush()
 		}
@@ -46,16 +46,16 @@ func transcriptPane(cx *core.Scope, props transcriptPaneProps) core.Node {
 	return core.WebView{
 		Ref:    ref,
 		Source: core.WebSrc(apiOrigin() + "/transcript/transcript-embed.html"),
-		TestID: "dex-transcript-webview",
-		Style:  core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+		TestID: "dex-web-surface-webview",
+		Style:  core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100)},
 		OnMessage: func(data string) {
-			dispatchTranscriptEvent(data, props, func() {
+			dispatchSurfaceEvent(data, props, func() {
 				ready = true
-				if encoded, ok := encodeTranscriptTheme(props.Dark()); ok {
+				if encoded, ok := encodeSurfaceTheme(props.Dark(), props.ChatWidth()); ok {
 					pendingTheme = encoded
 				}
-				if encoded, ok := encodeTranscriptFrame(props.Frame()); ok {
-					pendingFrame = encoded
+				if encoded, ok := encodeSurfaceNavigate(props.Path()); ok {
+					pendingPath = encoded
 				}
 				flush()
 			})

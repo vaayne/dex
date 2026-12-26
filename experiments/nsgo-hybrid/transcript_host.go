@@ -1,64 +1,58 @@
 package main
 
-import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-)
+import "encoding/json/v2"
 
-type transcriptFrameMsg struct {
-	Type       string           `json:"type"`
-	Generation uint64           `json:"generation"`
-	BotID      string           `json:"botId"`
-	SessionID  int64            `json:"sessionId"`
-	Items      []jsontext.Value `json:"items"`
-	Running    bool             `json:"running"`
-	Dark       bool             `json:"dark"`
-	ChatWidth  string           `json:"chatWidth,omitempty"`
-}
-
-type transcriptThemeMsg struct {
+type surfaceNavigateMsg struct {
 	Type string `json:"type"`
-	Dark bool   `json:"dark"`
+	Path string `json:"path"`
 }
 
-type transcriptHostEvent struct {
+type surfaceThemeMsg struct {
+	Type      string `json:"type"`
+	Dark      bool   `json:"dark"`
+	ChatWidth string `json:"chatWidth,omitempty"`
+}
+
+type surfaceHostEvent struct {
 	Type   string `json:"type"`
 	Path   string `json:"path,omitempty"`
 	URL    string `json:"url,omitempty"`
 	Action string `json:"action,omitempty"`
-	Index  int    `json:"index,omitempty"`
 }
 
-type transcriptPaneProps struct {
-	Frame      func() transcriptFrameMsg
+type webSurfaceProps struct {
+	Path       func() string
 	Dark       func() bool
+	ChatWidth  func() string
 	OnNavigate func(path string)
 	OnExternal func(url string)
 	OnShortcut func(action string)
 }
 
-func encodeTranscriptFrame(msg transcriptFrameMsg) (string, bool) {
-	msg.Type = "frame"
-	if msg.Items == nil {
-		msg.Items = []jsontext.Value{}
+func encodeSurfaceNavigate(path string) (string, bool) {
+	if path == "" {
+		return "", false
 	}
-	raw, err := json.Marshal(msg)
+	raw, err := json.Marshal(surfaceNavigateMsg{Type: "navigate", Path: path})
 	if err != nil {
 		return "", false
 	}
 	return string(raw), true
 }
 
-func encodeTranscriptTheme(dark bool) (string, bool) {
-	raw, err := json.Marshal(transcriptThemeMsg{Type: "theme", Dark: dark})
+func encodeSurfaceTheme(dark bool, chatWidth string) (string, bool) {
+	if chatWidth != "wide" {
+		chatWidth = "centered"
+	}
+	raw, err := json.Marshal(surfaceThemeMsg{Type: "theme", Dark: dark, ChatWidth: chatWidth})
 	if err != nil {
 		return "", false
 	}
 	return string(raw), true
 }
 
-func dispatchTranscriptEvent(raw string, props transcriptPaneProps, onReady func()) {
-	var evt transcriptHostEvent
+func dispatchSurfaceEvent(raw string, props webSurfaceProps, onReady func()) {
+	var evt surfaceHostEvent
 	if err := json.Unmarshal([]byte(raw), &evt); err != nil {
 		return
 	}

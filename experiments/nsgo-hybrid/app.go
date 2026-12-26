@@ -7,24 +7,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"uuid"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/vaayne/dex/experiments/nsgo-hybrid/board"
+	"github.com/vaayne/dex/experiments/nsgo-hybrid/settings"
 )
-
-type draftKey struct {
-	botID     string
-	sessionID int64
-}
-
-type draftState struct {
-	text      string
-	requestID string
-}
 
 func root(cx *core.Scope) core.Node {
 	cx.SetTheme(dexTheme())
@@ -36,12 +27,18 @@ func root(cx *core.Scope) core.Node {
 	cx.Cleanup(appCancel)
 
 	initialRoute := parseRoute(cx.AppURL())
+	initialWebPath := "/b/default"
+	if initialRoute.isWebSurface() && formatRoute(initialRoute) != "/" {
+		initialWebPath = formatRoute(initialRoute)
+	}
 
 	route := core.NewSignal(cx, initialRoute)
+	lastWebPath := core.NewSignal(cx, initialWebPath)
 	sidebarOpen := core.NewSignal(cx, true)
 	rightRailOpen := core.NewSignal(cx, true)
 	commandOpen := core.NewSignal(cx, false)
 	darkMode := core.NewSignal(cx, cx.Dark())
+	chatWidth := core.NewSignal(cx, "centered")
 	connStatus := core.NewSignal(cx, "Connecting…")
 
 	bots := core.NewSignalFunc(cx, []BotDTO(nil), func(a, b []BotDTO) bool {
@@ -67,7 +64,7 @@ func root(cx *core.Scope) core.Node {
 	})
 	sessions := core.NewSignalFunc(cx, []SessionDTO(nil), slices.Equal)
 	activeSessionID := core.NewSignal(cx, int64(0))
-	activeSessionTitle := core.NewSignal(cx, "Main")
+	activeSessionTitle := core.NewSignal(cx, "Main chat")
 
 	tasks := core.NewSignalFunc(cx, []TaskDTO(nil), slices.Equal)
 	tasksLoading := core.NewSignal(cx, false)
@@ -75,36 +72,12 @@ func root(cx *core.Scope) core.Node {
 	boardFilter := core.NewSignal(cx, "")
 	attentionCount := core.NewSignal(cx, 0)
 
-	transcriptGen := core.NewSignal(cx, uint64(0))
-	transcriptFrame := core.NewSignalFunc(cx, transcriptFrameMsg{Type: "frame"}, func(_, _ transcriptFrameMsg) bool {
-		return false
-	})
-	running := core.NewSignal(cx, false)
-	runTarget := core.NewSignal(cx, "")
-
-	drafts := map[draftKey]*draftState{}
-	composerText := core.NewSignal(cx, "")
-	composerFocused := core.NewSignal(cx, false)
-	sendBusy := core.NewSignal(cx, false)
-	sendError := core.NewSignal(cx, "")
-
 	popoverColor := func() core.Color {
 		if c, ok := cx.Palette().Colors["popover"]; ok {
 			return c
 		}
 		return colors.Surface()
 	}
-
-	var streamCancel context.CancelFunc
-	var streamedBot string
-	var streamedSession int64
-	var state transcriptState
-
-	cx.Cleanup(func() {
-		if streamCancel != nil {
-			streamCancel()
-		}
-	})
 
 	syncURL := func(r appRoute, push bool) {
 		target := formatRoute(r)
@@ -116,83 +89,6 @@ func root(cx *core.Scope) core.Node {
 			opts.History = core.HistoryPush
 		}
 		_ = cx.SetAppURL(target, opts)
-	}
-
-	saveDraft := func(botID string, sid int64, text string) {
-		if botID == "" || sid <= 0 {
-			return
-		}
-		key := draftKey{botID: botID, sessionID: sid}
-		d, ok := drafts[key]
-		if !ok {
-			d = &draftState{}
-			drafts[key] = d
-		}
-		if d.text != text {
-			d.text = text
-			d.requestID = ""
-		}
-	}
-
-	loadDraft := func(botID string, sid int64) string {
-		if d, ok := drafts[draftKey{botID: botID, sessionID: sid}]; ok {
-			return d.text
-		}
-		return ""
-	}
-
-	publishFrame := func() {
-		transcriptFrame.Set(transcriptFrameMsg{
-			Type:       "frame",
-			Generation: transcriptGen.GetUntracked(),
-			BotID:      streamedBot,
-			SessionID:  streamedSession,
-			Items:      state.rawItems(),
-			Running:    state.running,
-			Dark:       darkMode.GetUntracked(),
-			ChatWidth:  "centered",
-		})
-	}
-
-	startTranscriptStream := func(botID string, sid int64) {
-		if botID == "" || sid <= 0 {
-			return
-		}
-		if streamedBot == botID && streamedSession == sid && streamCancel != nil {
-			return
-		}
-		if streamCancel != nil {
-			streamCancel()
-		}
-		streamedBot, streamedSession = botID, sid
-		state = transcriptState{}
-		transcriptGen.Update(func(n uint64) uint64 { return n + 1 })
-		running.Set(false)
-		runTarget.Set("")
-		publishFrame()
-
-		streamCtx, cancel := context.WithCancel(appCtx)
-		streamCancel = cancel
-		api.StreamTranscript(streamCtx, botID, sid, func(kind string, raw []byte) {
-			cx.Post(func() {
-				if streamCtx.Err() != nil {
-					return
-				}
-				if state.apply(kind, raw) {
-					running.Set(state.running)
-					runTarget.Set(state.runTarget)
-					publishFrame()
-				}
-			})
-		}, func(err error) {
-			if err != nil {
-				cx.Post(func() {
-					if streamCtx.Err() == nil {
-						connStatus.Set("Reconnecting…")
-					}
-				})
-			}
-		})
 	}
 
 	refreshBoard := func() {
@@ -217,28 +113,33 @@ func root(cx *core.Scope) core.Node {
 
 	var loadBotSessions func(botID string, preferredSessionID int64)
 
-	navigateTo := func(r appRoute, push bool) {
-		prev := route.GetUntracked()
-		if prev.kind == routeChat && streamedBot != "" && streamedSession > 0 {
-			saveDraft(streamedBot, streamedSession, composerText.GetUntracked())
+	resolveDefaultBot := func() string {
+		if cur := route.GetUntracked().botID; cur != "" {
+			return cur
 		}
-		sendError.Set("")
+		if list := bots.GetUntracked(); len(list) > 0 {
+			return list[0].ID
+		}
+		return "default"
+	}
+
+	navigateTo := func(r appRoute, push bool) {
+		if r.kind == routeChat && r.botID == "" {
+			r.botID = resolveDefaultBot()
+		}
 		route.Set(r)
 		syncURL(r, push)
 
-		if r.kind == routeBoard {
+		switch r.kind {
+		case routeBoard:
 			refreshBoard()
-			return
-		}
-
-		targetBot := r.botID
-		if targetBot == "" {
-			if list := bots.GetUntracked(); len(list) > 0 {
-				targetBot = list[0].ID
-			}
-		}
-		if targetBot != "" {
-			loadBotSessions(targetBot, r.sessionID)
+		case routeSettings:
+			// Native settings page renders directly without touching the Web surface.
+		case routeTaskDetail:
+			lastWebPath.Set(formatRoute(r))
+		case routeChat:
+			lastWebPath.Set(formatRoute(r))
+			loadBotSessions(r.botID, r.sessionID)
 		}
 	}
 
@@ -248,7 +149,6 @@ func root(cx *core.Scope) core.Node {
 			list, listErr := api.ListSessions(appCtx, botID)
 			cx.Post(func() {
 				if mainErr != nil {
-					sendError.Set(fmt.Sprintf("Load session failed: %v", mainErr))
 					return
 				}
 				all := make([]SessionDTO, 0, len(list)+1)
@@ -268,23 +168,16 @@ func root(cx *core.Scope) core.Node {
 						chosen = all[idx]
 					}
 				}
-				if cur := route.GetUntracked(); cur.kind != routeChat || (cur.botID != "" && cur.botID != botID) {
+				cur := route.GetUntracked()
+				if cur.kind != routeChat || (cur.botID != "" && cur.botID != botID) {
 					return
 				}
 				activeSessionID.Set(chosen.ID)
 				title := cmp.Or(strings.TrimSpace(chosen.Title), "New session")
 				if chosen.Main {
-					title = "Main"
+					title = "Main chat"
 				}
 				activeSessionTitle.Set(title)
-				composerText.Set(loadDraft(botID, chosen.ID))
-				startTranscriptStream(botID, chosen.ID)
-				syncURL(appRoute{kind: routeChat, botID: botID, sessionID: func() int64 {
-					if chosen.Main {
-						return 0
-					}
-					return chosen.ID
-				}()}, false)
 			})
 		}()
 	}
@@ -305,10 +198,15 @@ func root(cx *core.Scope) core.Node {
 						refreshBoard()
 						return
 					}
+					if cur.kind == routeSettings || cur.kind == routeTaskDetail {
+						return
+					}
 					botID := cur.botID
 					if botID == "" || !slices.ContainsFunc(list, func(b BotDTO) bool { return b.ID == botID }) {
 						botID = list[0].ID
-						route.Set(appRoute{kind: routeChat, botID: botID, sessionID: cur.sessionID})
+						next := appRoute{kind: routeChat, botID: botID, sessionID: cur.sessionID}
+						route.Set(next)
+						lastWebPath.Set(formatRoute(next))
 					}
 					loadBotSessions(botID, cur.sessionID)
 				}
@@ -316,80 +214,25 @@ func root(cx *core.Scope) core.Node {
 		}()
 	}
 
-	toggleTheme := func() {
-		next := !darkMode.GetUntracked()
+	setDark := func(next bool) {
 		darkMode.Set(next)
 		if next {
 			cx.SetAppearance(core.AppearanceDark)
 		} else {
 			cx.SetAppearance(core.AppearanceLight)
 		}
-		publishFrame()
 	}
 
-	abortRun := func() {
-		botID := route.GetUntracked().botID
-		sid := activeSessionID.GetUntracked()
-		target := runTarget.GetUntracked()
-		if botID == "" || sid <= 0 || !running.GetUntracked() {
-			return
-		}
-		go func() {
-			if err := api.AbortSession(appCtx, botID, sid, target); err != nil {
-				cx.Post(func() { sendError.Set(fmt.Sprintf("Stop failed: %v", err)) })
-			}
-		}()
-	}
-
-	sendMessage := func() {
-		botID := route.GetUntracked().botID
-		sid := activeSessionID.GetUntracked()
-		text := strings.TrimSpace(composerText.GetUntracked())
-		if botID == "" || sid <= 0 || text == "" || sendBusy.GetUntracked() {
-			return
-		}
-		saveDraft(botID, sid, composerText.GetUntracked())
-		d := drafts[draftKey{botID: botID, sessionID: sid}]
-		if d.requestID == "" {
-			d.requestID = uuid.NewV7().String()
-		}
-		reqID := d.requestID
-		sendBusy.Set(true)
-		sendError.Set("")
-		go func() {
-			err := api.SendMessage(appCtx, botID, sid, MessageInputDTO{ID: reqID, Text: text})
-			cx.Post(func() {
-				sendBusy.Set(false)
-				if err != nil {
-					sendError.Set(fmt.Sprintf("Send failed: %v", err))
-					return
-				}
-				if d.requestID == reqID {
-					d.text = ""
-					d.requestID = ""
-				}
-				if route.GetUntracked().botID == botID && activeSessionID.GetUntracked() == sid {
-					composerText.Set("")
-				}
-			})
-		}()
+	toggleTheme := func() {
+		setDark(!darkMode.GetUntracked())
 	}
 
 	createSession := func() {
-		botID := route.GetUntracked().botID
-		if botID == "" {
-			if list := bots.GetUntracked(); len(list) > 0 {
-				botID = list[0].ID
-			}
-		}
-		if botID == "" {
-			return
-		}
+		botID := resolveDefaultBot()
 		go func() {
 			created, err := api.CreateSession(appCtx, botID)
 			cx.Post(func() {
 				if err != nil {
-					sendError.Set(fmt.Sprintf("Create session failed: %v", err))
 					return
 				}
 				navigateTo(appRoute{kind: routeChat, botID: botID, sessionID: created.ID}, true)
@@ -407,25 +250,72 @@ func root(cx *core.Scope) core.Node {
 			if route.GetUntracked().kind == routeChat {
 				rightRailOpen.Update(func(open bool) bool { return !open })
 			}
+		case "settings":
+			navigateTo(appRoute{kind: routeSettings}, true)
 		case "escape":
 			if commandOpen.GetUntracked() {
 				commandOpen.Set(false)
-			} else if running.GetUntracked() {
-				abortRun()
 			}
 		}
 	}
 
-	handleTranscriptNavigate := func(rawPath string) {
+	handleSurfaceNavigate := func(rawPath string) {
 		parsed := parseRoute(rawPath)
+		if parsed.kind == routeChat && parsed.botID == "" {
+			parsed.botID = resolveDefaultBot()
+		}
+		if formatRoute(parsed) == formatRoute(route.GetUntracked()) {
+			return
+		}
 		navigateTo(parsed, true)
 	}
 
-	// Global keyboard shortcuts (also forwarded from Transcript WebView/Shadow DOM).
+	// Global keyboard shortcuts (also forwarded from the keep-alive Web surface).
 	cx.OnKey("mod+k", func() { handleShortcut("search") })
 	cx.OnKey("mod+b", func() { handleShortcut("toggleSidebar") })
 	cx.OnKey("mod+alt+b", func() { handleShortcut("toggleSessions") })
+	cx.OnKey("mod+,", func() { handleShortcut("settings") })
 	cx.OnKey("escape", func() { handleShortcut("escape") })
+
+	// Native macOS application menu (ensures Edit copy/paste work in WKWebView too).
+	if desktop.IsAvailable(cx) {
+		desktop.SetApplicationMenu(cx, []core.MenuItem{
+			{Label: "Dex", Items: []core.MenuItem{
+				{Label: "About Dex", Role: core.MenuAbout},
+				{Separator: true},
+				{Label: "Settings…", Shortcut: "mod+,", OnSelect: func() { handleShortcut("settings") }},
+				{Separator: true},
+				{Role: core.MenuServices},
+				{Separator: true},
+				{Label: "Hide Dex", Role: core.MenuHide},
+				{Role: core.MenuHideOthers},
+				{Role: core.MenuShowAll},
+				{Separator: true},
+				{Label: "Quit Dex", Role: core.MenuQuit, OnSelect: func() { desktop.RequestQuit(cx) }},
+			}},
+			{Label: "File", Items: []core.MenuItem{
+				{Label: "New Session", Shortcut: "mod+n", OnSelect: createSession},
+				{Label: "Open Board", Shortcut: "mod+shift+b", OnSelect: func() { navigateTo(appRoute{kind: routeBoard}, true) }},
+				{Separator: true},
+				{Label: "Close Window", Role: core.MenuClose},
+			}},
+			{Label: "Edit", Items: []core.MenuItem{
+				{Role: core.MenuUndo}, {Role: core.MenuRedo}, {Separator: true},
+				{Role: core.MenuCut}, {Role: core.MenuCopy}, {Role: core.MenuPaste},
+				{Role: core.MenuPasteAndMatchStyle}, {Role: core.MenuDelete}, {Role: core.MenuSelectAll},
+			}},
+			{Label: "View", Items: []core.MenuItem{
+				{Label: "Search…", Shortcut: "mod+k", OnSelect: func() { handleShortcut("search") }},
+				{Label: "Toggle Sidebar", Shortcut: "mod+b", OnSelect: func() { handleShortcut("toggleSidebar") }},
+				{Label: "Toggle Sessions", Shortcut: "mod+alt+b", OnSelect: func() { handleShortcut("toggleSessions") }},
+				{Separator: true},
+				{Role: core.MenuToggleFullScreen},
+			}},
+			{Role: core.MenuWindowMenu, Items: []core.MenuItem{
+				{Role: core.MenuMinimize}, {Role: core.MenuZoom}, {Separator: true}, {Role: core.MenuBringAllToFront},
+			}},
+		})
+	}
 
 	// Browser history Back/Forward synchronization.
 	cx.OnAppURLChange(func(change core.AppURLChange) {
@@ -440,11 +330,17 @@ func root(cx *core.Scope) core.Node {
 			connStatus.Set("Connected")
 			refreshBots(false)
 			refreshBoard()
+			if cur := route.GetUntracked(); cur.kind == routeChat && cur.botID != "" {
+				loadBotSessions(cur.botID, cur.sessionID)
+			}
 		})
 	}, func() {
 		cx.Post(func() {
 			refreshBots(false)
 			refreshBoard()
+			if cur := route.GetUntracked(); cur.kind == routeChat && cur.botID != "" {
+				loadBotSessions(cur.botID, cur.sessionID)
+			}
 		})
 	})
 
@@ -458,86 +354,227 @@ func root(cx *core.Scope) core.Node {
 		return cmp.Or(cur.botID, "Dex")
 	}
 
-	sidebarNodes := []core.Node{
-		core.View{
-			Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Top: 4, Bottom: 8}},
+	botAvatarBadge := func(name string) core.Node {
+		initial := "D"
+		if r := []rune(strings.TrimSpace(name)); len(r) > 0 {
+			initial = strings.ToUpper(string(r[0]))
+		}
+		return core.View{
+			Style: core.Style{
+				Width:          core.Pt(20),
+				Height:         core.Pt(20),
+				CornerRadius:   6,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				FlexShrink:     core.NoShrink,
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: colors.Accent()}
+			},
 			Children: []core.Node{
-				ui.Button{
-					Text:     "Search",
-					Icon:     lucide.Search,
-					Shortcut: "mod+k",
-					Variant:  ui.ButtonSecondary,
-					Style:    core.Style{Width: core.Pct(100)},
-					TestID:   "sidebar-search",
-					OnPress:  func() { commandOpen.Set(true) },
+				ui.Text(initial, 11, ui.Semibold, func() core.Color { return cx.Palette().AccentText }),
+			},
+		}
+	}
+
+	// Custom elevated navigation row matching main's active pill + left terracotta bar.
+	navRow := func(label, testID string, leading, trailing core.Node, active func() bool, onPress func()) core.Node {
+		return core.View{
+			Role:   core.RoleButton,
+			TestID: testID,
+			Style: core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          8,
+				MinHeight:    core.Pt(34),
+				Padding:      core.Edges{Left: 10, Right: 10, Top: 5, Bottom: 5},
+				CornerRadius: 10,
+				Overflow:     core.Hidden,
+			},
+			StyleFunc: func() core.Style {
+				if active() {
+					return core.Style{
+						Background:  popoverColor(),
+						BorderWidth: 1,
+						BorderColor: ui.Alpha(colors.Accent(), 0.16),
+						Shadows: []core.BoxShadow{
+							{Offset: core.Point{Y: 1}, Blur: 3, Color: ui.Black(0.05)},
+						},
+					}
+				}
+				return core.Style{
+					Background:  0,
+					BorderWidth: 0,
+					Hover:       &core.Style{Background: ui.Alpha(colors.Text(), 0.05)},
+				}
+			},
+			OnPress: func(core.PressEvent) { onPress() },
+			Children: []core.Node{
+				core.Show{
+					When: active,
+					Then: func(_ *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{
+								Position:     core.Absolute,
+								Left:         core.Pt(0),
+								Top:          core.Pt(8),
+								Bottom:       core.Pt(8),
+								Width:        core.Pt(3),
+								CornerRadius: 2,
+							},
+							StyleFunc: func() core.Style { return core.Style{Background: colors.Accent()} },
+						}
+					},
+				},
+				leading,
+				core.View{
+					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					Children: []core.Node{
+						ui.Textf(func() string { return label }, 13, ui.Medium, func() core.Color {
+							if active() {
+								return colors.Text()
+							}
+							return colors.Muted()
+						}),
+					},
+				},
+				trailing,
+			},
+		}
+	}
+
+	sectionLabel := func(text string) core.Node {
+		return core.View{
+			Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Top: 12, Bottom: 4}},
+			Children: []core.Node{
+				ui.Text(text, 11, ui.Semibold, colors.Muted),
+			},
+		}
+	}
+
+	searchPill := core.View{
+		Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Top: 2, Bottom: 8}},
+		Children: []core.Node{
+			core.View{
+				Role:   core.RoleButton,
+				TestID: "sidebar-search",
+				Style: core.Style{
+					Direction:    core.Row,
+					AlignItems:   core.AlignCenter,
+					Gap:          8,
+					Height:       core.Pt(34),
+					Padding:      core.Symmetric(0, 10),
+					CornerRadius: 10,
+					BorderWidth:  1,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Background:  popoverColor(),
+						BorderColor: colors.Border(),
+						Shadows: []core.BoxShadow{
+							{Offset: core.Point{Y: 1}, Blur: 2, Color: ui.Black(0.04)},
+						},
+						Hover: &core.Style{BorderColor: colors.Accent()},
+					}
+				},
+				OnPress: func(core.PressEvent) { commandOpen.Set(true) },
+				Children: []core.Node{
+					core.Icon{SVG: lucide.Search(), Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
+					ui.Text("Search", 13, ui.Regular, colors.Muted),
+					ui.Spacer{},
+					core.View{
+						Style: core.Style{
+							Padding:      core.Symmetric(2, 6),
+							CornerRadius: 5,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: ui.Alpha(colors.Text(), 0.06)}
+						},
+						Children: []core.Node{
+							ui.Text("⌘K", 11, ui.Medium, colors.Muted),
+						},
+					},
 				},
 			},
 		},
-		core.Dynamic(func(_ *core.Scope) core.Node {
-			cur := route.Get()
-			selected := ""
-			if cur.kind == routeBoard {
-				selected = "workspace:board"
-			} else if cur.botID != "" {
-				selected = "bot:" + cur.botID
-			}
+	}
 
-			var attBadge core.Node
-			if n := attentionCount.Get(); n > 0 {
-				attBadge = ui.Badge{Text: fmt.Sprintf("%d", n), Variant: ui.BadgeWarn}
-			}
-
-			botItems := make([]ui.SidebarItem, 0, len(bots.Get()))
-			for _, b := range bots.Get() {
-				var trailing core.Node
-				if b.Activity != nil && b.Activity.ActiveSessions > 0 {
-					trailing = core.View{
-						Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
-						StyleFunc: func() core.Style { return core.Style{Background: colors.Up()} },
-					}
-				}
-				botItems = append(botItems, ui.SidebarItem{
-					ID:       "bot:" + b.ID,
-					Text:     cmp.Or(b.Name, b.ID),
-					Icon:     lucide.Bot,
-					Trailing: trailing,
-					TestID:   "sidebar-bot-" + b.ID,
-				})
-			}
-
-			return ui.Sidebar{
-				Selected: func() string { return selected },
-				OnSelect: func(id string) {
-					if id == "workspace:board" {
-						navigateTo(appRoute{kind: routeBoard}, true)
-						return
-					}
-					if botID, ok := strings.CutPrefix(id, "bot:"); ok {
-						navigateTo(appRoute{kind: routeChat, botID: botID}, true)
-					}
-				},
-				Sections: []ui.SidebarSection{
-					{
-						Title: "Workspace",
-						Items: []ui.SidebarItem{
-							{ID: "workspace:board", Text: "Board", Icon: lucide.LayoutDashboard, Trailing: attBadge, TestID: "sidebar-board"},
-						},
+	sidebarNodes := []core.Node{
+		searchPill,
+		ui.ScrollView{
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 8}, Gap: 2},
+					Children: []core.Node{
+						core.Dynamic(func(_ *core.Scope) core.Node {
+							var attBadge core.Node
+							if n := attentionCount.Get(); n > 0 {
+								attBadge = ui.Badge{Text: fmt.Sprintf("%d", n), Variant: ui.BadgeWarn}
+							}
+							items := []core.Node{
+								navRow(
+									"Board",
+									"sidebar-board",
+									core.Icon{SVG: lucide.LayoutDashboard(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
+									attBadge,
+									func() bool {
+										k := route.Get().kind
+										return k == routeBoard || k == routeTaskDetail
+									},
+									func() { navigateTo(appRoute{kind: routeBoard}, true) },
+								),
+								sectionLabel("Bots"),
+							}
+							for _, b := range bots.Get() {
+								bot := b
+								var trailing core.Node
+								if bot.Activity != nil && bot.Activity.ActiveSessions > 0 {
+									trailing = core.View{
+										Style:     core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4},
+										StyleFunc: func() core.Style { return core.Style{Background: colors.Up()} },
+									}
+								}
+								name := cmp.Or(bot.Name, bot.ID)
+								items = append(items, navRow(
+									name,
+									"sidebar-bot-"+bot.ID,
+									botAvatarBadge(name),
+									trailing,
+									func() bool {
+										cur := route.Get()
+										return cur.kind == routeChat && cur.botID == bot.ID
+									},
+									func() { navigateTo(appRoute{kind: routeChat, botID: bot.ID}, true) },
+								))
+							}
+							return core.View{Style: core.Style{Gap: 2}, Children: items}
+						}),
 					},
-					{
-						Title: "Bots",
-						Items: botItems,
-					},
 				},
-			}
-		}),
+			},
+		},
 	}
 
 	sidebarFooter := []core.Node{
 		core.View{
-			Style: core.Style{Width: core.Pct(100), Gap: 6, Padding: core.Symmetric(4, 8)},
+			Style: core.Style{Width: core.Pct(100), Gap: 4, Padding: core.Symmetric(4, 2)},
 			Children: []core.Node{
+				navRow(
+					"Settings",
+					"sidebar-settings",
+					core.Icon{SVG: lucide.Settings(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
+					nil,
+					func() bool { return route.Get().kind == routeSettings },
+					func() { navigateTo(appRoute{kind: routeSettings}, true) },
+				),
 				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+					Style: core.Style{
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Padding:        core.Symmetric(2, 8),
+						Gap:            8,
+					},
 					Children: []core.Node{
 						ui.Button{
 							TextFunc: func() string {
@@ -563,120 +600,34 @@ func root(cx *core.Scope) core.Node {
 				core.Show{
 					When: func() bool { return loadTimingsSummary() != "" },
 					Then: func(_ *core.Scope) core.Node {
-						return ui.Text(loadTimingsSummary(), 11, ui.Regular, colors.Faint)
+						return core.View{
+							Style:    core.Style{Padding: core.Edges{Left: 10, Right: 8}},
+							Children: []core.Node{ui.Text(loadTimingsSummary(), 11, ui.Regular, colors.Faint)},
+						}
 					},
 				},
 			},
 		},
 	}
 
-	chatContent := core.View{
-		Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100)},
+	// Keep-alive Web surface: stays mounted permanently in the DOM / WKWebView
+	// and hides via DisplayNone while native Board or Settings is active.
+	keepAliveWebSurface := core.View{
+		StyleFunc: func() core.Style {
+			if route.Get().isWebSurface() {
+				return ui.FillRest.Merge(core.Style{Width: core.Pct(100), MinHeight: core.Pt(0)})
+			}
+			return core.Style{Display: core.DisplayNone}
+		},
 		Children: []core.Node{
-			// Hybrid Transcript surface: WKWebView on macOS, inline Shadow DOM via core.Native on Web.
-			core.View{
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100)},
-				Children: []core.Node{transcriptPane(cx, transcriptPaneProps{
-					Frame:      transcriptFrame.Get,
-					Dark:       darkMode.Get,
-					OnNavigate: handleTranscriptNavigate,
-					OnExternal: func(u string) { cx.OpenURL(u, nil) },
-					OnShortcut: handleShortcut,
-				})},
-			},
-
-			// Native NSGo Composer.
-			core.View{
-				Style: core.Style{
-					Width:     core.Pct(100),
-					MaxWidth:  core.Pt(760),
-					AlignSelf: core.AlignCenter,
-					Padding:   core.Edges{Left: 16, Right: 16, Top: 8, Bottom: 16},
-					Gap:       6,
-				},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return sendError.Get() != "" },
-						Then: func(_ *core.Scope) core.Node {
-							return ui.Textf(sendError.Get, 12, ui.Regular, colors.Danger)
-						},
-					},
-					core.View{
-						Style: core.Style{
-							Direction:    core.Row,
-							AlignItems:   core.AlignEnd,
-							Gap:          8,
-							Padding:      core.All(8),
-							CornerRadius: 20,
-							BorderWidth:  1,
-						},
-						StyleFunc: func() core.Style {
-							border := colors.Border()
-							if composerFocused.Get() {
-								border = colors.Accent()
-							}
-							return core.Style{Background: popoverColor(), BorderColor: border}
-						},
-						Children: []core.Node{
-							core.Input{
-								Value:       composerText.Get,
-								Placeholder: "Message your bot…",
-								Multiline:   true,
-								TestID:      "composer-input",
-								Style: core.Style{
-									FlexGrow:   1,
-									FlexShrink: core.Shrink(1),
-									MinHeight:  core.Pt(36),
-									MaxHeight:  core.Pt(140),
-									Padding:    core.Symmetric(8, 10),
-									FontSize:   14,
-								},
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Color:            colors.Text(),
-										PlaceholderColor: colors.Faint(),
-										SelectionColor:   cx.Palette().Selection,
-										CaretColor:       colors.Accent(),
-									}
-								},
-								OnFocus: func() { composerFocused.Set(true) },
-								OnBlur:  func() { composerFocused.Set(false) },
-								OnChange: func(text string) {
-									composerText.Set(text)
-									saveDraft(route.GetUntracked().botID, activeSessionID.GetUntracked(), text)
-								},
-								SubmitBehavior: core.SubmitBehaviorSubmit,
-								OnSubmit: func(string) {
-									sendMessage()
-								},
-							},
-							core.Show{
-								When: running.Get,
-								Then: func(_ *core.Scope) core.Node {
-									return ui.Button{
-										Text:    "Stop",
-										Icon:    lucide.Square,
-										Variant: ui.ButtonDanger,
-										TestID:  "composer-stop",
-										OnPress: abortRun,
-									}
-								},
-								Else: func(_ *core.Scope) core.Node {
-									return ui.Button{
-										Text:     "Send",
-										Icon:     lucide.Send,
-										Variant:  ui.ButtonPrimary,
-										TestID:   "composer-send",
-										Busy:     sendBusy.Get,
-										Disabled: func() bool { return strings.TrimSpace(composerText.Get()) == "" },
-										OnPress:  sendMessage,
-									}
-								},
-							},
-						},
-					},
-				},
-			},
+			webSurfacePane(cx, webSurfaceProps{
+				Path:       lastWebPath.Get,
+				Dark:       darkMode.Get,
+				ChatWidth:  chatWidth.Get,
+				OnNavigate: handleSurfaceNavigate,
+				OnExternal: func(u string) { cx.OpenURL(u, nil) },
+				OnShortcut: handleShortcut,
+			}),
 		},
 	}
 
@@ -728,8 +679,36 @@ func root(cx *core.Scope) core.Node {
 				OnRefresh: refreshBoard,
 				Attention: attentionCount.Get,
 				OnOpenTask: func(t board.Task) {
-					navigateTo(appRoute{kind: routeChat, botID: t.AssigneeBotID, sessionID: t.ResponsibleSessionID}, true)
+					navigateTo(appRoute{kind: routeTaskDetail, taskKey: t.Key}, true)
 				},
+			})
+		},
+	}
+
+	settingsContent := core.Deferred{
+		Chunk: "settings",
+		Fallback: func(_ *core.Scope) core.Node {
+			return core.View{
+				Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{ui.Spinner{}},
+			}
+		},
+		Error: func(_ *core.Scope, err error, retry func()) core.Node {
+			return core.View{
+				Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12},
+				Children: []core.Node{ui.Text(err.Error(), 13, ui.Regular, colors.Danger), ui.Button{Text: "Retry", OnPress: retry}},
+			}
+		},
+		Content: func(cx *core.Scope) core.Node {
+			return settings.Page(cx, settings.Props{
+				Dark:        darkMode.Get,
+				OnSetDark:   setDark,
+				ChatWidth:   chatWidth.Get,
+				OnSetWidth:  chatWidth.Set,
+				APIOrigin:   apiOrigin(),
+				ConnStatus:  connStatus.Get,
+				BotCount:    func() int { return len(bots.Get()) },
+				LoadTimings: loadTimingsSummary(),
 			})
 		},
 	}
@@ -748,74 +727,62 @@ func root(cx *core.Scope) core.Node {
 	}
 
 	rightRailNodes := []core.Node{
-		core.Dynamic(func(_ *core.Scope) core.Node {
-			curBot := route.Get().botID
-			curSID := activeSessionID.Get()
-			list := sessions.Get()
+		ui.ScrollView{
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Padding: core.Edges{Left: 6, Right: 8, Top: 4, Bottom: 12}, Gap: 2},
+					Children: []core.Node{
+						core.Dynamic(func(_ *core.Scope) core.Node {
+							cur := route.Get()
+							curBot := cur.botID
+							curSID := activeSessionID.Get()
+							list := sessions.Get()
+							isMainActive := cur.kind == routeChat && cur.sessionID == 0
 
-			selected := "session:main"
-			var recentItems []ui.SidebarItem
-			for _, s := range list {
-				if s.Main {
-					continue
-				}
-				if s.ID == curSID {
-					selected = fmt.Sprintf("session:%d", s.ID)
-				}
-				title := cmp.Or(strings.TrimSpace(s.Title), fmt.Sprintf("Session %d", s.ID))
-				recentItems = append(recentItems, ui.SidebarItem{
-					ID:     fmt.Sprintf("session:%d", s.ID),
-					Text:   title,
-					Icon:   lucide.MessageSquare,
-					TestID: fmt.Sprintf("rail-session-%d", s.ID),
-				})
-			}
+							rows := []core.Node{
+								navRow(
+									"Main chat",
+									"rail-session-main",
+									botAvatarBadge(currentBotName()),
+									nil,
+									func() bool { return isMainActive },
+									func() { navigateTo(appRoute{kind: routeChat, botID: curBot}, true) },
+								),
+							}
 
-			railSections := []ui.SidebarSection{
-				{
-					Items: []ui.SidebarItem{
-						{
-							ID:     "session:main",
-							Text:   "Main chat",
-							Icon:   lucide.MessageSquare,
-							TestID: "rail-session-main",
-						},
+							var recents []core.Node
+							for _, s := range list {
+								if s.Main {
+									continue
+								}
+								sess := s
+								title := cmp.Or(strings.TrimSpace(sess.Title), fmt.Sprintf("Session %d", sess.ID))
+								recents = append(recents, navRow(
+									title,
+									fmt.Sprintf("rail-session-%d", sess.ID),
+									core.Icon{SVG: lucide.MessageSquare(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
+									nil,
+									func() bool {
+										return cur.kind == routeChat && (cur.sessionID == sess.ID || (cur.sessionID > 0 && curSID == sess.ID))
+									},
+									func() { navigateTo(appRoute{kind: routeChat, botID: curBot, sessionID: sess.ID}, true) },
+								))
+							}
+							if len(recents) > 0 {
+								rows = append(rows, sectionLabel("Recent"))
+								rows = append(rows, recents...)
+							}
+							return core.View{Style: core.Style{Gap: 2}, Children: rows}
+						}),
 					},
 				},
-			}
-			if len(recentItems) > 0 {
-				railSections = append(railSections, ui.SidebarSection{
-					Title: "Recent",
-					Items: recentItems,
-				})
-			}
-
-			return ui.Sidebar{
-				Selected: func() string { return selected },
-				OnSelect: func(id string) {
-					if id == "session:main" {
-						navigateTo(appRoute{kind: routeChat, botID: curBot}, true)
-						return
-					}
-					if sidStr, ok := strings.CutPrefix(id, "session:"); ok {
-						if sid, err := strconv.ParseInt(sidStr, 10, 64); err == nil && sid > 0 {
-							navigateTo(appRoute{kind: routeChat, botID: curBot, sessionID: sid}, true)
-						}
-					}
-				},
-				Sections: railSections,
-			}
-		}),
+			},
+		},
 	}
 
 	shell := ui.SidebarShell{
-		Variant: ui.SidebarShellInset,
-		ChromeStyle: func() core.Style {
-			if c, ok := cx.Palette().Colors["sidebar"]; ok {
-				return core.Style{Background: c}
-			}
-			return core.Style{Background: colors.Background()}
-		},
+		Variant:       ui.SidebarShellInset,
+		ChromeStyle:   func() core.Style { return core.Style{} },
 		Open:          sidebarOpen.Get,
 		OnOpenChange:  sidebarOpen.Set,
 		ToggleLabel:   "Toggle sidebar",
@@ -825,19 +792,6 @@ func root(cx *core.Scope) core.Node {
 		ResizeLabel:   "Resize sidebar",
 		Sidebar:       sidebarNodes,
 		SidebarFooter: sidebarFooter,
-		Right:         rightRailNodes,
-		RightHeader:   rightRailHeader,
-		RightOpen:     func() bool { return route.Get().kind == routeChat && rightRailOpen.Get() },
-		OnRightOpenChange: func(open bool) {
-			if route.GetUntracked().kind == routeChat {
-				rightRailOpen.Set(open)
-			}
-		},
-		RightToggleLabel:  "Toggle sessions",
-		RightResizeLabel:  "Resize sessions",
-		RightDefaultWidth: 272,
-		RightMinWidth:     220,
-		RightMaxWidth:     360,
 		Header: []core.Node{
 			core.Show{
 				When: func() bool { return route.Get().kind == routeChat },
@@ -845,8 +799,30 @@ func root(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Textf(currentBotName, 15, ui.Semibold, colors.Text),
-							ui.Textf(activeSessionTitle.Get, 13, ui.Regular, colors.Muted),
+							core.Dynamic(func(_ *core.Scope) core.Node { return botAvatarBadge(currentBotName()) }),
+							ui.Textf(currentBotName, 14, ui.Semibold, colors.Text),
+							ui.Text("/", 13, ui.Regular, colors.Muted),
+							ui.Textf(activeSessionTitle.Get, 14, ui.Semibold, colors.Text),
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return route.Get().kind == routeTaskDetail },
+				Then: func(_ *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							ui.Button{
+								Text:    "Board",
+								Icon:    lucide.ArrowLeft,
+								Variant: ui.ButtonGhost,
+								Size:    ui.SizeSmall,
+								TestID:  "header-back-board",
+								OnPress: func() { navigateTo(appRoute{kind: routeBoard}, true) },
+							},
+							ui.Text("/", 13, ui.Regular, colors.Muted),
+							ui.Textf(func() string { return route.Get().taskKey }, 14, ui.Semibold, colors.Text),
 						},
 					}
 				},
@@ -854,13 +830,25 @@ func root(cx *core.Scope) core.Node {
 		},
 		Actions: []core.Node{
 			core.Show{
-				When: func() bool { return route.Get().kind == routeChat && running.Get() },
+				When: func() bool { return route.Get().kind == routeChat },
 				Then: func(_ *core.Scope) core.Node {
-					return ui.Badge{Text: "Running", Variant: ui.BadgeSuccess}
+					return ui.IconButton{
+						Icon:     lucide.PanelRight,
+						Label:    "Toggle sessions",
+						Size:     32,
+						IconSize: 16.25,
+						TestID:   "toggle-sessions",
+						OnPress: func() {
+							rightRailOpen.Update(func(open bool) bool { return !open })
+						},
+					}
 				},
 			},
 			core.Show{
-				When: func() bool { return route.Get().kind == routeBoard },
+				When: func() bool {
+					k := route.Get().kind
+					return k == routeBoard || k == routeSettings
+				},
 				Then: func(_ *core.Scope) core.Node {
 					return ui.Button{
 						Text:    "Chat",
@@ -869,24 +857,65 @@ func root(cx *core.Scope) core.Node {
 						Size:    ui.SizeSmall,
 						TestID:  "header-chat",
 						OnPress: func() {
-							botID := streamedBot
-							if botID == "" {
-								if list := bots.GetUntracked(); len(list) > 0 {
-									botID = list[0].ID
-								}
-							}
-							navigateTo(appRoute{kind: routeChat, botID: botID}, true)
+							navigateTo(appRoute{kind: routeChat, botID: resolveDefaultBot()}, true)
 						},
 					}
 				},
 			},
 		},
 		Content: []core.Node{
+			keepAliveWebSurface,
 			core.Show{
 				When: func() bool { return route.Get().kind == routeBoard },
 				Then: func(_ *core.Scope) core.Node { return boardContent },
-				Else: func(_ *core.Scope) core.Node { return chatContent },
 			},
+			core.Show{
+				When: func() bool { return route.Get().kind == routeSettings },
+				Then: func(_ *core.Scope) core.Node { return settingsContent },
+			},
+		},
+	}
+
+	// Render the right Sessions rail as a sibling of ui.SidebarShell so the
+	// center inset card keeps all four rounded corners and both side rails
+	// share the exact macOS WindowMaterialSidebar vibrancy (or sidebar fill on Web).
+	rightRailPanel := core.Show{
+		When: func() bool { return route.Get().kind == routeChat && rightRailOpen.Get() },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "right-sessions-rail",
+				Style: core.Style{
+					Width:      core.Pt(272),
+					FlexShrink: core.NoShrink,
+					Height:     core.Pct(100),
+					Background: 0,
+				},
+				StyleFunc: func() core.Style {
+					p := core.Edges{Right: 5}
+					if sidebarOpen.Get() {
+						p.Top = 5
+						p.Bottom = 5
+					}
+					return core.Style{Padding: p}
+				},
+				Children: []core.Node{
+					core.View{
+						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Height:     core.Pt(ui.ShellHeaderHeight(cx)),
+							Padding:    core.Edges{Left: 8, Right: 8},
+							FlexShrink: core.NoShrink,
+						},
+						Children: rightRailHeader,
+					},
+					core.View{
+						Style:    ui.FillRest,
+						Children: rightRailNodes,
+					},
+				},
+			}
 		},
 	}
 
@@ -902,6 +931,7 @@ func root(cx *core.Scope) core.Node {
 			Items: func() []base.CommandItem {
 				items := []base.CommandItem{
 					{ID: "nav:board", Label: "Board", Group: "Workspace", Icon: lucide.LayoutDashboard()},
+					{ID: "nav:settings", Label: "Settings", Group: "Workspace", Icon: lucide.Settings()},
 					{ID: "action:theme", Label: "Toggle Light / Dark Theme", Group: "Actions", Icon: lucide.Sun()},
 				}
 				for _, b := range bots.Get() {
@@ -912,11 +942,11 @@ func root(cx *core.Scope) core.Node {
 						Icon:  lucide.Bot(),
 					})
 				}
-				curBot := route.Get().botID
+				curBot := resolveDefaultBot()
 				for _, s := range sessions.Get() {
 					title := cmp.Or(strings.TrimSpace(s.Title), fmt.Sprintf("Session %d", s.ID))
 					if s.Main {
-						title = "Main"
+						title = "Main chat"
 					}
 					sid := s.ID
 					if s.Main {
@@ -936,6 +966,8 @@ func root(cx *core.Scope) core.Node {
 				switch {
 				case id == "nav:board":
 					navigateTo(appRoute{kind: routeBoard}, true)
+				case id == "nav:settings":
+					navigateTo(appRoute{kind: routeSettings}, true)
 				case id == "action:theme":
 					toggleTheme()
 				case strings.HasPrefix(id, "bot:"):
@@ -952,10 +984,36 @@ func root(cx *core.Scope) core.Node {
 		},
 	}
 
+	rootRow := core.View{
+		Style: core.Style{
+			Direction: core.Row,
+			FlexGrow:  1,
+			Width:     core.Pct(100),
+			Height:    core.Pct(100),
+		},
+		StyleFunc: func() core.Style {
+			if desktop.ShowsMaterial(cx) {
+				return core.Style{Color: colors.Text()}
+			}
+			bg := colors.Background()
+			if c, ok := cx.Palette().Colors["sidebar"]; ok {
+				bg = c
+			}
+			return core.Style{Background: bg, Color: colors.Text()}
+		},
+		Children: []core.Node{
+			core.View{
+				Style:    ui.FillRest,
+				Children: []core.Node{shell},
+			},
+			rightRailPanel,
+		},
+	}
+
 	return core.View{
 		Style: core.Style{FlexGrow: 1, Width: core.Pct(100), Height: core.Pct(100)},
 		Children: []core.Node{
-			shell,
+			rootRow,
 			commandDialog,
 		},
 	}

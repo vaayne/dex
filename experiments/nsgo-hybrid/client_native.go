@@ -66,32 +66,6 @@ func (c *apiClient) streamSSE(ctx context.Context, path string, onEvent func(eve
 	}
 }
 
-func (c *apiClient) StreamTranscript(ctx context.Context, botID string, sessionID int64, onEvent func(kind string, raw []byte), onError func(error)) {
-	go func() {
-		delay := time.Second
-		for ctx.Err() == nil {
-			err := c.streamSSE(ctx, sessionAPIPath(botID, sessionID)+"/events", func(kind string, raw []byte) {
-				delay = time.Second
-				onEvent(kind, raw)
-			})
-			if ctx.Err() != nil {
-				return
-			}
-			if onError != nil && err != nil {
-				onError(err)
-			}
-			t := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return
-			case <-t.C:
-			}
-			delay = min(10*time.Second, delay*2)
-		}
-	}()
-}
-
 func (c *apiClient) StreamChanges(ctx context.Context, onReady func(), onInvalidate func()) {
 	go func() {
 		delay := time.Second

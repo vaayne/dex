@@ -1,19 +1,20 @@
 # NSGo Hybrid UI Spike
 
-Experimental client exploring a shared NSGo (`v0.7.0`) UI shell across macOS and Web while keeping only Chat Transcript rendered by the existing React `<Transcript />`:
+Experimental client exploring a single cross-platform NSGo (`v0.7.0`) shell across macOS and Web while keeping complex interactive views (**full Chat `<SessionPage />` and `<TaskDetailPane embedded />`**) inside a single **keep-alive Web Surface**:
 
-- **Desktop 3-column layout:** Left Bots Sidebar (`⌘B`) | Center Inset Chat Canvas (native header + Transcript + native Composer) | Right 272px Sessions Rail (`⌘⌥B`, `+` New Session)
-- **macOS (`macos_arm64`):** `core.WebView` loading `/transcript/transcript-embed.html`
-- **Web (`js/wasm`):** `core.Native` mounting an open Shadow DOM root directly in the page (no `<iframe>`)
+- **Desktop 3-column layout:** Left Bots Sidebar (`⌘B`, elevated `Search ⌘K` pill, `Board`, Bots, `Settings`) | Center Inset Card | Sibling Right 272px Sessions Rail (`⌘⌥B`, `+` New Session, only on Chat)
+- **macOS (`macos_arm64`):** `nsgo.WindowMaterial(core.WindowMaterialSidebar)` with 48pt `ui.SidebarShell` titlebar, native app menu (`Edit` copy/paste + shortcuts), transparent left/right rails showing uniform vibrancy, and a persistent hidden-not-destroyed `core.WebView` loading `/transcript/transcript-embed.html`
+- **Web (`js/wasm`):** Same Go shell with warm/dark `sidebar` fill and a persistent `core.Native` open Shadow DOM root directly in the page (zero `<iframe>`), plus `PortalContainerContext` so `@base-ui/react` Popovers/Dropdowns/Dialogs/Tooltips/Drawers render styled inside ShadowRoot
+- **Native workspace pages:** Deferred `board` (`Board`) and `settings` (`Settings`: Light/Dark appearance, Centered/Wide chat width synced live to the Web Surface)
 
-See [SPIKE_REPORT.md](SPIKE_REPORT.md) for measured bundle sizes, cold-start timings, verification results, and architectural trade-offs.
+See [SPIKE_REPORT.md](SPIKE_REPORT.md) for measured bundle sizes, cold-start timings, verification results, and trade-offs.
 
 ## Build
 
 From the repository root:
 
 ```sh
-# 1. Build the standalone React Transcript embed into experiments/nsgo-hybrid/public/transcript/
+# 1. Build the standalone React Web Surface into experiments/nsgo-hybrid/public/transcript/
 cd apps/web && bunx --no-install vp build --config vite.transcript.config.ts && cd ../..
 
 # 2. Build both macOS and Web targets

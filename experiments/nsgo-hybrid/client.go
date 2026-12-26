@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 )
 
@@ -25,27 +23,12 @@ func botAPIPath(botID string) string {
 	return "/api/bots/" + url.PathEscape(botID)
 }
 
-func sessionAPIPath(botID string, id int64) string {
-	return botAPIPath(botID) + "/sessions/" + strconv.FormatInt(id, 10)
-}
-
-func (c *apiClient) doJSON(ctx context.Context, method, path string, input, output any) error {
-	var body io.Reader
-	if input != nil {
-		raw, err := json.Marshal(input)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.origin+path, body)
+func (c *apiClient) doJSON(ctx context.Context, method, path string, output any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.origin+path, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	if input != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
@@ -67,7 +50,7 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, input, outp
 
 func (c *apiClient) ListBots(ctx context.Context) ([]BotDTO, error) {
 	var out BotsResponse
-	if err := c.doJSON(ctx, http.MethodGet, "/api/bots", nil, &out); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/api/bots", &out); err != nil {
 		return nil, err
 	}
 	return out.Bots, nil
@@ -75,7 +58,7 @@ func (c *apiClient) ListBots(ctx context.Context) ([]BotDTO, error) {
 
 func (c *apiClient) GetMainSession(ctx context.Context, botID string) (SessionDTO, error) {
 	var out SessionDTO
-	if err := c.doJSON(ctx, http.MethodGet, botAPIPath(botID)+"/sessions/main", nil, &out); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, botAPIPath(botID)+"/sessions/main", &out); err != nil {
 		return SessionDTO{}, err
 	}
 	if out.ID <= 0 {
@@ -86,7 +69,7 @@ func (c *apiClient) GetMainSession(ctx context.Context, botID string) (SessionDT
 
 func (c *apiClient) ListSessions(ctx context.Context, botID string) ([]SessionDTO, error) {
 	var out SessionsResponse
-	if err := c.doJSON(ctx, http.MethodGet, botAPIPath(botID)+"/sessions", nil, &out); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, botAPIPath(botID)+"/sessions", &out); err != nil {
 		return nil, err
 	}
 	return out.Sessions, nil
@@ -94,7 +77,7 @@ func (c *apiClient) ListSessions(ctx context.Context, botID string) ([]SessionDT
 
 func (c *apiClient) CreateSession(ctx context.Context, botID string) (SessionDTO, error) {
 	var out SessionDTO
-	if err := c.doJSON(ctx, http.MethodPost, botAPIPath(botID)+"/sessions", nil, &out); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, botAPIPath(botID)+"/sessions", &out); err != nil {
 		return SessionDTO{}, err
 	}
 	if out.ID <= 0 {
@@ -103,21 +86,9 @@ func (c *apiClient) CreateSession(ctx context.Context, botID string) (SessionDTO
 	return out, nil
 }
 
-func (c *apiClient) SendMessage(ctx context.Context, botID string, sessionID int64, input MessageInputDTO) error {
-	return c.doJSON(ctx, http.MethodPost, sessionAPIPath(botID, sessionID)+"/messages", input, nil)
-}
-
-func (c *apiClient) AbortSession(ctx context.Context, botID string, sessionID int64, runTarget string) error {
-	path := sessionAPIPath(botID, sessionID) + "/abort"
-	if runTarget != "" {
-		path += "?runTarget=" + url.QueryEscape(runTarget)
-	}
-	return c.doJSON(ctx, http.MethodPost, path, nil, nil)
-}
-
 func (c *apiClient) ListTasks(ctx context.Context) ([]TaskDTO, error) {
 	var out TasksResponse
-	if err := c.doJSON(ctx, http.MethodGet, "/api/tasks?includeClosed=true", nil, &out); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/api/tasks?includeClosed=true", &out); err != nil {
 		return nil, err
 	}
 	return out.Tasks, nil
@@ -125,7 +96,7 @@ func (c *apiClient) ListTasks(ctx context.Context) ([]TaskDTO, error) {
 
 func (c *apiClient) GetBoardAttention(ctx context.Context) (BoardAttentionDTO, error) {
 	var out BoardAttentionDTO
-	if err := c.doJSON(ctx, http.MethodGet, "/api/board/attention", nil, &out); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/api/board/attention", &out); err != nil {
 		return BoardAttentionDTO{}, err
 	}
 	return out, nil
