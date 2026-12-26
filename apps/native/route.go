@@ -13,9 +13,10 @@ type routeKind uint8
 
 const (
 	routeChat routeKind = iota
-	routeBoard
+	routeBots
 	routeTaskDetail
-	routeSettings
+	routeSettingsIndex
+	routeSettingsGeneral
 	routeWebPassthrough
 )
 
@@ -30,6 +31,39 @@ type appRoute struct {
 
 func (r appRoute) isWebSurface() bool {
 	return r.kind == routeChat || r.kind == routeTaskDetail || r.kind == routeWebPassthrough
+}
+
+func (r appRoute) isBoardSurface() bool {
+	if r.kind != routeWebPassthrough {
+		return false
+	}
+	base, _, _ := strings.Cut(r.rawPath, "?")
+	base, _, _ = strings.Cut(base, "#")
+	return base == "/board"
+}
+
+func (r appRoute) isIntegrationsSurface() bool {
+	if r.kind != routeWebPassthrough {
+		return false
+	}
+	base, _, _ := strings.Cut(r.rawPath, "?")
+	base, _, _ = strings.Cut(base, "#")
+	return base == "/integrations"
+}
+
+func (r appRoute) isSettingsRoute() bool {
+	if r.kind == routeSettingsIndex || r.kind == routeSettingsGeneral {
+		return true
+	}
+	return r.kind == routeWebPassthrough && strings.HasPrefix(r.rawPath, "/settings/")
+}
+
+// isMobileTabRoot reports whether the route is one of the 4 mobile bottom-bar
+// roots: Bots (/bots), Board (/board), Integrations (/integrations), or
+// Settings (/settings). All other routes hide the bottom tab bar and show a
+// back control in the header.
+func isMobileTabRoot(r appRoute) bool {
+	return r.kind == routeBots || r.isBoardSurface() || r.isIntegrationsSurface() || r.kind == routeSettingsIndex
 }
 
 func parseRoute(raw string) appRoute {
@@ -57,12 +91,12 @@ func parseRoute(raw string) appRoute {
 	}
 
 	switch match.Spec.ID {
-	case "board":
-		return appRoute{kind: routeBoard}
-	case "settings-index", "settings-general":
-		return appRoute{kind: routeSettings}
 	case "bots":
-		return appRoute{kind: routeChat}
+		return appRoute{kind: routeBots}
+	case "settings-index":
+		return appRoute{kind: routeSettingsIndex}
+	case "settings-general":
+		return appRoute{kind: routeSettingsGeneral}
 	case "bot-main":
 		return appRoute{kind: routeChat, botID: unescapeSegment(match.Params["botId"])}
 	case "bot-session", "bot-event-session":
@@ -97,10 +131,12 @@ func unescapeSegment(seg string) string {
 
 func formatRoute(r appRoute) string {
 	switch r.kind {
-	case routeBoard:
-		return "/board"
-	case routeSettings:
+	case routeBots:
+		return "/bots"
+	case routeSettingsIndex:
 		return "/settings"
+	case routeSettingsGeneral:
+		return "/settings/general"
 	case routeTaskDetail:
 		if r.taskKey == "" {
 			return "/board"

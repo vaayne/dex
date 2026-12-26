@@ -327,27 +327,6 @@ func (a *workspaceClient) ListTasks(ctx context.Context) ([]apitypes.TaskSummary
 	return out.Tasks, err
 }
 
-func boardAttentionCount(att *apitypes.BoardAttention) int {
-	if att == nil {
-		return 0
-	}
-	count := 0
-	for _, s := range att.Sessions {
-		if s.State == apitypes.BoardAttentionSessionStateAttention || s.Question != nil {
-			count++
-		}
-	}
-	for _, a := range att.Automations {
-		if a.Setup {
-			count++
-		}
-	}
-	if att.TaskAttention != nil {
-		count += len(*att.TaskAttention)
-	}
-	return count
-}
-
 func (a *workspaceClient) streamSession(ctx context.Context, path string, onEvent func(string, []byte)) error {
 	req, err := a.request(ctx, http.MethodGet, path, nil)
 	if err != nil {

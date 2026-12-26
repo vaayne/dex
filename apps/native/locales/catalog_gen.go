@@ -63,7 +63,6 @@ var Parameters = map[string][]string{
 	"TrayHotKeyUnsupported": {"label", "key"},
 	"LocalStartFailed":      {"reason"},
 	"NavExternalMessage":    {"host"},
-	"BoardAttentionSummary": {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -76,7 +75,6 @@ type Translation struct {
 	TrayHotKeyUnsupported func(label string, key string) string
 	LocalStartFailed      func(reason string) string
 	NavExternalMessage    func(host string) string
-	BoardAttentionSummary func(count string) string
 }
 
 var supplyMu sync.Mutex
@@ -184,6 +182,8 @@ const (
 	textNavSearch
 	textNavSearchPlaceholder
 	textNavNewSession
+	textNavNewBot
+	textNavQuota
 	textNavRefresh
 	textNavAllBots
 	textNavLightTheme
@@ -193,30 +193,17 @@ const (
 	textNavNavigation
 	textStatusConnected
 	textStatusOffline
-	textBoardNeedsYou
-	textBoardActive
-	textBoardDone
-	textBoardEmpty
+	textSettingsGeneral
 	textSettingsAppearanceTitle
-	textSettingsAppearanceHint
-	textSettingsChatWidthTitle
-	textSettingsChatWidthHint
-	textSettingsChatWidthCentered
-	textSettingsChatWidthWide
+	textSettingsWideWidthTitle
+	textSettingsWideWidthHint
 	textSettingsWorkspaceTitle
-	textSettingsWorkspaceHint
-	textSettingsConnectionLabel
-	textSettingsBotsLoadedLabel
-	textSettingsMoreTitle
+	textSettingsBotDefaultsTitle
+	textSettingsBotDefaultsCaption
 	textSettingsProviders
 	textSettingsRunners
 	textSettingsPrompts
 	textSettingsAbout
-	textSettingsShortcutsTitle
-	textSettingsShortcutSearch
-	textSettingsShortcutSidebar
-	textSettingsShortcutSessions
-	textSettingsShortcutSettings
 	numTexts
 )
 
@@ -322,6 +309,8 @@ var keyOfText = [numTexts]string{
 	"navSearch",
 	"navSearchPlaceholder",
 	"navNewSession",
+	"navNewBot",
+	"navQuota",
 	"navRefresh",
 	"navAllBots",
 	"navLightTheme",
@@ -331,34 +320,21 @@ var keyOfText = [numTexts]string{
 	"navNavigation",
 	"statusConnected",
 	"statusOffline",
-	"boardNeedsYou",
-	"boardActive",
-	"boardDone",
-	"boardEmpty",
+	"settingsGeneral",
 	"settingsAppearanceTitle",
-	"settingsAppearanceHint",
-	"settingsChatWidthTitle",
-	"settingsChatWidthHint",
-	"settingsChatWidthCentered",
-	"settingsChatWidthWide",
+	"settingsWideWidthTitle",
+	"settingsWideWidthHint",
 	"settingsWorkspaceTitle",
-	"settingsWorkspaceHint",
-	"settingsConnectionLabel",
-	"settingsBotsLoadedLabel",
-	"settingsMoreTitle",
+	"settingsBotDefaultsTitle",
+	"settingsBotDefaultsCaption",
 	"settingsProviders",
 	"settingsRunners",
 	"settingsPrompts",
 	"settingsAbout",
-	"settingsShortcutsTitle",
-	"settingsShortcutSearch",
-	"settingsShortcutSidebar",
-	"settingsShortcutSessions",
-	"settingsShortcutSettings",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarToggle SessionsLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.WorkspaceBoardIntegrationsBotsSettingsSessionsChatMain chatSearchSearch bots, sessions, or commands…New sessionRefreshAll botsLightDarkSystemToggle Light / Dark ThemeNavigationConnectedOfflineNeeds youActiveDoneNo tasks yet.AppearanceChoose how Dex looks across light and dark surfaces.Chat widthControl the reading measure in Chat.Centered (760px)Wide (1280px)WorkspaceConnection status and workspace configuration.ConnectionBots loadedWorkspace settingsProvidersRunnersSaved promptsAbout DexKeyboard shortcutsSearch bots, sessions, or commandsToggle left sidebarToggle sessions railOpen settings",
+var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarToggle SessionsLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.WorkspaceBoardIntegrationsBotsSettingsSessionsChatMain chatSearchSearch bots, sessions, or commands…New sessionNew botQuotaRefreshAll botsLightDarkSystemToggle Light / Dark ThemeNavigationConnectedOfflineGeneralAppearanceWide reading width760px → 1280pxWorkspaceBot defaultsOnly new Bots inherit these models and workdir.ProvidersRunnersPromptsAbout",
 	[]uint16{
 		14, 16, 8, 16, 20, 8, 4, 4, 4, 9, 8, 12, 11, 19, 10, 9,
 		14, 15, 15, 50, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12,
@@ -366,9 +342,8 @@ var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch Worksp
 		60, 53, 73, 47, 50, 19, 21, 12, 6, 18, 68, 12, 9, 11, 16, 22,
 		16, 12, 19, 4, 4, 10, 21, 15, 9, 26, 34, 29, 9, 4, 14, 10,
 		9, 23, 14, 13, 12, 11, 11, 45, 9, 5, 12, 4, 8, 8, 4, 9,
-		6, 37, 11, 7, 8, 5, 4, 6, 25, 10, 9, 7, 9, 6, 4, 13,
-		10, 52, 10, 36, 16, 13, 9, 46, 10, 11, 18, 9, 7, 13, 9, 18,
-		34, 19, 20, 13,
+		6, 37, 11, 7, 5, 7, 8, 5, 4, 6, 25, 10, 9, 7, 7, 10,
+		18, 16, 9, 12, 47, 9, 7, 7, 5,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -443,7 +418,6 @@ func init() {
 		i18n.MessageSpec{Key: "trayHotKeyUnsupported", Params: []i18n.Param{{Name: "label", Kind: i18n.ParamString}, {Name: "key", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "localStartFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "navExternalMessage", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "boardAttentionSummary", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -488,9 +462,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NavExternalMessage != nil {
 		s.NavExternalMessage = t.NavExternalMessage
-	}
-	if t.BoardAttentionSummary != nil {
-		s.BoardAttentionSummary = t.BoardAttentionSummary
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -1367,6 +1338,20 @@ func NavNewSession(cx *core.Scope) string { return textFor(cx, textNavNewSession
 // NavNewSession is the package's NavNewSession in the language of msgs.
 func (msgs Messages) NavNewSession() string { return msgs.text(textNavNewSession) }
 
+// NavNewBot says "New bot"
+// in the language the app shows under cx.
+func NavNewBot(cx *core.Scope) string { return textFor(cx, textNavNewBot) }
+
+// NavNewBot is the package's NavNewBot in the language of msgs.
+func (msgs Messages) NavNewBot() string { return msgs.text(textNavNewBot) }
+
+// NavQuota says "Quota"
+// in the language the app shows under cx.
+func NavQuota(cx *core.Scope) string { return textFor(cx, textNavQuota) }
+
+// NavQuota is the package's NavQuota in the language of msgs.
+func (msgs Messages) NavQuota() string { return msgs.text(textNavQuota) }
+
 // NavRefresh says "Refresh"
 // in the language the app shows under cx.
 func NavRefresh(cx *core.Scope) string { return textFor(cx, textNavRefresh) }
@@ -1430,76 +1415,12 @@ func StatusOffline(cx *core.Scope) string { return textFor(cx, textStatusOffline
 // StatusOffline is the package's StatusOffline in the language of msgs.
 func (msgs Messages) StatusOffline() string { return msgs.text(textStatusOffline) }
 
-// BoardNeedsYou says "Needs you"
+// SettingsGeneral says "General"
 // in the language the app shows under cx.
-func BoardNeedsYou(cx *core.Scope) string { return textFor(cx, textBoardNeedsYou) }
+func SettingsGeneral(cx *core.Scope) string { return textFor(cx, textSettingsGeneral) }
 
-// BoardNeedsYou is the package's BoardNeedsYou in the language of msgs.
-func (msgs Messages) BoardNeedsYou() string { return msgs.text(textBoardNeedsYou) }
-
-// BoardActive says "Active"
-// in the language the app shows under cx.
-func BoardActive(cx *core.Scope) string { return textFor(cx, textBoardActive) }
-
-// BoardActive is the package's BoardActive in the language of msgs.
-func (msgs Messages) BoardActive() string { return msgs.text(textBoardActive) }
-
-// BoardDone says "Done"
-// in the language the app shows under cx.
-func BoardDone(cx *core.Scope) string { return textFor(cx, textBoardDone) }
-
-// BoardDone is the package's BoardDone in the language of msgs.
-func (msgs Messages) BoardDone() string { return msgs.text(textBoardDone) }
-
-// BoardEmpty says "No tasks yet."
-// in the language the app shows under cx.
-func BoardEmpty(cx *core.Scope) string { return textFor(cx, textBoardEmpty) }
-
-// BoardEmpty is the package's BoardEmpty in the language of msgs.
-func (msgs Messages) BoardEmpty() string { return msgs.text(textBoardEmpty) }
-
-// BoardAttentionSummary says "{count} waiting for you"
-// in the language the app shows under cx.
-func BoardAttentionSummary(cx *core.Scope, count string) string {
-	return For(cx).BoardAttentionSummary(count)
-}
-
-// BoardAttentionSummary is the package's BoardAttentionSummary in the language of msgs.
-func (msgs Messages) BoardAttentionSummary(count string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardAttentionSummary(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardAttentionSummary", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].BoardAttentionSummary; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardAttentionSummary", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].BoardAttentionSummary; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(count) + " waiting for you"
-		}
-	}
-}
+// SettingsGeneral is the package's SettingsGeneral in the language of msgs.
+func (msgs Messages) SettingsGeneral() string { return msgs.text(textSettingsGeneral) }
 
 // SettingsAppearanceTitle says "Appearance"
 // in the language the app shows under cx.
@@ -1508,44 +1429,19 @@ func SettingsAppearanceTitle(cx *core.Scope) string { return textFor(cx, textSet
 // SettingsAppearanceTitle is the package's SettingsAppearanceTitle in the language of msgs.
 func (msgs Messages) SettingsAppearanceTitle() string { return msgs.text(textSettingsAppearanceTitle) }
 
-// SettingsAppearanceHint says "Choose how Dex looks across light and dark surfaces."
+// SettingsWideWidthTitle says "Wide reading width"
 // in the language the app shows under cx.
-func SettingsAppearanceHint(cx *core.Scope) string { return textFor(cx, textSettingsAppearanceHint) }
+func SettingsWideWidthTitle(cx *core.Scope) string { return textFor(cx, textSettingsWideWidthTitle) }
 
-// SettingsAppearanceHint is the package's SettingsAppearanceHint in the language of msgs.
-func (msgs Messages) SettingsAppearanceHint() string { return msgs.text(textSettingsAppearanceHint) }
+// SettingsWideWidthTitle is the package's SettingsWideWidthTitle in the language of msgs.
+func (msgs Messages) SettingsWideWidthTitle() string { return msgs.text(textSettingsWideWidthTitle) }
 
-// SettingsChatWidthTitle says "Chat width"
+// SettingsWideWidthHint says "760px → 1280px"
 // in the language the app shows under cx.
-func SettingsChatWidthTitle(cx *core.Scope) string { return textFor(cx, textSettingsChatWidthTitle) }
+func SettingsWideWidthHint(cx *core.Scope) string { return textFor(cx, textSettingsWideWidthHint) }
 
-// SettingsChatWidthTitle is the package's SettingsChatWidthTitle in the language of msgs.
-func (msgs Messages) SettingsChatWidthTitle() string { return msgs.text(textSettingsChatWidthTitle) }
-
-// SettingsChatWidthHint says "Control the reading measure in Chat."
-// in the language the app shows under cx.
-func SettingsChatWidthHint(cx *core.Scope) string { return textFor(cx, textSettingsChatWidthHint) }
-
-// SettingsChatWidthHint is the package's SettingsChatWidthHint in the language of msgs.
-func (msgs Messages) SettingsChatWidthHint() string { return msgs.text(textSettingsChatWidthHint) }
-
-// SettingsChatWidthCentered says "Centered (760px)"
-// in the language the app shows under cx.
-func SettingsChatWidthCentered(cx *core.Scope) string {
-	return textFor(cx, textSettingsChatWidthCentered)
-}
-
-// SettingsChatWidthCentered is the package's SettingsChatWidthCentered in the language of msgs.
-func (msgs Messages) SettingsChatWidthCentered() string {
-	return msgs.text(textSettingsChatWidthCentered)
-}
-
-// SettingsChatWidthWide says "Wide (1280px)"
-// in the language the app shows under cx.
-func SettingsChatWidthWide(cx *core.Scope) string { return textFor(cx, textSettingsChatWidthWide) }
-
-// SettingsChatWidthWide is the package's SettingsChatWidthWide in the language of msgs.
-func (msgs Messages) SettingsChatWidthWide() string { return msgs.text(textSettingsChatWidthWide) }
+// SettingsWideWidthHint is the package's SettingsWideWidthHint in the language of msgs.
+func (msgs Messages) SettingsWideWidthHint() string { return msgs.text(textSettingsWideWidthHint) }
 
 // SettingsWorkspaceTitle says "Workspace"
 // in the language the app shows under cx.
@@ -1554,33 +1450,27 @@ func SettingsWorkspaceTitle(cx *core.Scope) string { return textFor(cx, textSett
 // SettingsWorkspaceTitle is the package's SettingsWorkspaceTitle in the language of msgs.
 func (msgs Messages) SettingsWorkspaceTitle() string { return msgs.text(textSettingsWorkspaceTitle) }
 
-// SettingsWorkspaceHint says "Connection status and workspace configuration."
+// SettingsBotDefaultsTitle says "Bot defaults"
 // in the language the app shows under cx.
-func SettingsWorkspaceHint(cx *core.Scope) string { return textFor(cx, textSettingsWorkspaceHint) }
+func SettingsBotDefaultsTitle(cx *core.Scope) string {
+	return textFor(cx, textSettingsBotDefaultsTitle)
+}
 
-// SettingsWorkspaceHint is the package's SettingsWorkspaceHint in the language of msgs.
-func (msgs Messages) SettingsWorkspaceHint() string { return msgs.text(textSettingsWorkspaceHint) }
+// SettingsBotDefaultsTitle is the package's SettingsBotDefaultsTitle in the language of msgs.
+func (msgs Messages) SettingsBotDefaultsTitle() string {
+	return msgs.text(textSettingsBotDefaultsTitle)
+}
 
-// SettingsConnectionLabel says "Connection"
+// SettingsBotDefaultsCaption says "Only new Bots inherit these models and workdir."
 // in the language the app shows under cx.
-func SettingsConnectionLabel(cx *core.Scope) string { return textFor(cx, textSettingsConnectionLabel) }
+func SettingsBotDefaultsCaption(cx *core.Scope) string {
+	return textFor(cx, textSettingsBotDefaultsCaption)
+}
 
-// SettingsConnectionLabel is the package's SettingsConnectionLabel in the language of msgs.
-func (msgs Messages) SettingsConnectionLabel() string { return msgs.text(textSettingsConnectionLabel) }
-
-// SettingsBotsLoadedLabel says "Bots loaded"
-// in the language the app shows under cx.
-func SettingsBotsLoadedLabel(cx *core.Scope) string { return textFor(cx, textSettingsBotsLoadedLabel) }
-
-// SettingsBotsLoadedLabel is the package's SettingsBotsLoadedLabel in the language of msgs.
-func (msgs Messages) SettingsBotsLoadedLabel() string { return msgs.text(textSettingsBotsLoadedLabel) }
-
-// SettingsMoreTitle says "Workspace settings"
-// in the language the app shows under cx.
-func SettingsMoreTitle(cx *core.Scope) string { return textFor(cx, textSettingsMoreTitle) }
-
-// SettingsMoreTitle is the package's SettingsMoreTitle in the language of msgs.
-func (msgs Messages) SettingsMoreTitle() string { return msgs.text(textSettingsMoreTitle) }
+// SettingsBotDefaultsCaption is the package's SettingsBotDefaultsCaption in the language of msgs.
+func (msgs Messages) SettingsBotDefaultsCaption() string {
+	return msgs.text(textSettingsBotDefaultsCaption)
+}
 
 // SettingsProviders says "Providers"
 // in the language the app shows under cx.
@@ -1596,59 +1486,16 @@ func SettingsRunners(cx *core.Scope) string { return textFor(cx, textSettingsRun
 // SettingsRunners is the package's SettingsRunners in the language of msgs.
 func (msgs Messages) SettingsRunners() string { return msgs.text(textSettingsRunners) }
 
-// SettingsPrompts says "Saved prompts"
+// SettingsPrompts says "Prompts"
 // in the language the app shows under cx.
 func SettingsPrompts(cx *core.Scope) string { return textFor(cx, textSettingsPrompts) }
 
 // SettingsPrompts is the package's SettingsPrompts in the language of msgs.
 func (msgs Messages) SettingsPrompts() string { return msgs.text(textSettingsPrompts) }
 
-// SettingsAbout says "About Dex"
+// SettingsAbout says "About"
 // in the language the app shows under cx.
 func SettingsAbout(cx *core.Scope) string { return textFor(cx, textSettingsAbout) }
 
 // SettingsAbout is the package's SettingsAbout in the language of msgs.
 func (msgs Messages) SettingsAbout() string { return msgs.text(textSettingsAbout) }
-
-// SettingsShortcutsTitle says "Keyboard shortcuts"
-// in the language the app shows under cx.
-func SettingsShortcutsTitle(cx *core.Scope) string { return textFor(cx, textSettingsShortcutsTitle) }
-
-// SettingsShortcutsTitle is the package's SettingsShortcutsTitle in the language of msgs.
-func (msgs Messages) SettingsShortcutsTitle() string { return msgs.text(textSettingsShortcutsTitle) }
-
-// SettingsShortcutSearch says "Search bots, sessions, or commands"
-// in the language the app shows under cx.
-func SettingsShortcutSearch(cx *core.Scope) string { return textFor(cx, textSettingsShortcutSearch) }
-
-// SettingsShortcutSearch is the package's SettingsShortcutSearch in the language of msgs.
-func (msgs Messages) SettingsShortcutSearch() string { return msgs.text(textSettingsShortcutSearch) }
-
-// SettingsShortcutSidebar says "Toggle left sidebar"
-// in the language the app shows under cx.
-func SettingsShortcutSidebar(cx *core.Scope) string { return textFor(cx, textSettingsShortcutSidebar) }
-
-// SettingsShortcutSidebar is the package's SettingsShortcutSidebar in the language of msgs.
-func (msgs Messages) SettingsShortcutSidebar() string { return msgs.text(textSettingsShortcutSidebar) }
-
-// SettingsShortcutSessions says "Toggle sessions rail"
-// in the language the app shows under cx.
-func SettingsShortcutSessions(cx *core.Scope) string {
-	return textFor(cx, textSettingsShortcutSessions)
-}
-
-// SettingsShortcutSessions is the package's SettingsShortcutSessions in the language of msgs.
-func (msgs Messages) SettingsShortcutSessions() string {
-	return msgs.text(textSettingsShortcutSessions)
-}
-
-// SettingsShortcutSettings says "Open settings"
-// in the language the app shows under cx.
-func SettingsShortcutSettings(cx *core.Scope) string {
-	return textFor(cx, textSettingsShortcutSettings)
-}
-
-// SettingsShortcutSettings is the package's SettingsShortcutSettings in the language of msgs.
-func (msgs Messages) SettingsShortcutSettings() string {
-	return msgs.text(textSettingsShortcutSettings)
-}

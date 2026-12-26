@@ -101,6 +101,8 @@ navMainChat: Main chat
 navSearch: Search
 navSearchPlaceholder: Search bots, sessions, or commands…
 navNewSession: New session
+navNewBot: New bot
+navQuota: Quota
 navRefresh: Refresh
 navAllBots: All bots
 navLightTheme: Light
@@ -110,28 +112,14 @@ navToggleTheme: Toggle Light / Dark Theme
 navNavigation: Navigation
 statusConnected: Connected
 statusOffline: Offline
-boardNeedsYou: Needs you
-boardActive: Active
-boardDone: Done
-boardEmpty: No tasks yet.
-boardAttentionSummary: "{count} waiting for you"
+settingsGeneral: General
 settingsAppearanceTitle: Appearance
-settingsAppearanceHint: Choose how Dex looks across light and dark surfaces.
-settingsChatWidthTitle: Chat width
-settingsChatWidthHint: Control the reading measure in Chat.
-settingsChatWidthCentered: Centered (760px)
-settingsChatWidthWide: Wide (1280px)
+settingsWideWidthTitle: Wide reading width
+settingsWideWidthHint: "760px → 1280px"
 settingsWorkspaceTitle: Workspace
-settingsWorkspaceHint: Connection status and workspace configuration.
-settingsConnectionLabel: Connection
-settingsBotsLoadedLabel: Bots loaded
-settingsMoreTitle: Workspace settings
+settingsBotDefaultsTitle: Bot defaults
+settingsBotDefaultsCaption: Only new Bots inherit these models and workdir.
 settingsProviders: Providers
 settingsRunners: Runners
-settingsPrompts: Saved prompts
-settingsAbout: About Dex
-settingsShortcutsTitle: Keyboard shortcuts
-settingsShortcutSearch: Search bots, sessions, or commands
-settingsShortcutSidebar: Toggle left sidebar
-settingsShortcutSessions: Toggle sessions rail
-settingsShortcutSettings: Open settings
+settingsPrompts: Prompts
+settingsAbout: About

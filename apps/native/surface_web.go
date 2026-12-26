@@ -159,6 +159,8 @@ func webSurfacePane(cx *core.Scope, props webSurfaceProps) core.Node {
 	pendingPath := ""
 	pendingAppearance := ""
 	pendingWidth := ""
+	pendingCommand := ""
+	lastCommandSeq := 0
 
 	flush := func() {
 		if !ready {
@@ -175,6 +177,10 @@ func webSurfacePane(cx *core.Scope, props webSurfaceProps) core.Node {
 		if pendingPath != "" {
 			ref.Command("post", pendingPath)
 			pendingPath = ""
+		}
+		if pendingCommand != "" {
+			ref.Command("post", pendingCommand)
+			pendingCommand = ""
 		}
 	}
 
@@ -203,6 +209,21 @@ func webSurfacePane(cx *core.Scope, props webSurfaceProps) core.Node {
 		}
 		if encoded, ok := encodeSurfaceChatWidth(width); ok {
 			pendingWidth = encoded
+			flush()
+		}
+	})
+
+	cx.Effect(func() {
+		if props.Command == nil {
+			return
+		}
+		cmd := props.Command()
+		if cmd.Seq == 0 || cmd.Seq == lastCommandSeq {
+			return
+		}
+		lastCommandSeq = cmd.Seq
+		if encoded, ok := encodeSurfaceCommand(cmd.Name); ok {
+			pendingCommand = encoded
 			flush()
 		}
 	})

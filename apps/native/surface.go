@@ -11,27 +11,60 @@ type surfaceEnvelope struct {
 	Detail any    `json:"detail"`
 }
 
+// botMeta matches the outbound op:"botMeta" payload emitted by SurfaceBotPane.
+type botMeta struct {
+	BotID             string `json:"botId,omitempty"`
+	IsChat            bool   `json:"isChat,omitempty"`
+	IsMain            bool   `json:"isMain,omitempty"`
+	SessionID         int64  `json:"sessionId,omitempty"`
+	TaskKey           string `json:"taskKey,omitempty"`
+	TaskTitle         string `json:"taskTitle,omitempty"`
+	DesktopAvailable  bool   `json:"desktopAvailable,omitempty"`
+	DesktopOpen       bool   `json:"desktopOpen,omitempty"`
+	DesktopRunnerName string `json:"desktopRunnerName,omitempty"`
+	AutomationFailed  bool   `json:"automationFailed,omitempty"`
+	InstructionsDirty bool   `json:"instructionsDirty,omitempty"`
+}
+
 // surfaceOutboundMessage matches SurfaceOutboundMessage in surface-bridge.ts.
 type surfaceOutboundMessage struct {
-	Op        string `json:"op"`
-	Embedded  bool   `json:"embedded,omitempty"`
-	Path      string `json:"path,omitempty"`
-	URL       string `json:"url,omitempty"`
-	Action    string `json:"action,omitempty"`
-	Value     string `json:"value,omitempty"`
-	CanGoBack bool   `json:"canGoBack,omitempty"`
+	Op                string `json:"op"`
+	Embedded          bool   `json:"embedded,omitempty"`
+	Path              string `json:"path,omitempty"`
+	URL               string `json:"url,omitempty"`
+	Action            string `json:"action,omitempty"`
+	Value             string `json:"value,omitempty"`
+	CanGoBack         bool   `json:"canGoBack,omitempty"`
+	BotID             string `json:"botId,omitempty"`
+	IsChat            bool   `json:"isChat,omitempty"`
+	IsMain            bool   `json:"isMain,omitempty"`
+	SessionID         int64  `json:"sessionId,omitempty"`
+	TaskKey           string `json:"taskKey,omitempty"`
+	TaskTitle         string `json:"taskTitle,omitempty"`
+	DesktopAvailable  bool   `json:"desktopAvailable,omitempty"`
+	DesktopOpen       bool   `json:"desktopOpen,omitempty"`
+	DesktopRunnerName string `json:"desktopRunnerName,omitempty"`
+	AutomationFailed  bool   `json:"automationFailed,omitempty"`
+	InstructionsDirty bool   `json:"instructionsDirty,omitempty"`
+}
+
+type surfaceCommand struct {
+	Seq  int
+	Name string
 }
 
 type webSurfaceProps struct {
 	Path           func() string
 	Appearance     func() string
 	ChatWidth      func() string
+	Command        func() surfaceCommand
 	OnNavigate     func(path string)
 	OnExternal     func(url string)
 	OnShortcut     func(action string)
 	OnAppearance   func(value string)
 	OnChatWidth    func(value string)
 	OnAuthRequired func()
+	OnBotMeta      func(meta botMeta)
 }
 
 func encodeSurfaceNavigate(path string) (string, bool) {
@@ -63,6 +96,17 @@ func encodeSurfaceChatWidth(chatWidth string) (string, bool) {
 		chatWidth = "centered"
 	}
 	raw, err := json.Marshal(surfaceEnvelope{Name: "dex-native-chat-width", Detail: chatWidth})
+	if err != nil {
+		return "", false
+	}
+	return string(raw), true
+}
+
+func encodeSurfaceCommand(cmd string) (string, bool) {
+	if cmd == "" {
+		return "", false
+	}
+	raw, err := json.Marshal(surfaceEnvelope{Name: "dex-native-command", Detail: cmd})
 	if err != nil {
 		return "", false
 	}
@@ -102,6 +146,22 @@ func dispatchSurfaceEvent(raw string, props webSurfaceProps, onReady func()) {
 	case "authRequired":
 		if props.OnAuthRequired != nil {
 			props.OnAuthRequired()
+		}
+	case "botMeta":
+		if props.OnBotMeta != nil {
+			props.OnBotMeta(botMeta{
+				BotID:             evt.BotID,
+				IsChat:            evt.IsChat,
+				IsMain:            evt.IsMain,
+				SessionID:         evt.SessionID,
+				TaskKey:           evt.TaskKey,
+				TaskTitle:         evt.TaskTitle,
+				DesktopAvailable:  evt.DesktopAvailable,
+				DesktopOpen:       evt.DesktopOpen,
+				DesktopRunnerName: evt.DesktopRunnerName,
+				AutomationFailed:  evt.AutomationFailed,
+				InstructionsDirty: evt.InstructionsDirty,
+			})
 		}
 	}
 }

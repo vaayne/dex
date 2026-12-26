@@ -33,6 +33,32 @@ func dexTheme() *core.Theme {
 	return theme
 }
 
+// unifiedShellTheme maps Warm Editorial Atelier roles for the unified shell so
+// ui.SidebarShell's inset card and header blend seamlessly with bg-card while
+// leaving dexTheme() unchanged for connection.go and quickask.go.
+func unifiedShellTheme() *core.Theme {
+	theme := core.DefaultTheme().Clone()
+	applyUnifiedThemeTokens(&theme.Light, tokens.Light())
+	applyUnifiedThemeTokens(&theme.Dark, tokens.Dark())
+	theme.Dark.SetColor("fieldBorder", theme.Dark.Text.Faded(0.17).Over(theme.Dark.Surface))
+	return theme
+}
+
+func applyUnifiedThemeTokens(p *core.Palette, c tokens.Colors) {
+	applyThemeTokens(p, c)
+	p.Background = core.RGB(c.Card)
+	p.Surface = core.RGB(c.Popover)
+	p.SetColor("well", core.RGB(c.Background))
+	p.SetColor("sidebar", core.RGB(c.Sidebar))
+	p.SetColor("sidebarAccent", core.RGB(c.SidebarAccent))
+	p.SetColor("sidebarAccentText", core.RGB(c.PrimaryHover))
+	p.SetColor("greenTint", core.RGB(c.GreenSolid).Faded(0.14))
+	p.SetColor("orangeTint", core.RGB(c.OrangeSolid).Faded(0.18))
+	p.SetColor("blueTint", core.RGB(c.BlueSolid).Faded(0.14))
+	p.SetColor("redTint", core.RGB(c.RedSolid).Faded(0.14))
+	p.SetColor("field", p.Background)
+}
+
 func applyThemeTokens(p *core.Palette, c tokens.Colors) {
 	p.Background = core.RGB(c.Background)
 	p.SetColor("sidebar", core.RGB(c.Sidebar))
