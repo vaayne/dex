@@ -107,19 +107,6 @@ export function useInstructionDrafts() {
 
 const emptyDrafts: Record<string, InstructionDraft | null> = {};
 
-export function usePromptDraft() {
-  const state = useContext(AppContext);
-
-  if (!state) throw new Error("usePromptDraft needs an AppProvider.");
-
-  return (botId: string, sessionId: number | undefined, text: string) =>
-    state.setComposer(composerKey(botId, sessionId), (current) => ({
-      ...current,
-      text: current.text.trim() ? `${current.text}\n\n${text}` : text,
-      literal: true,
-    }));
-}
-
 export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
   const state = useContext(AppContext);
 

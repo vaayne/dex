@@ -57,7 +57,7 @@ func promptExtension(rt engine.ExtensionRuntime, library settings.Prompts, sessi
 			}),
 		add("update", "Update the name and body of an existing Prompt by ID.", false, []string{"id", "name", "body"}, map[string]any{"id": str, "name": str, "body": str},
 			func(ctx context.Context, p settings.Prompts, a promptArgs) (any, error) {
-				return p.Update(ctx, a.ID, api.PromptInput{Name: a.Name, Body: a.Body})
+				return p.Update(ctx, a.ID, api.PromptInput{Name: a.Name, Body: a.Body}, nil)
 			}),
 		add("delete", "Delete a saved Prompt by ID.", false, []string{"id"}, identity,
 			func(ctx context.Context, p settings.Prompts, a promptArgs) (any, error) {

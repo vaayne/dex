@@ -82,7 +82,7 @@ test("Enter inserts the actively selected Prompt before an exact built-in", asyn
   await expect(draft).toHaveValue("");
 });
 
-test("Edit restores a queued slash message as text and keeps both attachments", async ({
+test("Edit keeps slash semantics and attachments for both kinds of queued message", async ({
   app,
   browser,
   screen,
@@ -96,95 +96,13 @@ test("Edit restores a queued slash message as text and keeps both attachments", 
     throwOnError: true,
   });
 
-  await createPrompt({ client, body: { name: "literal-queue", body: "/new literal" }, throwOnError: true });
+  await createPrompt({ client, body: { name: "brief", body: "/new literal" }, throwOnError: true });
 
   const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
   const path = { botId: bot.id, sessionId: main.id };
   const dir = await mkdtemp(join(tmpdir(), "dex-prompt-queue-"));
 
   try {
-    await app.open(`/b/${bot.id}`);
-    await sendMessage({
-      client,
-      path,
-      throwOnError: true,
-      body: {
-        id: randomUUID(),
-        text: `bash ${JSON.stringify({ command: `deadline=$((SECONDS+75)); while test -d '${dir}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done` })}`,
-      },
-    });
-    const running = screen.getByRole("textbox", "Add to this run…");
-    await running.fill("/literal-queue");
-    await expect(screen.getByRole("button", "Insert Prompt", { exact: true })).toBeEnabled();
-    await running.press("Enter");
-    await expect(running).toHaveValue("/new literal");
-
-    const picker = browser.locator('[data-composer-root] input[type="file"]');
-    await picker.setInputFiles({ name: "queued.txt", mimeType: "text/plain", buffer: Buffer.from("queued") });
-    await screen.getByRole("button", "Choose when to send").click();
-    const queueMode = screen.getByRole("menuitemradio", /^Queue/);
-    await queueMode.click();
-    await queueMode.press("Escape");
-    const queue = screen.getByRole("button", "Queue message", { exact: true });
-    await expect(queue).toBeEnabled();
-    await queue.click();
-    const edit = screen.getByRole("button", "Edit", { exact: true });
-    await expect(edit).toBeVisible();
-    await running.fill("Keep my draft");
-    await picker.setInputFiles({ name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("draft") });
-    await expect(queue).toBeEnabled();
-    await edit.click();
-    await expect(running).toHaveValue("/new literal\n\nKeep my draft");
-
-    const posts: { path: string; text?: string; attachments?: string[] }[] = [];
-    await browser.route(`**/sessions/${main.id}/{clear,messages}`, (route) => {
-      if (route.request.method === "POST") {
-        posts.push({
-          ...JSON.parse(route.request.postData ?? "{}"),
-          path: new URL(route.request.url).pathname,
-        });
-      }
-
-      return route.continue();
-    });
-
-    await rm(dir, { recursive: true, force: true });
-    const idle = screen.getByRole("textbox", "Message Queue draft");
-    await expect(idle).toBeVisible();
-    await idle.press("Enter");
-    await expect
-      .poll(() => posts.map(({ path: target }) => target))
-      .toEqual([`/api/bots/${bot.id}/sessions/${main.id}/messages`]);
-    expect(posts[0]?.text).toBe("/new literal\n\nKeep my draft");
-    expect(new Set(posts[0]?.attachments).size).toBe(2);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("Edit restores an attachment-only message and Enter still inserts a Prompt", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await app.open("/");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
-
-  const { data: bot } = await createBot({
-    client,
-    body: { name: "Attachment queue", provider: "faux", modelId: "tool" },
-    throwOnError: true,
-  });
-
-  await createPrompt({ client, body: { name: "brief", body: "Write a short brief" }, throwOnError: true });
-
-  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
-  const path = { botId: bot.id, sessionId: main.id };
-
-  const dir = await mkdtemp(join(tmpdir(), "dex-prompt-queue-"));
-
-  try {
-    // Given an attachment-only message waiting for a running tool.
     await app.open(`/b/${bot.id}`);
     await sendMessage({
       client,
@@ -198,7 +116,7 @@ test("Edit restores an attachment-only message and Enter still inserts a Prompt"
     const running = screen.getByRole("textbox", "Add to this run…");
     await expect(running).toBeVisible();
     const picker = browser.locator('[data-composer-root] input[type="file"]');
-    await picker.setInputFiles({ name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("sample") });
+    await picker.setInputFiles({ name: "queued.txt", mimeType: "text/plain", buffer: Buffer.from("queued") });
     await screen.getByRole("button", "Choose when to send").click();
     const queueMode = screen.getByRole("menuitemradio", /^Queue/);
     await queueMode.click();
@@ -208,34 +126,51 @@ test("Edit restores an attachment-only message and Enter still inserts a Prompt"
     await queue.click();
     const edit = screen.getByRole("button", "Edit", { exact: true });
     await expect(edit).toBeVisible();
-    const attachment = screen.getByRole("button", "Remove sample.txt", { exact: true });
-    await expect(attachment).toHaveCount(0);
-
-    // When the Owner restores the attachment and enters a saved command.
-    await edit.click();
-    await expect(attachment).toBeVisible();
-    await expect(running).toHaveValue("");
-    await rm(dir, { recursive: true, force: true });
-    const idle = screen.getByRole("textbox", "Message Attachment queue");
-    await expect(idle).toBeVisible();
-
-    const posts: string[] = [];
+    const posts: { path: string; text?: string; attachments?: string[] }[] = [];
     await browser.route(`**/sessions/${main.id}/{clear,messages}`, (route) => {
-      if (route.request.method === "POST") posts.push(new URL(route.request.url).pathname);
+      if (route.request.method === "POST") {
+        posts.push({
+          ...JSON.parse(route.request.postData ?? "{}"),
+          path: new URL(route.request.url).pathname,
+        });
+      }
 
       return route.continue();
     });
 
-    await idle.fill("/brief");
-    await idle.press("Enter");
+    // Editing an attachment-only message must preserve the slash command already in the draft.
+    await running.fill("/brief");
+    await expect(screen.getByRole("option", { name: /^\/brief/ })).toBeVisible();
+    await running.press("Escape");
+    await edit.click();
+    await expect(screen.getByRole("button", "Remove queued.txt")).toBeVisible();
+    await expect(running).toHaveValue("/brief");
+    await running.press("Enter");
+    await expect(running).toHaveValue("/new literal");
+    await expect(screen.getByRole("button", "Remove queued.txt")).toBeVisible();
+    expect(posts).toEqual([]);
 
-    // Then Enter expands the draft and keeps the attachment in the composer.
-    try {
-      await expect(idle).toHaveValue("Write a short brief");
-      await expect(attachment).toBeVisible();
-    } finally {
-      expect(posts).toEqual([]);
-    }
+    // A queued message with text comes back as literal text, even when it starts with a slash.
+    await queue.click();
+    await expect(edit).toBeVisible();
+    await running.fill("Keep my draft");
+    await picker.setInputFiles({ name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("draft") });
+    await expect(queue).toBeEnabled();
+    await edit.click();
+    await expect(running).toHaveValue("/new literal\n\nKeep my draft");
+    await expect(screen.getByRole("button", "Remove queued.txt")).toBeVisible();
+    await expect(screen.getByRole("button", "Remove draft.txt")).toBeVisible();
+    posts.length = 0;
+
+    await rm(dir, { recursive: true, force: true });
+    const idle = screen.getByRole("textbox", "Message Queue draft");
+    await expect(idle).toBeVisible();
+    await idle.press("Enter");
+    await expect
+      .poll(() => posts.map(({ path: target }) => target))
+      .toEqual([`/api/bots/${bot.id}/sessions/${main.id}/messages`]);
+    expect(posts[0]?.text).toBe("/new literal\n\nKeep my draft");
+    expect(new Set(posts[0]?.attachments).size).toBe(2);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

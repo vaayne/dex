@@ -144,12 +144,10 @@ after the user closes the panel.
 
 ## Saved Prompts
 
-Settings → Prompts manages one library for the workspace. Chat and search
-match command names after `/`. Chat gives built-in names and aliases
-priority. Both surfaces fetch the current body when the Owner selects a
-Prompt. Chat replaces the command and keeps the suffix. Search adds the body
-to the current chat draft, or to the selected Bot's Main draft. Expanded text
-stays editable and a leading slash is literal.
+Settings → Prompts manages one workspace library. The current chat matches names
+after `/` and fetches the body on selection. Built-in commands and aliases stay
+reserved. Expansion replaces the command, keeps its suffix, and leaves editable
+text in the draft. A leading slash in the expanded text stays literal.
 
 The control stream refreshes Prompt summaries after Settings or Agent edits.
 Bodies stay in the control database. Agent access requires a live direct Owner

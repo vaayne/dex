@@ -92,11 +92,7 @@ func (p Prompts) Create(ctx context.Context, input api.PromptInput) (api.Prompt,
 	return p.save(ctx, uuid.NewV7().String(), input, true, nil)
 }
 
-func (p Prompts) Update(ctx context.Context, id string, input api.PromptInput) (api.Prompt, error) {
-	return p.UpdateIfCurrent(ctx, id, input, nil)
-}
-
-func (p Prompts) UpdateIfCurrent(ctx context.Context, id string, input api.PromptInput, expected *api.PromptInput) (api.Prompt, error) {
+func (p Prompts) Update(ctx context.Context, id string, input api.PromptInput, expected *api.PromptInput) (api.Prompt, error) {
 	return p.save(ctx, id, input, false, expected)
 }
 

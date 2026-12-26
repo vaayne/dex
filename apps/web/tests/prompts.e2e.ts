@@ -85,21 +85,14 @@ test("the Owner manages Prompts in Settings and expands them as editable drafts"
   await draft.press("Enter");
   await expect(screen.getByText("echo: /new write a brief  for V today", { exact: true })).toBeVisible();
 
-  // An Agent rename refreshes the already open slash menu and the search picker.
+  // An Agent rename refreshes the already open slash menu.
   await draft.fill("/brief");
   await expect(screen.getByRole("option", { name: /^\/brief-e2e/ })).toBeVisible();
   await agentTool("prompt_update", { id: prompt.id, name: "recap-e2e", body: "Updated by the Agent" });
   await expect(screen.getByRole("option", { name: /^\/brief-e2e/ })).toHaveCount(0);
-  await draft.fill("/rec");
-  await expect(screen.getByRole("option", { name: /^\/recap-e2e/ })).toBeVisible();
-  await draft.fill("Keep my unsent draft");
-  await screen.getByRole("button", "Search bots and sessions", { exact: true }).click();
-  const search = screen.getByRole("dialog", "Search bots and sessions");
-  const input = search.getByRole("textbox", "Search bots and sessions");
-  await input.fill("/recap-e2e for today");
-  await expect(search.getByRole("button", "Insert /recap-e2e")).toBeEnabled();
-  await input.press("Enter");
-  await expect(draft).toHaveValue("Keep my unsent draft\n\nUpdated by the Agent for today");
+  await draft.fill("/recap-e2e for today");
+  await draft.press("Enter");
+  await expect(draft).toHaveValue("Updated by the Agent for today");
 
   // A real response delayed after fetch cannot replace a newer draft.
   await browser.evaluate(() => (document.documentElement.dataset.holdPrompt = "yes"));
@@ -120,9 +113,7 @@ test("the Owner manages Prompts in Settings and expands them as editable drafts"
   await expect(draft).toHaveValue("The newer draft");
 
   // Then deletion removes the candidate without changing an existing draft.
-  await screen.getByRole("button", "Search bots and sessions", { exact: true }).click();
-  await input.fill("Prompts");
-  await search.getByRole("link", "Prompts", { exact: true }).click();
+  await app.open("/settings/prompts");
   await screen.getByRole("button", "/recap-e2e", { exact: true }).click();
   const edit = screen.getByRole("dialog", "Edit /recap-e2e");
   await expect(edit.getByLabel("Prompt body")).toHaveValue("Updated by the Agent");
@@ -131,8 +122,7 @@ test("the Owner manages Prompts in Settings and expands them as editable drafts"
   await screen.getByRole("button", "Delete /recap-e2e").click();
   await screen.getByRole("button", "Delete Prompt", { exact: true }).click();
   await expect(screen.getByRole("button", "/recap-e2e", { exact: true })).toHaveCount(0);
-  await browser.back();
-  await expect(draft).toHaveValue("The newer draft");
+  await app.open(`/b/${chat.id}`);
 
   await draft.fill("/recap-e2e");
   await draft.press("Enter");

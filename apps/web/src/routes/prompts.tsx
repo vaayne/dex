@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getPromptOptions, listPromptsOptions } from "../api/generated/@tanstack/react-query.gen";
-import { createPrompt, deletePrompt, updatePrompt } from "../api/generated/sdk.gen";
+import {
+  deletePromptMutation,
+  getPromptOptions,
+  listPromptsOptions,
+} from "../api/generated/@tanstack/react-query.gen";
+import { createPrompt, updatePrompt } from "../api/generated/sdk.gen";
 import type { Prompt, PromptInput, PromptSummary, PromptUpdate } from "../api/generated/types.gen";
 import { Confirm } from "../components/confirm";
 import { SettingsDrawer } from "../components/dialog";
@@ -15,12 +19,12 @@ import { invalidatePrompts } from "../lib/change-stream";
 
 export function PromptsPage() {
   const list = useQuery(listPromptsOptions());
-  const [editor, setEditor] = useState<"new" | PromptSummary>();
+  const [editor, setEditor] = useState<string>();
   const [removed, setRemoved] = useState<PromptSummary>();
   const client = useQueryClient();
 
   const remove = useMutation({
-    mutationFn: (id: string) => deletePrompt({ path: { promptId: id }, throwOnError: true }),
+    ...deletePromptMutation(),
     onSuccess: async () => {
       await invalidatePrompts(client);
       setRemoved(undefined);
@@ -47,7 +51,7 @@ export function PromptsPage() {
         <Panel className="divide-y divide-border">
           {prompts.map((prompt) => (
             <div key={prompt.id} className="flex items-center justify-between gap-2 px-3 py-2">
-              <Button variant="ghost" className="min-w-0 justify-start" onClick={() => setEditor(prompt)}>
+              <Button variant="ghost" className="min-w-0 justify-start" onClick={() => setEditor(prompt.id)}>
                 <span className="truncate font-mono">/{prompt.name}</span>
               </Button>
               <Button
@@ -65,18 +69,16 @@ export function PromptsPage() {
         </Panel>
       ) : null}
       {editor === "new" ? <PromptForm close={() => setEditor(undefined)} /> : null}
-      {editor && editor !== "new" ? (
-        <ExistingPrompt id={editor.id} close={() => setEditor(undefined)} />
-      ) : null}
+      {editor && editor !== "new" ? <ExistingPrompt id={editor} close={() => setEditor(undefined)} /> : null}
       {removed ? (
         <Confirm
           title={`Delete /${removed.name}?`}
-          description="This removes the saved Prompt from Settings, Chat, and search."
+          description="This removes the saved Prompt from the library."
           confirmLabel="Delete Prompt"
           pending={remove.isPending}
           error={remove.error}
           onCancel={() => setRemoved(undefined)}
-          onConfirm={() => remove.mutate(removed.id)}
+          onConfirm={() => remove.mutate({ path: { promptId: removed.id } })}
         />
       ) : null}
     </SettingsPage>

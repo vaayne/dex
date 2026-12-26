@@ -24,15 +24,10 @@ import {
 } from "lucide-react";
 import {
   listBotsOptions,
-  listPromptsOptions,
   listSessionsOptions,
   listTasksOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { markSessionSeen } from "../api/generated/sdk.gen";
-import type { PromptSummary } from "../api/generated/types.gen";
-import { usePromptDraft } from "../lib/app-state";
-import { expandPrompt } from "../lib/prompts";
-import { parseCommand } from "./slash-commands";
 import { boardAttentionOptions, botStatus } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
 import { isCommandKey, isPlainKey } from "../lib/keyboard";
@@ -287,56 +282,6 @@ export function SessionSwitcherPanel({
 
   const term = query.trim();
   const searching = term.length > 0;
-  const promptCommand = parseCommand(query.trimStart());
-  const promptQuery = useQuery({ ...listPromptsOptions(), enabled: !!promptCommand });
-
-  const promptRows = promptCommand
-    ? (promptQuery.data?.prompts ?? []).filter(({ name }) => name.startsWith(promptCommand.name))
-    : [];
-
-  const appendPrompt = usePromptDraft();
-  const promptTarget = selectedBotId ?? routeBotId ?? bots[0]?.id;
-  const useCurrentChat = promptTarget === routeBotId && (onMain || currentSessionId !== undefined);
-  const promptKey = JSON.stringify([query, promptTarget, currentSessionId, onMain]);
-  const promptRequest = useRef<{ request: AbortController; key: string } | null>(null);
-  const [pendingPrompt, setPendingPrompt] = useState(false);
-  const [promptError, setPromptError] = useState<unknown>();
-
-  useLayoutEffect(() => {
-    if (promptRequest.current && promptRequest.current.key !== promptKey) {
-      promptRequest.current.request.abort();
-      promptRequest.current = null;
-    }
-  }, [promptKey]);
-
-  useLayoutEffect(() => () => promptRequest.current?.request.abort(), []);
-
-  async function insertPrompt(prompt: PromptSummary) {
-    if (!promptCommand || !promptTarget || promptRequest.current) return;
-
-    const request = new AbortController();
-    promptRequest.current = { request, key: promptKey };
-    setPendingPrompt(true);
-    setPromptError(undefined);
-
-    try {
-      const text = await expandPrompt(prompt, promptCommand.suffix, request.signal);
-
-      if (request.signal.aborted) return;
-
-      appendPrompt(promptTarget, useCurrentChat ? currentSessionId : undefined, text);
-      onClose(!useCurrentChat);
-
-      if (!useCurrentChat) void navigate({ to: "/b/$botId", params: { botId: promptTarget } });
-    } catch (error) {
-      if (!request.signal.aborted) setPromptError(error);
-    } finally {
-      if (promptRequest.current?.request === request) promptRequest.current = null;
-
-      if (!promptRequest.current) setPendingPrompt(false);
-    }
-  }
-
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   const pages = workspaceMatches(term);
   const matchesFooter = !searching || defaultFilter("All sessions", term) > 0;
@@ -388,7 +333,7 @@ export function SessionSwitcherPanel({
           ? `/b/${mainBots[0].id}`
           : (pages[0]?.to ?? (matchesFooter ? footerHref : null));
 
-  const activeHref = active?.href ?? (promptCommand ? promptRows[0]?.id : firstHref);
+  const activeHref = active?.href ?? firstHref;
 
   function followLink(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -402,7 +347,6 @@ export function SessionSwitcherPanel({
 
   function resetResults() {
     setActive(undefined);
-    setPromptError(undefined);
     scroller.current?.scrollTo({ top: 0 });
   }
 
@@ -444,15 +388,10 @@ export function SessionSwitcherPanel({
     if (event.defaultPrevented || !action) return;
 
     const links = Array.from(
-      panel.current?.querySelectorAll<HTMLAnchorElement | HTMLButtonElement>(
-        promptCommand ? "button[data-palette-result]" : "a[data-palette-result]",
-      ) ?? [],
+      panel.current?.querySelectorAll<HTMLAnchorElement>("[data-palette-result]") ?? [],
     );
 
-    const resultKey = (row: HTMLAnchorElement | HTMLButtonElement) =>
-      row instanceof HTMLAnchorElement ? row.pathname + row.search : row.dataset.paletteResult;
-
-    const index = links.findIndex((link) => resultKey(link) === activeHref);
+    const index = links.findIndex((link) => link.pathname + link.search === activeHref);
 
     event.preventDefault();
 
@@ -467,7 +406,7 @@ export function SessionSwitcherPanel({
     if (!next) return;
 
     setActive({
-      href: resultKey(next) ?? "",
+      href: next.pathname + next.search,
       label: next.getAttribute("aria-label") ?? next.textContent?.trim() ?? "",
     });
     next.scrollIntoView({ block: "nearest" });
@@ -831,34 +770,7 @@ export function SessionSwitcherPanel({
           ref={scroller}
           className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", mobile ? "p-1.5" : "p-1")}
         >
-          {promptCommand ? (
-            <div className="flex flex-col gap-1">
-              {promptQuery.isPending ? <Loading label="Loading Prompts" bare /> : null}
-              {promptQuery.isError ? (
-                <Failure title="Could not load Prompts" error={promptQuery.error} />
-              ) : null}
-              {promptError ? <Failure title="Could not insert Prompt" error={promptError} /> : null}
-              {promptQuery.isSuccess && !promptRows.length ? (
-                <p className="px-2 py-6 text-center text-sm text-muted-foreground">No matching Prompts.</p>
-              ) : null}
-              {promptRows.map((prompt) => (
-                <Button
-                  key={prompt.id}
-                  type="button"
-                  variant="ghost"
-                  aria-label={`Insert /${prompt.name}`}
-                  data-palette-result={prompt.id}
-                  data-palette-active={activeHref === prompt.id || undefined}
-                  disabled={pendingPrompt || !promptTarget}
-                  className={cn(linkClass, rowHeight, "justify-start font-mono")}
-                  onClick={() => void insertPrompt(prompt)}
-                >
-                  /{prompt.name}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          <div hidden={!!promptCommand}>
+          <div>
             {botsQuery.isError ? (
               <Failure
                 title="Could not load bots"
@@ -991,7 +903,7 @@ export function SessionSwitcherPanel({
           <Link
             to="/sessions"
             search={{ bot: selectedBotId }}
-            data-palette-result={matchesFooter && !promptCommand ? "" : undefined}
+            data-palette-result={matchesFooter ? "" : undefined}
             data-palette-active={activeHref === footerHref || undefined}
             onClick={followLink}
             className={cn(linkClass, "justify-between font-medium text-sidebar-accent-foreground", rowHeight)}
@@ -1010,7 +922,7 @@ export function SessionSwitcherPanel({
           <Link
             to="/sessions"
             search={{ bot: selectedBotId }}
-            data-palette-result={matchesFooter && !promptCommand ? "" : undefined}
+            data-palette-result={matchesFooter ? "" : undefined}
             data-palette-active={activeHref === footerHref || undefined}
             onClick={followLink}
             className={cn(
@@ -1029,7 +941,7 @@ export function SessionSwitcherPanel({
           <p className="flex shrink-0 items-center gap-3 py-1 text-xs whitespace-nowrap text-muted-foreground">
             <span>{query ? "Ctrl + " : ""}← → Bot</span>
             <span>↑ ↓ Select</span>
-            <span>{promptCommand ? "Enter Insert" : "Enter Open"}</span>
+            <span>Enter Open</span>
             <span>Esc Close</span>
           </p>
         </div>
