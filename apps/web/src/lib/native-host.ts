@@ -575,23 +575,21 @@ type ThinShellHandlers = {
   onCommand?: (command: NativeCommand) => void;
 };
 
-export function listenToThinShell(navigate: (href: string) => void, handlers: ThinShellHandlers = {}) {
-  const events = new AbortController();
-  const { signal } = events;
-  const open = nativeDetail(z.string().regex(/^\/(?!\/)[^\\#]+$/), navigate);
+export type NativeHostServicesHandle = {
+  reset: () => void;
+  cleanup: () => void;
+};
 
-  function receive(event: Event) {
-    const draft = event instanceof CustomEvent && decodeNativeShare(event.detail);
-
-    if (draft) handlers.onShare?.(draft);
-  }
-
+/**
+ * Installs the shared DexShell/2 host service listeners (OAuth, geometry,
+ * macOS window focus, app updater info) for both the thin-shell SPA and the
+ * embedded native Web Surface.
+ */
+export function listenToNativeHostServices(signal: AbortSignal): NativeHostServicesHandle {
   const oauth = nativeDetail(z.literal(true), () => {
     nativeOAuthSupported = true;
   });
 
-  window.addEventListener("dex-native-navigate", open, { signal });
-  window.addEventListener("dex-native-share", receive, { signal });
   window.addEventListener("dex-native-oauth", oauth, { signal });
   window.addEventListener("dex-native-oauth-result", nativeOAuthResult, { signal });
   window.addEventListener("dex-native-geometry", geometry, { signal });
@@ -607,12 +605,6 @@ export function listenToThinShell(navigate: (href: string) => void, handlers: Th
     window.addEventListener("dex-native-window-focus", focus, { signal });
   }
 
-  function ready() {
-    clearGeometry();
-    postNativeHost({ op: "ready", embedded: false });
-    handlers.onReady?.();
-  }
-
   function appInfo(event: Event) {
     if (!(event instanceof CustomEvent)) return;
     const decoded = decodeNativeAppInfo(event.detail);
@@ -623,20 +615,51 @@ export function listenToThinShell(navigate: (href: string) => void, handlers: Th
     }
   }
 
+  window.addEventListener("dex-native-app-info", appInfo, { signal });
+
+  return {
+    reset: () => {
+      clearGeometry();
+    },
+    cleanup: () => {
+      if (globalThis.document) delete document.documentElement.dataset.windowFocused;
+      nativeAppInfo = null;
+      clearGeometry();
+      clearNativeOAuth();
+    },
+  };
+}
+
+export function listenToThinShell(navigate: (href: string) => void, handlers: ThinShellHandlers = {}) {
+  const events = new AbortController();
+  const { signal } = events;
+  const services = listenToNativeHostServices(signal);
+  const open = nativeDetail(z.string().regex(/^\/(?!\/)[^\\#]+$/), navigate);
+
+  function receive(event: Event) {
+    const draft = event instanceof CustomEvent && decodeNativeShare(event.detail);
+
+    if (draft) handlers.onShare?.(draft);
+  }
+
+  window.addEventListener("dex-native-navigate", open, { signal });
+  window.addEventListener("dex-native-share", receive, { signal });
+
+  function ready() {
+    services.reset();
+    postNativeHost({ op: "ready", embedded: false });
+    handlers.onReady?.();
+  }
+
   window.addEventListener("dex-native-back", () => handlers.onBack?.(), { signal });
   window.addEventListener("dex-host-ready", ready, { signal });
-  window.addEventListener("dex-native-app-info", appInfo, { signal });
   const command = nativeDetail(nativeCommandSchema, (value) => handlers.onCommand?.(value));
   window.addEventListener("dex-native-command", command, { signal });
   ready();
 
   return () => {
     events.abort();
-
-    if (globalThis.document) delete document.documentElement.dataset.windowFocused;
-    nativeAppInfo = null;
-    clearGeometry();
-    clearNativeOAuth();
+    services.cleanup();
     postNativeHost({ op: "unready" });
   };
 }

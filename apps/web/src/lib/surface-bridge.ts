@@ -3,6 +3,7 @@ import type { ChatWidth } from "./chat-width";
 import {
   decodeNativeShare,
   hasNativeBridge,
+  listenToNativeHostServices,
   postNativeHostRaw,
   type NativeCommand,
   type NativeShare,
@@ -142,6 +143,7 @@ export function createShadowSurfaceBridge(
 export function createNativeSurfaceBridge(handlers: SurfaceBridgeHandlers): SurfaceBridge {
   const abort = new AbortController();
   const { signal } = abort;
+  const services = listenToNativeHostServices(signal);
 
   const emit = (message: SurfaceOutboundMessage) => {
     if (hasNativeBridge()) postNativeHostRaw(JSON.stringify(message));
@@ -190,6 +192,7 @@ export function createNativeSurfaceBridge(handlers: SurfaceBridgeHandlers): Surf
   const onBack = () => handlers.onBack?.();
 
   const onHostReady = () => {
+    services.reset();
     emit({ op: "ready", embedded: true });
     handlers.onReady?.();
   };
@@ -217,6 +220,7 @@ export function createNativeSurfaceBridge(handlers: SurfaceBridgeHandlers): Surf
     },
     dispose() {
       abort.abort();
+      services.cleanup();
 
       if (hasNativeBridge()) postNativeHostRaw(JSON.stringify({ op: "unready" }));
     },

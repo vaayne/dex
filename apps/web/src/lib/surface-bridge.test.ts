@@ -1,8 +1,13 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { hasOpenOverlay } from "./keyboard";
+import { hostCapabilities, supportsNativeOAuth } from "./native-host";
 import { deepActiveElement, registerSurfaceRoot } from "./portal-container";
 import { isNativeHostPath, isSurfacePath, resolveRoute } from "./routes-manifest";
-import { createShadowSurfaceBridge, parseSurfaceInboundEvent } from "./surface-bridge";
+import {
+  createNativeSurfaceBridge,
+  createShadowSurfaceBridge,
+  parseSurfaceInboundEvent,
+} from "./surface-bridge";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -109,4 +114,78 @@ test("hasOpenOverlay and deepActiveElement inspect registered Shadow DOM surface
   });
 
   expect(deepActiveElement()).toBe(leafButton);
+});
+
+test("native surface bridge installs DexShell/2 host services and sends embedded ready", () => {
+  const posted: string[] = [];
+  const dataset: Record<string, string> = {};
+  const styles = new Map<string, string>();
+
+  const win = Object.assign(new EventTarget(), {
+    webkit: {
+      messageHandlers: {
+        dexHost: {
+          postMessage: (json: string) => posted.push(json),
+        },
+      },
+    },
+  });
+
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS DexShell/2" });
+  vi.stubGlobal("document", {
+    documentElement: {
+      dataset,
+      style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
+    },
+  });
+
+  const seen: string[] = [];
+
+  const bridge = createNativeSurfaceBridge({
+    onNavigate: (path) => seen.push(`nav:${path}`),
+    onAppearance: (value) => seen.push(`theme:${value}`),
+    onChatWidth: (value) => seen.push(`width:${value}`),
+  });
+
+  try {
+    expect(posted.map((raw) => JSON.parse(raw))).toEqual([{ op: "ready", embedded: true }]);
+
+    win.dispatchEvent(new CustomEvent("dex-native-oauth", { detail: true }));
+    expect(supportsNativeOAuth()).toBe(true);
+
+    win.dispatchEvent(new CustomEvent("dex-native-window-focus", { detail: false }));
+    expect(dataset.windowFocused).toBe("false");
+
+    win.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: {
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          keyboard: 0,
+          shell: "mac",
+          navigation: "split",
+          touch: false,
+          dynamicType: 1,
+          revealArtifact: true,
+          sameDeviceDesktop: true,
+          directDesktopExternal: false,
+          htmlPreview: true,
+          artifactViewer: true,
+        },
+      }),
+    );
+    expect(hostCapabilities().artifactViewer).toBe(true);
+
+    win.dispatchEvent(new CustomEvent("dex-native-appearance", { detail: "dark" }));
+    win.dispatchEvent(new CustomEvent("dex-native-chat-width", { detail: "wide" }));
+    expect(seen).toEqual(["theme:dark", "width:wide"]);
+  } finally {
+    bridge.dispose();
+  }
+
+  expect(supportsNativeOAuth()).toBe(false);
+  expect(posted.map((raw) => JSON.parse(raw)).at(-1)).toEqual({ op: "unready" });
 });

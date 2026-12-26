@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -112,6 +113,16 @@ func TestUserReceivesTranscriptSurfaceAssetsAndCachePolicy(t *testing.T) {
 		t.Fatalf("manifest missing transcript-document.css entry: %+v", manifest)
 	}
 	assertCacheResponse(t, h, http.MethodGet, "/transcript/"+docEntry.File, "", http.StatusOK, immutableCache)
+
+	html, err := transcriptFiles.ReadFile("dist-transcript/transcript-embed.html")
+	if err != nil {
+		t.Fatalf("read transcript-embed.html: %v", err)
+	}
+	for _, wantHref := range []string{"/transcript/" + entry.CSS[0], "/transcript/" + docEntry.File} {
+		if !strings.Contains(string(html), wantHref) {
+			t.Errorf("transcript-embed.html missing stylesheet link %q", wantHref)
+		}
+	}
 }
 
 func TestUserPublicAssetsDoNotUseViteCacheNames(t *testing.T) {

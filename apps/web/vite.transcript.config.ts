@@ -76,6 +76,17 @@ function shadowDomCompatPlugin(): Plugin {
       };
 
       await writeFile(manifestPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+
+      // Link the hoisted @font-face/@property sheet explicitly in standalone HTML mode
+      // (used by native macOS/iOS/Android WebViews) as well as Shadow DOM mode.
+      const htmlPath = join(options.dir, "transcript-embed.html");
+      const html = await readFile(htmlPath, "utf8");
+      const docHref = `/transcript/${docCssFileName}`;
+
+      if (!html.includes(docHref) && html.includes("</head>")) {
+        const tag = `    <link rel="stylesheet" crossorigin href="${docHref}">\n  </head>`;
+        await writeFile(htmlPath, html.replace("  </head>", tag), "utf8");
+      }
     },
   };
 }
