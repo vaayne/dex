@@ -60,6 +60,7 @@ import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
+import "./runner-desktop.css";
 
 const ChatRunnerDesktop = lazy(() =>
   import("./runner-desktop").then((module) => ({ default: module.ChatRunnerDesktop })),
