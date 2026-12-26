@@ -1205,7 +1205,12 @@ paths:
   /api/models:
     get:
       operationId: listModels
-      description: The models of the providers that have credentials.
+      description: The selectable models. Explicit OAR groups are represented by their first member.
+      parameters:
+        - name: excludeProvider
+          in: query
+          description: Exclude this account before listing choices for a replacement model.
+          schema: { type: string }
       responses:
         "200":
           description: The models.
@@ -6545,6 +6550,13 @@ components:
       required: [provider, id, name, reasoning, input, thinkingLevels]
       properties:
         provider: { type: string }
+        groupRuntime:
+          type: string
+          description: OAR runtime of the model group, if grouped.
+        groupMembers:
+          type: array
+          description: Configured account IDs whose saved references use this model choice.
+          items: { type: string }
         id: { type: string }
         name: { type: string }
         reasoning:

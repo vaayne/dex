@@ -81,6 +81,7 @@ type Provider struct {
 	// Error is why the runtime could not list the provider's models, or empty.
 	Error           string `json:"error,omitempty"`
 	availableModels []engine.ModelInfo
+	groupRuntime    string
 }
 
 // Service reads and changes settings.
@@ -202,37 +203,23 @@ func (s *Service) SearchModelTemplates(query string, limit int) []engine.ModelTe
 
 // CheckModel reports pending discovery separately from an invalid selection.
 func (s *Service) CheckModel(ctx context.Context, provider, modelID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.checkModel(ctx, provider, modelID)
+	_, err := s.ResolveModel(ctx, provider, modelID, "")
+	return err
 }
 
-func (s *Service) checkModel(ctx context.Context, provider, modelID string) error {
-	if err := s.catalog.ModelReady(provider); err != nil {
-		return err
-	}
-	models, err := s.Models(ctx)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(models, func(m engine.ModelInfo) bool { return m.Provider == provider && m.ID == modelID }) {
-		return fmt.Errorf("%w: no model %s/%s with credentials", ErrInvalid, provider, modelID)
-	}
-	return nil
-}
-
-// CheckSession checks session overrides and task settings before the caller saves them.
-func (s *Service) CheckSession(ctx context.Context, c session.Settings) error {
+func (s *Service) ResolveSession(ctx context.Context, c session.Settings) (session.Settings, error) {
 	if c.ThinkingLevel != "" && !slices.Contains(thinkingLevels, c.ThinkingLevel) {
-		return fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, c.ThinkingLevel)
+		return c, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, c.ThinkingLevel)
 	}
 	if (c.Provider == "") != (c.ModelID == "") {
-		return fmt.Errorf("%w: give both the provider and the model ID, or neither", ErrInvalid)
+		return c, fmt.Errorf("%w: give both the provider and the model ID, or neither", ErrInvalid)
 	}
 	if c.ModelID == "" {
-		return nil
+		return c, nil
 	}
-	return s.CheckModel(ctx, c.Provider, c.ModelID)
+	var err error
+	c.Provider, err = s.ResolveModel(ctx, c.Provider, c.ModelID, c.ThinkingLevel)
+	return c, err
 }
 
 // SetProvider adds provider p or changes it, gives all providers to the runtime, and returns the

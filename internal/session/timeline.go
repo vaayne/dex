@@ -230,11 +230,11 @@ func sessionSettings(c sqlc.Session) Settings {
 	return Settings{Provider: c.ModelProvider, ModelID: c.ModelID, ThinkingLevel: c.ThinkingLevel}
 }
 
-func (s *Service) validateSettings(ctx context.Context, settings Settings) error {
-	if s.checkSettings == nil {
-		return nil
+func (s *Service) resolveModelSettings(ctx context.Context, settings Settings) (Settings, error) {
+	if s.resolveSettings == nil {
+		return settings, nil
 	}
-	return s.checkSettings(ctx, settings)
+	return s.resolveSettings(ctx, settings)
 }
 
 func saveSessionSettings(ctx context.Context, q *sqlc.Queries, c sqlc.Session, settings Settings) error {
@@ -261,9 +261,13 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 	if isolatedEventSession(session.ChannelKey) {
 		return eventScopeError()
 	}
-	c := update(sessionSettings(session))
-	if err := s.validateSettings(ctx, c); err != nil {
-		return err
+	previous := sessionSettings(session)
+	c := update(previous)
+	if c != previous {
+		c, err = s.resolveModelSettings(ctx, c)
+		if err != nil {
+			return err
+		}
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

@@ -19,8 +19,8 @@ func convert[T ~string, S ~string](values []S) []T {
 	return out
 }
 
-func (h *handler) ListModels(ctx context.Context, _ api.ListModelsRequestObject) (api.ListModelsResponseObject, error) {
-	models, err := h.Settings.Models(ctx)
+func (h *handler) ListModels(ctx context.Context, req api.ListModelsRequestObject) (api.ListModelsResponseObject, error) {
+	models, err := h.Settings.ModelChoices(ctx, deref(req.Params.ExcludeProvider))
 	if err != nil {
 		return nil, err
 	}
@@ -29,6 +29,9 @@ func (h *handler) ListModels(ctx context.Context, _ api.ListModelsRequestObject)
 		item := api.Model{
 			Provider: m.Provider, Id: m.ID, Name: m.Name, Reasoning: m.Reasoning,
 			Input: convert[api.ModelInput](m.Input), ThinkingLevels: convert[api.ThinkingLevel](m.ThinkingLevels),
+		}
+		if m.Runtime != "" {
+			item.GroupRuntime, item.GroupMembers = new(m.Runtime), new(m.Members)
 		}
 		if m.ContextWindow > 0 {
 			item.ContextWindow = new(m.ContextWindow)

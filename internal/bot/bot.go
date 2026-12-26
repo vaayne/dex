@@ -52,7 +52,7 @@ type SaveOptions struct {
 // Service owns bot settings and activity.
 type Service struct {
 	q                   *sqlc.Queries
-	checkModel          func(context.Context, string, string) error
+	resolveModel        func(context.Context, string, string, string) (string, error)
 	db                  *sql.DB
 	Changes             *change.Broker // Set before use.
 	RunningChannelCount func(string) int64
@@ -66,8 +66,8 @@ type Service struct {
 }
 
 // New connects storage, the shared channel lock, and model validation.
-func New(q *sqlc.Queries, conn *sql.DB, mu *sync.Mutex, checkModel func(context.Context, string, string) error) *Service {
-	return &Service{q: q, db: conn, mu: mu, checkModel: checkModel}
+func New(q *sqlc.Queries, conn *sql.DB, mu *sync.Mutex, resolveModel func(context.Context, string, string, string) (string, error)) *Service {
+	return &Service{q: q, db: conn, mu: mu, resolveModel: resolveModel}
 }
 
 // Activity summarizes one bot for the bot list.
@@ -241,7 +241,7 @@ func (s *Service) withDefaults(ctx context.Context, p Patch) (Patch, error) {
 		if id == "" {
 			return false, nil
 		}
-		err := s.checkModel(ctx, provider, id)
+		_, err := s.resolveModel(ctx, provider, id, "")
 		if errors.Is(err, engine.ErrModelsPending) {
 			return false, err
 		}
@@ -295,8 +295,12 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 	a.Provider = strings.TrimSpace(a.Provider)
 	a.ModelID = strings.TrimSpace(a.ModelID)
 	if a.ModelID != "" {
-		if err := s.checkModel(ctx, a.Provider, a.ModelID); err != nil {
-			return a, err
+		if old == nil || a.Provider != old.ModelProvider || a.ModelID != old.ModelID || a.ThinkingLevel != old.ThinkingLevel {
+			provider, err := s.resolveModel(ctx, a.Provider, a.ModelID, a.ThinkingLevel)
+			if err != nil {
+				return a, err
+			}
+			a.Provider = provider
 		}
 	} else {
 		a.Provider = ""
@@ -305,8 +309,12 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 	a.FallbackProvider = strings.TrimSpace(a.FallbackProvider)
 	a.FallbackModelID = strings.TrimSpace(a.FallbackModelID)
 	if a.FallbackModelID != "" {
-		if err := s.checkModel(ctx, a.FallbackProvider, a.FallbackModelID); err != nil {
-			return a, err
+		if old == nil || a.FallbackProvider != old.FallbackProvider || a.FallbackModelID != old.FallbackModelID {
+			provider, err := s.resolveModel(ctx, a.FallbackProvider, a.FallbackModelID, "")
+			if err != nil {
+				return a, err
+			}
+			a.FallbackProvider = provider
 		}
 	} else {
 		a.FallbackProvider = ""

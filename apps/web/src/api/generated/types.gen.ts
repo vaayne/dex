@@ -2194,6 +2194,14 @@ export type ModelList = {
 
 export type Model = {
     provider: string;
+    /**
+     * OAR runtime of the model group, if grouped.
+     */
+    groupRuntime?: string;
+    /**
+     * Configured account IDs whose saved references use this model choice.
+     */
+    groupMembers?: Array<string>;
     id: string;
     name: string;
     /**
@@ -4881,7 +4889,12 @@ export type IssueRunnerCodeResponse = IssueRunnerCodeResponses[keyof IssueRunner
 export type ListModelsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Exclude this account before listing choices for a replacement model.
+         */
+        excludeProvider?: string;
+    };
     url: '/api/models';
 };
 

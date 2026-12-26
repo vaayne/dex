@@ -71,14 +71,16 @@ or restart to apply shell environment changes.
 
 ## Providers
 
-Use `provider_list` to see configured providers and their model counts. To
-search across providers, pass `query` (part of a model ID or name, without case
-matching), `reasoning`, or `image` (image input support). Boolean filters accept
+Use `provider_list` to see selectable providers and their model counts. Each
+explicit OAR group has one entry. Filter across providers by `query` (part of
+a model ID or name, without case matching), `reasoning`, or `image` (image input
+support). Boolean filters accept
 both `true` and `false`. Use `provider_get(id)` for one provider's exact model
 IDs and capabilities, with the same optional filters. Both tools show up to
 10 matches per provider by default. Set `limit` to a maximum of 50. Use
 `matchedModels` and `truncated` to see whether more models match.
-`provider_get` also shows manual model settings when present.
+Set `account: true` in either tool to inspect individual accounts. For an
+individual account, `provider_get` also shows manual model settings when present.
 All provider tools report whether the API key is set and keep the key private.
 
 Use `provider_create` or `provider_update` only in Main at the Owner's explicit

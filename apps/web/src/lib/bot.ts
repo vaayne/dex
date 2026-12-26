@@ -50,10 +50,16 @@ export function reassignedBot(bot: Bot, runnerId: string, targetRunnerId: string
 
 type BotModel = { label: string; ok: boolean; model?: Model };
 
+export function findModelChoice(models: Model[] | undefined, provider: string, modelId: string) {
+  return models?.find(
+    (m) => m.id === modelId && (m.provider === provider || m.groupMembers?.includes(provider)),
+  );
+}
+
 export function findModel(provider: string, modelId: string, models: Model[] | undefined): BotModel {
   if (!modelId) return { label: "Choose a model", ok: false };
 
-  const model = models?.find((m) => m.provider === provider && m.id === modelId);
+  const model = findModelChoice(models, provider, modelId);
 
   if (model) return { label: model.name, ok: true, model };
 
