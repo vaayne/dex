@@ -64,6 +64,22 @@ var staticAssetExts = map[string]bool{
 	".woff2":       true,
 }
 
+// handlerForFS serves dist via NewHandler when index.html (or index.html.br)
+// is staged, and otherwise falls back to fallback so unbuilt checkouts remain
+// runnable for go test and legacy E2E suites.
+func handlerForFS(dist fs.FS, fallback, transcript, assets http.Handler) http.Handler {
+	if _, err := fs.Stat(dist, "index.html"); err != nil {
+		if _, brErr := fs.Stat(dist, "index.html.br"); brErr != nil && fallback != nil {
+			return fallback
+		}
+	}
+	return NewHandler(Options{
+		Dist:       dist,
+		Transcript: transcript,
+		Assets:     assets,
+	})
+}
+
 // NewHandler serves the staged NSGo web shell with brotli/gzip/identity
 // negotiation, immutable caching for hashed assets, strict 404 for missing
 // static files, and SPA fallback to index.html for client routes.

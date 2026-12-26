@@ -1,5 +1,28 @@
 # Web client
 
+## Web shell and surface hosting
+
+`cmd/dex` embeds the compiled NSGo WebAssembly shell (`apps/web/shell`) by
+default and mounts the keep-alive React Web Surface (`apps/web`,
+`web.TranscriptHandler()`) at `/transcript/`.
+
+- Run `mise run build web-nsgo` (or `mise run build server`) to compile
+  `apps/web`, build `apps/native` for `web`, and stage Brotli-only assets into
+  `apps/web/shell/dist/`.
+- `.mise/scripts/stage-web-shell` drops uncompressed `.wasm` and `.wasm.gz`
+  copies, precompresses JS/CSS/JSON to `.br`, injects `<base href="/">` first
+  in `<head>`, and injects `<link rel="modulepreload">`, `<link rel="preload">`,
+  `<link rel="stylesheet">`, and `<meta name="dex-transcript-*">` hints from
+  `apps/web/dist-transcript/manifest.json`.
+- `apps/web/shell` serves `.br` assets directly with `Content-Encoding: br`,
+  `Vary: Accept-Encoding`, and immutable caching for hashed filenames, and
+  stream-decompresses to `gzip` or identity for plain-HTTP clients without
+  Brotli support. Missing static assets return `404` rather than `index.html`.
+- When `apps/web/shell/dist/` contains only `.gitkeep` (an unbuilt checkout),
+  `webshell.Handler` falls back to `web.Handler()`. Build with
+  `mise run build server-legacy` (`-tags legacy_web`) to force the legacy React
+  SPA.
+
 ## Routes and state
 
 Use the [router](../../apps/web/src/main.tsx) for paths and redirects.

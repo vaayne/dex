@@ -144,22 +144,28 @@ and [Files](files.md) for detailed contracts and reload rules.
 
 ## Runtime modules
 
-`cmd/dex` and `apps/native/internal/inapp` supply the embedded `apps/web`
-handler and the embedded built-in plugins from `plugins/` to
-`internal/app`. The app connects services without importing plugin
-implementations. `internal/pluginhost` validates packages and runs Event
-collectors and Tools in separate QuickJS invocations. Native and CLI code
-mode share four outer slots. Tools, webhooks, and polls share four leaf slots.
-The leaf VM has a scoped host interface. One package can provide either module
-independently. See [Plugins](plugins.md).
-The server mounts the supplied Web handler at `/`.
+`cmd/dex` supplies the embedded NSGo WebAssembly shell (`apps/web/shell`, built
+with `mise run build web-nsgo`, or `-tags legacy_web` for rollback) alongside
+the keep-alive React Web Surface (`/transcript/` from `apps/web`) and the
+embedded built-in plugins from `plugins/` to `internal/app`.
+`apps/native/internal/inapp` imports only `apps/web` (never `apps/web/shell`),
+so native app binaries do not embed WebAssembly. The app connects services
+without importing plugin implementations. `internal/pluginhost` validates
+packages and runs Event collectors and Tools in separate QuickJS invocations.
+Native and CLI code mode share four outer slots. Tools, webhooks, and polls
+share four leaf slots. The leaf VM has a scoped host interface. One package can
+provide either module independently. See [Plugins](plugins.md). The server
+mounts the supplied Web handler at `/`.
 
 The root `go.mod` serves both hosts. Core packages under `internal/` do not
-import `apps/`. `cmd/dex` does not import `apps/native/`, NSGo, the PiG TUI,
-or the PiG extension host. `cmd/dex-agent` does not depend on `apps/`,
+import `apps/`. `internal/apitypes` (generated OpenAPI models) and
+`internal/uiconfig` (shared route manifest) are pure-Go packages that compile
+for both `js/wasm` and native targets. `cmd/dex` does not import `apps/native/`,
+NSGo, the PiG TUI, or the PiG extension host. `apps/native/internal/inapp` does
+not import `apps/web/shell/`. `cmd/dex-agent` does not depend on `apps/`,
 `internal/app`, `internal/settings`, `internal/session`, or `internal/engine`.
-Production entry points do not link test helpers. The `mise run check native` command
-checks these boundaries.
+Production entry points do not link test helpers. The `mise run check native`
+command checks these boundaries.
 
 Bot and Session do not depend on channel packages. The app binds channel
 policy before it starts recovery. Platform adapters own channel rules and

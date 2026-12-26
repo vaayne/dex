@@ -3,7 +3,7 @@ version: 2
 
 before:
   hooks:
-    - mise run build web
+    - mise run build web-nsgo
     - mise run build dexoar
 
 builds:
