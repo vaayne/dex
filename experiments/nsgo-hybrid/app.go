@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/vaayne/dex/experiments/nsgo-hybrid/board"
 	"github.com/vaayne/dex/experiments/nsgo-hybrid/settings"
@@ -32,10 +33,17 @@ func root(cx *core.Scope) core.Node {
 		initialWebPath = formatRoute(initialRoute)
 	}
 
+	initialChatRoute := appRoute{kind: routeChat, botID: "default"}
+	if initialRoute.kind == routeChat && initialRoute.botID != "" {
+		initialChatRoute = initialRoute
+	}
+
 	route := core.NewSignal(cx, initialRoute)
 	lastWebPath := core.NewSignal(cx, initialWebPath)
+	lastChatRoute := core.NewSignal(cx, initialChatRoute)
 	sidebarOpen := core.NewSignal(cx, true)
 	rightRailOpen := core.NewSignal(cx, true)
+	sessionsSheetOpen := core.NewSignal(cx, false)
 	commandOpen := core.NewSignal(cx, false)
 	darkMode := core.NewSignal(cx, cx.Dark())
 	chatWidth := core.NewSignal(cx, "centered")
@@ -138,6 +146,7 @@ func root(cx *core.Scope) core.Node {
 		case routeTaskDetail:
 			lastWebPath.Set(formatRoute(r))
 		case routeChat:
+			lastChatRoute.Set(r)
 			lastWebPath.Set(formatRoute(r))
 			loadBotSessions(r.botID, r.sessionID)
 		}
@@ -610,27 +619,6 @@ func root(cx *core.Scope) core.Node {
 		},
 	}
 
-	// Keep-alive Web surface: stays mounted permanently in the DOM / WKWebView
-	// and hides via DisplayNone while native Board or Settings is active.
-	keepAliveWebSurface := core.View{
-		StyleFunc: func() core.Style {
-			if route.Get().isWebSurface() {
-				return ui.FillRest.Merge(core.Style{Width: core.Pct(100), MinHeight: core.Pt(0)})
-			}
-			return core.Style{Display: core.DisplayNone}
-		},
-		Children: []core.Node{
-			webSurfacePane(cx, webSurfaceProps{
-				Path:       lastWebPath.Get,
-				Dark:       darkMode.Get,
-				ChatWidth:  chatWidth.Get,
-				OnNavigate: handleSurfaceNavigate,
-				OnExternal: func(u string) { cx.OpenURL(u, nil) },
-				OnShortcut: handleShortcut,
-			}),
-		},
-	}
-
 	boardContent := core.Deferred{
 		Chunk: "board",
 		Fallback: func(_ *core.Scope) core.Node {
@@ -710,6 +698,343 @@ func root(cx *core.Scope) core.Node {
 				BotCount:    func() int { return len(bots.Get()) },
 				LoadTimings: loadTimingsSummary(),
 			})
+		},
+	}
+
+	isMobile := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
+	if isMobile {
+		tabIndex := func() int {
+			switch route.Get().kind {
+			case routeBoard:
+				return 1
+			case routeSettings:
+				return 2
+			case routeChat, routeTaskDetail:
+				return 0
+			default:
+				return 0
+			}
+		}
+
+		mobileHeader := core.View{
+			Style: core.Style{
+				PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea},
+				Borders:    core.Edges{Bottom: 1},
+				FlexShrink: core.NoShrink,
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+			},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Height:         core.Pt(48),
+						Padding:        core.Edges{Left: 12, Right: 8},
+						Gap:            8,
+					},
+					Children: []core.Node{
+						core.Show{
+							When: func() bool { return route.Get().kind == routeChat },
+							Then: func(_ *core.Scope) core.Node {
+								return core.View{
+									Style: core.Style{
+										Direction:  core.Row,
+										AlignItems: core.AlignCenter,
+										Gap:        8,
+										FlexGrow:   1,
+										FlexShrink: core.Shrink(1),
+										MinWidth:   core.Pt(0),
+									},
+									Children: []core.Node{
+										core.Dynamic(func(_ *core.Scope) core.Node { return botAvatarBadge(currentBotName()) }),
+										ui.Textf(currentBotName, 15, ui.Semibold, colors.Text),
+										ui.Text("/", 13, ui.Regular, colors.Muted),
+										core.View{
+											Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+											Children: []core.Node{
+												ui.Textf(activeSessionTitle.Get, 14, ui.Medium, colors.Muted),
+											},
+										},
+									},
+								}
+							},
+						},
+						core.Show{
+							When: func() bool { return route.Get().kind == routeTaskDetail },
+							Then: func(_ *core.Scope) core.Node {
+								return core.View{
+									Style: core.Style{
+										Direction:  core.Row,
+										AlignItems: core.AlignCenter,
+										Gap:        8,
+										FlexGrow:   1,
+										FlexShrink: core.Shrink(1),
+										MinWidth:   core.Pt(0),
+									},
+									Children: []core.Node{
+										ui.Button{
+											Text:    "Board",
+											Icon:    lucide.ArrowLeft,
+											Variant: ui.ButtonGhost,
+											Size:    ui.SizeSmall,
+											TestID:  "mobile-back-board",
+											OnPress: func() { navigateTo(appRoute{kind: routeBoard}, true) },
+										},
+										ui.Text("/", 13, ui.Regular, colors.Muted),
+										ui.Textf(func() string { return route.Get().taskKey }, 14, ui.Semibold, colors.Text),
+									},
+								}
+							},
+						},
+						core.Show{
+							When: func() bool { return route.Get().kind == routeChat },
+							Then: func(_ *core.Scope) core.Node {
+								return ui.IconButton{
+									Icon:     lucide.PanelRight,
+									Label:    "Sessions",
+									Size:     36,
+									IconSize: 18,
+									TestID:   "mobile-open-sessions",
+									OnPress:  func() { sessionsSheetOpen.Set(true) },
+								}
+							},
+						},
+					},
+				},
+			},
+		}
+
+		sessionsSheet := ui.Sheet{
+			Open:         sessionsSheetOpen.Get,
+			OnClose:      func() { sessionsSheetOpen.Set(false) },
+			CloseOnSwipe: true,
+			Label:        "Sessions",
+			TestID:       "mobile-sessions-sheet",
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Gap:            8,
+					},
+					Children: []core.Node{
+						ui.Text("Sessions", 17, ui.Semibold, colors.Text),
+						ui.Button{
+							Text:    "New session",
+							Icon:    lucide.Plus,
+							Variant: ui.ButtonPrimary,
+							Size:    ui.SizeSmall,
+							TestID:  "mobile-new-session",
+							OnPress: func() {
+								sessionsSheetOpen.Set(false)
+								createSession()
+							},
+						},
+					},
+				},
+				core.View{
+					Style: core.Style{MaxHeight: core.Pt(380)},
+					Children: []core.Node{
+						ui.ScrollView{
+							Children: []core.Node{
+								core.Dynamic(func(_ *core.Scope) core.Node {
+									cur := route.Get()
+									curBot := resolveDefaultBot()
+									curSID := activeSessionID.Get()
+									isMainActive := cur.kind == routeChat && cur.sessionID == 0
+
+									var items []core.Node
+									if botList := bots.Get(); len(botList) > 1 {
+										items = append(items, sectionLabel("Bots"))
+										for _, b := range botList {
+											bot := b
+											name := cmp.Or(bot.Name, bot.ID)
+											items = append(items, navRow(
+												name,
+												"sheet-bot-"+bot.ID,
+												botAvatarBadge(name),
+												nil,
+												func() bool { return curBot == bot.ID },
+												func() {
+													sessionsSheetOpen.Set(false)
+													navigateTo(appRoute{kind: routeChat, botID: bot.ID}, true)
+												},
+											))
+										}
+									}
+
+									items = append(items, sectionLabel("Sessions"))
+									items = append(items, navRow(
+										"Main chat",
+										"sheet-session-main",
+										botAvatarBadge(currentBotName()),
+										nil,
+										func() bool { return isMainActive },
+										func() {
+											sessionsSheetOpen.Set(false)
+											navigateTo(appRoute{kind: routeChat, botID: curBot}, true)
+										},
+									))
+
+									for _, s := range sessions.Get() {
+										if s.Main {
+											continue
+										}
+										sess := s
+										title := cmp.Or(strings.TrimSpace(sess.Title), fmt.Sprintf("Session %d", sess.ID))
+										items = append(items, navRow(
+											title,
+											fmt.Sprintf("sheet-session-%d", sess.ID),
+											core.Icon{SVG: lucide.MessageSquare(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
+											nil,
+											func() bool {
+												return cur.kind == routeChat && (cur.sessionID == sess.ID || (cur.sessionID > 0 && curSID == sess.ID))
+											},
+											func() {
+												sessionsSheetOpen.Set(false)
+												navigateTo(appRoute{kind: routeChat, botID: curBot, sessionID: sess.ID}, true)
+											},
+										))
+									}
+									return core.View{Style: core.Style{Gap: 4}, Children: items}
+								}),
+							},
+						},
+					},
+				},
+			},
+		}
+
+		tabs := ui.TabShell{
+			Selected: tabIndex,
+			OnChange: func(idx int) {
+				switch idx {
+				case 0:
+					navigateTo(lastChatRoute.GetUntracked(), true)
+				case 1:
+					navigateTo(appRoute{kind: routeBoard}, true)
+				case 2:
+					navigateTo(appRoute{kind: routeSettings}, true)
+				}
+			},
+			Label:  "Navigation",
+			TestID: "mobile-tab-shell",
+			Tabs: []ui.ShellTab{
+				{
+					Text:       "Chat",
+					SystemIcon: "bubble.left.and.bubble.right.fill",
+					Icon:       lucide.MessageSquare,
+					TestID:     "tab-chat",
+					Content: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: ui.FillRest.Merge(core.Style{Width: core.Pct(100)}),
+							StyleFunc: func() core.Style {
+								return core.Style{
+									Background: colors.Surface(),
+									Padding:    core.Edges{Bottom: ui.TabBarInset(cx)},
+								}
+							},
+							Children: []core.Node{
+								mobileHeader,
+								core.View{
+									Style: ui.FillRest.Merge(core.Style{Width: core.Pct(100), MinHeight: core.Pt(0)}),
+									Children: []core.Node{
+										webSurfacePane(cx, webSurfaceProps{
+											Path:       lastWebPath.Get,
+											Dark:       darkMode.Get,
+											ChatWidth:  chatWidth.Get,
+											OnNavigate: handleSurfaceNavigate,
+											OnExternal: func(u string) { cx.OpenURL(u, nil) },
+											OnShortcut: handleShortcut,
+										}),
+									},
+								},
+							},
+						}
+					},
+				},
+				{
+					Text:       "Board",
+					SystemIcon: "square.grid.2x2.fill",
+					Icon:       lucide.LayoutDashboard,
+					TestID:     "tab-board",
+					Badge: func() mobile.TabBadge {
+						if n := attentionCount.Get(); n > 0 {
+							return mobile.TabBadge{Text: fmt.Sprintf("%d", n)}
+						}
+						return mobile.TabBadge{}
+					},
+					Content: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: ui.FillRest.Merge(core.Style{
+								Width:      core.Pct(100),
+								PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea},
+							}),
+							StyleFunc: func() core.Style {
+								return core.Style{
+									Background: colors.Background(),
+									Padding:    core.Edges{Bottom: ui.TabBarInset(cx)},
+								}
+							},
+							Children: []core.Node{boardContent},
+						}
+					},
+				},
+				{
+					Text:       "Settings",
+					SystemIcon: "gearshape.fill",
+					Icon:       lucide.Settings,
+					TestID:     "tab-settings",
+					Content: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: ui.FillRest.Merge(core.Style{
+								Width:      core.Pct(100),
+								PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea},
+							}),
+							StyleFunc: func() core.Style {
+								return core.Style{
+									Background: colors.Background(),
+									Padding:    core.Edges{Bottom: ui.TabBarInset(cx)},
+								}
+							},
+							Children: []core.Node{settingsContent},
+						}
+					},
+				},
+			},
+		}
+
+		return core.View{
+			Style: core.Style{FlexGrow: 1, Width: core.Pct(100), Height: core.Pct(100)},
+			Children: []core.Node{
+				tabs,
+				sessionsSheet,
+			},
+		}
+	}
+
+	// Keep-alive Web surface: stays mounted permanently in the DOM / WKWebView
+	// and hides via DisplayNone while native Board or Settings is active.
+	keepAliveWebSurface := core.View{
+		StyleFunc: func() core.Style {
+			if route.Get().isWebSurface() {
+				return ui.FillRest.Merge(core.Style{Width: core.Pct(100), MinHeight: core.Pt(0)})
+			}
+			return core.Style{Display: core.DisplayNone}
+		},
+		Children: []core.Node{
+			webSurfacePane(cx, webSurfaceProps{
+				Path:       lastWebPath.Get,
+				Dark:       darkMode.Get,
+				ChatWidth:  chatWidth.Get,
+				OnNavigate: handleSurfaceNavigate,
+				OnExternal: func(u string) { cx.OpenURL(u, nil) },
+				OnShortcut: handleShortcut,
+			}),
 		},
 	}
 

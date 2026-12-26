@@ -23,6 +23,7 @@ build:
 apple:
   info:
     LSMinimumSystemVersion: "14.0"
+    MinimumOSVersion: "17.0"
     NSAppTransportSecurity:
       NSAllowsLocalNetworking: true
       NSExceptionDomains:
