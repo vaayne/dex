@@ -273,7 +273,7 @@ function TaskWorkspace({
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-1.5">
             <span className="font-mono text-xs text-muted-foreground">{task.key}</span>
-            <h2 className="text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground [overflow-wrap:anywhere]">
+            <h2 className="text-2xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground [overflow-wrap:anywhere]">
               {task.title}
             </h2>
           </div>

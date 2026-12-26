@@ -160,7 +160,7 @@ export function DesignPreviewPage() {
 
           <Section title="Type">
             <div className="space-y-3">
-              <p className="font-display text-4xl leading-dex-display font-dex-display tracking-[-0.035em]">
+              <p className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em]">
                 显示标题 Display title
               </p>
               <p className="font-display text-xl font-dex-display tracking-[-0.02em]">

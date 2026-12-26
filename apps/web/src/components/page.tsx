@@ -262,7 +262,7 @@ export function FramedPage(props: PageProps) {
               <h1
                 id="page-title"
                 tabIndex={-1}
-                className="font-display text-4xl leading-dex-display font-dex-display tracking-[-0.035em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
+                className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
               >
                 {title}
               </h1>
@@ -285,7 +285,7 @@ export function FramedPage(props: PageProps) {
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="font-display text-4xl leading-dex-display font-dex-display tracking-[-0.035em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
                 >
                   {title}
                 </h1>
@@ -343,7 +343,7 @@ function PanePage({
                 id="page-title"
                 tabIndex={-1}
                 className={cn(
-                  "font-display text-4xl leading-dex-display font-dex-display tracking-[-0.035em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  "font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
                   titleInBotBreadcrumb && "max-sm:sr-only",
                 )}
               >

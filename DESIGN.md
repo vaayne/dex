@@ -186,10 +186,11 @@ line height with `-0.011em` Latin tracking, `17px` on Touch; `1.75` for a
 CJK-dominant message — Dex selects per message by character share, so mixed
 or very short messages may keep the Latin rhythm); blocks sit 14px apart,
 lists keep a 6px item rhythm, and Markdown headings step down an editorial
-ladder (`24 / 20 / 18 / 15px`). Prose text blocks (`p`, `ul`, `ol`,
-`blockquote`) cap at `60ch` in centered mode and `65ch` in wide mode
-(widening line height slightly to `1.66` / `1.78` CJK in wide mode), while
-code blocks, tables, and diagrams expand to the full 680 / 1280 container.
+ladder (`24 / 20 / 18 / 15px`). In centered mode, prose text blocks (`p`,
+`ul`, `ol`, `blockquote`) cap at `64ch`; in wide mode, prose uses the full
+`1280px` container width (`100%`) with wider line height (`1.68` / `1.8`
+CJK) so the Wide toggle genuinely lets users see more per screen without
+losing scan-back legibility.
 Inline code scales to `0.85em` relative to its parent text so it matches
 body and heading x-height. Streaming paragraphs temporarily disable
 `text-wrap: pretty` to avoid reflow jitter. Workspace chrome (`Sidebar`,
@@ -459,7 +460,7 @@ exception above. Nothing derived or exceptional may be cited as Spectrum.
 | ID  | Decision                                                                                                                                                                                           | Class and source                                                                                                                                                | Landing point                                                                                                                                         | Verification                                                                                               |
 | :-- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
 | T1  | Font sizes only from the Major Second scale (10/11/12/14/16/18/20/22/25...); 13/15px are recorded in E11                                                                                           | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#font-size): "Custom text ... should use a font size from this list" | Pointer chat prose uses `15px` (`--dex-prose`), chrome/detail uses `13px` (`--dex-detail`, E11), `micro` uses `11px`; headings take scale sizes       | Lint bans arbitrary font sizes; prose contract test                                                        |
-| T2  | Reading prose uses editorial line height `1.62` (`1.75` CJK; `1.66` / `1.78` in wide mode)                                                                                                         | E11 — derived from Craft Agents / Linear (`15/24`) and Butterick measure                                                                                        | Markdown prose `text-dex-prose` (`1.62` / `-0.011em`); CJK adds `.dex-prose-cjk` (`1.75`); prose text caps at `60ch` (`65ch` wide)                    | Browser contract measures English prose near `1.62` (`1.5–1.7`) and Chinese prose near `1.75` (`1.6–1.85`) |
+| T2  | Reading prose uses editorial line height `1.62` (`1.75` CJK; `1.68` / `1.8` in wide mode)                                                                                                          | E11 — derived from Craft Agents / Linear (`15/24`) and Butterick measure                                                                                        | Markdown prose `text-dex-prose` (`1.62` / `-0.011em`); CJK adds `.dex-prose-cjk` (`1.75`); prose caps at `64ch` centered (`100%` wide)                | Browser contract measures English prose near `1.62` (`1.5–1.7`) and Chinese prose near `1.75` (`1.6–1.85`) |
 | T3  | Title style (bold) for need-to-know text: file/task names, cards, panels; Detail is smaller, medium weight, muted                                                                                  | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#type-styles-1)                                                      | Markdown h1/h2 bold; Board section titles 16px display; metadata/hints Detail-medium                                                                  | Design-contract title/colour checks; review                                                                |
 | L1  | Layout spacing tokens are the geometric set 1...96; smaller = tighter, larger = more independent; fixed 8px-multiple grids are rejected                                                            | O — [Layout spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/layout-spacing) ("Why not a fixed grid?")                              | Paragraph/block rhythm 12px, list items 4px, sections 24px; lint token set                                                                            | `check-design-lint` spacing-literal + spacing utilities; self-test fixtures                                |
 | C1  | Component-internal spacing uses per-component semantic values; density steps collections/containers by one token                                                                                   | O — [Component spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/component-spacing)                                                  | Pointer/Touch densities (E3); 10/14px inside components only (E9)                                                                                     | Lint distinguishes literals from utilities; self-test fixtures                                             |
@@ -595,18 +596,21 @@ Web/native parity. See the scripts for the exact patterns.
 ## 5. Typography and density
 
 - Use `font-display` (`font-optical-sizing: auto`) with `font-dex-display`
-  (560), `leading-dex-display` (1.08), and `tracking-[-0.035em]` for `36px`
-  page mastheads and the Chat welcome heading; use `font-dex-display` on
-  `Section` (`20px`), Board group titles (`18px`), Board KPI numbers, and
-  Markdown h1–h3 (`24 / 20 / 18px`). The `--font-display` stack starts with
+  (560), `leading-dex-display` (1.08), and `tracking-[-0.03em]` for `30px`
+  page titles and `24px` embedded Task Detail titles (`36px` at `-0.035em`
+  reserved for the Chat welcome hero); use `font-dex-display` on `Section`
+  (`20px`), Board group titles (`18px`), and Markdown h1–h3
+  (`24 / 20 / 18px`). The `--font-display` stack starts with
   `Newsreader Variable` (`opsz.css`) and `Newsreader Fallback`, then uses
   New York, Iowan Old Style, Georgia, Songti SC, STSong, Noto Serif CJK SC,
   and the system serif fallback.
 - Use `--font-sans` for forms, buttons, sidebar rows, body/prose text, and
   Trace. The stack starts with `Geist Variable` and `Geist Fallback`, then
   uses system CJK sans faces. Reading prose uses `15px / 1.62` (`-0.011em`
-  Latin, `1.75` CJK; `1.66 / 1.78` in wide mode) and keeps `h4` in sans
-  `15px` semibold with tight bottom spacing (`mt-5 mb-1`).
+  Latin, `1.75` CJK; `1.68 / 1.8` in wide mode) and keeps `h4` in sans
+  `15px` semibold with tight bottom spacing (`mt-5 mb-1`). Sidebar and
+  `SessionRail` section headings (`Bots`, `Active`, `Recent`) use quiet
+  `12px` medium sentence case.
 - Use `Geist Mono Variable` with `font-feature-settings: "zero" 1` for
   commands, code, logs, IDs, and shortcuts. Scale inline Markdown code to
   `0.85em` relative to its parent text. Use `tabular-nums` for counts,

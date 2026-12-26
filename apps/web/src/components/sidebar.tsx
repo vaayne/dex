@@ -248,7 +248,7 @@ export function Sidebar({
 
   const section = mobileDrawer
     ? "text-xs font-semibold tracking-wider uppercase text-muted-foreground"
-    : "text-dex-micro font-semibold tracking-wider uppercase text-muted-foreground";
+    : "text-xs font-medium text-muted-foreground";
 
   return (
     <aside

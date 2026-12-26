@@ -456,7 +456,7 @@ export function SessionRail({
                       <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-1.5">
                         <h3
                           className={cn(
-                            "text-dex-micro font-semibold tracking-wider uppercase",
+                            "text-xs font-medium",
                             isHistory ? "text-muted-foreground" : "text-foreground",
                           )}
                         >

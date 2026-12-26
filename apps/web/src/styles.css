@@ -47,14 +47,14 @@
   --radius: 0.6875rem;
   color-scheme: light;
   --dex-chat-prose-max: 680px;
-  --dex-chat-text-measure: 60ch;
+  --dex-chat-text-measure: 64ch;
   --dex-chat-card-max: 640px;
   --dex-chat-note-max: 560px;
   --dex-inline-code: 0.85em;
 }
 :root[data-chat-width="wide"] {
   --dex-chat-prose-max: 1280px;
-  --dex-chat-text-measure: 65ch;
+  --dex-chat-text-measure: 100%;
   --dex-chat-card-max: 1280px;
   --dex-chat-note-max: 1280px;
 }
@@ -221,11 +221,11 @@ kbd {
 }
 
 :root[data-chat-width="wide"] .dex-markdown {
-  line-height: 1.66;
+  line-height: 1.68;
 }
 
 :root[data-chat-width="wide"] .dex-markdown.dex-prose-cjk {
-  line-height: 1.78;
+  line-height: 1.8;
 }
 
 .dex-inline-code {

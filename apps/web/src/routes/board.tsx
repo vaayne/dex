@@ -228,7 +228,7 @@ export function BoardPage({
           <h1
             id="page-title"
             tabIndex={-1}
-            className="mb-4 font-display text-4xl leading-dex-display font-dex-display tracking-[-0.035em] text-foreground outline-none max-sm:sr-only max-sm:mb-0"
+            className="mb-4 font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground outline-none max-sm:sr-only max-sm:mb-0"
           >
             Board
           </h1>
@@ -533,9 +533,7 @@ function BoardKpi({ name, label, count }: { name: string; label: string; count: 
   return (
     <div data-board-kpi={name} className="flex items-baseline gap-1">
       <span>{label}</span>
-      <strong className="font-display text-lg leading-none font-dex-display text-foreground tabular-nums">
-        {count}
-      </strong>
+      <strong className="text-dex-detail font-semibold text-foreground tabular-nums">{count}</strong>
     </div>
   );
 }
