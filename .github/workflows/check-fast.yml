@@ -37,6 +37,7 @@ jobs:
       - run: .mise/scripts/check-testpolicy
       - run: bun test ./.mise/scripts/release-check.test.mjs
       - run: node --test .mise/scripts/go-affected-packages.test.mjs
+      - run: node --test .mise/scripts/stage-web-shell.test.mjs
       - run: mise run generate --check
       - run: git diff --check
 

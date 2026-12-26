@@ -227,7 +227,9 @@ jobs:
           # The model list comes from the native agent runtime.
           curl -fsS http://127.0.0.1:18787/api/models | jq -e .models
           page="$(curl -fsS http://127.0.0.1:18787/)"
-          grep -q '<div id="root">' <<<"$page"
+          grep -q '<base href="/">' <<<"$page"
+          grep -q 'dex-transcript-entry' <<<"$page"
+          curl -fsS http://127.0.0.1:18787/transcript/manifest.json | jq -e '."transcript-embed.html".file'
 
   android-app:
     name: Package Android app

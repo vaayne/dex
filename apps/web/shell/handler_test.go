@@ -330,3 +330,47 @@ func TestWebShellRoutingAndFallbacks(t *testing.T) {
 		}
 	})
 }
+
+func TestHandlerFallbackWhenDistUnstaged(t *testing.T) {
+	t.Parallel()
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("legacy-fallback"))
+	})
+
+	t.Run("unstaged gitkeep-only dist falls back cleanly", func(t *testing.T) {
+		t.Parallel()
+		h := handlerForFS(fstest.MapFS{".gitkeep": {Data: nil}}, fallback, nil, nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || w.Body.String() != "legacy-fallback" {
+			t.Fatalf("unstaged dist = %d %q, want 200 legacy-fallback", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("staged dist serves NSGo shell instead of fallback", func(t *testing.T) {
+		t.Parallel()
+		dist, _, _ := testDistFS(t)
+		h := handlerForFS(dist, fallback, nil, nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte("dex-nsgo")) {
+			t.Fatalf("staged dist = %d %q, want 200 with dex-nsgo", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("embedded Handler never panics in either build tag mode", func(t *testing.T) {
+		t.Parallel()
+		h := Handler(fallback, nil, nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("Handler(/) = %d, want 200", w.Code)
+		}
+		if !Enabled && w.Body.String() != "legacy-fallback" {
+			t.Fatalf("legacy_web mode body = %q, want legacy-fallback", w.Body.String())
+		}
+	})
+}

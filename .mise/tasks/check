@@ -19,9 +19,10 @@ case "$mode" in
     dprint check
     "$root/.mise/scripts/check-testpolicy"
     node --test "$root/.mise/scripts/go-affected-packages.test.mjs"
+    node --test "$root/.mise/scripts/stage-web-shell.test.mjs"
     "$root/.mise/tasks/generate" --check
     "$root/.mise/scripts/check-web"
-    mise run build web
+    mise run build web-nsgo
     mise run build dexoar
     DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 "$root/.mise/scripts/check-go"
     DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 "$root/.mise/scripts/check-native"
