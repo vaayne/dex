@@ -290,6 +290,50 @@ func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID st
 	return i, err
 }
 
+const listBoardQuestions = `-- name: ListBoardQuestions :many
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE status = 'open'
+`
+
+func (q *Queries) ListBoardQuestions(ctx context.Context) ([]Question, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardQuestions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Question{}
+	for rows.Next() {
+		var i Question
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.SessionID,
+			&i.SourceSubmissionID,
+			&i.ToolOperationKey,
+			&i.Text,
+			&i.OptionsJson,
+			&i.Status,
+			&i.AnswerSubmissionID,
+			&i.CreatedAt,
+			&i.SettledAt,
+			&i.Action,
+			&i.ActionBotID,
+			&i.ApproveText,
+			&i.Outcome,
+			&i.Approval,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCurrentQuestions = `-- name: ListCurrentQuestions :many
 SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q
 JOIN sessions c ON c.id = q.session_id

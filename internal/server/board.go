@@ -3,11 +3,12 @@ package server
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/automation"
-	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/settings"
@@ -16,8 +17,39 @@ import (
 
 const idleSidebarAge = 7 * 24 * time.Hour
 
+// A request can share only a read that starts after it arrives. Group waiters
+// behind the current read so a change event never receives the previous result.
+type boardReads struct {
+	mu   sync.Mutex
+	next atomic.Pointer[boardRead]
+}
+
+type boardRead struct {
+	result api.GetBoardAttentionResponseObject
+}
+
 func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
-	bots, err := h.Bots.ListBots(ctx)
+	g := &h.board
+	batch := g.next.Load()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if batch != nil && batch.result != nil {
+		return batch.result, nil
+	}
+	// Only callers already waiting on the mutex can use this result.
+	g.next.Store(&boardRead{})
+	result, err := h.readBoard(ctx)
+	if batch != nil && err == nil {
+		batch.result = result
+	}
+	return result, err
+}
+
+func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseObject, error) {
+	sessions, err := h.Sessions.BoardSessions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -52,42 +84,26 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 		})
 	}
 	modelChecks := make(map[engine.ModelRef]bool)
-	var sources []sessionActivitySource
-	for _, bot := range bots {
-		main, err := h.Sessions.ExistingMain(ctx, bot.ID)
-		if err != nil {
-			return nil, err
-		}
-		if main != nil {
-			sources = append(sources, sessionActivitySource{owner: bot.ID, Session: *main})
-		}
-		sessions, err := h.Sessions.List(ctx, bot.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, session := range sessions {
-			// Cross-Bot child sessions appear in both lists. Count them for their own Bot.
-			if session.BotID == "" && (session.AutomationID == "" || session.HasOwnerMessage) {
-				sources = append(sources, sessionActivitySource{owner: bot.ID, Session: session})
+	sources := make([]sessionActivitySource, len(sessions))
+	for i, c := range sessions {
+		sources[i] = sessionActivitySource{owner: c.BotID, Session: c}
+	}
+	list, err := h.Automations.BoardSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range list {
+		item := api.BoardAttentionAutomation{Id: a.ID, BotId: a.BotID, Name: a.Name}
+		if a.Enabled != 0 {
+			item.Setup, err = h.automationNeedsModel(ctx, a, modelChecks)
+			if err != nil {
+				return nil, err
 			}
 		}
-		list, err := h.Automations.List(ctx, bot.ID)
-		if err != nil {
-			return nil, err
+		if item.Setup && a.Session == "session" && a.TargetSessionID.Int64 != 0 {
+			item.TargetSessionId = new(a.TargetSessionID.Int64)
 		}
-		for _, a := range list {
-			item := api.BoardAttentionAutomation{Id: a.ID, BotId: bot.ID, Name: a.Name}
-			if a.Enabled {
-				item.Setup, err = h.automationNeedsModel(ctx, bot, a, modelChecks)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if item.Setup && a.Session == "session" && a.TargetSessionID != 0 {
-				item.TargetSessionId = new(a.TargetSessionID)
-			}
-			out.Automations = append(out.Automations, item)
-		}
+		out.Automations = append(out.Automations, item)
 	}
 	activeMonitors, err := h.Sessions.ListActiveMonitorCounts(ctx)
 	if err != nil {
@@ -158,22 +174,17 @@ func sidebarCandidate(c session.Session, state api.SessionActivityState, cutoff 
 	return state != api.SessionActivityStateIdle || c.EndedAt > 0 && c.UpdatedAt >= cutoff
 }
 
-func (h *handler) automationNeedsModel(ctx context.Context, bot bot.Bot, a automation.Automation, checked map[engine.ModelRef]bool) (bool, error) {
-	primary := engine.ModelRef{Provider: bot.Provider, ModelID: bot.ModelID}
-	if a.Session == "session" && a.TargetSessionID != 0 {
-		target, err := h.Sessions.Get(ctx, bot.ID, a.TargetSessionID)
-		if errors.Is(err, session.ErrNotFound) {
-			// A missing target needs a new binding, not a model.
+func (h *handler) automationNeedsModel(ctx context.Context, a sqlc.ListBoardAutomationsRow, checked map[engine.ModelRef]bool) (bool, error) {
+	primary := engine.ModelRef{Provider: a.ModelProvider, ModelID: a.ModelID}
+	if a.Session == "session" && a.TargetSessionID.Int64 != 0 {
+		if !a.TargetID.Valid {
 			return false, nil
 		}
-		if err != nil {
-			return false, err
-		}
-		if target.Settings.ModelID != "" {
-			primary = engine.ModelRef{Provider: target.Settings.Provider, ModelID: target.Settings.ModelID}
+		if a.TargetModel.String != "" {
+			primary = engine.ModelRef{Provider: a.TargetProvider.String, ModelID: a.TargetModel.String}
 		}
 	}
-	fallback := engine.ModelRef{Provider: bot.FallbackProvider, ModelID: bot.FallbackModelID}
+	fallback := engine.ModelRef{Provider: a.FallbackProvider, ModelID: a.FallbackModelID}
 	for _, model := range [...]engine.ModelRef{primary, fallback} {
 		if model.ModelID == "" {
 			continue

@@ -19,7 +19,7 @@ type childEvent struct {
 
 // childState reads current facts only. Idle is not a submission outcome.
 func (h *Hub) childState(ctx context.Context, parentID, sessionID int64, botID string, running *bool) (childEvent, error) {
-	c, err := h.sessions.Get(ctx, botID, sessionID)
+	c, err := h.sessions.LiveState(ctx, botID, sessionID)
 	if err != nil {
 		return childEvent{}, err
 	}
@@ -33,7 +33,7 @@ func (h *Hub) childState(ctx context.Context, parentID, sessionID int64, botID s
 	}
 	state := "idle"
 	switch {
-	case c.WaitsForOwner():
+	case c.WaitsForOwner:
 		state = "attention"
 	case running != nil && *running:
 		state = "running"
