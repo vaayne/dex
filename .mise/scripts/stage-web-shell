@@ -1,0 +1,249 @@
+#!/usr/bin/env node
+// Stage NSGo web output into apps/web/shell/dist/ for embedding into cmd/dex.
+//
+// - Keeps only *.wasm.br and *.nsgd.br (drops raw *.wasm and duplicate *.gz/*.gzip/*.brotli
+//   so cmd/dex embeds ~4.7 MB instead of ~39 MB).
+// - Precompresses *.js, *.mjs, *.css, *.json, *.webmanifest, and *.svg to *.br.
+// - Injects <link rel="modulepreload">, <link rel="preload">, <link rel="stylesheet">, and
+//   <meta name="dex-transcript-*"> into index.html from apps/web/dist-transcript's Vite manifest.
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+
+const root = process.env.MISE_PROJECT_ROOT || process.cwd();
+const outDir = path.resolve(root, process.env.DEX_WEB_SHELL_OUT || "apps/web/shell/dist");
+const transcriptDir = path.resolve(root, process.env.DEX_TRANSCRIPT_DIST || "apps/web/dist-transcript");
+
+function findNsgoWebDir() {
+  if (process.env.DEX_NSGO_WEB_DIR) {
+    return path.resolve(root, process.env.DEX_NSGO_WEB_DIR);
+  }
+  const distRoot = path.resolve(root, "apps/native/dist");
+  if (!fs.existsSync(distRoot)) {
+    throw new Error(`NSGo dist directory not found: ${distRoot}`);
+  }
+  const candidates = fs
+    .readdirSync(distRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && (entry.name === "web" || entry.name.endsWith("-web")))
+    .map((entry) => path.join(distRoot, entry.name))
+    .sort();
+  if (candidates.length === 0) {
+    throw new Error(`No NSGo web build output found under ${distRoot}`);
+  }
+  return candidates[candidates.length - 1];
+}
+
+function brotliCompress(data, isText) {
+  const mode = isText ? zlib.constants.BROTLI_MODE_TEXT : zlib.constants.BROTLI_MODE_GENERIC;
+  const quality = isText ? zlib.constants.BROTLI_MAX_QUALITY : 8;
+  return zlib.brotliCompressSync(data, {
+    params: {
+      [zlib.constants.BROTLI_PARAM_MODE]: mode,
+      [zlib.constants.BROTLI_PARAM_QUALITY]: quality,
+    },
+  });
+}
+
+function resolveTranscriptAssets(dir) {
+  if (!fs.existsSync(dir)) return null;
+
+  let entryJs = null;
+  let entryCss = null;
+  let docCss = null;
+
+  const manifestPaths = [path.join(dir, "manifest.json"), path.join(dir, ".vite", "manifest.json")];
+  for (const manifestPath of manifestPaths) {
+    if (!fs.existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    const htmlEntry = manifest["transcript-embed.html"];
+    if (htmlEntry && typeof htmlEntry === "object") {
+      if (typeof htmlEntry.file === "string") entryJs = htmlEntry.file;
+      if (Array.isArray(htmlEntry.css) && htmlEntry.css.length > 0) entryCss = htmlEntry.css[0];
+    }
+    const docEntry = manifest["transcript-document.css"];
+    if (docEntry && typeof docEntry === "object" && typeof docEntry.file === "string") {
+      docCss = docEntry.file;
+    }
+    for (const chunk of Object.values(manifest)) {
+      if (!chunk || typeof chunk !== "object") continue;
+      if (!entryJs && chunk.isEntry && typeof chunk.file === "string" && chunk.file.endsWith(".js")) {
+        entryJs = chunk.file;
+        if (!entryCss && Array.isArray(chunk.css) && chunk.css.length > 0) {
+          entryCss = chunk.css[0];
+        }
+      }
+      if (
+        !docCss &&
+        typeof chunk.file === "string" &&
+        path.basename(chunk.file).startsWith("transcript-document") &&
+        chunk.file.endsWith(".css")
+      ) {
+        docCss = chunk.file;
+      }
+    }
+    break;
+  }
+
+  // Fallback for direct emitted filenames (e.g. transcript-document-[hash].css not in manifest).
+  const walkFiles = (base, rel = "") => {
+    const out = [];
+    for (const entry of fs.readdirSync(path.join(base, rel), { withFileTypes: true })) {
+      const next = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) out.push(...walkFiles(base, next));
+      else out.push(next);
+    }
+    return out;
+  };
+  const all = walkFiles(dir);
+  if (!entryJs) {
+    entryJs = all.find((f) => /^transcript-embed(?:-[A-Za-z0-9_-]+)?\.js$/.test(path.basename(f))) ?? null;
+  }
+  if (!entryCss) {
+    entryCss = all.find((f) => /^transcript-embed(?:-[A-Za-z0-9_-]+)?\.css$/.test(path.basename(f))) ?? null;
+  }
+  if (!docCss) {
+    docCss = all.find((f) => /^transcript-document(?:-[A-Za-z0-9_-]+)?\.css$/.test(path.basename(f))) ?? null;
+  }
+
+  if (!entryJs && !entryCss && !docCss) return null;
+  const prefix = (f) => (f ? `/transcript/${f.replace(/^\/+/, "")}` : null);
+  return { entryJs: prefix(entryJs), entryCss: prefix(entryCss), docCss: prefix(docCss) };
+}
+
+function injectHeadHints(html, assets) {
+  let out = html;
+
+  // Ensure relative NSGo asset URLs (app.*.wasm, nsgo.*.js, manifest.webmanifest,
+  // icon.*.png) and document.baseURI resolve from "/" on nested SPA reloads
+  // such as /b/default or /board/T-1.
+  if (!/<base\b/i.test(out)) {
+    const headOpen = out.match(/<head(?:\s[^>]*)?>/i);
+    if (headOpen) {
+      const idx = headOpen.index + headOpen[0].length;
+      out = `${out.slice(0, idx)}\n<base href="/">` + out.slice(idx);
+    } else {
+      out = `<base href="/">\n${out}`;
+    }
+  }
+
+  if (!assets) return out;
+  const tags = [];
+  if (assets.docCss && !out.includes(assets.docCss)) {
+    tags.push(`<link rel="stylesheet" href="${assets.docCss}">`);
+  }
+  if (assets.entryCss && !out.includes(assets.entryCss)) {
+    tags.push(`<link rel="preload" href="${assets.entryCss}" as="style">`);
+    tags.push(`<meta name="dex-transcript-css" content="${assets.entryCss}">`);
+  }
+  if (assets.entryJs && !out.includes(assets.entryJs)) {
+    tags.push(`<link rel="modulepreload" href="${assets.entryJs}" fetchpriority="high">`);
+    tags.push(`<meta name="dex-transcript-entry" content="${assets.entryJs}">`);
+  }
+  if (tags.length === 0) return out;
+  const injection = `${tags.join("\n")}\n`;
+  if (/<\/head>/i.test(out)) {
+    return out.replace(/<\/head>/i, (match) => `${injection}${match}`);
+  }
+  return injection + out;
+}
+
+function cleanOutDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const entry of fs.readdirSync(dir)) {
+    if (entry === ".gitkeep") continue;
+    fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+  }
+}
+
+const PRECOMPRESS_TEXT_EXTS = new Set([".js", ".mjs", ".css", ".json", ".webmanifest", ".svg"]);
+const SKIP_REDUNDANT_SUFFIXES = [".wasm.gz", ".wasm.gzip", ".wasm.brotli", ".nsgd.gz", ".nsgd.gzip", ".nsgd.brotli"];
+
+function stage() {
+  const nsgoWebDir = findNsgoWebDir();
+  const transcriptAssets = resolveTranscriptAssets(transcriptDir);
+  cleanOutDir(outDir);
+
+  let totalBytes = 0;
+  let fileCount = 0;
+  let wasmBrBytes = 0;
+
+  const visit = (srcDir, relDir = "") => {
+    for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+      const srcPath = path.join(srcDir, entry.name);
+      const relPath = relDir ? path.join(relDir, entry.name) : entry.name;
+      const dstPath = path.join(outDir, relPath);
+
+      if (entry.isDirectory()) {
+        fs.mkdirSync(dstPath, { recursive: true });
+        visit(srcPath, relPath);
+        continue;
+      }
+
+      if (SKIP_REDUNDANT_SUFFIXES.some((s) => entry.name.endsWith(s))) {
+        continue;
+      }
+
+      if (entry.name.endsWith(".wasm") || entry.name.endsWith(".nsgd")) {
+        // Keep only the .br representation; drop raw uncompressed module to save ~34 MB.
+        if (fs.existsSync(`${srcPath}.br`)) {
+          continue;
+        }
+        const compressed = brotliCompress(fs.readFileSync(srcPath), false);
+        fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+        fs.writeFileSync(`${dstPath}.br`, compressed);
+        totalBytes += compressed.byteLength;
+        fileCount += 1;
+        if (entry.name.endsWith(".wasm")) wasmBrBytes += compressed.byteLength;
+        continue;
+      }
+
+      if (entry.name.endsWith(".wasm.br") || entry.name.endsWith(".nsgd.br")) {
+        const data = fs.readFileSync(srcPath);
+        fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+        fs.writeFileSync(dstPath, data);
+        totalBytes += data.byteLength;
+        fileCount += 1;
+        if (entry.name.endsWith(".wasm.br")) wasmBrBytes += data.byteLength;
+        continue;
+      }
+
+      if (relPath === "index.html") {
+        const html = injectHeadHints(fs.readFileSync(srcPath, "utf8"), transcriptAssets);
+        fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+        fs.writeFileSync(dstPath, html, "utf8");
+        totalBytes += Buffer.byteLength(html, "utf8");
+        fileCount += 1;
+        continue;
+      }
+
+      const ext = path.extname(entry.name).toLowerCase();
+      if (PRECOMPRESS_TEXT_EXTS.has(ext)) {
+        const compressed = brotliCompress(fs.readFileSync(srcPath), true);
+        fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+        fs.writeFileSync(`${dstPath}.br`, compressed);
+        totalBytes += compressed.byteLength;
+        fileCount += 1;
+        continue;
+      }
+
+      const data = fs.readFileSync(srcPath);
+      fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+      fs.writeFileSync(dstPath, data);
+      totalBytes += data.byteLength;
+      fileCount += 1;
+    }
+  };
+
+  visit(nsgoWebDir);
+  const mb = (n) => `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  console.log(
+    `Staged NSGo web shell into ${path.relative(root, outDir)} (${fileCount} files, ${mb(totalBytes)} total, ${mb(wasmBrBytes)} wasm.br)`,
+  );
+  if (transcriptAssets) {
+    console.log(
+      `Injected transcript hints: entry=${transcriptAssets.entryJs ?? "none"} css=${transcriptAssets.entryCss ?? "none"} docCss=${transcriptAssets.docCss ?? "none"}`,
+    );
+  }
+}
+
+stage();

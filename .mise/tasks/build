@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Build binaries or clients: build [server|web|dexoar|apple|android] (default: server)"
+#MISE description="Build binaries or clients: build [server|server-nsgo|web|web-nsgo|dexoar|apple|android] (default: server)"
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
@@ -18,14 +18,28 @@ build_dexoar() {
   bun "$root/internal/dexoar/build.mjs"
 }
 
+build_web_nsgo() {
+  build_web
+  go tool nsgo build -target web -output "$root/apps/native/dist" ./apps/native
+  "$root/.mise/scripts/stage-web-shell"
+}
+
 case "$target" in
   server)
     build_web
     build_dexoar
     exec go build -o bin/dex ./cmd/dex
     ;;
+  server-nsgo)
+    build_web_nsgo
+    build_dexoar
+    exec go build -tags nsgo_web -o bin/dex ./cmd/dex
+    ;;
   web)
     build_web
+    ;;
+  web-nsgo)
+    build_web_nsgo
     ;;
   dexoar)
     build_dexoar
@@ -37,7 +51,7 @@ case "$target" in
     exec "$root/.mise/scripts/android-build" "$@"
     ;;
   *)
-    echo "Usage: mise run build [server|web|dexoar|apple|android [tag]]" >&2
+    echo "Usage: mise run build [server|server-nsgo|web|web-nsgo|dexoar|apple|android [tag]]" >&2
     exit 2
     ;;
 esac
