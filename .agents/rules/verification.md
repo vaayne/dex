@@ -15,11 +15,13 @@ Before a commit or PR, run `mise run check`.
 
 `mise run check` is the fast local gate (target under 60 s). It skips test
 suites and cross-builds. The pre-push hook blocks a push on failure. Check
-runs on PRs and pushes to `main`.
+runs on PRs. On `main`, it keeps browser coverage and seeds the PR cache.
 
 Use `mise run check:full` or Full Check in CI for Go race tests, `internal/app`,
-full Web tests, and cross-builds. Nightly and Release run Full Check. Trigger
-it manually when a PR needs those results before Nightly.
+full Web tests, and cross-builds. Every push to `main` runs Full Check.
+Release can reuse a complete success for the same commit. Trigger Full Check
+manually when a PR needs these results before merge. Scheduled Nightly runs
+the Apple and Android checks.
 
 Run `mise run check native` for runtime or dependency changes. It checks the
 [Go dependency boundaries](../../docs/dev/architecture.md#runtime-modules),

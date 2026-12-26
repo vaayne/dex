@@ -12,11 +12,9 @@ The workflow runs the PR and commit validator tests. To run them locally, use
 `mise exec -- node --test .mise/pr-policy/policy.test.mjs`. Run
 `mise run install hooks` to install the `commit-msg` hook.
 
-After the workflow reports a result on GitHub, add `PR policy` as a required
-status check in the ruleset for `main`.
+The `main` ruleset requires the `PR policy` status check.
 
-[Check](../../.github/workflows/check-fast.yml) runs for each pull request and
-push to `main`. It checks lint, generated file drift, and Web types and format.
+[Check](../../.github/workflows/check-fast.yml) runs for each pull request. It checks lint, generated file drift, and Web types and format.
 It also builds the Go packages on Linux and runs incremental Go tests via
 `mise run check go changed <base> <head>`, which selects directly changed
 packages and their transitive reverse dependents (including test imports) while
@@ -24,12 +22,25 @@ skipping `internal/app` and only running `internal/engine` or `internal/session`
 when changed directly. `Full Check` keeps the full `-race` suite and sharded
 `internal/app` tests. To run the Web and Go checks locally, use
 `mise run check web static` and `mise run check go changed origin/main HEAD`.
-The Go task builds the embedded Web assets first. The Go job can restore the
-existing Full Check Go cache. It never saves that cache.
+The Go task builds the embedded Web assets first. Check also runs the native color
+guard and the browser design tests for affected paths. Its five PR jobs keep
+their names even when the scope excludes Go or browser work. A missing diff
+runs both. The Go and browser jobs use separate weekly caches. On `main`,
+Check runs the affected browser tests and seeds the fast Go cache on a miss.
+Full Check covers the other checks. Measure the 120 s PR target from run
+creation to the last required result. Include queue time and cache saves.
+Cold builds and runner queues can exceed this target.
 
-[Full Check](../../.github/workflows/check.yml) covers `mise run check:full` in parallel
-jobs, including tests and cross-builds. Release calls it before publication.
-Run Full Check manually for test or cross-build results before the next Nightly.
+[Full Check](../../.github/workflows/check.yml) runs for every push to `main`.
+Each push has its own concurrency group. The ten jobs cover `mise run check:full`
+in parallel. Start Full Check manually to test a PR before merge. To inspect
+a push, select **Actions > Full Check** or use the commit SHA.
+
+```sh
+gh run list --workflow check.yml --event push --branch main --commit <sha>
+gh run view <run-id> --json url,conclusion,jobs
+gh run view <run-id> --log-failed
+```
 
 Three app jobs partition the `internal/app` tests and run them without the
 race detector, because it made them several times slower for little gain.
@@ -44,19 +55,19 @@ packages with `-race`; local `mise run check go` still runs every package. Run
 partition locally, `.mise/scripts/check-go-shard ./internal/engine 0 1` for engine
 tests, or `go test ./internal/app` for all app tests. The app, engine, and session
 jobs save their JSON timings as a seven-day artifact. The jobs share the main
-Go cache without saving duplicate archives. Before the save on `main`, the Go
-and native jobs delete the cache entries that they did not use, so the cache
-does not grow on each run.
+Go cache without saving duplicate archives. Only the Go and native jobs on `main`
+save archives. They remove old build entries before saving. Each archive key
+uses the tool and dependency files so a new commit alone does not cause another
+multi-gigabyte upload.
 The native job builds the server for darwin and linux on amd64 and arm64
 without cgo. It also checks that the native app compiles on Linux amd64 and
 that the server does not link NSGo.
 When you add a step to `check:full` in `.mise/tasks/check`, keep Full Check coverage in sync.
 
 [Nightly](../../.github/workflows/nightly.yml) runs daily at 19:17 UTC on the
-latest commit of the default branch. It calls Full Check and both client
-workflows in parallel, even when the commit has not changed. You can also start
-Nightly or either client workflow manually. For a manual Nightly run, select the
-ref to check.
+latest commit of the default branch. It runs both client workflows
+in parallel. A manual Nightly run also calls Full Check on the selected ref.
+You can still start either client workflow separately.
 
 To see failures, open **Actions → Nightly** and select the run. **Re-run failed
 jobs** uses the original commit. To check the current commit of a selected ref,
@@ -91,10 +102,35 @@ Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks th
 5. Push the updated release branch. Start
    [Release](../../.github/workflows/release.yml) with
    `gh workflow run release.yml --ref <release-branch>`. The workflow reads the
-   branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then runs Full Check, builds the server with [GoReleaser](../../.goreleaser.yaml), and packages the Apple silicon and Android ARM64 apps in parallel. See [Publication order](#publication-order).
+   branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then checks the [Full Check result](#full-check-reuse), builds the server with [GoReleaser](../../.goreleaser.yaml), and packages the Apple silicon and Android ARM64 apps in parallel. See [Publication order](#publication-order).
 6. For fixes that are not yet on `main`, start a separate branch from `main`,
    cherry-pick the fix commits with `git cherry-pick -x`, and open a pull request
    to `main`. Reconcile the notes in step 4 so that these fixes do not appear twice.
+
+### Full Check reuse
+
+Release compares the checkout commit with the event SHA. The prepare job
+looks up this repository's `.github/workflows/check.yml` by workflow ID.
+It checks the latest matching `push` on `main` for that exact SHA. The run,
+all ten jobs in the same attempt and their checks must have succeeded.
+Cache cleanup and save can be skipped on a hit. The prepare summary links
+to the reused run or records the fallback. PR, manual and Nightly runs cannot
+qualify. A matching name, version, tree or ancestor is insufficient.
+
+A release branch usually has its own version commit. A squash or cherry-pick
+on `main` also changes the SHA. In these cases Release runs Full Check as
+before. To reuse a stable check when the reviewed `main` commit already
+contains all release inputs, create a new `release/*` branch at that commit
+without further edits. Wait for its main push to pass. Verify that both refs
+resolve to the same commit before dispatch. Keep separate maintenance and
+candidate branches on their intended source even if this requires a new check.
+
+A missing, pending, cancelled, failed or incomplete run, or an API error,
+starts Full Check in Release. A failed or skipped fallback blocks publication.
+Reuse leaves the Linux smoke tests, Apple checks, signing, app verification
+and publication order intact. A Mac-only resume keeps its existing checks.
+Run `mise exec -- bun test ./.mise/scripts/release-check.test.mjs` to check
+the evidence and publication conditions offline.
 
 ### Optional self-hosted Mac
 

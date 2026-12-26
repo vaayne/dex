@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   check:
+    if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/check.yml
   apple:
     uses: ./.github/workflows/apple-client.yml
