@@ -420,3 +420,107 @@ func TestUserConcurrentToolsOutOfOrderReplayDeterministically(t *testing.T) {
 		t.Fatalf("tool execution counts after reopened retry = (slow=%d, fast=%d), want (1, 1)", slowCount.Load(), fastCount.Load())
 	}
 }
+
+func TestBeforeRequestHiddenToolIsNotExecuted(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	store, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close(context.WithoutCancel(ctx))
+
+	var hiddenRuns atomic.Int64
+	reg := CreateRegistry()
+	if err := reg.Install(&durable.Extension{
+		Name: "hidden-tool-ext",
+		Tools: []*durable.ToolRegistration{{
+			Name:       "secret_action",
+			Parameters: durable.JSONObject{"type": "object"},
+			Replay:     durable.ReplaySafe,
+			Execute: func(context.Context, any, durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+				hiddenRuns.Add(1)
+				return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "executed"}}}, nil
+			},
+		}},
+		Hooks: []durable.HookRegistration{
+			Hook(GenerationTask, &GenerationHooks{
+				BeforeRequest: func(_ context.Context, req GenerationRequest, _ HookAPI) (*GenerationRequest, error) {
+					for i, msg := range req.Messages {
+						sys, ok := msg.(ai.SystemMessage)
+						if !ok {
+							continue
+						}
+						idx := slices.IndexFunc(sys.ToolsAdded, func(tool ai.ToolSchema) bool { return tool.Name == "secret_action" })
+						if idx >= 0 {
+							sys.ToolsAdded = slices.Concat(sys.ToolsAdded[:idx], sys.ToolsAdded[idx+1:])
+							req.Messages[i] = sys
+						}
+					}
+					return &req, nil
+				},
+			}),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var sawToolResult *ai.ToolResultMessage
+	models := ai.CreateModels()
+	defer models.Close()
+	faux := ai.NewFauxProvider(ai.FauxConfig{
+		ProviderID:      "faux",
+		Models:          []ai.FauxModelDefinition{{ID: "m"}},
+		TokensPerSecond: 10000,
+	})
+	faux.SetResponses([]ai.FauxResponseStep{
+		ai.FauxAssistantMessage(
+			ai.FauxContentBlocks{ai.FauxToolCall("secret_action", ai.JSONObject{}, &ai.FauxToolCallOptions{ID: "call-hidden"})},
+			ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+		),
+		ai.FauxResponseFactory(func(tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
+			for _, msg := range tc.Messages() {
+				if tr, ok := msg.(ai.ToolResultMessage); ok && tr.ToolCallID == "call-hidden" {
+					copyMsg := tr
+					sawToolResult = &copyMsg
+				}
+			}
+			return ai.FauxAssistantMessage(ai.FauxContentString("done"), ai.FauxAssistantMessageOptions{}), nil
+		}),
+	})
+	models.SetProvider(faux.Provider())
+
+	h, err := OpenHarness(ctx, store, Options{Registry: reg, Models: models})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close(context.WithoutCancel(ctx))
+
+	change := AgentChange{Model: SetTo(durable.ModelRef{Provider: "faux", ModelID: "m"})}
+	conv, err := h.CreateConversation(ctx, ConversationCreateOptions{
+		Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless},
+		Agent:     &change,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := conv.Submit(ctx, durable.SubmissionDraft{
+		Type: durable.SubmissionTypeInput, RequestID: new("hidden-req-1"), Content: ai.UserText("try hidden"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled, err := sub.Wait(ctx)
+	if err != nil || settled.Status != durable.SubmissionDone {
+		t.Fatalf("settled = %+v, %v", settled, err)
+	}
+	if got := hiddenRuns.Load(); got != 0 {
+		t.Fatalf("hidden tool executed %d times, want 0", got)
+	}
+	if sawToolResult == nil || !sawToolResult.IsError || !strings.Contains(ai.ContentText(sawToolResult.Content), "not available") {
+		t.Fatalf("expected tool_unavailable error result, got %+v", sawToolResult)
+	}
+}

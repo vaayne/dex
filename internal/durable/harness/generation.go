@@ -207,9 +207,9 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 			}
 			return h.endGeneration(ctx, task, 0, RunModelError, message.ErrorMessage)
 		}
-		offered := make([]ai.ToolSchema, 0, len(agent.Tools))
-		for _, tool := range agent.Tools {
-			offered = append(offered, tool.ToolSchema)
+		var offered []ai.ToolSchema
+		if system := ai.GetCurrentSystemMessage(request.Messages); system != nil {
+			offered = system.ToolsAdded
 		}
 		settled, round, err := h.commitAssistant(ctx, task, message, offered)
 		if err != nil {
