@@ -1,4 +1,5 @@
 import type { NativeCommand } from "./native-host";
+import { activeSurfaceRoots } from "./portal-container";
 
 type Keys = Pick<
   KeyboardEvent,
@@ -68,12 +69,21 @@ export function workspaceCommand(event: Keys): NativeCommand | "help" | undefine
   }
 }
 
-export function hasOpenOverlay() {
-  return (
-    document.querySelector(
-      '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"], [popover]:popover-open',
-    ) !== null
-  );
+const overlaySelector =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"], [popover]:popover-open';
+
+export function hasOpenOverlay(root?: ParentNode | null): boolean {
+  if (root) return root.querySelector(overlaySelector) !== null;
+
+  if (globalThis.document?.querySelector(overlaySelector) !== null) return true;
+
+  for (const surfaceRoot of activeSurfaceRoots()) {
+    if (surfaceRoot.querySelector(overlaySelector) !== null) return true;
+  }
+
+  const activeShadow = globalThis.document?.activeElement?.shadowRoot;
+
+  return activeShadow ? activeShadow.querySelector(overlaySelector) !== null : false;
 }
 
 export function isEditable(target: EventTarget | null): boolean {

@@ -2,6 +2,7 @@
 /bin/
 /dist/
 /apps/web/dist/
+/apps/web/dist-transcript/
 node_modules/
 .nsgo/
 

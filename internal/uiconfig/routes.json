@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "defaultPath": "/b/default",
+  "routes": [
+    {
+      "id": "index",
+      "pattern": "/",
+      "owner": "redirect",
+      "target": "/b/default"
+    },
+    {
+      "id": "bots",
+      "pattern": "/bots",
+      "owner": "native"
+    },
+    {
+      "id": "board",
+      "pattern": "/board",
+      "owner": "surface",
+      "search": ["bot", "task"]
+    },
+    {
+      "id": "settings-index",
+      "pattern": "/settings",
+      "owner": "native"
+    },
+    {
+      "id": "settings-general",
+      "pattern": "/settings/general",
+      "owner": "native"
+    },
+    {
+      "id": "bot-main",
+      "pattern": "/b/$botId",
+      "owner": "surface"
+    },
+    {
+      "id": "bot-session",
+      "pattern": "/b/$botId/s/$sessionId",
+      "owner": "surface"
+    },
+    {
+      "id": "bot-event-session",
+      "pattern": "/b/$botId/event/$sessionId",
+      "owner": "surface",
+      "search": ["subscriptionId"]
+    },
+    {
+      "id": "task-detail",
+      "pattern": "/board/$taskKey",
+      "owner": "surface"
+    },
+    {
+      "id": "task-detail-alias",
+      "pattern": "/tasks/$taskKey",
+      "owner": "redirect",
+      "target": "/board/$taskKey"
+    },
+    {
+      "id": "artifacts",
+      "pattern": "/artifacts",
+      "owner": "surface",
+      "search": ["artifact", "version", "session", "bot"]
+    },
+    {
+      "id": "sessions",
+      "pattern": "/sessions",
+      "owner": "surface",
+      "search": ["bot", "q"]
+    },
+    {
+      "id": "automations",
+      "pattern": "/automations",
+      "owner": "surface",
+      "search": ["bot"]
+    },
+    {
+      "id": "bot-automation",
+      "pattern": "/b/$botId/automations/$automationId",
+      "owner": "surface"
+    },
+    {
+      "id": "bot-settings",
+      "pattern": "/b/$botId/bot",
+      "owner": "surface"
+    },
+    {
+      "id": "bot-integrations",
+      "pattern": "/b/$botId/integrations",
+      "owner": "surface",
+      "search": ["section"]
+    },
+    {
+      "id": "bot-channel",
+      "pattern": "/b/$botId/channels/$channelId",
+      "owner": "surface"
+    },
+    {
+      "id": "integrations",
+      "pattern": "/integrations",
+      "owner": "surface",
+      "search": ["section", "add", "target", "plugin"]
+    },
+    {
+      "id": "event-detail",
+      "pattern": "/integrations/events/$subscriptionId",
+      "owner": "surface"
+    },
+    {
+      "id": "settings-providers",
+      "pattern": "/settings/providers",
+      "owner": "surface"
+    },
+    {
+      "id": "settings-runners",
+      "pattern": "/settings/runners",
+      "owner": "surface",
+      "search": ["desktop"]
+    },
+    {
+      "id": "settings-prompts",
+      "pattern": "/settings/prompts",
+      "owner": "surface"
+    },
+    {
+      "id": "settings-about",
+      "pattern": "/settings/about",
+      "owner": "surface"
+    },
+    {
+      "id": "legacy-bot-skills",
+      "pattern": "/b/$botId/skills",
+      "owner": "redirect",
+      "target": "/b/$botId/integrations?section=skills"
+    },
+    {
+      "id": "legacy-bot-channels",
+      "pattern": "/b/$botId/channels",
+      "owner": "redirect",
+      "target": "/b/$botId/bot#channels"
+    },
+    {
+      "id": "legacy-bot-secrets",
+      "pattern": "/b/$botId/secrets",
+      "owner": "redirect",
+      "target": "/b/$botId/integrations?section=secrets"
+    },
+    {
+      "id": "legacy-bot-automations",
+      "pattern": "/b/$botId/automations",
+      "owner": "redirect",
+      "target": "/automations?bot=$botId"
+    },
+    {
+      "id": "legacy-bot-sessions",
+      "pattern": "/b/$botId/sessions",
+      "owner": "redirect",
+      "target": "/sessions?bot=$botId"
+    },
+    {
+      "id": "legacy-bot-artifacts",
+      "pattern": "/b/$botId/artifacts",
+      "owner": "redirect",
+      "target": "/artifacts"
+    },
+    {
+      "id": "legacy-settings-secrets",
+      "pattern": "/settings/secrets",
+      "owner": "redirect",
+      "target": "/integrations?section=secrets"
+    },
+    {
+      "id": "legacy-settings-plugins",
+      "pattern": "/settings/plugins",
+      "owner": "redirect",
+      "target": "/integrations?section=plugins"
+    },
+    {
+      "id": "legacy-settings-integrations",
+      "pattern": "/settings/integrations",
+      "owner": "redirect",
+      "target": "/integrations?section=plugins"
+    }
+  ]
+}

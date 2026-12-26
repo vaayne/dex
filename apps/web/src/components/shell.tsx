@@ -1,4 +1,5 @@
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
+import { deepActiveElement } from "../lib/portal-container";
 import { KeyboardHelp } from "./keyboard-help";
 import { buttonVariants } from "./ui/button";
 import { QuotaScope } from "./provider-quota";
@@ -438,10 +439,9 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
   const receiveBack = useEffectEvent(() => {
     if (!isNativeMobile()) {
-      const target =
-        document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-          ? document.activeElement
-          : document.body;
+      const focused = deepActiveElement();
+
+      const target = focused instanceof HTMLElement && focused !== document.body ? focused : document.body;
 
       const event = new KeyboardEvent("keydown", {
         key: "Escape",
@@ -449,6 +449,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         keyCode: 27,
         bubbles: true,
         cancelable: true,
+        composed: true,
       });
 
       target.dispatchEvent(event);
