@@ -207,6 +207,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 	changes := new(change.Broker)
+	prompts := settings.NewPrompts(conn, changes)
 	bg.SetOnStateChange(func() { changes.Publish(change.TopicBoard) })
 	tasks := tasksvc.New(conn, wakeSession)
 	events := event.New(conn, tasks)
@@ -285,6 +286,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
+				promptExtension(rt, prompts, sessions),
 				prefs.PreviewTools(id, rt.CLITools, sessions),
 				session.FrontDeskExtension(rt.CLITools), session.OutboxExtension(id, rt.CLITools, outbox), session.ChildOutboxExtension(id, rt.CLITools, outbox),
 				session.AskUserExtension(id, rt.CLITools, sessions.ToolAskUser), bot.ReadExtension(id, rt.CLITools, botHandlers), bot.ManageExtension(id, rt.CLITools, botHandlers), prefs.ProviderTools(id, rt.CLITools, sessions),
@@ -598,6 +600,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		Tasks:                   tasks,
 		Events:                  events,
 		Changes:                 changes,
+		Prompts:                 prompts,
 		PluginHost:              a.pluginHost,
 		Engine:                  native,
 		Envs:                    envs,

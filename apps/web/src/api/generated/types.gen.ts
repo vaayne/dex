@@ -1562,6 +1562,26 @@ export type Settings = {
     contextWindow?: number;
 };
 
+export type PromptSummary = {
+    id: string;
+    name: string;
+};
+
+export type PromptList = {
+    prompts: Array<PromptSummary>;
+};
+
+export type PromptInput = {
+    name: string;
+    body: string;
+};
+
+export type Prompt = {
+    id: string;
+    name: string;
+    body: string;
+};
+
 export type ProviderGroup = {
     runtime: string;
     members: Array<string>;
@@ -2803,6 +2823,92 @@ export type AutomationId = string;
 export type SessionId = number;
 
 export type RunnerId = string;
+
+export type ListPromptsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/prompts';
+};
+
+export type ListPromptsResponses = {
+    /**
+     * List saved Prompts
+     */
+    200: PromptList;
+};
+
+export type ListPromptsResponse = ListPromptsResponses[keyof ListPromptsResponses];
+
+export type CreatePromptData = {
+    body: PromptInput;
+    path?: never;
+    query?: never;
+    url: '/api/settings/prompts';
+};
+
+export type CreatePromptResponses = {
+    /**
+     * Create a Prompt
+     */
+    201: Prompt;
+};
+
+export type CreatePromptResponse = CreatePromptResponses[keyof CreatePromptResponses];
+
+export type DeletePromptData = {
+    body?: never;
+    path: {
+        promptId: string;
+    };
+    query?: never;
+    url: '/api/settings/prompts/{promptId}';
+};
+
+export type DeletePromptResponses = {
+    /**
+     * Delete a Prompt
+     */
+    204: void;
+};
+
+export type DeletePromptResponse = DeletePromptResponses[keyof DeletePromptResponses];
+
+export type GetPromptData = {
+    body?: never;
+    path: {
+        promptId: string;
+    };
+    query?: never;
+    url: '/api/settings/prompts/{promptId}';
+};
+
+export type GetPromptResponses = {
+    /**
+     * Read a Prompt
+     */
+    200: Prompt;
+};
+
+export type GetPromptResponse = GetPromptResponses[keyof GetPromptResponses];
+
+export type UpdatePromptData = {
+    body: PromptInput;
+    path: {
+        promptId: string;
+    };
+    query?: never;
+    url: '/api/settings/prompts/{promptId}';
+};
+
+export type UpdatePromptResponses = {
+    /**
+     * Update a Prompt
+     */
+    200: Prompt;
+};
+
+export type UpdatePromptResponse = UpdatePromptResponses[keyof UpdatePromptResponses];
 
 export type ListTasksData = {
     body?: never;

@@ -46,7 +46,7 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   expect(new URL(await browser.url()).pathname).toBe("/settings/general");
 
   const pages = screen.getByRole("navigation", "Settings pages", { exact: true });
-  await expect(pages.getByRole("link")).toHaveCount(4);
+  await expect(pages.getByRole("link")).toHaveCount(5);
   await expect(pages.getByRole("link", "General", { exact: true })).toHaveAttribute("aria-current", "page");
   expect(
     await browser.evaluate(() => {

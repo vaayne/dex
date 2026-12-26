@@ -35,6 +35,7 @@ import {
   withdrawMessageMutation,
   stopSessionCliTaskMutation,
   listModelsOptions,
+  listPromptsOptions,
   listSessionMonitorsOptions,
   listSessionsOptions,
   listBotsOptions,
@@ -354,6 +355,7 @@ function Session({
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
+  const { data: promptList } = useQuery({ ...listPromptsOptions(), enabled: visible });
   const draftState = useComposerDraft(main ? undefined : sessionId);
   const draft = draftState.text;
   const setDraft = draftState.setText;
@@ -837,7 +839,8 @@ function Session({
       });
     } catch (cause) {
       if (!started || retry.get()?.attempt === attempt) {
-        setDraft((current) => (current ? current : previousDraft));
+        if (draftState.literal) draftState.applyPrompt(previousDraft, "");
+        else setDraft((current) => (current ? current : previousDraft));
       }
 
       throw cause;
@@ -1137,6 +1140,7 @@ function Session({
             ) : null
           }
           commands={commands}
+          prompts={promptList?.prompts}
           fix={
             modelReady ? (
               runnerBlock && !settingsPending ? (
@@ -1179,6 +1183,8 @@ function Session({
           onSend={(text, mode) => sendFromComposer(text, mode)}
           onStop={handleStop}
           text={draft}
+          literal={draftState.literal}
+          onExpandPrompt={draftState.applyPrompt}
           onTextChange={setDraft}
         />
       )}

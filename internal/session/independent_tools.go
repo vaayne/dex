@@ -16,7 +16,14 @@ import (
 )
 
 func standaloneSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
-	if c.ParentID.Valid || !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+	if !strings.HasPrefix(c.ChannelKey, sessionPrefix) {
+		return false, nil
+	}
+	return unboundSession(ctx, q, c)
+}
+
+func unboundSession(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
+	if c.ParentID.Valid {
 		return false, nil
 	}
 	owner, err := q.GetSessionOwner(ctx, c.ID)

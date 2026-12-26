@@ -43,6 +43,7 @@ type Config struct {
 	Tasks                   *tasksvc.Service
 	Changes                 *change.Broker
 	Settings                *settings.Service
+	Prompts                 settings.Prompts
 	Bots                    *bot.Service
 	Pairing                 *pairing.Service
 	BindMCPFlowCancellation func(func(string))

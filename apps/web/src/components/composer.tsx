@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { PromptSummary } from "../api/generated/types.gen";
+import { expandPrompt } from "../lib/prompts";
 import { ArrowUp, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
 import { type Attachments } from "../lib/attachments";
 import { hasOpenOverlay, isComposing, isPlainKey } from "../lib/keyboard";
@@ -71,8 +73,11 @@ export function Composer({
   onStop,
   text,
   onTextChange,
+  literal,
+  onExpandPrompt,
   placeholder,
   commands,
+  prompts,
   visible,
 }: {
   /** Actions inside the composer card. */
@@ -91,9 +96,12 @@ export function Composer({
   onStop: () => void;
   text: string;
   onTextChange: (text: string) => void;
+  literal?: boolean;
+  onExpandPrompt?: (text: string, expected: string) => void;
   placeholder: string;
   /** Slash commands that Dex runs locally. */
   commands?: SlashCommand[];
+  prompts?: PromptSummary[];
   visible: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
@@ -119,9 +127,27 @@ export function Composer({
   const [hint, setHint] = useState<{ text: string; for: string }>();
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const command = commands ? parseCommand(text) : undefined;
+  const command = commands && !literal ? parseCommand(text) : undefined;
+  const expansion = useRef<{ request: AbortController; draft: string } | null>(null);
+  const [expanding, setExpanding] = useState(false);
 
-  const menuCommands: SlashChoice[] = commands ?? [];
+  useLayoutEffect(() => {
+    if (expansion.current && (!visible || expansion.current.draft !== text)) {
+      expansion.current.request.abort();
+      expansion.current = null;
+    }
+  }, [text, visible]);
+
+  useLayoutEffect(() => () => expansion.current?.request.abort(), []);
+
+  const menuCommands: SlashChoice[] = [
+    ...(commands ?? []),
+    ...(prompts ?? []).flatMap(({ id, name }) =>
+      findCommand(commands ?? [], name)
+        ? []
+        : [{ name, promptId: id, args: "", help: "Insert saved Prompt" }],
+    ),
+  ];
 
   const exact = command && findCommand(menuCommands, command.name);
 
@@ -191,7 +217,45 @@ export function Composer({
     if (text) element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
   }, [text]);
 
+  async function insertPrompt(picked: SlashChoice) {
+    if (!picked.promptId || !onExpandPrompt || pending || expansion.current) return;
+
+    const request = new AbortController();
+    expansion.current = { request, draft: text };
+    setExpanding(true);
+
+    try {
+      const body = await expandPrompt(
+        { id: picked.promptId, name: picked.name },
+        command?.suffix ?? "",
+        request.signal,
+      );
+
+      if (!request.signal.aborted) {
+        onExpandPrompt(body, text);
+        area.current?.focus();
+      }
+    } catch {
+      if (!request.signal.aborted) {
+        setHint({
+          for: text,
+          text: `Could not insert /${picked.name}. Select a current Prompt and try again.`,
+        });
+      }
+    } finally {
+      if (expansion.current?.request === request) expansion.current = null;
+
+      if (!expansion.current) setExpanding(false);
+    }
+  }
+
   function complete(picked: SlashChoice) {
+    if (picked.promptId) {
+      void insertPrompt(picked);
+
+      return;
+    }
+
     onTextChange(`/${picked.name} `);
     setActive(0);
     area.current?.focus();
@@ -231,7 +295,8 @@ export function Composer({
     if (completes && !exact && highlighted) return complete(highlighted);
 
     if (command) {
-      if (!pending) await runCommand(command.name, command.arg);
+      if (exact?.promptId) await insertPrompt(exact);
+      else if (!pending) await runCommand(command.name, command.arg);
 
       return;
     }
@@ -330,6 +395,7 @@ export function Composer({
           value={text}
           disabled={!!disabledReason}
           onChange={(e) => {
+            expansion.current?.request.abort();
             setDismissed(false);
             setActive(0);
             onTextChange(e.target.value);
@@ -563,9 +629,15 @@ export function Composer({
               type="submit"
               variant="default"
               size="icon-sm"
-              aria-label={command ? "Run command" : sendLabel}
-              title={command ? "Run command (Enter)" : blocked || sendLabel}
-              disabled={command ? pending : !canSend}
+              aria-label={exact?.promptId ? "Insert Prompt" : command ? "Run command" : sendLabel}
+              title={
+                exact?.promptId
+                  ? "Insert Prompt (Enter)"
+                  : command
+                    ? "Run command (Enter)"
+                    : blocked || sendLabel
+              }
+              disabled={command ? pending || expanding : !canSend}
               className={cn(
                 "shrink-0 rounded-xl transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:rounded-full @lg/composer:px-3",
                 // A disabled button is gray, so the accent color always means "you can send".

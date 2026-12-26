@@ -141,3 +141,18 @@ content opens in a bottom sheet. Only the provider list scrolls.
 
 An inactive host window suspends automatic reads. Manual refreshes finish
 after the user closes the panel.
+
+## Saved Prompts
+
+Settings → Prompts manages one library for the workspace. Chat and search
+match command names after `/`. Chat gives built-in names and aliases
+priority. Both surfaces fetch the current body when the Owner selects a
+Prompt. Chat replaces the command and keeps the suffix. Search adds the body
+to the current chat draft, or to the selected Bot's Main draft. Expanded text
+stays editable and a leading slash is literal.
+
+The control stream refreshes Prompt summaries after Settings or Agent edits.
+Bodies stay in the control database. Agent access requires a live direct Owner
+input in Main or an ordinary Session. Task delivery, child, Dream, Automation
+and Event sessions cannot access the library. Write tools require an explicit
+request in the current Owner message.

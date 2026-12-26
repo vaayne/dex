@@ -8,6 +8,7 @@ const workspacePages = [
   { to: "/automations", label: "Automations", Icon: Clock },
   { to: "/integrations", label: "Integrations", Icon: Plug },
   { to: "/settings/general", label: "Settings", Icon: Settings },
+  { to: "/settings/prompts", label: "Prompts", Icon: Settings },
 ] as const;
 
 export function workspaceMatches(query: string) {

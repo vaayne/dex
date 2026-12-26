@@ -33,7 +33,7 @@ export function instructionChanges(draft: InstructionDraft | null, saved: Instru
 
 type Notice = { id: number; text: string };
 
-type ComposerDraft = { text: string; files: DraftFile[] };
+type ComposerDraft = { text: string; files: DraftFile[]; literal?: boolean };
 
 const emptyComposer: ComposerDraft = { text: "", files: [] };
 
@@ -58,6 +58,8 @@ export type ComposerRetryHandle = {
 export type ComposerDraftHandle = {
   key: string;
   text: string;
+  literal: boolean;
+  applyPrompt: (text: string, expected?: string) => void;
   files: DraftFile[];
   setText: Dispatch<SetStateAction<string>>;
   setFiles: Dispatch<SetStateAction<DraftFile[]>>;
@@ -105,6 +107,19 @@ export function useInstructionDrafts() {
 
 const emptyDrafts: Record<string, InstructionDraft | null> = {};
 
+export function usePromptDraft() {
+  const state = useContext(AppContext);
+
+  if (!state) throw new Error("usePromptDraft needs an AppProvider.");
+
+  return (botId: string, sessionId: number | undefined, text: string) =>
+    state.setComposer(composerKey(botId, sessionId), (current) => ({
+      ...current,
+      text: current.text.trim() ? `${current.text}\n\n${text}` : text,
+      literal: true,
+    }));
+}
+
 export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
   const state = useContext(AppContext);
 
@@ -115,7 +130,11 @@ export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
   const draft = state.composers[key] ?? emptyComposer;
 
   const setText: Dispatch<SetStateAction<string>> = (value) =>
-    state.setComposer(key, (current) => ({ ...current, text: resolveText(value, current.text) }));
+    state.setComposer(key, (current) => {
+      const text = resolveText(value, current.text);
+
+      return { ...current, text, literal: current.literal && text !== "" };
+    });
 
   const setFiles: Dispatch<SetStateAction<DraftFile[]>> = (value) =>
     state.setComposer(key, (current) => ({ ...current, files: resolveFiles(value, current.files) }));
@@ -123,6 +142,11 @@ export function useComposerDraft(sessionId?: number): ComposerDraftHandle {
   return {
     key,
     text: draft.text,
+    literal: !!draft.literal,
+    applyPrompt: (text, expected) =>
+      state.setComposer(key, (current) =>
+        expected === undefined || current.text === expected ? { ...current, text, literal: true } : current,
+      ),
     files: draft.files,
     setText,
     setFiles,
