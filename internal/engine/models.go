@@ -275,6 +275,23 @@ func (c *Catalog) ModelReady(provider string) error {
 	return nil
 }
 
+// AwaitingRunnerDiscovery distinguishes a missing catalog during a disconnect
+// from a completed catalog that excludes the requested model.
+func (c *Catalog) AwaitingRunnerDiscovery(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	reg := c.custom[id]
+	if reg == nil || !reg.settings.remoteCLI() {
+		return false
+	}
+	select {
+	case <-reg.discovery.done:
+		return reg.discovery.runnerOffline
+	default:
+		return true
+	}
+}
+
 // WaitProvider waits for the current provider registration to finish discovery.
 func (c *Catalog) WaitProvider(ctx context.Context, id string) error {
 	c.mu.Lock()

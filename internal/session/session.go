@@ -1031,6 +1031,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	case input.CLI && current.WhenBusy == "steer":
 		input.WhenBusy = "followUp"
 	}
+	// The first check runs before preparation. Later checks can run inside
+	// the native commit, where a network quota probe would hold the writer.
+	providersChecked := false
 	input.BeforeAdmission = func(ctx context.Context) error {
 		if eventModelErr != nil {
 			return eventModelErr
@@ -1047,7 +1050,11 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		}
 		var runnerErr error
 		if input.CLI {
-			runnerErr = s.checkCLIRunners(ctx, p.BotID, options, current.CreatedAt)
+			runnerErr = s.checkCLIWorkdir(ctx, p.BotID, options.RunnerID, options.CLIRunnerID, current.CreatedAt)
+			if runnerErr == nil && !providersChecked {
+				runnerErr = s.checkCLIProviders(ctx, p.BotID, options, current.CreatedAt)
+				providersChecked = runnerErr == nil
+			}
 		} else if options.RunnerID != runner.LocalID {
 			// An explicit, paired Machine must wait too. Unpaired environments
 			// keep their normal tool and configuration errors.

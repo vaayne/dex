@@ -190,8 +190,12 @@ CLI in a separate directory and requires the Dex MCP bridge. A missing bridge
 blocks the turn.
 
 Before native admission, a new CLI input waits in control storage if the
-workdir Machine is offline or all provider Machines are offline. An online
-group member can still take the turn. Reconnection triggers admission with
+workdir Machine is offline or only an offline provider can take the turn.
+An online group member must support the selected model and thinking level
+and pass the quota check. A known model or thinking level mismatch cannot
+justify waiting for a disconnected member. If discovery could not run
+because the Machine was offline, Dex checks again after reconnection.
+Reconnection triggers admission with
 the same request ID. Stop and withdrawal still apply to waiting inputs.
 A paired Machine selected explicitly for API chat also waits. A new pairing
 cannot receive work queued for the previous Machine. The chat shows one

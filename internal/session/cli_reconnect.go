@@ -35,6 +35,16 @@ func checkRunnerPairing(ctx context.Context, q *sqlc.Queries, workdir, provider 
 	return err
 }
 
+func (s *Service) checkCLIWorkdir(ctx context.Context, botID, workdir, provider string, createdAt int64) error {
+	if err := checkRunnerPairing(ctx, s.q, workdir, provider, createdAt); err != nil {
+		return err
+	}
+	if s.engine.RunnerOffline(ctx, botID, workdir) {
+		return outbound.ErrOffline
+	}
+	return nil
+}
+
 func (s *Service) waitingForRunner(c Session) bool {
 	s.coordinationMu.Lock()
 	defer s.coordinationMu.Unlock()
@@ -56,7 +66,7 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 	waiting := &s.sessionGate(id).turnOffline
 	defer s.showRunnerWait(id, waiting, false)
 	target := request.Target
-	options := engine.Options{Model: target.Model, RunnerID: target.RunnerID, CLIRunnerID: cmp.Or(target.CliRunnerID, target.RunnerID)}
+	provider := cmp.Or(target.CliRunnerID, target.RunnerID)
 	for delay := initialRetry; ctx.Err() == nil; delay = min(delay*2, 30*time.Second) {
 		s.coordinationMu.Lock()
 		if s.runnerOnline == nil {
@@ -64,7 +74,7 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 		}
 		online := s.runnerOnline
 		s.coordinationMu.Unlock()
-		err := s.checkCLIRunners(ctx, request.Ref.BotID, options, turn.source.CreatedAt)
+		err := s.checkCLIWorkdir(ctx, request.Ref.BotID, target.RunnerID, provider, turn.source.CreatedAt)
 		if err == nil {
 			answer, failure, offline := s.promptCLITurn(ctx, request, turn, stream, anchor)
 			if !offline {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -21,30 +22,40 @@ type cliProviderGroup struct {
 	providers []sqlc.Provider
 }
 
-// Keep new inputs in control storage until the workdir and at least one
-// provider Runner are online. The turn still owns model and quota selection.
-func (s *Service) checkCLIRunners(ctx context.Context, botID string, options engine.Options, createdAt int64) error {
-	if err := checkRunnerPairing(ctx, s.q, options.RunnerID, options.CLIRunnerID, createdAt); err != nil {
-		return err
+// Only probe quotas before admission when a disconnect can change the decision.
+// If no member can ever serve this input, let normal selection report the error.
+func (s *Service) checkCLIProviders(ctx context.Context, botID string, options engine.Options, createdAt int64) error {
+	target := engine.CLITarget{Model: options.Model, RunnerID: options.RunnerID, CliRunnerID: options.CLIRunnerID, ThinkingLevel: options.ThinkingLevel}
+	_, group, err := s.cliSelection(ctx, target)
+	if errors.Is(err, errCLINotRun) {
+		return fmt.Errorf("%w: %s", engine.ErrInvalidInput, cliNotRun)
 	}
-	if s.engine.RunnerOffline(ctx, botID, options.RunnerID) {
-		return outbound.ErrOffline
-	}
-	if options.CLIRunnerID == options.RunnerID || !s.engine.RunnerOffline(ctx, botID, options.CLIRunnerID) {
-		return nil
-	}
-	_, group, err := s.cliSelection(ctx, engine.CLITarget{Model: options.Model, CliRunnerID: options.CLIRunnerID})
 	if err != nil {
 		return err
 	}
-	if group != nil {
-		for _, member := range group.providers {
-			if !s.engine.RunnerOffline(ctx, botID, cliRunnerID(member)) {
-				return nil
-			}
+	if group == nil {
+		if s.engine.RunnerOffline(ctx, botID, options.CLIRunnerID) {
+			return outbound.ErrOffline
 		}
+		return nil
 	}
-	return outbound.ErrOffline
+	if !slices.ContainsFunc(group.providers, func(p sqlc.Provider) bool {
+		return s.engine.RunnerOffline(ctx, botID, cliRunnerID(p))
+	}) {
+		return nil
+	}
+	var waiting bool
+	for _, member := range group.providers {
+		reason, offline := s.cliMemberStatus(ctx, botID, member, group.ProviderGroup, target, createdAt)
+		if !offline && reason == "" {
+			return nil
+		}
+		waiting = waiting || offline
+	}
+	if waiting {
+		return outbound.ErrOffline
+	}
+	return nil
 }
 
 func (s *Service) cliSelection(ctx context.Context, target engine.CLITarget) (sqlc.Provider, *cliProviderGroup, error) {
@@ -140,16 +151,12 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 			continue
 		}
 		seen[id] = true
-		if s.engine.RunnerOffline(ctx, request.Ref.BotID, cliRunnerID(member)) {
+		reason, waiting := s.cliMemberStatus(ctx, request.Ref.BotID, member, group.ProviderGroup, target, turn.source.CreatedAt)
+		if waiting {
 			disconnected = true
 			continue
 		}
-		if err := s.engine.Catalog.WaitProvider(ctx, id); err != nil {
-			disconnected = disconnected || errors.Is(err, outbound.ErrOffline)
-			reasons = append(reasons, id+": "+err.Error())
-			continue
-		}
-		if reason := s.cliMemberUnavailable(ctx, member, group.ProviderGroup, target); reason != "" {
+		if reason != "" {
 			reasons = append(reasons, id+": "+reason)
 			continue
 		}
@@ -215,21 +222,45 @@ func (s *Service) cliBindingProvider(ctx context.Context, selected sqlc.Provider
 	return selected
 }
 
-func (s *Service) cliMemberUnavailable(ctx context.Context, p sqlc.Provider, group db.ProviderGroup, target engine.CLITarget) string {
+// An offline member can justify waiting only if its known configuration
+// supports this turn. A cold Runner can still have no discovery result.
+func (s *Service) cliMemberStatus(ctx context.Context, botID string, p sqlc.Provider, group db.ProviderGroup, target engine.CLITarget, createdAt int64) (reason string, offline bool) {
 	catalog := s.engine.Catalog
 	if p.Api != "oar" || p.Args != group.Runtime || !catalog.IsCLI(p.ID) {
-		return "provider does not use the group runtime"
+		return "provider does not use the group runtime", false
+	}
+	// The selected Machine was checked with the workdir. A different group
+	// member can lose its enrollment while the turn waits for its Runner.
+	machine := cliRunnerID(p)
+	if machine != target.CliRunnerID {
+		if err := checkRunnerPairing(ctx, s.q, machine, machine, createdAt); err != nil {
+			if errors.Is(err, errRunnerPairingChanged) {
+				return err.Error(), false
+			}
+			return "could not check Runner pairing", false
+		}
+	}
+	offline = s.engine.RunnerOffline(ctx, botID, machine)
+	if offline {
+		if catalog.AwaitingRunnerDiscovery(p.ID) {
+			return "", true
+		}
+	} else if err := catalog.WaitProvider(ctx, p.ID); err != nil {
+		return err.Error(), errors.Is(err, outbound.ErrOffline)
 	}
 	if reason := catalog.Failure(p.ID); reason != "" {
-		return reason
+		return reason, false
 	}
 	model := catalog.Models.GetModel(p.ID, target.Model.ModelID)
 	if model == nil {
-		return "selected model is unavailable"
+		return "selected model is unavailable", false
 	}
 	if effort := target.ThinkingLevel; effort != "" && !slices.Contains(ai.GetSupportedThinkingLevels(model), ai.ModelThinkingLevel(effort)) {
-		return "selected thinking level is unavailable"
+		return "selected thinking level is unavailable", false
+	}
+	if offline {
+		return "", true
 	}
 	quota, _ := catalog.ReadQuota(ctx, p.ID, "", "current")
-	return quota.Blocked(time.Now(), group.Threshold)
+	return quota.Blocked(time.Now(), group.Threshold), false
 }
