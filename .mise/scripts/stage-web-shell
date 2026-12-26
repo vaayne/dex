@@ -111,25 +111,40 @@ function resolveTranscriptAssets(dir) {
 }
 
 function injectHeadHints(html, assets) {
-  if (!assets) return html;
+  let out = html;
+
+  // Ensure relative NSGo asset URLs (app.*.wasm, nsgo.*.js, manifest.webmanifest,
+  // icon.*.png) and document.baseURI resolve from "/" on nested SPA reloads
+  // such as /b/default or /board/T-1.
+  if (!/<base\b/i.test(out)) {
+    const headOpen = out.match(/<head(?:\s[^>]*)?>/i);
+    if (headOpen) {
+      const idx = headOpen.index + headOpen[0].length;
+      out = `${out.slice(0, idx)}\n<base href="/">` + out.slice(idx);
+    } else {
+      out = `<base href="/">\n${out}`;
+    }
+  }
+
+  if (!assets) return out;
   const tags = [];
-  if (assets.docCss && !html.includes(assets.docCss)) {
+  if (assets.docCss && !out.includes(assets.docCss)) {
     tags.push(`<link rel="stylesheet" href="${assets.docCss}">`);
   }
-  if (assets.entryCss && !html.includes(assets.entryCss)) {
+  if (assets.entryCss && !out.includes(assets.entryCss)) {
     tags.push(`<link rel="preload" href="${assets.entryCss}" as="style">`);
     tags.push(`<meta name="dex-transcript-css" content="${assets.entryCss}">`);
   }
-  if (assets.entryJs && !html.includes(assets.entryJs)) {
+  if (assets.entryJs && !out.includes(assets.entryJs)) {
     tags.push(`<link rel="modulepreload" href="${assets.entryJs}" fetchpriority="high">`);
     tags.push(`<meta name="dex-transcript-entry" content="${assets.entryJs}">`);
   }
-  if (tags.length === 0) return html;
+  if (tags.length === 0) return out;
   const injection = `${tags.join("\n")}\n`;
-  if (html.includes("</head>")) {
-    return html.replace("</head>", `${injection}</head>`);
+  if (/<\/head>/i.test(out)) {
+    return out.replace(/<\/head>/i, (match) => `${injection}${match}`);
   }
-  return injection + html;
+  return injection + out;
 }
 
 function cleanOutDir(dir) {
