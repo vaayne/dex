@@ -29,7 +29,9 @@ and Settings. The tab bar has its own row below the page scroll area. Board
 shows the attention count, with a limit of 99+ in the badge. Settings shows
 a dot for provider errors. Open overlays and the soft keyboard hide the tabs.
 Use the header Back link from a subpage. Search on Bots finds Bot names and
-Session titles across the workspace. Open CLI quota from the Bots page.
+Session titles across the workspace. The Bot list starts directly
+below the filter. On phones, open Settings and select Providers to see
+CLI usage. The Providers row shows a dot for provider errors only.
 
 At 40 rem and above, the sidebar or its rail provides workspace navigation.
 The rail opens a drawer when the sidebar is unavailable. The Settings entry
@@ -150,8 +152,9 @@ The page keeps Used or Left across opens. Both modes use the used percentage
 for warnings. The sidebar shows up to two periods and uses all pools for
 its alert. The details keep each pool name and show the period separately.
 When a window resets or a check fails, cached values carry an approximation
-mark. The desktop panel opens beside the quota button. Below 40 rem, the same
-content opens in a bottom sheet. Only the provider list scrolls.
+mark. The sidebar button opens the quota panel. Only the provider list
+scrolls. Below 40 rem, the Providers page shows usage in each supported
+provider row. Open the provider to see all usage windows.
 
 An inactive host window suspends automatic reads. Manual refreshes finish
 after the user closes the panel.

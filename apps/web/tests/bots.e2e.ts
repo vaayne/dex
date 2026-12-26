@@ -1,7 +1,18 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rmdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { createBot } from "../src/api/generated/sdk.gen";
+import {
+  createBot,
+  createBotSession,
+  deleteTelegram,
+  listBots,
+  sendMessage,
+  setTelegram,
+} from "../src/api/generated/sdk.gen";
 
 test("creates, renames, and permanently deletes a Bot after approval", async ({ app, browser, screen }) => {
   // Given Dex opens the default Bot and an owner can ask a Bot to delete another.
@@ -56,4 +67,108 @@ test("creates, renames, and permanently deletes a Bot after approval", async ({ 
 
   await app.open(created);
   await expect(screen.getByRole("heading", "Bot not found", { exact: true })).toBeVisible();
+});
+
+test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, screen }) => {
+  // Given a phone workspace with a Bot connected to the local Telegram fixture.
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
+  });
+  await browser.setViewport({ width: 390, height: 844 });
+  await browser.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await app.open("/bots");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Activity fixture", provider: "faux", modelId: "tool", avatar: "bloub:plush:yoshi" },
+    throwOnError: true,
+  });
+
+  const path = { botId: bot.id };
+  const botHref = `/b/${bot.id}`;
+
+  const row = browser.locator(`ul[aria-label="Bots"] a[href="${botHref}"]`);
+  const avatar = browser.locator(`ul[aria-label="Bots"] a[href="${botHref}"] [data-avatar-state]`);
+
+  const readActivity = async () => {
+    const { data } = await listBots({ client, throwOnError: true });
+
+    return data.bots.find(({ id }) => id === bot.id)?.activity;
+  };
+
+  const gate = await mkdtemp(join(tmpdir(), "dex-bots-activity-"));
+
+  try {
+    await setTelegram({
+      client,
+      path,
+      body: { token: "457:channelFixture", allowedUsers: [42] },
+      throwOnError: true,
+    });
+    await expect.poll(async () => (await readActivity())?.runningChannels).toBe(1);
+    expect((await readActivity())?.activeSessions).toBe(0);
+    await app.open("/bots");
+    await expect(screen.getByRole("searchbox", "Search bots")).toBeVisible();
+    await expect(browser.locator('div:has(> input[type="search"]) + ul[aria-label="Bots"]')).toBeVisible();
+
+    // A connected channel can stay idle. The name is centered beside the static avatar.
+    await expect(avatar).toHaveAttribute("data-avatar-state", "idle");
+    await expect(avatar).toHaveAttribute("data-avatar-animated", "false");
+    await expect(row).not.toContainText("running channel");
+    const { y, height } = (await row.boundingBox())!;
+    const label = (await row.getByText(bot.name, { exact: true }).boundingBox())!;
+    expect(height).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(y + height / 2 - (label.y + label.height / 2))).toBeLessThanOrEqual(1);
+
+    // When a real Session starts, the avatar animates and its status stays available to screen readers.
+    const { data: session } = await createBotSession({ client, path, throwOnError: true });
+    await sendMessage({
+      client,
+      path: { ...path, sessionId: session.id },
+      body: {
+        id: randomUUID(),
+        text: `bash ${JSON.stringify({ command: `deadline=$((SECONDS+60)); while test -d '${gate}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done` })}`,
+      },
+      throwOnError: true,
+    });
+    await expect.poll(async () => (await readActivity())?.activeSessions).toBe(1);
+    await expect(avatar).toHaveAttribute("data-avatar-state", "thinking");
+    await expect(avatar).toHaveAttribute("data-avatar-animated", "true");
+    await expect(screen.getByRole("link", "Activity fixture, Running", { exact: true })).toBeVisible();
+    await expect(row).not.toContainText("active session");
+    await expect(row.getByRole("status")).toHaveCount(0);
+    await app.screenshot("bots-phone-light-active");
+    await browser.emulateMedia({ colorScheme: "dark" });
+    await expect(browser.locator("html.dark")).toHaveCount(1);
+    await app.screenshot("bots-phone-dark-active");
+
+    await browser.emulateMedia({ reducedMotion: "reduce" });
+    await expect(avatar).toHaveAttribute("data-avatar-animated", "false");
+    await expect(avatar).toHaveAttribute("data-avatar-state", "thinking");
+    await browser.emulateMedia({ reducedMotion: "no-preference" });
+    await expect(avatar).toHaveAttribute("data-avatar-animated", "true");
+
+    // Then the same open list goes idle after the Session settles while Telegram stays connected.
+    await rmdir(gate);
+    await expect.poll(async () => (await readActivity())?.activeSessions).toBe(0);
+    expect((await readActivity())?.runningChannels).toBe(1);
+    await expect(avatar).toHaveAttribute("data-avatar-state", "idle");
+    await expect(avatar).toHaveAttribute("data-avatar-animated", "false");
+    await expect(row.getByRole("img", { name: /unread/ })).toHaveCount(0);
+    await app.screenshot("bots-phone-dark-idle-channel");
+
+    // The filter and touch link still work. Desktop still shows the channel detail.
+    const filter = screen.getByRole("searchbox", "Search bots");
+    await filter.fill("tool");
+    await expect(row).not.toContainText("tool");
+    await row.tap();
+    await expect(browser).toHaveURL(botHref);
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/bots");
+    await expect(row).toContainText("1 running channel");
+  } finally {
+    await rmdir(gate).catch(() => undefined);
+    await deleteTelegram({ client, path, throwOnError: true });
+  }
 });
