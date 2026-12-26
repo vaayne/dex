@@ -228,6 +228,16 @@ func requireQueuedCLI(t *testing.T, conn *sql.DB, request string) {
 	}
 }
 
+func waitForOfflineCLIProvider(t *testing.T, d *dex, sid int64) {
+	t.Helper()
+	// The local workdir is online. Only the provider check can put the Session offline.
+	eventually(t, "Session waiting for the CLI provider Runner", func() (bool, any) {
+		var detail api.Session
+		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", sid), nil, &detail)
+		return detail.Activity != nil && detail.Activity.State == api.SessionActivityStateOffline, detail.Activity
+	})
+}
+
 func TestUserQueuesTaskWhileCLIProviderRunnerIsOffline(t *testing.T) {
 	t.Parallel()
 	// Given a local workdir and a CLI provider on a disconnected Machine.
@@ -246,12 +256,7 @@ func TestUserQueuesTaskWhileCLIProviderRunnerIsOffline(t *testing.T) {
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Reconnect delivery", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
 	sid := *task.ResponsibleSessionId
-	// The local workdir is online. Only the provider check can put this assignment offline.
-	eventually(t, "assignment waiting for the CLI provider Runner", func() (bool, any) {
-		var detail api.Session
-		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", sid), nil, &detail)
-		return detail.Activity != nil && detail.Activity.State == api.SessionActivityStateOffline, detail.Activity
-	})
+	waitForOfflineCLIProvider(t, d, sid)
 	for _, note := range []string{"First note", "Second note"} {
 		d.must(t, http.MethodPost, "/api/tasks/"+task.Key+"/entries", map[string]string{"content": note}, nil, http.StatusCreated)
 	}
@@ -449,9 +454,12 @@ func TestUserResumesWhenRunnerDisconnectsBeforeCLIInput(t *testing.T) {
 
 func TestUserRecoversChildAndMainWakeAfterProviderReconnect(t *testing.T) {
 	t.Parallel()
+	// Given a Parent and Main with local workdirs and the same remote CLI provider.
 	d := startDex(t, t.TempDir(), "")
 	m := enrollMachine(t, d)
-	configureMachineDexOAR(t, m, nil)
+	// Each session.input can contain multiple lines.
+	const separator = "\x1e"
+	configureMachineDexOAR(t, m, map[string]string{"FIXTURE_PROMPT_SEPARATOR": separator})
 	m.connect(d)
 	saveMachineCLI(t, d, m, machineCLIInput(m))
 	main := d.mainSession(t)
@@ -464,6 +472,7 @@ func TestUserRecoversChildAndMainWakeAfterProviderReconnect(t *testing.T) {
 	for _, sid := range []int64{parent, main} {
 		d.must(t, http.MethodPut, sessionPath(sid, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
 	}
+	// When the provider goes offline, a Child finishes and a Task stops.
 	m.disconnect()
 	m.waitOnline(d, false)
 	gate.open()
@@ -476,21 +485,43 @@ func TestUserRecoversChildAndMainWakeAfterProviderReconnect(t *testing.T) {
 		e2 := conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id=? AND source='wake' AND id LIKE 'task-attention:%:stopped:%'`, main).Scan(&wake)
 		return e1 == nil && e2 == nil, []error{e1, e2}
 	})
-	for sid, request := range map[int64]string{parent: result, main: wake} {
-		follow := d.send(t, sid, "next")
-		requireQueuedCLI(t, conn, request)
-		requireQueuedCLI(t, conn, follow)
-		t.Logf("offline session=%d request=%s pending, admitted=false, claims=0", sid, request)
+	inputs := []struct {
+		name            string
+		sid             int64
+		request, follow string
+	}{
+		{name: "Child", sid: parent, request: result},
+		{name: "Main", sid: main, request: wake},
 	}
+	for i := range inputs {
+		input := &inputs[i]
+		waitForOfflineCLIProvider(t, d, input.sid)
+		input.follow = d.send(t, input.sid, "follow up after "+input.name)
+		requireQueuedCLI(t, conn, input.request)
+		requireQueuedCLI(t, conn, input.follow)
+	}
+
+	// Then each Session receives the original system input once, before its follow-up.
 	m.connectWithInfo(d, outbound.Ready{CLIHostKey: "test-machine", CLIMCPCommand: "dex-agent", CLIMCPURL: d.srv.URL + engine.CLIMCPPath})
 	waitQuiet(t, conn)
-	for _, request := range []string{result, wake} {
-		waitResultSubmission(t, conn, request, "done")
-		claims := count(t, conn, `SELECT count(*) FROM cli_attempts WHERE submission_id=? AND answer IS NOT NULL`, request)
-		if claims != 1 {
-			t.Fatalf("claims=%d", claims)
-		}
-		t.Logf("online request=%s done claims=1", request)
+	for _, input := range inputs {
+		t.Run(input.name, func(t *testing.T) {
+			first := waitResultSubmission(t, conn, input.request, "done")
+			second := waitResultSubmission(t, conn, input.follow, "done")
+			answered := count(t, conn, `SELECT count(*) FROM cli_attempts WHERE submission_id IN (?, ?) AND answer IS NOT NULL`, input.request, input.follow)
+			if answered != 2 {
+				t.Fatalf("answered CLI receipts = %d, want 2", answered)
+			}
+			log := waitTaskFile(t, filepath.Join(readCLIBinding(t, d, input.sid).Cwd, "cli-prompts"))
+			prompts := strings.Split(strings.TrimSuffix(log, separator), separator)
+			if len(prompts) != 2 {
+				t.Fatalf("Session %d received %d prompts, want 2", input.sid, len(prompts))
+			}
+			if first.content == "" || strings.Count(prompts[0], first.content) != 1 || prompts[1] != second.content {
+				t.Fatalf("expected original input then follow-up, got %q", prompts)
+			}
+			t.Logf("Session %d received %d prompts in order for %s and %s", input.sid, len(prompts), input.request, input.follow)
+		})
 	}
 }
 

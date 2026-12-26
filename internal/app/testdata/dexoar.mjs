@@ -132,7 +132,7 @@ rl.on("line", (line) => {
       const text = String(p.text ?? "");
       const captureDir = captureBase ? path.join(captureBase, text) : active.cwd;
       fs.mkdirSync(captureDir, { recursive: true });
-      fs.appendFileSync(path.join(captureDir, "cli-prompts"), `${text}\n`);
+      fs.appendFileSync(path.join(captureDir, "cli-prompts"), text + (process.env.FIXTURE_PROMPT_SEPARATOR ?? "\n"));
       if (fs.existsSync(path.join(captureDir, "cli-capture-mcp"))) {
         writeText(path.join(captureDir, "cli-session-id"), active.sessionId);
         writeText(path.join(captureDir, "cli-mcp"), JSON.stringify(active.mcpServers ?? []));
