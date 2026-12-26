@@ -17,6 +17,20 @@ import (
 	"github.com/vaayne/dex/internal/apitypes"
 )
 
+// DesktopHotKey reports the registration status of a global macOS shortcut.
+type DesktopHotKey struct {
+	Action   string
+	Shortcut string
+	State    string
+}
+
+// DesktopProps configures macOS-only app settings rendered inside General Settings.
+type DesktopProps struct {
+	LaunchAtLogin      func() bool
+	OnSetLaunchAtLogin func(bool)
+	HotKeys            func() []DesktopHotKey
+}
+
 // Props configures the native Settings pages.
 type Props struct {
 	Appearance          func() core.Appearance
@@ -27,6 +41,7 @@ type Props struct {
 	OnSwitchWorkspace   func()
 	WorkspaceTitle      func() string
 	WorkspaceSubtitle   func() string
+	Desktop             *DesktopProps
 	Settings            func() *apitypes.Settings
 	Models              func() []apitypes.Model
 	DefaultBot          func() *apitypes.Bot
@@ -115,6 +130,290 @@ func hairlineDivider(cx *core.Scope) core.Node {
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Border()}
+		},
+	}
+}
+
+func settingsSectionBlock(cx *core.Scope, sizes tokens.Sizes, title, caption string, body core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	header := []core.Node{
+		core.Text{
+			Content:   title,
+			Role:      core.RoleHeader,
+			Style:     core.Style{FontSize: sizes.Title, FontWeight: sizes.WeightTitle},
+			StyleFunc: ui.Colored(colors.Text),
+		},
+	}
+	if caption != "" {
+		header = append(header, core.Text{
+			Content:   caption,
+			Style:     core.Style{FontSize: sizes.Detail},
+			StyleFunc: ui.Colored(colors.Muted),
+		})
+	}
+	return core.View{
+		Style: core.Style{Gap: 12},
+		Children: []core.Node{
+			core.View{Style: core.Style{Gap: 4}, Children: header},
+			body,
+		},
+	}
+}
+
+func settingsRow(cx *core.Scope, sizes tokens.Sizes, label, hint string, control core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	textChildren := []core.Node{
+		core.Text{
+			Content:   label,
+			Style:     core.Style{FontSize: sizes.Detail, FontWeight: ui.Medium},
+			StyleFunc: ui.Colored(colors.Text),
+		},
+	}
+	if hint != "" {
+		textChildren = append(textChildren, core.Text{
+			Content:   hint,
+			Style:     core.Style{FontSize: sizes.Caption},
+			StyleFunc: ui.Colored(colors.Muted),
+		})
+	}
+	return core.View{
+		Style: core.Style{
+			Direction:      core.Row,
+			Wrap:           core.Wrap,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifySpaceBetween,
+			Gap:            12,
+			Padding:        core.Symmetric(12, 16),
+		},
+		Children: []core.Node{
+			core.View{
+				Style:    ui.FillRest.Merge(core.Style{MinWidth: core.Pt(160), Gap: 2}),
+				Children: textChildren,
+			},
+			control,
+		},
+	}
+}
+
+func settingsBadge(cx *core.Scope, sizes tokens.Sizes, label string, tone string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{
+			Padding:      core.Symmetric(2, 8),
+			CornerRadius: sizes.RadiusPill,
+			FlexShrink:   core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			switch tone {
+			case "warn":
+				return core.Style{Background: ui.Alpha(colors.Warn(), 0.14)}
+			case "danger":
+				return core.Style{Background: ui.Alpha(colors.Danger(), 0.14)}
+			case "up":
+				return core.Style{Background: ui.Alpha(colors.Up(), 0.14)}
+			case "info":
+				return core.Style{Background: ui.Alpha(colors.Info(), 0.14)}
+			default:
+				return core.Style{Background: ui.Alpha(colors.Text(), 0.08)}
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: label,
+				Style:   core.Style{FontSize: sizes.Caption, FontWeight: ui.Medium},
+				StyleFunc: func() core.Style {
+					switch tone {
+					case "warn":
+						return core.Style{Color: colors.Warn()}
+					case "danger":
+						return core.Style{Color: colors.Danger()}
+					case "up":
+						return core.Style{Color: colors.Up()}
+					case "info":
+						return core.Style{Color: colors.Info()}
+					default:
+						return core.Style{Color: colors.Muted()}
+					}
+				},
+			},
+		},
+	}
+}
+
+func settingsNote(cx *core.Scope, sizes tokens.Sizes, text string, warn bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{
+			Padding:      core.Symmetric(12, 16),
+			CornerRadius: sizes.RadiusRow,
+		},
+		StyleFunc: func() core.Style {
+			if warn {
+				return core.Style{Background: ui.Alpha(colors.Warn(), 0.14)}
+			}
+			return core.Style{Background: ui.Alpha(colors.Text(), 0.06)}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: text,
+				Style:   core.Style{FontSize: sizes.Caption},
+				StyleFunc: func() core.Style {
+					if warn {
+						return core.Style{Color: colors.Text()}
+					}
+					return core.Style{Color: colors.Muted()}
+				},
+			},
+		},
+	}
+}
+
+func settingsShortcutBadge(cx *core.Scope, sizes tokens.Sizes, keys string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{
+			Padding:      core.Symmetric(2, 6),
+			CornerRadius: sizes.RadiusRow,
+			BorderWidth:  1,
+			FlexShrink:   core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Background:  colors.Surface(),
+				BorderColor: colors.Border(),
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content:   keys,
+				Style:     core.Style{FontSize: sizes.Caption, FontWeight: ui.Medium},
+				StyleFunc: ui.Colored(colors.Text),
+			},
+		},
+	}
+}
+
+func settingsTabBar(cx *core.Scope, sizes tokens.Sizes, activePath string, isMobile func() bool, providerErrors func() int, onOpenPath func(string)) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{
+		When: func() bool { return !isMobile() },
+		Then: func(cx *core.Scope) core.Node {
+			tabs := make([]core.Node, 0, len(globalSettingsTabs))
+			for _, tab := range globalSettingsTabs {
+				t := tab
+				isCurrent := t.path == activePath
+				tabChildren := []core.Node{
+					core.Text{
+						Content: t.label(cx),
+						Style:   core.Style{FontSize: sizes.Detail},
+						StyleFunc: func() core.Style {
+							if isCurrent {
+								return core.Style{Color: colors.Text(), FontWeight: ui.Semibold}
+							}
+							return core.Style{Color: colors.Muted(), FontWeight: ui.Medium}
+						},
+					},
+				}
+				if t.path == "/settings/providers" {
+					tabChildren = append(tabChildren, core.Show{
+						When: func() bool { return providerErrors() > 0 },
+						Then: providerErrorDot,
+					})
+				}
+				tabs = append(tabs, core.View{
+					Role:   core.RoleButton,
+					TestID: t.testID,
+					Style: core.Style{
+						Direction:  core.Row,
+						AlignItems: core.AlignCenter,
+						Gap:        8,
+						MinHeight:  core.Pt(36),
+						Padding:    core.Symmetric(6, 8),
+					},
+					StyleFunc: func() core.Style {
+						if isCurrent {
+							return core.Style{
+								Borders:     core.Edges{Bottom: 2},
+								BorderColor: colors.Accent(),
+							}
+						}
+						return core.Style{
+							Borders:     core.Edges{Bottom: 2},
+							BorderColor: 0,
+							Hover:       &core.Style{Background: colors.Hover()},
+						}
+					},
+					OnPress: func(core.PressEvent) {
+						if !isCurrent && onOpenPath != nil {
+							onOpenPath(t.path)
+						}
+					},
+					Children: tabChildren,
+				})
+			}
+			return core.View{
+				TestID: "settings-tab-bar",
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        4,
+					Borders:    core.Edges{Bottom: 1},
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColor: colors.Border()}
+				},
+				Children: tabs,
+			}
+		},
+	}
+}
+
+func settingsPageLayout(cx *core.Scope, sizes tokens.Sizes, testID, activePath, title string, isMobile func() bool, providerErrors func() int, onOpenPath func(string), actions core.Node, body ...core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	headerChildren := []core.Node{
+		core.Text{
+			Content:            title,
+			Role:               core.RoleHeader,
+			AccessibilityLevel: func() int { return 1 },
+			Style:              core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle, FlexGrow: 1},
+			StyleFunc:          ui.Colored(colors.Text),
+		},
+	}
+	if actions != nil {
+		headerChildren = append(headerChildren, actions)
+	}
+	children := []core.Node{
+		core.Show{
+			When: func() bool { return !isMobile() },
+			Then: func(_ *core.Scope) core.Node {
+				return core.View{
+					Style: core.Style{
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Gap:            12,
+					},
+					Children: headerChildren,
+				}
+			},
+		},
+		settingsTabBar(cx, sizes, activePath, isMobile, providerErrors, onOpenPath),
+	}
+	children = append(children, body...)
+	return ui.ScrollView{
+		Style: ui.FillRest,
+		Children: []core.Node{
+			core.View{
+				TestID: testID,
+				Style: core.Style{
+					Width:     core.Pct(100),
+					MaxWidth:  core.Pt(816),
+					AlignSelf: core.AlignCenter,
+					Padding:   core.All(24),
+					Gap:       24,
+				},
+				Children: children,
+			},
 		},
 	}
 }
@@ -666,6 +965,68 @@ func GeneralPage(cx *core.Scope, props Props) core.Node {
 				},
 			),
 		)
+	}
+
+	var desktopSection core.Node
+	if props.Desktop != nil {
+		d := props.Desktop
+		desktopSection = core.Dynamic(func(cx *core.Scope) core.Node {
+			rows := []core.Node{
+				settingsRow(
+					cx,
+					sizes,
+					"Launch at login",
+					"Start Dex automatically when you sign in to macOS.",
+					ui.Switch{
+						Checked: d.LaunchAtLogin,
+						OnChange: func(on bool) {
+							if d.OnSetLaunchAtLogin != nil {
+								d.OnSetLaunchAtLogin(on)
+							}
+						},
+						Label:  "Launch at login",
+						TestID: "settings-launch-at-login",
+					},
+				),
+			}
+			if d.HotKeys != nil {
+				for _, hk := range d.HotKeys() {
+					label := "Quick Ask"
+					hint := "Open Quick Ask from any app."
+					if hk.Action == "show" {
+						label = "Show Dex"
+						hint = "Bring the main window to the front."
+					}
+					controls := make([]core.Node, 0, 2)
+					switch hk.State {
+					case "taken":
+						hint = "In use by another app."
+						controls = append(controls, settingsBadge(cx, sizes, "In use", "warn"))
+					case "unsupported":
+						hint = "Unavailable on this system."
+						controls = append(controls, settingsBadge(cx, sizes, "Unavailable", "neutral"))
+					}
+					controls = append(controls, settingsShortcutBadge(cx, sizes, hk.Shortcut))
+					rows = append(rows, hairlineDivider(cx), settingsRow(
+						cx,
+						sizes,
+						label,
+						hint,
+						core.View{
+							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+							Children: controls,
+						},
+					))
+				}
+			}
+			return settingsSectionBlock(
+				cx,
+				sizes,
+				"Desktop",
+				"Settings for the Dex app on this Mac.",
+				insetCard(cx, sizes, rows...),
+			)
+		})
 	}
 
 	botDefaultsSection := core.Dynamic(func(cx *core.Scope) core.Node {
@@ -1238,6 +1599,9 @@ func GeneralPage(cx *core.Scope, props Props) core.Node {
 	}
 	if workspaceSection != nil {
 		children = append(children, workspaceSection)
+	}
+	if desktopSection != nil {
+		children = append(children, desktopSection)
 	}
 	children = append(children, botDefaultsSection)
 

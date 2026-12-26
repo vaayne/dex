@@ -13,10 +13,17 @@ import (
 
 const macTitleBarHeight = 52
 
-func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(string), openSettings, toggleQuickAsk func()) {
+type macDesktopState struct {
+	launchAtLogin    *core.Signal[bool]
+	showHotKey       *desktop.HotKey
+	quickAskHotKey   *desktop.HotKey
+	setLaunchAtLogin func(bool)
+}
+
+func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(string), openSettings, toggleQuickAsk func()) *macDesktopState {
 	w := cx.CurrentWindow()
 	if w == nil {
-		return
+		return nil
 	}
 	rememberMacWindowFrame(cx, w)
 	w.OnClosing(cx, func(c *core.WindowClosing) {
@@ -25,6 +32,15 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 	})
 	desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
 	desktop.SetWindowMaterial(cx, core.WindowMaterialSidebar)
+	launchAtLogin := core.NewSignal(cx, false)
+	refreshLaunchAtLogin := func() {
+		desktop.LaunchAtLogin(cx, func(on bool) { launchAtLogin.Set(on) })
+	}
+	refreshLaunchAtLogin()
+	setLaunchAtLogin := func(on bool) {
+		desktop.SetLaunchAtLogin(cx, on)
+		refreshLaunchAtLogin()
+	}
 	showWindow := w.Focus
 	switchWorkspace := func() { showWindow(); openSettings() }
 	checkUpdates := func() { updater.Check(cx) }
@@ -36,6 +52,12 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 				return core.MenuItem{Label: label, Disabled: true}
 			}
 			return core.MenuItem{Label: label, Shortcut: shortcut, OnSelect: func() { showWindow(); command(name) }}
+		}
+		dockItem := func(label, name string) core.MenuItem {
+			if !ready {
+				return core.MenuItem{Label: label, Disabled: true}
+			}
+			return core.MenuItem{Label: label, OnSelect: func() { showWindow(); command(name) }}
 		}
 		separator := core.MenuItem{Separator: true}
 		dex := []core.MenuItem{{Label: locales.MenuAbout(cx), Role: core.MenuAbout}, separator}
@@ -80,6 +102,13 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 				{Role: core.MenuMinimize}, {Role: core.MenuZoom}, separator, {Role: core.MenuBringAllToFront},
 			}},
 		})
+		desktop.SetDockMenu(cx, []core.MenuItem{
+			dockItem(locales.MenuNewSession(cx), "new-session"),
+			{Label: locales.QuickAskMenu(cx), OnSelect: toggleQuickAsk},
+			dockItem(locales.MenuOpenBoard(cx), "board"),
+			separator,
+			{Label: locales.MenuSwitchWorkspace(cx), OnSelect: switchWorkspace},
+		})
 	})
 	showHotKey := desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
 	quickAskHotKey := desktop.RegisterHotKey(cx, "ctrl+alt+meta+space", toggleQuickAsk)
@@ -104,6 +133,12 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 		},
 	})
 	nameMacTray(cx, trayName)
+	return &macDesktopState{
+		launchAtLogin:    launchAtLogin,
+		showHotKey:       showHotKey,
+		quickAskHotKey:   quickAskHotKey,
+		setLaunchAtLogin: setLaunchAtLogin,
+	}
 }
 
 func trayHotKeyLabel(cx *core.Scope, label, key string, state desktop.HotKeyState) string {

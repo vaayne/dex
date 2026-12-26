@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -35,6 +36,10 @@ type unifiedShellConfig struct {
 	appearance         *core.Signal[core.Appearance]
 	setAppearance      func(core.Appearance)
 	onSwitchWorkspace  func()
+	desktopProps       *settings.DesktopProps
+	appInfo            func(cx *core.Scope) *settings.AppInfo
+	onCheckAppUpdates  func()
+	isLocalWorkspace   bool
 	surfaceBuilder     func(cx *core.Scope, props webSurfaceProps) core.Node
 	onHideSurface      func()
 	webCanGoBack       func() bool
@@ -164,6 +169,13 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 	defaultBot := core.NewSignalFunc(cx, (*apitypes.Bot)(nil), nil)
 	settingsLoading := core.NewSignal(cx, false)
 	settingsErr := core.NewSignal(cx, "")
+	promptsList := core.NewSignalFunc(cx, []apitypes.PromptSummary(nil), deepEqual)
+	promptsLoading := core.NewSignal(cx, false)
+	promptsErr := core.NewSignal(cx, "")
+	healthData := core.NewSignalFunc(cx, (*apitypes.Health)(nil), deepEqual)
+	systemStatus := core.NewSignalFunc(cx, (*apitypes.SystemStatus)(nil), deepEqual)
+	aboutLoading := core.NewSignal(cx, false)
+	aboutErr := core.NewSignal(cx, "")
 	quotas := core.NewSignalFunc(cx, map[string]quotaState{}, nil)
 
 	paletteColor := func(key string, fallback func() core.Color) core.Color {
@@ -297,6 +309,61 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 		}()
 	}
 
+	refreshPrompts := func() {
+		if client == nil {
+			return
+		}
+		promptsLoading.Set(true)
+		promptsErr.Set("")
+		go func() {
+			list, err := client.ListPrompts(appCtx)
+			postCurrent(appCtx, cx, func() {
+				promptsLoading.Set(false)
+				if err != nil {
+					promptsErr.Set(err.Error())
+					return
+				}
+				promptsList.Set(list)
+			})
+		}()
+	}
+
+	refreshAbout := func() {
+		if client == nil {
+			return
+		}
+		aboutLoading.Set(true)
+		aboutErr.Set("")
+		go func() {
+			h, hErr := client.GetHealth(appCtx)
+			st, sErr := client.GetSystemStatus(appCtx)
+			postCurrent(appCtx, cx, func() {
+				aboutLoading.Set(false)
+				if hErr == nil {
+					healthData.Set(h)
+				}
+				if sErr == nil {
+					systemStatus.Set(st)
+					aboutErr.Set("")
+				} else {
+					aboutErr.Set(sErr.Error())
+				}
+			})
+		}()
+	}
+
+	cx.Effect(func() {
+		if route.Get().kind != routeSettingsAbout || client == nil {
+			return
+		}
+		st := systemStatus.Get()
+		if st == nil || (st.State != apitypes.SystemStatusStateDownloading && st.State != apitypes.SystemStatusStateWaitingIdle && st.State != apitypes.SystemStatusStateRestarting) {
+			return
+		}
+		stop := cx.AfterFunc(time.Second, refreshAbout)
+		cx.Cleanup(func() { stop() })
+	})
+
 	refreshAllQuotas := func() {
 		if client == nil {
 			return
@@ -405,6 +472,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 			refreshAttention()
 		case routeSettingsIndex, routeSettingsGeneral:
 			refreshSettings()
+		case routeSettingsPrompts:
+			refreshPrompts()
+		case routeSettingsAbout:
+			refreshAbout()
 		case routeTaskDetail, routeWebPassthrough:
 			lastWebPath.Set(formatRoute(r))
 		case routeChat:
@@ -596,7 +667,7 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				switch {
 				case cur.kind == routeTaskDetail:
 					navigateTo(parseRoute("/board"), true)
-				case cur.kind == routeSettingsGeneral || (cur.kind == routeWebPassthrough && strings.HasPrefix(cur.rawPath, "/settings/")):
+				case cur.kind == routeSettingsGeneral || cur.kind == routeSettingsPrompts || cur.kind == routeSettingsAbout || (cur.kind == routeWebPassthrough && strings.HasPrefix(cur.rawPath, "/settings/")):
 					navigateTo(appRoute{kind: routeSettingsIndex}, true)
 				case cur.kind == routeWebPassthrough && cur.botID != "":
 					navigateTo(appRoute{kind: routeChat, botID: cur.botID}, true)
@@ -675,9 +746,15 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 			postCurrent(appCtx, cx, func() {
 				refreshBots(false)
 				refreshAttention()
-				if cur := route.GetUntracked(); cur.kind == routeChat && cur.botID != "" {
+				cur := route.GetUntracked()
+				switch {
+				case cur.kind == routeChat && cur.botID != "":
 					loadBotSessions(cur.botID, cur.sessionID)
-				} else if cur.isSettingsRoute() {
+				case cur.kind == routeSettingsPrompts:
+					refreshPrompts()
+				case cur.kind == routeSettingsAbout:
+					refreshAbout()
+				case cur.isSettingsRoute():
 					refreshSettings()
 				}
 			})
@@ -979,6 +1056,7 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 			OnSetWidth:        setChatWidth,
 			OnOpenPath:        handleSurfaceNavigate,
 			OnSwitchWorkspace: cfg.onSwitchWorkspace,
+			Desktop:           cfg.desktopProps,
 			Settings:          settingsData.Get,
 			Models:            modelsList.Get,
 			DefaultBot:        defaultBot.Get,
@@ -1135,6 +1213,227 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 		},
 		Content: func(cx *core.Scope) core.Node {
 			return settings.GeneralPage(cx, buildSettingsProps())
+		},
+	}
+
+	buildPromptsProps := func() settings.PromptsProps {
+		return settings.PromptsProps{
+			Mobile:         isMobileLayout.Get,
+			ProviderErrors: providerErrors,
+			OnOpenPath:     handleSurfaceNavigate,
+			Prompts:        promptsList.Get,
+			Loading:        promptsLoading.Get,
+			LoadError:      promptsErr.Get,
+			OnRetry:        refreshPrompts,
+			IsConflict: func(err error) bool {
+				var conflict *workspaceConflictError
+				return errors.As(err, &conflict)
+			},
+			OnLoadPrompt: func(id string, done func(*apitypes.Prompt, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					row, err := client.GetPrompt(appCtx, id)
+					postCurrent(appCtx, cx, func() { done(row, err) })
+				}()
+			},
+			OnCreatePrompt: func(input apitypes.PromptInput, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					_, err := client.CreatePrompt(appCtx, input)
+					postCurrent(appCtx, cx, func() {
+						if err == nil {
+							refreshPrompts()
+						}
+						done(err)
+					})
+				}()
+			},
+			OnUpdatePrompt: func(id string, input apitypes.PromptUpdate, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					err := client.UpdatePrompt(appCtx, id, input)
+					postCurrent(appCtx, cx, func() {
+						refreshPrompts()
+						done(err)
+					})
+				}()
+			},
+			OnDeletePrompt: func(id string, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					err := client.DeletePrompt(appCtx, id)
+					postCurrent(appCtx, cx, func() {
+						if err == nil {
+							refreshPrompts()
+						}
+						done(err)
+					})
+				}()
+			},
+		}
+	}
+
+	settingsPromptsContent := core.Deferred{
+		Chunk: "settings",
+		Fallback: func(_ *core.Scope) core.Node {
+			return core.View{
+				Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{ui.Spinner{}},
+			}
+		},
+		Error: func(cx *core.Scope, err error, retry func()) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12},
+				Children: []core.Node{
+					core.Text{Content: err.Error(), Style: core.Style{FontSize: sizes.Detail}, StyleFunc: ui.Colored(colors.Danger)},
+					ui.Button{Text: locales.Retry(cx), OnPress: retry},
+				},
+			}
+		},
+		Content: func(cx *core.Scope) core.Node {
+			return settings.PromptsPage(cx, buildPromptsProps())
+		},
+	}
+
+	buildAboutProps := func(inner *core.Scope) settings.AboutProps {
+		var appInfoFn func() *settings.AppInfo
+		if cfg.appInfo != nil {
+			appInfoFn = func() *settings.AppInfo { return cfg.appInfo(inner) }
+		}
+		applySystem := func(st *apitypes.SystemStatus, err error, done func(error)) {
+			postCurrent(appCtx, cx, func() {
+				if err == nil && st != nil {
+					systemStatus.Set(st)
+					aboutErr.Set("")
+				}
+				done(err)
+			})
+		}
+		return settings.AboutProps{
+			Mobile:            isMobileLayout.Get,
+			ProviderErrors:    providerErrors,
+			OnOpenPath:        handleSurfaceNavigate,
+			AppInfo:           appInfoFn,
+			OnCheckAppUpdates: cfg.onCheckAppUpdates,
+			IsLocal:           func() bool { return cfg.isLocalWorkspace },
+			Health:            healthData.Get,
+			Status:            systemStatus.Get,
+			Loading:           aboutLoading.Get,
+			LoadError:         aboutErr.Get,
+			OnRetry:           refreshAbout,
+			OnSetChannel: func(channel apitypes.SystemUpdateChannel, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					st, err := client.UpdateSystemSettings(appCtx, channel)
+					applySystem(st, err, done)
+				}()
+			},
+			OnCheckUpdate: func(done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					st, err := client.CheckSystemUpdate(appCtx)
+					applySystem(st, err, done)
+				}()
+			},
+			OnUpgrade: func(version string, force bool, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					var ver *string
+					if version != "" {
+						ver = &version
+					}
+					st, err := client.UpgradeSystem(appCtx, ver, force)
+					applySystem(st, err, done)
+				}()
+			},
+			OnRestart: func(force bool, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					st, err := client.RestartSystem(appCtx, force)
+					applySystem(st, err, done)
+				}()
+			},
+			OnCancelOp: func(done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					st, err := client.CancelSystemOperation(appCtx)
+					applySystem(st, err, done)
+				}()
+			},
+			OnBackup: func(done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					_, err := client.BackupSystemDatabase(appCtx)
+					postCurrent(appCtx, cx, func() {
+						if err == nil {
+							refreshAbout()
+						}
+						done(err)
+					})
+				}()
+			},
+			OnLoadLogs: func(done func(*apitypes.SystemLogs, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					logs, err := client.GetSystemLogs(appCtx, 200)
+					postCurrent(appCtx, cx, func() { done(logs, err) })
+				}()
+			},
+		}
+	}
+
+	settingsAboutContent := core.Deferred{
+		Chunk: "settings",
+		Fallback: func(_ *core.Scope) core.Node {
+			return core.View{
+				Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{ui.Spinner{}},
+			}
+		},
+		Error: func(cx *core.Scope, err error, retry func()) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12},
+				Children: []core.Node{
+					core.Text{Content: err.Error(), Style: core.Style{FontSize: sizes.Detail}, StyleFunc: ui.Colored(colors.Danger)},
+					ui.Button{Text: locales.Retry(cx), OnPress: retry},
+				},
+			}
+		},
+		Content: func(cx *core.Scope) core.Node {
+			return settings.AboutPage(cx, buildAboutProps(cx))
 		},
 	}
 
@@ -1987,6 +2286,14 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				},
 				Then: func(_ *core.Scope) core.Node { return settingsGeneralContent },
 			},
+			core.Show{
+				When: func() bool { return route.Get().kind == routeSettingsPrompts },
+				Then: func(_ *core.Scope) core.Node { return settingsPromptsContent },
+			},
+			core.Show{
+				When: func() bool { return route.Get().kind == routeSettingsAbout },
+				Then: func(_ *core.Scope) core.Node { return settingsAboutContent },
+			},
 		},
 	}
 
@@ -2107,7 +2414,7 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 						return locales.NavBots(cx), appRoute{kind: routeBots}
 					case r.kind == routeTaskDetail:
 						return locales.NavBoard(cx), parseRoute("/board")
-					case r.kind == routeSettingsGeneral || (r.kind == routeWebPassthrough && strings.HasPrefix(r.rawPath, "/settings/")):
+					case r.kind == routeSettingsGeneral || r.kind == routeSettingsPrompts || r.kind == routeSettingsAbout || (r.kind == routeWebPassthrough && strings.HasPrefix(r.rawPath, "/settings/")):
 						return locales.NavSettings(cx), appRoute{kind: routeSettingsIndex}
 					case r.kind == routeWebPassthrough && r.botID != "":
 						return currentBotName(), appRoute{kind: routeChat, botID: r.botID}
@@ -2121,6 +2428,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 					switch r.kind {
 					case routeSettingsGeneral:
 						return locales.SettingsGeneral(cx)
+					case routeSettingsPrompts:
+						return locales.SettingsPrompts(cx)
+					case routeSettingsAbout:
+						return locales.SettingsAbout(cx)
 					case routeTaskDetail:
 						return r.taskKey
 					case routeWebPassthrough:
@@ -2414,6 +2725,14 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				core.Show{
 					When: func() bool { return route.Get().kind == routeSettingsGeneral },
 					Then: func(_ *core.Scope) core.Node { return settingsGeneralContent },
+				},
+				core.Show{
+					When: func() bool { return route.Get().kind == routeSettingsPrompts },
+					Then: func(_ *core.Scope) core.Node { return settingsPromptsContent },
+				},
+				core.Show{
+					When: func() bool { return route.Get().kind == routeSettingsAbout },
+					Then: func(_ *core.Scope) core.Node { return settingsAboutContent },
 				},
 			},
 		}

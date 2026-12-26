@@ -195,3 +195,126 @@ func TestWorkspaceClientSettingsModelsBotsSeenAndQuota(t *testing.T) {
 		t.Fatalf("GetProviderQuota = %+v, %v", quota, err)
 	}
 }
+
+func TestWorkspaceClientPromptsAndSystemMethods(t *testing.T) {
+	t.Parallel()
+	var seenLogsQuery string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/settings/prompts", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"prompts":[{"id":"p1","name":"review"}]}`)
+	})
+	mux.HandleFunc("GET /api/settings/prompts/p1", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"p1","name":"review","body":"Check carefully"}`)
+	})
+	mux.HandleFunc("POST /api/settings/prompts", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"p2","name":"ship","body":"Ship cleanly"}`)
+	})
+	mux.HandleFunc("PUT /api/settings/prompts/p1", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"error":"conflict"}`)
+	})
+	mux.HandleFunc("DELETE /api/settings/prompts/p1", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"status":"ok","version":"0.36.0","dataDir":"/tmp/dex","startedAt":1,"runtimeReady":true}`)
+	})
+	mux.HandleFunc("GET /api/system/status", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"version":"0.36.0","state":"idle","updateChannel":"stable","updateAvailable":false,"startedAt":1,"capability":{"supported":false,"canRestart":true},"backups":[]}`)
+	})
+	mux.HandleFunc("GET /api/system/logs", func(w http.ResponseWriter, r *http.Request) {
+		seenLogsQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"entries":[{"seq":1,"level":"INFO","message":"hello","time":1}]}`)
+	})
+	mux.HandleFunc("PUT /api/system/settings", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"version":"0.36.0","state":"idle","updateChannel":"prerelease","updateAvailable":false,"startedAt":1,"capability":{"supported":false,"canRestart":true},"backups":[]}`)
+	})
+	mux.HandleFunc("POST /api/system/check-update", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"version":"0.36.0","state":"checking","updateChannel":"stable","updateAvailable":false,"startedAt":1,"capability":{"supported":false,"canRestart":true},"backups":[]}`)
+	})
+	mux.HandleFunc("POST /api/system/upgrade", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"version":"0.36.0","state":"downloading","updateChannel":"stable","updateAvailable":true,"startedAt":1,"capability":{"supported":true,"canRestart":true},"backups":[]}`)
+	})
+	mux.HandleFunc("POST /api/system/restart", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"version":"0.36.0","state":"restarting","updateChannel":"stable","updateAvailable":false,"startedAt":1,"capability":{"supported":true,"canRestart":true},"backups":[]}`)
+	})
+	mux.HandleFunc("POST /api/system/cancel", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"version":"0.36.0","state":"idle","updateChannel":"stable","updateAvailable":false,"startedAt":1,"capability":{"supported":true,"canRestart":true},"backups":[]}`)
+	})
+	mux.HandleFunc("POST /api/system/backup", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"name":"control-1.sqlite","sizeBytes":100,"createdAt":1}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	client := &workspaceClient{origin: srv.URL}
+
+	list, err := client.ListPrompts(t.Context())
+	if err != nil || len(list) != 1 || list[0].Name != "review" {
+		t.Fatalf("ListPrompts = %+v, %v", list, err)
+	}
+	got, err := client.GetPrompt(t.Context(), "p1")
+	if err != nil || got.Body != "Check carefully" {
+		t.Fatalf("GetPrompt = %+v, %v", got, err)
+	}
+	created, err := client.CreatePrompt(t.Context(), apitypes.PromptInput{Name: "ship", Body: "Ship cleanly"})
+	if err != nil || created.Id != "p2" {
+		t.Fatalf("CreatePrompt = %+v, %v", created, err)
+	}
+	err = client.UpdatePrompt(t.Context(), "p1", apitypes.PromptUpdate{Name: "review", Body: "x"})
+	var conflict *workspaceConflictError
+	if !errors.As(err, &conflict) || conflict.Status != http.StatusConflict {
+		t.Fatalf("UpdatePrompt conflict = %v, want 409", err)
+	}
+	if err := client.DeletePrompt(t.Context(), "p1"); err != nil {
+		t.Fatalf("DeletePrompt: %v", err)
+	}
+	health, err := client.GetHealth(t.Context())
+	if err != nil || health.DataDir != "/tmp/dex" {
+		t.Fatalf("GetHealth = %+v, %v", health, err)
+	}
+	status, err := client.GetSystemStatus(t.Context())
+	if err != nil || status.Version != "0.36.0" {
+		t.Fatalf("GetSystemStatus = %+v, %v", status, err)
+	}
+	logs, err := client.GetSystemLogs(t.Context(), 200)
+	if err != nil || len(logs.Entries) != 1 || seenLogsQuery != "limit=200" {
+		t.Fatalf("GetSystemLogs = %+v query=%q err=%v", logs, seenLogsQuery, err)
+	}
+	ch, err := client.UpdateSystemSettings(t.Context(), apitypes.Prerelease)
+	if err != nil || ch.UpdateChannel != apitypes.Prerelease {
+		t.Fatalf("UpdateSystemSettings = %+v, %v", ch, err)
+	}
+	chk, err := client.CheckSystemUpdate(t.Context())
+	if err != nil || chk.State != apitypes.SystemStatusStateChecking {
+		t.Fatalf("CheckSystemUpdate = %+v, %v", chk, err)
+	}
+	ver := "v0.37.0"
+	upg, err := client.UpgradeSystem(t.Context(), &ver, false)
+	if err != nil || upg.State != apitypes.SystemStatusStateDownloading {
+		t.Fatalf("UpgradeSystem = %+v, %v", upg, err)
+	}
+	rst, err := client.RestartSystem(t.Context(), false)
+	if err != nil || rst.State != apitypes.SystemStatusStateRestarting {
+		t.Fatalf("RestartSystem = %+v, %v", rst, err)
+	}
+	cxl, err := client.CancelSystemOperation(t.Context())
+	if err != nil || cxl.State != apitypes.SystemStatusStateIdle {
+		t.Fatalf("CancelSystemOperation = %+v, %v", cxl, err)
+	}
+	bak, err := client.BackupSystemDatabase(t.Context())
+	if err != nil || bak.Name != "control-1.sqlite" {
+		t.Fatalf("BackupSystemDatabase = %+v, %v", bak, err)
+	}
+}
