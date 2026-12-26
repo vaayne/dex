@@ -18,9 +18,18 @@ if [[ "${DEX_SKIP_DEXOAR_BUILD:-0}" != 1 ]]; then
   mise run build dexoar
 fi
 
-golangci-lint fmt --diff
-golangci-lint run
-go build ./...
+phase() {
+  if [[ "$mode" == changed ]]; then
+    echo "Run $*"
+    time "$@"
+  else
+    "$@"
+  fi
+}
+
+phase golangci-lint fmt --diff
+phase golangci-lint run
+phase go build ./...
 if [[ "$mode" == static ]]; then
   exit 0
 fi
@@ -28,7 +37,7 @@ fi
 if [[ "$mode" == changed ]]; then
   base="${2:-origin/main}"
   head="${3:-HEAD}"
-  affected_output="$(node "$root/.mise/scripts/go-affected-packages.mjs" "$base" "$head")"
+  time affected_output="$(node "$root/.mise/scripts/go-affected-packages.mjs" "$base" "$head")"
   affected=()
   while IFS= read -r package; do
     if [[ -n "$package" ]]; then
@@ -51,10 +60,10 @@ if [[ "$mode" == changed ]]; then
     fi
   done
   if [[ "$has_db" == 1 ]]; then
-    go test ./internal/db
+    phase go test ./internal/db
   fi
   if [[ ${#rest[@]} -gt 0 ]]; then
-    go test -timeout 10m "${rest[@]}"
+    phase go test -timeout 10m "${rest[@]}"
   fi
   exit 0
 fi

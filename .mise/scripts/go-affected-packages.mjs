@@ -70,10 +70,11 @@ export function selectAffectedPackages(packages, changedFiles, root) {
   byDir.sort((a, b) => b.relDir.length - a.relDir.length);
 
   const direct = new Set();
-  let allNonIntegration = false;
+  const unknown = changedFiles.length === 0;
+  let allNonIntegration = unknown;
 
   for (const rawFile of changedFiles) {
-    const file = normalizePath(rawFile.trim());
+    const file = normalizePath(rawFile);
     if (!file) continue;
     if (file === "go.mod" || file === "go.sum") {
       allNonIntegration = true;
@@ -126,7 +127,7 @@ export function selectAffectedPackages(packages, changedFiles, root) {
     if (pkg.ImportPath === INTERNAL_APP) continue;
 
     if (DIRECT_ONLY_HEAVY.has(pkg.ImportPath)) {
-      if (direct.has(pkg.ImportPath)) selected.push(pkg.ImportPath);
+      if (unknown || direct.has(pkg.ImportPath)) selected.push(pkg.ImportPath);
       continue;
     }
     if (allNonIntegration || direct.has(pkg.ImportPath) || hasAffectedDep(pkg)) {
@@ -140,43 +141,42 @@ function git(args, cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
-function refExists(ref, cwd) {
-  try {
-    execFileSync("git", ["cat-file", "-e", `${ref}^{commit}`], { cwd, stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
+export function checkScope(files) {
+  // Web assets are embedded in Go. Only known prose and version files are independent.
+  const inputs = files.filter((file) => !/^(VERSION|[^/]+\.md|docs\/.+\.md)$/.test(file));
+  return {
+    go: !files.length || inputs.length > 0,
+    ui: !files.length || inputs.some((file) => !/^(cmd|internal|plugins)\//.test(file)),
+  };
 }
 
 function detectChangedFiles(base, head, cwd) {
-  let effectiveBase = base?.trim() ?? "";
-  if (!effectiveBase || /^0+$/.test(effectiveBase) || !refExists(effectiveBase, cwd)) {
-    if (refExists("HEAD~1", cwd)) {
-      effectiveBase = "HEAD~1";
-    } else {
-      return ["go.mod"];
-    }
-  }
-  let output;
+  if (!base || !head) return [];
   try {
-    output = git(["diff", "--name-only", `${effectiveBase}...${head}`], cwd);
-  } catch {
-    output = git(["diff", "--name-only", effectiveBase, head], cwd);
+    // A push can replace history. Compare both trees directly in that case.
+    const refs = process.env.GITHUB_EVENT_NAME === "push" ? [base, head] : [`${base}...${head}`];
+    return git(["diff", "--no-renames", "--name-only", "-z", ...refs, "--"], cwd).split("\0").filter(Boolean);
+  } catch (error) {
+    console.warn("Cannot determine changed paths. Run all Check suites.", error.message);
+    return [];
   }
-  return output.split("\n").filter(Boolean);
 }
 
 function main() {
   const [, , base = "origin/main", head = "HEAD"] = process.argv;
   const root = process.env.MISE_PROJECT_ROOT || git(["rev-parse", "--show-toplevel"], process.cwd()).trim();
+  const changedFiles = detectChangedFiles(base, head, root);
+  if (process.argv[4] === "--scope") {
+    const { go, ui } = checkScope(changedFiles);
+    console.log(`go=${go}\nui=${ui}`);
+    return;
+  }
   const raw = execFileSync("go", ["list", "-json", "./..."], {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
   });
   const packages = parseGoListJSON(raw);
-  const changedFiles = detectChangedFiles(base, head, root);
   const selected = selectAffectedPackages(packages, changedFiles, root);
   if (selected.length > 0) {
     process.stdout.write(`${selected.join("\n")}\n`);
