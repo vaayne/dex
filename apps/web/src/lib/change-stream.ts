@@ -9,6 +9,7 @@ const queries = new Map([
   ["sessions", ["listSessions", "getMainSession", "getSession"]],
   ["board", ["getBoardAttention", "listHeldEvents", "listTasks", "getTask"]],
   ["automations", ["listAutomationResults", "listAutomations", "listAllAutomations", "listAutomationRuns"]],
+  ["prompts", ["listPrompts", "getPrompt"]],
   ["artifacts", ["listArtifacts", "listArtifactVersions"]],
 ]);
 
@@ -32,6 +33,10 @@ async function invalidateTopics(client: QueryClient, dirty: Iterable<string>) {
       await client.invalidateQueries({ queryKey });
     }),
   );
+}
+
+export function invalidatePrompts(client: QueryClient) {
+  return invalidateTopics(client, ["prompts"]);
 }
 
 export function invalidateTasks(client: QueryClient) {

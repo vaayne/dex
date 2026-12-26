@@ -5,6 +5,7 @@ import { cn } from "../lib/utils";
 export type SlashChoice = {
   name: string;
   aliases?: string[];
+  promptId?: string;
   /** The argument hint, for example "[handoff]". */
   args: string;
   help: string;
@@ -23,7 +24,12 @@ export function parseCommand(text: string) {
 
   if (!match) return undefined;
 
-  return { name: match[1].toLowerCase(), arg: match[2]?.trim() ?? "", typingName: match[2] === undefined };
+  return {
+    name: match[1].toLowerCase(),
+    arg: match[2]?.trim() ?? "",
+    suffix: text.slice(match[1].length + 1),
+    typingName: match[2] === undefined,
+  };
 }
 
 export function findCommand<T extends SlashChoice>(commands: T[], name: string) {
@@ -64,6 +70,7 @@ export function SlashMenu({
       ref={list}
       id={id}
       role="listbox"
+      tabIndex={-1}
       aria-label="Commands"
       className="absolute right-0 bottom-full left-0 z-10 mb-2 flex max-h-52 dex-anim-pop-sm flex-col overflow-y-auto overscroll-contain rounded-lg bg-card p-1 shadow-raised"
     >

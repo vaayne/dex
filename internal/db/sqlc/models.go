@@ -404,6 +404,12 @@ type PluginKv struct {
 	ExpiresAt  sql.NullInt64 `json:"expires_at"`
 }
 
+type Prompt struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Body string `json:"body"`
+}
+
 type Provider struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
