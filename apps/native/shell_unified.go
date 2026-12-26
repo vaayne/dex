@@ -20,6 +20,7 @@ import (
 	"github.com/vaayne/dex/internal/apitypes"
 )
 
+//nolint:unparam // main_web.go passes a live same-origin client on js/wasm.
 func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 	cx.SetTheme(dexTheme())
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactOff})
@@ -259,7 +260,12 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 			sidebarOpen.Update(func(open bool) bool { return !open })
 		case "toggleSessions", "toggle-session-rail":
 			if route.GetUntracked().kind == routeChat {
-				rightRailOpen.Update(func(open bool) bool { return !open })
+				w := cx.Env().Window().Width
+				if touchPlatform(cx) || (w > 0 && w < 1024) {
+					sessionsSheetOpen.Update(func(open bool) bool { return !open })
+				} else {
+					rightRailOpen.Update(func(open bool) bool { return !open })
+				}
 			}
 		case "settings":
 			navigateTo(appRoute{kind: routeSettings}, true)
@@ -532,7 +538,125 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 		},
 	}
 
-	if touchPlatform(cx) {
+	isMobileLayout := core.NewMemo(cx, func() bool {
+		if touchPlatform(cx) {
+			return true
+		}
+		w := cx.Env().Window().Width
+		return cx.Env().OS() == core.OSWeb && w > 0 && w < 768
+	})
+	canDockRightRail := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w == 0 || w >= 1024
+	})
+
+	sessionsSheet := ui.Sheet{
+		Open:         sessionsSheetOpen.Get,
+		OnClose:      func() { sessionsSheetOpen.Set(false) },
+		CloseOnSwipe: true,
+		Label:        locales.NavSessions(cx),
+		TestID:       "mobile-sessions-sheet",
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{
+					Direction:      core.Row,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifySpaceBetween,
+					Gap:            8,
+				},
+				Children: []core.Node{
+					core.Text{
+						Content:   locales.NavSessions(cx),
+						Style:     core.Style{FontSize: sizes.Body, FontWeight: ui.Semibold},
+						StyleFunc: ui.Colored(colors.Text),
+					},
+					ui.Button{
+						Text:    locales.NavNewSession(cx),
+						Icon:    lucide.Plus,
+						Variant: ui.ButtonPrimary,
+						Size:    ui.SizeSmall,
+						TestID:  "mobile-new-session",
+						OnPress: func() {
+							sessionsSheetOpen.Set(false)
+							createSession()
+						},
+					},
+				},
+			},
+			core.View{
+				Style: core.Style{MaxHeight: core.Pt(384)},
+				Children: []core.Node{
+					ui.ScrollView{
+						Children: []core.Node{
+							core.Dynamic(func(cx *core.Scope) core.Node {
+								cur := route.Get()
+								curBot := resolveDefaultBot()
+								curSID := activeSessionID.Get()
+								isMainActive := cur.kind == routeChat && cur.sessionID == 0
+
+								var items []core.Node
+								if botList := bots.Get(); len(botList) > 1 {
+									items = append(items, sectionLabel(locales.NavBots(cx)))
+									for _, b := range botList {
+										id := botIDValue(b)
+										name := cmp.Or(b.Name, id)
+										items = append(items, navRow(
+											name,
+											"sheet-bot-"+id,
+											botAvatarBadge(name),
+											nil,
+											func() bool { return curBot == id },
+											func() {
+												sessionsSheetOpen.Set(false)
+												navigateTo(appRoute{kind: routeChat, botID: id}, true)
+											},
+										))
+									}
+								}
+
+								items = append(items, sectionLabel(locales.NavSessions(cx)))
+								items = append(items, navRow(
+									locales.NavMainChat(cx),
+									"sheet-session-main",
+									botAvatarBadge(currentBotName()),
+									nil,
+									func() bool { return isMainActive },
+									func() {
+										sessionsSheetOpen.Set(false)
+										navigateTo(appRoute{kind: routeChat, botID: curBot}, true)
+									},
+								))
+
+								for _, s := range sessions.Get() {
+									if s.Main {
+										continue
+									}
+									sess := s
+									title := cmp.Or(strings.TrimSpace(sess.Title), fmt.Sprintf("Session %d", sess.Id))
+									items = append(items, navRow(
+										title,
+										fmt.Sprintf("sheet-session-%d", sess.Id),
+										ui.Icon(lucide.MessageSquare, 16, colors.Muted),
+										nil,
+										func() bool {
+											return cur.kind == routeChat && (cur.sessionID == sess.Id || (cur.sessionID > 0 && curSID == sess.Id))
+										},
+										func() {
+											sessionsSheetOpen.Set(false)
+											navigateTo(appRoute{kind: routeChat, botID: curBot, sessionID: sess.Id}, true)
+										},
+									))
+								}
+								return core.View{Style: core.Style{Gap: 4}, Children: items}
+							}),
+						},
+					},
+				},
+			},
+		},
+	}
+
+	buildMobileShell := func(cx *core.Scope) core.Node {
 		tabIndex := func() int {
 			switch route.Get().kind {
 			case routeBoard:
@@ -636,6 +760,31 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 							},
 						},
 						core.Show{
+							When: func() bool { return route.Get().kind == routeWebPassthrough },
+							Then: func(cx *core.Scope) core.Node {
+								return core.View{
+									Style: core.Style{
+										Direction:  core.Row,
+										AlignItems: core.AlignCenter,
+										Gap:        8,
+										FlexGrow:   1,
+										FlexShrink: core.Shrink(1),
+										MinWidth:   core.Pt(0),
+									},
+									Children: []core.Node{
+										ui.Button{
+											Text:    locales.NavChat(cx),
+											Icon:    lucide.ArrowLeft,
+											Variant: ui.ButtonGhost,
+											Size:    ui.SizeSmall,
+											TestID:  "mobile-back-chat",
+											OnPress: func() { navigateTo(lastChatRoute.GetUntracked(), true) },
+										},
+									},
+								}
+							},
+						},
+						core.Show{
 							When: func() bool { return route.Get().kind == routeChat },
 							Then: func(cx *core.Scope) core.Node {
 								return ui.IconButton{
@@ -653,114 +802,9 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 			},
 		}
 
-		sessionsSheet := ui.Sheet{
-			Open:         sessionsSheetOpen.Get,
-			OnClose:      func() { sessionsSheetOpen.Set(false) },
-			CloseOnSwipe: true,
-			Label:        locales.NavSessions(cx),
-			TestID:       "mobile-sessions-sheet",
-			Children: []core.Node{
-				core.View{
-					Style: core.Style{
-						Direction:      core.Row,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifySpaceBetween,
-						Gap:            8,
-					},
-					Children: []core.Node{
-						core.Text{
-							Content:   locales.NavSessions(cx),
-							Style:     core.Style{FontSize: sizes.Body, FontWeight: ui.Semibold},
-							StyleFunc: ui.Colored(colors.Text),
-						},
-						ui.Button{
-							Text:    locales.NavNewSession(cx),
-							Icon:    lucide.Plus,
-							Variant: ui.ButtonPrimary,
-							Size:    ui.SizeSmall,
-							TestID:  "mobile-new-session",
-							OnPress: func() {
-								sessionsSheetOpen.Set(false)
-								createSession()
-							},
-						},
-					},
-				},
-				core.View{
-					Style: core.Style{MaxHeight: core.Pt(384)},
-					Children: []core.Node{
-						ui.ScrollView{
-							Children: []core.Node{
-								core.Dynamic(func(cx *core.Scope) core.Node {
-									cur := route.Get()
-									curBot := resolveDefaultBot()
-									curSID := activeSessionID.Get()
-									isMainActive := cur.kind == routeChat && cur.sessionID == 0
-
-									var items []core.Node
-									if botList := bots.Get(); len(botList) > 1 {
-										items = append(items, sectionLabel(locales.NavBots(cx)))
-										for _, b := range botList {
-											id := botIDValue(b)
-											name := cmp.Or(b.Name, id)
-											items = append(items, navRow(
-												name,
-												"sheet-bot-"+id,
-												botAvatarBadge(name),
-												nil,
-												func() bool { return curBot == id },
-												func() {
-													sessionsSheetOpen.Set(false)
-													navigateTo(appRoute{kind: routeChat, botID: id}, true)
-												},
-											))
-										}
-									}
-
-									items = append(items, sectionLabel(locales.NavSessions(cx)))
-									items = append(items, navRow(
-										locales.NavMainChat(cx),
-										"sheet-session-main",
-										botAvatarBadge(currentBotName()),
-										nil,
-										func() bool { return isMainActive },
-										func() {
-											sessionsSheetOpen.Set(false)
-											navigateTo(appRoute{kind: routeChat, botID: curBot}, true)
-										},
-									))
-
-									for _, s := range sessions.Get() {
-										if s.Main {
-											continue
-										}
-										sess := s
-										title := cmp.Or(strings.TrimSpace(sess.Title), fmt.Sprintf("Session %d", sess.Id))
-										items = append(items, navRow(
-											title,
-											fmt.Sprintf("sheet-session-%d", sess.Id),
-											ui.Icon(lucide.MessageSquare, 16, colors.Muted),
-											nil,
-											func() bool {
-												return cur.kind == routeChat && (cur.sessionID == sess.Id || (cur.sessionID > 0 && curSID == sess.Id))
-											},
-											func() {
-												sessionsSheetOpen.Set(false)
-												navigateTo(appRoute{kind: routeChat, botID: curBot, sessionID: sess.Id}, true)
-											},
-										))
-									}
-									return core.View{Style: core.Style{Gap: 4}, Children: items}
-								}),
-							},
-						},
-					},
-				},
-			},
-		}
-
 		tabs := ui.TabShell{
 			Selected: tabIndex,
+			Edge:     mobile.TabBarBottom,
 			OnChange: func(idx int) {
 				switch idx {
 				case 0:
@@ -851,7 +895,6 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 			Style:  ui.FillRest.Merge(core.Style{Width: core.Pct(100), Height: core.Pct(100)}),
 			Children: []core.Node{
 				tabs,
-				sessionsSheet,
 			},
 		}
 	}
@@ -1158,7 +1201,13 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 						Size:     32,
 						IconSize: 16,
 						TestID:   "toggle-right-rail",
-						OnPress:  func() { rightRailOpen.Update(func(open bool) bool { return !open }) },
+						OnPress: func() {
+							if canDockRightRail.GetUntracked() {
+								rightRailOpen.Update(func(open bool) bool { return !open })
+							} else {
+								sessionsSheetOpen.Set(true)
+							}
+						},
 					}
 				},
 			},
@@ -1193,7 +1242,7 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 	// center inset card keeps all four rounded corners and both side rails
 	// share the exact sidebar surface/vibrancy.
 	rightRailPanel := core.Show{
-		When: func() bool { return route.Get().kind == routeChat && rightRailOpen.Get() },
+		When: func() bool { return route.Get().kind == routeChat && rightRailOpen.Get() && canDockRightRail.Get() },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "right-sessions-rail",
@@ -1324,7 +1373,7 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 		},
 		Children: []core.Node{
 			core.View{
-				Style:    ui.FillRest,
+				Style:    ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0)}),
 				Children: []core.Node{shell},
 			},
 			rightRailPanel,
@@ -1334,7 +1383,12 @@ func unifiedShell(cx *core.Scope, client *workspaceClient) core.Node {
 	return core.View{
 		Style: core.Style{FlexGrow: 1, Width: core.Pct(100), Height: core.Pct(100)},
 		Children: []core.Node{
-			rootRow,
+			core.Show{
+				When: isMobileLayout.Get,
+				Then: buildMobileShell,
+				Else: func(_ *core.Scope) core.Node { return rootRow },
+			},
+			sessionsSheet,
 			commandDialog,
 		},
 	}
