@@ -76,6 +76,16 @@ func TestParseAndFormatRoute(t *testing.T) {
 			canon: "/settings/general",
 		},
 		{
+			input: "/settings/prompts",
+			want:  appRoute{kind: routeSettingsPrompts},
+			canon: "/settings/prompts",
+		},
+		{
+			input: "/settings/about",
+			want:  appRoute{kind: routeSettingsAbout},
+			canon: "/settings/about",
+		},
+		{
 			input: "/settings/providers",
 			want:  appRoute{kind: routeWebPassthrough, rawPath: "/settings/providers"},
 			canon: "/settings/providers",

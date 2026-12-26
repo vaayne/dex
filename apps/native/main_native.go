@@ -580,6 +580,7 @@ func root(cx *core.Scope) core.Node {
 			}
 		}
 	})
+	var macDesktop *macDesktopState
 	if mac {
 		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
 			if phase.Get() != online {
@@ -588,7 +589,7 @@ func root(cx *core.Scope) core.Node {
 			return quickAskWorkspace{client: activeClient, onAuthExpired: requireSignIn}
 		}, nil)
 		panel := openQuickAsk(cx, workspace.Get, showWindow, host.openRoute)
-		setupMacDesktop(cx, func() bool { return phase.Get() == online }, func(command string) {
+		macDesktop = setupMacDesktop(cx, func() bool { return phase.Get() == online }, func(command string) {
 			if shell != nil {
 				shell.sendCommand(command)
 			}
@@ -718,7 +719,7 @@ func root(cx *core.Scope) core.Node {
 								}
 							}
 							s := &workspaceShell{
-								ctx: view.Context(), client: activeClient, host: &host, local: &local, notices: &notices,
+								ctx: view.Context(), client: activeClient, host: &host, local: &local, desktop: macDesktop, notices: &notices,
 								switcherOpen: switcherOpen, switchWorkspace: openSettings,
 								authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
 								webCanGoBack: core.NewSignal(view, false), artifactViewer: newArtifactViewer(view),

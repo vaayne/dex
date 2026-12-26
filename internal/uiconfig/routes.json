@@ -120,12 +120,12 @@
     {
       "id": "settings-prompts",
       "pattern": "/settings/prompts",
-      "owner": "surface"
+      "owner": "native"
     },
     {
       "id": "settings-about",
       "pattern": "/settings/about",
-      "owner": "surface"
+      "owner": "native"
     },
     {
       "id": "legacy-bot-skills",

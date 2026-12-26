@@ -328,6 +328,131 @@ func (a *workspaceClient) ListTasks(ctx context.Context) ([]apitypes.TaskSummary
 	return out.Tasks, err
 }
 
+func (a *workspaceClient) ListPrompts(ctx context.Context) ([]apitypes.PromptSummary, error) {
+	var out apitypes.PromptList
+	err := a.doJSON(ctx, http.MethodGet, "/api/settings/prompts", nil, &out)
+	return out.Prompts, err
+}
+
+func (a *workspaceClient) GetPrompt(ctx context.Context, promptID string) (*apitypes.Prompt, error) {
+	var out apitypes.Prompt
+	err := a.doJSON(ctx, http.MethodGet, "/api/settings/prompts/"+url.PathEscape(promptID), nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) CreatePrompt(ctx context.Context, input apitypes.PromptInput) (*apitypes.Prompt, error) {
+	var out apitypes.Prompt
+	err := a.doJSON(ctx, http.MethodPost, "/api/settings/prompts", input, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) UpdatePrompt(ctx context.Context, promptID string, input apitypes.PromptUpdate) error {
+	return a.doJSON(ctx, http.MethodPut, "/api/settings/prompts/"+url.PathEscape(promptID), input, nil)
+}
+
+func (a *workspaceClient) DeletePrompt(ctx context.Context, promptID string) error {
+	return a.doJSON(ctx, http.MethodDelete, "/api/settings/prompts/"+url.PathEscape(promptID), nil, nil)
+}
+
+func (a *workspaceClient) GetHealth(ctx context.Context) (*apitypes.Health, error) {
+	var out apitypes.Health
+	err := a.doJSON(ctx, http.MethodGet, "/api/health", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) GetSystemStatus(ctx context.Context) (*apitypes.SystemStatus, error) {
+	var out apitypes.SystemStatus
+	err := a.doJSON(ctx, http.MethodGet, "/api/system/status", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) GetSystemLogs(ctx context.Context, limit int) (*apitypes.SystemLogs, error) {
+	path := "/api/system/logs"
+	if limit > 0 {
+		path += "?limit=" + strconv.Itoa(limit)
+	}
+	var out apitypes.SystemLogs
+	err := a.doJSON(ctx, http.MethodGet, path, nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) UpdateSystemSettings(ctx context.Context, channel apitypes.SystemUpdateChannel) (*apitypes.SystemStatus, error) {
+	var out apitypes.SystemStatus
+	err := a.doJSON(ctx, http.MethodPut, "/api/system/settings", apitypes.UpdateSystemSettingsJSONBody{UpdateChannel: channel}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) CheckSystemUpdate(ctx context.Context) (*apitypes.SystemStatus, error) {
+	var out apitypes.SystemStatus
+	err := a.doJSON(ctx, http.MethodPost, "/api/system/check-update", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) UpgradeSystem(ctx context.Context, version *string, force bool) (*apitypes.SystemStatus, error) {
+	var out apitypes.SystemStatus
+	body := apitypes.UpgradeSystemJSONBody{Version: version}
+	if force {
+		body.Force = &force
+	}
+	err := a.doJSON(ctx, http.MethodPost, "/api/system/upgrade", body, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) RestartSystem(ctx context.Context, force bool) (*apitypes.SystemStatus, error) {
+	var out apitypes.SystemStatus
+	body := apitypes.RestartSystemJSONBody{}
+	if force {
+		body.Force = &force
+	}
+	err := a.doJSON(ctx, http.MethodPost, "/api/system/restart", body, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) CancelSystemOperation(ctx context.Context) (*apitypes.SystemStatus, error) {
+	var out apitypes.SystemStatus
+	err := a.doJSON(ctx, http.MethodPost, "/api/system/cancel", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *workspaceClient) BackupSystemDatabase(ctx context.Context) (*apitypes.SystemBackup, error) {
+	var out apitypes.SystemBackup
+	err := a.doJSON(ctx, http.MethodPost, "/api/system/backup", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (a *workspaceClient) streamSession(ctx context.Context, path string, onEvent func(string, []byte)) error {
 	req, err := a.request(ctx, http.MethodGet, path, nil)
 	if err != nil {

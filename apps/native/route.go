@@ -17,6 +17,8 @@ const (
 	routeTaskDetail
 	routeSettingsIndex
 	routeSettingsGeneral
+	routeSettingsPrompts
+	routeSettingsAbout
 	routeWebPassthrough
 )
 
@@ -52,10 +54,15 @@ func (r appRoute) isIntegrationsSurface() bool {
 }
 
 func (r appRoute) isSettingsRoute() bool {
-	if r.kind == routeSettingsIndex || r.kind == routeSettingsGeneral {
+	switch r.kind {
+	case routeSettingsIndex, routeSettingsGeneral, routeSettingsPrompts, routeSettingsAbout:
 		return true
+	case routeWebPassthrough:
+		return strings.HasPrefix(r.rawPath, "/settings/")
+	case routeChat, routeBots, routeTaskDetail:
+		return false
 	}
-	return r.kind == routeWebPassthrough && strings.HasPrefix(r.rawPath, "/settings/")
+	return false
 }
 
 // isMobileTabRoot reports whether the route is one of the 4 mobile bottom-bar
@@ -97,6 +104,10 @@ func parseRoute(raw string) appRoute {
 		return appRoute{kind: routeSettingsIndex}
 	case "settings-general":
 		return appRoute{kind: routeSettingsGeneral}
+	case "settings-prompts":
+		return appRoute{kind: routeSettingsPrompts}
+	case "settings-about":
+		return appRoute{kind: routeSettingsAbout}
 	case "bot-main":
 		return appRoute{kind: routeChat, botID: unescapeSegment(match.Params["botId"])}
 	case "bot-session", "bot-event-session":
@@ -137,6 +148,10 @@ func formatRoute(r appRoute) string {
 		return "/settings"
 	case routeSettingsGeneral:
 		return "/settings/general"
+	case routeSettingsPrompts:
+		return "/settings/prompts"
+	case routeSettingsAbout:
+		return "/settings/about"
 	case routeTaskDetail:
 		if r.taskKey == "" {
 			return "/board"

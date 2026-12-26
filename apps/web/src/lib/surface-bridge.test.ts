@@ -37,7 +37,7 @@ test("shared routes.json resolves canonical routes, ownership, and legacy redire
   expect(resolveRoute("/b/alpha/artifacts?artifact=abc&version=2")?.path).toBe(
     "/artifacts?artifact=abc&version=2",
   );
-  expect(resolveRoute("/settings/prompts")?.spec.owner).toBe("surface");
+  expect(resolveRoute("/settings/prompts")?.spec.owner).toBe("native");
 
   expect(resolveRoute("//evil.example/board")).toBeNull();
   expect(resolveRoute("/b/default/s/0")).toBeNull();

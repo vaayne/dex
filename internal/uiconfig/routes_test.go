@@ -34,10 +34,10 @@ func TestManifestResolvesCanonicalAndLegacyRoutes(t *testing.T) {
 		{"/settings/secrets", "/integrations?section=secrets", RouteOwnerSurface, "integrations"},
 		{"/settings/plugins", "/integrations?section=plugins", RouteOwnerSurface, "integrations"},
 		{"/settings/integrations", "/integrations?section=plugins", RouteOwnerSurface, "integrations"},
-		{"/settings/prompts", "/settings/prompts", RouteOwnerSurface, "settings-prompts"},
+		{"/settings/prompts", "/settings/prompts", RouteOwnerNative, "settings-prompts"},
 		{"/settings/providers", "/settings/providers", RouteOwnerSurface, "settings-providers"},
 		{"/settings/runners", "/settings/runners", RouteOwnerSurface, "settings-runners"},
-		{"/settings/about", "/settings/about", RouteOwnerSurface, "settings-about"},
+		{"/settings/about", "/settings/about", RouteOwnerNative, "settings-about"},
 	}
 
 	for _, tc := range cases {

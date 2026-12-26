@@ -424,3 +424,85 @@ func TestUserSeesUnavailableMacShortcutsInTray(t *testing.T) {
 		})
 	}
 }
+
+func TestUserGetsMacDockMenu(t *testing.T) {
+	t.Parallel()
+	var events []string
+	var settings, asks int
+	var setReady func(bool)
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		ready := core.NewSignal(cx, false)
+		setReady = ready.Set
+		setupMacDesktop(
+			cx,
+			ready.Get,
+			func(name string) { events = append(events, name) },
+			func() { settings++ },
+			func() { asks++ },
+		)
+		return core.View{}
+	})
+
+	wantLabels := []string{"New Session", "Quick Ask…", "Open Board", "", "Switch Workspace…"}
+	if len(app.DockMenu) != len(wantLabels) {
+		t.Fatalf("dock menu = %+v, want %d items", app.DockMenu, len(wantLabels))
+	}
+	for i, want := range wantLabels {
+		item := app.DockMenu[i]
+		if want == "" {
+			if !item.Separator {
+				t.Fatalf("dock item %d = %+v, want separator", i, item)
+			}
+			continue
+		}
+		wantDisabled := i == 0 || i == 2
+		if item.Label != want || item.Disabled != wantDisabled || item.Shortcut != "" {
+			t.Fatalf("dock item %d (ready=false) = %+v, want label=%q disabled=%t no shortcut", i, item, want, wantDisabled)
+		}
+	}
+
+	app.Post(func() { setReady(true) })
+	app.Settle()
+
+	for _, i := range []int{0, 2} {
+		if app.DockMenu[i].Disabled {
+			t.Fatalf("dock item %q stayed disabled when ready", app.DockMenu[i].Label)
+		}
+	}
+
+	for _, tc := range []struct {
+		label   string
+		command string
+	}{
+		{"New Session", "new-session"},
+		{"Open Board", "board"},
+	} {
+		events = nil
+		before := len(app.Window)
+		app.ChooseDockMenu(tc.label)
+		if !slices.Equal(events, []string{tc.command}) {
+			t.Errorf("dock %q sent %v, want [%s]", tc.label, events, tc.command)
+		}
+		if !slices.ContainsFunc(app.Window[before:], func(w nsgotest.WindowRequest) bool {
+			return w.Action == nsgotest.WindowOrderFront
+		}) {
+			t.Errorf("dock %q did not focus the main window", tc.label)
+		}
+	}
+
+	app.ChooseDockMenu("Quick Ask…")
+	if asks != 1 {
+		t.Fatalf("Quick Ask opened %d times, want 1", asks)
+	}
+
+	before := len(app.Window)
+	app.ChooseDockMenu("Switch Workspace…")
+	if settings != 1 {
+		t.Fatalf("Switch Workspace opened %d times, want 1", settings)
+	}
+	if !slices.ContainsFunc(app.Window[before:], func(w nsgotest.WindowRequest) bool {
+		return w.Action == nsgotest.WindowOrderFront
+	}) {
+		t.Fatal("Switch Workspace did not focus the main window")
+	}
+}

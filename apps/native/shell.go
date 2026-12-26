@@ -8,13 +8,66 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/vaayne/dex/apps/native/settings"
 )
+
+func hotKeyStateName(state desktop.HotKeyState) string {
+	switch state {
+	case desktop.HotKeyRegistered:
+		return "registered"
+	case desktop.HotKeyTaken:
+		return "taken"
+	case desktop.HotKeyUnsupported:
+		return "unsupported"
+	case desktop.HotKeyPending:
+		return "pending"
+	}
+	return "pending"
+}
+
+func nativePlatformName(cx *core.Scope) string {
+	switch cx.Env().OS() {
+	case core.OSMacOS:
+		return "macOS"
+	case core.OSIOS:
+		return "iOS"
+	case core.OSAndroid:
+		return "Android"
+	case core.OSWindows:
+		return "Windows"
+	case core.OSLinux:
+		return "Linux"
+	case core.OSWeb:
+		return ""
+	}
+	return ""
+}
+
+func readSettingsAppInfo(cx *core.Scope) *settings.AppInfo {
+	raw := buildNativeAppInfo(core.App(), updater.Status(cx))
+	if raw.Managed == "page" && raw.Store == "" && cx.Env().OS() == core.OSIOS {
+		raw.Store = "App Store"
+	}
+	return &settings.AppInfo{
+		Version:   raw.Version,
+		Build:     raw.Build,
+		Platform:  nativePlatformName(cx),
+		Managed:   raw.Managed,
+		Store:     raw.Store,
+		Available: raw.Available,
+		LastCheck: raw.LastCheck,
+		Phase:     raw.Phase,
+		Progress:  raw.Progress,
+	}
+}
 
 type workspaceShell struct {
 	ctx             context.Context
 	client          *workspaceClient
 	host            *workspaceHost
 	local           *localWorkspace
+	desktop         *macDesktopState
 	notices         *nativeNotifications
 	store           *workspaceStore
 	artifactViewer  *artifactViewer
@@ -52,11 +105,33 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 			s.unifiedCanBack = nil
 			s.unifiedBack = nil
 		})
+		var desktopProps *settings.DesktopProps
+		if s.desktop != nil {
+			d := s.desktop
+			desktopProps = &settings.DesktopProps{
+				LaunchAtLogin:      d.launchAtLogin.Get,
+				OnSetLaunchAtLogin: d.setLaunchAtLogin,
+				HotKeys: func() []settings.DesktopHotKey {
+					return []settings.DesktopHotKey{
+						{Action: "show", Shortcut: "⌃⌥⌘D", State: hotKeyStateName(d.showHotKey.State())},
+						{Action: "quickAsk", Shortcut: "⌃⌥⌘Space", State: hotKeyStateName(d.quickAskHotKey.State())},
+					}
+				},
+			}
+		}
 		body := unifiedShell(unifiedShellConfig{
 			client:            s.client,
 			appearance:        s.appearance,
 			setAppearance:     s.setAppearance,
 			onSwitchWorkspace: s.switchWorkspace,
+			desktopProps:      desktopProps,
+			appInfo:           readSettingsAppInfo,
+			onCheckAppUpdates: func() {
+				if canCheckAppUpdates(cx) {
+					updater.Check(cx)
+				}
+			},
+			isLocalWorkspace: s.client != nil && s.client.local != nil,
 			surfaceBuilder: func(inner *core.Scope, props webSurfaceProps) core.Node {
 				return s.nativeSurfacePane(inner, props)
 			},
