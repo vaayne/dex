@@ -1,6 +1,16 @@
-import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  lazy,
+  StrictMode,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   Outlet,
   RouterProvider,
@@ -16,32 +26,38 @@ import {
   type RouteComponent,
 } from "@tanstack/react-router";
 import { z } from "zod";
-import { AppProvider } from "./lib/app-state";
-import { BotContext, useBotId, useBotSettings } from "./lib/bot-scope";
+import { getMainSessionOptions, listRunnersOptions } from "./api/generated/@tanstack/react-query.gen";
+import { AppProvider, useApp } from "./lib/app-state";
+import { BotContext, useBotId, useBotSettings, type BotSettings } from "./lib/bot-scope";
 import { useChangeStream } from "./lib/change-stream";
 import { getChatWidth, setChatWidth, type ChatWidth } from "./lib/chat-width";
+import { instructionsDirty } from "./lib/instructions";
 import { hasOpenOverlay, isEditable, workspaceCommand } from "./lib/keyboard";
 import {
   applyNativeShellClass,
   closeTopNativeOverlay,
   sessionRoute,
-  type NativeCommand,
   type NativeShare,
 } from "./lib/native-host";
 import { NavigationContext, useNavigationModel } from "./lib/navigation-model";
 import { deepActiveElement, PortalContainerContext, registerSurfaceRoot } from "./lib/portal-container";
+import { sessionDetailOptions } from "./lib/prefetch";
 import { errorText, queryClient } from "./lib/queries";
 import { isSurfacePath, resolveRoute, routeManifest } from "./lib/routes-manifest";
 import { putMainSessionDraft } from "./lib/session-draft";
+import { isEventSession } from "./lib/sessions";
 import {
   createNativeSurfaceBridge,
   createShadowSurfaceBridge,
   resolveSurfaceDark,
   type SurfaceAppearance,
+  type SurfaceBotMeta,
   type SurfaceBridge,
+  type SurfaceCommand,
   type SurfaceOutboundMessage,
 } from "./lib/surface-bridge";
 import { cn } from "./lib/utils";
+import { effectiveSessionRunner } from "./lib/workdir";
 import { Failure, Loading } from "./components/feedback";
 import type { BotIntegrationSection } from "./components/integration-tabs";
 import { FramedPage, InPaneContext, MainPane, Section, ShellContext } from "./components/page";
@@ -50,8 +66,10 @@ import { Button } from "./components/ui/button";
 import { MainTimeline, SessionPage } from "./routes/session";
 import { TaskDetailPane } from "./routes/task-detail";
 import type { IntegrationsSearch } from "./routes/integrations";
+import "./components/runner-desktop.css";
 import "./styles.css";
 
+const BoardPage = lazyRouteComponent(() => import("./routes/board"), "BoardPage");
 const ArtifactsPage = lazyRouteComponent(() => import("./routes/artifacts"), "ArtifactsPage");
 const SessionsPage = lazyRouteComponent(() => import("./routes/sessions"), "SessionsPage");
 const AutomationPage = lazyRouteComponent(() => import("./routes/automations"), "AutomationPage");
@@ -65,6 +83,10 @@ const ProvidersPage = lazyRouteComponent(() => import("./routes/providers"), "Pr
 const RunnersPage = lazyRouteComponent(() => import("./routes/runners"), "RunnersPage");
 const PromptsPage = lazyRouteComponent(() => import("./routes/prompts"), "PromptsPage");
 const AboutPage = lazyRouteComponent(() => import("./routes/about"), "AboutPage");
+
+const ChatRunnerDesktop = lazy(() =>
+  import("./components/runner-desktop").then((module) => ({ default: module.ChatRunnerDesktop })),
+);
 
 // Replaced during build by shadowDomCompatPlugin with the hashed assets/transcript-document-*.css file.
 const bundledDocCssAsset = "__DEX_TRANSCRIPT_DOC_CSS__";
@@ -105,14 +127,17 @@ type SurfaceController = {
   setAppearance: (appearance: SurfaceAppearance) => void;
   setChatWidth: (chatWidth: ChatWidth) => void;
   emit: (message: SurfaceOutboundMessage) => void;
+  registerDesktopToggle: (toggle: (() => void) | null) => void;
   handleBack: () => void;
   handleShare: (share: NativeShare) => void;
-  handleCommand: (command: NativeCommand) => void;
+  handleCommand: (command: SurfaceCommand) => void;
   standalone: boolean;
   hostElement: () => HTMLElement | null;
   rootContainer: () => HTMLElement | null;
   portalContainer: () => HTMLElement | undefined;
 };
+
+const SurfaceControllerContext = createContext<SurfaceController | null>(null);
 
 function withPagePreload(
   component: RouteComponent,
@@ -140,6 +165,7 @@ function createSurfaceController(options: {
   };
 
   const listeners = new Set<() => void>();
+  let desktopToggle: (() => void) | null = null;
 
   const notify = () => {
     for (const listener of listeners) listener();
@@ -159,6 +185,9 @@ function createSurfaceController(options: {
     rootContainer: options.getRootContainer,
     portalContainer: () => (options.standalone ? undefined : (options.getRootContainer() ?? undefined)),
     emit: options.emit,
+    registerDesktopToggle: (toggle) => {
+      desktopToggle = toggle;
+    },
     setPath: (rawPath) => {
       const resolved = resolveRoute(rawPath);
       const nextPath = resolved && resolved.spec.owner === "surface" ? resolved.path : "";
@@ -206,6 +235,12 @@ function createSurfaceController(options: {
       controller.setPath(sessionRoute(targetBot, "main"));
     },
     handleCommand: (command) => {
+      if (command === "toggle-desktop") {
+        desktopToggle?.();
+
+        return;
+      }
+
       options.emit({ op: "shortcut", action: command });
     },
   };
@@ -384,24 +419,26 @@ function SurfaceShell({ controller }: { controller: SurfaceController }) {
   };
 
   return (
-    <PortalContainerContext.Provider value={portalTarget}>
-      <NavigationContext.Provider value={navigation}>
-        <QuotaScope>
-          <AppProvider>
-            <InPaneContext.Provider value={true}>
-              <ShellContext.Provider value={shellContextValue}>
-                <div
-                  className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-card text-foreground"
-                  onClickCapture={handleClickCapture}
-                >
-                  <Outlet />
-                </div>
-              </ShellContext.Provider>
-            </InPaneContext.Provider>
-          </AppProvider>
-        </QuotaScope>
-      </NavigationContext.Provider>
-    </PortalContainerContext.Provider>
+    <SurfaceControllerContext.Provider value={controller}>
+      <PortalContainerContext.Provider value={portalTarget}>
+        <NavigationContext.Provider value={navigation}>
+          <QuotaScope>
+            <AppProvider>
+              <InPaneContext.Provider value={true}>
+                <ShellContext.Provider value={shellContextValue}>
+                  <div
+                    className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-card text-foreground"
+                    onClickCapture={handleClickCapture}
+                  >
+                    <Outlet />
+                  </div>
+                </ShellContext.Provider>
+              </InPaneContext.Provider>
+            </AppProvider>
+          </QuotaScope>
+        </NavigationContext.Provider>
+      </PortalContainerContext.Provider>
+    </SurfaceControllerContext.Provider>
   );
 }
 
@@ -419,15 +456,19 @@ function SurfaceBotLayout() {
   );
 }
 
+const emptyBotMeta: SurfaceBotMeta = {
+  botId: "",
+  isChat: false,
+  isMain: false,
+  desktopAvailable: false,
+  desktopOpen: false,
+  automationFailed: false,
+  instructionsDirty: false,
+};
+
 function SurfaceBotView() {
   const botId = useBotId();
   const settings = useBotSettings(botId);
-  const path = useRouterState({ select: (s) => s.matches.at(-1)?.pathname ?? "" });
-  const [, , segment] = path.split("/").filter(Boolean);
-  const onMain = segment === undefined;
-  const [visitedMain, setVisitedMain] = useState(onMain);
-
-  if (onMain && !visitedMain) setVisitedMain(true);
 
   if (settings.isPending) {
     return (
@@ -451,12 +492,189 @@ function SurfaceBotView() {
     );
   }
 
+  return <SurfaceBotPane settings={settings.data} botConfirmed={!settings.isPlaceholderData} />;
+}
+
+function SurfaceBotPane({ settings, botConfirmed }: { settings: BotSettings; botConfirmed: boolean }) {
+  const botId = useBotId();
+  const controller = useContext(SurfaceControllerContext);
+  const { draft } = useApp();
+  const path = useRouterState({ select: (s) => s.matches.at(-1)?.pathname ?? "" });
+  const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
+  const onMain = segment === undefined;
+  const [visitedMain, setVisitedMain] = useState(onMain);
+
+  if (onMain && !visitedMain) setVisitedMain(true);
+
+  const parsedSessionId = Number(sessionSegment);
+
+  const openSession =
+    segment === "s" && Number.isSafeInteger(parsedSessionId) && parsedSessionId > 0 ? parsedSessionId : 0;
+
+  const session = useQuery({
+    ...sessionDetailOptions(botId, openSession, queryClient),
+    enabled: openSession > 0,
+  });
+
+  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain });
+  const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
+
+  const confirmedShown = onMain
+    ? main.data
+    : openSession > 0 && !session.isPlaceholderData
+      ? session.data
+      : undefined;
+
+  const eventSession = segment === "event" || isEventSession(confirmedShown);
+  const chatRoute = onMain || (openSession > 0 && !eventSession);
+
+  const effectiveRunnerId =
+    botConfirmed && confirmedShown ? effectiveSessionRunner(confirmedShown, settings.bot) : "";
+
+  const runners = useQuery({
+    ...listRunnersOptions(),
+    refetchInterval: ({ state }) =>
+      state.data?.runners.some((env) => env.kind === "runner") ? 10000 : false,
+  });
+
+  const desktopRunner =
+    effectiveRunnerId === "local"
+      ? { id: "local", name: "Local", kind: "local", runner: { online: true } }
+      : runners.data?.runners.find((env) => env.id === effectiveRunnerId);
+
+  const refetchRunners = runners.refetch;
+  const lastMissingRunner = useRef("");
+
+  const runnerMissing =
+    Boolean(effectiveRunnerId) && effectiveRunnerId !== "local" && runners.isSuccess && !desktopRunner;
+
+  useEffect(() => {
+    if (!runnerMissing) {
+      lastMissingRunner.current = "";
+
+      return;
+    }
+
+    if (lastMissingRunner.current === effectiveRunnerId) return;
+    lastMissingRunner.current = effectiveRunnerId;
+    void refetchRunners();
+  }, [runnerMissing, effectiveRunnerId, refetchRunners]);
+
+  const desktopAvailable =
+    botConfirmed &&
+    Boolean(confirmedShown) &&
+    chatRoute &&
+    (effectiveRunnerId === "local" || desktopRunner?.kind === "runner") &&
+    Boolean(desktopRunner);
+
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  const [desktopBinding, setDesktopBinding] = useState(`${botId}:${effectiveRunnerId}`);
+  const binding = `${botId}:${chatRoute ? effectiveRunnerId : ""}`;
+
+  if (binding !== desktopBinding) {
+    setDesktopBinding(binding);
+    setDesktopOpen(false);
+  }
+
+  const otherRightPanelOpen = desktopOpen && desktopAvailable;
+
+  useEffect(() => {
+    if (!controller || !desktopAvailable) {
+      controller?.registerDesktopToggle(null);
+
+      return;
+    }
+
+    controller.registerDesktopToggle(() => setDesktopOpen((value) => !value));
+
+    return () => controller.registerDesktopToggle(null);
+  }, [controller, desktopAvailable]);
+
+  const isMain = onMain || Boolean(shown?.main);
+  const activeSessionId = isMain ? shown?.id : openSession || shown?.id;
+  const taskKey = !isMain && shown?.taskKey ? shown.taskKey : undefined;
+  const taskTitle = !isMain && shown?.taskTitle ? shown.taskTitle : undefined;
+  const desktopRunnerName = desktopAvailable && desktopRunner ? desktopRunner.name : undefined;
+  const automationFailed = Boolean(settings.bot.activity?.automationFailed);
+  const dirty = instructionsDirty(draft, settings.bot);
+
+  const botMeta = useMemo<SurfaceBotMeta>(() => {
+    const meta: SurfaceBotMeta = {
+      botId,
+      isChat: chatRoute,
+      isMain,
+      desktopAvailable,
+      desktopOpen: otherRightPanelOpen,
+      automationFailed,
+      instructionsDirty: dirty,
+    };
+
+    if (activeSessionId) meta.sessionId = activeSessionId;
+
+    if (taskKey) meta.taskKey = taskKey;
+
+    if (taskTitle) meta.taskTitle = taskTitle;
+
+    if (desktopRunnerName) meta.desktopRunnerName = desktopRunnerName;
+
+    return meta;
+  }, [
+    botId,
+    chatRoute,
+    isMain,
+    activeSessionId,
+    taskKey,
+    taskTitle,
+    desktopAvailable,
+    otherRightPanelOpen,
+    desktopRunnerName,
+    automationFailed,
+    dirty,
+  ]);
+
+  const lastBotMetaRef = useRef("");
+
+  useEffect(() => {
+    if (!controller) return;
+
+    const encoded = JSON.stringify(botMeta);
+
+    if (lastBotMetaRef.current === encoded) return;
+    lastBotMetaRef.current = encoded;
+    controller.emit({ op: "botMeta", ...botMeta });
+  }, [controller, botMeta]);
+
+  useEffect(() => {
+    return () => {
+      if (!controller || !lastBotMetaRef.current) return;
+      lastBotMetaRef.current = "";
+      controller.emit({ op: "botMeta", ...emptyBotMeta });
+    };
+  }, [controller]);
+
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div
+      className={cn(
+        "dex-pane-body flex min-h-0 min-w-0 flex-1 overflow-hidden",
+        otherRightPanelOpen ? "desktop-host" : "flex-col",
+      )}
+    >
       <div inert={!onMain} className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
-        {onMain || visitedMain ? <MainTimeline settings={settings.data} visible={onMain} /> : null}
+        {onMain || visitedMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
       </div>
       {!onMain ? <Outlet /> : null}
+      {otherRightPanelOpen && desktopRunner ? (
+        <aside key={binding} aria-label={`Remote desktop of ${desktopRunner.name}`} className="desktop-aside">
+          <Suspense fallback={<Loading className="p-4" />}>
+            <ChatRunnerDesktop
+              runnerId={effectiveRunnerId}
+              runnerName={desktopRunner.name}
+              online={desktopRunner.runner?.online ?? false}
+              onClose={() => setDesktopOpen(false)}
+            />
+          </Suspense>
+        </aside>
+      ) : null}
     </div>
   );
 }
@@ -650,6 +868,32 @@ function createSurfaceRouter(controller: SurfaceController) {
         replace: true,
       });
     },
+  });
+
+  const boardRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/board",
+    validateSearch: z
+      .object({
+        bot: z.string().min(1).optional().catch(undefined),
+        task: z.string().min(1).optional().catch(undefined),
+      })
+      .catch({}),
+    component: withPagePreload(function SurfaceBoardRoute() {
+      const { bot, task } = boardRoute.useSearch();
+      const navigate = boardRoute.useNavigate();
+
+      return (
+        <BoardPage
+          bot={bot}
+          task={task}
+          onBotChange={(id) => void navigate({ search: (prev) => ({ ...prev, bot: id }) })}
+          onTaskChange={(taskKey) =>
+            void navigate({ search: (prev) => ({ ...prev, task: taskKey }), replace: true })
+          }
+        />
+      );
+    }, BoardPage),
   });
 
   const taskDetailRoute = createRoute({
@@ -878,13 +1122,6 @@ function createSurfaceRouter(controller: SurfaceController) {
     component: empty,
   });
 
-  const boardNativeRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/board",
-    beforeLoad: delegateToHost,
-    component: empty,
-  });
-
   const settingsNativeRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/settings",
@@ -909,7 +1146,7 @@ function createSurfaceRouter(controller: SurfaceController) {
     routeTree: rootRoute.addChildren([
       indexRoute,
       botsNativeRoute,
-      boardNativeRoute,
+      boardRoute,
       settingsNativeRoute,
       settingsGeneralNativeRoute,
       taskDetailRoute,

@@ -13,6 +13,33 @@ export type SurfaceAppearance = "light" | "dark" | "system";
 
 export type SurfaceShortcutAction = NativeCommand | "escape";
 
+const surfaceCommandSchema = z.enum([
+  "search",
+  "switcher",
+  "toggle-sidebar",
+  "toggle-session-rail",
+  "toggle-desktop",
+  "settings",
+  "board",
+  "new-session",
+]);
+
+export type SurfaceCommand = z.infer<typeof surfaceCommandSchema>;
+
+export type SurfaceBotMeta = {
+  botId: string;
+  isChat: boolean;
+  isMain: boolean;
+  sessionId?: number;
+  taskKey?: string;
+  taskTitle?: string;
+  desktopAvailable: boolean;
+  desktopOpen: boolean;
+  desktopRunnerName?: string;
+  automationFailed: boolean;
+  instructionsDirty: boolean;
+};
+
 /**
  * Outbound DexShell/2 surface messages sent from the keep-alive Web Surface to
  * the host shell (either `dexHost` on native WebView or the JS callback on Web
@@ -25,21 +52,12 @@ export type SurfaceOutboundMessage =
   | { op: "shortcut"; action: SurfaceShortcutAction }
   | { op: "appearance"; value: SurfaceAppearance }
   | { op: "chatWidth"; value: ChatWidth }
-  | { op: "canGoBack"; canGoBack: boolean };
+  | { op: "canGoBack"; canGoBack: boolean }
+  | ({ op: "botMeta" } & SurfaceBotMeta);
 
 const safeInternalPathSchema = z.string().regex(/^\/(?!\/)[^\\]+$/);
 const appearanceSchema = z.enum(["light", "dark", "system"]);
 const chatWidthSchema = z.enum(["centered", "wide"]);
-
-const nativeCommandSchema = z.enum([
-  "search",
-  "switcher",
-  "toggle-sidebar",
-  "toggle-session-rail",
-  "settings",
-  "board",
-  "new-session",
-]);
 
 /**
  * Inbound DexShell/2 events delivered either as `window` CustomEvents (native
@@ -50,7 +68,7 @@ const surfaceInboundEventSchema = z.discriminatedUnion("name", [
   z.object({ name: z.literal("dex-native-navigate"), detail: safeInternalPathSchema }),
   z.object({ name: z.literal("dex-native-appearance"), detail: appearanceSchema }),
   z.object({ name: z.literal("dex-native-chat-width"), detail: chatWidthSchema }),
-  z.object({ name: z.literal("dex-native-command"), detail: nativeCommandSchema }),
+  z.object({ name: z.literal("dex-native-command"), detail: surfaceCommandSchema }),
   z.object({ name: z.literal("dex-native-back"), detail: z.boolean().optional() }),
 ]);
 
@@ -79,7 +97,7 @@ export type SurfaceBridgeHandlers = {
   onNavigate: (path: string) => void;
   onAppearance: (appearance: SurfaceAppearance) => void;
   onChatWidth: (chatWidth: ChatWidth) => void;
-  onCommand?: (command: NativeCommand) => void;
+  onCommand?: (command: SurfaceCommand) => void;
   onBack?: () => void;
   onShare?: (share: NativeShare) => void;
   onReady?: () => void;
@@ -176,7 +194,7 @@ export function createNativeSurfaceBridge(handlers: SurfaceBridgeHandlers): Surf
   const onCommand = (event: Event) => {
     if (!(event instanceof CustomEvent)) return;
 
-    const parsed = nativeCommandSchema.safeParse(event.detail);
+    const parsed = surfaceCommandSchema.safeParse(event.detail);
 
     if (parsed.success) handlers.onCommand?.(parsed.data);
   };

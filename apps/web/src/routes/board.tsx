@@ -1,5 +1,5 @@
 import { playHaptic } from "../lib/native-host";
-import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ListFilter, Plus, X } from "lucide-react";
@@ -10,11 +10,12 @@ import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board
 import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Loading, Spinner } from "../components/feedback";
-import { InsetCard, MainPane, ShellContext } from "../components/page";
+import { InsetCard, InPaneContext, MainPane, ShellContext } from "../components/page";
 import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -24,6 +25,7 @@ import { StatusBadge } from "../components/ui/status-badge";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
+import { deepActiveElement } from "../lib/portal-container";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
 import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
@@ -47,6 +49,8 @@ export function BoardPage({
   onTaskChange?: (taskKey?: string) => void;
 }) {
   const { phone } = useContext(ShellContext);
+  const inPane = useContext(InPaneContext);
+  const boardRef = useRef<HTMLDivElement>(null);
   const [selectionActive, setSelectionActive] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
 
@@ -66,12 +70,15 @@ export function BoardPage({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!isPlainKey(event) || isEditable(event.target) || hasOpenOverlay()) return;
+      const target = event.composedPath()[0] ?? event.target;
 
+      if (!isPlainKey(event) || isEditable(target) || hasOpenOverlay()) return;
+
+      const scope = boardRef.current ?? document;
       const key = event.key.toLowerCase();
 
       if (key === "n") {
-        const input = document.querySelector<HTMLInputElement>('input[aria-label="Task title"]');
+        const input = scope.querySelector<HTMLInputElement>('input[aria-label="Task title"]');
 
         if (input) {
           event.preventDefault();
@@ -83,10 +90,10 @@ export function BoardPage({
 
       if (key !== "j" && key !== "k") return;
 
-      const rows = [...document.querySelectorAll<HTMLElement>("[data-board-row]")];
+      const rows = [...scope.querySelectorAll<HTMLElement>("[data-board-row]")];
+      const activeEl = deepActiveElement(boardRef.current);
 
-      const active =
-        document.activeElement instanceof HTMLElement ? rows.indexOf(document.activeElement) : -1;
+      const active = activeEl instanceof HTMLElement ? rows.indexOf(activeEl) : -1;
 
       const next = nextBoardFocusIndex(active, rows.length, key === "j" ? 1 : -1);
 
@@ -193,23 +200,25 @@ export function BoardPage({
           }
         />
         <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuRadioGroup
-            value={bot ?? ""}
-            onValueChange={(value) => onBotChange(value || undefined)}
-          >
+          <DropdownMenuGroup>
             <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
-            <DropdownMenuRadioItem value="">All Bots</DropdownMenuRadioItem>
-            {bots.map((item) => (
-              <DropdownMenuRadioItem key={item.id} value={item.id}>
-                <BotAvatar bot={item} className="size-5 text-xs" />
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
+            <DropdownMenuRadioGroup
+              value={bot ?? ""}
+              onValueChange={(value) => onBotChange(value || undefined)}
+            >
+              <DropdownMenuRadioItem value="">All Bots</DropdownMenuRadioItem>
+              {bots.map((item) => (
+                <DropdownMenuRadioItem key={item.id} value={item.id}>
+                  <BotAvatar bot={item} className="size-5 text-xs" />
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
       {bot ? (
-        <Button variant="secondary" size="sm" onClick={() => onBotChange(undefined)}>
+        <Button variant="secondary" size="sm" title="Clear Bot filter" onClick={() => onBotChange(undefined)}>
           <span>{botOf(bot).name}</span>
           <X className="size-3.5" aria-hidden />
         </Button>
@@ -224,15 +233,26 @@ export function BoardPage({
       }
       headerActions={headerActions}
     >
-      <div className="flex h-full min-h-0 flex-1 overflow-hidden">
+      <div ref={boardRef} className="flex h-full min-h-0 flex-1 overflow-hidden">
         <div className="w-full overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-6 lg:w-[380px] lg:shrink-0 lg:border-r lg:border-border/60 lg:bg-card lg:p-4">
-          <h1
-            id="page-title"
-            tabIndex={-1}
-            className="mb-4 font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground outline-none max-sm:sr-only max-sm:mb-0"
+          <div
+            className={cn(
+              "mb-4 flex flex-wrap items-center justify-between gap-2",
+              !inPane && "max-sm:sr-only max-sm:mb-0",
+            )}
           >
-            Board
-          </h1>
+            <h1
+              id="page-title"
+              tabIndex={-1}
+              className={cn(
+                "font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground outline-none",
+                !inPane && "max-sm:sr-only",
+              )}
+            >
+              Board
+            </h1>
+            {inPane ? headerActions : null}
+          </div>
 
           <div
             data-board-kpi-strip

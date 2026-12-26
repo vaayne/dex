@@ -20,6 +20,17 @@ type HarnessEvent = {
   embedded?: boolean;
   path?: string;
   action?: string;
+  botId?: string;
+  isChat?: boolean;
+  isMain?: boolean;
+  sessionId?: number;
+  taskKey?: string;
+  taskTitle?: string;
+  desktopAvailable?: boolean;
+  desktopOpen?: boolean;
+  desktopRunnerName?: string;
+  automationFailed?: boolean;
+  instructionsDirty?: boolean;
 };
 
 type HarnessDetail = string | boolean;
@@ -206,6 +217,67 @@ test("keep-alive Web Surface mounts in Shadow DOM with zero iframes, portals, Es
       window.dexSurfaceSend?.("dex-native-appearance", "dark");
       window.dexSurfaceSend?.("dex-native-chat-width", "centered");
     });
+
+    // Also verify botMeta handshake and toggle-desktop command on the active bot session.
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const meta = [...(window.dexSurfaceEvents ?? [])].reverse().find((e) => e.op === "botMeta");
+
+          return {
+            botId: meta?.botId,
+            isChat: meta?.isChat,
+            isMain: meta?.isMain,
+            desktopAvailable: meta?.desktopAvailable,
+            desktopOpen: meta?.desktopOpen,
+            desktopRunnerName: meta?.desktopRunnerName,
+          };
+        }),
+      )
+      .toEqual({
+        botId: bot.id,
+        isChat: true,
+        isMain: true,
+        desktopAvailable: true,
+        desktopOpen: false,
+        desktopRunnerName: "Local",
+      });
+
+    await browser.evaluate(() => {
+      window.dexSurfaceSend?.("dex-native-command", "toggle-desktop");
+    });
+
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const shadow = document.getElementById("surface-slot")?.shadowRoot;
+          const meta = [...(window.dexSurfaceEvents ?? [])].reverse().find((e) => e.op === "botMeta");
+
+          return {
+            asideVisible: Boolean(shadow?.querySelector('aside[aria-label="Remote desktop of Local"]')),
+            desktopOpen: meta?.desktopOpen,
+          };
+        }),
+      )
+      .toEqual({ asideVisible: true, desktopOpen: true });
+
+    await browser.evaluate(() => {
+      window.dexSurfaceSend?.("dex-native-command", "toggle-desktop");
+    });
+
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const shadow = document.getElementById("surface-slot")?.shadowRoot;
+          const meta = [...(window.dexSurfaceEvents ?? [])].reverse().find((e) => e.op === "botMeta");
+
+          return {
+            asideVisible: Boolean(shadow?.querySelector('aside[aria-label="Remote desktop of Local"]')),
+            desktopOpen: meta?.desktopOpen,
+          };
+        }),
+      )
+      .toEqual({ asideVisible: false, desktopOpen: false });
 
     await expect
       .poll(() =>
@@ -481,6 +553,151 @@ test("keep-alive Web Surface mounts in Shadow DOM with zero iframes, portals, Es
         }, artifact.id),
       )
       .toEqual({ renderedReport: true, navigatedArtifact: true });
+
+    // 8. Verify /board runs inside the keep-alive Web Surface with zero double header bar,
+    // header actions preserved in-pane, Shadow DOM N shortcut, Filter by Bot dropdown, and Master-Detail.
+    await browser.evaluate(() => {
+      window.dexSurfaceSend?.("dex-native-navigate", "/board");
+    });
+
+    await expect
+      .poll(() =>
+        browser.evaluate((taskTitle) => {
+          const shadow = document.getElementById("surface-slot")?.shadowRoot;
+
+          return {
+            titleBars: shadow?.querySelectorAll("header.dex-pane-titlebar").length ?? -1,
+            hasHeading: shadow?.querySelector("h1")?.textContent?.trim() === "Board",
+            hasFilterBtn: Boolean(shadow?.querySelector('button[aria-label="Filter by Bot"]')),
+            hasQuickAdd: Boolean(shadow?.querySelector('input[aria-label="Task title"]')),
+            hasTask: Boolean(shadow?.textContent?.includes(taskTitle)),
+          };
+        }, `Surface Task ${suffix}`),
+      )
+      .toEqual({
+        titleBars: 0,
+        hasHeading: true,
+        hasFilterBtn: true,
+        hasQuickAdd: true,
+        hasTask: true,
+      });
+
+    // Click inside the board heading so keyboard focus is inside Shadow DOM (non-editable), then press N.
+    await browser.evaluate(() => {
+      const shadow = document.getElementById("surface-slot")?.shadowRoot;
+      const heading = shadow?.querySelector<HTMLElement>("h1");
+      heading?.focus();
+    });
+
+    await browser.keyboard.press("n");
+
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const shadow = document.getElementById("surface-slot")?.shadowRoot;
+          const active = shadow?.activeElement;
+
+          return active instanceof HTMLInputElement && active.getAttribute("aria-label") === "Task title";
+        }),
+      )
+      .toBe(true);
+
+    // Filter by Bot dropdown portals inside ShadowRoot and shows the active filter chip.
+    await browser.evaluate(() => {
+      const shadow = document.getElementById("surface-slot")?.shadowRoot;
+      shadow?.querySelector<HTMLButtonElement>('button[aria-label="Filter by Bot"]')?.click();
+    });
+
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const shadow = document.getElementById("surface-slot")?.shadowRoot;
+
+          return {
+            inShadow: Boolean(shadow?.querySelector('[role="menu"]')),
+            leakedToBody: Boolean(document.body.querySelector('[role="menu"]')),
+          };
+        }),
+      )
+      .toEqual({ inShadow: true, leakedToBody: false });
+
+    await browser.evaluate((botName) => {
+      const shadow = document.getElementById("surface-slot")?.shadowRoot;
+
+      const item = Array.from(shadow?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []).find(
+        (el) => el.textContent?.includes(botName),
+      );
+
+      item?.click();
+    }, `Surface Bot ${suffix}`);
+
+    await expect
+      .poll(() =>
+        browser.evaluate((botId) => {
+          const shadow = document.getElementById("surface-slot")?.shadowRoot;
+          const events = window.dexSurfaceEvents ?? [];
+
+          return {
+            hasClearFilter: Boolean(shadow?.querySelector('button[title="Clear Bot filter"]')),
+            navigatedFiltered: events.some((e) => e.op === "navigate" && e.path === `/board?bot=${botId}`),
+          };
+        }, bot.id),
+      )
+      .toEqual({ hasClearFilter: true, navigatedFiltered: true });
+
+    // Click the task row to open Master-Detail TaskDetailPane inside /board.
+    await browser.evaluate((taskKey) => {
+      const shadow = document.getElementById("surface-slot")?.shadowRoot;
+      const row = shadow?.querySelector<HTMLAnchorElement>(`a[data-board-row][href="/board/${taskKey}"]`);
+      row?.click();
+    }, task.key);
+
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const shadow = document.getElementById("surface-slot")?.shadowRoot;
+
+          return Boolean(shadow?.querySelector('button[aria-label="Task actions"]'));
+        }),
+      )
+      .toBe(true);
+
+    // 9. Verify links from surface Settings tabs back to native /settings/general emit navigate without remounting.
+    await browser.evaluate(() => {
+      window.dexSurfaceSend?.("dex-native-navigate", "/settings/providers");
+    });
+
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const shadow = document.getElementById("surface-slot")?.shadowRoot;
+
+          return Boolean(
+            shadow?.querySelector('nav[aria-label="Settings pages"] a[href="/settings/general"]'),
+          );
+        }),
+      )
+      .toBe(true);
+
+    await browser.evaluate(() => {
+      const shadow = document.getElementById("surface-slot")?.shadowRoot;
+      shadow
+        ?.querySelector<HTMLAnchorElement>('nav[aria-label="Settings pages"] a[href="/settings/general"]')
+        ?.click();
+    });
+
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const events = window.dexSurfaceEvents ?? [];
+
+          return {
+            navigatedGeneral: events.some((e) => e.op === "navigate" && e.path === "/settings/general"),
+            mountCount: window.dexSurfaceMountCount ?? 0,
+          };
+        }),
+      )
+      .toEqual({ navigatedGeneral: true, mountCount: 1 });
   } finally {
     await deletePrompt({ client, path: { promptId: prompt.id } }).catch(() => {});
     await deleteArtifact({ client, path: { artifactId: artifact.id } }).catch(() => {});

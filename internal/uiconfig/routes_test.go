@@ -13,8 +13,8 @@ func TestManifestResolvesCanonicalAndLegacyRoutes(t *testing.T) {
 		wantID    string
 	}{
 		{"/", "/b/default", RouteOwnerSurface, "bot-main"},
-		{"/board", "/board", RouteOwnerNative, "board"},
-		{"/board?bot=alpha", "/board?bot=alpha", RouteOwnerNative, "board"},
+		{"/board", "/board", RouteOwnerSurface, "board"},
+		{"/board?bot=alpha", "/board?bot=alpha", RouteOwnerSurface, "board"},
 		{"/settings", "/settings", RouteOwnerNative, "settings-index"},
 		{"/settings/general", "/settings/general", RouteOwnerNative, "settings-general"},
 		{"/bots", "/bots", RouteOwnerNative, "bots"},

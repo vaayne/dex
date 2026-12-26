@@ -20,8 +20,9 @@ test("shared routes.json resolves canonical routes, ownership, and legacy redire
     params: { botId: "default" },
   });
 
-  expect(isNativeHostPath("/board")).toBe(true);
-  expect(isNativeHostPath("/board?bot=alpha")).toBe(true);
+  expect(isSurfacePath("/board")).toBe(true);
+  expect(isSurfacePath("/board?bot=alpha")).toBe(true);
+  expect(isNativeHostPath("/board")).toBe(false);
   expect(isNativeHostPath("/settings")).toBe(true);
   expect(isNativeHostPath("/settings/general")).toBe(true);
   expect(isNativeHostPath("/bots")).toBe(true);
@@ -61,21 +62,59 @@ test("DexShell/2 surface bridge parses and dispatches inbound events and rejects
   expect(bridge.receiveRaw(JSON.stringify({ name: "dex-native-appearance", detail: "dark" }))).toBe(true);
   expect(bridge.receiveRaw(JSON.stringify({ name: "dex-native-chat-width", detail: "wide" }))).toBe(true);
   expect(bridge.receiveRaw(JSON.stringify({ name: "dex-native-command", detail: "search" }))).toBe(true);
+  expect(bridge.receiveRaw(JSON.stringify({ name: "dex-native-command", detail: "toggle-desktop" }))).toBe(
+    true,
+  );
   expect(bridge.receiveRaw(JSON.stringify({ name: "dex-native-back", detail: true }))).toBe(true);
   expect(bridge.receiveRaw(JSON.stringify({ name: "dex-native-navigate", detail: "//evil.com" }))).toBe(
     false,
   );
   expect(parseSurfaceInboundEvent("not-json")).toBeNull();
 
-  expect(seen).toEqual(["nav:/b/alpha/bot#channels", "theme:dark", "width:wide", "cmd:search", "back"]);
+  expect(seen).toEqual([
+    "nav:/b/alpha/bot#channels",
+    "theme:dark",
+    "width:wide",
+    "cmd:search",
+    "cmd:toggle-desktop",
+    "back",
+  ]);
 
   bridge.emit({ op: "ready", embedded: true });
-  bridge.emit({ op: "navigate", path: "/board" });
+  bridge.emit({ op: "navigate", path: "/settings/general" });
   bridge.emit({ op: "shortcut", action: "escape" });
+  bridge.emit({
+    op: "botMeta",
+    botId: "alpha",
+    isChat: true,
+    isMain: false,
+    sessionId: 42,
+    taskKey: "T-12",
+    taskTitle: "Ship surface board",
+    desktopAvailable: true,
+    desktopOpen: false,
+    desktopRunnerName: "Local",
+    automationFailed: false,
+    instructionsDirty: true,
+  });
   expect(outbound.map((raw) => JSON.parse(raw))).toEqual([
     { op: "ready", embedded: true },
-    { op: "navigate", path: "/board" },
+    { op: "navigate", path: "/settings/general" },
     { op: "shortcut", action: "escape" },
+    {
+      op: "botMeta",
+      botId: "alpha",
+      isChat: true,
+      isMain: false,
+      sessionId: 42,
+      taskKey: "T-12",
+      taskTitle: "Ship surface board",
+      desktopAvailable: true,
+      desktopOpen: false,
+      desktopRunnerName: "Local",
+      automationFailed: false,
+      instructionsDirty: true,
+    },
   ]);
 });
 
@@ -146,6 +185,7 @@ test("native surface bridge installs DexShell/2 host services and sends embedded
     onNavigate: (path) => seen.push(`nav:${path}`),
     onAppearance: (value) => seen.push(`theme:${value}`),
     onChatWidth: (value) => seen.push(`width:${value}`),
+    onCommand: (cmd) => seen.push(`cmd:${cmd}`),
   });
 
   try {
@@ -181,7 +221,8 @@ test("native surface bridge installs DexShell/2 host services and sends embedded
 
     win.dispatchEvent(new CustomEvent("dex-native-appearance", { detail: "dark" }));
     win.dispatchEvent(new CustomEvent("dex-native-chat-width", { detail: "wide" }));
-    expect(seen).toEqual(["theme:dark", "width:wide"]);
+    win.dispatchEvent(new CustomEvent("dex-native-command", { detail: "toggle-desktop" }));
+    expect(seen).toEqual(["theme:dark", "width:wide", "cmd:toggle-desktop"]);
   } finally {
     bridge.dispose();
   }

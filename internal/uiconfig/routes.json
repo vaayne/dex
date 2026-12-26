@@ -16,7 +16,7 @@
     {
       "id": "board",
       "pattern": "/board",
-      "owner": "native",
+      "owner": "surface",
       "search": ["bot", "task"]
     },
     {
