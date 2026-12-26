@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -15,7 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/vaayne/dex/apps/native/locales"
-	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/apitypes"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/engine"
 )
@@ -32,18 +34,18 @@ type botAvatarImage struct {
 
 // The notification feed stays live when the OS suspends the Web pane.
 type workspaceStore struct {
-	attention *core.Signal[*api.BoardAttention]
-	held      *core.Signal[*api.ListHeldEvents200JSONResponse]
+	attention *core.Signal[*apitypes.BoardAttention]
+	held      *core.Signal[*heldEventsResponse]
 	connected *core.Signal[bool]
-	bots      *core.Signal[[]api.Bot]
+	bots      *core.Signal[[]apitypes.Bot]
 }
 
 func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspaceHost, notices *nativeNotifications, onAuthExpired func()) *workspaceStore {
 	ctx, cancel := context.WithCancel(cx.Context())
 	s := &workspaceStore{
-		attention: core.NewSignal[*api.BoardAttention](cx, nil),
-		held:      core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
-		bots:      core.NewSignalFunc(cx, []api.Bot(nil), nil), connected: core.NewSignal(cx, false),
+		attention: core.NewSignal[*apitypes.BoardAttention](cx, nil),
+		held:      core.NewSignal[*heldEventsResponse](cx, nil),
+		bots:      core.NewSignalFunc(cx, []apitypes.Bot(nil), nil), connected: core.NewSignal(cx, false),
 	}
 	post := func(apply func()) {
 		cx.Post(func() {
@@ -57,7 +59,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
 	avatars := core.NewSignalFunc(cx, map[botAvatarKey]botAvatarImage{}, nil)
 	var cancelAvatarRefresh context.CancelFunc
-	refreshBots := workspaceFeed(ctx, post, client.ListBots, func(bots []api.Bot) {
+	refreshBots := workspaceFeed(ctx, post, client.ListBots, func(bots []apitypes.Bot) {
 		s.bots.Set(bots)
 		if runtime.GOOS == "android" || !widget.ActivitiesEnabled() {
 			return
@@ -72,10 +74,10 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		prev := avatars.GetUntracked()
 		next := make(map[botAvatarKey]botAvatarImage)
 		for _, b := range bots {
-			if b.Avatar != bot.AvatarUpload {
+			if botAvatarValue(b) != bot.AvatarUpload {
 				continue
 			}
-			key := botAvatarKey{host.target, b.ID, bot.AvatarUpload}
+			key := botAvatarKey{host.target, botIDValue(b), bot.AvatarUpload}
 			cached := prev[key]
 			if len(cached.large) > 0 {
 				next[key] = cached
@@ -109,7 +111,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	}, expire)
 	var tick func()
 	tick = func() {
-		if attention := s.attention.GetUntracked(); s.connected.GetUntracked() && attention != nil && slices.ContainsFunc(attention.Sessions, func(session api.BoardAttentionSession) bool {
+		if attention := s.attention.GetUntracked(); s.connected.GetUntracked() && attention != nil && slices.ContainsFunc(attention.Sessions, func(session apitypes.BoardAttentionSession) bool {
 			return session.Busy
 		}) {
 			refreshAttention()
@@ -139,7 +141,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	}
 	mainTranscripts := core.NewSignalFunc(cx, map[string]mainTranscriptSummary{}, maps.Equal)
 	mainStreams := map[string]mainStream{}
-	syncMainStreams := func(attention *api.BoardAttention) {
+	syncMainStreams := func(attention *apitypes.BoardAttention) {
 		wantRunning := map[string]int64{}
 		presentMain := map[string]bool{}
 		if widget.ActivitiesEnabled() && client != nil && attention != nil {
@@ -148,7 +150,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 					continue
 				}
 				presentMain[session.BotId] = true
-				if session.State == api.BoardAttentionSessionStateRunning || session.Busy {
+				if session.State == apitypes.BoardAttentionSessionStateRunning || session.Busy {
 					wantRunning[session.BotId] = session.Id
 				}
 			}
@@ -303,13 +305,13 @@ func streamMainTranscript(ctx context.Context, client *workspaceClient, botID st
 	}
 }
 
-func mainActivityInputs(target string, attention *api.BoardAttention, bots []api.Bot, transcripts map[string]mainTranscriptSummary, avatars map[botAvatarKey]botAvatarImage) []mainActivityInput {
+func mainActivityInputs(target string, attention *apitypes.BoardAttention, bots []apitypes.Bot, transcripts map[string]mainTranscriptSummary, avatars map[botAvatarKey]botAvatarImage) []mainActivityInput {
 	if attention == nil {
 		return nil
 	}
-	byID := make(map[string]api.Bot, len(bots))
+	byID := make(map[string]apitypes.Bot, len(bots))
 	for _, b := range bots {
-		byID[b.ID] = b
+		byID[botIDValue(b)] = b
 	}
 	var out []mainActivityInput
 	for _, session := range attention.Sessions {
@@ -317,7 +319,7 @@ func mainActivityInputs(target string, attention *api.BoardAttention, bots []api
 			continue
 		}
 		b := byID[session.BotId]
-		avatar := b.Avatar
+		avatar := botAvatarValue(b)
 		in := mainActivityInput{
 			BotID:       session.BotId,
 			BotName:     cmp.Or(b.Name, session.BotId),
@@ -412,7 +414,7 @@ func workspaceFeed[T any](ctx context.Context, post func(func()), fetch func(con
 	}
 }
 
-func sessionSegment(session api.BoardAttentionSession) string {
+func sessionSegment(session apitypes.BoardAttentionSession) string {
 	if session.Main {
 		return "main"
 	}
@@ -420,7 +422,7 @@ func sessionSegment(session api.BoardAttentionSession) string {
 }
 
 // Match Web's board-attention.ts and native-host.ts. Held events have no bot.
-func attentionForBot(attention *api.BoardAttention, botID string) (count, working int) {
+func attentionForBot(attention *apitypes.BoardAttention, botID string) (count, working int) {
 	if attention == nil {
 		return 0, 0
 	}
@@ -451,7 +453,7 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 	return count, working
 }
 
-func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []api.Bot) string {
+func questionNotificationTitle(base string, session apitypes.BoardAttentionSession, bots []apitypes.Bot) string {
 	var parts []string
 	if session.TaskKey != nil {
 		if key := strings.TrimSpace(*session.TaskKey); key != "" {
@@ -461,7 +463,7 @@ func questionNotificationTitle(base string, session api.BoardAttentionSession, b
 	if !session.Main || len(parts) > 0 {
 		botName := strings.TrimSpace(session.BotId)
 		for _, bot := range bots {
-			if bot.ID == session.BotId {
+			if botIDValue(bot) == session.BotId {
 				if name := strings.TrimSpace(bot.Name); name != "" {
 					botName = name
 				}
@@ -478,11 +480,11 @@ func questionNotificationTitle(base string, session api.BoardAttentionSession, b
 	return base + " · " + strings.Join(parts, " · ")
 }
 
-func sessionWaits(c api.BoardAttentionSession) bool {
-	return c.State == api.BoardAttentionSessionStateAttention || c.Question != nil
+func sessionWaits(c apitypes.BoardAttentionSession) bool {
+	return c.State == apitypes.BoardAttentionSessionStateAttention || c.Question != nil
 }
 
-func workspaceCounts(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) (int, int) {
+func workspaceCounts(attention *apitypes.BoardAttention, held *heldEventsResponse) (int, int) {
 	count, working := attentionForBot(attention, "")
 	if held != nil {
 		count += int(held.Total)
@@ -490,7 +492,7 @@ func workspaceCounts(attention *api.BoardAttention, held *api.ListHeldEvents200J
 	return count, working
 }
 
-func workspaceStatusOf(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) workspaceStatus {
+func workspaceStatusOf(attention *apitypes.BoardAttention, held *heldEventsResponse) workspaceStatus {
 	count, working := workspaceCounts(attention, held)
 	status := workspaceStatus{Attention: count, Working: working}
 	if count == 0 && working == 0 {

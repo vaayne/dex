@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -14,7 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/vaayne/dex/apps/native/locales"
-	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/apitypes"
 	"github.com/vaayne/dex/internal/engine"
 )
 
@@ -27,7 +29,7 @@ type quickAskWorkspace struct {
 type quickAskDraft struct {
 	target, botID string
 	text          *core.Signal[string]
-	pending       api.MessageInput
+	pending       apitypes.MessageInput
 }
 
 func openQuickAsk(cx *core.Scope, workspace func() quickAskWorkspace, showWindow func(), openRoute func(string)) *desktop.Window {
@@ -53,7 +55,7 @@ func openQuickAsk(cx *core.Scope, workspace func() quickAskWorkspace, showWindow
 				target = state.client.origin
 			}
 			if target == "" || target != saved.target {
-				saved.target, saved.botID, saved.pending = target, "", api.MessageInput{}
+				saved.target, saved.botID, saved.pending = target, "", apitypes.MessageInput{}
 				saved.text.Set("")
 			}
 			return core.Show{When: w.Visible, Then: func(view *core.Scope) core.Node {
@@ -156,7 +158,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 	selectBot := func(bot quickAskBot) {
 		if saved.botID != "" && saved.botID != bot.ID {
 			draft.Set("")
-			saved.pending = api.MessageInput{}
+			saved.pending = apitypes.MessageInput{}
 		}
 		saved.botID = bot.ID
 		selected.Set(bot)
@@ -186,8 +188,9 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 				}
 				var list []quickAskBot
 				for _, entry := range entries {
-					if notificationSegment(entry.ID) {
-						list = append(list, quickAskBot{ID: entry.ID, Name: cmp.Or(entry.Name, entry.ID)})
+					id := botIDValue(entry)
+					if notificationSegment(id) {
+						list = append(list, quickAskBot{ID: id, Name: cmp.Or(entry.Name, id)})
 					}
 				}
 				if len(list) == 0 {
@@ -236,7 +239,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 		s := transcript.Get()
 		return ready() && s.running && s.runTarget != "" && !writing.Get()
 	}
-	write := func(input *api.MessageInput, runTarget string) {
+	write := func(input *apitypes.MessageInput, runTarget string) {
 		ctx, gen, id := requestCtx, generation, sessionID
 		target, botID, sentDraft := saved.target, saved.botID, draft.GetUntracked()
 		writing.Set(true)
@@ -255,7 +258,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 					if saved.target != target || saved.botID != botID || saved.pending.Id != input.Id {
 						return
 					}
-					saved.pending = api.MessageInput{}
+					saved.pending = apitypes.MessageInput{}
 					if draft.GetUntracked() == sentDraft {
 						draft.Set("")
 					}
@@ -283,7 +286,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 		}
 		input := saved.pending
 		if input.Id == "" || input.Text != text {
-			input = api.MessageInput{Id: uuid.NewV7().String(), Text: text}
+			input = apitypes.MessageInput{Id: uuid.NewV7().String(), Text: text}
 		}
 		saved.pending = input
 		write(&input, "")

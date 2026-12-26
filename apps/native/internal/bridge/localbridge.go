@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package bridge dispatches local WebView requests to the in-process Dex handler.
 package bridge
 

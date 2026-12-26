@@ -42,8 +42,9 @@ reject_matches 'github.com/(vaayne/dex/internal/worker|Pi-in-Go/PiG/(tui|coding/
 native_deps=$(CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go list -deps ./apps/native)
 reject_matches '^github\.com/vaayne/dex/internal/(mcptest|runner/runnertest)(/|$)' \
   "Production entry points must not depend on internal/mcptest or internal/runner/runnertest." <<<"$server_deps"$'\n'"$agent_deps"$'\n'"$native_deps"
-# Ensure shared API DTOs stay pure Go and compile for WebAssembly without server deps.
+# Ensure shared API DTOs and the shared native shell stay pure Go and compile for WebAssembly without server deps.
 GOOS=js GOARCH=wasm go build ./internal/apitypes
+GOOS=js GOARCH=wasm go build -o /dev/null ./apps/native
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./apps/native/...
 # Check that the macOS client and its tests compile even when Full Check runs without an Apple runner.
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./apps/native/...

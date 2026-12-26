@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -11,7 +13,7 @@ import (
 	"uuid"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/apitypes"
 )
 
 func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
@@ -33,7 +35,9 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	}))
 	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
 	client := &workspaceClient{origin: remote.URL, token: token}
-	var list api.ListArtifacts200JSONResponse
+	var list struct {
+		Artifacts []apitypes.Artifact `json:"artifacts"`
+	}
 	if err := client.doJSON(t.Context(), http.MethodGet, "/api/artifacts?botId=default", nil, &list); err != nil || len(list.Artifacts) != 1 {
 		t.Fatalf("artifacts=%+v err=%v", list, err)
 	}

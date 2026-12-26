@@ -1,9 +1,6 @@
 package main
 
-import (
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/updater"
-)
+import "github.com/nsgo-dev/nsgo/core"
 
 const appearanceKey = "dex.appearance"
 
@@ -38,8 +35,4 @@ func nativeAppearance(cx *core.Scope) (*core.Signal[core.Appearance], func(core.
 			}
 		}
 	}
-}
-func canCheckAppUpdates(cx *core.Scope) bool {
-	m := updater.CapabilityOf(cx).Managed
-	return m == updater.ManagedSelf || m == updater.ManagedPage
 }
