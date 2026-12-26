@@ -27,7 +27,11 @@ jobs:
     name: Prepare release
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      reuse: ${{ steps.evidence.outputs.reuse }}
       tag: ${{ steps.resolve.outputs.tag }}
       mac_runner: ${{ steps.resolve.outputs.mac_runner }}
       should_release: ${{ steps.resolve.outputs.should_release }}
@@ -104,9 +108,18 @@ jobs:
             echo "mac_only=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - id: evidence
+        name: Look for a complete Full Check on the release commit
+        if: steps.resolve.outputs.should_release == 'true' && steps.resolve.outputs.mac_only != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .mise/scripts/release-check.mjs
+
   check:
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.mac_only != 'true'
+    if: >-
+      needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.mac_only != 'true' &&
+      needs.prepare.outputs.reuse != 'true'
     uses: ./.github/workflows/check.yml
 
   mac-app:
@@ -318,7 +331,14 @@ jobs:
     name: Publish stable Linux and Android release
     concurrency: release-latest
     needs: [prepare, check, smoke-linux, android-app]
-    if: "needs.prepare.outputs.mac_only != 'true' && !contains(needs.prepare.outputs.tag, '-')"
+    # A reuse skips check. Override implicit success() and require all other gates.
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.mac_only != 'true' &&
+      (needs.check.result == 'success' ||
+       (needs.check.result == 'skipped' && needs.prepare.outputs.reuse == 'true')) &&
+      needs.smoke-linux.result == 'success' && needs.android-app.result == 'success' &&
+      !contains(needs.prepare.outputs.tag, '-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: &publish-permissions
@@ -348,7 +368,12 @@ jobs:
   publish-candidate:
     name: Publish candidate server
     needs: [prepare, check, smoke-linux]
-    if: needs.prepare.outputs.mac_only != 'true' && contains(needs.prepare.outputs.tag, '-')
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.mac_only != 'true' &&
+      (needs.check.result == 'success' ||
+       (needs.check.result == 'skipped' && needs.prepare.outputs.reuse == 'true')) &&
+      needs.smoke-linux.result == 'success' && contains(needs.prepare.outputs.tag, '-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: *publish-permissions
@@ -358,7 +383,9 @@ jobs:
   candidate-android:
     name: Add Android app to candidate
     needs: [prepare, publish-candidate, android-app]
-    if: needs.prepare.outputs.mac_only != 'true'
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.mac_only != 'true' &&
+      needs.publish-candidate.result == 'success' && needs.android-app.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: *publish-permissions

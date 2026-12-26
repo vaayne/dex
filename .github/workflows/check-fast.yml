@@ -8,9 +8,9 @@ on:
 permissions:
   contents: read
 
-# Cancel old PR checks. Let a running main check finish.
+# Full Check covers static checks on main. Keep browser coverage and warm PR caches.
 concurrency:
-  group: check-fast-${{ github.ref }}
+  group: check-fast-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -21,6 +21,7 @@ env:
 # reuse unchanged packages from the last successful Check on this OS.
 jobs:
   lint:
+    if: github.event_name == 'pull_request'
     name: Lint and drift
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -35,10 +36,12 @@ jobs:
       - run: dprint check
       - run: .mise/scripts/check-testpolicy
       - run: node --test .mise/scripts/go-affected-packages.test.mjs
+      - run: bun test ./.mise/scripts/release-check.test.mjs
       - run: mise run generate --check
       - run: git diff --check
 
   web:
+    if: github.event_name == 'pull_request'
     name: Web
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -89,6 +92,7 @@ jobs:
         run: .mise/tasks/e2e tests/design-contract.e2e.ts
 
   native-colors:
+    if: github.event_name == 'pull_request'
     name: Native colors
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -110,24 +114,36 @@ jobs:
           node .mise/scripts/go-affected-packages.mjs "$BASE" "$HEAD_SHA" --scope | tee -a "$GITHUB_OUTPUT"
           date -u +week=%G-%V >> "$GITHUB_OUTPUT"
         shell: bash
-      - if: steps.paths.outputs.go == 'true'
+      # A main push only needs this job to seed the fast cache on a miss.
+      - id: seed
+        if: github.event_name == 'push' && steps.paths.outputs.go == 'true'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          lookup-only: true
+          path: &go-paths |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: &go-key check-go-${{ runner.os }}-${{ hashFiles('mise.toml', 'go.mod', 'go.sum', '.golangci.yml') }}-${{ steps.paths.outputs.week }}
+      - if: &run-go steps.paths.outputs.go == 'true' && steps.seed.outputs.cache-hit != 'true'
         uses: jdx/mise-action@v5.7.0
         with:
           install: true
           cache: true
       # Keep race builds and downloaded module sources out of the fast cache.
-      - if: steps.paths.outputs.go == 'true'
+      - if: *run-go
         uses: actions/cache@v6.1.0
         with:
-          path: |
-            ~/.cache/go-build
-            ~/.cache/golangci-lint
-          key: check-go-${{ runner.os }}-${{ hashFiles('mise.toml', 'go.mod', 'go.sum', '.golangci.yml') }}-${{ steps.paths.outputs.week }}
+          path: *go-paths
+          key: *go-key
           restore-keys: |
             check-go-${{ runner.os }}-${{ hashFiles('mise.toml', 'go.mod', 'go.sum', '.golangci.yml') }}
             check-go-${{ runner.os }}-
-      - if: steps.paths.outputs.go == 'true'
-        run: mise run install
-      - if: steps.paths.outputs.go == 'true'
+      - if: *run-go
+        run: |
+          mise run install go &
+          modules=$!
+          mise run install web dexoar
+          wait "$modules"
+      - if: *run-go
         name: Go lint, build, and incremental tests
         run: mise run check go changed "$BASE" "$HEAD_SHA"
