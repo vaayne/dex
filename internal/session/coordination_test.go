@@ -83,7 +83,12 @@ func TestUserWarmBotSendCompletesDuringOtherBotLoading(t *testing.T) {
 					loaded <- err
 				}
 			}()
-			defer func() { release(); <-loaded }()
+			defer func() {
+				release()
+				if err := <-loaded; err != nil {
+					t.Errorf("%s failed after MCP release: %v", name, err)
+				}
+			}()
 			select {
 			case <-entered:
 			case <-ctx.Done():

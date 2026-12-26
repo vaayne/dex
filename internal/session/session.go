@@ -807,7 +807,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			continue
 		}
 		item := Session{
-			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.LastActivityAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],

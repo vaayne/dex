@@ -273,4 +273,4 @@ requires the Dex MCP bridge to access that workspace. Dex passes conversation
 history when it opens an OAR session with another member. After an input starts,
 Dex never sends it to another member. A synchronous, typed quota refusal permits
 another member only if Dex closes and resets the first session successfully.
-Codex through OAR 0.156.0 uses the usage check before input.
+Codex through OAR 0.159.1 uses the usage check before input.

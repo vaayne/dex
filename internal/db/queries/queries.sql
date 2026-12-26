@@ -209,7 +209,7 @@ SELECT
         c.created_at,
         coalesce(max(s.created_at), c.created_at),
         coalesce(max(s.settled_at), c.created_at)
-    ) AS INTEGER) AS updated_at,
+    ) AS INTEGER) AS last_activity_at,
     CAST(coalesce(max(s.source = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
     CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
     -- Admitted pending input is running. Other pending input waits in the queue.
@@ -248,7 +248,7 @@ WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id)
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
     ))
 GROUP BY c.id
-ORDER BY updated_at DESC, c.id DESC;
+ORDER BY last_activity_at DESC, c.id DESC;
 
 -- name: GetSessionDetails :one
 SELECT

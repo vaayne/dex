@@ -92,7 +92,10 @@ func TestUserServeLogsReexecsInPlaceAndExitsOnSIGTERM(t *testing.T) {
 			_ = cmd.Process.Signal(syscall.SIGKILL)
 		}
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Logf("dex stopped during cleanup: %v", err)
+			}
 		case <-time.After(3 * time.Second):
 		}
 	})
