@@ -186,8 +186,20 @@ Automation, and Dream inputs use `followUp`.
 bundle the `dex-oar` daemon (built on `@botiverse/oar`), which requires
 Node.js 24 or newer on the provider Runner. The provider Runner starts the
 runtime. The Session Runner owns the workdir. If they differ, Dex starts the
-CLI in a separate directory and requires the Dex MCP bridge. An offline workdir
-Runner or a missing bridge blocks the turn.
+CLI in a separate directory and requires the Dex MCP bridge. A missing bridge
+blocks the turn.
+
+Before native admission, a new CLI input waits in control storage if the
+workdir Machine is offline or only an offline provider can take the turn.
+An online group member must support the selected model and thinking level
+and pass the quota check. A known model or thinking level mismatch cannot
+justify waiting for a disconnected member. If discovery could not run
+because the Machine was offline, Dex checks again after reconnection.
+Reconnection triggers admission with
+the same request ID. Stop and withdrawal still apply to waiting inputs.
+A paired Machine selected explicitly for API chat also waits. A new pairing
+cannot receive work queued for the previous Machine. The chat shows one
+waiting message and shows when the Runner reconnects and work resumes.
 
 In **Settings > Providers**, select **Add provider > CLI**. Dex probes
 runtime installations and account status through `dex-oar` on the selected
@@ -206,8 +218,14 @@ links, receipts and process cleanup records. It discards external IDs that
 do not identify the model.
 
 Dex claims the request ID before it launches OAR. Recovery reads the claim
-even when the provider is gone. It returns a saved answer or failure. A claim
-without a result has an unknown outcome. Dex does not replay the prompt.
+even when the provider is gone. It returns a saved answer or failure.
+A new claim has an explicit `unsent` flag. If a Runner disconnects during
+setup, the turn keeps its queue position, including across a restart. Before
+`session.input`, Dex checks the current scope and Runner pairing and clears
+the flag in one transaction. Only a transport refusal before send or a
+confirmed quota refusal can restore it. A lost reply after dispatch or a
+legacy claim without a result has an unknown outcome. Dex asks the Owner to
+check the project and does not resend the prompt or reopen settled inputs.
 The next turn waits for cleanup and uses a new session if necessary.
 For `dex-oar` providers, Dex reuses warm session handles across turns (with a
 five-minute idle timeout), applies model and reasoning effort changes in place

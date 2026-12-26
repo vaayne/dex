@@ -95,6 +95,7 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 		return nil, err
 	}
 	out := sessionView(c)
+	h.sessionActivities(ctx, []sessionActivitySource{{owner: botID(ctx), Session: c}})[0].apply(&out)
 	report, handoff, provider := h.Sessions.CLIDetails(ctx, c, botID(ctx))
 	if handoff {
 		out.CliHandoff = new(true)

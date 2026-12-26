@@ -501,6 +501,12 @@ func (p *dexOARPool) steerTarget(ref Ref) (*dexOARHandle, error) {
 	if h.independent {
 		return nil, ErrOriginBusy
 	}
+	// Opening a handle does not mean that the runtime accepted its input.
+	h.liveMu.Lock()
+	defer h.liveMu.Unlock()
+	if h.phase == "" {
+		return nil, ErrDexOARNoActiveSession
+	}
 	return h, nil
 }
 

@@ -1,4 +1,5 @@
 import { useCurrentCLI } from "../components/provider-quota";
+import { SessionStatusIcon } from "../components/session-status";
 import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
@@ -317,6 +318,14 @@ function Session({
 
   const hasSession = Boolean(session.data) && !session.isPlaceholderData;
   const confirmedSession = hasSession ? session.data : undefined;
+  const activity = confirmedSession?.activity?.state;
+  const waitingForRunner = activity === "offline";
+  const [waitingSession, setWaitingSession] = useState<number>();
+  const resuming = waitingSession === sessionId && activity === "running";
+  const nextWaiting = waitingForRunner || resuming ? sessionId : undefined;
+
+  if (waitingSession !== nextWaiting) setWaitingSession(nextWaiting);
+
   const isAutomation = confirmedSession?.channel === "automation";
   const eventSession = readOnly || isEventSession(confirmedSession);
 
@@ -472,13 +481,17 @@ function Session({
 
     return {
       ids: queuedIds,
+      waitingForRunner,
       pending: withdrawPending,
       // Edit does not keep the queue position. The text returns to the box and sends again as a new message.
       edit: (id) => actionHandlersRef.current.editQueued(id),
       remove: (id) => actionHandlersRef.current.removeQueued(id),
-      steerNow: canSteer && state.running ? (id) => actionHandlersRef.current.steerQueuedNow(id) : undefined,
+      steerNow:
+        !waitingForRunner && canSteer && state.running
+          ? (id) => actionHandlersRef.current.steerQueuedNow(id)
+          : undefined,
     };
-  }, [queuedIds, withdrawPending, canSteer, state.running]);
+  }, [queuedIds, withdrawPending, canSteer, state.running, waitingForRunner]);
 
   const abort = useMutation({
     ...abortSessionMutation(),
@@ -1283,10 +1296,15 @@ function Session({
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
         {state.retry && !isCli ? <RetryNotice retry={state.retry} /> : null}
-        {runningLabel ? (
+        {waitingForRunner ? (
+          <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <SessionStatusIcon state="offline" />
+            Waiting for Runner. Messages will resume in order when it reconnects.
+          </div>
+        ) : runningLabel ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
             <BotAvatar bot={settings.bot} size={24} thinking />
-            {runningLabel}
+            {resuming ? <span role="status">Runner reconnected. {runningLabel}</span> : runningLabel}
           </div>
         ) : null}
       </>
