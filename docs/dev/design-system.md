@@ -4,6 +4,9 @@
 workspace and its native surfaces. This guide maps the work to source files
 and shows which checks each host can run.
 
+Check every UI change against the [mandatory UI principles](../../DESIGN.md#mandatory-ui-principles)
+before approval. Include loading, empty, error, and active states in the review.
+
 ## Starting point
 
 - The [Web foundation](../../apps/web/components.json) uses shadcn base-luma,

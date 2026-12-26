@@ -14,7 +14,7 @@ for `mise run check web`, browser tests, and screenshots.
 
 ## Components and theme
 
-Use [DESIGN.md](../../DESIGN.md) and the
+Apply the [mandatory UI principles](../../DESIGN.md#mandatory-ui-principles) to every Web UI change. Use the
 [dex-design](../../.agents/skills/dex-design/SKILL.md) skill for visual
 direction and review criteria. Use the [design prototype](../../docs/design/prototype.html)
 as a visual reference. Follow the
@@ -27,8 +27,8 @@ The Web primitive contract is machine-checkable. `Button` variants are exactly `
 
 Compose the stock shadcn components in `src/components/ui/` (including
 `collapsible.tsx`, `trace.tsx`, `button.tsx`, and `status-badge.tsx`) in
-domain components. Use `Button` for actions and `StatusBadge` for task and
-session state labels. Pass a state label when business wording differs from
+domain components. Use `Button` for actions. Reserve `StatusBadge` for task
+and session exceptions that need attention. Pass a state label when business wording differs from
 the shared default. Keep shared control styles in one place. The Button variants
 select the primary and secondary skins in `src/styles.css` for both buttons
 and links. Use `dex-hit` on positioned compact controls for a 44 × 44px

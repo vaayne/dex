@@ -4,7 +4,24 @@ This document defines the visual direction, design roles, and cross-platform
 review criteria for `dex` across Web (`apps/web`) and native clients
 (`apps/native` on macOS, iOS, and Android via `nsgo`).
 
-Shipped contracts remain authoritative:
+## Mandatory UI principles
+
+Every interface on Web, macOS, iOS, and Android must follow
+all ten rules. Apply them to every screen, component, and interaction state.
+Designers, implementers, and reviewers must check each rule before approval.
+
+1. **No colored left borders**. Use a background tint and text weight to show selection.
+2. **Delete extra text**. Remove captions that repeat the title or action.
+3. **Never nest modals**. Replace the current view or show the next step inline.
+4. **Write plain copy**. Name the action and its result in familiar words.
+5. **Critique it, then delete more**. Review the design before handoff. Remove anything the user does not need to act or understand the result.
+6. **Badges are for exceptions**. Use plain text for routine states. Reserve badges for exceptions that need attention.
+7. **No layout shift**. Reserve space for content as it loads. Keep controls in place during updates.
+8. **Make the full row clickable**. Give each actionable row one primary target. Keep secondary controls independent and keyboard accessible.
+9. **Study real apps**. Compare the same task in a shipping app on the target platform. Check how it handles loading, errors, and recovery.
+10. **Use one skeleton**. Use one shared skeleton pattern. Match the final layout and avoid separate loaders for each field.
+
+## Platform contracts
 
 - [Web client contract](docs/dev/web.md) for routes, state, and host handshakes.
 - [Web UI rules](apps/web/AGENTS.md) for shadcn/Base UI and lint guards.
@@ -243,7 +260,7 @@ widths move the control below and keep the same target size.
   the primary action or human approval. Use warm neutral steps or status
   tints for other elements.
 - **Do** use the shared `Button` primitive for actions. Use `StatusBadge` for
-  durable state labels. Status badges include a text label and a shape marker,
+  exceptions that need attention. Status badges include a text label and a shape marker,
   so status remains readable without color.
 - **Do** map task and session states to the shared status vocabulary. Keep
   business components responsible for labels and actions, while primitives own
@@ -469,7 +486,7 @@ exception above. Nothing derived or exceptional may be cited as Spectrum.
 | B1  | Button states default/hover/down/keyboard-focus/disabled; focus = hover visual + ring; side padding = half the height; pending only for quick actions                                              | O — [Button](https://spectrum.adobe.com/web/rsp/components/button)                                                                                              | Use a tomato gradient, a `primary-highlight` top edge, and `shadow-primary` for primary and accent buttons. Add press feedback and a focus ring.      | Check the focus ring and at least 4.5:1 text contrast across the gradient in every state.                  |
 | B2  | Text field states default/hover/focus/disabled/error; every field labelled; help text is not placeholder text                                                                                      | O — [Text field](https://spectrum.adobe.com/web/rsp/components/text-field)                                                                                      | `form` fields and model pickers: border ground, hover boundary, focus ring, error ring                                                                | Contract tabs to a visible ring; review                                                                    |
 | B3  | Switch states incl. hover/down/focus/disabled/on; emphasized in settings forms; no indeterminate state                                                                                             | O — [Switch](https://spectrum.adobe.com/web/rsp/components/switch)                                                                                              | Style the 38 × 22px track and round thumb in the shared slot skin (E10). Use tomato on the checked track. Keep a 44 × 44px touch target.              | Check lint fixtures, track size, touch target, and Light and Dark states.                                  |
-| B4  | Badges are non-interactive, text-labelled, and single per item; colour reinforces, never replaces, text                                                                                            | O — [Badge](https://spectrum.adobe.com/web/rsp/components/badge)                                                                                                | Board rows keep one reason/status tag; `StatusBadge` unchanged                                                                                        | Existing badge contracts; review                                                                           |
+| B4  | Badges are non-interactive, text-labelled, and single per item; colour reinforces, never replaces, text                                                                                            | O — [Badge](https://spectrum.adobe.com/web/rsp/components/badge)                                                                                                | Board rows show at most one badge for an exceptional state.                                                                                           | Existing badge contracts; review                                                                           |
 | D1  | Chat: body vs tool vs metadata voices, turn grouping, composer hierarchy                                                                                                                           | D — from T2/T3/L1/A1 applied to a transcript; Spectrum sets no chat page                                                                                        | Markdown rhythm, Detail metadata footers, composer focus                                                                                              | Before/after captures; prose contract                                                                      |
 | D2  | Sidebar: current Bot/session is wayfinding (medium attention), hover one step below selected                                                                                                       | D — from A1/C2; no Spectrum sidebar page                                                                                                                        | `current` well + semibold; keyword focus rings on session rows                                                                                        | Sidebar geometry contract                                                                                  |
 | D3  | Board: task title primary, key/owner/time secondary, columns share one title start                                                                                                                 | D — from T3/L1/A1; Dex Board layout is shipped (§6)                                                                                                             | Row lead alignment, blank lead on Needs-you rows                                                                                                      | Contract aligns card edges across groups                                                                   |
@@ -699,13 +716,12 @@ sets the order of the shell and workspace changes.
   ID hashes to, with the Dex teapot for the default Bot. Show the avatar beside
   Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
 - **Bots.** Use 40px touch avatars, 52px touch rows, and an inline client-side
-  `Search bots` filter over `name`, `modelId`, and `provider`. Show the real
-  `bot.activity` summary with a `Running` pulse badge, 44px header buttons, and
-  row-shaped loading skeletons. Keep one `+` (`Create Bot`) on the Bots root
+  `Search bots` filter over `name`, `modelId`, and `provider`. On phones, show only the avatar and Bot name in each row.
+  Animate the avatar during active work. Respect reduced motion preferences.
+  Use 44px header buttons and the shared skeleton pattern. Keep one `+` (`Create Bot`) on the Bots root
   header.
 - **Sidebar and drawer.** Use a warm paper search field with a shortcut hint.
-  Give current rows a tomato tint, stronger text, and a 3px tomato bar at
-  the left edge. Use `ScrollFade` at scroll edges. Hide its fade when a row
+  Give current rows a tomato tint and stronger text. Use `ScrollFade` at scroll edges. Hide its fade when a row
   has visible keyboard focus. Put Search at the top of the sidebar above the
   Workspace roots: Board and Integrations (`/integrations`). Keep Create Bot in
   the Bots section title. Keep Bot row positions fixed and minimal: show only
@@ -873,7 +889,7 @@ sets the order of the shell and workspace changes.
   its result. Omit it from the list of transitions. Use the question card for
   explicit answers. **Send** in the Timeline leaves open questions unchanged.
   Group sections in `dex-group` cards (`rounded-2xl` /
-  `dex-touch:rounded-dex-group`), show one deduplicated primary `StatusBadge`,
+  `dex-touch:rounded-dex-group`), show at most one `StatusBadge` for an exception,
   and keep 44px touch targets.
 
 ## 7. Motion and verification

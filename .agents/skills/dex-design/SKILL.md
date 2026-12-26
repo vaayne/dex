@@ -30,9 +30,12 @@ For changes to routes, state, host handshakes, or previews, read the
 
 ## Non-negotiable constraints
 
+Apply all ten [mandatory UI principles](../../../DESIGN.md#mandatory-ui-principles)
+when you design, implement, or review any interface.
+
 - **Foundation**: Compose existing components in `apps/web/src/components/ui/`
   (`shadcn/ui` on `@base-ui/react` + Tailwind v4). Use `Button` for actions
-  and `StatusBadge` for task and session state labels. Do not add new UI
+  and reserve `StatusBadge` for exceptions that need attention. Do not add new UI
   libraries, icon packages, or literal `canvas`/`surface` token aliases.
 - **Containers**: Place pages inside `FramedPage` or `MainPane` from
   `apps/web/src/components/page.tsx`.
