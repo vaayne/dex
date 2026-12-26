@@ -109,7 +109,7 @@
     {
       "id": "settings-providers",
       "pattern": "/settings/providers",
-      "owner": "surface"
+      "owner": "native"
     },
     {
       "id": "settings-runners",

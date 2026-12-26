@@ -318,3 +318,59 @@ func TestWorkspaceClientPromptsAndSystemMethods(t *testing.T) {
 		t.Fatalf("BackupSystemDatabase = %+v, %v", bak, err)
 	}
 }
+
+func TestWorkspaceClientProviderAndRunnerMethods(t *testing.T) {
+	t.Parallel()
+	var seenExclude string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/settings/runners", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"runners":[{"id":"r1","name":"Mac Mini","kind":"runner","config":{},"secretSet":false,"createdAt":1,"updatedAt":1}]}`)
+	})
+	mux.HandleFunc("GET /api/models", func(w http.ResponseWriter, r *http.Request) {
+		seenExclude = r.URL.Query().Get("excludeProvider")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"models":[{"provider":"openai","id":"gpt-5","name":"GPT-5","thinkingLevels":[]}]}`)
+	})
+	mux.HandleFunc("PUT /api/settings/providers/ollama", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"ollama","name":"Ollama","api":"openai-completions","baseUrl":"http://127.0.0.1:11434/v1","keySet":false,"models":[]}`)
+	})
+	mux.HandleFunc("DELETE /api/settings/providers/ollama", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/settings/provider-models", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"models":[{"id":"qwen3","name":"Qwen 3"}]}`)
+	})
+	mux.HandleFunc("PUT /api/settings/provider-groups", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	client := &workspaceClient{origin: srv.URL}
+
+	runners, err := client.ListRunners(t.Context())
+	if err != nil || len(runners) != 1 || runners[0].Name != "Mac Mini" {
+		t.Fatalf("ListRunners = %+v, %v", runners, err)
+	}
+	models, err := client.ListModelsExcludingProvider(t.Context(), "ollama")
+	if err != nil || len(models) != 1 || seenExclude != "ollama" {
+		t.Fatalf("ListModelsExcludingProvider = %+v exclude=%q err=%v", models, seenExclude, err)
+	}
+	name := "Ollama"
+	saved, err := client.SetProvider(t.Context(), "ollama", apitypes.ProviderInput{Api: "openai-completions", Name: &name})
+	if err != nil || saved.Id != "ollama" {
+		t.Fatalf("SetProvider = %+v, %v", saved, err)
+	}
+	discovered, err := client.ListProviderModels(t.Context(), apitypes.ProviderModelsInput{Api: "openai-completions"})
+	if err != nil || len(discovered) != 1 || discovered[0].Id != "qwen3" {
+		t.Fatalf("ListProviderModels = %+v, %v", discovered, err)
+	}
+	if err := client.SetProviderGroups(t.Context(), []apitypes.ProviderGroup{{Runtime: "claude", Members: []string{"a", "b"}}}); err != nil {
+		t.Fatalf("SetProviderGroups: %v", err)
+	}
+	if err := client.DeleteProvider(t.Context(), "ollama"); err != nil {
+		t.Fatalf("DeleteProvider: %v", err)
+	}
+}

@@ -176,6 +176,7 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 	systemStatus := core.NewSignalFunc(cx, (*apitypes.SystemStatus)(nil), deepEqual)
 	aboutLoading := core.NewSignal(cx, false)
 	aboutErr := core.NewSignal(cx, "")
+	runnersList := core.NewSignalFunc(cx, []apitypes.Runner(nil), deepEqual)
 	quotas := core.NewSignalFunc(cx, map[string]quotaState{}, nil)
 
 	paletteColor := func(key string, fallback func() core.Color) core.Color {
@@ -364,6 +365,21 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 		cx.Cleanup(func() { stop() })
 	})
 
+	refreshRunners := func() {
+		if client == nil {
+			return
+		}
+		go func() {
+			list, err := client.ListRunners(appCtx)
+			if err != nil {
+				return
+			}
+			postCurrent(appCtx, cx, func() {
+				runnersList.Set(list)
+			})
+		}()
+	}
+
 	refreshAllQuotas := func() {
 		if client == nil {
 			return
@@ -472,6 +488,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 			refreshAttention()
 		case routeSettingsIndex, routeSettingsGeneral:
 			refreshSettings()
+		case routeSettingsProviders:
+			refreshSettings()
+			refreshRunners()
+			refreshAllQuotas()
 		case routeSettingsPrompts:
 			refreshPrompts()
 		case routeSettingsAbout:
@@ -667,7 +687,7 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				switch {
 				case cur.kind == routeTaskDetail:
 					navigateTo(parseRoute("/board"), true)
-				case cur.kind == routeSettingsGeneral || cur.kind == routeSettingsPrompts || cur.kind == routeSettingsAbout || (cur.kind == routeWebPassthrough && strings.HasPrefix(cur.rawPath, "/settings/")):
+				case cur.kind == routeSettingsGeneral || cur.kind == routeSettingsProviders || cur.kind == routeSettingsPrompts || cur.kind == routeSettingsAbout || (cur.kind == routeWebPassthrough && strings.HasPrefix(cur.rawPath, "/settings/")):
 					navigateTo(appRoute{kind: routeSettingsIndex}, true)
 				case cur.kind == routeWebPassthrough && cur.botID != "":
 					navigateTo(appRoute{kind: routeChat, botID: cur.botID}, true)
@@ -752,6 +772,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 					loadBotSessions(cur.botID, cur.sessionID)
 				case cur.kind == routeSettingsPrompts:
 					refreshPrompts()
+				case cur.kind == routeSettingsProviders:
+					refreshSettings()
+					refreshRunners()
+					refreshAllQuotas()
 				case cur.kind == routeSettingsAbout:
 					refreshAbout()
 				case cur.isSettingsRoute():
@@ -1213,6 +1237,192 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 		},
 		Content: func(cx *core.Scope) core.Node {
 			return settings.GeneralPage(cx, buildSettingsProps())
+		},
+	}
+
+	buildProvidersProps := func() settings.ProvidersProps {
+		return settings.ProvidersProps{
+			Mobile:           isMobileLayout.Get,
+			ProviderErrors:   providerErrors,
+			OnOpenPath:       handleSurfaceNavigate,
+			Settings:         settingsData.Get,
+			Bots:             bots.Get,
+			Runners:          runnersList.Get,
+			Loading:          settingsLoading.Get,
+			LoadError:        settingsErr.Get,
+			OnRetry:          refreshSettings,
+			OnRefreshRunners: refreshRunners,
+			QuotaText: func(providerID string) (string, bool) {
+				st, ok := quotas.Get()[providerID]
+				if !ok || st.Data == nil {
+					return "", false
+				}
+				alert := st.Data.RateLimited || st.Data.FailedAt != nil
+				var bestUsed float64 = -1
+				var bestLabel string
+				for _, w := range st.Data.Windows {
+					used := w.UsedPercent
+					if used < 0 {
+						used = 0
+					}
+					if used > 100 {
+						used = 100
+					}
+					if used >= 80 {
+						alert = true
+					}
+					if used > bestUsed {
+						bestUsed = used
+						bestLabel = fmt.Sprintf("%s %.0f%%", formatQuotaWindowPeriod(w), used)
+					}
+				}
+				if bestUsed >= 0 {
+					return bestLabel, alert
+				}
+				return "", alert
+			},
+			OnSaveProvider: func(providerID string, input apitypes.ProviderInput, done func(*apitypes.Provider, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					saved, err := client.SetProvider(appCtx, providerID, input)
+					postCurrent(appCtx, cx, func() {
+						refreshSettings()
+						refreshAllQuotas()
+						done(saved, err)
+					})
+				}()
+			},
+			OnDeleteProvider: func(providerID string, affected []apitypes.Bot, replacement *apitypes.Model, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					if err := client.DeleteProvider(appCtx, providerID); err != nil {
+						postCurrent(appCtx, cx, func() {
+							refreshSettings()
+							done(err)
+						})
+						return
+					}
+					others, _ := client.ListModelsExcludingProvider(appCtx, providerID)
+					var updateErr error
+					for _, user := range affected {
+						bid := botIDValue(user)
+						if bid == "" {
+							continue
+						}
+						fresh, err := client.GetBot(appCtx, bid)
+						if err != nil {
+							updateErr = err
+							continue
+						}
+						fbProv, fbModel := fresh.FallbackProvider, fresh.FallbackModelId
+						if fbProv == providerID {
+							fbProv, fbModel = "", ""
+						}
+						primProv, primModel := fresh.Provider, fresh.ModelId
+						thinking := fresh.ThinkingLevel
+						if primProv == providerID {
+							if replacement != nil {
+								primProv, primModel = replacement.Provider, replacement.Id
+								if !slices.Contains(replacement.ThinkingLevels, thinking) {
+									thinking = apitypes.ThinkingLevelEmpty
+								}
+							} else {
+								primProv, primModel = fbProv, fbModel
+								fbProv, fbModel = "", ""
+								matched := false
+								for _, m := range others {
+									if m.Provider == primProv && m.Id == primModel {
+										matched = slices.Contains(m.ThinkingLevels, thinking)
+										break
+									}
+								}
+								if !matched {
+									thinking = apitypes.ThinkingLevelEmpty
+								}
+							}
+						}
+						input := apitypes.BotInput{
+							Name:             cmp.Or(fresh.Name, bid),
+							Provider:         primProv,
+							ModelId:          primModel,
+							ThinkingLevel:    &thinking,
+							FallbackProvider: &fbProv,
+							FallbackModelId:  &fbModel,
+						}
+						if _, err := client.UpdateBot(appCtx, bid, input); err != nil {
+							updateErr = err
+						}
+					}
+					postCurrent(appCtx, cx, func() {
+						refreshSettings()
+						refreshBots(false)
+						done(updateErr)
+					})
+				}()
+			},
+			OnListProviderModels: func(input apitypes.ProviderModelsInput, done func([]apitypes.ProviderModel, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					list, err := client.ListProviderModels(appCtx, input)
+					postCurrent(appCtx, cx, func() { done(list, err) })
+				}()
+			},
+			OnListReplacementModels: func(excludeID string, done func([]apitypes.Model, error)) {
+				if client == nil {
+					done(nil, errors.New("not connected"))
+					return
+				}
+				go func() {
+					list, err := client.ListModelsExcludingProvider(appCtx, excludeID)
+					postCurrent(appCtx, cx, func() { done(list, err) })
+				}()
+			},
+			OnSaveProviderGroups: func(groups []apitypes.ProviderGroup, done func(error)) {
+				if client == nil {
+					done(errors.New("not connected"))
+					return
+				}
+				go func() {
+					err := client.SetProviderGroups(appCtx, groups)
+					postCurrent(appCtx, cx, func() {
+						if err == nil {
+							refreshSettings()
+						}
+						done(err)
+					})
+				}()
+			},
+		}
+	}
+
+	settingsProvidersContent := core.Deferred{
+		Chunk: "settings",
+		Fallback: func(_ *core.Scope) core.Node {
+			return core.View{
+				Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{ui.Spinner{}},
+			}
+		},
+		Error: func(cx *core.Scope, err error, retry func()) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12},
+				Children: []core.Node{
+					core.Text{Content: err.Error(), Style: core.Style{FontSize: sizes.Detail}, StyleFunc: ui.Colored(colors.Danger)},
+					ui.Button{Text: locales.Retry(cx), OnPress: retry},
+				},
+			}
+		},
+		Content: func(cx *core.Scope) core.Node {
+			return settings.ProvidersPage(cx, buildProvidersProps())
 		},
 	}
 
@@ -2287,6 +2497,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				Then: func(_ *core.Scope) core.Node { return settingsGeneralContent },
 			},
 			core.Show{
+				When: func() bool { return route.Get().kind == routeSettingsProviders },
+				Then: func(_ *core.Scope) core.Node { return settingsProvidersContent },
+			},
+			core.Show{
 				When: func() bool { return route.Get().kind == routeSettingsPrompts },
 				Then: func(_ *core.Scope) core.Node { return settingsPromptsContent },
 			},
@@ -2414,7 +2628,7 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 						return locales.NavBots(cx), appRoute{kind: routeBots}
 					case r.kind == routeTaskDetail:
 						return locales.NavBoard(cx), parseRoute("/board")
-					case r.kind == routeSettingsGeneral || r.kind == routeSettingsPrompts || r.kind == routeSettingsAbout || (r.kind == routeWebPassthrough && strings.HasPrefix(r.rawPath, "/settings/")):
+					case r.kind == routeSettingsGeneral || r.kind == routeSettingsProviders || r.kind == routeSettingsPrompts || r.kind == routeSettingsAbout || (r.kind == routeWebPassthrough && strings.HasPrefix(r.rawPath, "/settings/")):
 						return locales.NavSettings(cx), appRoute{kind: routeSettingsIndex}
 					case r.kind == routeWebPassthrough && r.botID != "":
 						return currentBotName(), appRoute{kind: routeChat, botID: r.botID}
@@ -2428,6 +2642,8 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 					switch r.kind {
 					case routeSettingsGeneral:
 						return locales.SettingsGeneral(cx)
+					case routeSettingsProviders:
+						return locales.SettingsProviders(cx)
 					case routeSettingsPrompts:
 						return locales.SettingsPrompts(cx)
 					case routeSettingsAbout:
@@ -2725,6 +2941,10 @@ func (n unifiedShellNode) Render(cx *core.Scope) core.Node {
 				core.Show{
 					When: func() bool { return route.Get().kind == routeSettingsGeneral },
 					Then: func(_ *core.Scope) core.Node { return settingsGeneralContent },
+				},
+				core.Show{
+					When: func() bool { return route.Get().kind == routeSettingsProviders },
+					Then: func(_ *core.Scope) core.Node { return settingsProvidersContent },
 				},
 				core.Show{
 					When: func() bool { return route.Get().kind == routeSettingsPrompts },
