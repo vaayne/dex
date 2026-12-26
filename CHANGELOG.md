@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.37.0] - 2026-12-27
+
+### Upgrade notes
+
+- Shared Prompt tools now follow the general tool access rules. Eligible child Sessions, Tasks, Automations, and Dreams can read, create, update, and delete Prompts across Bots (#894).
+- The database migration adds three SQLite indexes. Allow time and disk space to build them on the first start after the upgrade (#903).
+
+### Changed
+
+- The Board, Bot activity, and live Session updates use fewer SQLite reads. Live updates no longer scan receipt history (#903).
+- The Runners page reads resource data only in the foreground. After the initial samples, it refreshes every 60 seconds. Only an open remote desktop in the foreground checks its status every 10 seconds (#902).
+- The Web client preloads pages and keeps query results in memory. You can edit drafts during a reconnect. Sending resumes after the client receives a valid Session snapshot (#897).
+- On phones, the Bots list has fewer details. Find quota details in Providers. The Session switcher opens without activating the keyboard (#896).
+
+### Development
+
+- Full Check runs on every push to main. Release can reuse a complete, successful run for the same commit (#893).
+- Check selects affected jobs before setup and caches fast Go builds separately. Native checks work without ripgrep and have a 25-minute limit (#880, #891).
+- The dex-agent idle update tests prepare the binary before parallel tests start to prevent intermittent Linux failures (#892).
+- The design guide now specifies ten UI principles for all clients (#898).
+
 ## [v0.36.0] - 2026-12-26
 
 ### Upgrade notes
@@ -544,7 +565,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.37.0...HEAD
+[v0.37.0]: https://github.com/vaayne/dex/compare/v0.36.0...v0.37.0
 [v0.36.0]: https://github.com/vaayne/dex/compare/v0.35.0...v0.36.0
 [v0.35.0]: https://github.com/vaayne/dex/compare/v0.34.0...v0.35.0
 [v0.34.0]: https://github.com/vaayne/dex/compare/v0.33.0...v0.34.0
