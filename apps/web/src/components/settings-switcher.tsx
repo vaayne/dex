@@ -18,6 +18,10 @@ export const globalPages = [
     label: "Runners",
   },
   {
+    to: "/settings/prompts",
+    label: "Prompts",
+  },
+  {
     to: "/settings/about",
     label: "About",
   },

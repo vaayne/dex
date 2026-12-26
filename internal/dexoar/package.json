@@ -2,7 +2,12 @@
   "name": "dex-oar",
   "private": true,
   "type": "module",
+  "overrides": {
+    "minimatch": "11.0.27",
+    "semver": "7.8.6",
+    "undici@7": "7.30.5"
+  },
   "dependencies": {
-    "@botiverse/oar": "^0.156.0"
+    "@botiverse/oar": "^0.159.1"
   }
 }

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/vaayne/dex/internal/db"
-	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
@@ -27,7 +26,7 @@ func TestUserConfiguresOARRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bots.Close(context.WithoutCancel(ctx))
-	service := New(sqlc.New(conn), bots.Catalog, nil, nil)
+	service := New(conn, bots.Catalog, nil, nil)
 
 	// Given a static model, saving needs no CLI installation.
 	p := Provider{ID: "test-oar", API: "oar", Args: "demo", Models: []string{"fixed"}}

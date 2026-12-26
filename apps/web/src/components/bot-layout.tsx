@@ -1,9 +1,19 @@
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, PanelRight } from "lucide-react";
 
 import {
   getMainSessionOptions,
@@ -13,9 +23,23 @@ import {
   listTasksOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
-import { ChatWidthButton } from "./bot-navigation";
-import { hasOpenOverlay, isCommandKey } from "../lib/keyboard";
+import { commandDigit, hasOpenOverlay, isCommandKey } from "../lib/keyboard";
+import { useNow } from "../lib/clock";
+import { useShortcutHints } from "../lib/shortcut-hints";
+import {
+  nextSessionRailPreference,
+  readSessionRailPreference,
+  sessionRailMediaQuery,
+  sessionRailMode,
+  sessionRailShortcutTargets,
+  sessionRailVisible,
+  writeSessionRailPreference,
+} from "../lib/session-rail";
+import { SessionRail } from "./session-rail";
 import { SessionToolsMenu } from "./session-tools-menu";
+import { ShortcutBadge } from "./shortcut-badge";
+import { Button } from "./ui/button";
+import { SideDrawer } from "./dialog";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { sessionDetailOptions } from "../lib/prefetch";
 import { readableSessionTitle } from "../lib/session-title";
@@ -23,7 +47,9 @@ import { isEventSession, refreshRunningSessions } from "../lib/sessions";
 import {
   stepSessionCycle,
   switcherCycleTargets,
+  switcherSessions,
   switcherTaskAttentionMap,
+  switcherView,
   type SwitcherCycleSnapshot,
   type SwitcherCycleTarget,
 } from "../lib/session-switcher";
@@ -34,6 +60,7 @@ import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
+import "./runner-desktop.css";
 
 const ChatRunnerDesktop = lazy(() =>
   import("./runner-desktop").then((module) => ({ default: module.ChatRunnerDesktop })),
@@ -120,13 +147,53 @@ function BotView() {
 }
 
 function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed: boolean }) {
-  const { activity, phone, openSwitcher, switcherOpen } = useContext(ShellContext);
+  const { activity, phone, openSwitcher, switcherOpen, registerSessionRail } = useContext(ShellContext);
   const { model: navModel } = useNavigation();
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const paneRef = useRef<HTMLElement>(null);
+  const now = useNow();
+  const showHints = useShortcutHints();
+  const [railPreference, setRailPreference] = useState(readSessionRailPreference);
+  const [railDrawerOpen, setRailDrawerOpen] = useState(false);
+
+  const [railPointer, setRailPointer] = useState(
+    () => globalThis.matchMedia?.(sessionRailMediaQuery).matches ?? false,
+  );
+
+  const [paneWidth, setPaneWidth] = useState(0);
   // Read the matched path with the Bot params. The pending location can already name another Bot.
   const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
+
+  useEffect(() => {
+    const media = globalThis.matchMedia?.(sessionRailMediaQuery);
+
+    if (!media) return;
+    const update = () => setRailPointer(media.matches);
+
+    update();
+    media.addEventListener("change", update);
+
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useLayoutEffect(() => {
+    const target = paneRef.current?.parentElement ?? paneRef.current;
+
+    if (!target) return;
+    const update = () => setPaneWidth(target.getBoundingClientRect().width);
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(target);
+    window.addEventListener("resize", update);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
 
   const subscriptionId = useRouterState({
     select: (s) => new URLSearchParams(s.location.searchStr).get("subscriptionId"),
@@ -258,6 +325,44 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   }, [recordVisit, botId, openSession, loadedTitle]);
 
   const isChat = chatRoute;
+  const railLayout = isChat && sessionRailMode(railPointer, paneWidth);
+  const otherRightPanelOpen = desktopOpen && desktopAvailable;
+
+  const railOpen =
+    railLayout &&
+    sessionRailVisible({
+      desktop: railPointer,
+      paneWidth,
+      preference: railPreference,
+      otherPanelOpen: otherRightPanelOpen,
+    });
+
+  if (railDrawerOpen && (railLayout || otherRightPanelOpen || !isChat || phone)) {
+    setRailDrawerOpen(false);
+  }
+
+  const sessionsShown = railLayout ? railOpen : railDrawerOpen;
+
+  function toggleRail() {
+    if (railLayout) {
+      const next = nextSessionRailPreference(railPreference);
+
+      writeSessionRailPreference(next);
+      setRailPreference(next);
+    } else {
+      setRailDrawerOpen((open) => !open);
+    }
+  }
+
+  const onToggleRail = useEffectEvent(toggleRail);
+
+  useEffect(() => {
+    if (!isChat || phone || !registerSessionRail) return;
+
+    registerSessionRail(() => onToggleRail());
+
+    return () => registerSessionRail(null);
+  }, [isChat, phone, registerSessionRail]);
 
   const isMain = onMain || Boolean(shown?.main);
   const currentCycleTarget: SwitcherCycleTarget = isMain ? "main" : openSession;
@@ -287,11 +392,54 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     [botTasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention],
   );
 
+  const railRows = useMemo(
+    () => switcherSessions(botId, botSessionsQuery.data?.sessions ?? []),
+    [botId, botSessionsQuery.data?.sessions],
+  );
+
+  const sessionShortcuts = useMemo(
+    () =>
+      sessionRailShortcutTargets(
+        switcherView(railRows, {
+          query: "",
+          now,
+          recent: unreadKeys,
+          current: !onMain && openSession > 0 ? `${botId}:${openSession}` : undefined,
+          attentionTasks,
+        }).groups,
+      ),
+    [railRows, now, unreadKeys, onMain, openSession, botId, attentionTasks],
+  );
+
   useEffect(() => {
     if (!isChat) return;
 
     const shortcut = (event: KeyboardEvent) => {
-      if (!isCommandKey(event) || hasOpenOverlay()) return;
+      if (hasOpenOverlay()) return;
+
+      const sessionDigit = commandDigit(event, true);
+
+      if (sessionDigit !== undefined) {
+        const match = sessionShortcuts[sessionDigit - 1];
+
+        if (!match) return;
+
+        event.preventDefault();
+        setRailDrawerOpen(false);
+
+        if (match.target === "main") {
+          void navigate({ to: "/b/$botId", params: { botId } });
+        } else {
+          void navigate({
+            to: "/b/$botId/s/$sessionId",
+            params: { botId: match.botId, sessionId: String(match.sessionId) },
+          });
+        }
+
+        return;
+      }
+
+      if (!isCommandKey(event)) return;
 
       if (event.key !== "[" && event.key !== "]") return;
 
@@ -331,6 +479,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     botSessionsQuery.data?.sessions,
     unreadKeys,
     attentionTasks,
+    sessionShortcuts,
     navigate,
   ]);
 
@@ -368,41 +517,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     </button>
   );
 
-  const desktopTrigger = (
-    <button
-      type="button"
-      aria-label={`Switch session: ${settings.bot.name}, ${sessionTitle}`}
-      aria-expanded={switcherOpen}
-      aria-haspopup="dialog"
-      onClick={openSwitcher}
-      className={cn(
-        "flex min-h-8 min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-        switcherOpen && "bg-accent/70",
-      )}
-    >
-      <span
-        key={path}
-        id="page-title"
-        className="dex-title-swap min-w-0 truncate font-semibold text-foreground outline-none"
-      >
-        {sessionTitle}
-      </span>
-      <ChevronDown
-        className={cn(
-          "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
-          switcherOpen && "rotate-180 text-foreground",
-        )}
-        aria-hidden
-      />
-      <kbd className="ml-1 hidden shrink-0 rounded border border-border px-1 font-mono text-xs text-muted-foreground lg:inline">
-        ⌘J
-      </kbd>
-    </button>
-  );
-
   return (
     <InPaneContext.Provider value>
-      <section className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar">
+      <section
+        ref={paneRef}
+        className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar"
+      >
         <header
           className={cn(
             "dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4",
@@ -439,7 +559,13 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                   <span className="shrink-0 text-muted-foreground/70 select-none" aria-hidden>
                     /
                   </span>
-                  {desktopTrigger}
+                  <span
+                    key={path}
+                    id="page-title"
+                    className="dex-title-swap min-w-0 truncate font-semibold text-foreground outline-none"
+                  >
+                    {sessionTitle}
+                  </span>
                 </div>
               )
             ) : (
@@ -531,13 +657,34 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                     {shown.taskKey}
                   </Link>
                 ) : null}
-                {!phone ? <ChatWidthButton /> : null}
                 <SessionToolsMenu
                   bot={settings.bot}
                   desktopAvailable={desktopEntryAvailable}
                   desktopRunnerName={desktopRunnerName}
+                  showReadingWidth={!phone}
                   onToggleDesktop={() => setDesktopOpen((value) => !value)}
                 />
+                {!phone && !otherRightPanelOpen ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={sessionsShown ? "Collapse sessions" : "Expand sessions"}
+                    title={sessionsShown ? "Collapse sessions (⌘⌥B)" : "Expand sessions (⌘⌥B)"}
+                    aria-expanded={sessionsShown}
+                    aria-controls="chat-session-rail"
+                    onClick={toggleRail}
+                    className="size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground hover:aria-expanded:bg-muted hover:aria-expanded:text-foreground dark:hover:aria-expanded:bg-muted/50"
+                  >
+                    <PanelRight className="size-4" aria-hidden />
+                    {showHints ? (
+                      <ShortcutBadge
+                        keys="⌘⌥B"
+                        className="pointer-events-none absolute top-full right-0 z-40 mt-1"
+                      />
+                    ) : null}
+                  </Button>
+                ) : null}
               </>
             ) : null}
             {activity}
@@ -545,15 +692,15 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
         </header>
         <div
           className={cn(
-            "dex-pane-body flex min-h-0 flex-1 overflow-hidden",
-            desktopOpen && desktopAvailable ? "desktop-host" : "flex-col",
+            "dex-pane-body flex min-h-0 min-w-0 flex-1 overflow-hidden",
+            otherRightPanelOpen ? "desktop-host" : "flex-col",
           )}
         >
           <div inert={!onMain} className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
             {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
           </div>
           {!onMain ? <Outlet /> : null}
-          {desktopOpen && desktopAvailable && desktopRunner ? (
+          {otherRightPanelOpen && desktopRunner ? (
             <aside
               key={binding}
               aria-label={`Remote desktop of ${desktopRunner.name}`}
@@ -571,6 +718,46 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
           ) : null}
         </div>
       </section>
+      {isChat && railLayout ? (
+        <SessionRail
+          key={botId}
+          open={railOpen}
+          botId={botId}
+          bot={settings.bot}
+          currentSessionId={onMain ? undefined : openSession || undefined}
+          onMain={onMain}
+          sessions={botSessionsQuery.data?.sessions}
+          loading={botSessionsQuery.isPending}
+          error={botSessionsQuery.isError ? botSessionsQuery.error : undefined}
+          onRetry={() => void botSessionsQuery.refetch()}
+          board={boardAttentionQuery.data}
+          tasks={botTasksQuery.data?.tasks}
+        />
+      ) : isChat && !phone && !otherRightPanelOpen ? (
+        <SideDrawer
+          open={railDrawerOpen}
+          onOpenChange={setRailDrawerOpen}
+          title="Sessions"
+          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-72 max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 shadow-raised outline-none"
+        >
+          <SessionRail
+            key={botId}
+            drawer
+            open={railDrawerOpen}
+            onNavigate={() => setRailDrawerOpen(false)}
+            botId={botId}
+            bot={settings.bot}
+            currentSessionId={onMain ? undefined : openSession || undefined}
+            onMain={onMain}
+            sessions={botSessionsQuery.data?.sessions}
+            loading={botSessionsQuery.isPending}
+            error={botSessionsQuery.isError ? botSessionsQuery.error : undefined}
+            onRetry={() => void botSessionsQuery.refetch()}
+            board={boardAttentionQuery.data}
+            tasks={botTasksQuery.data?.tasks}
+          />
+        </SideDrawer>
+      ) : null}
     </InPaneContext.Provider>
   );
 }

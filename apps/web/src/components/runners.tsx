@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Box, ChevronRight, Laptop, Monitor, Plus, SquareTerminal } from "lucide-react";
+import { ChevronRight, Plus, Terminal } from "lucide-react";
 import type { Bot, Runner, RunnerKind, RunnerTestResult } from "../api/generated/types.gen";
 import {
   deleteRunnerMutation,
@@ -13,14 +13,8 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { reassignedBot, saveBot } from "../lib/bot";
-import {
-  tailcatPath,
-  runnerAttention,
-  runnerKindBadge,
-  runnerOptionLabel,
-  formatSshTarget,
-} from "../lib/runners";
-import { cn } from "../lib/utils";
+import { runnerAttention, runnerKindBadge, runnerOptionLabel, formatSshTarget } from "../lib/runners";
+import { MachineList, type MachineFilter } from "./runner-resources";
 import { refreshRunners } from "../lib/queries";
 import { BotAvatarStack } from "./bot-avatar";
 import { Confirm } from "./confirm";
@@ -29,6 +23,7 @@ import { Failure, Loading } from "./feedback";
 import { Field, Select } from "./form";
 import { Panel } from "./page";
 import { RunnerDesktop } from "./runner-desktop";
+import { RunnerPreviews } from "./runner-previews";
 import { RunnerDialog, runnerChoices } from "./runner-dialog";
 import { SettingsPage } from "./settings-switcher";
 import { Button } from "./ui/button";
@@ -37,8 +32,6 @@ import { StatusBadge } from "./ui/status-badge";
 type Selection = { kind: RunnerKind | null } | { id: string; action?: "desktop" | "install" };
 
 export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
-  const quickId = useId();
-
   const query = useQuery({
     ...listRunnersOptions(),
     refetchInterval: ({ state }) => (state.data?.runners.some((env) => env.kind === "runner") ? 5000 : false),
@@ -52,6 +45,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
     desktopRunnerId ? { id: desktopRunnerId, action: "desktop" } : null,
   );
 
+  const [filter, setFilter] = useState<MachineFilter>("all");
   const [removeOpen, setRemoveOpen] = useState(false);
   const [probes, setProbes] = useState<Record<string, RunnerTestResult>>({});
   const serverVersion = healthQuery.data?.version;
@@ -83,7 +77,6 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   const action = selection && "id" in selection ? selection.action : undefined;
   const pendingTest = test.isPending ? test.variables.path.runnerId : undefined;
   const error = test.isError && test.variables?.path.runnerId === selectedId ? test.error : null;
-  const attentionCount = envs.filter((env) => runnerAttention(env, serverVersion, probes[env.id])).length;
 
   function close() {
     select(null);
@@ -97,14 +90,10 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
     <SettingsPage
       page="/settings/runners"
       title="Runners"
-      description={
-        query.isSuccess && attentionCount
-          ? `${attentionCount} ${attentionCount === 1 ? "Runner needs" : "Runners need"} attention`
-          : undefined
-      }
+      wide
       actions={
-        <Button size="sm" onClick={() => select({ kind: null })}>
-          <Plus data-icon="inline-start" /> Add Runner
+        <Button aria-label="Add Runner" className="min-h-11" onClick={() => select({ kind: null })}>
+          <Plus data-icon="inline-start" /> Add<span className="hidden sm:inline">Runner</span>
         </Button>
       }
     >
@@ -114,141 +103,90 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         <Failure title="Could not load Runners" error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
-          <Panel className="divide-y divide-border">
-            <div className="flex min-h-13 flex-wrap items-center gap-x-3 px-3 py-1.5">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg">
-                <Monitor className="size-4" aria-hidden />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-medium">Local</h3>
-              </div>
-              <BotAvatarStack bots={usersByEnv.get("local") ?? []} />
-              <Button size="sm" variant="outline" onClick={() => select({ id: "local", action: "desktop" })}>
-                Desktop
-              </Button>
-            </div>
+          <MachineList
+            filter={filter}
+            onFilterChange={setFilter}
+            runners={envs}
+            observedAt={query.dataUpdatedAt}
+            bots={usersByEnv}
+            version={serverVersion}
+            open={(id, next) => select({ id, action: next })}
+            test={runTest}
+          />
+          {filter === "all" && envs.some((env) => env.kind !== "runner") ? (
+            <section className="mt-5 space-y-2">
+              <h2 className="text-xs font-medium text-muted-foreground">Other connections</h2>
+              <Panel className="divide-y divide-border">
+                {envs
+                  .filter((env) => env.kind !== "runner")
+                  .map((env) => {
+                    const probe = probes[env.id];
+                    const attention = runnerAttention(env, serverVersion, probe);
+                    const Icon = runnerChoices[env.kind].icon;
 
-            {envs.map((env) => {
-              const probe = probes[env.id];
-              const attention = runnerAttention(env, serverVersion, probe);
-              const Icon = runnerChoices[env.kind].icon;
+                    const metadata = [
+                      runnerKindBadge(env),
+                      env.kind === "ssh" ? formatSshTarget(env.config) : null,
+                      probe?.platform,
+                      probe?.arch,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
 
-              const platform =
-                env.kind === "runner"
-                  ? [env.runner?.os, env.runner?.arch].filter(Boolean).join("/")
-                  : [probe?.platform, probe?.arch].filter(Boolean).join("/");
-
-              const metadata = [
-                runnerKindBadge(env),
-                env.config.transport === "tailcat" ? tailcatPath(env.runner) : null,
-                env.kind === "ssh" ? formatSshTarget(env.config) : null,
-                platform,
-              ]
-                .filter(Boolean)
-                .join(" · ");
-
-              return (
-                <div key={env.id} className="flex flex-col gap-1 px-3 py-1.5">
-                  <div className="flex min-h-11 items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      aria-label={`Edit ${env.name}`}
-                      className="h-auto min-h-11 min-w-0 flex-1 justify-start gap-3 rounded-lg px-0 text-left"
-                      onClick={() => select({ id: env.id })}
-                    >
-                      <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg">
-                        <Icon className="size-4" aria-hidden />
-                        {env.runner?.online ? (
-                          <span
-                            role="img"
-                            aria-label="Online"
-                            title="Online"
-                            className="absolute right-0 bottom-0 size-2 rounded-full bg-green-solid motion-safe:animate-pulse"
-                          />
-                        ) : null}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate">{env.name}</span>
-                        <span
-                          className={cn(
-                            "block text-xs font-normal text-muted-foreground",
-                            env.config.transport === "tailcat" ? "whitespace-normal" : "truncate",
-                          )}
-                          title={metadata}
+                    return (
+                      <div key={env.id} className="flex items-center gap-1 px-3 py-2 sm:gap-3">
+                        <Button
+                          variant="ghost"
+                          aria-label={`Edit ${env.name}`}
+                          className="h-auto min-h-11 min-w-0 flex-1 justify-start rounded-md px-0 text-left"
+                          onClick={() => select({ id: env.id })}
                         >
-                          {metadata}
+                          <Icon />
+                          <span className="min-w-0">
+                            <span className="block truncate">{env.name}</span>
+                            <span className="block truncate text-xs font-normal text-muted-foreground">
+                              {metadata}
+                            </span>
+                            {attention ? (
+                              <StatusBadge
+                                size="sm"
+                                status="needs_attention"
+                                label={attention.label}
+                                tone={attention.tone}
+                              />
+                            ) : null}
+                          </span>
+                        </Button>
+                        <span className="flex w-22 justify-center">
+                          <BotAvatarStack bots={usersByEnv.get(env.id) ?? []} />
                         </span>
-                      </span>
-                      <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
-                    </Button>
-                    <BotAvatarStack bots={usersByEnv.get(env.id) ?? []} />
-                    {env.kind === "runner" ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => select({ id: env.id, action: attention ? "install" : "desktop" })}
-                      >
-                        {attention ? "Install cmd" : "Desktop"}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        aria-label={`Test ${env.name}`}
-                        disabled={pendingTest === env.id}
-                        onClick={() => {
-                          select({ id: env.id });
-                          runTest(env.id);
-                        }}
-                      >
-                        Test
-                      </Button>
-                    )}
-                  </div>
-                  {attention ? (
-                    <div
-                      className={
-                        attention.tone === "negative"
-                          ? "rounded-md bg-red-tint px-2 py-0.5"
-                          : "rounded-md bg-orange-tint px-2 py-0.5"
-                      }
-                    >
-                      <StatusBadge
-                        size="sm"
-                        status="needs_attention"
-                        label={attention.label}
-                        tone={attention.tone}
-                        className="h-auto whitespace-normal"
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </Panel>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-11"
+                          aria-label={`Test ${env.name}`}
+                          disabled={pendingTest === env.id}
+                          onClick={() => {
+                            select({ id: env.id });
 
+                            if (env.kind === "ssh") runTest(env.id);
+                          }}
+                        >
+                          <Terminal />
+                        </Button>
+                        <ChevronRight className="pointer-events-none size-4 text-muted-foreground" />
+                      </div>
+                    );
+                  })}
+              </Panel>
+            </section>
+          ) : null}
+          <div className="mt-4">
+            <RunnerPreviews />
+          </div>
           {selectedId && selectedId !== "local" && !selected ? (
             <p className="mt-3 text-sm text-muted-foreground">No Runner with that ID.</p>
           ) : null}
-
-          <section aria-labelledby={quickId} className="mt-4 space-y-2">
-            <h2 id={quickId} className="text-xs font-medium text-muted-foreground">
-              Quick Connect
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => select({ kind: "runner" })}>
-                <Laptop data-icon="inline-start" /> Machine
-              </Button>
-              {sshHosts.length > 0 ? (
-                <Button size="sm" variant="outline" onClick={() => select({ kind: "ssh" })}>
-                  <SquareTerminal data-icon="inline-start" /> ~/.ssh/config
-                </Button>
-              ) : null}
-              <Button size="sm" variant="outline" onClick={() => select({ kind: "e2b" })}>
-                <Box data-icon="inline-start" /> Sandbox
-              </Button>
-            </div>
-          </section>
         </>
       )}
 

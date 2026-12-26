@@ -52,6 +52,7 @@ type CLIToolUpdate struct {
 
 // CLIStream receives updates in wire order on the prompt goroutine. Each callback is optional.
 type CLIStream struct {
+	OnProvider func(string)
 	OnUsage    func(ai.Usage)
 	OnText     func(delta string)
 	OnThinking func(delta string)
@@ -66,13 +67,19 @@ type CLIUsage struct {
 
 // CLITurnHooks update the claimed turn's binding and revoke its tool grant.
 type CLITurnHooks struct {
-	SetExternalID  func(context.Context, string) error
-	ReplaceSession func(context.Context, string) error
-	OnContextUsage func(CLIUsage)
-	OnInstructions func(string)
-	OnForkAnchor   func(string)
-	OnLiveChange   func()
-	Revoke         func()
+	// BeforeInput commits the dispatch boundary. OnUnsent reports a disconnect
+	// only when the transport proves that no input reached the Runner.
+	BeforeInput func(context.Context) error
+	OnUnsent    func()
+	// OnQuotaRejection runs only for a refused initial input after cleanup succeeds.
+	OnQuotaRejection func()
+	SetExternalID    func(context.Context, string) error
+	ReplaceSession   func(context.Context, string) error
+	OnContextUsage   func(CLIUsage)
+	OnInstructions   func(string)
+	OnForkAnchor     func(string)
+	OnLiveChange     func()
+	Revoke           func()
 }
 
 // PromptCLI runs one prompt through dex-oar. The caller claims the turn before

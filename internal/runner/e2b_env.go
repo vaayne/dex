@@ -339,6 +339,9 @@ func (e *e2bExecEnv) Remove(ctx context.Context, targetPath string, options *dur
 func (e *e2bExecEnv) ListFiles(_ context.Context, p string, _ *durableenv.ListFilesOptions) (durableenv.FileListing, error) {
 	return durableenv.FileListing{}, notSupportedE2B(e.resolve(p))
 }
+func (e *e2bExecEnv) OpenFileSearch(_ context.Context, p string, _ *durableenv.FileSearchOptions) (durableenv.FileSearch, error) {
+	return nil, notSupportedE2B(e.resolve(p))
+}
 func (e *e2bExecEnv) Watch(_ context.Context, _ []durableenv.WatchTarget, _ func(durableenv.FileChange)) (durableenv.FileWatcher, error) {
 	return nil, notSupportedE2B(e.Cwd())
 }

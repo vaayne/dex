@@ -198,7 +198,10 @@ func TestUserCancelsMonitorDuringSyntheticCheck(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Logf("monitor stopped during cleanup: %v", err)
+			}
 		case <-time.After(10 * time.Second):
 			t.Error("monitor did not stop")
 		}

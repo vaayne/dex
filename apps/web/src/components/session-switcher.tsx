@@ -1,8 +1,27 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { defaultFilter } from "cmdk";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, CheckCheck, ChevronRight, GitBranch, LayoutGrid, Plus, Search, X } from "lucide-react";
+import {
+  Check,
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  GitBranch,
+  LayoutGrid,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import {
   listBotsOptions,
   listSessionsOptions,
@@ -39,12 +58,16 @@ import { useNewSession } from "./bot-navigation";
 import { WorkspaceResults, workspaceMatches } from "./search-results";
 import { Failure, Loading } from "./feedback";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
+import { IconButton } from "./icon-button";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { StatusBadge } from "./ui/status-badge";
 
 const scopeClass =
   "size-16 shrink-0 flex-col gap-1 rounded-xl p-1 text-xs aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground";
+
+const compactScopeClass =
+  "h-8 shrink-0 gap-1.5 rounded-full px-2.5 text-xs dex-touch:h-11 aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground";
 
 const groupLabels = { active: "Active", recent: "Recent" } as const;
 
@@ -55,6 +78,93 @@ const linkClass =
 
 function revealScope(button: HTMLButtonElement | null) {
   button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function BotScope({ mobile, children }: { mobile: boolean; children: ReactNode }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+
+  useLayoutEffect(() => {
+    const viewport = strip.current;
+
+    if (!viewport) return;
+
+    const row = viewport.firstElementChild!;
+
+    const update = () => {
+      setCanLeft(viewport.scrollLeft > 0);
+      setCanRight(viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 0.5);
+    };
+
+    const resize = new ResizeObserver(() => {
+      // Compare with the full bar so the arrows cannot cause their own overflow.
+      setOverflow(row.clientWidth > viewport.parentElement!.clientWidth);
+      revealScope(row.querySelector('button[aria-pressed="true"]'));
+      update();
+    });
+
+    resize.observe(viewport);
+    resize.observe(row);
+    viewport.addEventListener("scroll", update);
+
+    return () => {
+      resize.disconnect();
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  if (mobile) {
+    return (
+      <div
+        role="group"
+        aria-label="Bot scope"
+        className="flex max-h-35 min-w-0 flex-wrap justify-center gap-1 overflow-y-auto overscroll-contain p-1 [scrollbar-width:none]"
+      >
+        {children}
+      </div>
+    );
+  }
+
+  function scroll(direction: number) {
+    const viewport = strip.current!;
+    // Overlap each page so a Bot at the edge is fully visible on the next page.
+    viewport.scrollBy({ left: direction * viewport.clientWidth * 0.7 });
+  }
+
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      {overflow && (
+        <IconButton
+          label="Scroll bots left"
+          className="relative dex-hit dex-touch:size-11"
+          disabled={!canLeft}
+          onClick={() => scroll(-1)}
+        >
+          <ChevronLeft className="size-4" aria-hidden />
+        </IconButton>
+      )}
+      <div
+        ref={strip}
+        role="group"
+        aria-label="Bot scope"
+        className="min-w-0 flex-1 overflow-x-auto overscroll-contain [scrollbar-width:none]"
+      >
+        <div className="flex w-max items-center gap-1 p-0.5">{children}</div>
+      </div>
+      {overflow && (
+        <IconButton
+          label="Scroll bots right"
+          className="relative dex-hit dex-touch:size-11"
+          disabled={!canRight}
+          onClick={() => scroll(1)}
+        >
+          <ChevronRight className="size-4" aria-hidden />
+        </IconButton>
+      )}
+    </div>
+  );
 }
 
 function StatusDot({ meta }: { meta: SwitcherStatusMeta }) {
@@ -343,7 +453,11 @@ export function SessionSwitcherPanel({
           className={cn(
             linkClass,
             "group/row dex-nav-row flex-1",
-            statusMeta ? "flex-col items-stretch justify-center gap-1 py-1.5" : rowHeight,
+            statusMeta
+              ? mobile
+                ? "flex-col items-stretch justify-center gap-1 py-1.5"
+                : rowHeight
+              : rowHeight,
             isCurrent
               ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
               : quiet
@@ -352,30 +466,54 @@ export function SessionSwitcherPanel({
           )}
         >
           {statusMeta ? (
-            <>
-              <span className="flex min-w-0 items-center gap-2">
+            mobile ? (
+              <>
+                <span className="flex min-w-0 items-center gap-2">
+                  <StatusDot meta={statusMeta} />
+                  <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+                  <span className="max-w-24 truncate text-xs text-muted-foreground">{name}</span>
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                    {switcherTime(session.updatedAt, now)}
+                  </span>
+                </span>
+                <span className="flex min-w-0 items-center gap-1.5 pl-4">
+                  <StatusBadge
+                    size="sm"
+                    dot={false}
+                    status={statusMeta.badgeStatus}
+                    tone={statusMeta.tone}
+                    label={statusMeta.label}
+                  />
+                  {taskKey ? (
+                    <span className="shrink-0 rounded-full bg-secondary px-1.5 font-mono text-xs text-secondary-foreground">
+                      {taskKey}
+                    </span>
+                  ) : null}
+                </span>
+              </>
+            ) : (
+              <>
                 <StatusDot meta={statusMeta} />
                 <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-                <span className="max-w-24 truncate text-xs text-muted-foreground">{name}</span>
-                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                  {switcherTime(session.updatedAt, now)}
-                </span>
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5 pl-4">
                 <StatusBadge
                   size="sm"
                   dot={false}
                   status={statusMeta.badgeStatus}
                   tone={statusMeta.tone}
                   label={statusMeta.label}
+                  className="shrink-0"
                 />
                 {taskKey ? (
                   <span className="shrink-0 rounded-full bg-secondary px-1.5 font-mono text-xs text-secondary-foreground">
                     {taskKey}
                   </span>
                 ) : null}
-              </span>
-            </>
+                <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">{name}</span>
+                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                  {switcherTime(session.updatedAt, now)}
+                </span>
+              </>
+            )
           ) : (
             <>
               <span className="min-w-0 flex-1 truncate">{title}</span>
@@ -485,7 +623,12 @@ export function SessionSwitcherPanel({
       )}
       data-testid="session-switcher"
     >
-      <div className="relative z-20 flex shrink-0 flex-col gap-2 border-b border-border p-2">
+      <div
+        className={cn(
+          "relative z-20 flex shrink-0 flex-col border-b border-border p-2",
+          mobile ? "gap-2" : "gap-1.5",
+        )}
+      >
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search
@@ -536,25 +679,32 @@ export function SessionSwitcherPanel({
             </Button>
           ) : null}
         </div>
-        <div
-          role="group"
-          aria-label="Bot scope"
-          className="flex max-h-35 min-w-0 flex-wrap justify-center gap-1 overflow-y-auto overscroll-contain p-1 [scrollbar-width:none]"
-        >
+        <BotScope mobile={mobile}>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className={scopeClass}
+            className={mobile ? scopeClass : compactScopeClass}
             ref={!selectedBotId ? revealScope : undefined}
             aria-label="Show all bots"
             aria-pressed={!selectedBotId}
             onClick={() => selectScope()}
           >
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted">
-              <LayoutGrid className="size-4" aria-hidden />
-            </span>
-            All
+            {mobile ? (
+              <>
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted">
+                  <LayoutGrid className="size-4" aria-hidden />
+                </span>
+                All
+              </>
+            ) : (
+              <>
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-muted">
+                  <LayoutGrid className="size-3.5" aria-hidden />
+                </span>
+                <span className="max-w-28 truncate">All</span>
+              </>
+            )}
           </Button>
           {bots.map((bot) => {
             if (!bot.id) return null;
@@ -566,32 +716,43 @@ export function SessionSwitcherPanel({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className={scopeClass}
+                className={mobile ? scopeClass : compactScopeClass}
                 aria-label={`Show ${bot.name} sessions`}
                 ref={bot.id === selectedBotId ? revealScope : undefined}
                 aria-pressed={bot.id === selectedBotId}
                 onClick={() => selectScope(bot.id)}
               >
-                <span className="relative size-8 shrink-0">
-                  <BotAvatar bot={bot} size={32} className="size-8 rounded-full" />
+                <span className={cn("relative shrink-0", mobile ? "size-8" : "size-5")}>
+                  <BotAvatar
+                    bot={bot}
+                    size={mobile ? 32 : 20}
+                    className={cn("rounded-full", mobile ? "size-8" : "size-5")}
+                  />
                   {status ? (
                     <span
                       role="img"
                       aria-label={status === "needs" ? "Needs you" : "Working"}
                       className={cn(
-                        "absolute right-0 bottom-0 size-2 rounded-full ring-2 ring-popover",
+                        "absolute right-0 bottom-0 rounded-full ring-2 ring-popover",
+                        mobile ? "size-2" : "size-1.5",
                         status === "needs" ? "bg-orange-solid" : "bg-green-solid motion-safe:animate-pulse",
                       )}
                     />
                   ) : null}
                 </span>
-                <span className="w-full truncate text-center" title={bot.name}>
-                  {bot.name}
-                </span>
+                {mobile ? (
+                  <span className="w-full truncate text-center" title={bot.name}>
+                    {bot.name}
+                  </span>
+                ) : (
+                  <span className="max-w-28 truncate" title={bot.name}>
+                    {bot.name}
+                  </span>
+                )}
               </Button>
             );
           })}
-        </div>
+        </BotScope>
       </div>
       <span className="sr-only" aria-live="polite">
         {active?.label}
@@ -599,13 +760,16 @@ export function SessionSwitcherPanel({
       {pinned && !searching ? (
         <div
           data-testid="switcher-pinned-main"
-          className="shrink-0 border-b border-border/70 bg-popover px-1.5 py-1.5"
+          className={cn("shrink-0 border-b border-border/70 bg-popover px-1.5", mobile ? "py-1.5" : "py-1")}
         >
           {renderMain(pinned)}
         </div>
       ) : null}
       <div className="dex-scroll-fade-host relative flex min-h-0 flex-1 flex-col">
-        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+        <div
+          ref={scroller}
+          className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", mobile ? "p-1.5" : "p-1")}
+        >
           <div>
             {botsQuery.isError ? (
               <Failure
@@ -630,7 +794,7 @@ export function SessionSwitcherPanel({
               ) : null,
             )}
             {hasRows ? (
-              <nav aria-label="Sessions" className="flex flex-col gap-1">
+              <nav aria-label="Sessions" className={cn("flex flex-col", mobile ? "gap-1" : "gap-0.5")}>
                 {searching
                   ? view.matches.map((node) => renderRow(node))
                   : switcherGroups.map((id) => {
@@ -645,7 +809,12 @@ export function SessionSwitcherPanel({
 
                       return (
                         <section key={id} aria-label={label} className="flex flex-col gap-0.5">
-                          <div className="flex items-center justify-between gap-2 px-2 py-1">
+                          <div
+                            className={cn(
+                              "flex items-center justify-between gap-2 px-2",
+                              mobile ? "py-1" : "py-0.5",
+                            )}
+                          >
                             <h3
                               className={cn(
                                 "text-xs font-medium",
@@ -729,32 +898,54 @@ export function SessionSwitcherPanel({
         </div>
         <ScrollFadeOverlay visible={fade} surface="popover" edge="bottom" />
       </div>
-      <div className="shrink-0 border-t border-border bg-popover px-2 py-1.5">
-        <Link
-          to="/sessions"
-          search={{ bot: selectedBotId }}
-          data-palette-result={matchesFooter ? "" : undefined}
-          data-palette-active={activeHref === footerHref || undefined}
-          onClick={followLink}
-          className={cn(linkClass, "justify-between font-medium text-sidebar-accent-foreground", rowHeight)}
-        >
-          <span>
-            All sessions
-            {!loading && sessionLists.every((list) => list.data) ? (
-              <span className="font-mono tabular-nums"> · {sessions.length}</span>
-            ) : null}
-          </span>
-          <ChevronRight className="size-4 shrink-0" aria-hidden />
-        </Link>
-        {!mobile ? (
-          <p className="flex justify-center gap-4 py-1 text-xs text-muted-foreground">
+      {mobile ? (
+        <div className="shrink-0 border-t border-border bg-popover px-2 py-1.5">
+          <Link
+            to="/sessions"
+            search={{ bot: selectedBotId }}
+            data-palette-result={matchesFooter ? "" : undefined}
+            data-palette-active={activeHref === footerHref || undefined}
+            onClick={followLink}
+            className={cn(linkClass, "justify-between font-medium text-sidebar-accent-foreground", rowHeight)}
+          >
+            <span>
+              All sessions
+              {!loading && sessionLists.every((list) => list.data) ? (
+                <span className="font-mono tabular-nums"> · {sessions.length}</span>
+              ) : null}
+            </span>
+            <ChevronRight className="size-4 shrink-0" aria-hidden />
+          </Link>
+        </div>
+      ) : (
+        <div className="flex shrink-0 items-center gap-3 border-t border-border bg-popover px-2 py-1">
+          <Link
+            to="/sessions"
+            search={{ bot: selectedBotId }}
+            data-palette-result={matchesFooter ? "" : undefined}
+            data-palette-active={activeHref === footerHref || undefined}
+            onClick={followLink}
+            className={cn(
+              linkClass,
+              "min-h-8 min-w-0 flex-1 justify-between font-medium whitespace-nowrap text-sidebar-accent-foreground dex-touch:min-h-11",
+            )}
+          >
+            <span className="min-w-0 truncate">
+              All sessions
+              {!loading && sessionLists.every((list) => list.data) ? (
+                <span className="font-mono tabular-nums"> · {sessions.length}</span>
+              ) : null}
+            </span>
+            <ChevronRight className="size-4 shrink-0" aria-hidden />
+          </Link>
+          <p className="flex shrink-0 items-center gap-3 py-1 text-xs whitespace-nowrap text-muted-foreground">
             <span>{query ? "Ctrl + " : ""}← → Bot</span>
             <span>↑ ↓ Select</span>
             <span>Enter Open</span>
             <span>Esc Close</span>
           </p>
-        ) : null}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

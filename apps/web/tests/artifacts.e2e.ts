@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { expect, test } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import {
+  createBot,
   createBotSession,
   deleteArtifact,
+  getMainSession,
   listArtifacts,
   patchSessionSettings,
   sendMessage,
@@ -312,7 +314,9 @@ test("an Artifact URL in a message opens the in-place preview instead of downloa
 
     const reply = screen.getByRole("article").filter({ hasText: "echo:" });
 
-    await reply.getByRole("link", "Linked report", { exact: true }).click();
+    const report = reply.getByRole("link", "Linked report", { exact: true });
+    await expect(report).toHaveAttribute("href", `/api/artifacts/${artifactId}/versions/1`);
+    await report.click();
     await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}.*version=1`));
     await expect(screen.getByText("Linked preview")).toBeVisible();
 
@@ -359,5 +363,74 @@ test("a PDF artifact renders in the Artifacts viewer instead of only offering a 
     await rm(join(workspaceDir, fileName), { force: true });
 
     if (artifactId && client) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+  }
+});
+
+test("a user opens each HTML version from a Main notification in the iPhone shell", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/iOS DexShell/2 DexHtmlPreview/1 DexArtifactViewer/1",
+    });
+  });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Coder", provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const path = { botId: bot.id, sessionId: main.id };
+  const data = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(data, "agents", bot.id, "workspace");
+  const file = "runners.html";
+  const html = (v: number) => `<!doctype html><button>版本 ${v}</button>`;
+  await mkdir(workspace, { recursive: true });
+  await writeFile(join(workspace, file), html(1));
+  const { id } = await publishArtifact(client, path, file);
+
+  try {
+    await writeFile(join(workspace, file), html(2));
+    await publishArtifact(client, path, file, { id, version: 2 });
+    const label = (v: number) => `打开 Runners 交互原型 v${v}`;
+    const content = [2, 1].map((v) => `[${label(v)}](/api/artifacts/${id}/versions/${v})`).join("\n\n");
+    await sendMessage({
+      client,
+      path,
+      body: { id: crypto.randomUUID(), text: `notify_user ${JSON.stringify({ content })}` },
+      throwOnError: true,
+    });
+    await waitForArtifactTurn(client, path);
+    const link = (v: number) => screen.getByRole("article", "Notification").getByRole("link", label(v));
+
+    const expectPreview = async (v: number) => {
+      await expect(browser).toHaveURL(`/artifacts?artifact=${id}&version=${v}`);
+      const frame = browser.locator('section[aria-label="Artifact detail"] iframe');
+      await expect(frame).toBeVisible();
+      await expect(frame).toHaveAttribute(
+        "src",
+        `data:text/html;charset=utf-8;base64,${Buffer.from(html(v)).toString("base64")}`,
+      );
+    };
+
+    await app.open(`/b/${bot.id}`);
+    await link(2).tap();
+    await expectPreview(2);
+
+    // Follow the destination directly, without a DOM click.
+    await app.open(`/b/${bot.id}`);
+    await link(1).waitFor();
+    await app.open((await link(1).getAttribute("href"))!);
+    await expectPreview(1);
+  } finally {
+    await rm(join(workspace, file), { force: true });
+    await deleteArtifact({ client, path: { artifactId: id }, throwOnError: true });
   }
 });

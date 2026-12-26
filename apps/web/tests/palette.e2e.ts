@@ -12,7 +12,7 @@ test("opens one focused palette with either shortcut and navigates to a workspac
   // Given a Bot route and an available keyboard.
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/b/default");
-  const trigger = screen.getByRole("button", /^Switch session: Dex/);
+  const trigger = screen.getByRole("button", "Search bots and sessions", { exact: true });
   const panel = screen.getByRole("dialog", "Search bots and sessions");
   const input = panel.getByRole("textbox", "Search bots and sessions");
   const all = panel.getByRole("button", "Show all bots");
@@ -192,15 +192,15 @@ test("choosing the current Main or Board restores focus to the palette trigger",
 }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/b/default");
-  const title = screen.getByRole("button", /^Switch session: Dex/);
+  const trigger = screen.getByRole("button", "Search bots and sessions", { exact: true });
   const panel = screen.getByRole("dialog", "Search bots and sessions");
   const input = panel.getByRole("textbox", "Search bots and sessions");
 
-  await title.click();
+  await trigger.press("Meta+j");
   await input.press("Enter");
   await expect(panel).toBeHidden();
   await expect(browser).toHaveURL("/b/default");
-  await expect(title).toBeFocused();
+  await expect(trigger).toBeFocused();
 
   await app.open("/board");
   const search = screen.getByRole("button", "Search bots and sessions");

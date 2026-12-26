@@ -345,6 +345,9 @@ func (e *runnerEnv) Watch(context.Context, []env.WatchTarget, func(env.FileChang
 func (e *runnerEnv) ListFiles(context.Context, string, *env.ListFilesOptions) (env.FileListing, error) {
 	return env.FileListing{}, env.NewFileError(env.FileErrorNotSupported, "use directory traversal", e.Cwd(), nil)
 }
+func (e *runnerEnv) OpenFileSearch(_ context.Context, p string, _ *env.FileSearchOptions) (env.FileSearch, error) {
+	return nil, env.NewFileError(env.FileErrorNotSupported, "this machine does not support file search", e.resolve(p), nil)
+}
 func (e *runnerEnv) ReadTextLines(ctx context.Context, p string, opts *env.ReadTextLinesOptions) ([]string, error) {
 	r, err := e.OpenTextLineReader(ctx, p)
 	if err != nil {

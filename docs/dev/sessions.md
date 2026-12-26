@@ -175,9 +175,9 @@ Outbox. The first input owns that row when it is a user message to the same
 peer, so its Question buttons stay attached. If the last user message
 is from Web, the answer stays in Web. A run with no user input, or an answer
 whose input order Dex cannot verify, produces no automatic channel reply.
-Reply in plain text on ordinary user turns. Use `notify_user` for a permitted
-System Turn update, a published Artifact attachment, or a progress update
-with `final=false`. Web input and `session_send` to a direct child can steer. Channel,
+On ordinary user turns, reply directly in the chat. Use `notify_user` for a
+permitted System Turn update, a published Artifact attachment, or a progress
+update with `final=false`. Web input and `session_send` to a direct child can steer. Channel,
 Automation, and Dream inputs use `followUp`.
 
 ## OAR CLI providers
@@ -186,8 +186,20 @@ Automation, and Dream inputs use `followUp`.
 bundle the `dex-oar` daemon (built on `@botiverse/oar`), which requires
 Node.js 24 or newer on the provider Runner. The provider Runner starts the
 runtime. The Session Runner owns the workdir. If they differ, Dex starts the
-CLI in a separate directory and requires the Dex MCP bridge. An offline workdir
-Runner or a missing bridge blocks the turn.
+CLI in a separate directory and requires the Dex MCP bridge. A missing bridge
+blocks the turn.
+
+Before native admission, a new CLI input waits in control storage if the
+workdir Machine is offline or only an offline provider can take the turn.
+An online group member must support the selected model and thinking level
+and pass the quota check. A known model or thinking level mismatch cannot
+justify waiting for a disconnected member. If discovery could not run
+because the Machine was offline, Dex checks again after reconnection.
+Reconnection triggers admission with
+the same request ID. Stop and withdrawal still apply to waiting inputs.
+A paired Machine selected explicitly for API chat also waits. A new pairing
+cannot receive work queued for the previous Machine. The chat shows one
+waiting message and shows when the Runner reconnects and work resumes.
 
 In **Settings > Providers**, select **Add provider > CLI**. Dex probes
 runtime installations and account status through `dex-oar` on the selected
@@ -206,8 +218,14 @@ links, receipts and process cleanup records. It discards external IDs that
 do not identify the model.
 
 Dex claims the request ID before it launches OAR. Recovery reads the claim
-even when the provider is gone. It returns a saved answer or failure. A claim
-without a result has an unknown outcome. Dex does not replay the prompt.
+even when the provider is gone. It returns a saved answer or failure.
+A new claim has an explicit `unsent` flag. If a Runner disconnects during
+setup, the turn keeps its queue position, including across a restart. Before
+`session.input`, Dex checks the current scope and Runner pairing and clears
+the flag in one transaction. Only a transport refusal before send or a
+confirmed quota refusal can restore it. A lost reply after dispatch or a
+legacy claim without a result has an unknown outcome. Dex asks the Owner to
+check the project and does not resend the prompt or reopen settled inputs.
 The next turn waits for cleanup and uses a new session if necessary.
 For `dex-oar` providers, Dex reuses warm session handles across turns (with a
 five-minute idle timeout), applies model and reasoning effort changes in place
@@ -986,6 +1004,42 @@ timeout of 600 seconds. Its visible output keeps at most the last 2000 lines or 
 whichever limit comes first; complete output goes to a temporary file.
 See [background command recovery](execution.md#session-processes) after restart.
 
+### Development previews
+
+The optional `previews` extension gives an interactive Owner the `expose`
+tool. The tool checks the live input and resolves the session Runner or
+the CLI project. An explicit Runner uses the same lookup as Runner tools.
+The Bot can open a preview with `port`, optional `runnerId` and `minutes`
+(30 or 60). Only that Bot can close it with `stop` and the ID.
+[Deployment and limits](../remote-machines.md#preview-a-development-service)
+apply to both Local and Outbound Machines.
+
+Dex selects the access mode from the bound TCP address and authentication
+at startup. An unauthenticated loopback listener with no saved domain
+enables local access. A missing address cannot enable it. Requests and
+forwarded headers cannot switch modes. Each local preview serves one site
+on a new `127.0.0.1:0` listener. It checks the exact Host and never serves
+the console. Both modes check browser origins and block cross-origin access
+to console APIs from preview pages.
+
+For HTTPS, only the preview domain and console origin persist in `control.sqlite`.
+Dex routes preview hosts before the console mux. A top-level navigation
+starts a same-origin console login check. An authenticated POST returns
+a single-use code valid for up to one minute. The browser posts the code
+to the reserved preview callback. Dex sets a host-only preview cookie and
+redirects to the original path. The code never goes to the development
+service. The proxy checks the origin and the grant before each upgrade.
+
+Dex limits the process to 16 previews and each preview to 32 concurrent
+requests. The HTTP transport dials a fixed loopback port. A Machine must
+advertise `http-preview-v1`. Dex requests open, read, write and close on
+the enrolled socket. Each direction waits for a reply before the next
+32 KiB frame. This traffic has its own quota so idle upgrades do not
+occupy command slots. Expiration, a stop, a configuration change, Machine
+session loss or replacement, revocation and shutdown cancel active HTTP
+requests and WebSockets. Dex also closes the local HTTP server and releases
+its port. Reconnects and restarts do not restore links.
+
 ## Session Runners
 
 The Bot workdir pairs `bots.runner_id` and `bots.cwd`. If both Session fields
@@ -1005,6 +1059,18 @@ workspaces. Calls on one Runner can overlap, including calls to the same files.
 Sequence dependent operations explicitly. SSH and runner
 use the same `<base>/<bot-id>/workspace` layout under their respective base
 directories. These workspaces are not permission boundaries.
+
+Settings requests `GET /api/settings/runners/{runnerId}/resources` every 10 seconds
+while the Runners page is visible. Only Local and connected Machines with
+the `resources-v1` capability supply samples. During an idle update, the Agent
+declines resource polls. Work can still interrupt the update.
+The Agent reads host counters
+and the volume of its default Bot workspace root. The request cannot specify
+a path. Dex does not open a workspace, an SSH connection, or a Sandbox for
+this operation. The browser keeps up to five minutes of CPU data on the page.
+It derives CPU use and network rates from successive samples on the same
+connection. A gap over 20 seconds breaks the series. Offline data is historical.
+The last online time is the last observation on the page.
 
 The engine resolves the Runner of a Session at each call, through the
 `SessionRunner` callback that session provides. One resolver

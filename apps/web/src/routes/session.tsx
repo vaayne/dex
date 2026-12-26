@@ -1,4 +1,5 @@
 import { useCurrentCLI } from "../components/provider-quota";
+import { SessionStatusIcon } from "../components/session-status";
 import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
@@ -45,8 +46,8 @@ import { useMarkSeen } from "../lib/session-seen";
 import { useSessionStream } from "../lib/session-stream";
 import { errorText, refreshSessions, refreshBoardAttention } from "../lib/queries";
 import { botModel, findModel } from "../lib/bot";
-import { useApp } from "../lib/app-state";
-import { useAttachments } from "../lib/attachments";
+import { useComposerDraft } from "../lib/app-state";
+import { useDraftAttachments } from "../lib/attachments";
 import { isEventSession, sessionKind, sessionTime } from "../lib/sessions";
 import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
 import { providerKind } from "../components/provider-logo";
@@ -317,6 +318,14 @@ function Session({
 
   const hasSession = Boolean(session.data) && !session.isPlaceholderData;
   const confirmedSession = hasSession ? session.data : undefined;
+  const activity = confirmedSession?.activity?.state;
+  const waitingForRunner = activity === "offline";
+  const [waitingSession, setWaitingSession] = useState<number>();
+  const resuming = waitingSession === sessionId && activity === "running";
+  const nextWaiting = waitingForRunner || resuming ? sessionId : undefined;
+
+  if (waitingSession !== nextWaiting) setWaitingSession(nextWaiting);
+
   const isAutomation = confirmedSession?.channel === "automation";
   const eventSession = readOnly || isEventSession(confirmedSession);
 
@@ -354,10 +363,10 @@ function Session({
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
-  const app = useApp();
-  const [localDraft, setLocalDraft] = useState("");
-  const draft = main ? app.composer.text : localDraft;
-  const setDraft = main ? app.setComposerText : setLocalDraft;
+  const draftState = useComposerDraft(main ? undefined : sessionId);
+  const draft = draftState.text;
+  const setDraft = draftState.setText;
+  const retry = draftState.retry;
 
   const [jump, setJump] = useState(false);
 
@@ -375,11 +384,10 @@ function Session({
   const scroller = useRef<HTMLDivElement>(null);
   const scroll = usePinnedScroll();
   const transcriptScrolled = useScrollFade(scroller);
-  const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
   const models = useQuery(listModelsOptions());
-  const files = useAttachments(main);
+  const files = useDraftAttachments(draftState);
 
   const applyDraft = useEffectEvent((text: string, sharedFiles: File[]) => {
     if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));
@@ -420,7 +428,15 @@ function Session({
   useCurrentCLI(visible && !eventSession, hasSession ? effectiveModelProvider : undefined);
 
   const provider = settings.providers.find((p) => p.id === effectiveModelProvider);
-  const cliProvider = provider?.api === "oar" ? provider : undefined;
+  const group = settings.providerGroups.find((item) => item.members.includes(effectiveModelProvider ?? ""));
+  const bindingProviderId = confirmedSession?.cliProviderId;
+
+  const bindingProvider =
+    bindingProviderId && group?.members.includes(bindingProviderId)
+      ? settings.providers.find((p) => p.id === bindingProviderId)
+      : undefined;
+
+  const cliProvider = provider?.api === "oar" ? (bindingProvider ?? provider) : undefined;
 
   const isCli = !eventSession && Boolean(cliProvider);
   const canCompact = !isCli || Boolean(cliProvider?.cliCapabilities?.compact);
@@ -431,7 +447,7 @@ function Session({
     : settings.bot.workdir.runnerId || "local";
 
   const effectiveCwd = confirmedSession ? effectiveSessionCwd(confirmedSession, settings.bot) : "";
-  const modelReady = model.ok || (!isCli && fallback.ok);
+  const modelReady = model.ok || Boolean(isCli && group) || (!isCli && fallback.ok);
 
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
@@ -465,13 +481,17 @@ function Session({
 
     return {
       ids: queuedIds,
+      waitingForRunner,
       pending: withdrawPending,
       // Edit does not keep the queue position. The text returns to the box and sends again as a new message.
       edit: (id) => actionHandlersRef.current.editQueued(id),
       remove: (id) => actionHandlersRef.current.removeQueued(id),
-      steerNow: canSteer && state.running ? (id) => actionHandlersRef.current.steerQueuedNow(id) : undefined,
+      steerNow:
+        !waitingForRunner && canSteer && state.running
+          ? (id) => actionHandlersRef.current.steerQueuedNow(id)
+          : undefined,
     };
-  }, [queuedIds, withdrawPending, canSteer, state.running]);
+  }, [queuedIds, withdrawPending, canSteer, state.running, waitingForRunner]);
 
   const abort = useMutation({
     ...abortSessionMutation(),
@@ -743,6 +763,8 @@ function Session({
     answersQuestionId?: string,
     mode: MessageInput["mode"] = "followUp",
     clearDraftOnSuccess = true,
+    attempt = newId(),
+    onStarted?: () => void,
   ) {
     if (runnerBlock || settingsPending) throw new Error(reason ?? "Saving session settings");
     abort.reset();
@@ -751,7 +773,7 @@ function Session({
     fork.reset();
     const ids = attachments.map((a) => a.id);
 
-    const body = retryRequest(failedMessage.current?.body, {
+    const body = retryRequest(retry.get()?.body, {
       id: newId(),
       text,
       attachments: ids,
@@ -759,7 +781,8 @@ function Session({
       mode,
     });
 
-    failedMessage.current = { body, attachments };
+    retry.set({ body, attachments, attempt });
+    onStarted?.();
 
     const local: UserItem = {
       kind: "user",
@@ -788,10 +811,14 @@ function Session({
         setSavedReceipt({ id: answersQuestionId, answer: text, collapsing: false });
       }
 
-      failedMessage.current = null;
+      const owns = retry.get()?.attempt === attempt;
 
-      if (clearDraftOnSuccess) setDraft((current) => (current.trim() === text ? "" : current));
-      files.sent(ids);
+      retry.clear(attempt);
+
+      if (owns) {
+        if (clearDraftOnSuccess) setDraft((current) => (current.trim() === text ? "" : current));
+        files.sent(ids);
+      }
 
       // A plain message leaves the question as it was; refresh session lists in the background.
       if (answersQuestionId) {
@@ -811,14 +838,22 @@ function Session({
 
   async function sendFromComposer(text: string, mode: MessageInput["mode"] = "followUp") {
     const previousDraft = draft;
+    const attempt = newId();
+    let started = false;
     setDraft("");
     scroll.pinToBottom(scroller.current);
     setJump(false);
 
     try {
-      await sendText(text, files.ready, undefined, mode, false);
+      await sendText(text, files.ready, undefined, mode, false, attempt, () => {
+        started = true;
+      });
     } catch (cause) {
-      setDraft((current) => (current ? current : previousDraft));
+      if (!started || retry.get()?.attempt === attempt) {
+        if (draftState.literal) draftState.setLiteralText(previousDraft, "");
+        else setDraft((current) => (current ? current : previousDraft));
+      }
+
       throw cause;
     }
   }
@@ -830,7 +865,12 @@ function Session({
           { path: { botId, sessionId, messageId: id } },
           {
             onSuccess: (message) => {
-              setDraft((prior) => (prior.trim() ? `${message.text}\n\n${prior}` : message.text));
+              if (message.text) {
+                draftState.setLiteralText((prior) =>
+                  prior.trim() ? `${message.text}\n\n${prior}` : message.text,
+                );
+              }
+
               files.restore(message.attachments);
             },
           },
@@ -892,7 +932,7 @@ function Session({
         const previous = retryMessage(state.items, index);
 
         if (previous?.kind === "user") {
-          failedMessage.current = null;
+          retry.set(undefined);
           void sendText(previous.text, previous.attachments ?? []).catch(() => {});
         }
       },
@@ -977,7 +1017,7 @@ function Session({
             title="Could not complete this action"
             error={error}
             retry={() => {
-              const failed = failedMessage.current;
+              const failed = retry.get();
 
               if (send.isError && failed)
                 void sendText(
@@ -999,6 +1039,13 @@ function Session({
           </div>
         ) : null}
         {clear.error ? <Failure title="Could not clear context" error={clear.error} /> : null}
+        {isCli &&
+        confirmedSession?.cliProviderId &&
+        confirmedSession.cliProviderId !== effectiveModelProvider ? (
+          <p className="px-2 text-xs text-muted-foreground">
+            CLI provider: {bindingProvider?.name ?? confirmedSession.cliProviderId}
+          </p>
+        ) : null}
         {isCli && confirmedSession?.cliHandoff ? (
           <p className="px-2 text-xs text-muted-foreground">
             The next message starts a new CLI session with this conversation as context.
@@ -1151,6 +1198,8 @@ function Session({
           onSend={(text, mode) => sendFromComposer(text, mode)}
           onStop={handleStop}
           text={draft}
+          literal={draftState.literal}
+          onExpandPrompt={draftState.setLiteralText}
           onTextChange={setDraft}
         />
       )}
@@ -1247,10 +1296,15 @@ function Session({
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
         {state.retry && !isCli ? <RetryNotice retry={state.retry} /> : null}
-        {runningLabel ? (
+        {waitingForRunner ? (
+          <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <SessionStatusIcon state="offline" />
+            Waiting for Runner. Messages will resume in order when it reconnects.
+          </div>
+        ) : runningLabel ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
             <BotAvatar bot={settings.bot} size={24} thinking />
-            {runningLabel}
+            {resuming ? <span role="status">Runner reconnected. {runningLabel}</span> : runningLabel}
           </div>
         ) : null}
       </>
@@ -1343,10 +1397,10 @@ function Session({
                           className="relative size-18 rounded-3xl border-2 border-popover shadow-inset-card text-2xl"
                         />
                       </div>
-                      <p className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] text-foreground">
+                      <p className="font-display text-4xl leading-dex-display font-dex-display tracking-[-0.035em] text-balance text-foreground">
                         {`What should ${settings.bot.name} do?`}
                       </p>
-                      <p className="mt-2 max-w-md mx-auto text-sm leading-relaxed text-muted-foreground">
+                      <p className="mt-2 max-w-md mx-auto text-dex-prose leading-relaxed text-muted-foreground">
                         Dex can search, write, and track work on your Board.
                       </p>
                       {!isMain && (

@@ -13,10 +13,15 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { ParsedLine } from "sugar-high/core";
-import { resolveArtifactPreview } from "../../lib/artifact-preview";
+import { type ArtifactPreviewRoute, resolveArtifactPreview } from "../../lib/artifact-preview";
 import { highlightCode } from "../../lib/code-highlight";
 import { markdownOptions } from "../../lib/markdown";
-import { artifactLinkTarget, handoffNativeArtifactLink, useNativeBackOverlay } from "../../lib/native-host";
+import {
+  artifactLinkTarget,
+  handoffNativeArtifactLink,
+  hasNativeBridge,
+  useNativeBackOverlay,
+} from "../../lib/native-host";
 import { strongText } from "../../lib/strong";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
@@ -59,35 +64,52 @@ const LinkedImage = createContext(false);
 const frameAction =
   "dex-frame-action h-6 rounded-md px-1.5 font-normal text-muted-foreground hover:text-foreground";
 
+function previewHref({ artifactId, version }: ArtifactPreviewRoute) {
+  return `/artifacts?artifact=${artifactId}&version=${version}`;
+}
+
 const markdown: Components = {
-  p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
+  p: ({ children }) => <p className="my-3.5 first:mt-0 last:mb-0">{children}</p>,
   h1: ({ children }) => (
-    <h1 className="mt-6 mb-2 font-display text-xl leading-snug font-semibold tracking-[-0.015em]">
+    <h1 className="mt-8 mb-3 font-display text-2xl leading-dex-display font-dex-display tracking-[-0.025em]">
       {children}
     </h1>
   ),
   h2: ({ children }) => (
-    <h2 className="mt-6 mb-2 font-display text-lg leading-snug font-semibold tracking-[-0.01em]">
+    <h2 className="mt-6 mb-2 font-display text-xl leading-snug font-dex-display tracking-[-0.02em]">
       {children}
     </h2>
   ),
   h3: ({ children }) => (
-    <h3 className="mt-4 mb-1.5 font-display text-base leading-snug font-semibold">{children}</h3>
+    <h3 className="mt-5 mb-1.5 font-display text-lg leading-snug font-dex-display tracking-[-0.015em]">
+      {children}
+    </h3>
+  ),
+  h4: ({ children }) => (
+    <h4 className="mt-5 mb-1 font-sans text-dex-prose leading-snug font-semibold tracking-[-0.01em] text-foreground">
+      {children}
+    </h4>
   ),
   ul: ({ children }) => (
-    <ul className="my-3 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ul>
+    <ul className="my-3.5 flex list-disc flex-col gap-1.5 pl-5 marker:text-muted-foreground">{children}</ul>
   ),
   ol: ({ children }) => (
-    <ol className="my-3 flex list-decimal flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ol>
+    <ol className="my-3.5 flex list-decimal flex-col gap-1.5 pl-5 marker:text-muted-foreground">
+      {children}
+    </ol>
   ),
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
   a: function MarkdownLink({ href, children }) {
     const { clipped } = useContext(MarkdownState);
     const router = useRouter({ warn: false });
+    const target = href ? artifactLinkTarget(href) : undefined;
+
+    // Native WebViews block raw Artifact documents when they follow the link without a click event.
+    const destination = target?.kind === "version" && hasNativeBridge() ? previewHref(target) : href;
 
     return (
       <a
-        href={href}
+        href={destination}
         tabIndex={clipped ? -1 : undefined}
         className="font-medium text-sidebar-accent-foreground underline"
         onClick={(event) => {
@@ -107,15 +129,11 @@ const markdown: Components = {
           // decision and the viewer are shared Web behavior, so Web and every embedded
           // native shell (macOS, iOS, iPadOS, Android) act the same. Unpreviewable or
           // unknown targets keep the download behavior below.
-          const target = artifactLinkTarget(href);
-
           if (target && router && event.button === 0) {
             event.preventDefault();
             void resolveArtifactPreview(target).then((route) => {
               if (route) {
-                void router.navigate({
-                  href: `/artifacts?artifact=${route.artifactId}&version=${route.version}`,
-                });
+                void router.navigate({ href: previewHref(route) });
               } else if (!handoffNativeArtifactLink(href)) {
                 window.location.href = href;
               }
@@ -175,7 +193,9 @@ const markdown: Components = {
     );
   },
   blockquote: ({ children }) => (
-    <blockquote className="my-3 border-l-2 border-border pl-3 text-muted-foreground">{children}</blockquote>
+    <blockquote className="my-4 border-l-2 border-primary/35 pl-4 text-muted-foreground italic">
+      {children}
+    </blockquote>
   ),
   table: function MarkdownTable({ children }) {
     const { clipped } = useContext(MarkdownState);
@@ -226,7 +246,7 @@ const markdown: Components = {
     return <CodeBlock text={body} language={language} />;
   },
   code: ({ children }) => (
-    <code className="inline rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>
+    <code className="dex-inline-code inline rounded-md bg-muted px-1.5 py-0.5 font-mono">{children}</code>
   ),
 };
 
@@ -414,8 +434,9 @@ export const Markdown = memo(function Markdown({
 
   return (
     <div
+      data-streaming={streaming ? "true" : undefined}
       className={cn(
-        "dex-markdown max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-normal [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        "dex-markdown max-w-[var(--dex-chat-prose-max,680px)] text-dex-prose [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         cjk && "dex-prose-cjk",
         user
           ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/60 [&_code]:text-current [&_pre:not(.dex-code-pre)]:bg-background/60 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"

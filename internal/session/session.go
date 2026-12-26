@@ -25,6 +25,7 @@ import (
 	"github.com/vaayne/dex/internal/dream"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -151,24 +152,25 @@ type Service struct {
 	Changes            *change.Broker // Set before use.
 
 	// The database holds work. A wake can coalesce without losing a submission.
-	wake          chan struct{}
-	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
-	cliTurns      sync.Map // execution Ref -> turn cleanup channel
-	applying      sync.Map // session ID -> the worker that applies its queued actions
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	db            *sql.DB
-	monitorFireMu sync.Mutex // one active scheduler batch; SQLite claims survive restart
-	writeMu       sync.Mutex // writer-first control transactions; per bot if throughput matters
-	checkSettings func(context.Context, Settings) error
-	background    *background.Manager
-	tasks         *tasksvc.Service
+	wake            chan struct{}
+	waiting         sync.Map // deduplicates Wait goroutines; PiG owns execution state
+	cliTurns        sync.Map // execution Ref -> turn cleanup channel
+	applying        sync.Map // session ID -> the worker that applies its queued actions
+	ctx             context.Context
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
+	db              *sql.DB
+	monitorFireMu   sync.Mutex // one active scheduler batch; SQLite claims survive restart
+	writeMu         sync.Mutex // writer-first control transactions; per bot if throughput matters
+	resolveSettings func(context.Context, Settings) (Settings, error)
+	background      *background.Manager
+	tasks           *tasksvc.Service
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
 	rebind         map[string]*sync.RWMutex // One fence per bot; see botFence.
 	coordinationMu sync.Mutex               // delivery registry, worker registration, and Run shutdown
+	runnerOnline   chan struct{}            // broadcast under coordinationMu to admitted CLI turns
 
 	admissionTimeout time.Duration
 	dispatchRetry    retryBackoff
@@ -224,6 +226,10 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) RetryNow() {
 	s.coordinationMu.Lock()
 	s.resetRetries()
+	if s.runnerOnline != nil {
+		close(s.runnerOnline)
+		s.runnerOnline = nil
+	}
 	s.coordinationMu.Unlock()
 	s.Wake()
 }
@@ -802,7 +808,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			continue
 		}
 		item := Session{
-			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.LastActivityAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
@@ -1031,6 +1037,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	case input.CLI && current.WhenBusy == "steer":
 		input.WhenBusy = "followUp"
 	}
+	// The first check runs before preparation. Later checks can run inside
+	// the native commit, where a network quota probe would hold the writer.
+	providersChecked := false
 	input.BeforeAdmission = func(ctx context.Context) error {
 		if eventModelErr != nil {
 			return eventModelErr
@@ -1042,7 +1051,34 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		return checkAdmission(ctx, s.q, p.ID)
+		if err := checkAdmission(ctx, s.q, p.ID); err != nil {
+			return err
+		}
+		var runnerErr error
+		if input.CLI {
+			runnerErr = s.checkCLIWorkdir(ctx, p.BotID, options.RunnerID, options.CLIRunnerID, current.CreatedAt)
+			if runnerErr == nil && !providersChecked {
+				runnerErr = s.checkCLIProviders(ctx, p.BotID, options, current.CreatedAt)
+				providersChecked = runnerErr == nil
+			}
+		} else if options.RunnerID != runner.LocalID {
+			// An explicit, paired Machine must wait too. Unpaired environments
+			// keep their normal tool and configuration errors.
+			changedAt, err := s.q.GetRunnerPairingTime(ctx, sqlc.GetRunnerPairingTimeParams{
+				RunnerID: options.RunnerID, CreatedAt: current.CreatedAt,
+			})
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
+			case err != nil:
+				return err
+			case changedAt > current.CreatedAt:
+				return errRunnerPairingChanged
+			case s.engine.RunnerOffline(ctx, p.BotID, options.RunnerID):
+				runnerErr = outbound.ErrOffline
+			}
+		}
+		s.showRunnerWait(conv.ID, &s.sessionGate(conv.ID).queuedOffline, errors.Is(runnerErr, outbound.ErrOffline))
+		return runnerErr
 	}
 	if taskWake {
 		// The wake stays mutable in control storage while its Session is busy.

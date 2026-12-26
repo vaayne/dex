@@ -46,7 +46,7 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   expect(new URL(await browser.url()).pathname).toBe("/settings/general");
 
   const pages = screen.getByRole("navigation", "Settings pages", { exact: true });
-  await expect(pages.getByRole("link")).toHaveCount(4);
+  await expect(pages.getByRole("link")).toHaveCount(5);
   await expect(pages.getByRole("link", "General", { exact: true })).toHaveAttribute("aria-current", "page");
   expect(
     await browser.evaluate(() => {
@@ -67,7 +67,7 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
 
   await pages.getByRole("link", "Runners", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/runners");
-  await expect(screen.getByRole("heading", "Local", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Details for Local", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Add Runner", { exact: true }).tap();
   const dialog = screen.getByRole("dialog");
   await dialog.getByRole("button", /SSH Host/).tap();

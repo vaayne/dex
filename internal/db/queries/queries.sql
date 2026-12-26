@@ -146,7 +146,8 @@ JOIN sessions c ON c.id = s.session_id
 WHERE s.id = ?;
 
 -- name: ListPendingSubmissions :many
--- SQLite assigns rowids under the writer lock. Keep receipt order, with Task wakes last.
+-- SQLite assigns rowids under the writer lock. An offline assignment keeps its place.
+-- Only a running turn needs other inputs to pass a Task wake that waits for idle.
 SELECT
     s.id,
     s.source,
@@ -159,7 +160,10 @@ SELECT
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)
-ORDER BY (s.source = 'task'), s.rowid;
+ORDER BY CASE WHEN s.source = 'task' AND s.admitted_at IS NULL THEN EXISTS (
+    SELECT 1 FROM submissions running
+    WHERE running.session_id = s.session_id AND running.status = 'pending' AND running.admitted_at IS NOT NULL
+) ELSE 0 END, s.rowid;
 
 -- name: ListSessionQueuedUserSubmissions :many
 SELECT
@@ -205,7 +209,7 @@ SELECT
         c.created_at,
         coalesce(max(s.created_at), c.created_at),
         coalesce(max(s.settled_at), c.created_at)
-    ) AS INTEGER) AS updated_at,
+    ) AS INTEGER) AS last_activity_at,
     CAST(coalesce(max(s.source = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
     CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
     -- Admitted pending input is running. Other pending input waits in the queue.
@@ -244,7 +248,7 @@ WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id)
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
     ))
 GROUP BY c.id
-ORDER BY updated_at DESC, c.id DESC;
+ORDER BY last_activity_at DESC, c.id DESC;
 
 -- name: GetSessionDetails :one
 SELECT

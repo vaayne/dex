@@ -18,6 +18,65 @@ security:
   - bearer: []
   - session: []
 paths:
+  /api/settings/prompts:
+    get:
+      operationId: listPrompts
+      summary: List saved Prompts
+      responses:
+        "200":
+          description: List saved Prompts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PromptList" }
+    post:
+      operationId: createPrompt
+      summary: Create a Prompt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PromptInput" }
+      responses:
+        "201":
+          description: Create a Prompt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prompt" }
+  /api/settings/prompts/{promptId}:
+    parameters:
+      - name: promptId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getPrompt
+      summary: Read a Prompt
+      responses:
+        "200":
+          description: Read a Prompt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prompt" }
+    put:
+      operationId: updatePrompt
+      summary: Update a Prompt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PromptUpdate" }
+      responses:
+        "200":
+          description: Update a Prompt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prompt" }
+    delete:
+      operationId: deletePrompt
+      summary: Delete a Prompt
+      responses:
+        "204":
+          description: Delete a Prompt
   /api/tasks:
     get:
       operationId: listTasks
@@ -874,6 +933,22 @@ paths:
               schema: { $ref: "#/components/schemas/Settings" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/provider-groups:
+    put:
+      operationId: setProviderGroups
+      description: Saves the ordered OAR provider group for each configured runtime.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/ProviderGroup" }
+      responses:
+        "204": { description: Saved. }
+        "400": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/context-window:
     put:
       operationId: setContextWindow
@@ -993,6 +1068,28 @@ paths:
               schema: { $ref: "#/components/schemas/OarEvent" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/preview:
+    get:
+      operationId: getPreviewSettings
+      responses:
+        "200":
+          description: The preview domain. Empty disables previews.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviewSettings" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setPreviewSettings
+      description: Set the wildcard base domain from the authenticated HTTPS console.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreviewSettings" }
+      responses:
+        "204": { description: Saved. }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners:
     get:
       operationId: listRunners
@@ -1102,6 +1199,22 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/runners/{runnerId}/resources:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    get:
+      operationId: getRunnerResources
+      description: Read one sample from Local or a connected Machine. Counters apply to one connection.
+      responses:
+        "200":
+          description: Available host metrics. Missing fields are unknown.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerResources" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners/{runnerId}/desktop:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
@@ -1167,7 +1280,12 @@ paths:
   /api/models:
     get:
       operationId: listModels
-      description: The models of the providers that have credentials.
+      description: The selectable models. Explicit OAR groups are represented by their first member.
+      parameters:
+        - name: excludeProvider
+          in: query
+          description: Exclude this account before listing choices for a replacement model.
+          schema: { type: string }
       responses:
         "200":
           description: The models.
@@ -4657,6 +4775,9 @@ components:
           type: boolean
           description: The next OAR message is expected to start a new CLI session with earlier context. Present on Session details when true.
         cliUsage: { $ref: "#/components/schemas/CLIUsage" }
+        cliProviderId:
+          type: string
+          description: Provider of the latest OAR binding.
         settings: { $ref: "#/components/schemas/SessionSettings" }
         question: { $ref: "#/components/schemas/SessionQuestion" }
         forkedFrom: { $ref: "#/components/schemas/SessionOrigin" }
@@ -5686,12 +5807,15 @@ components:
 
     Settings:
       type: object
-      required: [providers, builtins, apis, quietHours]
+      required: [providers, providerGroups, builtins, apis, quietHours]
       properties:
         providers:
           type: array
           description: The providers that the user added, in the order of addition.
           items: { $ref: "#/components/schemas/Provider" }
+        providerGroups:
+          type: array
+          items: { $ref: "#/components/schemas/ProviderGroup" }
         builtins:
           type: array
           description: All pi-ai built-in providers that take an API key.
@@ -5706,6 +5830,62 @@ components:
           minimum: 1
           maximum: 2147483647
           description: Default API model context window cap in tokens. Absent to use the model window.
+
+    PromptSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    PromptList:
+      type: object
+      required: [prompts]
+      properties:
+        prompts:
+          type: array
+          items: { $ref: "#/components/schemas/PromptSummary" }
+    PromptInput:
+      type: object
+      required: [name, body]
+      properties:
+        name: { type: string }
+        body: { type: string }
+    PromptUpdate:
+      type: object
+      required: [name, body]
+      properties:
+        name: { type: string }
+        body: { type: string }
+        expected:
+          description: The saved name and body on which the edit is based. A mismatch returns 409.
+          allOf:
+            - $ref: "#/components/schemas/PromptInput"
+    Prompt:
+      type: object
+      required: [id, name, body]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        body: { type: string }
+    ProviderGroup:
+      x-go-type: db.ProviderGroup
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/db
+      type: object
+      required: [runtime, members]
+      properties:
+        runtime: { type: string }
+        members:
+          type: array
+          minItems: 2
+          uniqueItems: true
+          items: { type: string }
+        threshold:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 95
+          description: Skip a provider at this percentage of used quota.
 
     ContextWindowInput:
       type: object
@@ -5828,12 +6008,47 @@ components:
           type: string
           description: Viewer address for direct connection from the viewing device. Dex never relays it.
 
+    PreviewSettings:
+      type: object
+      additionalProperties: false
+      required: [domain]
+      properties:
+        domain: { type: string }
+    RunnerResources:
+      type: object
+      x-go-type: resources.Snapshot
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/runner/resources
+      required: [generation, sampledAt, os, arch, cores]
+      properties:
+        generation: { type: string }
+        sampledAt: {
+          type: integer,
+          format: int64,
+          description: Unix time in milliseconds on the target.,
+        }
+        os: { type: string }
+        arch: { type: string }
+        system: { type: string }
+        processor: { type: string }
+        cores: { type: integer }
+        busyTicks: { type: integer, format: int64 }
+        totalTicks: { type: integer, format: int64 }
+        memoryUsed: { type: integer, format: int64 }
+        memoryTotal: { type: integer, format: int64 }
+        diskFree: { type: integer, format: int64 }
+        diskTotal: { type: integer, format: int64 }
+        receivedBytes: { type: integer, format: int64 }
+        sentBytes: { type: integer, format: int64 }
+
     RunnerStatus:
       type: object
       required: [online]
       properties:
         path: { type: string }
         online: { type: boolean }
+        generation: { type: string }
+        reportsResources: { type: boolean }
         os: { type: string }
         arch: { type: string }
         version: { type: string }
@@ -6475,6 +6690,13 @@ components:
       required: [provider, id, name, reasoning, input, thinkingLevels]
       properties:
         provider: { type: string }
+        groupRuntime:
+          type: string
+          description: OAR runtime of the model group, if grouped.
+        groupMembers:
+          type: array
+          description: Configured account IDs whose saved references use this model choice.
+          items: { type: string }
         id: { type: string }
         name: { type: string }
         reasoning:

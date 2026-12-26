@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"slices"
@@ -424,7 +425,14 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
 	events := make(chan dexoar.SessionEvent, 256)
 	doneCh := make(chan struct{})
-	defer func() { replaceOARSessionOnFailure(ctx, h, b, run.rootSession, &failure) }()
+	var quotaRejected bool
+	defer func() {
+		before := failure
+		replaceOARSessionOnFailure(ctx, h, b, run.rootSession, &failure)
+		if quotaRejected && failure == before && h.OnQuotaRejection != nil {
+			h.OnQuotaRejection()
+		}
+	}()
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -446,7 +454,11 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	var reused bool
 	if p.Request.Ref.ID != 0 {
 		pool = a.dexOARPool()
-		handle, reused = pool.acquireForTurn(ctx, p.Request.Ref, conn, fp, independent)
+		var err error
+		handle, reused, err = pool.acquireForTurn(ctx, p.Request.Ref, conn, fp, independent)
+		if err != nil {
+			return "", oarError("Could not close the previous OAR session", err.Error(), b)
+		}
 	}
 	target := p.Request.Target
 	if reused && (target.Model.ModelID != handle.model || effort != handle.effort) {
@@ -467,7 +479,9 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		}
 		if !configured {
 			pool.evict(p.Request.Ref, handle)
-			handle.close(ctx)
+			if err := handle.close(ctx); err != nil {
+				return "", oarError("Could not close the previous OAR session", err.Error(), b)
+			}
 			handle, reused = nil, false
 		}
 	}
@@ -520,6 +534,10 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 		res, err := api.OpenSession(ctx, openParams, handle.dispatchEvent)
 		if err != nil {
+			// The open RPC can have an unknown result. It carries no input.
+			if h.OnUnsent != nil && (errors.Is(err, outbound.ErrOffline) || errors.Is(err, outbound.ErrUnknown)) {
+				h.OnUnsent()
+			}
 			close(doneCh)
 			handle.setEventSink(nil)
 			if sessionCleanup != nil {
@@ -549,7 +567,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			if !pool.registerActive(ctx, p.Request.Ref, handle, independent) {
 				close(doneCh)
 				handle.setEventSink(nil)
-				handle.close(ctx)
+				_ = handle.close(ctx)
 				return "", CLIUnknownOutcome
 			}
 		}
@@ -577,7 +595,15 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		if pool != nil {
 			pool.evict(p.Request.Ref, handle)
 		}
-		handle.close(ctx)
+		if err := handle.close(ctx); err != nil {
+			detail := oarError("Could not close the OAR session", err.Error(), b)
+			if quotaRejected {
+				quotaRejected = false
+				failure += " " + detail
+			} else {
+				slog.WarnContext(ctx, "close OAR session", "provider", target.Model.Provider, "detail", detail)
+			}
+		}
 	}()
 
 	if fresh && handle.sessionID != "" {
@@ -592,6 +618,12 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 	// A steer selected for the previous turn must reach the runtime before this input.
 	handle.inputMu.Lock()
+	if h.BeforeInput != nil {
+		if err := h.BeforeInput(ctx); err != nil {
+			handle.inputMu.Unlock()
+			return "", err.Error()
+		}
+	}
 	outcome, err := api.Input(ctx, dexoar.InputParams{
 		HandleID: handle.handleID,
 		Text:     text,
@@ -600,6 +632,9 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	})
 	handle.inputMu.Unlock()
 	if err != nil {
+		if errors.Is(err, outbound.ErrOffline) && h.OnUnsent != nil {
+			h.OnUnsent()
+		}
 		if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
 			return "", cliIdleLimitMessage
 		}
@@ -609,7 +644,8 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		return "", oarError("OAR run failed", err.Error(), b)
 	}
 	if outcome.Kind != "accepted" {
-		return "", oarError("OAR run failed", cmp.Or(outcome.Reason, outcome.Code, "Input rejected."), b)
+		quotaRejected = ctx.Err() == nil && outcome.Kind == "rejected" && outcome.Code == "runtime_refused" && outcome.Failure == "quota"
+		return "", oarError("OAR run failed", cmp.Or(outcome.Reason, outcome.Failure, outcome.Code, "Input rejected."), b)
 	}
 	if handle.setPhase("waiting_model", "") && h.OnLiveChange != nil {
 		h.OnLiveChange()

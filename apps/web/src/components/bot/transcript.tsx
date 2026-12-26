@@ -598,7 +598,7 @@ function ProcessCard({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-0 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
+        className="dex-process-head flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-0 text-left text-dex-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring dex-touch-row"
         onClick={() => onOpenChange(!open)}
       >
         {icon}
@@ -630,7 +630,7 @@ function ProcessCard({
         </span>
       </button>
       {lastThought?.kind === "thinking" ? (
-        <div className="dex-process-whisper relative mb-1 max-h-12 overflow-hidden py-0.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
+        <div className="dex-process-whisper relative mb-1 max-h-[2.5lh] overflow-hidden py-0.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
           {lastThought.text}
         </div>
       ) : null}
@@ -970,6 +970,7 @@ export type MessageActions = {
 };
 
 export type QueuedActions = {
+  waitingForRunner?: boolean;
   /** Item IDs that the live stream confirms as queued. A message that is only local cannot be withdrawn yet. */
   ids: ReadonlySet<string>;
   pending: boolean;
@@ -989,7 +990,7 @@ const UserText = memo(function UserText({ text, queued }: { text: string; queued
     <div
       data-user-message
       className={cn(
-        "max-w-[min(540px,84%)] rounded-2xl rounded-br-sm border border-border bg-background shadow-inset-card dex-touch:rounded-dex-group dex-touch:text-dex-body px-4 py-2.5 text-sm leading-normal text-foreground [overflow-wrap:anywhere] [&_a]:text-foreground [&_code]:bg-background/60 [&_code]:text-foreground",
+        "max-w-[min(540px,84%)] rounded-2xl rounded-br-sm border border-border bg-background shadow-inset-card dex-touch:rounded-dex-group px-4 py-2.5 text-dex-prose text-foreground [overflow-wrap:anywhere] [&_a]:text-foreground [&_code]:bg-background/60 [&_code]:text-foreground",
         queued && "opacity-70",
       )}
     >
@@ -1152,7 +1153,11 @@ const TranscriptItem = memo(function TranscriptItem({
           {item.queued ? (
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
-                {item.steer ? (
+                {queuedActions?.waitingForRunner ? (
+                  <>
+                    <Clock3 size={12} /> Queued
+                  </>
+                ) : item.steer ? (
                   <>
                     <CornerDownLeft size={12} /> Steer · joins after the current tool step
                   </>
@@ -1298,6 +1303,17 @@ const TranscriptItem = memo(function TranscriptItem({
         </article>
       );
     case "error":
+      // Provider groups prefix the saved CLI warning with the member ID.
+      // Show the action even when diagnostics are collapsed or the model changed.
+      if (
+        item.reason.endsWith("CLI prompt outcome is unknown. Check the project before sending a new message.")
+      )
+        return (
+          <p role="alert" className="dex-rail py-2.5 pr-3 text-sm text-red dex-touch:text-dex-body">
+            CLI result unknown. Check the project before sending a new message.
+          </p>
+        );
+
       // Native continue found nothing to answer: this is a note, not a failure.
       if (item.failure === "nothing_to_answer")
         return (

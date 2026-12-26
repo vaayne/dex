@@ -25,8 +25,8 @@ WITH RECURSIVE line(id, parent_id) AS (
     SELECT c.id, c.parent_id FROM sessions c WHERE c.id = @session_id
     UNION ALL
     SELECT p.id, p.parent_id FROM sessions p JOIN line ON p.id = line.parent_id
-), scope(task_id, priority) AS (
-    SELECT t.id, 0 FROM line JOIN tasks t ON t.responsible_session_id = line.id
+), scope AS (
+    SELECT t.id AS task_id, 0 AS priority FROM line JOIN tasks t ON t.responsible_session_id = line.id
     UNION ALL
     SELECT i.task_id, 1
     FROM line JOIN submissions s ON s.session_id = line.id

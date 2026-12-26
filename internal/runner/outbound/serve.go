@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/runner/resources"
 )
 
 var errProtocol = errors.New("unexpected machine call")
@@ -67,6 +69,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 	defer func() {
 		cancel()
 		_ = conn.Close()
+		m.previews.shutdown()
 		// Prevent WaitGroup registration from racing the drain and cleanup.
 		m.mu.Lock()
 		m.draining = true
@@ -87,7 +90,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR}, meta.Capabilities...),
+		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR, CapPreview, CapResources}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -106,6 +109,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 
 // machine answers the calls of one session.
 type machine struct {
+	previews        previewSockets
 	local           env.ExecutionEnv
 	home            string
 	path            string
@@ -123,6 +127,10 @@ type machine struct {
 }
 
 func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
+	if req.Method == CapPreview {
+		m.previews.handle(ctx, conn, req)
+		return
+	}
 	var id Identity
 	if err := decode(req.Params, &id); err != nil || id.Tag == 0 {
 		if !req.Notif {
@@ -142,7 +150,8 @@ func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 		m.mu.Unlock()
 		return
 	}
-	if len(m.active) >= maxInFlight || m.active[id.Tag] != nil {
+	// A resource poll can wait for the next interval. Only work may interrupt an idle update.
+	if len(m.active) >= maxInFlight || m.active[id.Tag] != nil || (req.Method == CapResources && m.cancelIdle != nil) {
 		m.mu.Unlock()
 		_ = conn.ReplyWithError(ctx, req.ID, machineError(ctx, errors.New("the machine is busy or the call tag is already active")))
 		return
@@ -190,6 +199,9 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		return nil, err
 	}
 	switch req.Method {
+	case CapResources:
+		// The Agent workspace and the default Bot workspaces are siblings.
+		return resources.Read(filepath.Join(filepath.Dir(m.local.Cwd()), "workspaces")), nil
 	case MethodDesktopStatus:
 		var params PathParams
 		if err := decode(req.Params, &params); err != nil {

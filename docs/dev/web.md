@@ -13,6 +13,12 @@ and history.
   Owner to load the current values.
 - Keep native file shares in memory for the target Bot. Never put shared
   files in browser storage.
+- Keep Chat composer drafts and their uploaded attachments in memory in
+  `AppProvider`, keyed by the Bot and the stable Session ID. Main keeps its
+  Bot draft. Switching Sessions keeps drafts, in-flight upload callbacks, and
+  background runs intact; never write Chat drafts to browser storage. Keep a
+  failed send's retry identity with the same Bot/Session draft until it
+  succeeds, use a new ID after edits, and ignore late results for newer drafts.
 - Main can stay mounted while hidden. Browser tests must skip inert subtrees.
   Hidden Main and Board cards must not load [Artifact previews](files.md#artifacts-and-file-delivery).
 
@@ -30,16 +36,45 @@ The rail opens a drawer when the sidebar is unavailable. The Settings entry
 opens General at these widths.
 
 The Providers and Runners pages use `SettingsDrawer` for setup and edits.
-Quick Connect opens the form for the selected connection. Keep the form open
-if Dex saves a Provider but cannot list its models. Retry with the saved key.
+If Dex saves a Provider but cannot list its models, keep the form open.
+Retry with the saved key.
+
+Add Runner contains Quick Connect. It opens the form for the selected connection.
+Issues shows only Local and Machines that need attention. All restores SSH and
+Sandbox connections. The Sandbox test shortcut opens the drawer with a cost
+warning. Only Test connection can start the temporary Sandbox for a test.
 After Dex creates an Outbound Machine, use its ID to read the connection
 state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Session controls
 
+Wide desktop Chat uses a 272 px right Sessions sidebar beside the inset
+`.dex-main-pane` card, matching the outer left sidebar. It requires
+`(min-width: 1024px) and (pointer: fine)` and a main stage beside the left
+sidebar at least 840 px wide, measured with `ResizeObserver`. Narrow desktop
+and tablet Chat open the same Sessions list in a right slide-over drawer. The
+header shows only `Sessions` and a quiet `+` button (no duplicate search box),
+and leads Main chat and every session row with a 20 px `BotAvatar` slot. The
+rail stays mounted across Session switches in `BotPane` and reuses its
+Session, Task, and Board attention queries. One click opens a Session and keeps
+the rail open with its scroll position. The trailing `PanelRight` button or
+`⌘⌥B` toggles the docked rail (storing `dex-chat-session-rail`) or the narrow
+drawer. The left sidebar uses two states (`open` / `collapsed`, toggled with
+`⌘B`), places `Search ⌘K` directly above Board, and opens as a left drawer on
+narrow desktop windows. The header title is static on desktop and tablet
+(phones keep the two-line switcher trigger), with trailing controls ordered
+`[⋮] [PanelRight]`. An open Remote desktop panel or a stage narrower than the
+threshold yields the docked rail without changing the stored preference, and
+closing the other panel or widening restores it.
+
+Use `⌘1`–`⌘9` to switch Bots and `⌘⌥1`–`⌘⌥9` to switch Sessions (`1` is Main
+chat). Holding `⌘` (or `Ctrl` off Apple platforms) displays matching shortcut
+hint badges. On macOS, the native shell forwards unhandled `Escape` presses to
+the ready WebView so dialogs and stop-run respond consistently.
+
 The Shell owns one search dialog for Web and native commands. The sidebar
-and `⌘K` open All bots. The Chat title and `⌘J` select the Bot from the
-route. Outside a Bot route, `⌘J` opens All bots. The scope selector changes
+and `⌘K` open All bots. The Chat title trigger on narrow or touch layouts and
+`⌘J` select the Bot from the route. Outside a Bot route, `⌘J` opens All bots. The scope selector changes
 the results in place. Use Left and Right in an empty search field to cycle
 through All and the Bots. With text in the field, hold Control to switch Bots
 and keep the query. Tab moves between controls. On a Bot route, press `Ctrl+J` in the search field to
@@ -61,7 +96,7 @@ The header's unified `More` menu is identical on Web and native: `Artifacts`,
 `Remote desktop: <Runner>` when available, `Automations`, and `Bot settings`.
 Artifacts opens `/artifacts?bot=<current Bot>`. The Workspace sidebar opens
 the shared `/artifacts` directory. On Bot sub-pages the header shows a breadcrumb instead of the
-switcher trigger and omits chat-only actions.
+Chat title trigger or rail toggle and omits chat-only actions.
 
 The desktop Model Picker uses a Provider rail and a searchable model list.
 On phones, Provider groups open in a vertical accordion. The Thinking bar
@@ -120,3 +155,16 @@ content opens in a bottom sheet. Only the provider list scrolls.
 
 An inactive host window suspends automatic reads. Manual refreshes finish
 after the user closes the panel.
+
+## Saved Prompts
+
+Settings → Prompts manages one workspace library. The current chat matches names
+after `/` and fetches the body on selection. Built-in commands and aliases stay
+reserved. Expansion replaces the command, keeps its suffix, and leaves editable
+text in the draft. A leading slash in the expanded text stays literal.
+
+The control stream refreshes Prompt summaries after Settings or Agent edits.
+Bodies stay in the control database. Agent access requires a live direct Owner
+input in Main or an ordinary Session. Task delivery, child, Dream, Automation
+and Event sessions cannot access the library. Write tools require an explicit
+request in the current Owner message.

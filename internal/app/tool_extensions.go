@@ -31,9 +31,10 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	var edit engine.ExtensionEdit
 	switch {
 	case strings.HasPrefix(input.Origin, "event"):
+		edit.Remove = []string{"previews", "prompts"}
 		return edit // The engine selects the Event extensions and scopes.
 	case input.Origin == "dream" || strings.Contains(input.Source, "/dream/"):
-		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox", "tasks", engine.TaskDeliveryToolsExtension, pluginManagement}
+		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox", "tasks", engine.TaskDeliveryToolsExtension, pluginManagement, "previews", "prompts"}
 		edit.Add = []string{"dream-message"}
 		return edit
 	default:
@@ -53,9 +54,9 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		edit.Add = append(edit.Add, "genui")
 		edit.Plugins = true
 		if input.OwnerInput {
-			edit.Add = append(edit.Add, pluginManagement)
+			edit.Add = append(edit.Add, pluginManagement, "previews", "prompts")
 		} else {
-			edit.Remove = append(edit.Remove, pluginManagement)
+			edit.Remove = append(edit.Remove, pluginManagement, "previews", "prompts")
 		}
 	}
 	switch {

@@ -20,12 +20,20 @@ func assertGenUIReference(t *testing.T, answer string) {
 	if strings.TrimSpace(answer) != strings.TrimSpace(string(body)) {
 		t.Fatalf("incomplete reference: got %d bytes, file has %d", len(answer), len(body))
 	}
-	for _, want := range []string{"Metric", "reply", "```spec", "empty result", "missing metric", "only on explicit request"} {
+	for _, want := range []string{"Metric", "reply", "```spec", "empty result", "missing metric", "only on explicit request",
+		"In Dex chat (including Child), prefer GenUI when it makes the answer clearer", "even if the user did not ask for it",
+		"do not limit it to preset categories", "Read this reference before using `spec`",
+		"Follow the requested format and use Markdown in external messaging apps", "Simple answers and copyable content can stay Markdown when that fits better",
+		"Component hints: Card, Stack, Heading, Text, Tabs, Table, Alert, Grid, and stateful Input/Select/Switch with visible",
+		"technical explanations, architecture comparisons, or conditional/state changes",
+		"Use `ask_user` for blocking decisions only when this input permits questions",
+	} {
 		if !strings.Contains(answer, want) {
 			t.Errorf("reference missing %q: %.400s", want, answer)
 		}
 	}
-	for _, forbidden := range []string{"genui_catalog", "sample data", "Never leave arrays empty", "Never leave data empty"} {
+	for _, forbidden := range []string{"genui_catalog", "sample data", "Never leave arrays empty", "Never leave data empty", "read before using `spec` for comparisons", "Reply in plain text",
+		"proactively prefer GenUI", "Read this reference on demand before using `spec`", "respect explicit user format requests"} {
 		if strings.Contains(answer, forbidden) {
 			t.Errorf("unexpected instruction %q", forbidden)
 		}
@@ -52,6 +60,14 @@ func TestChannelTurnKeepsToolPrefixStableAndAddsChannelGuidance(t *testing.T) {
 	// Then the exposed tool prefix stays identical across Web and Channel turns for prompt caching.
 	if tgTools != webTools {
 		t.Fatalf("tool list changed between Web and Telegram turns:\nweb: %s\ntg:  %s", webTools, tgTools)
+	}
+
+	// And external IM channels still require Markdown replies.
+	suffix := session.ChannelReplySuffix
+	for _, want := range []string{"external IM", "Reply in plain Markdown"} {
+		if !strings.Contains(suffix, want) {
+			t.Errorf("channel reply suffix missing %q: %q", want, suffix)
+		}
 	}
 
 	// And the system prompt Dex guide stays identical across Web and Channel turns as well.

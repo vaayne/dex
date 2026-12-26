@@ -159,7 +159,11 @@ func machineURL(u *url.URL, id, action string, tail ...string) (string, error) {
 	if action == "connect" {
 		u.Scheme = map[string]string{"https": "wss", "http": "ws"}[u.Scheme]
 	}
-	return u.JoinPath(append([]string{"machine", id, action}, tail...)...).String(), nil
+	u = u.JoinPath("machine", url.PathEscape(id), url.PathEscape(action))
+	for _, part := range tail {
+		u = u.JoinPath(url.PathEscape(part))
+	}
+	return u.String(), nil
 }
 
 func enroll(ctx context.Context, state, origin, id, code, mode string) error {

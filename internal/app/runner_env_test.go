@@ -98,6 +98,10 @@ func (m *machine) dial(d *dex, token string) (*websocket.Conn, error) {
 
 // connect opens a session to d with the machine token and waits until d reports it online.
 func (m *machine) connect(d *dex) {
+	m.connectWithInfo(d, outbound.Ready{CLIHostKey: "test-machine"})
+}
+
+func (m *machine) connectWithInfo(d *dex, info outbound.Ready) {
 	m.t.Helper()
 	ws, err := m.dial(d, m.token)
 	if err != nil {
@@ -108,7 +112,7 @@ func (m *machine) connect(d *dex) {
 		defer close(done)
 		env := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(m.state, "workspace")})
 		if m.loginPath != "" {
-			_ = outbound.ServeWithInfo(m.t.Context(), ws, env, outbound.Ready{CLIHostKey: "test-machine"}, m.loginPath)
+			_ = outbound.ServeWithInfo(m.t.Context(), ws, env, info, m.loginPath)
 			return
 		}
 		_ = outbound.Serve(m.t.Context(), ws, env)

@@ -179,7 +179,7 @@ export const { registry: genUIRegistry } = defineRegistry(genUICatalog, {
 
       if (level === "h4") {
         return (
-          <h4 className="text-xs leading-snug font-semibold tracking-wide text-muted-foreground uppercase">
+          <h4 className="text-xs leading-snug font-semibold tracking-wider text-muted-foreground uppercase">
             {props.text}
           </h4>
         );

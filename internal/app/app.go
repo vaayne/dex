@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,9 +54,10 @@ const DefaultBotID = "default"
 
 // Config configures an App.
 type Config struct {
-	DataDir string
-	Home    string
-	ToolEnv map[string]string
+	ListenAddr netip.AddrPort
+	DataDir    string
+	Home       string
+	ToolEnv    map[string]string
 	// LoginEnv captures the login shell environment for tools, started from ToolEnv; nil keeps
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
@@ -284,6 +286,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
+				prefs.PromptTools(id, rt.CLITools, sessions),
+				prefs.PreviewTools(id, rt.CLITools, sessions),
 				session.FrontDeskExtension(rt.CLITools), session.OutboxExtension(id, rt.CLITools, outbox), session.ChildOutboxExtension(id, rt.CLITools, outbox),
 				session.AskUserExtension(id, rt.CLITools, sessions.ToolAskUser), bot.ReadExtension(id, rt.CLITools, botHandlers), bot.ManageExtension(id, rt.CLITools, botHandlers), prefs.ProviderTools(id, rt.CLITools, sessions),
 			}
@@ -437,7 +441,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		config.Speech = prefs.SpeechEndpoint
 		channels.Set("telegram", telegram.New(*config, channels)) //nolint:contextcheck // Manager owns the app lifetime, not the settings request.
 	}
-	prefs = settings.New(q, native.Catalog, native, envs)
+	prefs = settings.New(conn, native.Catalog, native, envs)
+	if err := prefs.LoadPreview(runCtx, cfg.ListenAddr, cfg.Token != "" || cfg.RequireToken); err != nil {
+		return nil, err
+	}
 	prefs.Changes = changes
 	if err := prefs.ApplyOnePassword(ctx); err != nil {
 		return nil, err
@@ -463,7 +470,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := telegramSetup.LoadManager(ctx); err != nil {
 		slog.Warn("telegram: could not open the manager credential")
 	}
-	botsService = bot.New(q, conn, channelMu, prefs.CheckModel)
+	botsService = bot.New(q, conn, channelMu, prefs.ResolveModel)
 	botsService.Changes = changes
 	botsService.RunningChannelCount = bots.RunningCount
 	botsService.ResolvePath = native.ResolveProjectPath
@@ -481,7 +488,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		sessions.RetryNow()
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
-	sessions.ConfigureSessions(prefs.CheckSession)
+	sessions.ConfigureSessions(prefs.ResolveSession)
 	var feishuSetup *feishu.SetupService
 	setFeishu := func(botID string, config *feishu.Config) { //nolint:contextcheck // The manager owns the bot lifetime.
 		manager := bots.Bot(botID).Manager

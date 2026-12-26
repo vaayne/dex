@@ -114,6 +114,21 @@ test("fenced code blocks use a single tinted frame and compact 28px header bar",
   expect(html).not.toContain("min-h-11");
 });
 
+test("markdown h4, calibrated inline code, and streaming wrap flag", () => {
+  const sample = "#### Handoff checklist\n\nSet `display: grid` on the wrapper.";
+  const html = renderToStaticMarkup(createElement(Markdown, { text: sample }));
+
+  expect(html).toContain(
+    '<h4 class="mt-5 mb-1 font-sans text-dex-prose leading-snug font-semibold tracking-[-0.01em] text-foreground">',
+  );
+  expect(html).toContain('<code class="dex-inline-code inline rounded-md bg-muted px-1.5 py-0.5 font-mono">');
+  expect(html).not.toContain('font-mono text-sm">display: grid');
+  expect(html).not.toContain('data-streaming="true"');
+
+  const streamingHtml = renderToStaticMarkup(createElement(Markdown, { text: sample, streaming: true }));
+  expect(streamingHtml).toContain('data-streaming="true"');
+});
+
 test("renderMermaid safely returns ok=false without throwing on blank input or missing DOM", async () => {
   expect(await renderMermaid("   ", false)).toEqual({ ok: false });
   expect(await renderMermaid("graph TD\n  A --> B", true)).toEqual({ ok: false });

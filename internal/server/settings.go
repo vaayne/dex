@@ -20,11 +20,12 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		return nil, err
 	}
 	out := api.GetSettings200JSONResponse{
-		Providers:     make([]api.Provider, len(s.Providers)),
-		Builtins:      make([]api.ProviderInfo, len(s.Builtins)),
-		Apis:          s.APIs,
-		ContextWindow: s.ContextWindow,
-		QuietHours:    api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
+		ProviderGroups: s.ProviderGroups,
+		Providers:      make([]api.Provider, len(s.Providers)),
+		Builtins:       make([]api.ProviderInfo, len(s.Builtins)),
+		Apis:           s.APIs,
+		ContextWindow:  s.ContextWindow,
+		QuietHours:     api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
 	}
 	for i, p := range s.Providers {
 		out.Providers[i] = providerView(p)
@@ -33,6 +34,16 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		out.Builtins[i] = api.ProviderInfo{Id: b.ID, Name: b.Name, Source: optional(b.Source)}
 	}
 	return out, nil
+}
+
+func (h *handler) SetProviderGroups(ctx context.Context, req api.SetProviderGroupsRequestObject) (api.SetProviderGroupsResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	if err := h.Settings.SetProviderGroups(ctx, *req.Body); err != nil {
+		return nil, err
+	}
+	return api.SetProviderGroups204Response{}, nil
 }
 
 func (h *handler) SetContextWindow(ctx context.Context, req api.SetContextWindowRequestObject) (api.SetContextWindowResponseObject, error) {
@@ -173,4 +184,34 @@ func (h *handler) DeleteProvider(ctx context.Context, req api.DeleteProviderRequ
 		return nil, err
 	}
 	return api.DeleteProvider200JSONResponse(ok), nil
+}
+
+func (h *handler) ListPrompts(ctx context.Context, _ api.ListPromptsRequestObject) (api.ListPromptsResponseObject, error) {
+	list, err := h.Settings.ListPrompts(ctx)
+	return api.ListPrompts200JSONResponse(list), err
+}
+
+func (h *handler) GetPrompt(ctx context.Context, r api.GetPromptRequestObject) (api.GetPromptResponseObject, error) {
+	row, err := h.Settings.GetPrompt(ctx, r.PromptId)
+	return api.GetPrompt200JSONResponse(row), err
+}
+
+func (h *handler) CreatePrompt(ctx context.Context, r api.CreatePromptRequestObject) (api.CreatePromptResponseObject, error) {
+	if r.Body == nil {
+		return nil, errInvalid
+	}
+	row, err := h.Settings.CreatePrompt(ctx, *r.Body)
+	return api.CreatePrompt201JSONResponse(row), err
+}
+
+func (h *handler) UpdatePrompt(ctx context.Context, r api.UpdatePromptRequestObject) (api.UpdatePromptResponseObject, error) {
+	if r.Body == nil {
+		return nil, errInvalid
+	}
+	row, err := h.Settings.UpdatePrompt(ctx, r.PromptId, api.PromptInput{Name: r.Body.Name, Body: r.Body.Body}, r.Body.Expected)
+	return api.UpdatePrompt200JSONResponse(row), err
+}
+
+func (h *handler) DeletePrompt(ctx context.Context, r api.DeletePromptRequestObject) (api.DeletePromptResponseObject, error) {
+	return api.DeletePrompt204Response{}, h.Settings.DeletePrompt(ctx, r.PromptId)
 }

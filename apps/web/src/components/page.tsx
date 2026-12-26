@@ -10,6 +10,8 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeft, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
 import { playHaptic } from "../lib/native-host";
+import { useShortcutHints } from "../lib/shortcut-hints";
+import { ShortcutBadge } from "./shortcut-badge";
 
 export const ShellContext = createContext<{
   phone?: boolean;
@@ -24,6 +26,7 @@ export const ShellContext = createContext<{
     toggle: () => void;
     attention: boolean;
   };
+  registerSessionRail?: (toggle: (() => void) | null) => void;
 }>({
   openSearch: () => {},
 });
@@ -109,6 +112,7 @@ export function MobileBackLink() {
 /** Restores the desktop sidebar after the user hides it. */
 export function MenuButton() {
   const { sidebar } = useContext(ShellContext);
+  const showHints = useShortcutHints();
   const sidebarLabel = sidebar?.attention ? "Show sidebar, Board needs attention" : "Show sidebar";
 
   return sidebar && !sidebar.open ? (
@@ -117,7 +121,7 @@ export function MenuButton() {
       aria-label={sidebarLabel}
       title={sidebarLabel}
       onClick={sidebar.toggle}
-      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:flex"
+      className="relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:flex"
     >
       <PanelLeft size={16} />
       {sidebar.attention ? (
@@ -125,6 +129,9 @@ export function MenuButton() {
           aria-hidden
           className="absolute top-1 right-1 size-2 rounded-full bg-orange-solid ring-2 ring-background"
         />
+      ) : null}
+      {showHints ? (
+        <ShortcutBadge keys="⌘B" className="pointer-events-none absolute top-full left-0 z-40 mt-1" />
       ) : null}
     </button>
   ) : null;
@@ -255,12 +262,12 @@ export function FramedPage(props: PageProps) {
               <h1
                 id="page-title"
                 tabIndex={-1}
-                className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
+                className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
               >
                 {title}
               </h1>
               {description ? (
-                <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground max-sm:mt-0">
+                <p className="mt-2 max-w-[640px] text-dex-prose leading-relaxed text-muted-foreground max-sm:mt-0">
                   {description}
                 </p>
               ) : null}
@@ -278,14 +285,14 @@ export function FramedPage(props: PageProps) {
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
                 >
                   {title}
                 </h1>
                 {badge}
               </div>
               {description ? (
-                <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
+                <p className="mt-2 max-w-[640px] text-dex-prose leading-relaxed text-muted-foreground">
                   {description}
                 </p>
               ) : null}
@@ -336,7 +343,7 @@ function PanePage({
                 id="page-title"
                 tabIndex={-1}
                 className={cn(
-                  "font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  "font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
                   titleInBotBreadcrumb && "max-sm:sr-only",
                 )}
               >
@@ -345,7 +352,7 @@ function PanePage({
               {badge}
             </div>
             {description ? (
-              <p className="mt-1.5 max-w-[640px] text-sm dex-touch:text-dex-detail leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 max-w-[640px] text-dex-prose dex-touch:text-dex-detail leading-relaxed text-muted-foreground">
                 {description}
               </p>
             ) : null}
@@ -376,14 +383,14 @@ export function Section({
   const id = useId();
 
   return (
-    <section aria-labelledby={id} className="dex-section pb-5 last:pb-0">
+    <section aria-labelledby={id} className="dex-section pb-8 last:pb-0">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <h2
             id={id}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}
-            className="dex-section-label font-display text-lg font-semibold tracking-[-0.015em] dex-touch:font-sans text-foreground dex-touch:text-muted-foreground"
+            className="dex-section-label font-display text-xl font-dex-display tracking-[-0.02em] dex-touch:font-sans text-foreground dex-touch:text-muted-foreground"
           >
             {title}
           </h2>
@@ -494,9 +501,9 @@ export function SettingRow({
   return (
     <div
       className={cn(
-        "flex gap-3 px-4 py-3 sm:min-h-14 sm:flex-row sm:items-center",
+        "flex gap-3 px-4 py-4 sm:min-h-14 sm:flex-row sm:items-center",
         inline ? "items-center" : "flex-col items-stretch",
-        !first && "border-t border-border",
+        !first && "border-t border-border/50",
       )}
     >
       <div className="min-w-0 flex-1">
@@ -508,7 +515,7 @@ export function SettingRow({
           <p className="text-sm font-medium text-foreground">{label}</p>
         )}
         {hint ? (
-          <p id={hintId} className="mt-1 text-xs font-medium text-muted-foreground">
+          <p id={hintId} className="mt-1 text-dex-detail text-muted-foreground">
             {hint}
           </p>
         ) : null}

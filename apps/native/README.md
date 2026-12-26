@@ -10,7 +10,7 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 
 ## Use Dex on macOS
 
-- Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Quick Ask…**, **Switch Workspace**, and **Quit Dex**.
+- Click the Dex teapot icon in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Quick Ask…**, **Switch Workspace**, and **Quit Dex**.
 - Press `Cmd+K` to search Bots, recent Sessions, items that need attention (questions, CLI waits, Task reviews, and Task attention items), and workspace pages (including **Automations** and **All sessions**).
 - Press `Control+Option+Cmd+Space` to open or hide **Quick Ask**. Use it in a local workspace, an open Dex service at `127.0.0.1`, or a remote workspace after you sign in. To sign in again, open the main window.
 - Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.

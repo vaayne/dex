@@ -253,7 +253,7 @@ export function ContextRing({
               </div>
             )}
             {resources && (
-              <p className="pt-2 font-mono text-dex-context-footnote text-muted-foreground tabular-nums">
+              <p className="pt-2 font-mono text-dex-micro text-muted-foreground tabular-nums">
                 {(resources.rss / (1024 * 1024)).toFixed(1)} MB RSS · {resources.processes}{" "}
                 {resources.processes === 1 ? "process" : "processes"}
                 {resources.scope === "shared_process" ? " (shared)" : null}

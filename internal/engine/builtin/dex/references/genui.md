@@ -1,6 +1,6 @@
 # Generative UI
 
-In Dex chat, read before using `spec` for comparisons, metrics, multi-field lists or forms. Use Markdown in external messaging apps.
+In Dex chat (including Child), prefer GenUI when it makes the answer clearer, even if the user did not ask for it, and do not limit it to preset categories. Read this reference before using `spec`. Follow the requested format and use Markdown in external messaging apps. Simple answers and copyable content can stay Markdown when that fits better. Component hints: Card, Stack, Heading, Text, Tabs, Table, Alert, Grid, and stateful Input/Select/Switch with visible for technical explanations, architecture comparisons, or conditional/state changes.
 
 Use `ask_user` for blocking decisions only when this input permits questions. Never ask during Automation runs.
 

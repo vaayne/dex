@@ -59,8 +59,10 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"LocalStartFailed":   {"reason"},
-	"NavExternalMessage": {"host"},
+	"TrayHotKeyTaken":       {"label", "key"},
+	"TrayHotKeyUnsupported": {"label", "key"},
+	"LocalStartFailed":      {"reason"},
+	"NavExternalMessage":    {"host"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -68,9 +70,11 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts              map[string]string
-	LocalStartFailed   func(reason string) string
-	NavExternalMessage func(host string) string
+	Texts                 map[string]string
+	TrayHotKeyTaken       func(label string, key string) string
+	TrayHotKeyUnsupported func(label string, key string) string
+	LocalStartFailed      func(reason string) string
+	NavExternalMessage    func(host string) string
 }
 
 var supplyMu sync.Mutex
@@ -96,6 +100,7 @@ const (
 	textMenuOpenBoard
 	textMenuSearch
 	textMenuToggleSidebar
+	textMenuToggleSessions
 	textLocalWorkspace
 	textLocalHelp
 	textRemoteServer
@@ -189,6 +194,7 @@ var keyOfText = [numTexts]string{
 	"menuOpenBoard",
 	"menuSearch",
 	"menuToggleSidebar",
+	"menuToggleSessions",
 	"localWorkspace",
 	"localHelp",
 	"remoteServer",
@@ -262,14 +268,14 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.",
+var textsEn = i18n.NewTexts("Connect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarToggle SessionsLocal WorkspacePrivate to this device. No server or token needed.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Use the HTTPS address of a Dex server this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceSign in with DexMessage MainMessage this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectCould not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestLoading…ArtifactsCould not save artifactAdd AttachmentPhoto LibraryChoose FilesNew SessionSessions…Update the server to use this version of Dex.",
 	[]uint16{
 		14, 16, 8, 16, 20, 8, 4, 4, 4, 9, 8, 12, 11, 19, 10, 9,
-		14, 15, 50, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12, 26,
-		54, 56, 64, 54, 63, 51, 21, 17, 5, 13, 13, 45, 39, 52, 117, 60,
-		53, 73, 47, 50, 19, 21, 12, 6, 18, 68, 12, 9, 11, 16, 22, 16,
-		12, 19, 4, 4, 10, 21, 15, 9, 26, 34, 29, 9, 4, 14, 10, 9,
-		23, 14, 13, 12, 11, 11, 45,
+		14, 15, 15, 50, 13, 7, 20, 26, 26, 22, 46, 14, 23, 7, 7, 12,
+		26, 54, 56, 64, 54, 63, 51, 21, 17, 5, 13, 13, 45, 39, 52, 117,
+		60, 53, 73, 47, 50, 19, 21, 12, 6, 18, 68, 12, 9, 11, 16, 22,
+		16, 12, 19, 4, 4, 10, 21, 15, 9, 26, 34, 29, 9, 4, 14, 10,
+		9, 23, 14, 13, 12, 11, 11, 45,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -340,6 +346,8 @@ func textFor(cx *core.Scope, i int) string {
 // Register the catalog's message schema for runtime partial merges.
 func init() {
 	Catalog.Define(keyOfText[:],
+		i18n.MessageSpec{Key: "trayHotKeyTaken", Params: []i18n.Param{{Name: "label", Kind: i18n.ParamString}, {Name: "key", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "trayHotKeyUnsupported", Params: []i18n.Param{{Name: "label", Kind: i18n.ParamString}, {Name: "key", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "localStartFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "navExternalMessage", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 	)
@@ -375,6 +383,12 @@ func Supply(lang string, t Translation) {
 		maps.Copy(next, *old)
 	}
 	s := next[lang]
+	if t.TrayHotKeyTaken != nil {
+		s.TrayHotKeyTaken = t.TrayHotKeyTaken
+	}
+	if t.TrayHotKeyUnsupported != nil {
+		s.TrayHotKeyUnsupported = t.TrayHotKeyUnsupported
+	}
 	if t.LocalStartFailed != nil {
 		s.LocalStartFailed = t.LocalStartFailed
 	}
@@ -415,6 +429,92 @@ func TrayShow(cx *core.Scope) string { return textFor(cx, textTrayShow) }
 
 // TrayShow is the package's TrayShow in the language of msgs.
 func (msgs Messages) TrayShow() string { return msgs.text(textTrayShow) }
+
+// TrayHotKeyTaken says "{label} ({key} is in use)"
+// in the language the app shows under cx.
+func TrayHotKeyTaken(cx *core.Scope, label string, key string) string {
+	return For(cx).TrayHotKeyTaken(label, key)
+}
+
+// TrayHotKeyTaken is the package's TrayHotKeyTaken in the language of msgs.
+func (msgs Messages) TrayHotKeyTaken(label string, key string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayHotKeyTaken(label, key))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayHotKeyTaken", label, key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayHotKeyTaken; f != nil {
+					return f(label, key)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayHotKeyTaken", label, key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayHotKeyTaken; f != nil {
+					return f(label, key)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(label) + " (" + msgs.arg(key) + " is in use)"
+		}
+	}
+}
+
+// TrayHotKeyUnsupported says "{label} ({key} is unavailable)"
+// in the language the app shows under cx.
+func TrayHotKeyUnsupported(cx *core.Scope, label string, key string) string {
+	return For(cx).TrayHotKeyUnsupported(label, key)
+}
+
+// TrayHotKeyUnsupported is the package's TrayHotKeyUnsupported in the language of msgs.
+func (msgs Messages) TrayHotKeyUnsupported(label string, key string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayHotKeyUnsupported(label, key))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayHotKeyUnsupported", label, key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayHotKeyUnsupported; f != nil {
+					return f(label, key)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayHotKeyUnsupported", label, key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayHotKeyUnsupported; f != nil {
+					return f(label, key)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(label) + " (" + msgs.arg(key) + " is unavailable)"
+		}
+	}
+}
 
 // TraySwitchWorkspace says "Switch Workspace"
 // in the language the app shows under cx.
@@ -513,6 +613,13 @@ func MenuToggleSidebar(cx *core.Scope) string { return textFor(cx, textMenuToggl
 
 // MenuToggleSidebar is the package's MenuToggleSidebar in the language of msgs.
 func (msgs Messages) MenuToggleSidebar() string { return msgs.text(textMenuToggleSidebar) }
+
+// MenuToggleSessions says "Toggle Sessions"
+// in the language the app shows under cx.
+func MenuToggleSessions(cx *core.Scope) string { return textFor(cx, textMenuToggleSessions) }
+
+// MenuToggleSessions is the package's MenuToggleSessions in the language of msgs.
+func (msgs Messages) MenuToggleSessions() string { return msgs.text(textMenuToggleSessions) }
 
 // LocalWorkspace says "Local Workspace"
 // in the language the app shows under cx.

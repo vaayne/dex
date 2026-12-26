@@ -64,7 +64,12 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 	catalogURL, closeCatalog := testCatalogAPI()
 	defer closeCatalog()
 	restartCh := make(chan string, 1)
+	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		return fmt.Errorf("unexpected listener address %T", listener.Addr())
+	}
 	appConfig := app.Config{
+		ListenAddr:      tcpAddr.AddrPort(),
 		TelegramAPIURL:  telegramURL,
 		SkillCatalogURL: catalogURL,
 		McpRegistryURL:  catalogURL,

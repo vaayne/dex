@@ -118,6 +118,28 @@ func TestUserNotifyUserSupersedesPendingTopic(t *testing.T) {
 	}
 }
 
+func TestUserNotifyUserDescriptionKeepsDirectReplyAndBoundaries(t *testing.T) {
+	t.Parallel()
+	ext := OutboxExtension("bot", engine.CLITools{}, OutboxTools{})
+	if len(ext.Tools) != 1 || ext.Tools[0].Name != "notify_user" {
+		t.Fatalf("outbox extension tools = %+v", ext.Tools)
+	}
+	description := ext.Tools[0].Description
+	for _, want := range []string{
+		"Use on a System Turn", "attach an Artifact", "progress (final=false)",
+		"On ordinary user turns, reply directly in chat", "never for approval or Automation", "call this tool alone in its round",
+	} {
+		if !strings.Contains(description, want) {
+			t.Errorf("notify_user description missing %q: %q", want, description)
+		}
+	}
+	for _, unwanted := range []string{"Reply in plain text", "plain text on ordinary"} {
+		if strings.Contains(description, unwanted) {
+			t.Errorf("notify_user description contains removed text %q: %q", unwanted, description)
+		}
+	}
+}
+
 func TestUserChildReportsToParentFromSystemTurn(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")

@@ -1,5 +1,6 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import type { RunnerInput } from "../src/api/generated/types.gen";
 
 test("adds an Outbound Machine and waits for it in the same drawer", async ({ app, browser, screen }) => {
   await app.open("/settings/runners");
@@ -24,9 +25,10 @@ test("adds an Outbound Machine and waits for it in the same drawer", async ({ ap
     await expect(dialog.getByLabel("Name", { exact: true })).toHaveCount(0);
 
     await dialog.getByRole("button", "Done").tap();
-    const row = screen.getByRole("button", { name: `Edit ${name}`, exact: true });
+    const row = screen.getByRole("button", { name: `Details for ${name}`, exact: true });
     await expect(row).toBeVisible();
     await row.tap();
+    await dialog.getByRole("button", "Edit", { exact: true }).tap();
     await expect(dialog.getByText("Offline", { exact: true })).toBeVisible();
     await expect(dialog.getByLabel("Description")).toHaveValue("Use for macOS builds");
     await dialog.getByRole("button", "Install cmd", { exact: true }).tap();
@@ -46,13 +48,16 @@ test("Quick Connect opens Machine and Sandbox setup directly", async ({ app, scr
   const quick = screen.getByRole("region", "Quick Connect");
   const dialog = screen.getByRole("dialog");
 
-  await quick.getByRole("button", "Machine", { exact: true }).tap();
+  await screen.getByRole("button", "Add Runner").tap();
+  await quick.getByRole("button", /Connect a Machine/).tap();
   await expect(dialog.getByRole("heading", "Connect a Machine")).toBeVisible();
   await dialog.getByRole("button", "Close", { exact: true }).tap();
 
-  await quick.getByRole("button", "Sandbox", { exact: true }).tap();
+  await screen.getByRole("button", "Add Runner").tap();
+  await quick.getByRole("button", /Sandbox/).tap();
   await expect(dialog.getByRole("heading", "Sandbox", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("group", "Sandbox runtime")).toBeVisible();
+  await expect(dialog.getByText(/may incur charges/)).toBeVisible();
   const cloud = dialog.getByRole("button", "E2B Cloud", { exact: true });
   const local = dialog.getByRole("button", "Local Docker / VM", { exact: true });
 
@@ -88,21 +93,118 @@ for (const [action, desc] of [
     try {
       await app.open(path);
 
-      const edit = screen.getByRole("button", { name: `Edit ${name}`, exact: true });
+      const edit = screen.getByRole("button", { name: `Details for ${name}`, exact: true });
       const dialog = screen.getByRole("dialog");
       await edit.tap();
+      await dialog.getByRole("button", "Edit", { exact: true }).tap();
       await dialog.getByLabel("Description").fill(desc);
       await dialog.getByRole("button", "Save changes").tap();
       await expect(dialog).not.toBeVisible();
       await app.open(path);
 
       await edit.tap();
+      await dialog.getByRole("button", "Edit", { exact: true }).tap();
       await expect(dialog.getByLabel("Description")).toHaveValue(desc);
     } finally {
       await fetch(`${api}/${id}`, { method: "DELETE" });
     }
   });
 }
+
+async function saveTestRunner(api: URL, runner: RunnerInput): Promise<string> {
+  if (api.hostname !== "127.0.0.1") throw new Error("Use the local test server");
+
+  const saved = await fetch(api, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(runner),
+  });
+
+  if (!saved.ok) throw new Error("Could not save the test Runner");
+
+  return (await saved.json()).id;
+}
+
+test("testing a Sandbox requires an explicit choice after the cost warning", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/settings/general");
+  const api = new URL("/api/settings/runners", await browser.url());
+
+  const name = "Isolated Sandbox";
+  const id = await saveTestRunner(api, { name, kind: "e2b", config: { apiUrl: "http://127.0.0.1:1" } });
+  const endpoint = /\/api\/settings\/runners\/(?:[^/]+\/test|probe)$/;
+  let requests = 0;
+
+  try {
+    await browser.route(endpoint, (route) => {
+      requests++;
+
+      return route.continue();
+    });
+
+    await app.open("/settings/runners");
+    const icon = screen.getByRole("button", "Test " + name, { exact: true });
+    const dialog = screen.getByRole("dialog", "Edit " + name, { exact: true });
+    await expect(icon).toBeVisible();
+    expect(requests).toBe(0);
+    await icon.tap();
+    await expect(dialog).toBeVisible();
+    expect(requests).toBe(0);
+    await expect(dialog.getByText(/may incur charges/)).toBeVisible();
+    await dialog.getByRole("button", "Close", { exact: true }).tap();
+    await expect(dialog).not.toBeVisible();
+    expect(requests).toBe(0);
+
+    await icon.tap();
+    await dialog.getByRole("button", "Test connection", { exact: true }).tap();
+    await expect(dialog.getByText("Connection test failed", { exact: true })).toBeVisible();
+    expect(requests).toBe(1);
+  } finally {
+    await browser.unroute(endpoint);
+    await fetch(api + "/" + id, { method: "DELETE" });
+  }
+});
+
+test("Issues hides other connections and All restores them", async ({ app, browser, screen }) => {
+  await app.open("/settings/general");
+  const api = new URL("/api/settings/runners", await browser.url());
+
+  const ids: string[] = [];
+
+  try {
+    ids.push(
+      await saveTestRunner(api, {
+        name: "Filter SSH",
+        kind: "ssh",
+        config: { host: "filter.example.test", user: "dev" },
+      }),
+    );
+    ids.push(
+      await saveTestRunner(api, {
+        name: "Filter Sandbox",
+        kind: "e2b",
+        config: { apiUrl: "http://127.0.0.1:1" },
+      }),
+    );
+
+    await app.open("/settings/runners");
+    const other = screen.getByRole("heading", "Other connections");
+    const rows = screen.getByRole("button", /^Edit Filter /);
+    await expect(rows).toHaveCount(2);
+    await screen.getByRole("button", /^Issues /).tap();
+    await expect(other).toHaveCount(0);
+    await expect(rows).toHaveCount(0);
+    await screen.getByRole("button", /^All [0-9]/).tap();
+    await expect(other).toBeVisible();
+    await expect(rows).toHaveCount(2);
+  } finally {
+    await Promise.all(ids.map((id) => fetch(api + "/" + id, { method: "DELETE" })));
+  }
+});
 
 test("a new session can select a sandbox and shows a disconnected runner", async ({
   app,
@@ -181,6 +283,11 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
   const headers = { "content-type": "application/json" };
   const name = "Workdir SSH";
 
+  async function expectThink(level: "Default" | "High") {
+    await expect(screen.getByRole("button", "Change model", { exact: true })).toContainText("think");
+    await expect(screen.getByText(`faux · ${level}`, { exact: true })).toBeVisible();
+  }
+
   const remote = await fetch(runners, {
     method: "POST",
     headers,
@@ -201,14 +308,14 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
     await screen.getByRole("button", /^(Choose|Change) model$/).tap();
     await screen.getByRole("option", /think/i).tap();
-    await expect(screen.getByText(/faux\/think · Default/)).toBeVisible();
+    await expectThink("Default");
     const dialog = screen.getByRole("dialog", "Workdir");
     const useFolder = dialog.getByRole("button", "Apply");
     const defaults = await (await fetch(bots + "/default")).json();
 
     try {
       await browser.locator('[data-testid="thinking-level-slider"] [data-value="high"]').tap();
-      await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+      await expectThink("High");
       await browser.keyboard.press("Escape");
       await screen.getByRole("button", "Change workdir").tap();
       await expect(useFolder).toBeEnabled();
@@ -219,7 +326,7 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
       await expect(dialog).not.toBeVisible();
       await app.open("/settings/general");
       await expect(screen.getByText(/Local · .*\/tmp$/)).toBeVisible();
-      await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+      await expectThink("High");
 
       await app.open("/b/default");
       await screen.getByRole("navigation", "Bots", { exact: true }).getByRole("button", "New bot").tap();
@@ -240,7 +347,7 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
 
     const path = new URL(await browser.url()).pathname;
     await app.open(path + "/bot");
-    await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+    await expectThink("High");
     await expect(screen.getByText(/Local · .*\/tmp$/)).toBeVisible();
 
     await browser.addInitScript(() => {
@@ -270,12 +377,12 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
       name,
     );
     await app.open("/b/" + copy.id + "/bot");
-    await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+    await expectThink("High");
     await expect(screen.getByRole("button", "Reset sandbox")).toHaveCount(0);
     await expect(screen.getByRole("link", "Manage Runners")).toHaveCount(0);
     await screen.getByRole("button", "Change model").tap();
     await browser.locator('[data-testid="thinking-level-slider"] [data-value="default"]').tap();
-    await expect(screen.getByText(/faux\/think · Default/)).toBeVisible();
+    await expectThink("Default");
     await browser.keyboard.press("Escape");
     await app.open("/settings/runners");
     await screen.getByRole("button", "Edit " + name, { exact: true }).tap();
@@ -338,10 +445,11 @@ test("Tailcat keeps the install command private and explains an offline machine"
     ).toHaveCount(0);
     await dialog.getByRole("button", "Done").tap();
 
-    const row = screen.getByRole("button", `Edit ${name}`, { exact: true });
+    const row = screen.getByRole("button", `Details for ${name}`, { exact: true });
 
     await expect(row).toContainText("Tailcat");
     await row.tap();
+    await dialog.getByRole("button", "Edit", { exact: true }).tap();
     await expect(dialog.getByText(/Check dex-agent and relay access/)).toBeVisible();
   } finally {
     await browser.unroute(pairing);
@@ -350,4 +458,32 @@ test("Tailcat keeps the install command private and explains an offline machine"
 
     if (saved) await fetch(`${api}/${saved.id}`, { method: "DELETE" });
   }
+});
+
+test("preview setup requires token authentication", async ({ app, screen }) => {
+  await app.open("/settings/runners");
+  await screen.getByText("HTTPS previews", { exact: true }).tap();
+  await expect(screen.getByText("Previews unavailable")).toBeVisible();
+  await expect(screen.getByLabel("Preview domain")).toHaveCount(0);
+});
+
+test("compares Local resources and returns focus after refresh", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/settings/runners");
+  const row = screen.getByRole("button", "Details for Local", { exact: true });
+
+  await expect(row).toContainText("Online");
+  await row.focus();
+  await row.press("Enter");
+  const details = screen.getByRole("dialog", "Local", { exact: true });
+  await expect(details.getByText(/Sampled ·/)).toBeVisible();
+  await expect(details.getByText("Logical cores", { exact: true })).toBeVisible();
+  await details.getByRole("button", "Refresh", { exact: true }).tap();
+  await expect(details.getByText("Memory used", { exact: true })).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  await screen.getByRole("combobox", "Sort by current CPU usage").selectOption({ value: "high" });
+  await screen.getByRole("button", /^Issues /).tap();
+  await screen.getByRole("button", /^All [0-9]/).tap();
+  await expect(row).toBeVisible();
 });

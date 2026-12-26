@@ -257,6 +257,7 @@ func (s *Service) tryForkDexOAR(ctx context.Context, bot sqlc.Bot, conv sqlc.Ses
 	if err != nil || !binding.ExternalID.Valid || binding.ExternalID.String == "" {
 		return nil
 	}
+	provider = s.cliBindingProvider(ctx, provider, binding)
 	runnerID := cliRunnerID(provider)
 	if binding.ProviderID != provider.ID || binding.ModelID != options.Model.ModelID ||
 		binding.Command != provider.Command || binding.Runtime != provider.Args || binding.RunnerID != runnerID {

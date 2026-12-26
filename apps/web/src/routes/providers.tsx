@@ -11,7 +11,7 @@ import {
   setProviderMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { refreshSettings } from "../lib/queries";
-import { saveBot } from "../lib/bot";
+import { findModelChoice, saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { BotAvatarStack } from "../components/bot-avatar";
 import { ProviderDialog } from "../components/provider-dialog";
@@ -21,6 +21,7 @@ import {
   type ProviderChoice,
 } from "../components/provider-discovery";
 import { ProviderLogo, providerKind } from "../components/provider-logo";
+import { ProviderGroups } from "../components/provider-groups";
 import { ProviderQuota } from "../components/provider-quota";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
@@ -56,7 +57,6 @@ export function ProvidersPage() {
   const settings = useQuery(getSettingsOptions());
   const bots = useQuery(listBotsOptions());
   const runners = useQuery(listRunnersOptions());
-  const models = useQuery(listModelsOptions());
   const machines = runners.data?.runners ?? [];
   const discovered = useDiscoveredProviders(settings.data, machines);
   const failed = settings.error ?? bots.error;
@@ -88,7 +88,6 @@ export function ProvidersPage() {
                 <ProviderRow
                   key={provider.id}
                   provider={provider}
-                  modelCount={models.data?.models.filter((model) => model.provider === provider.id).length}
                   runnerName={machines.find((runner) => runner.id === provider.runnerId)?.name}
                   users={users.get(provider.id) ?? []}
                   onEdit={() => setDialog({ existing: provider })}
@@ -98,6 +97,11 @@ export function ProvidersPage() {
           ) : (
             <Empty title="No providers yet" />
           )}
+          <ProviderGroups
+            key={JSON.stringify(settings.data.providerGroups)}
+            providers={providers}
+            saved={settings.data.providerGroups}
+          />
           <QuickProviderConnect
             settings={settings.data}
             discovered={discovered}
@@ -140,20 +144,18 @@ export function ProvidersPage() {
 
 function ProviderRow({
   provider: p,
-  modelCount,
   runnerName,
   users,
   onEdit,
 }: {
   provider: Provider;
-  modelCount?: number;
   runnerName?: string;
   users: Bot[];
   onEdit: () => void;
 }) {
   const { notify } = useApp();
   const isCli = p.api === "oar";
-  const count = modelCount ?? p.modelCount ?? 0;
+  const count = p.modelCount ?? 0;
 
   const subtitle = isCli
     ? `CLI · ${p.runnerId && p.runnerId !== "local" ? (runnerName ?? p.runnerId) : "Local"}`
@@ -249,10 +251,10 @@ function RemoveProvider({
   onRemoved: () => void;
 }) {
   const { notify } = useApp();
-  const models = useQuery(listModelsOptions());
+  const models = useQuery(listModelsOptions({ query: { excludeProvider: provider.id } }));
   const current = users.length > 0;
   const names = users.map((bot) => bot.name).join(", ");
-  const others = models.data?.models.filter((m) => m.provider !== provider.id) ?? [];
+  const others = models.data?.models ?? [];
   const [next, setNext] = useState("");
 
   const remove = useMutation({
@@ -283,11 +285,15 @@ function RemoveProvider({
             // Without a replacement, the fallback model becomes the model.
             const primary = model ? { provider: model.provider, modelId: model.id } : fallback;
             const rest = model ? fallback : none;
+            const primaryModel = model ?? findModelChoice(others, fallback.provider, fallback.modelId);
 
             return {
               ...bot,
               provider: primary.provider,
               modelId: primary.modelId,
+              thinkingLevel: primaryModel?.thinkingLevels.includes(bot.thinkingLevel)
+                ? bot.thinkingLevel
+                : "",
               fallbackProvider: rest.provider,
               fallbackModelId: rest.modelId,
             };
@@ -317,7 +323,8 @@ function RemoveProvider({
       onCancel={onClose}
       onConfirm={() => void confirm().catch(() => {})}
       pending={remove.isPending || replace.isPending}
-      error={remove.error ?? replace.error}
+      disabled={current && !models.data}
+      error={remove.error ?? replace.error ?? (current ? models.error : null)}
     >
       {remove.isSuccess && replace.isError ? (
         <Note tone="warn">The provider is removed. Some bot models did not change; try again.</Note>
@@ -338,7 +345,7 @@ function RemoveProvider({
                 <option value="">No model. Choose one later. Sending stops.</option>
                 {others.map((m) => (
                   <option key={`${m.provider}/${m.id}`} value={`${m.provider}/${m.id}`}>
-                    {m.provider} · {m.name}
+                    {m.groupRuntime ? `${m.groupRuntime} group` : m.provider} · {m.name}
                   </option>
                 ))}
               </Select>

@@ -19,6 +19,7 @@ import (
 	_ "github.com/Pi-in-Go/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 type ProviderSettings struct {
@@ -90,9 +91,10 @@ type providerRegistration struct {
 // Discovery is the completion of one configuration operation.
 // Results belong to that operation, even if another operation replaces its providers.
 type Discovery struct {
-	done     chan struct{}
-	failures map[string]string
-	err      error
+	done          chan struct{}
+	failures      map[string]string
+	runnerOffline bool
+	err           error
 }
 
 // Done closes when this operation's discovery has finished.
@@ -184,34 +186,10 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		// Keep our own copy because callers can reuse their settings slice or map.
 		p.Models = slices.Clone(p.Models)
 		p.ModelConfigs = cloneModelConfigs(p.ModelConfigs)
-		discovery := &Discovery{done: make(chan struct{}), failures: map[string]string{}}
-		refreshCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		registration := &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
-		if IsCLIAPI(p.API) {
-			registration.generation = uuid.NewV4().String()
+		discovery := c.registerProvider(ctx, p)
+		if !p.staticModels() {
+			changes[p.ID] = discovery
 		}
-		c.custom[p.ID] = registration
-		c.Models.SetProvider(c.configuredProvider(registration)) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
-		if p.staticModels() {
-			close(discovery.done)
-			cancel()
-			continue
-		}
-		changes[p.ID] = discovery
-		c.work.Go(func() {
-			defer cancel()
-			defer func() {
-				close(discovery.done)
-				if c.onDiscoveryDone != nil {
-					c.onDiscoveryDone()
-				}
-			}()
-			result := c.Models.Refresh(refreshCtx, ai.ModelsRefreshOptions{Providers: []string{p.ID}, AllowNetwork: new(true)})
-			for id, err := range result.Errors {
-				discovery.failures[id] = err.Error()
-			}
-			discovery.err = context.Cause(refreshCtx)
-		})
 	}
 	operation := &Discovery{done: make(chan struct{}), failures: map[string]string{}}
 	if len(changes) == 0 {
@@ -229,6 +207,40 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		}
 	})
 	return operation, nil
+}
+
+// registerProvider starts one discovery generation. The caller holds c.mu.
+func (c *Catalog) registerProvider(ctx context.Context, p ProviderSettings) *Discovery {
+	discovery := &Discovery{done: make(chan struct{}), failures: map[string]string{}}
+	refreshCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	registration := &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
+	if IsCLIAPI(p.API) {
+		registration.generation = uuid.NewV4().String()
+	}
+	c.custom[p.ID] = registration
+	c.Models.SetProvider(c.configuredProvider(registration)) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
+	if p.staticModels() {
+		close(discovery.done)
+		cancel()
+		return discovery
+	}
+
+	c.work.Go(func() {
+		defer cancel()
+		defer func() {
+			close(discovery.done)
+			if c.onDiscoveryDone != nil {
+				c.onDiscoveryDone()
+			}
+		}()
+		result := c.Models.Refresh(refreshCtx, ai.ModelsRefreshOptions{Providers: []string{p.ID}, AllowNetwork: new(true)})
+		for id, err := range result.Errors {
+			discovery.failures[id] = err.Error()
+			discovery.runnerOffline = errors.Is(err, outbound.ErrOffline) || errors.Is(err, outbound.ErrUnknown)
+		}
+		discovery.err = context.Cause(refreshCtx)
+	})
+	return discovery
 }
 
 func sameProviderSettings(a, b ProviderSettings) bool {
@@ -261,6 +273,49 @@ func (c *Catalog) ModelReady(provider string) error {
 		}
 	}
 	return nil
+}
+
+// AwaitingRunnerDiscovery distinguishes a missing catalog during a disconnect
+// from a completed catalog that excludes the requested model.
+func (c *Catalog) AwaitingRunnerDiscovery(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	reg := c.custom[id]
+	if reg == nil || !reg.settings.remoteCLI() {
+		return false
+	}
+	select {
+	case <-reg.discovery.done:
+		return reg.discovery.runnerOffline
+	default:
+		return true
+	}
+}
+
+// WaitProvider waits for the current provider registration to finish discovery.
+func (c *Catalog) WaitProvider(ctx context.Context, id string) error {
+	c.mu.Lock()
+	reg := c.custom[id]
+	if reg == nil || c.closed {
+		c.mu.Unlock()
+		return ErrNoCLIProvider
+	}
+	discovery := reg.discovery
+	select {
+	case <-discovery.done:
+		// Startup probes stop after the reconnect grace. The first turn on
+		// the reconnected Runner starts one new probe for all waiting turns.
+		if reg.settings.remoteCLI() && discovery.runnerOffline {
+			discovery = c.registerProvider(ctx, reg.settings)
+		}
+	default:
+	}
+	c.mu.Unlock()
+	_, err := discovery.Wait(ctx)
+	if err == nil && discovery.runnerOffline {
+		return outbound.ErrOffline
+	}
+	return err
 }
 
 // Failure returns the current provider's sanitized discovery error.

@@ -104,7 +104,7 @@ function ToggleGroup({
 function Specimen({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="space-y-2">
-      <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
+      <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">{label}</p>
       {children}
     </div>
   );
@@ -160,16 +160,22 @@ export function DesignPreviewPage() {
 
           <Section title="Type">
             <div className="space-y-3">
-              <p className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em]">
+              <p className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em]">
                 显示标题 Display title
               </p>
-              <p className="font-display text-lg font-semibold tracking-[-0.015em]">Section heading 18/600</p>
+              <p className="font-display text-xl font-dex-display tracking-[-0.02em]">
+                Section heading 20/560
+              </p>
+              <p className="text-dex-prose leading-relaxed">
+                Prose 15 / 1.62 — reading voice in Chat replies and descriptions.
+              </p>
               <p className="text-dex-body">
                 Body at the generated dex-body size, Geist with system CJK fallbacks.
               </p>
               <p className="text-dex-detail text-muted-foreground">Detail and metadata ink at ≥ 4.5:1.</p>
-              <p className="text-dex-section font-semibold tracking-wide uppercase">Section label</p>
+              <p className="text-dex-section font-semibold tracking-wider uppercase">Section label</p>
               <p className="text-dex-caption text-muted-foreground">Caption 12</p>
+              <p className="text-dex-micro text-muted-foreground">Micro 11 · shortcuts &amp; footnotes</p>
               <p className="font-mono text-xs tabular-nums">mono · 1,234 · 12:03:04 · deadbeef</p>
             </div>
           </Section>
@@ -296,7 +302,9 @@ export function DesignPreviewPage() {
                   <p className="text-dex-caption text-muted-foreground">Board · Settings</p>
                 </div>
                 <div className="min-w-0 flex-1 bg-card p-4">
-                  <p className="font-display text-2xl font-semibold tracking-[-0.02em]">Page title</p>
+                  <p className="font-display text-2xl leading-dex-display font-dex-display tracking-[-0.03em]">
+                    Page title
+                  </p>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Canvas, surface, and elevated layers stay distinguishable.
                   </p>

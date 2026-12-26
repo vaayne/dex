@@ -690,6 +690,10 @@ export type Session = {
      */
     cliHandoff?: boolean;
     cliUsage?: CliUsage;
+    /**
+     * Provider of the latest OAR binding.
+     */
+    cliProviderId?: string;
     settings: SessionSettings;
     question?: SessionQuestion;
     forkedFrom?: SessionOrigin;
@@ -1540,6 +1544,7 @@ export type Settings = {
      * The providers that the user added, in the order of addition.
      */
     providers: Array<Provider>;
+    providerGroups: Array<ProviderGroup>;
     /**
      * All pi-ai built-in providers that take an API key.
      */
@@ -1555,6 +1560,44 @@ export type Settings = {
      * Default API model context window cap in tokens. Absent to use the model window.
      */
     contextWindow?: number;
+};
+
+export type PromptSummary = {
+    id: string;
+    name: string;
+};
+
+export type PromptList = {
+    prompts: Array<PromptSummary>;
+};
+
+export type PromptInput = {
+    name: string;
+    body: string;
+};
+
+export type PromptUpdate = {
+    name: string;
+    body: string;
+    /**
+     * The saved name and body on which the edit is based. A mismatch returns 409.
+     */
+    expected?: PromptInput;
+};
+
+export type Prompt = {
+    id: string;
+    name: string;
+    body: string;
+};
+
+export type ProviderGroup = {
+    runtime: string;
+    members: Array<string>;
+    /**
+     * Skip a provider at this percentage of used quota.
+     */
+    threshold?: number;
 };
 
 export type ContextWindowInput = {
@@ -1661,9 +1704,36 @@ export type DesktopAddress = {
     url: string;
 };
 
+export type PreviewSettings = {
+    domain: string;
+};
+
+export type RunnerResources = {
+    generation: string;
+    /**
+     * Unix time in milliseconds on the target.
+     */
+    sampledAt: number;
+    os: string;
+    arch: string;
+    system?: string;
+    processor?: string;
+    cores: number;
+    busyTicks?: number;
+    totalTicks?: number;
+    memoryUsed?: number;
+    memoryTotal?: number;
+    diskFree?: number;
+    diskTotal?: number;
+    receivedBytes?: number;
+    sentBytes?: number;
+};
+
 export type RunnerStatus = {
     path?: string;
     online: boolean;
+    generation?: string;
+    reportsResources?: boolean;
     os?: string;
     arch?: string;
     version?: string;
@@ -2176,6 +2246,14 @@ export type ModelList = {
 
 export type Model = {
     provider: string;
+    /**
+     * OAR runtime of the model group, if grouped.
+     */
+    groupRuntime?: string;
+    /**
+     * Configured account IDs whose saved references use this model choice.
+     */
+    groupMembers?: Array<string>;
     id: string;
     name: string;
     /**
@@ -2785,6 +2863,92 @@ export type AutomationId = string;
 export type SessionId = number;
 
 export type RunnerId = string;
+
+export type ListPromptsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/prompts';
+};
+
+export type ListPromptsResponses = {
+    /**
+     * List saved Prompts
+     */
+    200: PromptList;
+};
+
+export type ListPromptsResponse = ListPromptsResponses[keyof ListPromptsResponses];
+
+export type CreatePromptData = {
+    body: PromptInput;
+    path?: never;
+    query?: never;
+    url: '/api/settings/prompts';
+};
+
+export type CreatePromptResponses = {
+    /**
+     * Create a Prompt
+     */
+    201: Prompt;
+};
+
+export type CreatePromptResponse = CreatePromptResponses[keyof CreatePromptResponses];
+
+export type DeletePromptData = {
+    body?: never;
+    path: {
+        promptId: string;
+    };
+    query?: never;
+    url: '/api/settings/prompts/{promptId}';
+};
+
+export type DeletePromptResponses = {
+    /**
+     * Delete a Prompt
+     */
+    204: void;
+};
+
+export type DeletePromptResponse = DeletePromptResponses[keyof DeletePromptResponses];
+
+export type GetPromptData = {
+    body?: never;
+    path: {
+        promptId: string;
+    };
+    query?: never;
+    url: '/api/settings/prompts/{promptId}';
+};
+
+export type GetPromptResponses = {
+    /**
+     * Read a Prompt
+     */
+    200: Prompt;
+};
+
+export type GetPromptResponse = GetPromptResponses[keyof GetPromptResponses];
+
+export type UpdatePromptData = {
+    body: PromptUpdate;
+    path: {
+        promptId: string;
+    };
+    query?: never;
+    url: '/api/settings/prompts/{promptId}';
+};
+
+export type UpdatePromptResponses = {
+    /**
+     * Update a Prompt
+     */
+    200: Prompt;
+};
+
+export type UpdatePromptResponse = UpdatePromptResponses[keyof UpdatePromptResponses];
 
 export type ListTasksData = {
     body?: never;
@@ -4257,6 +4421,35 @@ export type GetSettingsResponses = {
 
 export type GetSettingsResponse = GetSettingsResponses[keyof GetSettingsResponses];
 
+export type SetProviderGroupsData = {
+    body: Array<ProviderGroup>;
+    path?: never;
+    query?: never;
+    url: '/api/settings/provider-groups';
+};
+
+export type SetProviderGroupsErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetProviderGroupsError = SetProviderGroupsErrors[keyof SetProviderGroupsErrors];
+
+export type SetProviderGroupsResponses = {
+    /**
+     * Saved.
+     */
+    204: void;
+};
+
+export type SetProviderGroupsResponse = SetProviderGroupsResponses[keyof SetProviderGroupsResponses];
+
 export type SetContextWindowData = {
     body: ContextWindowInput;
     path?: never;
@@ -4434,6 +4627,56 @@ export type SetupOarResponses = {
 };
 
 export type SetupOarResponse = SetupOarResponses[keyof SetupOarResponses];
+
+export type GetPreviewSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/preview';
+};
+
+export type GetPreviewSettingsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetPreviewSettingsError = GetPreviewSettingsErrors[keyof GetPreviewSettingsErrors];
+
+export type GetPreviewSettingsResponses = {
+    /**
+     * The preview domain. Empty disables previews.
+     */
+    200: PreviewSettings;
+};
+
+export type GetPreviewSettingsResponse = GetPreviewSettingsResponses[keyof GetPreviewSettingsResponses];
+
+export type SetPreviewSettingsData = {
+    body: PreviewSettings;
+    path?: never;
+    query?: never;
+    url: '/api/settings/preview';
+};
+
+export type SetPreviewSettingsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetPreviewSettingsError = SetPreviewSettingsErrors[keyof SetPreviewSettingsErrors];
+
+export type SetPreviewSettingsResponses = {
+    /**
+     * Saved.
+     */
+    204: void;
+};
+
+export type SetPreviewSettingsResponse = SetPreviewSettingsResponses[keyof SetPreviewSettingsResponses];
 
 export type ListRunnersData = {
     body?: never;
@@ -4656,6 +4899,41 @@ export type TestRunnerResponses = {
 
 export type TestRunnerResponse = TestRunnerResponses[keyof TestRunnerResponses];
 
+export type GetRunnerResourcesData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/runners/{runnerId}/resources';
+};
+
+export type GetRunnerResourcesErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    503: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetRunnerResourcesError = GetRunnerResourcesErrors[keyof GetRunnerResourcesErrors];
+
+export type GetRunnerResourcesResponses = {
+    /**
+     * Available host metrics. Missing fields are unknown.
+     */
+    200: RunnerResources;
+};
+
+export type GetRunnerResourcesResponse = GetRunnerResourcesResponses[keyof GetRunnerResourcesResponses];
+
 export type GetRunnerDesktopData = {
     body?: never;
     path: {
@@ -4784,7 +5062,12 @@ export type IssueRunnerCodeResponse = IssueRunnerCodeResponses[keyof IssueRunner
 export type ListModelsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Exclude this account before listing choices for a replacement model.
+         */
+        excludeProvider?: string;
+    };
     url: '/api/models';
 };
 

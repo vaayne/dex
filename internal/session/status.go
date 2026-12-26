@@ -13,6 +13,7 @@ const (
 	StatusAttention = "attention"
 	StatusRunning   = "running"
 	StatusQueued    = "queued"
+	StatusOffline   = "offline"
 	StatusDone      = "done"
 	StatusFailed    = "failed"
 )
@@ -30,6 +31,8 @@ func (s *Service) Status(c Session) Status {
 	switch {
 	case c.WaitsForOwner():
 		return Status{State: StatusAttention}
+	case c.Busy && s.waitingForRunner(c):
+		return Status{State: StatusOffline}
 	case c.RunningSince > 0:
 		return Status{State: StatusRunning, Since: c.RunningSince}
 	case c.Busy:

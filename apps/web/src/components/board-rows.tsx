@@ -107,7 +107,7 @@ export function ReasonTag({ children, muted = false }: { children: React.ReactNo
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-xs",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-dex-micro",
         muted ? "bg-muted text-muted-foreground" : "bg-orange-tint font-medium text-orange",
       )}
     >

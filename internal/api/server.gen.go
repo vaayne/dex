@@ -27,7 +27,9 @@ import (
 	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/channel/telegram"
 	"github.com/vaayne/dex/internal/channel/wechat"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/resources"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -2590,8 +2592,14 @@ type MessageInputMode string
 
 // Model defines model for Model.
 type Model struct {
-	ContextWindow *int   `json:"contextWindow,omitempty"`
-	Id            string `json:"id"`
+	ContextWindow *int `json:"contextWindow,omitempty"`
+
+	// GroupMembers Configured account IDs whose saved references use this model choice.
+	GroupMembers *[]string `json:"groupMembers,omitempty"`
+
+	// GroupRuntime OAR runtime of the model group, if grouped.
+	GroupRuntime *string `json:"groupRuntime,omitempty"`
+	Id           string  `json:"id"`
 
 	// Input pi-ai's Model.input.
 	Input           []ModelInput `json:"input"`
@@ -2958,6 +2966,44 @@ type PluginToolsStatus struct {
 	Identity *string `json:"identity,omitempty"`
 }
 
+// PreviewSettings defines model for PreviewSettings.
+type PreviewSettings struct {
+	Domain string `json:"domain"`
+}
+
+// Prompt defines model for Prompt.
+type Prompt struct {
+	Body string `json:"body"`
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// PromptInput defines model for PromptInput.
+type PromptInput struct {
+	Body string `json:"body"`
+	Name string `json:"name"`
+}
+
+// PromptList defines model for PromptList.
+type PromptList struct {
+	Prompts []PromptSummary `json:"prompts"`
+}
+
+// PromptSummary defines model for PromptSummary.
+type PromptSummary struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// PromptUpdate defines model for PromptUpdate.
+type PromptUpdate struct {
+	Body string `json:"body"`
+
+	// Expected The saved name and body on which the edit is based. A mismatch returns 409.
+	Expected *PromptInput `json:"expected,omitempty"`
+	Name     string       `json:"name"`
+}
+
 // Provider defines model for Provider.
 type Provider struct {
 	// Api Empty for a built-in provider.
@@ -2992,6 +3038,9 @@ type Provider struct {
 	// RunnerId Runner that lists models and runs this CLI. Empty selects Local.
 	RunnerId *string `json:"runnerId,omitempty"`
 }
+
+// ProviderGroup defines model for ProviderGroup.
+type ProviderGroup = db.ProviderGroup
 
 // ProviderInfo defines model for ProviderInfo.
 type ProviderInfo struct {
@@ -3216,13 +3265,18 @@ type RunnerProbeInput struct {
 	Secret *string `json:"secret,omitempty"`
 }
 
+// RunnerResources defines model for RunnerResources.
+type RunnerResources = resources.Snapshot
+
 // RunnerStatus defines model for RunnerStatus.
 type RunnerStatus struct {
 	Arch             *string `json:"arch,omitempty"`
 	CanSelfUpdate    *bool   `json:"canSelfUpdate,omitempty"`
+	Generation       *string `json:"generation,omitempty"`
 	Online           bool    `json:"online"`
 	Os               *string `json:"os,omitempty"`
 	Path             *string `json:"path,omitempty"`
+	ReportsResources *bool   `json:"reportsResources,omitempty"`
 	SelfUpdateReason *string `json:"selfUpdateReason,omitempty"`
 	Version          *string `json:"version,omitempty"`
 }
@@ -3282,9 +3336,12 @@ type Session struct {
 	Channel SessionChannel `json:"channel"`
 
 	// CliHandoff The next OAR message is expected to start a new CLI session with earlier context. Present on Session details when true.
-	CliHandoff *bool     `json:"cliHandoff,omitempty"`
-	CliUsage   *CLIUsage `json:"cliUsage,omitempty"`
-	CreatedAt  int64     `json:"createdAt"`
+	CliHandoff *bool `json:"cliHandoff,omitempty"`
+
+	// CliProviderId Provider of the latest OAR binding.
+	CliProviderId *string   `json:"cliProviderId,omitempty"`
+	CliUsage      *CLIUsage `json:"cliUsage,omitempty"`
+	CreatedAt     int64     `json:"createdAt"`
 
 	// Cwd The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
 	Cwd string `json:"cwd"`
@@ -3469,7 +3526,8 @@ type Settings struct {
 	Builtins []ProviderInfo `json:"builtins"`
 
 	// ContextWindow Default API model context window cap in tokens. Absent to use the model window.
-	ContextWindow *int `json:"contextWindow,omitempty"`
+	ContextWindow  *int            `json:"contextWindow,omitempty"`
+	ProviderGroups []ProviderGroup `json:"providerGroups"`
 
 	// Providers The providers that the user added, in the order of addition.
 	Providers []Provider `json:"providers"`
@@ -4259,6 +4317,12 @@ type GetSharedSkillParams struct {
 	File *string `form:"file,omitempty" json:"file,omitempty"`
 }
 
+// ListModelsParams defines parameters for ListModels.
+type ListModelsParams struct {
+	// ExcludeProvider Exclude this account before listing choices for a replacement model.
+	ExcludeProvider *string `form:"excludeProvider,omitempty" json:"excludeProvider,omitempty"`
+}
+
 // QueryEventArchiveJSONBody defines body for QueryEventArchive for application/json ContentType.
 type QueryEventArchiveJSONBody struct {
 	Action  QueryEventArchiveJSONBodyAction `json:"action"`
@@ -4324,6 +4388,9 @@ type WritePluginSourceJSONBody struct {
 type WritePluginSourceParams struct {
 	Path string `form:"path" json:"path"`
 }
+
+// SetProviderGroupsJSONBody defines body for SetProviderGroups for application/json ContentType.
+type SetProviderGroupsJSONBody = []ProviderGroup
 
 // GetProviderQuotaParams defines parameters for GetProviderQuota.
 type GetProviderQuotaParams struct {
@@ -4551,6 +4618,18 @@ type SetPluginToolScopeJSONRequestBody = PluginToolScopeUpdate
 
 // SetPluginToolsSecretJSONRequestBody defines body for SetPluginToolsSecret for application/json ContentType.
 type SetPluginToolsSecretJSONRequestBody = PluginSecretInput
+
+// SetPreviewSettingsJSONRequestBody defines body for SetPreviewSettings for application/json ContentType.
+type SetPreviewSettingsJSONRequestBody = PreviewSettings
+
+// CreatePromptJSONRequestBody defines body for CreatePrompt for application/json ContentType.
+type CreatePromptJSONRequestBody = PromptInput
+
+// UpdatePromptJSONRequestBody defines body for UpdatePrompt for application/json ContentType.
+type UpdatePromptJSONRequestBody = PromptUpdate
+
+// SetProviderGroupsJSONRequestBody defines body for SetProviderGroups for application/json ContentType.
+type SetProviderGroupsJSONRequestBody = SetProviderGroupsJSONBody
 
 // ListProviderModelsJSONRequestBody defines body for ListProviderModels for application/json ContentType.
 type ListProviderModelsJSONRequestBody = ProviderModelsInput
@@ -5604,7 +5683,7 @@ type ServerInterface interface {
 	AcquireMaintenance(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/models)
-	ListModels(w http.ResponseWriter, r *http.Request)
+	ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams)
 
 	// (POST /api/session)
 	CreateSession(w http.ResponseWriter, r *http.Request)
@@ -5702,6 +5781,30 @@ type ServerInterface interface {
 	// (PUT /api/settings/plugins/{name}/tools/secrets/{secret})
 	SetPluginToolsSecret(w http.ResponseWriter, r *http.Request, name PluginName, secret PluginSecretName)
 
+	// (GET /api/settings/preview)
+	GetPreviewSettings(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/settings/preview)
+	SetPreviewSettings(w http.ResponseWriter, r *http.Request)
+	// ListPrompts List saved Prompts
+	// (GET /api/settings/prompts)
+	ListPrompts(w http.ResponseWriter, r *http.Request)
+	// CreatePrompt Create a Prompt
+	// (POST /api/settings/prompts)
+	CreatePrompt(w http.ResponseWriter, r *http.Request)
+	// DeletePrompt Delete a Prompt
+	// (DELETE /api/settings/prompts/{promptId})
+	DeletePrompt(w http.ResponseWriter, r *http.Request, promptId string)
+	// GetPrompt Read a Prompt
+	// (GET /api/settings/prompts/{promptId})
+	GetPrompt(w http.ResponseWriter, r *http.Request, promptId string)
+	// UpdatePrompt Update a Prompt
+	// (PUT /api/settings/prompts/{promptId})
+	UpdatePrompt(w http.ResponseWriter, r *http.Request, promptId string)
+
+	// (PUT /api/settings/provider-groups)
+	SetProviderGroups(w http.ResponseWriter, r *http.Request)
+
 	// (POST /api/settings/provider-models)
 	ListProviderModels(w http.ResponseWriter, r *http.Request)
 
@@ -5746,6 +5849,9 @@ type ServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/pairing)
 	IssueRunnerCode(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+
+	// (GET /api/settings/runners/{runnerId}/resources)
+	GetRunnerResources(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
@@ -9324,8 +9430,27 @@ func (siw *ServerInterfaceWrapper) AcquireMaintenance(w http.ResponseWriter, r *
 // ListModels operation middleware
 func (siw *ServerInterfaceWrapper) ListModels(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListModelsParams
+
+	// ------------- Optional query parameter "excludeProvider" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "excludeProvider", r.URL.Query(), &params.ExcludeProvider, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "excludeProvider"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "excludeProvider", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListModels(w, r)
+		siw.Handler.ListModels(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10123,6 +10248,154 @@ func (siw *ServerInterfaceWrapper) SetPluginToolsSecret(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// GetPreviewSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetPreviewSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPreviewSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPreviewSettings operation middleware
+func (siw *ServerInterfaceWrapper) SetPreviewSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPreviewSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPrompts operation middleware
+func (siw *ServerInterfaceWrapper) ListPrompts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPrompts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePrompt operation middleware
+func (siw *ServerInterfaceWrapper) CreatePrompt(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePrompt(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePrompt operation middleware
+func (siw *ServerInterfaceWrapper) DeletePrompt(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "promptId" -------------
+	var promptId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "promptId", r.PathValue("promptId"), &promptId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "promptId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePrompt(w, r, promptId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPrompt operation middleware
+func (siw *ServerInterfaceWrapper) GetPrompt(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "promptId" -------------
+	var promptId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "promptId", r.PathValue("promptId"), &promptId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "promptId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPrompt(w, r, promptId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePrompt operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePrompt(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "promptId" -------------
+	var promptId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "promptId", r.PathValue("promptId"), &promptId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "promptId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePrompt(w, r, promptId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetProviderGroups operation middleware
+func (siw *ServerInterfaceWrapper) SetProviderGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetProviderGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListProviderModels operation middleware
 func (siw *ServerInterfaceWrapper) ListProviderModels(w http.ResponseWriter, r *http.Request) {
 
@@ -10461,6 +10734,32 @@ func (siw *ServerInterfaceWrapper) IssueRunnerCode(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.IssueRunnerCode(w, r, runnerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRunnerResources operation middleware
+func (siw *ServerInterfaceWrapper) GetRunnerResources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "runnerId" -------------
+	var runnerId RunnerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunnerResources(w, r, runnerId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10999,6 +11298,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/prompts", wrapper.ListPrompts)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/prompts", wrapper.CreatePrompt)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/prompts/{promptId}", wrapper.DeletePrompt)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/prompts/{promptId}", wrapper.GetPrompt)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/prompts/{promptId}", wrapper.UpdatePrompt)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks", wrapper.ListTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.GetTask)
@@ -11049,12 +11353,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/preferences", wrapper.SetEventSubscriptionPreferences)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/events/{subscriptionId}/retry", wrapper.RetryEventSubscriptionBatch)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/provider-groups", wrapper.SetProviderGroups)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/context-window", wrapper.SetContextWindow)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/quiet-hours", wrapper.SetQuietHours)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/onepassword", wrapper.GetOnePassword)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/onepassword", wrapper.SetOnePassword)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-runtimes", wrapper.ListOarRuntimes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-setup", wrapper.SetupOar)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/preview", wrapper.GetPreviewSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/preview", wrapper.SetPreviewSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners", wrapper.ListRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners", wrapper.CreateRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/ssh-config", wrapper.DiscoverSshConfig)
@@ -11062,6 +11369,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}", wrapper.DeleteRunner)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/runners/{runnerId}", wrapper.UpdateRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/test", wrapper.TestRunner)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/{runnerId}/resources", wrapper.GetRunnerResources)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/{runnerId}/desktop", wrapper.GetRunnerDesktop)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/forget-host-key", wrapper.ForgetRunnerHostKey)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}/pairing", wrapper.RevokeRunner)
@@ -18082,6 +18390,7 @@ func (response AcquireMaintenancedefaultJSONResponse) VisitAcquireMaintenanceRes
 }
 
 type ListModelsRequestObject struct {
+	Params ListModelsParams
 }
 
 type ListModelsResponseObject interface {
@@ -19443,6 +19752,228 @@ func (response SetPluginToolsSecretdefaultJSONResponse) VisitSetPluginToolsSecre
 	return err
 }
 
+type GetPreviewSettingsRequestObject struct {
+}
+
+type GetPreviewSettingsResponseObject interface {
+	VisitGetPreviewSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetPreviewSettings200JSONResponse PreviewSettings
+
+func (response GetPreviewSettings200JSONResponse) VisitGetPreviewSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPreviewSettingsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPreviewSettingsdefaultJSONResponse) VisitGetPreviewSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPreviewSettingsRequestObject struct {
+	Body *SetPreviewSettingsJSONRequestBody
+}
+
+type SetPreviewSettingsResponseObject interface {
+	VisitSetPreviewSettingsResponse(w http.ResponseWriter) error
+}
+
+type SetPreviewSettings204Response struct {
+}
+
+func (response SetPreviewSettings204Response) VisitSetPreviewSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPreviewSettingsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetPreviewSettingsdefaultJSONResponse) VisitSetPreviewSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPromptsRequestObject struct {
+}
+
+type ListPromptsResponseObject interface {
+	VisitListPromptsResponse(w http.ResponseWriter) error
+}
+
+type ListPrompts200JSONResponse PromptList
+
+func (response ListPrompts200JSONResponse) VisitListPromptsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePromptRequestObject struct {
+	Body *CreatePromptJSONRequestBody
+}
+
+type CreatePromptResponseObject interface {
+	VisitCreatePromptResponse(w http.ResponseWriter) error
+}
+
+type CreatePrompt201JSONResponse Prompt
+
+func (response CreatePrompt201JSONResponse) VisitCreatePromptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePromptRequestObject struct {
+	PromptId string `json:"promptId"`
+}
+
+type DeletePromptResponseObject interface {
+	VisitDeletePromptResponse(w http.ResponseWriter) error
+}
+
+type DeletePrompt204Response struct {
+}
+
+func (response DeletePrompt204Response) VisitDeletePromptResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type GetPromptRequestObject struct {
+	PromptId string `json:"promptId"`
+}
+
+type GetPromptResponseObject interface {
+	VisitGetPromptResponse(w http.ResponseWriter) error
+}
+
+type GetPrompt200JSONResponse Prompt
+
+func (response GetPrompt200JSONResponse) VisitGetPromptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePromptRequestObject struct {
+	PromptId string `json:"promptId"`
+	Body     *UpdatePromptJSONRequestBody
+}
+
+type UpdatePromptResponseObject interface {
+	VisitUpdatePromptResponse(w http.ResponseWriter) error
+}
+
+type UpdatePrompt200JSONResponse Prompt
+
+func (response UpdatePrompt200JSONResponse) VisitUpdatePromptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProviderGroupsRequestObject struct {
+	Body *SetProviderGroupsJSONRequestBody
+}
+
+type SetProviderGroupsResponseObject interface {
+	VisitSetProviderGroupsResponse(w http.ResponseWriter) error
+}
+
+type SetProviderGroups204Response struct {
+}
+
+func (response SetProviderGroups204Response) VisitSetProviderGroupsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetProviderGroups400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetProviderGroups400JSONResponse) VisitSetProviderGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProviderGroupsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetProviderGroupsdefaultJSONResponse) VisitSetProviderGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProviderModelsRequestObject struct {
 	Body *ListProviderModelsJSONRequestBody
 }
@@ -20247,6 +20778,73 @@ type IssueRunnerCodedefaultJSONResponse struct {
 }
 
 func (response IssueRunnerCodedefaultJSONResponse) VisitIssueRunnerCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerResourcesRequestObject struct {
+	RunnerId RunnerId `json:"runnerId"`
+}
+
+type GetRunnerResourcesResponseObject interface {
+	VisitGetRunnerResourcesResponse(w http.ResponseWriter) error
+}
+
+type GetRunnerResources200JSONResponse RunnerResources
+
+func (response GetRunnerResources200JSONResponse) VisitGetRunnerResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerResources404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetRunnerResources404JSONResponse) VisitGetRunnerResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerResources503JSONResponse Error
+
+func (response GetRunnerResources503JSONResponse) VisitGetRunnerResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerResourcesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetRunnerResourcesdefaultJSONResponse) VisitGetRunnerResourcesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -21395,6 +21993,30 @@ type StrictServerInterface interface {
 	// (PUT /api/settings/plugins/{name}/tools/secrets/{secret})
 	SetPluginToolsSecret(ctx context.Context, request SetPluginToolsSecretRequestObject) (SetPluginToolsSecretResponseObject, error)
 
+	// (GET /api/settings/preview)
+	GetPreviewSettings(ctx context.Context, request GetPreviewSettingsRequestObject) (GetPreviewSettingsResponseObject, error)
+
+	// (PUT /api/settings/preview)
+	SetPreviewSettings(ctx context.Context, request SetPreviewSettingsRequestObject) (SetPreviewSettingsResponseObject, error)
+	// ListPrompts List saved Prompts
+	// (GET /api/settings/prompts)
+	ListPrompts(ctx context.Context, request ListPromptsRequestObject) (ListPromptsResponseObject, error)
+	// CreatePrompt Create a Prompt
+	// (POST /api/settings/prompts)
+	CreatePrompt(ctx context.Context, request CreatePromptRequestObject) (CreatePromptResponseObject, error)
+	// DeletePrompt Delete a Prompt
+	// (DELETE /api/settings/prompts/{promptId})
+	DeletePrompt(ctx context.Context, request DeletePromptRequestObject) (DeletePromptResponseObject, error)
+	// GetPrompt Read a Prompt
+	// (GET /api/settings/prompts/{promptId})
+	GetPrompt(ctx context.Context, request GetPromptRequestObject) (GetPromptResponseObject, error)
+	// UpdatePrompt Update a Prompt
+	// (PUT /api/settings/prompts/{promptId})
+	UpdatePrompt(ctx context.Context, request UpdatePromptRequestObject) (UpdatePromptResponseObject, error)
+
+	// (PUT /api/settings/provider-groups)
+	SetProviderGroups(ctx context.Context, request SetProviderGroupsRequestObject) (SetProviderGroupsResponseObject, error)
+
 	// (POST /api/settings/provider-models)
 	ListProviderModels(ctx context.Context, request ListProviderModelsRequestObject) (ListProviderModelsResponseObject, error)
 
@@ -21439,6 +22061,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/pairing)
 	IssueRunnerCode(ctx context.Context, request IssueRunnerCodeRequestObject) (IssueRunnerCodeResponseObject, error)
+
+	// (GET /api/settings/runners/{runnerId}/resources)
+	GetRunnerResources(ctx context.Context, request GetRunnerResourcesRequestObject) (GetRunnerResourcesResponseObject, error)
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(ctx context.Context, request TestRunnerRequestObject) (TestRunnerResponseObject, error)
@@ -24788,8 +25413,10 @@ func (sh *strictHandler) AcquireMaintenance(w http.ResponseWriter, r *http.Reque
 }
 
 // ListModels operation middleware
-func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams) {
 	var request ListModelsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListModels(ctx, request.(ListModelsRequestObject))
@@ -25736,6 +26363,232 @@ func (sh *strictHandler) SetPluginToolsSecret(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// GetPreviewSettings operation middleware
+func (sh *strictHandler) GetPreviewSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetPreviewSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPreviewSettings(ctx, request.(GetPreviewSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPreviewSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPreviewSettingsResponseObject); ok {
+		if err := validResponse.VisitGetPreviewSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPreviewSettings operation middleware
+func (sh *strictHandler) SetPreviewSettings(w http.ResponseWriter, r *http.Request) {
+	var request SetPreviewSettingsRequestObject
+
+	var body SetPreviewSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetPreviewSettings(ctx, request.(SetPreviewSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPreviewSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPreviewSettingsResponseObject); ok {
+		if err := validResponse.VisitSetPreviewSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPrompts operation middleware
+func (sh *strictHandler) ListPrompts(w http.ResponseWriter, r *http.Request) {
+	var request ListPromptsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPrompts(ctx, request.(ListPromptsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPrompts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPromptsResponseObject); ok {
+		if err := validResponse.VisitListPromptsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePrompt operation middleware
+func (sh *strictHandler) CreatePrompt(w http.ResponseWriter, r *http.Request) {
+	var request CreatePromptRequestObject
+
+	var body CreatePromptJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePrompt(ctx, request.(CreatePromptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePrompt")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePromptResponseObject); ok {
+		if err := validResponse.VisitCreatePromptResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePrompt operation middleware
+func (sh *strictHandler) DeletePrompt(w http.ResponseWriter, r *http.Request, promptId string) {
+	var request DeletePromptRequestObject
+
+	request.PromptId = promptId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePrompt(ctx, request.(DeletePromptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePrompt")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePromptResponseObject); ok {
+		if err := validResponse.VisitDeletePromptResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPrompt operation middleware
+func (sh *strictHandler) GetPrompt(w http.ResponseWriter, r *http.Request, promptId string) {
+	var request GetPromptRequestObject
+
+	request.PromptId = promptId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPrompt(ctx, request.(GetPromptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPrompt")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPromptResponseObject); ok {
+		if err := validResponse.VisitGetPromptResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdatePrompt operation middleware
+func (sh *strictHandler) UpdatePrompt(w http.ResponseWriter, r *http.Request, promptId string) {
+	var request UpdatePromptRequestObject
+
+	request.PromptId = promptId
+
+	var body UpdatePromptJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdatePrompt(ctx, request.(UpdatePromptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdatePrompt")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdatePromptResponseObject); ok {
+		if err := validResponse.VisitUpdatePromptResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetProviderGroups operation middleware
+func (sh *strictHandler) SetProviderGroups(w http.ResponseWriter, r *http.Request) {
+	var request SetProviderGroupsRequestObject
+
+	var body SetProviderGroupsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetProviderGroups(ctx, request.(SetProviderGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetProviderGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetProviderGroupsResponseObject); ok {
+		if err := validResponse.VisitSetProviderGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListProviderModels operation middleware
 func (sh *strictHandler) ListProviderModels(w http.ResponseWriter, r *http.Request) {
 	var request ListProviderModelsRequestObject
@@ -26150,6 +27003,32 @@ func (sh *strictHandler) IssueRunnerCode(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(IssueRunnerCodeResponseObject); ok {
 		if err := validResponse.VisitIssueRunnerCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRunnerResources operation middleware
+func (sh *strictHandler) GetRunnerResources(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
+	var request GetRunnerResourcesRequestObject
+
+	request.RunnerId = runnerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRunnerResources(ctx, request.(GetRunnerResourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRunnerResources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunnerResourcesResponseObject); ok {
+		if err := validResponse.VisitGetRunnerResourcesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
