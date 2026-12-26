@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 // Item is a frontend transcript item. Execution types stay behind this boundary.
@@ -143,42 +143,42 @@ func (p projection) event() Event {
 	}
 	for _, entry := range p.entries {
 		if entry.Head != nil {
-			e.HistoryBefore = max(e.HistoryBefore, int64(entry.Id))
+			e.HistoryBefore = max(e.HistoryBefore, int64(entry.ID))
 		}
 	}
 	return e
 }
 
 func metadata(value any) inputMetadata {
-	obj, ok := value.(durable.JsonObject)
+	obj, ok := value.(durable.JSONObject)
 	if !ok || obj == nil {
 		return inputMetadata{}
 	}
-	text := func(key string) string { v, _ := obj.Get(key); s, _ := v.(string); return s }
+	text := func(key string) string { v := obj[key]; s, _ := v.(string); return s }
 	m := inputMetadata{RequestID: text("requestId"), Content: text("content"), Kind: text("kind"), Origin: text("origin"), Source: text("source"), Title: text("taskTitle")}
-	flag, _ := obj.Get("hasTask")
+	flag := obj["hasTask"]
 	m.HasTask, _ = flag.(bool)
-	suffixFlag, _ := obj.Get("hasSuffix")
+	suffixFlag := obj["hasSuffix"]
 	m.HasSuffix, _ = suffixFlag.(bool)
-	raw, ok := obj.Get("cli")
+	raw, ok := obj["cli"]
 	if !ok {
-		raw, ok = obj.Get("acp")
+		raw, ok = obj["acp"]
 		m.LegacyCLI = ok
 	}
 	if ok {
-		if target, err := durable.FromJsonValue[CLITarget](raw); err == nil {
+		if target, err := durable.FromJSONValue[CLITarget](raw); err == nil {
 			m.CLI = &target
 		}
 	}
-	raw, _ = obj.Get("attachments")
+	raw = obj["attachments"]
 	if list, ok := raw.([]any); ok {
 		for _, v := range list {
-			a, ok := v.(durable.JsonObject)
+			a, ok := v.(durable.JSONObject)
 			if !ok {
 				continue
 			}
-			str := func(k string) string { v, _ := a.Get(k); s, _ := v.(string); return s }
-			size, _ := a.Get("size")
+			str := func(k string) string { v := a[k]; s, _ := v.(string); return s }
+			size := a["size"]
 			n, _ := size.(float64)
 			m.Attachments = append(m.Attachments, Attachment{ID: str("id"), Name: str("name"), Size: int64(n), MimeType: str("mimeType"), Path: str("path")})
 		}
@@ -310,7 +310,7 @@ func userText(content ai.UserContent) string {
 
 func (p projection) render() []Item {
 	entries := slices.Clone(p.entries)
-	slices.SortFunc(entries, func(a, b durable.EntryRecord) int { return cmp.Compare(a.Id, b.Id) })
+	slices.SortFunc(entries, func(a, b durable.EntryRecord) int { return cmp.Compare(a.ID, b.ID) })
 	results := map[string]ai.ToolResultMessage{}
 	lastAssistant := -1
 	for index, e := range entries {
@@ -325,20 +325,20 @@ func (p projection) render() []Item {
 	}
 	tools := map[string]harness.ToolSlot{}
 	for _, t := range p.live.Tools {
-		tools[t.CallId] = t
+		tools[t.CallID] = t
 	}
 	items := []Item{}
 	seen := map[string]bool{}
 	runError := -1
 	for index, e := range entries {
-		key := fmt.Sprintf("e%d", e.Id)
+		key := fmt.Sprintf("e%d", e.ID)
 		var rendered []Item
 		m := metadata(e.Data)
 		switch e.Kind {
 		case "pi.reset", "pi.compaction":
 			at := int64(0)
-			if obj, ok := e.Data.(durable.JsonObject); ok && obj != nil {
-				v, _ := obj.Get("at")
+			if obj, ok := e.Data.(durable.JSONObject); ok && obj != nil {
+				v := obj["at"]
 				if n, ok := v.(float64); ok {
 					at = int64(n)
 				}
@@ -362,7 +362,7 @@ func (p projection) render() []Item {
 				rendered = []Item{{Kind: "boundary", ID: key, Boundary: "runner", At: user.Timestamp, Text: userText(user.Content)}}
 			}
 		case compactionNoteKind:
-			note, err := durable.FromJsonValue[compactionNote](e.Data)
+			note, err := durable.FromJSONValue[compactionNote](e.Data)
 			if err != nil {
 				break
 			}
@@ -389,7 +389,7 @@ func (p projection) render() []Item {
 			}
 		}
 		for _, item := range rendered {
-			item.EntryID = int64(e.Id)
+			item.EntryID = int64(e.ID)
 			items = append(items, item)
 			seen[item.ID] = true
 		}
@@ -413,7 +413,7 @@ func (p projection) render() []Item {
 		items = append(items, p.assistantItems(*g.Message, fmt.Sprintf("partial:%d", g.Message.Timestamp), results, tools, true, false)...)
 	}
 	for _, c := range p.live.Compactions {
-		items = append(items, Item{Kind: "boundary", ID: fmt.Sprintf("compaction:%d", c.TaskId), Boundary: "compaction", Status: "pending"})
+		items = append(items, Item{Kind: "boundary", ID: fmt.Sprintf("compaction:%d", c.TaskID), Boundary: "compaction", Status: "pending"})
 	}
 	for _, q := range p.inbox {
 		if q.Entry == nil {
@@ -421,20 +421,20 @@ func (p projection) render() []Item {
 		}
 		if q.Mode == harness.InboxWrite {
 			// A summary made during a run waits here for the run's next boundary. Stop drops it.
-			if kind, _ := q.Entry.Get("kind"); kind == durable.CompactionEntry.Kind {
-				items = append(items, Item{Kind: "boundary", ID: fmt.Sprintf("compaction-write:%d", q.Id), Boundary: "compaction", Status: "queued"})
+			if kind, _ := q.Entry["kind"]; kind == durable.CompactionEntry.Kind {
+				items = append(items, Item{Kind: "boundary", ID: fmt.Sprintf("compaction-write:%d", q.ID), Boundary: "compaction", Status: "queued"})
 			}
 			continue
 		}
-		data, _ := q.Entry.Get("data")
+		data, _ := q.Entry["data"]
 		m := metadata(data)
 		if m.RequestID == "" || seen[m.RequestID] {
 			continue
 		}
-		rawKind, _ := q.Entry.Get("kind")
+		rawKind, _ := q.Entry["kind"]
 		kind, _ := rawKind.(string)
 		m.Kind = inputKindForEntry(kind, m)
-		item := inputItem(m, fmt.Sprint(q.Id), 0, m.Content)
+		item := inputItem(m, fmt.Sprint(q.ID), 0, m.Content)
 		item.Queued = true
 		item.Steer = q.Mode == harness.InboxSteer
 		items = append(items, item)
@@ -452,7 +452,7 @@ const (
 // answered and no reset followed it.
 func failureCurrent(entries []durable.EntryRecord, f *harness.RunFailure) bool {
 	for _, e := range entries {
-		if len(e.Model) == 0 || e.ByTaskId == nil || *e.ByTaskId <= f.TaskId {
+		if len(e.Model) == 0 || e.ByTaskID == nil || *e.ByTaskID <= f.TaskID {
 			continue
 		}
 		if _, ok := e.Model[0].(ai.AssistantMessage); ok {
@@ -465,7 +465,7 @@ func failureCurrent(entries []durable.EntryRecord, f *harness.RunFailure) bool {
 // failureItem is the error item of a failed run that left no error answer, for example a run that
 // was stopped in a tool. A reset ends a run on purpose and shows its own boundary.
 func failureItem(f harness.RunFailure) (Item, bool) {
-	item := Item{Kind: "error", ID: fmt.Sprintf("failure:%d", f.TaskId), Failure: string(f.Reason)}
+	item := Item{Kind: "error", ID: fmt.Sprintf("failure:%d", f.TaskID), Failure: string(f.Reason)}
 	detail := ""
 	if f.Detail != nil {
 		detail = *f.Detail
@@ -632,7 +632,7 @@ func diff(old, next []Item) ([]Event, bool) {
 
 // cliToolItem shows a CLI tool call. A call to a Dex tool looks the same as a native call: it
 // has the Dex name and arguments. Other calls keep the CLI title and get the CLI kind.
-func (p projection) cliToolItem(item *Item, call ai.JsonObject, committed bool) {
+func (p projection) cliToolItem(item *Item, call ai.JSONObject, committed bool) {
 	kind, _ := call["kind"].(string)
 	item.Status = "error"
 	switch call["status"] {

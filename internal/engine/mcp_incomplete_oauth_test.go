@@ -8,10 +8,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/mcp/oauth"
+	"github.com/vaayne/dex/internal/ai"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/mcp/oauth"
 	"github.com/vaayne/dex/internal/mcptest"
 )
 
@@ -40,7 +40,7 @@ func TestUserLegacyOAuthIdentityWithoutSettingsIsRefusedUntilReplaced(t *testing
 	testSetMCP(t, a.mcp, "", "plain", serverConfig{Type: "http", URL: plain.URL})
 	// And a synthetic encrypted grant that is bound to the legacy identity.
 	stale := serverEntry{info: McpServerInfo{Name: "legacy", Scope: "dex"}, config: serverConfig{Type: "http", URL: legacy.URL, OAuthID: legacyID}}
-	if err := stale.saveGrant(t.Context(), a.vault, &mcpGrant{Binding: stale.grantBinding(), Tokens: &oauth.OAuthTokens{AccessToken: "synthetic-access", TokenType: "Bearer"}}); err != nil {
+	if err := stale.saveGrant(t.Context(), a.vault, &mcpGrant{Binding: stale.grantBinding(), Tokens: &oauth.Tokens{AccessToken: "synthetic-access", TokenType: "Bearer"}}); err != nil {
 		t.Fatal(err)
 	}
 	tools := (&Bots{config: Config{MCPServers: a.mcp}}).mcpServerTools("a", nil)

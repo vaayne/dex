@@ -15,10 +15,10 @@ import (
 	"sync"
 	"unicode/utf16"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
-	"github.com/Pi-in-Go/PiG/durable/tools"
+	"github.com/vaayne/dex/internal/durable"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	envnode "github.com/vaayne/dex/internal/durable/env/node"
+	"github.com/vaayne/dex/internal/durable/tools"
 	"github.com/vaayne/dex/internal/privatepath"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
@@ -147,14 +147,14 @@ func (m *memoryRepo) Extension(botID string, cliTools CLITools, secrets vault.Sn
 	}
 }
 
-func memoryContextExtension(botID string, cliTools CLITools, source func(context.Context, durable.ConversationId) (string, error)) *Extension {
+func memoryContextExtension(botID string, cliTools CLITools, source func(context.Context, durable.ConversationID) (string, error)) *Extension {
 	return &Extension{
 		Name: "memory-context",
 		Sections: []*durable.PromptSection{
 			cliTools.ExposeSection(&durable.PromptSection{Key: "memory-rules", Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 				rules := "Bot ID: " + botID + "."
 				if source != nil {
-					from, err := source(ctx, input.ConversationId)
+					from, err := source(ctx, input.ConversationID)
 					if err != nil {
 						return nil, err
 					}
@@ -206,7 +206,7 @@ func (m *memoryRepo) loadCLIMemory(botID, rel string, secrets vault.Snapshot) (*
 }
 
 type memoryToolAPI struct {
-	durable.ToolExecutionApi
+	durable.ToolExecutionAPI
 	env durableenv.ExecutionEnv
 }
 
@@ -233,7 +233,7 @@ func (m *memoryRepo) tools(botID string, cliTools CLITools) []*durable.ToolRegis
 		}, true, func(_ context.Context, _ TaskContext, args searchArgs) (string, error) {
 			return m.searchFiles(botID, args.Query, args.Path, args.CaseSensitive, args.MaxResults)
 		})
-	native := search.native(func(context.Context, durable.ToolExecutionApi) (TaskContext, error) { return TaskContext{}, nil })
+	native := search.native(func(context.Context, durable.ToolExecutionAPI) (TaskContext, error) { return TaskContext{}, nil })
 	read := m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, false, durable.ReplaySafe)
 	write := m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, true, durable.ReplayUnsafe)
 	edit := m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, false, durable.ReplayUnsafe)
@@ -252,8 +252,8 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 	return &durable.ToolRegistration{
 		ToolSchema: schema,
 		Replay:     replay,
-		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-			args, err := durable.FromJsonValue[map[string]any](raw)
+		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			args, err := durable.FromJSONValue[map[string]any](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -264,9 +264,9 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 			}
 			cloned := maps.Clone(args)
 			cloned["path"] = rel
-			env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: m.Dir})
+			env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: m.Dir})
 			absolute := filepath.Join(m.Dir, filepath.FromSlash(rel))
-			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionApi: api, env: confinedFileEnv{env, absolute}})
+			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionAPI: api, env: confinedFileEnv{env, absolute}})
 		},
 	}
 }

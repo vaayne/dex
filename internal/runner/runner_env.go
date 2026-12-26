@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	env "github.com/Pi-in-Go/PiG/durable/env"
+	env "github.com/vaayne/dex/internal/durable/env"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -198,29 +198,30 @@ func (h *runnerHandle) do(ctx context.Context, method string, fn func(context.Co
 // Close releases the lease. Runners owns the connection.
 func (h *runnerHandle) Close(context.Context) error { return nil }
 func (h *runnerHandle) Env(_ context.Context, cwd string, extra map[string]string) (env.ExecutionEnv, error) {
-	e := &runnerEnv{handle: h, extra: extra}
+	e := &runnerEnv{id: "runner:" + h.id, home: h.Home(), workspace: h.Workspace(), do: h.do, extra: extra}
 	e.SetCwd(cwd)
 	return e, nil
 }
 
 type runnerEnv struct {
-	handle *runnerHandle
-	extra  map[string]string
-	mu     sync.RWMutex
-	cwd    string
+	id, home, workspace string
+	do                  func(context.Context, string, func(context.Context, *outbound.Client) error) error
+	extra               map[string]string
+	mu                  sync.RWMutex
+	cwd                 string
 }
 
 var _ env.ExecutionEnv = (*runnerEnv)(nil)
 
-func (e *runnerEnv) Id() string        { return "runner:" + e.handle.id } //nolint:revive // PiG FileSystem method.
+func (e *runnerEnv) ID() string        { return e.id } //nolint:revive // Durable FileSystem method.
 func (e *runnerEnv) Cwd() string       { e.mu.RLock(); defer e.mu.RUnlock(); return e.cwd }
 func (e *runnerEnv) SetCwd(cwd string) { cwd = e.resolve(cwd); e.mu.Lock(); e.cwd = cwd; e.mu.Unlock() }
 func (e *runnerEnv) resolve(p string) string {
 	cwd := e.Cwd()
 	if cwd == "" {
-		cwd = e.handle.Workspace()
+		cwd = e.workspace
 	}
-	home := e.handle.Home()
+	home := e.home
 	if p == "~" {
 		return home
 	}
@@ -241,7 +242,7 @@ func (e *runnerEnv) JoinPath(ctx context.Context, p []string) (string, error) {
 
 // call runs one method on the machine.
 func (e *runnerEnv) call(ctx context.Context, method string, params outbound.Tagger, result any) error {
-	return e.handle.do(ctx, method, func(ctx context.Context, client *outbound.Client) error {
+	return e.do(ctx, method, func(ctx context.Context, client *outbound.Client) error {
 		return client.Call(ctx, method, params, result)
 	})
 }
@@ -399,7 +400,7 @@ func (e *runnerEnv) Exec(ctx context.Context, command any, opts *env.ShellExecOp
 	maps.Copy(params.Env, e.extra)
 	maps.Copy(params.Env, opts.Env)
 	var code int
-	err := e.handle.do(ctx, outbound.MethodExec, func(ctx context.Context, client *outbound.Client) error {
+	err := e.do(ctx, outbound.MethodExec, func(ctx context.Context, client *outbound.Client) error {
 		var err error
 		code, err = client.Exec(ctx, command, params, func(text string, stream env.ShellStream) {
 			if opts.OnOutput != nil {

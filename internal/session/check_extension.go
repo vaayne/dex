@@ -6,9 +6,9 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 // CheckReport is an automation's explicit result for its current input.
@@ -39,12 +39,14 @@ func CheckExtension(botID string, cli engine.CLITools, report func(context.Conte
 		"changeKey": map[string]any{"type": "string", "maxLength": 200},
 	}}
 	const saved = "Automation report saved."
-	native := &durable.ToolRegistration{Name: "automation_report", Description: description, Replay: durable.ReplaySafe, Parameters: schema,
+	native := &durable.ToolRegistration{
+		Name: "automation_report", Description: description, Parameters: schema,
+		Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			if report == nil {
 				return durable.ToolExecutionResult{}, errors.New("automation_report reporting is unavailable")
 			}
-			args, err := durable.FromJsonValue[CheckReport](raw)
+			args, err := durable.FromJSONValue[CheckReport](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}

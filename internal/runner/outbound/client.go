@@ -5,15 +5,16 @@ import (
 	"context"
 	jsonv1 "encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
 	"uuid"
 
-	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/internal/durable/env"
 )
 
 // MaxFileBytes is the largest file that one Machine read or write can carry.
@@ -52,6 +53,19 @@ type Client struct {
 
 // Connect takes ownership of socket and waits for the machine to report ready.
 func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*Client, error) {
+	return connect(ctx, environment, func(lifetime context.Context) jsonrpc2.ObjectStream {
+		return NewStream(lifetime, socket)
+	}, func(lifetime context.Context, stop func()) { go heartbeat(lifetime, socket, stop) })
+}
+
+// ConnectStdio uses the same Runner protocol on an authenticated SSH stream.
+func ConnectStdio(ctx context.Context, stream io.ReadWriteCloser, environment string) (*Client, error) {
+	return connect(ctx, environment, func(context.Context) jsonrpc2.ObjectStream {
+		return jsonrpc2.NewBufferedStream(stream, jsonrpc2.VarintObjectCodec{})
+	}, nil)
+}
+
+func connect(ctx context.Context, environment string, stream func(context.Context) jsonrpc2.ObjectStream, startHeartbeat func(context.Context, func())) (*Client, error) {
 	ready := make(chan Ready, 1)
 	c := &Client{
 		generation:   uuid.NewV4().String(),
@@ -63,7 +77,7 @@ func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
 	c.stop = stop
 	// The handler runs in the read loop, so output arrives before the reply that ends its call.
-	c.conn = jsonrpc2.NewConn(lifetime, NewStream(lifetime, socket), &clientHandler{client: c, ready: ready})
+	c.conn = jsonrpc2.NewConn(lifetime, stream(lifetime), &clientHandler{client: c, ready: ready})
 	select {
 	case c.info = <-ready:
 		c.gate = make(chan struct{}, maxInFlight)
@@ -71,10 +85,10 @@ func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*
 		c.Close()
 		return nil, ctx.Err()
 	case <-c.conn.DisconnectNotify():
-		stop()
+		c.Close()
 		return nil, errNoReady
 	case <-time.After(messageTimeout):
-		stop()
+		c.Close()
 		return nil, errNoReady
 	}
 	go func() {
@@ -82,7 +96,9 @@ func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*
 		c.Close()
 	}()
 	// The socket reader answers pongs while the heartbeat waits for a reply.
-	go heartbeat(lifetime, socket, c.Close)
+	if startHeartbeat != nil {
+		startHeartbeat(lifetime, c.Close)
+	}
 	return c, nil
 }
 

@@ -7,9 +7,9 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 // Handlers supply the services for session tools.
@@ -252,12 +252,14 @@ func updateTool(botID string, cli engine.CLITools, update func(context.Context, 
 	})
 	cliTool := engine.NewContextJSONTool(name, description, parameters, update != nil, update)
 	native := &durable.ToolRegistration{
-		Name: name, Description: description, Parameters: parameters, Replay: durable.ReplaySafe,
+		Name: name, Description: description, Parameters: parameters,
+
+		Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			if update == nil {
 				return durable.ToolExecutionResult{}, errors.New("session service is unavailable")
 			}
-			args, err := durable.FromJsonValue[UpdateArgs](raw)
+			args, err := durable.FromJSONValue[UpdateArgs](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}

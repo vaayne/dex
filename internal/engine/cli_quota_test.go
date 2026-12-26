@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
+	"github.com/vaayne/dex/internal/durable/env/node"
 
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -63,7 +63,7 @@ func newCLIRunner(t *testing.T, loginPath string) *runner.Manager {
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		_ = outbound.ServeWithInfo(context.WithoutCancel(t.Context()), socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}), outbound.Ready{CLIHostKey: "remote-host"}, loginPath)
+		_ = outbound.ServeWithInfo(context.WithoutCancel(t.Context()), socket, node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: work}), outbound.Ready{CLIHostKey: "remote-host"}, loginPath)
 	}()
 	t.Cleanup(func() {
 		_ = socket.CloseNow()

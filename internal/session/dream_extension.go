@@ -5,7 +5,7 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 // DreamMessageRequest selects one field and a rune offset in a dream record.

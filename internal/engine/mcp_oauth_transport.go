@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/mcp/oauth"
+	"github.com/vaayne/dex/internal/mcp/oauth"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -84,7 +84,7 @@ func (c *mcpOAuthConnection) token(ctx context.Context, rejected, challenge stri
 		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
 		options, err := g.tokenOptions(ctx, c.entry, c.vault)
-		var tokens *oauth.OAuthTokens
+		var tokens *oauth.Tokens
 		if err == nil {
 			tokens, err = oauth.RefreshAuthorization(ctx, g.Metadata.Issuer, oauth.RefreshAuthorizationOptions{TokenRequestOptions: options, RefreshToken: g.Tokens.RefreshToken})
 		}
@@ -98,7 +98,7 @@ func (c *mcpOAuthConnection) token(ctx context.Context, rejected, challenge stri
 			c.remember(g)
 			return tokens.AccessToken, nil
 		}
-		e, isOAuth := errors.AsType[*oauth.OAuthError](err)
+		e, isOAuth := errors.AsType[*oauth.Error](err)
 		_, missingSecret := errors.AsType[*vault.MissingError](err)
 		if !missingSecret && (!isOAuth || !terminalMCPRefreshError(e.Code)) {
 			return "", &privateError{message: "MCP token refresh failed; try again", cause: err}

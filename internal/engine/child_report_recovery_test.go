@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
-	storage "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
+	"github.com/vaayne/dex/internal/ai"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
+	storage "github.com/vaayne/dex/internal/durable/storage/sqlite/node"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/vault/vaulttest"
@@ -69,7 +69,7 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			})})
 			bots.Catalog.Models.SetProvider(oldModel.Provider())
 			reached := make(chan string, 1)
-			park := func(ctx context.Context, id durable.TaskId) error {
+			park := func(ctx context.Context, id durable.TaskID) error {
 				reached <- fmt.Sprintf("report:%s/%d", botID, id)
 				<-ctx.Done()
 				return ctx.Err()
@@ -77,18 +77,18 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			interrupted := &durable.Extension{Name: "child-outbox", Tools: []*durable.ToolRegistration{{
 				Name: "session_report", Description: "Report to the direct parent.", Replay: durable.ReplaySafe,
 				Parameters: map[string]any{"type": "object", "required": []string{"content"}, "properties": map[string]any{"content": map[string]any{"type": "string"}, "final": map[string]any{"type": "boolean"}}},
-				Execute: func(ctx context.Context, _ any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+				Execute: func(ctx context.Context, _ any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 					if cut == "after report commit" {
-						if _, err := report(ctx, engine.TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: request, RunInputIDs: []string{request}, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}, session.ReportParentArgs{Content: content}); err != nil {
+						if _, err := report(ctx, engine.TaskContext{BotID: botID, ConversationID: int64(api.ConversationID()), SourceRequestID: request, RunInputIDs: []string{request}, Key: fmt.Sprintf("%s/%d", botID, api.TaskID())}, session.ReportParentArgs{Content: content}); err != nil {
 							return durable.ToolExecutionResult{}, err
 						}
 					}
-					return durable.ToolExecutionResult{}, park(ctx, api.TaskId())
+					return durable.ToolExecutionResult{}, park(ctx, api.TaskID())
 				},
 			}}}
 			if cut == "before intent" {
-				interrupted.Hooks = []durable.HookRegistration{harness.Hook(harness.ToolTask, &harness.ToolHooks{BeforeTool: func(ctx context.Context, _ harness.ToolHookCall, api harness.HookApi) (*harness.BeforeToolResult, error) {
-					return nil, park(ctx, api.TaskId())
+				interrupted.Hooks = []durable.HookRegistration{harness.Hook(harness.ToolTask, &harness.ToolHooks{BeforeTool: func(ctx context.Context, _ harness.ToolHookCall, api harness.HookAPI) (*harness.BeforeToolResult, error) {
+					return nil, park(ctx, api.TaskID())
 				}})}
 			}
 			registry := harness.CreateRegistry()
@@ -99,30 +99,30 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				t.Fatal(err)
 			}
-			store, err := storage.OpenNodeSqliteStorage(path, storage.NodeSqliteStorageOptions{})
+			store, err := storage.OpenNodeSqliteStorage(t.Context(), path, storage.SqliteStorageOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer store.Close(context.WithoutCancel(ctx))
-			old, err := harness.OpenHarness(ctx, store, harness.HarnessOptions{Registry: registry, Models: bots.Catalog.Models})
+			old, err := harness.OpenHarness(ctx, store, harness.Options{Registry: registry, Models: bots.Catalog.Models})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer old.Close(context.WithoutCancel(ctx))
-			change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: "upgrade", ModelId: "script"}), Extensions: harness.SetTo(harness.ExtensionChange{List: []*durable.Extension{interrupted}})}
+			change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: "upgrade", ModelID: "script"}), Extensions: harness.SetTo(harness.ExtensionChange{List: []*durable.Extension{interrupted}})}
 			conv, err := old.CreateConversation(ctx, harness.ConversationCreateOptions{Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless}, Agent: &change})
 			if err != nil {
 				t.Fatal(err)
 			}
-			ref := engine.Ref{BotID: botID, ID: int64(conv.Id())}
+			ref := engine.Ref{BotID: botID, ID: int64(conv.ID())}
 			if err := q.SetExecution(ctx, sqlc.SetExecutionParams{ID: child.ID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}}); err != nil {
 				t.Fatal(err)
 			}
-			data, err := durable.ToJsonValue(map[string]any{"requestId": request, "kind": "message", "origin": "web"})
+			data, err := durable.ToJSONValue(map[string]any{"requestId": request, "kind": "message", "origin": "web"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := conv.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeInput, RequestId: new(request), Content: ai.UserText("Report the result."), InputEntry: &durable.InputEntry{Kind: "dex.user", Data: data}}); err != nil {
+			if _, err := conv.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeInput, RequestID: new(request), Content: ai.UserText("Report the result."), InputEntry: &durable.InputEntry{Kind: "dex.user", Data: data}}); err != nil {
 				t.Fatal(err)
 			}
 			var reportID string

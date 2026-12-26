@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/env/node"
+	"github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/durable/env/node"
 )
 
 func TestUserRunnerBashUsesLoginPathWithoutZsh(t *testing.T) {
@@ -143,7 +143,7 @@ func TestUserRunnerKeepsServicePathWhenLoginIsUnavailable(t *testing.T) {
 	}
 }
 
-func runRunnerBash(t *testing.T, executionOpts node.NodeExecutionEnvOptions, opts env.ShellExecOptions, command string) {
+func runRunnerBash(t *testing.T, executionOpts node.ExecutionEnvOptions, opts env.ShellExecOptions, command string) {
 	t.Helper()
 	execution := node.NewNodeExecutionEnv(executionOpts)
 	t.Cleanup(func() { _ = execution.Cleanup(context.Background()) })

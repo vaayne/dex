@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 func TestUserBoardWakeSharesFollowUpWithoutChangingOriginGuards(t *testing.T) {
@@ -99,8 +99,8 @@ func TestUserBoardWakeSharesFollowUpWithoutChangingOriginGuards(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id := durable.EntryId(mark.EntryID)
-			page, err := conv.Entries(t.Context(), durable.EntryQuery{MinEntryId: &id, MaxEntryId: &id}, 1, nil)
+			id := durable.EntryID(mark.EntryID)
+			page, err := conv.Entries(t.Context(), durable.EntryQuery{MinEntryID: &id, MaxEntryID: &id}, 1, nil)
 			if err != nil || len(page.Items) != 1 {
 				t.Fatalf("native Task wake entry: count=%d err=%v", len(page.Items), err)
 			}

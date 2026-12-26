@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 func TestUserStopKeepsQueuedMetadataAcrossRecovery(t *testing.T) {

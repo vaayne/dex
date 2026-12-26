@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 	"github.com/vaayne/dex/internal/vault"
 )
 

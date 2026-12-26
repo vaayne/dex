@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 // ErrStaleRunTarget means Stop did not cancel the selected foreground task.
@@ -20,32 +20,33 @@ func runTargetPrefix(ref Ref) string {
 	return ref.BotID + "/" + strconv.FormatInt(ref.ID, 10) + "/"
 }
 
-func runTargetID(ref Ref, target string) (durable.TaskId, error) {
+func runTargetID(ref Ref, target string) (durable.TaskID, error) {
 	raw, ok := strings.CutPrefix(target, runTargetPrefix(ref))
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if !ok || err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
 		return 0, ErrStaleRunTarget
 	}
-	return durable.TaskId(id), nil
+	return durable.TaskID(id), nil
 }
 
-func liveState(tx durable.Tx, ref durable.ConversationId) (*harness.LiveState, error) {
+func liveState(tx durable.Tx, ref durable.ConversationID) (*harness.LiveState, error) {
 	doc, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, ref)
 	if err != nil {
 		return nil, err
 	}
-	return durable.DecodeDoc[harness.LiveState](doc.Snapshot())
+	value, err := durable.DecodeDoc[harness.LiveState](doc.Snapshot())
+	return &value, err
 }
 
-func isCurrentRun(ctx context.Context, c harness.Conversation, id durable.TaskId) (bool, error) {
+func isCurrentRun(ctx context.Context, c harness.Conversation, id durable.TaskID) (bool, error) {
 	var current bool
 	_, err := c.Commit(ctx, func(tx durable.Tx) (any, error) {
-		live, err := liveState(tx, c.Id())
-		if err != nil || live.Run == nil || live.Run.TaskId != id {
+		live, err := liveState(tx, c.ID())
+		if err != nil || live.Run == nil || live.Run.TaskID != id {
 			return nil, err
 		}
 		task, err := tx.Task(id)
-		current = err == nil && task != nil && task.ConversationId == c.Id() && task.State.Status != durable.TaskTerminal
+		current = err == nil && task != nil && task.ConversationID == c.ID() && task.State.Status != durable.TaskTerminal
 		return nil, err
 	})
 	return current, err
@@ -107,7 +108,7 @@ func (a *Bots) StopTask(ctx context.Context, ref Ref, target string) (resultErr 
 	return a.stopTask(ctx, ref, c, id)
 }
 
-func traceTaskStop(ctx context.Context, ref Ref, id durable.TaskId) func(error) {
+func traceTaskStop(ctx context.Context, ref Ref, id durable.TaskID) func(error) {
 	trace := slog.With("agent", ref.BotID, "native_conversation_id", ref.ID, "native_task_id", id)
 	started := time.Now()
 	trace.InfoContext(ctx, "session stop", "phase", "stop_attempt")
@@ -128,7 +129,7 @@ func traceTaskStop(ctx context.Context, ref Ref, id durable.TaskId) func(error) 
 	}
 }
 
-func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id durable.TaskId) error {
+func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id durable.TaskID) error {
 	h, err := a.harness(ctx, ref.BotID)
 	if err != nil {
 		return err
@@ -150,7 +151,7 @@ func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id
 	if err != nil {
 		return err
 	}
-	if task == nil || task.ConversationId != c.Id() {
+	if task == nil || task.ConversationID != c.ID() {
 		return ErrStaleRunTarget
 	}
 	if task.State.Status != durable.TaskTerminal {
@@ -171,7 +172,7 @@ func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id
 	// Continue admits that boundary, without another user entry. Check idle + queued in
 	// the same transaction, so retry after a crash cannot start a second run.
 	_, err = c.Commit(ctx, func(tx durable.Tx) (any, error) {
-		live, err := liveState(tx, c.Id())
+		live, err := liveState(tx, c.ID())
 		if err != nil || live.Run != nil {
 			return nil, err
 		}
@@ -180,10 +181,10 @@ func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id
 				"agent", ref.BotID, "native_conversation_id", ref.ID, "native_task_id", id)
 			return nil, nil
 		}
-		if live.RunFailure.TaskId != id {
+		if live.RunFailure.TaskID != id {
 			return nil, nil
 		}
-		doc, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, c.Id())
+		doc, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, c.ID())
 		if err != nil {
 			return nil, err
 		}
@@ -194,7 +195,7 @@ func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id
 		for _, item := range inbox.Items {
 			if item.Mode == harness.InboxFollowUp || item.Mode == harness.InboxSteer {
 				request := stopResumePrefix + strconv.FormatInt(int64(id), 10)
-				_, err = c.Admit(tx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &request})
+				_, err = c.Admit(tx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestID: &request})
 				return nil, err
 			}
 		}

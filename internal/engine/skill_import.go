@@ -11,20 +11,20 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	"github.com/vaayne/dex/internal/durable"
+
+	durableenv "github.com/vaayne/dex/internal/durable/env"
 )
 
 func (a *botExtensions) skillImportTool() *durable.ToolRegistration {
 	return &durable.ToolRegistration{
-		Name:        "skill_import",
-		Description: "Copy one skill directory from this environment into the dex or bot store. The destination must not exist.",
-		Parameters: skillObject([]string{"path", "level"}, map[string]any{
+		Name: "skill_import", Description: "Copy one skill directory from this environment into the dex or bot store. The destination must not exist.", Parameters: skillObject([]string{"path", "level"}, map[string]any{
 			"path": skillString, "name": skillString, "level": map[string]any{"type": "string", "enum": []string{"dex", "agent"}},
 		}),
+
 		StructuredOutputSchema: skillPathSchema(),
-		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-			args, err := durable.FromJsonValue[struct {
+		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			args, err := durable.FromJSONValue[struct {
 				Path  string `json:"path"`
 				Level string `json:"level"`
 				Name  string `json:"name"`

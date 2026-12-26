@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 func coreEngine(t *testing.T, config Config) *Bots {

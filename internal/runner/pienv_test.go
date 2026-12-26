@@ -3,15 +3,14 @@ package runner_test
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/runnertest"
 )
@@ -60,7 +59,7 @@ func TestUserPiEnvManagerConnectsWithTOFUAndRejectsChangedHostKey(t *testing.T) 
 		t.Fatalf("probe=%+v err=%v", probe, err)
 	}
 
-	// Open creates per-bot workspace and runs remote commands over PiG/env.
+	// Open creates per-bot workspace and runs remote commands over the Runner protocol.
 	h, err := mgr.Open(t.Context(), "bot-ssh", "")
 	if err != nil {
 		t.Fatal(err)
@@ -377,9 +376,6 @@ func TestUserPiEnvOpenFailsWhenDexStopsDuringTheFirstConnect(t *testing.T) {
 }
 
 func TestUserPiEnvBuildsDaemonOutsideModuleCheckout(t *testing.T) {
-	// Ensure PiG's own pi-env module pins are cached before disabling GOPROXY;
-	// Dex's go.mod may pin newer transitive versions than PiG's go.mod.
-	prewarmPiEnvDeps(t)
 	// Given a standalone dex process running in a directory without go.mod (like launchd/systemd WorkingDirectory=$HOME),
 	// a relative DataDir (like DEX_DATA_DIR=.local/dev-data), and no network access to sum.golang.org.
 	t.Chdir(t.TempDir())
@@ -421,22 +417,76 @@ func TestUserPiEnvBuildsDaemonOutsideModuleCheckout(t *testing.T) {
 	}
 }
 
-func prewarmPiEnvDeps(t *testing.T) {
-	t.Helper()
-	goBin, err := exec.LookPath("go")
+func TestUserPiEnvRealExecCancelAndFileOps(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	sshFix := runnertest.NewFakeSSH(t)
+
+	conn, err := db.Open(t.Context(), filepath.Join(dataDir, "control.sqlite"))
 	if err != nil {
-		t.Fatalf("look up go: %v", err)
+		t.Fatal(err)
 	}
-	dirCmd := exec.CommandContext(t.Context(), goBin, "list", "-m", "-f", "{{.Dir}}", "github.com/Pi-in-Go/PiG")
-	dirOut, err := dirCmd.CombinedOutput()
+	t.Cleanup(func() { _ = conn.Close() })
+	q := sqlc.New(conn)
+
+	now := time.Now().UnixMilli()
+	if _, err := q.CreateRunner(t.Context(), sqlc.CreateRunnerParams{
+		ID: "env-ops", Name: "Ops SSH", Kind: string(runner.KindSSH),
+		Config: `{"host":"ops.internal","loginShell":false}`, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateBot(t.Context(), sqlc.CreateBotParams{
+		ID: "bot-ops", Name: "Ops Bot", ThinkingLevel: "off", RunnerID: "env-ops", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := runner.NewManager(runner.ManagerConfig{DataDir: dataDir, Queries: q, SSHProgram: sshFix.SSHProgram})
+	t.Cleanup(func() { _ = mgr.Close(context.Background()) })
+
+	h, err := mgr.Open(t.Context(), "bot-ops", "")
 	if err != nil {
-		t.Fatalf("locate PiG module: %v: %s", err, strings.TrimSpace(string(dirOut)))
+		t.Fatal(err)
 	}
-	pigDir := strings.TrimSpace(string(dirOut))
-	listCmd := exec.CommandContext(t.Context(), goBin, "list", "-mod=readonly", "-deps", "./env/cmd/pi-env")
-	listCmd.Dir = pigDir
-	listCmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
-	if out, err := listCmd.CombinedOutput(); err != nil {
-		t.Fatalf("prewarm pi-env deps in %s: %v: %s", pigDir, err, strings.TrimSpace(string(out)))
+	defer func() { _ = h.Close(context.Background()) }()
+
+	env, err := h.Env(t.Context(), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// File write, read, list, remove over the deployed dex-ssh-env binary.
+	target := filepath.Join(h.Workspace(), "hello.txt")
+	if err := env.WriteFile(t.Context(), target, []byte("from-ssh")); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	text, err := env.ReadTextFile(t.Context(), target)
+	if err != nil || text != "from-ssh" {
+		t.Fatalf("ReadTextFile text=%q err=%v", text, err)
+	}
+	entries, err := env.ListDir(t.Context(), h.Workspace())
+	if err != nil || len(entries) != 1 || entries[0].Name != "hello.txt" {
+		t.Fatalf("ListDir entries=%+v err=%v", entries, err)
+	}
+	if err := env.Remove(t.Context(), target, nil); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+
+	// Cancel a long-running remote command and verify subsequent exec still succeeds.
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		cancel()
+	}()
+	if _, err := env.Exec(cancelCtx, "sleep 30", nil); err == nil {
+		t.Fatal("expected canceled exec to fail")
+	}
+	var out strings.Builder
+	res, err := env.Exec(t.Context(), `printf "still-alive"`, &durableenv.ShellExecOptions{
+		OnOutput: func(_ context.Context, text string, _ durableenv.ShellOutputInfo) { out.WriteString(text) },
+	})
+	if err != nil || res.ExitCode != 0 || out.String() != "still-alive" {
+		t.Fatalf("post-cancel exec res=%+v err=%v out=%q", res, err, out.String())
 	}
 }

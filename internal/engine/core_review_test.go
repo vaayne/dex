@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 	"github.com/vaayne/dex/internal/mcptest"
 )
 
@@ -98,7 +98,7 @@ func TestUserStopDuringMaintenanceDoesNotResumeUnopenedExecution(t *testing.T) {
 	if len(reopened.resources) != 0 {
 		t.Fatal("Stop opened a Harness during maintenance")
 	}
-	if !reopened.recovering[ref.BotID][durable.ConversationId(ref.ID)] {
+	if !reopened.recovering[ref.BotID][durable.ConversationID(ref.ID)] {
 		t.Fatal("Stop must isolate stored work before opening can resume")
 	}
 	reopened.Resume()

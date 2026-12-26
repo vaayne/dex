@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 )
@@ -134,22 +134,32 @@ func TaskDeliveryTools() *Extension {
 // Keep automation_report registered while a follow-up enters the queue.
 // Hide its declaration based on the input that started the active generation.
 func automationReportPrompt(store durable.Storage) *Extension {
+	isNonAutomationRun := func(ctx context.Context, api harness.HookAPI, taskID durable.TaskID) (bool, error) {
+		live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationID())
+		if err != nil || live == nil || live.Run == nil || len(live.Run.Inputs) == 0 {
+			return false, err
+		}
+		if taskID != 0 && live.Run.TaskID != taskID {
+			return false, nil
+		}
+		sub, err := store.Submission(ctx, live.Run.Inputs[0])
+		if err != nil {
+			return false, err
+		}
+		if sub != nil && sub.Entry != nil {
+			entry, err := api.Entry(ctx, *sub.Entry)
+			if err != nil || (entry != nil && metadata(entry.Data).Origin == "automation") {
+				return false, err
+			}
+		}
+		return true, nil
+	}
 	return &Extension{Name: "automation-report-prompt", Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
-			BeforeRequest: func(ctx context.Context, req harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
-				live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationId())
-				if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) == 0 {
+			BeforeRequest: func(ctx context.Context, req harness.GenerationRequest, api harness.HookAPI) (*harness.GenerationRequest, error) {
+				hide, err := isNonAutomationRun(ctx, api, api.TaskID())
+				if err != nil || !hide {
 					return nil, err
-				}
-				sub, err := store.Submission(ctx, live.Run.Inputs[0])
-				if err != nil {
-					return nil, err
-				}
-				if sub != nil && sub.Entry != nil {
-					entry, err := api.Entry(ctx, *sub.Entry)
-					if err != nil || (entry != nil && metadata(entry.Data).Origin == "automation") {
-						return nil, err
-					}
 				}
 				for i, message := range req.Messages {
 					system, ok := message.(ai.SystemMessage)
@@ -163,6 +173,25 @@ func automationReportPrompt(store durable.Storage) *Extension {
 					}
 				}
 				return &req, nil
+			},
+		}),
+		harness.Hook(harness.ToolTask, &harness.ToolHooks{
+			AfterTool: func(ctx context.Context, call harness.ToolHookCall, result durable.ToolExecutionResult, api harness.HookAPI) (*durable.ToolExecutionResult, error) {
+				if call.Name != "automation_report" || result.IsError == nil || !*result.IsError {
+					return nil, nil
+				}
+				isUnavailable := slices.ContainsFunc(result.Diagnostics, func(d durable.ToolDiagnostic) bool {
+					return d.Code == "tool_unavailable"
+				})
+				if !isUnavailable {
+					return nil, nil
+				}
+				hide, err := isNonAutomationRun(ctx, api, 0)
+				if err != nil || !hide {
+					return nil, err
+				}
+				denied := harness.Error("automation_report", "automation_report is only available during an Automation run")
+				return &denied, nil
 			},
 		}),
 	}}
@@ -231,7 +260,9 @@ func eventReportTools() harness.AgentChange {
 	}
 	tools := make([]*durable.ToolRegistration, 0, len(names))
 	for _, name := range names {
-		tools = append(tools, &durable.ToolRegistration{Name: name})
+		tools = append(tools, &durable.ToolRegistration{
+			Name: name,
+		})
 	}
 	return harness.AgentChange{
 		Extensions: harness.SetTo(harness.ExtensionChange{List: extensions}),

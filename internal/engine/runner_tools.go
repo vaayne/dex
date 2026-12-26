@@ -9,11 +9,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/chord/output"
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/chord/output"
+	"github.com/vaayne/dex/internal/durable"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/durable/harness"
 	"github.com/vaayne/dex/internal/runner"
 )
 
@@ -44,7 +44,7 @@ func runnerCodingTools(cli CLITools, envs *environments, base *durable.Extension
 			cli.ExposeSection(&durable.PromptSection{
 				Key: "runner-tools",
 				Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
-					name, id := envs.currentRunner(ctx, int64(input.ConversationId))
+					name, id := envs.currentRunner(ctx, int64(input.ConversationID))
 					project, connected := CLIProjectForTool(ctx)
 					if project.Remote {
 						return new(fmt.Sprintf("Your workdir is on Runner %s at %q. Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. Omit runnerId to start in the workdir."+
@@ -77,7 +77,7 @@ func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration
 		OutputLimits:           base.OutputLimits,
 		StructuredOutputSchema: base.StructuredOutputSchema,
 		PrepareArguments: func(raw any) (any, error) {
-			args, err := durable.FromJsonValue[map[string]any](raw)
+			args, err := durable.FromJSONValue[map[string]any](raw)
 			if err != nil || args == nil {
 				return raw, nil //nolint:nilerr // Schema validation reports malformed arguments.
 			}
@@ -91,8 +91,8 @@ func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration
 			}
 			return prepared, nil
 		},
-		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-			args, err := durable.FromJsonValue[map[string]any](raw)
+		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+			args, err := durable.FromJSONValue[map[string]any](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -111,7 +111,7 @@ func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration
 				return durable.ToolExecutionResult{}, err
 			}
 			ctx = context.WithValue(ctx, toolSessionEnvKey{}, target)
-			return base.Execute(ctx, args, runnerEnvAPI{ToolExecutionApi: api, env: env})
+			return base.Execute(ctx, args, runnerEnvAPI{ToolExecutionAPI: api, env: env})
 		},
 	}
 	reg.Name, reg.Description, reg.Parameters = name, description, schema
@@ -125,7 +125,7 @@ func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration
 
 // runnerEnvAPI changes only the environment of a tool call.
 type runnerEnvAPI struct {
-	durable.ToolExecutionApi
+	durable.ToolExecutionAPI
 	env durableenv.ExecutionEnv
 }
 
@@ -149,7 +149,7 @@ func prepareRunnerArgs(base *durable.ToolRegistration, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
-	return durable.FromJsonValue[map[string]any](prepared)
+	return durable.FromJSONValue[map[string]any](prepared)
 }
 
 // executeRunnerToolForCLI runs the base tool outside a Harness call. The result keeps images and
@@ -232,11 +232,11 @@ func (e *environments) describeRunner(ctx context.Context, ref string) (name, id
 }
 
 type runnerToolAPI struct {
-	durable.ToolExecutionApi
+	durable.ToolExecutionAPI
 	env         durableenv.ExecutionEnv
 	window      *durableenv.ShellOutputWindow
 	mu          sync.Mutex
-	output      *output.OutputBuffer
+	output      *output.Buffer
 	diagnostics []durable.ToolDiagnostic
 }
 
@@ -266,9 +266,9 @@ func (a *runnerToolAPI) Agent(context.Context) (durable.Agent, error) {
 func (a *runnerToolAPI) Output(chunk any, skipped ...durableenv.ShellOutputSkip) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var skip *output.OutputSkip
+	var skip *output.Skip
 	if len(skipped) > 0 {
-		s := output.OutputSkip(skipped[0])
+		s := output.Skip(skipped[0])
 		skip = &s
 	}
 	_, _ = a.output.Push(chunk, skip)

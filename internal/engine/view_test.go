@@ -6,10 +6,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/chord/delta"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/chord/delta"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 func transcriptAssistant(text string) ai.AssistantMessage {
@@ -17,7 +17,7 @@ func transcriptAssistant(text string) ai.AssistantMessage {
 }
 
 func transcriptEntry(id int64, kind string, msg ai.Message, data any) durable.EntryRecord {
-	e := durable.EntryRecord{Id: durable.EntryId(id), Kind: kind, Data: data}
+	e := durable.EntryRecord{ID: durable.EntryID(id), Kind: kind, Data: data}
 	if msg != nil {
 		e.Model = []ai.Message{msg}
 	}
@@ -74,7 +74,7 @@ func TestUserTranscriptToolEndBeforeResult(t *testing.T) {
 		t.Fatal(got)
 	}
 	// When the slot ends without an entry, the item displays the retained output as failed.
-	p.live.Tools = []harness.ToolSlot{{CallId: "call", Status: harness.ToolSlotDone, Output: new("a.txt\n")}}
+	p.live.Tools = []harness.ToolSlot{{CallID: "call", Status: harness.ToolSlotDone, Output: new("a.txt\n")}}
 	ended := p.event()
 	if got := ended.Items[0]; got.Status != "error" || got.Output != "a.txt\n" {
 		t.Fatalf("ended = %#v", got)
@@ -116,7 +116,7 @@ func TestUserSeesDistinctSystemInputsInTranscripts(t *testing.T) {
 		{"board", "dex.task_wake", "task-wake:1", "private pointers", Item{Kind: "task_wake", Title: "Task wake"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			entry := transcriptEntry(1, tc.entryKind, ai.UserMessage{Content: ai.UserText(tc.content)}, delta.JsonObjectOf("requestId", tc.id))
+			entry := transcriptEntry(1, tc.entryKind, ai.UserMessage{Content: ai.UserText(tc.content)}, delta.JSONObjectOf("requestId", tc.id))
 			want := tc.want
 			want.ID, want.EntryID = tc.id, 1
 
@@ -135,9 +135,9 @@ func TestUserSeesDistinctSystemInputsInTranscripts(t *testing.T) {
 func TestUserTranscriptResetHistoryAndTaskMarkers(t *testing.T) {
 	t.Parallel()
 	// Given a reset, a durable task marker, and its answer in unordered snapshot entries.
-	reset := transcriptEntry(21, "pi.reset", nil, delta.JsonObjectOf("at", float64(7)))
-	reset.Head = new(durable.EntryId(21))
-	task := transcriptEntry(22, "dex.session_result", ai.UserMessage{Content: ai.UserText(`{"session-result":{"session":"7","title":"Inspect","turn":"task-1","outcome":"done","answer":"private report"}}`), Timestamp: 8}, delta.JsonObjectOf("requestId", "result-1", "taskId", "task-1", "taskTitle", "Inspect"))
+	reset := transcriptEntry(21, "pi.reset", nil, delta.JSONObjectOf("at", float64(7)))
+	reset.Head = new(durable.EntryID(21))
+	task := transcriptEntry(22, "dex.session_result", ai.UserMessage{Content: ai.UserText(`{"session-result":{"session":"7","title":"Inspect","turn":"task-1","outcome":"done","answer":"private report"}}`), Timestamp: 8}, delta.JSONObjectOf("requestId", "result-1", "taskId", "task-1", "taskTitle", "Inspect"))
 	answer := transcriptEntry(23, "pi.assistant", transcriptAssistant("checked"), nil)
 	p := projection{entries: []durable.EntryRecord{task, answer, reset}}
 	snapshot := p.event()
@@ -163,8 +163,8 @@ func TestUserTranscriptResetHistoryAndTaskMarkers(t *testing.T) {
 func TestUserTranscriptQueuedAndWithdrawnInputs(t *testing.T) {
 	t.Parallel()
 	// Given the native inbox carries display metadata and attachments.
-	data := delta.JsonObjectOf("requestId", "r1", "content", "look", "origin", "web", "attachments", []any{delta.JsonObjectOf("id", "u1", "name", "a.png", "size", float64(3), "mimeType", "image/png", "path", "uploads/u1/a.png")})
-	queued := harness.InboxItem{Id: 1, Mode: harness.InboxFollowUp, Entry: delta.JsonObjectOf("kind", "dex.user", "data", data)}
+	data := delta.JSONObjectOf("requestId", "r1", "content", "look", "origin", "web", "attachments", []any{delta.JSONObjectOf("id", "u1", "name", "a.png", "size", float64(3), "mimeType", "image/png", "path", "uploads/u1/a.png")})
+	queued := harness.InboxItem{ID: 1, Mode: harness.InboxFollowUp, Entry: delta.JSONObjectOf("kind", "dex.user", "data", data)}
 	p := projection{inbox: []harness.InboxItem{queued}}
 	got := p.event().Items
 	if len(got) != 1 || !got[0].Queued || got[0].Text != "look" || got[0].Origin != "web" || len(got[0].Attachments) != 1 {
@@ -275,10 +275,10 @@ func TestUserTranscriptLengthAndRunFailureRemainIndependent(t *testing.T) {
 	// Given a truncated reply, a later run fails before it can add a reply.
 	length := ai.AssistantMessage{StopReason: ai.StopReasonLength}
 	entry := transcriptEntry(1, "pi.assistant", length, nil)
-	entry.ByTaskId = new(durable.TaskId(1))
+	entry.ByTaskID = new(durable.TaskID(1))
 	p := projection{
 		entries: []durable.EntryRecord{entry},
-		live:    harness.LiveState{RunFailure: &harness.RunFailure{TaskId: 2, Reason: harness.RunNoModel}},
+		live:    harness.LiveState{RunFailure: &harness.RunFailure{TaskID: 2, Reason: harness.RunNoModel}},
 	}
 	items := p.event().Items
 	if len(items) != 2 || items[0].Kind != "error" || items[0].Reason != "Output reached the token limit and was truncated." || items[0].Failure != "" ||

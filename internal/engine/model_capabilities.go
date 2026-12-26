@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/internal/ai"
 	"github.com/vaayne/dex/internal/publichttp"
 )
 

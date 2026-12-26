@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/toolsearch"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/toolsearch"
 )
 
 func toolSearchExtension() *durable.Extension {
@@ -18,7 +18,7 @@ func toolSearchExtension() *durable.Extension {
 		"limit": map[string]any{"type": "number", "description": "Maximum number of tools to return. Defaults to 8."},
 	})
 	search := tool.Execute
-	tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+	tool.Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 		bot, err := api.Agent(ctx)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
@@ -39,7 +39,7 @@ func toolSearchExtension() *durable.Extension {
 		}
 		// Use PiG's ranking without changing which tools the model receives up front.
 		bot.Deferred = candidates
-		result, err := search(ctx, args, toolSearchCatalog{ToolExecutionApi: api, bot: bot})
+		result, err := search(ctx, args, toolSearchCatalog{ToolExecutionAPI: api, bot: bot})
 		if err != nil || result.Control == nil {
 			return result, err
 		}
@@ -68,7 +68,7 @@ func toolSearchExtension() *durable.Extension {
 }
 
 type toolSearchCatalog struct {
-	durable.ToolExecutionApi
+	durable.ToolExecutionAPI
 	bot durable.Agent
 }
 

@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/codemode"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/codemode"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/event"
 	tasktools "github.com/vaayne/dex/internal/task/tools"

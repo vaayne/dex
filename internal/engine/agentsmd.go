@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	envnode "github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner"
 )
 
@@ -36,7 +36,7 @@ type agentsMDReader struct {
 }
 
 func readAgentsMDLocal(ctx context.Context, targetPath, home, confine string) agentsMD {
-	env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: filepath.Dir(targetPath)})
+	env := envnode.NewNodeExecutionEnv(envnode.ExecutionEnvOptions{Cwd: filepath.Dir(targetPath)})
 	return readAgentsMDEnv(ctx, env, targetPath, home, confine)
 }
 

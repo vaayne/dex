@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -110,7 +110,7 @@ func (m *machine) connectWithInfo(d *dex, info outbound.Ready) {
 	m.ws, m.done = ws, make(chan struct{})
 	go func(done chan struct{}) {
 		defer close(done)
-		env := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(m.state, "workspace")})
+		env := node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: filepath.Join(m.state, "workspace")})
 		if m.loginPath != "" {
 			_ = outbound.ServeWithInfo(m.t.Context(), ws, env, info, m.loginPath)
 			return

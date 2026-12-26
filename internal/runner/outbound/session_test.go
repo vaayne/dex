@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
+	"github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -156,7 +156,7 @@ func TestUserSeesUnknownResultsAndProcessesStopAfterRunnerDisconnects(t *testing
 func connect(t *testing.T) (*outbound.Client, <-chan struct{}) {
 	t.Helper()
 	return connectWith(t, func(ctx context.Context, socket *websocket.Conn, work string) {
-		_ = outbound.Serve(ctx, socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}))
+		_ = outbound.Serve(ctx, socket, node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: work}))
 	})
 }
 

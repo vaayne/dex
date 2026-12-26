@@ -9,10 +9,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/ai"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/durable"
 	"github.com/vaayne/dex/internal/engine"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/vmbudget"
@@ -100,6 +100,7 @@ func (s *Service) ToolExtensions(ctx context.Context, rt engine.ExtensionRuntime
 		}
 		registration := &durable.ToolRegistration{
 			Name: row.Name + "_" + row.ToolName, Description: tool.Description, Parameters: tool.Parameters,
+
 			Replay: durable.ReplayUnsafe, Deferred: true,
 		}
 		rt.CLITools.RegisterContext(rt.BotID, registration, false, func(ctx context.Context, c engine.TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {

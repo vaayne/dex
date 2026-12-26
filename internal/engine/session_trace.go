@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/durable"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 func sessionTraceExtension(bot string) *durable.Extension {
@@ -18,22 +18,22 @@ func sessionTraceExtension(bot string) *durable.Extension {
 	// cache of the last observed input list per conversation; misses only repeat
 	// a diagnostic and do not affect execution.
 	type stamp struct {
-		conversation durable.ConversationId
-		last         durable.SubmissionId
+		conversation durable.ConversationID
+		last         durable.SubmissionID
 		count        int
 	}
 	var seen [128]stamp
 	var mu sync.Mutex
 	return &durable.Extension{Name: "dex-session-trace", Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
-			BeforeRequest: func(ctx context.Context, _ harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
+			BeforeRequest: func(ctx context.Context, _ harness.GenerationRequest, api harness.HookAPI) (*harness.GenerationRequest, error) {
 				// The hook runs in the generation task, not in the admission commit.
 				// It precedes provider dispatch. It must not change execution on read failure.
-				live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationId())
-				if err == nil && live != nil && live.Run != nil && live.Run.TaskId == api.TaskId() && len(live.Run.Inputs) != 0 {
+				live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationID())
+				if err == nil && live != nil && live.Run != nil && live.Run.TaskID == api.TaskID() && len(live.Run.Inputs) != 0 {
 					inputs := live.Run.Inputs
-					current := stamp{api.ConversationId(), inputs[len(inputs)-1], len(inputs)}
-					slot := current.conversation & (durable.ConversationId(len(seen)) - 1)
+					current := stamp{api.ConversationID(), inputs[len(inputs)-1], len(inputs)}
+					slot := current.conversation & (durable.ConversationID(len(seen)) - 1)
 					mu.Lock()
 					alreadyLogged := seen[slot] == current
 					seen[slot] = current
@@ -42,7 +42,7 @@ func sessionTraceExtension(bot string) *durable.Extension {
 						return nil, nil
 					}
 					slog.InfoContext(ctx, "session input", "phase", "generation_started", "agent", bot, "native_namespace", namespace,
-						"native_conversation_id", api.ConversationId(), "native_task_id", api.TaskId(), "native_submission_ids", live.Run.Inputs)
+						"native_conversation_id", api.ConversationID(), "native_task_id", api.TaskID(), "native_submission_ids", live.Run.Inputs)
 				}
 				return nil, nil
 			},

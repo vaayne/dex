@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
+	durableenv "github.com/vaayne/dex/internal/durable/env"
 )
 
 // Kind identifies a bot execution environment backend.
@@ -14,7 +14,7 @@ type Kind string
 const (
 	// KindLocal runs tools and shell commands directly on the control host.
 	KindLocal Kind = "local"
-	// KindSSH runs tools and shell commands over a PiG pipe daemon connection.
+	// KindSSH runs tools and shell commands over a SSH pipe daemon connection.
 	KindSSH Kind = "ssh"
 	// KindE2B runs tools and shell commands inside an E2B sandbox.
 	KindE2B Kind = "e2b"

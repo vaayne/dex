@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/internal/durable"
 )
 
 func TestUserSeesAWarningWhenTheLoginShellFails(t *testing.T) {

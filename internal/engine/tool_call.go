@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 // TaskContext binds a tool invocation to its persisted initiating input.
@@ -36,12 +36,12 @@ type RunnerInfo struct {
 // ToolCall provides the execution context of one durable tool invocation.
 // Source lookup is explicit so each tool can keep its argument validation order.
 type ToolCall struct {
-	api   durable.ToolExecutionApi
+	api   durable.ToolExecutionAPI
 	botID string
 }
 
-func BindTool(botID string, execute func(context.Context, any, ToolCall) (durable.ToolExecutionResult, error)) func(context.Context, any, durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-	return func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+func BindTool(botID string, execute func(context.Context, any, ToolCall) (durable.ToolExecutionResult, error)) func(context.Context, any, durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+	return func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 		return execute(ctx, raw, ToolCall{api: api, botID: botID})
 	}
 }
@@ -65,7 +65,7 @@ func (c ToolCall) SetCwd(ctx context.Context, path string) error {
 		change.Cwd = harness.SetTo(path)
 	}
 	_, err := c.api.Commit(ctx, func(tx durable.Tx) (any, error) {
-		return nil, harness.Configure(tx, c.api.ConversationId(), change)
+		return nil, harness.Configure(tx, c.api.ConversationID(), change)
 	})
 	return err
 }
@@ -112,7 +112,7 @@ func NewContextTextTool[A any](name, description string, schema map[string]any, 
 		if !present {
 			return nil, errors.New("session service is unavailable")
 		}
-		args, err := durable.FromJsonValue[A](raw)
+		args, err := durable.FromJSONValue[A](raw)
 		if err != nil {
 			return nil, err
 		}
@@ -124,7 +124,7 @@ func NewContextTextTool[A any](name, description string, schema map[string]any, 
 
 // Native registers this tool with the native engine.
 func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
-	return t.native(func(ctx context.Context, api durable.ToolExecutionApi) (TaskContext, error) {
+	return t.native(func(ctx context.Context, api durable.ToolExecutionAPI) (TaskContext, error) {
 		if t.withRunInputs {
 			return toolCall(ctx, api, botID)
 		}
@@ -132,10 +132,12 @@ func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
 	})
 }
 
-func (t ContextJSONTool) native(sourceFor func(context.Context, durable.ToolExecutionApi) (TaskContext, error)) *durable.ToolRegistration {
+func (t ContextJSONTool) native(sourceFor func(context.Context, durable.ToolExecutionAPI) (TaskContext, error)) *durable.ToolRegistration {
 	return &durable.ToolRegistration{
-		Name: t.name, Description: t.description, Parameters: t.schema, Replay: durable.ReplaySafe,
-		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+		Name: t.name, Description: t.description, Parameters: t.schema,
+
+		Replay: durable.ReplaySafe,
+		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 			invoke, err := t.decode(raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
@@ -164,8 +166,8 @@ func ObjectSchema(required []string, properties map[string]any) map[string]any {
 // turnEndingCall returns the call context of a tool that ends the turn with Terminate. Native
 // Terminate ends the turn only when every call of the round asks for it. The round's tool slots are
 // saved before any tool starts, so a mixed round is visible here.
-func turnEndingCall(ctx context.Context, api durable.ToolExecutionApi, botID, tool string) (TaskContext, error) {
-	live, err := durable.Snapshot[harness.LiveState](ctx, api, harness.LiveDoc, api.ConversationId())
+func turnEndingCall(ctx context.Context, api durable.ToolExecutionAPI, botID, tool string) (TaskContext, error) {
+	live, err := durable.Snapshot[harness.LiveState](ctx, api, harness.LiveDoc, api.ConversationID())
 	if err != nil {
 		return TaskContext{}, err
 	}
@@ -177,10 +179,10 @@ func turnEndingCall(ctx context.Context, api durable.ToolExecutionApi, botID, to
 
 // callAPI is the part of a tool call API that names the call.
 type callAPI interface {
-	TaskId() durable.TaskId
-	ConversationId() durable.ConversationId
-	Memo(ctx context.Context, name string) (durable.JsonValue, bool, error)
-	MemoCandidate(ctx context.Context, name string, candidate durable.JsonValue) (durable.JsonValue, error)
+	TaskID() durable.TaskID
+	ConversationID() durable.ConversationID
+	Memo(ctx context.Context, name string) (durable.JSONValue, bool, error)
+	MemoCandidate(ctx context.Context, name string, candidate durable.JSONValue) (durable.JSONValue, error)
 	Commit(ctx context.Context, change func(tx durable.Tx) (any, error), options ...durable.CommitOptions) (any, error)
 }
 
@@ -189,7 +191,7 @@ func sourceContext(ctx context.Context, api callAPI, botID string) (TaskContext,
 	if err != nil {
 		return TaskContext{}, err
 	}
-	return TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: id, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}, nil
+	return TaskContext{BotID: botID, ConversationID: int64(api.ConversationID()), SourceRequestID: id, Key: fmt.Sprintf("%s/%d", botID, api.TaskID())}, nil
 }
 
 // Only tools that affect the whole run need its membership in addition to the pinned source.
@@ -210,15 +212,15 @@ func toolCall(ctx context.Context, api callAPI, botID string) (TaskContext, erro
 
 func runInputRequestIDs(ctx context.Context, api callAPI) ([]string, error) {
 	val, err := api.Commit(ctx, func(tx durable.Tx) (any, error) {
-		liveDoc, err := tx.Doc(harness.LiveDoc, api.ConversationId())
+		liveDoc, err := durable.TxDoc(tx, harness.LiveDoc, api.ConversationID())
 		if err != nil {
 			return nil, err
 		}
-		live, err := durable.FromJsonValue[harness.LiveState](liveDoc.Snapshot())
+		live, err := durable.FromJSONValue[harness.LiveState](liveDoc.Snapshot())
 		if err != nil || live.Run == nil || len(live.Run.Inputs) == 0 {
 			return []string(nil), err
 		}
-		return inputRequestIDs(tx, api.ConversationId(), live.Run.Inputs)
+		return inputRequestIDs(tx, api.ConversationID(), live.Run.Inputs)
 	})
 	if err != nil {
 		return nil, err
@@ -229,16 +231,16 @@ func runInputRequestIDs(ctx context.Context, api callAPI) ([]string, error) {
 
 // inputRequestIDs resolves only the requested submissions, in native run order.
 // Never promote a later input when the initiating request is missing.
-func inputRequestIDs(tx durable.Tx, convID durable.ConversationId, inputs []durable.SubmissionId) ([]string, error) {
-	need := make(map[durable.SubmissionId]struct{}, len(inputs))
-	found := make(map[durable.SubmissionId]string, len(inputs))
+func inputRequestIDs(tx durable.Tx, convID durable.ConversationID, inputs []durable.SubmissionID) ([]string, error) {
+	need := make(map[durable.SubmissionID]struct{}, len(inputs))
+	found := make(map[durable.SubmissionID]string, len(inputs))
 	for _, subID := range inputs {
 		sub, err := tx.Submission(subID)
 		if err != nil {
 			return nil, err
 		}
-		if sub != nil && sub.Type == durable.SubmissionTypeContinue && sub.RequestId != nil && *sub.RequestId != "" && !strings.HasPrefix(*sub.RequestId, stopResumePrefix) {
-			found[subID] = *sub.RequestId
+		if sub != nil && sub.Type == durable.SubmissionTypeContinue && sub.RequestID != nil && *sub.RequestID != "" && !strings.HasPrefix(*sub.RequestID, stopResumePrefix) {
+			found[subID] = *sub.RequestID
 			continue
 		}
 		need[subID] = struct{}{}
@@ -246,7 +248,7 @@ func inputRequestIDs(tx durable.Tx, convID durable.ConversationId, inputs []dura
 	var cursor durable.Cursor
 	for len(need) > 0 {
 		page, err := tx.ScanEntries(durable.EntryQuery{
-			ConversationId: convID,
+			ConversationID: convID,
 			Order:          new(durable.ScanDescending),
 		}, 100, cursor)
 		if err != nil {
@@ -256,7 +258,7 @@ func inputRequestIDs(tx durable.Tx, convID durable.ConversationId, inputs []dura
 			if !isDexInputEntry(entry.Kind) {
 				continue
 			}
-			data, err := durable.FromJsonValue[struct {
+			data, err := durable.FromJSONValue[struct {
 				RequestID string `json:"requestId"`
 			}](entry.Data)
 			if err != nil {
@@ -270,9 +272,9 @@ func inputRequestIDs(tx durable.Tx, convID durable.ConversationId, inputs []dura
 				return nil, err
 			}
 			if sub != nil {
-				if _, ok := need[sub.Id]; ok {
-					found[sub.Id] = data.RequestID
-					delete(need, sub.Id)
+				if _, ok := need[sub.ID]; ok {
+					found[sub.ID] = data.RequestID
+					delete(need, sub.ID)
 					if len(need) == 0 {
 						break
 					}
@@ -307,11 +309,11 @@ func taskSource(ctx context.Context, api callAPI) (string, error) {
 		return "", errors.New("task source memo is invalid")
 	}
 	value, err := api.Commit(ctx, func(tx durable.Tx) (any, error) {
-		liveDoc, err := tx.Doc(harness.LiveDoc, api.ConversationId())
+		liveDoc, err := durable.TxDoc(tx, harness.LiveDoc, api.ConversationID())
 		if err != nil {
 			return nil, err
 		}
-		live, err := durable.FromJsonValue[harness.LiveState](liveDoc.Snapshot())
+		live, err := durable.FromJSONValue[harness.LiveState](liveDoc.Snapshot())
 		if err != nil {
 			return nil, err
 		}
@@ -319,20 +321,20 @@ func taskSource(ctx context.Context, api callAPI) (string, error) {
 			return nil, errors.New("task tool has no source run")
 		}
 		original := live.Run.Inputs[0]
-		task, err := tx.Task(api.TaskId())
+		task, err := tx.Task(api.TaskID())
 		if err != nil {
 			return nil, err
 		}
-		for task != nil && task.Id != live.Run.TaskId && task.Owner != nil {
+		for task != nil && task.ID != live.Run.TaskID && task.Owner != nil {
 			task, err = tx.Task(*task.Owner)
 			if err != nil {
 				return nil, err
 			}
 		}
-		if task == nil || task.Id != live.Run.TaskId {
+		if task == nil || task.ID != live.Run.TaskID {
 			return nil, errors.New("task tool does not belong to the source run")
 		}
-		ids, err := inputRequestIDs(tx, api.ConversationId(), []durable.SubmissionId{original})
+		ids, err := inputRequestIDs(tx, api.ConversationID(), []durable.SubmissionID{original})
 		if err != nil {
 			return nil, err
 		}

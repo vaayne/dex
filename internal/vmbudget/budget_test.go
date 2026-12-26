@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/codemode"
+	"github.com/vaayne/dex/internal/codemode"
 )
 
 func TestUserRunsFourCodemodeCallsWithFourPluginVMs(t *testing.T) {

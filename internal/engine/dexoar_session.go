@@ -13,8 +13,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/durable"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -583,13 +583,13 @@ func (a *Bots) recordCLIEntry(ctx context.Context, ref Ref, requestID, kind stri
 		return err
 	}
 	defer release()
-	data, err := durable.ToJsonValue(payload)
+	data, err := durable.ToJSONValue(payload)
 	if err != nil {
 		return err
 	}
 	sub, err := conversation.Submit(ctx, durable.SubmissionDraft{
 		Type:      durable.SubmissionTypeWrite,
-		RequestId: &requestID,
+		RequestID: &requestID,
 		Entry:     &durable.EntryDraft{Kind: kind, Data: data},
 	})
 	if err != nil {

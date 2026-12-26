@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/mcp"
-	"github.com/Pi-in-Go/PiG/mcp/oauth"
 	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/mcp"
+	"github.com/vaayne/dex/internal/mcp/oauth"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -58,8 +58,8 @@ type mcpGrant struct {
 	Resource  string                            `json:"resource"`
 	Redirect  string                            `json:"redirect"`
 	Metadata  oauth.AuthorizationServerMetadata `json:"metadata"`
-	Client    oauth.OAuthClientInformation      `json:"client"`
-	Tokens    *oauth.OAuthTokens                `json:"tokens,omitempty"`
+	Client    oauth.ClientInformation           `json:"client"`
+	Tokens    *oauth.Tokens                     `json:"tokens,omitempty"`
 	Expires   time.Time                         `json:"expires,omitzero"`
 	Scope     string                            `json:"scope,omitempty"`
 	Challenge string                            `json:"challenge,omitempty"`
@@ -98,7 +98,7 @@ func (e serverEntry) saveGrant(ctx context.Context, v *vault.Store, g *mcpGrant)
 	return nil
 }
 
-func (g *mcpGrant) saveTokens(tokens *oauth.OAuthTokens) error {
+func (g *mcpGrant) saveTokens(tokens *oauth.Tokens) error {
 	if !strings.EqualFold(tokens.TokenType, "Bearer") || tokens.AccessToken == "" || strings.ContainsAny(tokens.AccessToken, " \t\r\n") {
 		return errors.New("the OAuth provider did not return a valid Bearer token")
 	}
@@ -212,7 +212,7 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 	if method := cfg.TokenEndpointAuthMethod; method != "" && len(metadata.TokenEndpointAuthMethodsSupported) != 0 && !slices.Contains(metadata.TokenEndpointAuthMethodsSupported, method) {
 		return fail("the authorization server does not advertise the configured token endpoint auth method", nil)
 	}
-	client := oauth.OAuthClientInformation{ClientID: cfg.ClientID, TokenEndpointAuthMethod: cfg.TokenEndpointAuthMethod}
+	client := oauth.ClientInformation{ClientID: cfg.ClientID, TokenEndpointAuthMethod: cfg.TokenEndpointAuthMethod}
 	if cfg.ClientSecret != "" {
 		if _, err := entry.clientSecret(ctx, a.vault); err != nil {
 			return fail("add the OAuth client secret to the vault at the connection scope", err)
@@ -225,7 +225,7 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 		case metadata.RegistrationEndpoint == "":
 			return fail("configure a pre-registered OAuth client ID; the provider does not advertise dynamic registration", nil)
 		default:
-			registered, err := oauth.RegisterClient(ctx, issuer, oauth.RegisterClientOptions{Metadata: metadata, Fetch: fetch, Scope: requestedScope, ClientMetadata: oauth.OAuthClientMetadata{ClientName: "Dex", RedirectURIs: []string{redirect}, ResponseTypes: []string{"code"}, GrantTypes: []string{"authorization_code", "refresh_token"}, TokenEndpointAuthMethod: "none"}})
+			registered, err := oauth.RegisterClient(ctx, issuer, oauth.RegisterClientOptions{Metadata: metadata, Fetch: fetch, Scope: requestedScope, ClientMetadata: oauth.ClientMetadata{ClientName: "Dex", RedirectURIs: []string{redirect}, ResponseTypes: []string{"code"}, GrantTypes: []string{"authorization_code", "refresh_token"}, TokenEndpointAuthMethod: "none"}})
 			if err != nil {
 				return fail("MCP OAuth client registration failed", err)
 			}
@@ -326,9 +326,9 @@ func (g *mcpGrant) tokenOptions(ctx context.Context, entry serverEntry, v *vault
 	return oauth.TokenRequestOptions{Metadata: &g.Metadata, ClientInformation: client, Resource: g.Resource, Fetch: mcpOAuthFetch{resource: u}}, nil
 }
 
-func mcpOAuthChallenge(resp *http.Response) oauth.OAuthChallenge {
+func mcpOAuthChallenge(resp *http.Response) oauth.Challenge {
 	if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
-		return oauth.OAuthChallenge{}
+		return oauth.Challenge{}
 	}
 	for _, header := range resp.Header.Values("WWW-Authenticate") {
 		for _, field := range mcpAuthChallenges(header) {
@@ -337,5 +337,5 @@ func mcpOAuthChallenge(resp *http.Response) oauth.OAuthChallenge {
 			}
 		}
 	}
-	return oauth.OAuthChallenge{}
+	return oauth.Challenge{}
 }

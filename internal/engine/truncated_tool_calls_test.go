@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 func TestAnswerTextIncludesLengthNotice(t *testing.T) {
