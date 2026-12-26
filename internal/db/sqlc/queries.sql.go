@@ -768,6 +768,42 @@ func (q *Queries) GetLatestAutomationSession(ctx context.Context, automationID s
 	return i, err
 }
 
+const getLiveState = `-- name: GetLiveState :one
+SELECT c.id, c.parent_id, c.execution_id,
+    CAST(EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS busy,
+    CAST(coalesce((SELECT q.status FROM questions q
+        WHERE q.session_id = c.id AND q.status IN ('open', 'answered') ORDER BY q.rowid DESC LIMIT 1), '') AS TEXT) AS question_status
+FROM sessions c
+WHERE c.id = ? AND c.bot_id = ?
+  AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+`
+
+type GetLiveStateParams struct {
+	ID    int64  `json:"id"`
+	BotID string `json:"bot_id"`
+}
+
+type GetLiveStateRow struct {
+	ID             int64         `json:"id"`
+	ParentID       sql.NullInt64 `json:"parent_id"`
+	ExecutionID    sql.NullInt64 `json:"execution_id"`
+	Busy           int64         `json:"busy"`
+	QuestionStatus string        `json:"question_status"`
+}
+
+func (q *Queries) GetLiveState(ctx context.Context, arg GetLiveStateParams) (GetLiveStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getLiveState, arg.ID, arg.BotID)
+	var i GetLiveStateRow
+	err := row.Scan(
+		&i.ID,
+		&i.ParentID,
+		&i.ExecutionID,
+		&i.Busy,
+		&i.QuestionStatus,
+	)
+	return i, err
+}
+
 const getOnePassword = `-- name: GetOnePassword :one
 SELECT mode, connect_host, connect_token, service_account_token FROM one_password WHERE id = 1
 `
@@ -1387,6 +1423,162 @@ func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automati
 			&i.Session,
 			&i.TargetSessionID,
 			&i.NotificationTarget,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBoardAutomations = `-- name: ListBoardAutomations :many
+SELECT a.id, a.bot_id, a.name, a.enabled, a.session, a.target_session_id,
+    b.model_provider, b.model_id, b.fallback_provider, b.fallback_model_id,
+    c.id AS target_id, c.model_provider AS target_provider, c.model_id AS target_model
+FROM automations a JOIN bots b ON b.id = a.bot_id
+LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id
+    AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+ORDER BY b.created_at, b.id, a.created_at, a.id
+`
+
+type ListBoardAutomationsRow struct {
+	ID               string         `json:"id"`
+	BotID            string         `json:"bot_id"`
+	Name             string         `json:"name"`
+	Enabled          int64          `json:"enabled"`
+	Session          string         `json:"session"`
+	TargetSessionID  sql.NullInt64  `json:"target_session_id"`
+	ModelProvider    string         `json:"model_provider"`
+	ModelID          string         `json:"model_id"`
+	FallbackProvider string         `json:"fallback_provider"`
+	FallbackModelID  string         `json:"fallback_model_id"`
+	TargetID         sql.NullInt64  `json:"target_id"`
+	TargetProvider   sql.NullString `json:"target_provider"`
+	TargetModel      sql.NullString `json:"target_model"`
+}
+
+// A missing or inaccessible target needs a new binding. Do not use its model.
+func (q *Queries) ListBoardAutomations(ctx context.Context) ([]ListBoardAutomationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardAutomations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBoardAutomationsRow{}
+	for rows.Next() {
+		var i ListBoardAutomationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.Name,
+			&i.Enabled,
+			&i.Session,
+			&i.TargetSessionID,
+			&i.ModelProvider,
+			&i.ModelID,
+			&i.FallbackProvider,
+			&i.FallbackModelID,
+			&i.TargetID,
+			&i.TargetProvider,
+			&i.TargetModel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBoardSessions = `-- name: ListBoardSessions :many
+WITH pending AS (
+    SELECT session_id, min(admitted_at) AS started
+    FROM submissions WHERE status = 'pending' GROUP BY session_id
+)
+SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.seen_at,
+    c.runner_id, b.runner_id AS bot_runner_id,
+    CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
+    CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
+    CAST(max(c.created_at, coalesce((
+        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id ORDER BY x.created_at DESC LIMIT 1
+    ), c.created_at), coalesce(e.settled_at, c.created_at)) AS INTEGER) AS updated_at,
+    e.status AS last_status, e.reason AS last_reason, e.settled_at AS last_settled_at,
+    CAST(EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id AND u.source = 'user' AND u.origin = 'web') AS INTEGER) AS has_owner_message,
+    CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = c.id LIMIT 1), '') AS TEXT) AS automation_id
+FROM sessions c
+JOIN bots b ON b.id = c.bot_id
+LEFT JOIN pending p ON p.session_id = c.id
+LEFT JOIN submissions e ON e.id = (
+    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
+)
+WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+  AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR
+       (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR EXISTS (
+           SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
+       ))))
+ORDER BY b.created_at, b.id, c.channel_key = 'main' DESC, updated_at DESC, c.id DESC
+`
+
+type ListBoardSessionsRow struct {
+	ID              int64          `json:"id"`
+	BotID           string         `json:"bot_id"`
+	ChannelKey      string         `json:"channel_key"`
+	Title           string         `json:"title"`
+	ParentID        sql.NullInt64  `json:"parent_id"`
+	ExecutionID     sql.NullInt64  `json:"execution_id"`
+	SeenAt          int64          `json:"seen_at"`
+	RunnerID        string         `json:"runner_id"`
+	BotRunnerID     string         `json:"bot_runner_id"`
+	Busy            int64          `json:"busy"`
+	RunningSince    int64          `json:"running_since"`
+	UpdatedAt       int64          `json:"updated_at"`
+	LastStatus      sql.NullString `json:"last_status"`
+	LastReason      sql.NullString `json:"last_reason"`
+	LastSettledAt   sql.NullInt64  `json:"last_settled_at"`
+	HasOwnerMessage int64          `json:"has_owner_message"`
+	AutomationID    string         `json:"automation_id"`
+}
+
+// Read each Session under its own Bot. Keep Main first, then the order of ListSessionSummaries.
+func (q *Queries) ListBoardSessions(ctx context.Context) ([]ListBoardSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardSessions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBoardSessionsRow{}
+	for rows.Next() {
+		var i ListBoardSessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.ChannelKey,
+			&i.Title,
+			&i.ParentID,
+			&i.ExecutionID,
+			&i.SeenAt,
+			&i.RunnerID,
+			&i.BotRunnerID,
+			&i.Busy,
+			&i.RunningSince,
+			&i.UpdatedAt,
+			&i.LastStatus,
+			&i.LastReason,
+			&i.LastSettledAt,
+			&i.HasOwnerMessage,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}

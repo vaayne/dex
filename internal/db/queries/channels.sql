@@ -63,7 +63,7 @@ WITH active AS (
       AND (c.parent_id IS NOT NULL OR EXISTS (
           SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation')
       ))
-      AND EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending')
+      AND c.id IN (SELECT session_id FROM submissions WHERE status = 'pending')
     GROUP BY c.bot_id
 ), enabled AS (
     SELECT bot_id, count(*) AS automations FROM automations WHERE enabled = 1 GROUP BY bot_id

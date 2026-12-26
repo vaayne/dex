@@ -1,11 +1,14 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // Status states that the sidebar and the Board show. A Session in no state is idle.
@@ -109,4 +112,56 @@ func lastEnd(status, reason sql.NullString, at sql.NullInt64) (string, int64) {
 		return "", 0
 	}
 	return turnOutcome(status.String, reason.String), at.Int64
+}
+
+// LiveState contains only the facts a stream needs to report activity.
+type LiveState struct {
+	ID, ParentID, ExecutionID int64
+	Busy, WaitsForOwner       bool
+}
+
+func (s *Service) LiveState(ctx context.Context, botID string, id int64) (LiveState, error) {
+	r, err := s.q.GetLiveState(ctx, sqlc.GetLiveStateParams{ID: id, BotID: botID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return LiveState{}, ErrNotFound
+	}
+	if err != nil {
+		return LiveState{}, err
+	}
+	return LiveState{ID: r.ID, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Busy: r.Busy != 0, WaitsForOwner: r.QuestionStatus == "open"}, nil
+}
+
+// BoardSessions returns activity for all Bots. BotID always identifies the owner.
+func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
+	rows, err := s.q.ListBoardSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	questions, err := s.q.ListBoardQuestions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	open := make(map[int64]sqlc.Question, len(questions))
+	for _, q := range questions {
+		open[q.SessionID] = q
+	}
+	out := make([]Session, 0, len(rows))
+	for _, r := range rows {
+		if isolatedEventSession(r.ChannelKey) || r.ChannelKey != MainKey && r.AutomationID != "" && r.HasOwnerMessage == 0 {
+			continue
+		}
+		c := Session{ID: r.ID, BotID: r.BotID, ChannelKey: r.ChannelKey, Title: r.Title, ParentID: r.ParentID.Int64,
+			ExecutionID: r.ExecutionID.Int64, SeenAt: r.SeenAt, UpdatedAt: r.UpdatedAt, Busy: r.Busy != 0, RunningSince: r.RunningSince,
+			effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID), AutomationID: r.AutomationID, HasOwnerMessage: r.HasOwnerMessage != 0}
+		c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
+		if row, ok := open[c.ID]; ok && row.BotID == c.BotID {
+			q, err := questionOf(row)
+			if err != nil {
+				return nil, err
+			}
+			c.Question = &q
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }

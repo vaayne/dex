@@ -595,3 +595,52 @@ INSERT INTO one_password (id, mode, connect_host, connect_token, service_account
 VALUES (1, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET mode = excluded.mode, connect_host = excluded.connect_host,
     connect_token = excluded.connect_token, service_account_token = excluded.service_account_token;
+
+-- name: ListBoardSessions :many
+-- Read each Session under its own Bot. Keep Main first, then the order of ListSessionSummaries.
+WITH pending AS (
+    SELECT session_id, min(admitted_at) AS started
+    FROM submissions WHERE status = 'pending' GROUP BY session_id
+)
+SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.seen_at,
+    c.runner_id, b.runner_id AS bot_runner_id,
+    CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
+    CAST(coalesce(p.started, 0) AS INTEGER) AS running_since,
+    CAST(max(c.created_at, coalesce((
+        SELECT x.created_at FROM submissions x WHERE x.session_id = c.id ORDER BY x.created_at DESC LIMIT 1
+    ), c.created_at), coalesce(e.settled_at, c.created_at)) AS INTEGER) AS updated_at,
+    e.status AS last_status, e.reason AS last_reason, e.settled_at AS last_settled_at,
+    CAST(EXISTS (SELECT 1 FROM submissions u WHERE u.session_id = c.id AND u.source = 'user' AND u.origin = 'web') AS INTEGER) AS has_owner_message,
+    CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = c.id LIMIT 1), '') AS TEXT) AS automation_id
+FROM sessions c
+JOIN bots b ON b.id = c.bot_id
+LEFT JOIN pending p ON p.session_id = c.id
+LEFT JOIN submissions e ON e.id = (
+    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
+)
+WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+  AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR
+       (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR EXISTS (
+           SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
+       ))))
+ORDER BY b.created_at, b.id, c.channel_key = 'main' DESC, updated_at DESC, c.id DESC;
+
+-- name: GetLiveState :one
+SELECT c.id, c.parent_id, c.execution_id,
+    CAST(EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS busy,
+    CAST(coalesce((SELECT q.status FROM questions q
+        WHERE q.session_id = c.id AND q.status IN ('open', 'answered') ORDER BY q.rowid DESC LIMIT 1), '') AS TEXT) AS question_status
+FROM sessions c
+WHERE c.id = ? AND c.bot_id = ?
+  AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream');
+
+-- name: ListBoardAutomations :many
+-- A missing or inaccessible target needs a new binding. Do not use its model.
+SELECT a.id, a.bot_id, a.name, a.enabled, a.session, a.target_session_id,
+    b.model_provider, b.model_id, b.fallback_provider, b.fallback_model_id,
+    c.id AS target_id, c.model_provider AS target_provider, c.model_id AS target_model
+FROM automations a JOIN bots b ON b.id = a.bot_id
+LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id
+    AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+ORDER BY b.created_at, b.id, a.created_at, a.id;

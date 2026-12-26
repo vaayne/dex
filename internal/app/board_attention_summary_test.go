@@ -180,3 +180,46 @@ func TestUserSeesOpenQuestionOnBoardUntilAnswered(t *testing.T) {
 		return len(got) == 0, got
 	})
 }
+
+func TestUserSeesCurrentBoardAcrossConcurrentRefreshes(t *testing.T) {
+	t.Parallel()
+	// Given a long cross-Bot chat with two pending inputs and an older settlement.
+	d := startDex(t, t.TempDir(), "")
+	conn := sessionDB(t, d)
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := conn.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES ('other','Other','','',1);
+ INSERT INTO sessions(id,bot_id,channel_key,title,created_at,parent_id) VALUES
+ (472,'default','main','Owner',1,NULL),(473,'other','chat:child','Long chat',1,472);
+ WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1592)
+ INSERT INTO submissions(id,session_id,content,status,created_at,settled_at,admitted_at,origin,source)
+ SELECT 's'||i,473,'input',CASE WHEN i>1590 THEN 'pending' ELSE 'done' END,i,
+ CASE WHEN i<=1590 THEN i+1 END,CASE WHEN i=1591 THEN 1591 END,'web','user' FROM n;`)
+	// When several clients refresh, the child appears once under its own Bot.
+	refresh := func(t *testing.T) {
+		for range 6 {
+			t.Run("client", func(t *testing.T) {
+				t.Parallel()
+				var board api.BoardAttention
+				d.must(t, http.MethodGet, "/api/board/attention", nil, &board)
+				if len(board.Sessions) != 1 || len(board.Recent) != 1 || board.Recent[0].UpdatedAt != 1592 {
+					t.Fatalf("board = %+v", board)
+				}
+				c := board.Sessions[0]
+				if c.Id != 473 || c.BotId != "other" || c.ParentTitle == nil || *c.ParentTitle != "Main" || c.State != "running" || c.Since == nil || *c.Since != 1591 {
+					t.Fatalf("child = %+v", c)
+				}
+			})
+		}
+	}
+	t.Run("running", refresh)
+	// Then a refresh after settlement must see the change immediately.
+	exec(`UPDATE submissions SET status='done', settled_at=1593 WHERE session_id=473 AND status='pending'`)
+	if c := d.boardSession(t, 473); c != nil {
+		t.Fatalf("settled child still active: %+v", c)
+	}
+}
