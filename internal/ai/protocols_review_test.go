@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -588,4 +589,93 @@ func TestBuiltinModelThinkingLevelMappingOffline(t *testing.T) {
 			t.Fatalf("bedrock claude thinking = %#v", fields)
 		}
 	})
+}
+
+func TestBedrockAdditionalModelRequestFieldsTableDriven(t *testing.T) {
+	t.Parallel()
+	transcript := ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("hi")}}}
+	envMap := map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "fake-bearer", "AWS_REGION": "us-west-2"}
+	models := ai.BuiltinModels(ai.CreateModelsOptions{
+		AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
+	})
+	defer models.Close()
+
+	tests := []struct {
+		name     string
+		modelID  string
+		thinking ai.ThinkingLevel
+		want     map[string]any // nil means additionalModelRequestFields must be omitted
+	}{
+		{
+			name:     "openai_gpt54_minimal_maps_to_low",
+			modelID:  "openai.gpt-5.4",
+			thinking: ai.ThinkingLevelMinimal,
+			want:     map[string]any{"reasoning": map[string]any{"effort": "low"}},
+		},
+		{
+			name:     "kimi_k31_off_sends_flat_none",
+			modelID:  "global.moonshotai.kimi-k3.1",
+			thinking: ai.ThinkingLevel(ai.ThinkingOff),
+			want:     map[string]any{"reasoning_effort": "none"},
+		},
+		{
+			name:     "kimi_k31_high_sends_flat_high",
+			modelID:  "global.moonshotai.kimi-k3.1",
+			thinking: ai.ThinkingLevelHigh,
+			want:     map[string]any{"reasoning_effort": "high"},
+		},
+		{
+			name:     "nova_2_lite_high_omits_field",
+			modelID:  "us.amazon.nova-2-lite-v1:0",
+			thinking: ai.ThinkingLevelHigh,
+			want:     nil,
+		},
+		{
+			name:     "claude_sonnet_high_keeps_thinking_budget",
+			modelID:  "us.anthropic.claude-sonnet-4-6",
+			thinking: ai.ThinkingLevelHigh,
+			want:     map[string]any{"thinking": map[string]any{"type": "enabled", "budget_tokens": float64(24000)}},
+		},
+		{
+			name:     "gpt_oss_high_keeps_flat_reasoning_effort",
+			modelID:  "openai.gpt-oss-120b-1:0",
+			thinking: ai.ThinkingLevelHigh,
+			want:     map[string]any{"reasoning_effort": "high"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := models.GetModel("amazon-bedrock", tc.modelID)
+			if m == nil {
+				t.Fatalf("missing amazon-bedrock/%s", tc.modelID)
+			}
+			client, calls, getLast := newOfflineInterceptClient()
+			_ = models.StreamSimple(t.Context(), m, transcript, ai.StreamOptions{
+				Thinking: tc.thinking,
+				Fetch:    client,
+			}).Result()
+			if calls.Load() != 1 {
+				t.Fatalf("HTTP calls = %d, want 1", calls.Load())
+			}
+			_, body := getLast()
+			gotRaw, exists := body["additionalModelRequestFields"]
+			if tc.want == nil {
+				if exists {
+					t.Fatalf("additionalModelRequestFields = %#v, want omitted", gotRaw)
+				}
+				return
+			}
+			if !exists {
+				t.Fatalf("additionalModelRequestFields omitted, want %#v", tc.want)
+			}
+			got, ok := gotRaw.(map[string]any)
+			if !ok {
+				t.Fatalf("additionalModelRequestFields type = %T, want map[string]any", gotRaw)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("additionalModelRequestFields = %#v, want exact %#v", got, tc.want)
+			}
+		})
+	}
 }

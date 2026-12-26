@@ -45,10 +45,26 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 		config["temperature"] = o.Temperature
 	}
 	maxTokens := cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)
-	if model.ProviderMeta.Reasoning && o.Thinking != "" && o.Thinking != ThinkingLevel(ThinkingOff) {
+	if model.ProviderMeta.Reasoning {
 		lowerID := strings.ToLower(model.ID)
+		isClaude := strings.Contains(lowerID, "claude")
+		isGPT := strings.Contains(lowerID, "gpt-")
 		switch {
-		case strings.Contains(lowerID, "claude"):
+		case !isClaude && !isGPT:
+			// Other model families (e.g. Kimi K3, GLM, Nova, Grok): only forward a flat
+			// reasoning_effort when explicitly defined in ThinkingLevelMap (including "off").
+			level := ModelThinkingLevel(o.Thinking)
+			if level == "" {
+				level = ThinkingOff
+			}
+			if mapped, defined := model.ThinkingLevelMap[level]; defined && mapped != nil && *mapped != "" {
+				payload["additionalModelRequestFields"] = JSONObject{
+					"reasoning_effort": *mapped,
+				}
+			}
+		case o.Thinking == "" || o.Thinking == ThinkingLevel(ThinkingOff):
+			// Claude and OpenAI GPT / GPT-OSS omit additionalModelRequestFields when thinking is off/unset.
+		case isClaude:
 			if mapped, ok := resolveMappedThinking(model, o.Thinking); ok {
 				budget, adjustedMax := anthropicThinkingBudget(ThinkingLevel(mapped), maxTokens)
 				if budget > 0 {
@@ -67,8 +83,14 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 				}
 			}
 		default:
-			effort, ok := resolveMappedThinking(model, o.Thinking)
-			if !ok {
+			// OpenAI GPT models (GPT-5.x, GPT-6): prefer explicit ThinkingLevelMap entry,
+			// otherwise convert via bedrockOpenAIEffort (e.g. minimal -> low).
+			var effort string
+			if mapped, defined := model.ThinkingLevelMap[ModelThinkingLevel(o.Thinking)]; defined {
+				if mapped != nil {
+					effort = *mapped
+				}
+			} else {
 				effort = bedrockOpenAIEffort(o.Thinking)
 			}
 			if effort != "" {
