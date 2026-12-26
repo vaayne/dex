@@ -4,6 +4,9 @@ import { buttonVariants } from "./ui/button";
 import { QuotaScope } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
 import { useChangeStream } from "../lib/change-stream";
+import { scheduleWorkspaceWarmup } from "../lib/prefetch";
+import { queryClient } from "../lib/queries";
+import { preloadCoreRoutes } from "../lib/route-preload";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -136,6 +139,14 @@ export function Shell() {
 
 function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   const navigation = useNavigationModel();
+
+  useEffect(() => {
+    return scheduleWorkspaceWarmup(queryClient, {
+      preloadRoutes: () => {
+        void preloadCoreRoutes();
+      },
+    });
+  }, []);
 
   return (
     <NavigationContext.Provider value={navigation}>

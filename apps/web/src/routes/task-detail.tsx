@@ -54,6 +54,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { Textarea } from "../components/ui/textarea";
 import { useAttachments } from "../lib/attachments";
 import { BotContext } from "../lib/bot-scope";
+import { taskPreview } from "../lib/prefetch";
 import { invalidateTasks } from "../lib/change-stream";
 import {
   taskPrimaryStatus,
@@ -77,20 +78,31 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
 }
 
 export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
+  const client = useQueryClient();
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
 
   if (detail.isPending) {
-    return embedded ? (
-      <div className="p-2">
+    const preview = taskPreview(taskKey, client);
+
+    const content = (
+      <>
+        {preview ? <TaskBriefCard task={preview} /> : null}
         <Loading />
+      </>
+    );
+
+    return embedded ? (
+      <div className="space-y-5 p-2">
+        {preview ? <h2 className="text-2xl font-dex-display">{preview.title}</h2> : null}
+        {content}
       </div>
     ) : (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
-        title={taskKey}
+        title={preview?.title ?? taskKey}
       >
-        <Loading />
+        {content}
       </FramedPage>
     );
   }
@@ -108,7 +120,7 @@ export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string;
     );
   }
 
-  return <TaskWorkspace detail={detail.data} bots={bots} embedded={embedded} />;
+  return <TaskWorkspace key={taskKey} detail={detail.data} bots={bots} embedded={embedded} />;
 }
 
 function TaskWorkspace({

@@ -26,6 +26,7 @@ import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib
 import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
+import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
 import { cn } from "../lib/utils";
 import { taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
 
@@ -192,11 +193,11 @@ export function BoardPage({
           }
         />
         <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={bot ?? ""}
             onValueChange={(value) => onBotChange(value || undefined)}
           >
+            <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
             <DropdownMenuRadioItem value="">All Bots</DropdownMenuRadioItem>
             {bots.map((item) => (
               <DropdownMenuRadioItem key={item.id} value={item.id}>
@@ -697,6 +698,9 @@ function TaskRow({
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
         aria-current={selected ? "page" : undefined}
+        onPointerEnter={() => scheduleHoverPrefetch(`task:${task.key}`, () => prefetchTask(task.key))}
+        onPointerLeave={() => cancelHoverPrefetch(`task:${task.key}`)}
+        onPointerDown={() => prefetchTask(task.key)}
         onClick={(event) => onSelectTask?.(task.key, event)}
         data-board-row
         className={cn(

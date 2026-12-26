@@ -1,6 +1,7 @@
 import { useContext, type ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 import { NavigationContext } from "../lib/navigation-model";
+import { cancelHoverPrefetch, prefetchSettings, scheduleHoverPrefetch } from "../lib/prefetch";
 import { FramedPage, ShellContext } from "./page";
 
 /** The pages that belong to the whole Dex installation rather than to one Bot. */
@@ -51,6 +52,10 @@ export function SettingsPage({
                 key={to}
                 to={to}
                 aria-current={active === to ? "page" : undefined}
+                onPointerEnter={() => scheduleHoverPrefetch(`settings:${to}`, () => prefetchSettings(to))}
+                onPointerLeave={() => cancelHoverPrefetch(`settings:${to}`)}
+                onPointerDown={() => prefetchSettings(to)}
+                onFocus={() => prefetchSettings(to)}
                 className="flex min-h-9 items-center gap-2 border-b-2 border-transparent px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground dex-touch-row"
               >
                 {label}

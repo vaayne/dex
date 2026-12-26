@@ -69,6 +69,7 @@ export function Composer({
   queueOnly = false,
   stoppable,
   disabledReason,
+  sendPaused,
   pending,
   onSend,
   onStop,
@@ -90,6 +91,7 @@ export function Composer({
   queueOnly?: boolean;
   stoppable: boolean;
   disabledReason?: string;
+  sendPaused: boolean;
   pending: boolean;
   /** The mode is steer only while the bot runs. */
   onSend: (text: string, mode: SendMode) => Promise<void>;
@@ -159,7 +161,8 @@ export function Composer({
   const highlighted = options[active];
   const shownHint = hint?.for === text ? hint.text : undefined;
 
-  const canAttach = !!files && !disabledReason;
+  const writesBlocked = sendPaused || !!disabledReason;
+  const canAttach = !!files && !writesBlocked;
   const expandedSettings = !!controls && expanded;
 
   const blocked = files?.uploading
@@ -168,7 +171,7 @@ export function Composer({
       ? "Remove the files that failed"
       : "";
 
-  const canSend = (!!text.trim() || !!files?.ready.length) && !blocked && !disabledReason && !pending;
+  const canSend = (!!text.trim() || !!files?.ready.length) && !blocked && !writesBlocked && !pending;
 
   const hasDraft = !!text.trim() || !!files?.files.length;
   const hasRunMenu = stoppable && hasDraft && !command;
@@ -189,7 +192,7 @@ export function Composer({
 
   const inputLabel = running ? (queueOnly ? "Queue a message…" : "Add to this run…") : placeholder;
 
-  // A new Session can render before its stream enables the textarea. Focus once per visit.
+  // Focus once per visit. Stream changes must not move the caret.
   const focusPending = useRef(true);
   useEffect(() => {
     if (!visible) {
@@ -295,7 +298,7 @@ export function Composer({
   }
 
   async function send(modeOverride?: SendMode, fromKeyboard = false) {
-    if (expansion.current) return;
+    if (writesBlocked || expansion.current) return;
 
     if (fromKeyboard && selected && !dismissed && command?.typingName) {
       if (selectedIndex >= 0 && highlighted) return complete(highlighted);
@@ -501,7 +504,7 @@ export function Composer({
               tabIndex={-1}
               aria-hidden="true"
               onChange={(e) => {
-                files.add([...(e.target.files ?? [])]);
+                if (canAttach) files.add([...(e.target.files ?? [])]);
                 // The same file can be picked again after a remove.
                 e.target.value = "";
               }}
@@ -647,7 +650,7 @@ export function Composer({
                     ? "Run command (Enter)"
                     : blocked || sendLabel
               }
-              disabled={command ? pending : !canSend}
+              disabled={command ? writesBlocked || pending : !canSend}
               className={cn(
                 "shrink-0 rounded-xl transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:rounded-full @lg/composer:px-3",
                 // A disabled button is gray, so the accent color always means "you can send".

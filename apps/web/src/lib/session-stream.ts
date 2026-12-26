@@ -12,7 +12,13 @@ import {
 import { refreshSessions } from "./queries";
 import { checkSession } from "./session";
 import { dexTool } from "./tools";
-import { documentInBackground, isNativeThinShell, isNativeWorkspace, postNativeHost } from "./native-host";
+import {
+  documentInBackground,
+  isLocalNativeWorkspace,
+  isNativeThinShell,
+  isNativeWorkspace,
+  postNativeHost,
+} from "./native-host";
 import { sessionDetailOptions } from "./prefetch";
 import {
   deleteSessionPreview,
@@ -123,6 +129,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
       snapshotSeen = false;
       firstSnapshotForConnection = true;
       setConnection("connecting");
+      setStreamError("");
       source = new EventSource(`/api/bots/${encodeURIComponent(botId)}/sessions/${sessionId}/events`);
       source.onopen = () => {
         flushAppends();
@@ -237,10 +244,43 @@ export function useSessionStream(sessionId: number, knownMain = false) {
       };
     }
 
+    // A suspended WebView can leave a closed stream without firing an error.
+    // EventSource already retries CONNECTING streams. Leave those and live streams alone.
+    function resume(event: Event) {
+      if (
+        event.type === "dex-native-window-focus" &&
+        !(event instanceof CustomEvent && event.detail === true)
+      )
+        return;
+
+      if (document.hidden || source.readyState !== EventSource.CLOSED) return;
+
+      if (!navigator.onLine && !isLocalNativeWorkspace()) return;
+
+      connect();
+    }
+
+    function offline() {
+      if (isLocalNativeWorkspace()) return;
+      flushAppends();
+      source.close();
+      setConnection("error");
+    }
+
+    const events = new AbortController();
+    const { signal } = events;
+    window.addEventListener("offline", offline, { signal });
+    window.addEventListener("online", resume, { signal });
+    window.addEventListener("focus", resume, { signal });
+    window.addEventListener("pageshow", resume, { signal });
+    window.addEventListener("dex-native-window-focus", resume, { signal });
+    document.addEventListener("visibilitychange", resume, { signal });
     reconnect.current = connect;
     connect();
 
     return () => {
+      events.abort();
+
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
         rafId = null;
