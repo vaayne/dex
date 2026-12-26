@@ -1008,7 +1008,7 @@ export const issueRunnerCode = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
- * The models of the providers that have credentials.
+ * The selectable models. Explicit OAR groups are represented by their first member.
  */
 export const listModels = <ThrowOnError extends boolean = false>(options?: Options<ListModelsData, ThrowOnError>): RequestResult<ListModelsResponses, ListModelsErrors, ThrowOnError> => (options?.client ?? client).get<ListModelsResponses, ListModelsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

@@ -62,9 +62,11 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 	if isolatedEventSession(target.ChannelKey) {
 		return UpdateResult{}, eventScopeError()
 	}
-	config := a.apply(sessionSettings(target))
-	if updateModel {
-		if err := s.validateSettings(ctx, config); err != nil {
+	previous := sessionSettings(target)
+	config := a.apply(previous)
+	if config != previous {
+		config, err = s.resolveModelSettings(ctx, config)
+		if err != nil {
 			return UpdateResult{}, err
 		}
 	}

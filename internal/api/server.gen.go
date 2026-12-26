@@ -2588,8 +2588,14 @@ type MessageInputMode string
 
 // Model defines model for Model.
 type Model struct {
-	ContextWindow *int   `json:"contextWindow,omitempty"`
-	Id            string `json:"id"`
+	ContextWindow *int `json:"contextWindow,omitempty"`
+
+	// GroupMembers Configured account IDs whose saved references use this model choice.
+	GroupMembers *[]string `json:"groupMembers,omitempty"`
+
+	// GroupRuntime OAR runtime of the model group, if grouped.
+	GroupRuntime *string `json:"groupRuntime,omitempty"`
+	Id           string  `json:"id"`
 
 	// Input pi-ai's Model.input.
 	Input           []ModelInput `json:"input"`
@@ -4269,6 +4275,12 @@ type GetSharedSkillParams struct {
 	File *string `form:"file,omitempty" json:"file,omitempty"`
 }
 
+// ListModelsParams defines parameters for ListModels.
+type ListModelsParams struct {
+	// ExcludeProvider Exclude this account before listing choices for a replacement model.
+	ExcludeProvider *string `form:"excludeProvider,omitempty" json:"excludeProvider,omitempty"`
+}
+
 // QueryEventArchiveJSONBody defines body for QueryEventArchive for application/json ContentType.
 type QueryEventArchiveJSONBody struct {
 	Action  QueryEventArchiveJSONBodyAction `json:"action"`
@@ -5623,7 +5635,7 @@ type ServerInterface interface {
 	AcquireMaintenance(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/models)
-	ListModels(w http.ResponseWriter, r *http.Request)
+	ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams)
 
 	// (POST /api/session)
 	CreateSession(w http.ResponseWriter, r *http.Request)
@@ -9352,8 +9364,27 @@ func (siw *ServerInterfaceWrapper) AcquireMaintenance(w http.ResponseWriter, r *
 // ListModels operation middleware
 func (siw *ServerInterfaceWrapper) ListModels(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListModelsParams
+
+	// ------------- Optional query parameter "excludeProvider" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "excludeProvider", r.URL.Query(), &params.ExcludeProvider, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "excludeProvider"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "excludeProvider", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListModels(w, r)
+		siw.Handler.ListModels(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -18155,6 +18186,7 @@ func (response AcquireMaintenancedefaultJSONResponse) VisitAcquireMaintenanceRes
 }
 
 type ListModelsRequestObject struct {
+	Params ListModelsParams
 }
 
 type ListModelsResponseObject interface {
@@ -24988,8 +25020,10 @@ func (sh *strictHandler) AcquireMaintenance(w http.ResponseWriter, r *http.Reque
 }
 
 // ListModels operation middleware
-func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams) {
 	var request ListModelsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListModels(ctx, request.(ListModelsRequestObject))

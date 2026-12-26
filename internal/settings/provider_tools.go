@@ -12,6 +12,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 )
@@ -19,15 +20,16 @@ import (
 // providerToolView excludes credentials and raw discovery errors. An upstream
 // error can include request data, so only Settings exposes the diagnostic.
 type providerToolView struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	API        string `json:"api"`
-	BaseURL    string `json:"baseUrl"`
-	Command    string `json:"command"`
-	Args       string `json:"args"`
-	RunnerID   string `json:"runnerId"`
-	HasAPIKey  bool   `json:"hasApiKey"`
-	ModelCount int    `json:"modelCount"`
+	GroupRuntime string `json:"groupRuntime,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	API          string `json:"api"`
+	BaseURL      string `json:"baseUrl"`
+	Command      string `json:"command"`
+	Args         string `json:"args"`
+	RunnerID     string `json:"runnerId"`
+	HasAPIKey    bool   `json:"hasApiKey"`
+	ModelCount   int    `json:"modelCount"`
 	*providerModelMatches
 	ConfiguredModels []string                      `json:"configuredModels,omitempty"`
 	ModelConfigs     map[string]engine.ModelConfig `json:"modelConfigs,omitempty"`
@@ -36,7 +38,7 @@ type providerToolView struct {
 func toolProvider(p Provider) providerToolView {
 	return providerToolView{
 		ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL,
-		Command: p.Command, Args: p.Args, RunnerID: p.RunnerID,
+		Command: p.Command, Args: p.Args, RunnerID: p.RunnerID, GroupRuntime: p.groupRuntime,
 		HasAPIKey: p.KeySet, ModelCount: p.ModelCount,
 	}
 }
@@ -62,6 +64,7 @@ const (
 )
 
 type providerModelFilter struct {
+	Account   bool   `json:"account"`
 	Query     string `json:"query"`
 	Reasoning *bool  `json:"reasoning"`
 	Image     *bool  `json:"image"`
@@ -160,6 +163,34 @@ type providerRef struct {
 	providerModelFilter
 }
 
+// selectableProviders uses the same model projection as the Web picker.
+func selectableProviders(settings Settings) []Provider {
+	var raw []engine.ModelInfo
+	for _, p := range settings.Providers {
+		raw = append(raw, p.availableModels...)
+	}
+	models := modelChoices(settings.ProviderGroups, raw, "")
+	byProvider := make(map[string][]engine.ModelInfo)
+	for _, m := range models {
+		byProvider[m.Provider] = append(byProvider[m.Provider], m.ModelInfo)
+	}
+	out := make([]Provider, 0, len(settings.Providers))
+	for _, p := range settings.Providers {
+		i := slices.IndexFunc(settings.ProviderGroups, func(g db.ProviderGroup) bool { return slices.Contains(g.Members, p.ID) })
+		switch {
+		case i < 0:
+			out = append(out, p)
+		case settings.ProviderGroups[i].Members[0] == p.ID:
+			g := settings.ProviderGroups[i]
+			out = append(out, Provider{
+				ID: p.ID, Name: g.Runtime + " group", API: p.API, Args: g.Runtime,
+				ModelCount: len(byProvider[p.ID]), availableModels: byProvider[p.ID], groupRuntime: g.Runtime,
+			})
+		}
+	}
+	return out
+}
+
 // ProviderTools exposes the shared provider settings to native and CLI sessions.
 func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *session.Service) *engine.Extension {
 	id := map[string]any{"type": "string", "minLength": 1}
@@ -190,6 +221,7 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 		return tool
 	}
 	listProperties := map[string]any{
+		"account":   map[string]any{"type": "boolean", "description": "Show individual accounts for provider management."},
 		"query":     map[string]any{"type": "string", "description": "Case-insensitive substring of a model ID or name."},
 		"reasoning": map[string]any{"type": "boolean", "description": "Filter by reasoning support."},
 		"image":     map[string]any{"type": "boolean", "description": "Filter by image input support."},
@@ -198,7 +230,7 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 	getProperties := maps.Clone(listProperties)
 	getProperties["id"] = id
 	tools := []*durable.ToolRegistration{
-		engine.NewContextJSONTool("provider_list", "List configured provider summaries. Set query, reasoning, or image to find exact model IDs and capabilities across providers. Shows up to limit matches per provider (default 10, max 50). Results never contain apiKey.",
+		engine.NewContextJSONTool("provider_list", "List selectable providers with one entry per OAR group. Set account=true to list individual accounts. Set query, reasoning, or image to find exact model IDs and capabilities across providers. Shows up to limit matches per provider (default 10, max 50). Results never contain apiKey.",
 			engine.ObjectSchema(nil, listProperties), true, func(ctx context.Context, c engine.TaskContext, filter providerModelFilter) (providerList, error) {
 				if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
 					return providerList{}, err
@@ -207,8 +239,12 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 				if err != nil {
 					return providerList{}, err
 				}
-				out := providerList{Providers: make([]providerToolView, 0, len(settings.Providers))}
-				for _, p := range settings.Providers {
+				providers := settings.Providers
+				if !filter.Account {
+					providers = selectableProviders(settings)
+				}
+				out := providerList{Providers: make([]providerToolView, 0, len(providers))}
+				for _, p := range providers {
 					view := toolProvider(p)
 					if filter.active() {
 						view.providerModelMatches = filter.match(p.availableModels)
@@ -220,7 +256,7 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 				}
 				return out, nil
 			}).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("provider_get", "Get a configured provider by ID and see exact model IDs and capabilities. Filter by query, reasoning, or image. Shows up to limit matches (default 10, max 50) and any manual model settings. Results never contain apiKey.",
+		engine.NewContextJSONTool("provider_get", "Get selectable models by provider ID, including all models of its OAR group. Set account=true to inspect only the exact account. Filter by query, reasoning, or image. Shows up to limit matches (default 10, max 50) and manual model settings for individual accounts. Results never contain apiKey.",
 			engine.ObjectSchema([]string{"id"}, getProperties), true, func(ctx context.Context, c engine.TaskContext, a providerRef) (providerToolView, error) {
 				if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
 					return providerToolView{}, err
@@ -229,7 +265,17 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 				if err != nil {
 					return providerToolView{}, err
 				}
-				for _, p := range settings.Providers {
+				providers := settings.Providers
+				if !a.Account {
+					providers = selectableProviders(settings)
+					for _, g := range settings.ProviderGroups {
+						if slices.Contains(g.Members, a.ID) {
+							a.ID = g.Members[0]
+							break
+						}
+					}
+				}
+				for _, p := range providers {
 					if p.ID == a.ID {
 						view := toolProvider(p)
 						view.providerModelMatches = a.match(p.availableModels)

@@ -57,7 +57,6 @@ export function ProvidersPage() {
   const settings = useQuery(getSettingsOptions());
   const bots = useQuery(listBotsOptions());
   const runners = useQuery(listRunnersOptions());
-  const models = useQuery(listModelsOptions());
   const machines = runners.data?.runners ?? [];
   const discovered = useDiscoveredProviders(settings.data, machines);
   const failed = settings.error ?? bots.error;
@@ -89,7 +88,6 @@ export function ProvidersPage() {
                 <ProviderRow
                   key={provider.id}
                   provider={provider}
-                  modelCount={models.data?.models.filter((model) => model.provider === provider.id).length}
                   runnerName={machines.find((runner) => runner.id === provider.runnerId)?.name}
                   users={users.get(provider.id) ?? []}
                   onEdit={() => setDialog({ existing: provider })}
@@ -146,20 +144,18 @@ export function ProvidersPage() {
 
 function ProviderRow({
   provider: p,
-  modelCount,
   runnerName,
   users,
   onEdit,
 }: {
   provider: Provider;
-  modelCount?: number;
   runnerName?: string;
   users: Bot[];
   onEdit: () => void;
 }) {
   const { notify } = useApp();
   const isCli = p.api === "oar";
-  const count = modelCount ?? p.modelCount ?? 0;
+  const count = p.modelCount ?? 0;
 
   const subtitle = isCli
     ? `CLI · ${p.runnerId && p.runnerId !== "local" ? (runnerName ?? p.runnerId) : "Local"}`
@@ -255,10 +251,10 @@ function RemoveProvider({
   onRemoved: () => void;
 }) {
   const { notify } = useApp();
-  const models = useQuery(listModelsOptions());
+  const models = useQuery(listModelsOptions({ query: { excludeProvider: provider.id } }));
   const current = users.length > 0;
   const names = users.map((bot) => bot.name).join(", ");
-  const others = models.data?.models.filter((m) => m.provider !== provider.id) ?? [];
+  const others = models.data?.models ?? [];
   const [next, setNext] = useState("");
 
   const remove = useMutation({
@@ -344,7 +340,7 @@ function RemoveProvider({
                 <option value="">No model. Choose one later. Sending stops.</option>
                 {others.map((m) => (
                   <option key={`${m.provider}/${m.id}`} value={`${m.provider}/${m.id}`}>
-                    {m.provider} · {m.name}
+                    {m.groupRuntime ? `${m.groupRuntime} group` : m.provider} · {m.name}
                   </option>
                 ))}
               </Select>

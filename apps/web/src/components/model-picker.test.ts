@@ -1,4 +1,5 @@
 import { expect, test } from "vite-plus/test";
+import { findModel } from "../lib/bot";
 import type { Model, Settings } from "../api/generated/types.gen";
 import {
   defaultExpandedProviders,
@@ -109,4 +110,22 @@ test("opens only the active or first provider when more than three providers are
   expect(defaultExpandedProviders(providers, "B")).toEqual(["B"]);
   expect(defaultExpandedProviders(providers)).toEqual(["A"]);
   expect(defaultExpandedProviders(providers, "removed")).toEqual(["A"]);
+});
+
+test("shows one runtime group and resolves a saved member to its model", () => {
+  const saved = settings(["a", "b", "c"]);
+  saved.providerGroups = [{ runtime: "demo", members: ["a", "b"], threshold: 95 }];
+
+  const models = [
+    model("a", "shared", { groupRuntime: "demo", groupMembers: ["a", "b"] }),
+    model("a", "unique", { groupRuntime: "demo", groupMembers: ["a", "b"], name: "Unique model" }),
+    model("c", "shared"),
+  ];
+
+  expect(modelGroups(saved, models).map(({ id, name }) => [id, name])).toEqual([
+    ["c", "c"],
+    ["a", "demo group"],
+  ]);
+  expect(findModel("b", "unique", models)).toMatchObject({ label: "Unique model", ok: true });
+  expect(findModel("c", "unique", models).ok).toBe(false);
 });

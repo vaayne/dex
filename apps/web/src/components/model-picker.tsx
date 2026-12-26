@@ -9,7 +9,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import type { Model, Settings, ThinkingLevel } from "../api/generated/types.gen";
 import { useApp } from "../lib/app-state";
-import { saveModel, thinkingNames } from "../lib/bot";
+import { findModelChoice, saveModel, thinkingNames } from "../lib/bot";
 import { useBotId } from "../lib/bot-scope";
 import { instructionsDirty } from "../lib/instructions";
 import { useNativeBackOverlay } from "../lib/native-host";
@@ -34,13 +34,23 @@ type Group = { id: string; name: string; args?: string; error?: string; models: 
 const byName = (a: { name: string; id: string }, b: { name: string; id: string }) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
 
-// Every saved provider gets a group, also one without models. Models of a provider that is not
-// saved (the faux provider in tests) get a group too. Groups and models sort by name, then ID.
+// Keep empty entries so users can see when a provider or group has no models.
 export function modelGroups(settings: Settings, models: Model[]): Group[] {
   const byProvider = new Map<string, Group>();
 
   for (const { id, name, args, error } of settings.providers)
     byProvider.set(id, { id, name, args, error, models: [] });
+
+  for (const { runtime, members } of settings.providerGroups) {
+    const [id] = members;
+
+    if (!id) continue;
+
+    const error = members.map((member) => byProvider.get(member)?.error).find(Boolean);
+
+    for (const member of members) byProvider.delete(member);
+    byProvider.set(id, { id, name: `${runtime} group`, args: runtime, error, models: [] });
+  }
 
   for (const model of models) {
     const id = model.provider;
@@ -653,9 +663,10 @@ function ModelList({
   const fade = useScrollFade(scroller, "bottom", mobile && loaded);
   const bot = override ? undefined : botQuery.data;
   const chosen = override ? override.value : bot?.modelId ? bot : null;
-  const current = chosen ? `${chosen.provider}/${chosen.modelId}` : "";
   const currentLevel = override?.thinkingLevel ?? bot?.thinkingLevel ?? "";
   const all = models.data?.models ?? [];
+  const savedChoice = chosen ? findModelChoice(all, chosen.provider, chosen.modelId) : undefined;
+  const current = savedChoice ? modelKey(savedChoice) : chosen ? `${chosen.provider}/${chosen.modelId}` : "";
   const pending = pendingPick ? pendingPick.model : undefined;
   const effectiveCurrent = pendingPick ? (pendingPick.model ? modelKey(pendingPick.model) : "") : current;
   const effectiveLevel = pendingPick ? pendingPick.level : currentLevel;
@@ -723,7 +734,7 @@ function ModelList({
 
   const openIds = searching
     ? (searchExpanded ?? shownIds)
-    : (expanded ?? defaultExpandedProviders(providers, chosen?.provider));
+    : (expanded ?? defaultExpandedProviders(providers, savedChoice?.provider ?? chosen?.provider));
 
   const allOpen = shownIds.every((id) => openIds.includes(id));
   const setOpenIds = searching ? setSearchExpanded : setExpanded;

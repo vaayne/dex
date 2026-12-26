@@ -1208,7 +1208,7 @@ export const issueRunnerCodeMutation = (options?: Partial<Options<IssueRunnerCod
 export const listModelsQueryKey = (options?: Options<ListModelsData>) => createQueryKey('listModels', options);
 
 /**
- * The models of the providers that have credentials.
+ * The selectable models. Explicit OAR groups are represented by their first member.
  */
 export const listModelsOptions = (options?: Options<ListModelsData>) => queryOptions<ListModelsResponse, ListModelsError, ListModelsResponse, ReturnType<typeof listModelsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
