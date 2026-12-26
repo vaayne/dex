@@ -61,6 +61,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - name: Verify version routing against release 0.36.0
+        shell: bash
+        run: |
+          git diff --name-only 9e8f8418^ 9e8f8418
+          for event in pull_request push; do
+            scope=$(GITHUB_EVENT_NAME=$event node .mise/scripts/go-affected-packages.mjs 9e8f8418^ 9e8f8418 --scope)
+            echo "$event $scope"
+            test "$scope" = $'go=false\nui=false'
+          done
       - id: paths
         name: Detect affected checks
         run: node .mise/scripts/go-affected-packages.mjs "$BASE" "$HEAD_SHA" --scope | tee -a "$GITHUB_OUTPUT"
