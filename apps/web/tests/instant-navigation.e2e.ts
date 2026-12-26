@@ -2,134 +2,181 @@ import { randomUUID } from "node:crypto";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { createTask } from "../src/api/generated/sdk.gen";
+import { listAllAutomationsQueryKey } from "../src/api/generated/@tanstack/react-query.gen";
+import { createAutomation, createBot, createTask, updateTask } from "../src/api/generated/sdk.gen";
 
-const QUERY_CACHE_KEY = "dex.query-cache.v1";
+const cacheKey = "dex.query-cache.v1";
 
-test("renders cached workspace screens immediately while API refreshes are held", async ({
+for (const page of ["board", "automations"]) {
+  test(`hides the previous Bot while the next ${page} list loads`, async ({ app, browser, screen }) => {
+    await app.open("/board");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const name = randomUUID();
+
+    const { data: bot } = await createBot({
+      client,
+      body: { name, provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    });
+
+    const title = randomUUID();
+
+    if (page === "board") {
+      await createTask({ client, body: { title, assigneeBotId: "default" }, throwOnError: true });
+    } else {
+      await createAutomation({
+        client,
+        path: { botId: "default" },
+        body: {
+          name: title,
+          prompt: "Private prompt",
+          schedule: { kind: "daily", time: "09:00" },
+          timeZone: "UTC",
+          session: "new",
+          enabled: false,
+        },
+        throwOnError: true,
+      });
+    }
+
+    await app.open(`/${page}?bot=default`);
+    const row = screen.getByRole("link", new RegExp(title));
+    await expect(row).toBeVisible();
+    const release = Promise.withResolvers<void>();
+    await browser.route(
+      `**/api/${page === "board" ? "tasks" : "automations"}?*botId=${bot.id}*`,
+      async (route) => {
+        await release.promise;
+        await route.continue();
+      },
+    );
+
+    try {
+      if (page === "board") {
+        await screen.getByRole("button", "Filter by Bot").click();
+        await screen.getByRole("menuitemradio", new RegExp(name)).click();
+      } else {
+        await screen.getByRole("button", new RegExp(name)).click();
+      }
+
+      await expect(browser).toHaveURL(`/${page}?bot=${bot.id}`);
+      await browser.keyboard.press(page === "board" ? "j" : "ArrowDown");
+      expect(
+        await browser.evaluate(() => document.activeElement?.matches("[data-board-row], [data-list-row]")),
+      ).toBe(false);
+      await expect(row).toHaveCount(0);
+
+      if (page === "board") {
+        await expect(screen.getByText("Loading tasks…")).toBeVisible();
+        await expect(browser.locator("[data-board-row]")).toHaveCount(0);
+      } else {
+        await expect(screen.getByRole("status", "Loading")).toBeVisible();
+        await expect(screen.getByRole("switch", new RegExp(title))).toHaveCount(0);
+        await expect(screen.getByText(/\d+ of \d+ on/)).toHaveCount(0);
+      }
+    } finally {
+      release.resolve();
+    }
+  });
+}
+
+test("ignores private snapshots on cold start and clears storage again on 401", async ({
   app,
   browser,
   screen,
 }) => {
-  await app.open("/board");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
-  const title = `Instant nav ${randomUUID()}`;
+  await app.open("/api/health");
+  const queryKey = listAllAutomationsQueryKey({ query: { botId: "default" } });
 
-  await createTask({
-    client,
-    body: { title, assigneeBotId: "default" },
-    throwOnError: true,
+  const snapshot = JSON.stringify({
+    version: 1,
+    entries: [
+      {
+        id: "listAllAutomations",
+        queryKey,
+        updatedAt: Date.now(),
+        data: {
+          automations: [
+            {
+              id: "old",
+              nextRuns: [],
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+              botId: "default",
+              name: "Private automation",
+              prompt: "Private prompt",
+              schedule: { kind: "daily", time: "09:00" },
+              timeZone: "UTC",
+              session: "new",
+              enabled: true,
+            },
+          ],
+        },
+      },
+    ],
   });
 
-  // Visit each workspace screen once to populate the persisted query cache.
-  await app.open("/board");
-  await expect(screen.getByRole("link", new RegExp(title))).toBeVisible();
-
-  await app.open("/settings/general");
-  await expect(screen.getByText("Bot defaults")).toBeVisible();
-
-  await app.open("/settings/runners");
-  await expect(screen.getByRole("heading", "Runners")).toBeVisible();
-
-  await app.open("/settings/prompts");
-  await expect(screen.getByRole("heading", "Prompts")).toBeVisible();
-
-  await app.open("/artifacts");
-  await expect(screen.getByRole("complementary", "Artifacts")).toBeVisible();
-
-  await app.open("/integrations");
-  await expect(screen.getByRole("heading", "Integrations")).toBeVisible();
-
-  await expect
-    .poll(async () => {
-      const raw = await browser.evaluate((key) => localStorage.getItem(key), QUERY_CACHE_KEY);
-
-      if (!raw) return [];
-
-      // SAFETY: written by startQueryCachePersistence as { version: 1, entries: { id: string }[] }.
-      const parsed = JSON.parse(raw) as { entries: { id: string }[] };
-
-      return parsed.entries.map((entry) => entry.id);
-    })
-    .toEqual(
-      expect.arrayContaining([
-        "listTasks",
-        "getSettings",
-        "listRunners",
-        "listPrompts",
-        "listArtifacts",
-        "listPlugins",
-      ]),
-    );
-
-  // Hold refresh requests so any page that depends on network loading would stay on a spinner.
+  await browser.evaluate((item) => localStorage.setItem(item.cacheKey, item.snapshot), {
+    cacheKey,
+    snapshot,
+  });
   const release = Promise.withResolvers<void>();
-
-  const holdPatterns = [
-    "**/api/tasks**",
-    "**/api/board/attention**",
-    "**/api/held-events**",
-    "**/api/settings",
-    "**/api/settings/runners**",
-    "**/api/settings/prompts**",
-    "**/api/artifacts**",
-    "**/api/settings/plugins**",
-  ];
-
-  await Promise.all(
-    holdPatterns.map((pattern) =>
-      browser.route(pattern, async (route) => {
-        await release.promise;
-        await route.continue();
-      }),
-    ),
-  );
+  await browser.route("**/api/automations?*", async (route) => {
+    await release.promise;
+    await route.fulfill({ status: 401, contentType: "application/json", body: "{}" });
+  });
 
   try {
-    await app.open("/board");
-    await expect(screen.getByRole("link", new RegExp(title))).toBeVisible();
-    await expect(screen.getByText("Loading tasks…")).toHaveCount(0);
-
-    await screen.getByRole("link", "Settings").click();
-    await expect(screen.getByText("Bot defaults")).toBeVisible();
-
-    await screen.getByRole("link", "Runners").click();
-    await expect(screen.getByRole("heading", "Runners")).toBeVisible();
-    await expect(screen.getByText("Loading…")).toHaveCount(0);
-
-    await screen.getByRole("link", "Prompts").click();
-    await expect(screen.getByRole("heading", "Prompts")).toBeVisible();
-    await expect(screen.getByText("Loading…")).toHaveCount(0);
-
-    await screen.getByRole("link", "Artifacts").click();
-    await expect(screen.getByRole("complementary", "Artifacts")).toBeVisible();
-    await expect(screen.getByText("Loading…")).toHaveCount(0);
-
-    await screen.getByRole("link", "Integrations").click();
-    await expect(screen.getByRole("heading", "Integrations")).toBeVisible();
-    await expect(screen.getByText("Loading…")).toHaveCount(0);
+    await app.open("/automations?bot=default");
+    await expect(screen.getByRole("heading", "Automations")).toBeVisible();
+    await expect(screen.getByRole("switch", "Enable Private automation")).toHaveCount(0);
+    await expect(screen.getByRole("status", "Loading")).toBeVisible();
+    expect(await browser.evaluate((key) => localStorage.getItem(key), cacheKey)).toBeNull();
+    await browser.evaluate((key) => localStorage.setItem(key, "legacy"), cacheKey);
   } finally {
     release.resolve();
   }
+
+  await expect(screen.getByRole("heading", "Sign in to dex")).toBeVisible();
+  expect(await browser.evaluate((key) => localStorage.getItem(key), cacheKey)).toBeNull();
 });
 
-test("clears persisted query cache when an API request returns 401", async ({ app, browser, screen }) => {
+test("shows a read-only task preview until the detail arrives", async ({ app, browser, screen }) => {
   await app.open("/board");
-  await expect(screen.getByRole("heading", "Board", { exact: true })).toBeVisible();
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const title = randomUUID();
 
-  await expect
-    .poll(() => browser.evaluate((key) => localStorage.getItem(key) !== null, QUERY_CACHE_KEY))
-    .toBe(true);
+  const { data: task } = await createTask({
+    client,
+    body: { title, assigneeBotId: "default", status: "in_progress" },
+    throwOnError: true,
+  });
 
-  await browser.route("**/api/settings/prompts", (route) =>
-    route.fulfill({
-      status: 401,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "unauthorized" }),
-    }),
-  );
+  const release = Promise.withResolvers<void>();
+  await browser.route(`**/api/tasks/${task.key}`, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
 
-  await app.open("/settings/prompts");
-
-  await expect.poll(() => browser.evaluate((key) => localStorage.getItem(key), QUERY_CACHE_KEY)).toBeNull();
+  try {
+    await app.open(`/board?bot=default&task=${task.key}`);
+    await expect(screen.getByRole("heading", title)).toBeVisible();
+    await expect(screen.getByRole("status", "Loading")).toBeVisible();
+    await expect(screen.getByRole("button", "Add wait")).toHaveCount(0);
+    await expect(screen.getByRole("button", "Task actions")).toHaveCount(0);
+    await expect(screen.getByRole("textbox", "Task note")).toHaveCount(0);
+    release.resolve();
+    await expect(screen.getByRole("button", "Add wait")).toBeVisible();
+    await expect(screen.getByRole("textbox", "Task note")).toBeVisible();
+    await browser.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    expect(await browser.evaluate((key) => localStorage.getItem(key), cacheKey)).toBeNull();
+  } finally {
+    release.resolve();
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+  }
 });

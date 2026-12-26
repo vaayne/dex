@@ -25,8 +25,7 @@ import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
 import { SignIn } from "./components/sign-in";
-import { reportNativeAuthRequired, useSignedOut } from "./lib/session";
-import { hydrateQueryCache, startQueryCachePersistence } from "./lib/query-cache";
+import { clearLegacyQueryCache, reportNativeAuthRequired, useSignedOut } from "./lib/session";
 import {
   loadAboutPage,
   loadArtifactsPage,
@@ -637,9 +636,7 @@ applySavedChatWidth();
 
 applyNativeShellClass();
 
-hydrateQueryCache(queryClient);
-
-startQueryCachePersistence(queryClient);
+clearLegacyQueryCache();
 
 function NativeSignInHandoff() {
   useEffect(() => {

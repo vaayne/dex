@@ -1,7 +1,7 @@
 import { playHaptic } from "../lib/native-host";
 import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ListFilter, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
@@ -103,11 +103,7 @@ export function BoardPage({
   const botList = useQuery(listBotsOptions());
   const summary = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
-
-  const tasks = useQuery({
-    ...listTasksOptions({ query: { botId: bot, includeClosed: true } }),
-    placeholderData: keepPreviousData,
-  });
+  const tasks = useQuery(listTasksOptions({ query: { botId: bot, includeClosed: true } }));
 
   const bots = botList.data?.bots ?? [];
   const botById = new Map<string | undefined, Bot>(bots.map((item) => [item.id, item]));
@@ -197,11 +193,11 @@ export function BoardPage({
           }
         />
         <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={bot ?? ""}
             onValueChange={(value) => onBotChange(value || undefined)}
           >
+            <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
             <DropdownMenuRadioItem value="">All Bots</DropdownMenuRadioItem>
             {bots.map((item) => (
               <DropdownMenuRadioItem key={item.id} value={item.id}>

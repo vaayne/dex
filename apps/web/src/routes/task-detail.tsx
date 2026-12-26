@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, FileText, Link2, MessageSquare, MoreHorizontal, Plus } from "lucide-react";
 import {
+  getTaskOptions,
   listArtifactVersionsOptions,
   listBotsOptions,
   listSessionMonitorsOptions,
@@ -53,8 +54,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { Textarea } from "../components/ui/textarea";
 import { useAttachments } from "../lib/attachments";
 import { BotContext } from "../lib/bot-scope";
+import { taskPreview } from "../lib/prefetch";
 import { invalidateTasks } from "../lib/change-stream";
-import { taskDetailOptions } from "../lib/prefetch";
 import {
   taskPrimaryStatus,
   waitDescription,
@@ -78,20 +79,30 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
 
 export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
   const client = useQueryClient();
-  const detail = useQuery(taskDetailOptions(taskKey, client));
+  const detail = useQuery(getTaskOptions({ path: { taskKey } }));
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
 
   if (detail.isPending) {
-    return embedded ? (
-      <div className="p-2">
+    const preview = taskPreview(taskKey, client);
+
+    const content = (
+      <>
+        {preview ? <TaskBriefCard task={preview} /> : null}
         <Loading />
+      </>
+    );
+
+    return embedded ? (
+      <div className="space-y-5 p-2">
+        {preview ? <h2 className="text-2xl font-dex-display">{preview.title}</h2> : null}
+        {content}
       </div>
     ) : (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
-        title={taskKey}
+        title={preview?.title ?? taskKey}
       >
-        <Loading />
+        {content}
       </FramedPage>
     );
   }
@@ -109,26 +120,17 @@ export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string;
     );
   }
 
-  return (
-    <TaskWorkspace
-      detail={detail.data}
-      bots={bots}
-      embedded={embedded}
-      loadingDetails={detail.isPlaceholderData}
-    />
-  );
+  return <TaskWorkspace key={taskKey} detail={detail.data} bots={bots} embedded={embedded} />;
 }
 
 function TaskWorkspace({
   detail,
   bots,
   embedded = false,
-  loadingDetails = false,
 }: {
   detail: TaskDetail;
   bots: Bot[];
   embedded?: boolean;
-  loadingDetails?: boolean;
 }) {
   const { task } = detail;
   const open = !isClosed(task.status);
@@ -191,21 +193,19 @@ function TaskWorkspace({
         }
       />
       <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem disabled={loadingDetails} onClick={() => setDialog("rename")}>
-          Rename task
-        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setDialog("rename")}>Rename task</DropdownMenuItem>
         <DropdownMenuSeparator />
         {open ? (
           <DropdownMenuItem
             variant="destructive"
-            disabled={patchTask.isPending || loadingDetails}
+            disabled={patchTask.isPending}
             onClick={() => patchTask.mutate({ status: "cancelled" })}
           >
             Cancel task
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem
-            disabled={patchTask.isPending || loadingDetails}
+            disabled={patchTask.isPending}
             onClick={() => patchTask.mutate({ status: "in_progress" })}
           >
             Reopen task
@@ -220,11 +220,7 @@ function TaskWorkspace({
       <BlockerActionCard key={task.key} detail={detail} />
       <TaskBriefCard task={task} />
 
-      {loadingDetails ? (
-        <Loading />
-      ) : (
-        <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
-      )}
+      <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
     </div>
   );
 
@@ -235,7 +231,7 @@ function TaskWorkspace({
         assignee={assignee}
         bots={bots}
         latestSession={latestSession}
-        pending={patchTask.isPending || loadingDetails}
+        pending={patchTask.isPending}
         onPatch={(changes) => patchTask.mutate(changes)}
       />
 

@@ -18,7 +18,7 @@ import {
   listSessionsOptions,
   listTasksOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import type { Session, TaskDetail, TaskList } from "../api/generated/types.gen";
+import type { Session, TaskList } from "../api/generated/types.gen";
 import { boardAttentionOptions, heldEventsOptions } from "./board-attention";
 import { queryClient } from "./queries";
 import { sessionBotId } from "./sessions";
@@ -67,35 +67,15 @@ export function sessionDetailOptions(botId: string, sessionId: number, client: Q
   };
 }
 
-/**
- * Shared getTask query options with listTasks-cache placeholderData so Task Detail renders
- * key/title/status/brief immediately while timeline entries load. Callers must guard
- * mutations when `query.isPlaceholderData` is true because revision may be stale.
- */
-export function taskDetailOptions(taskKey: string, client: QueryClient = queryClient) {
-  return {
-    ...getTaskOptions({ path: { taskKey } }),
-    placeholderData: (): TaskDetail | undefined => {
-      const lists = client.getQueriesData<TaskList>({ queryKey: [{ _id: "listTasks" }] });
+// A list row can supply a preview, but its revision cannot authorize a detail edit.
+export function taskPreview(taskKey: string, client: QueryClient) {
+  const lists = client.getQueriesData<TaskList>({ queryKey: [{ _id: "listTasks" }] });
 
-      for (const [, list] of lists) {
-        const found = list?.tasks.find((task) => task.key === taskKey);
+  for (const [, list] of lists) {
+    const task = list?.tasks.find((row) => row.key === taskKey);
 
-        if (found) {
-          return {
-            task: found,
-            entries: [],
-            sessions: [],
-            blockers: found.blockers ?? [],
-            questions: [],
-            links: [],
-          };
-        }
-      }
-
-      return undefined;
-    },
-  };
+    if (task) return task;
+  }
 }
 
 export function prefetchBot(botId: string, client: QueryClient = queryClient) {

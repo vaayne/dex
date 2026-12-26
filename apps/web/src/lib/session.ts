@@ -3,8 +3,16 @@ import { client } from "../api/generated/client.gen";
 import { getHealth } from "../api/generated/sdk.gen";
 import { hasNativeBridge, postNativeHost } from "./native-host";
 import { queryClient } from "./queries";
-import { clearPersistedQueryCache } from "./query-cache";
 import { clearAllSessionPreviews } from "./session-preview-cache";
+
+// The v1 cache held private responses without an identity or workspace boundary.
+export function clearLegacyQueryCache() {
+  try {
+    localStorage.removeItem("dex.query-cache.v1");
+  } catch {
+    // Storage can be blocked. The app never reads the old cache.
+  }
+}
 
 // The API answers 401 when dex requires the access token and the browser has no session cookie.
 let signedOut = false;
@@ -14,7 +22,8 @@ client.interceptors.response.use((response) => {
   if (response.status === 401 && !signedOut) {
     signedOut = true;
     clearAllSessionPreviews();
-    clearPersistedQueryCache(queryClient);
+    queryClient.clear();
+    clearLegacyQueryCache();
 
     if (hasNativeBridge()) reportNativeAuthRequired();
 

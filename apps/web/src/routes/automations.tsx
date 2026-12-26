@@ -2,7 +2,7 @@ import { playHaptic } from "../lib/native-host";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Automation, AutomationRun, AutomationResult } from "../api/generated/types.gen";
 import {
   listAllAutomationsOptions,
@@ -151,7 +151,6 @@ function AutomationsSection({
 
   const automations = useQuery({
     ...listAllAutomationsOptions({ query: botFilter ? { botId: botFilter } : undefined }),
-    placeholderData: keepPreviousData,
     refetchInterval: 10_000,
   });
 

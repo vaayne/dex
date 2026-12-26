@@ -7,7 +7,7 @@ import {
   scheduleHoverPrefetch,
   scheduleWorkspaceWarmup,
   sessionDetailOptions,
-  taskDetailOptions,
+  taskPreview,
 } from "./prefetch";
 
 const makeSession = (id: number, botId: string, title: string): Session => ({
@@ -94,8 +94,8 @@ const makeTask = (key: string, title: string): TaskSummary => ({
   updatedAt: 2,
 });
 
-describe("taskDetailOptions placeholderData", () => {
-  test("returns placeholder TaskDetail from cached listTasks queries", () => {
+describe("taskPreview", () => {
+  test("returns a preview from cached listTasks queries", () => {
     const client = new QueryClient();
     const target = makeTask("T-42", "Warm task");
 
@@ -103,10 +103,7 @@ describe("taskDetailOptions placeholderData", () => {
       tasks: [target],
     });
 
-    const opts = taskDetailOptions("T-42", client);
-
-    expect(opts.placeholderData()?.task).toEqual(target);
-    expect(opts.placeholderData()?.entries).toEqual([]);
+    expect(taskPreview("T-42", client)).toEqual(target);
   });
 
   test("returns undefined when the task is not cached", () => {
@@ -116,7 +113,7 @@ describe("taskDetailOptions placeholderData", () => {
       tasks: [makeTask("T-1", "Other")],
     });
 
-    expect(taskDetailOptions("T-99", client).placeholderData()).toBeUndefined();
+    expect(taskPreview("T-99", client)).toBeUndefined();
   });
 });
 
