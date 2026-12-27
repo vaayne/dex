@@ -813,7 +813,7 @@ sets the order of the shell and workspace changes.
   card selector (`System` / `Light` / `Dark`). Use 44px touch targets on
   Settings pages and 52px touch rows on the Bot Profile `CapabilitiesSection`.
   Show Providers and Runners as compact lists. Keep errors and recovery actions
-  together. Use one Add provider action for API and CLI. Keep Quick Connect inside Add Runner. Open add and edit forms in
+  together. Use one Add provider action for API and CLI. Use a dialog for Provider forms and a bottom sheet below 40 rem. Keep Quick Connect inside Add Runner. Open Runner forms in
   a 480px right drawer. Below 40 rem, use a full-screen sheet.
   Keep Bot defaults and a compact Workspace row in native clients.
 - **Integrations.** Use `Tools | Events | Skills | Secrets` in shared

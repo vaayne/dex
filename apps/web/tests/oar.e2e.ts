@@ -36,9 +36,10 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   await expect(form).toHaveCount(0);
   const row = screen.getByRole("button", `Edit ${name}`, { exact: true });
   await expect(row).toContainText("CLI · Local");
+  await expect(row).toContainText("Quota unavailable");
   await row.tap();
   const edit = screen.getByRole("dialog", `Edit ${name}`);
-  await expect(edit.getByLabel("Runtime", { exact: true })).toHaveValue("claude");
+  await expect(edit).toContainText(`CLI · claude · ID ${providerId}`);
   await expect(edit.getByRole("checkbox", /model-a/)).toBeVisible();
   await edit.getByLabel("Filter or add a model ID").fill("model-b");
   await expect(edit.getByRole("checkbox", /model-a/)).toHaveCount(0);

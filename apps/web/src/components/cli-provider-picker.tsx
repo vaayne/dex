@@ -25,11 +25,8 @@ import { cn } from "../lib/utils";
 import { Failure, Loading, Spinner } from "./feedback";
 import { Input, RadioSegments, Select } from "./form";
 import { IconButton } from "./icon-button";
-import { Facts } from "./page";
 import { ProviderLogo, providerKind } from "./provider-logo";
 import { Button } from "./ui/button";
-
-const popular = ["codex", "claude", "antigravity", "opencode", "cursor", "pi"];
 
 const names = new Map([
   ["codex", "Codex"],
@@ -58,8 +55,6 @@ const names = new Map([
 ]);
 
 const manualInstall = new Set(["cursor", "morph"]);
-
-const popularSet = new Set(popular);
 
 const access =
   "Native tools can run commands and change files on this Runner without asking. Dex MCP approvals still apply.";
@@ -106,22 +101,6 @@ function Status({ label }: { label: string }) {
     >
       {label === "Ready" || label === "Added" ? <CircleCheck className="size-3" aria-hidden /> : null}
       {label}
-    </span>
-  );
-}
-
-function RuntimeIcon({ id, large = false }: { id: string; large?: boolean }) {
-  return (
-    <span
-      className={cn(
-        "grid shrink-0 place-items-center rounded-lg border border-border bg-card text-foreground",
-        large ? "size-12 [&>svg]:size-6" : "size-8 [&>svg]:size-4",
-      )}
-    >
-      <ProviderLogo
-        kind={providerKind({ id, name: runtimeName(id) })}
-        className={large ? "size-6" : "size-4"}
-      />
     </span>
   );
 }
@@ -181,13 +160,12 @@ export function CliProviderPicker({
   );
 
   const query = search.trim().toLowerCase();
-  const catalogById = new Map(catalog.data?.map((runtime) => [runtime.id, runtime]));
-  const featured = popular.flatMap((id) => catalogById.get(id) ?? []);
-  const more = (catalog.data ?? []).filter((runtime) => !popularSet.has(runtime.id));
+  const installed = (catalog.data ?? []).filter((item) => item.installation === "available");
+  const other = (catalog.data ?? []).filter((item) => item.installation !== "available");
 
   const groups = [
-    { title: "Popular", runtimes: featured },
-    { title: "More runtimes", runtimes: more },
+    { title: "Installed", runtimes: installed },
+    { title: "Other tools", runtimes: other },
   ].map(({ title, runtimes }) => ({
     title,
     runtimes: runtimes.filter(({ id }) => `${runtimeName(id)} ${id}`.toLowerCase().includes(query)),
@@ -196,7 +174,7 @@ export function CliProviderPicker({
   const visible = groups.flatMap(({ runtimes }) => runtimes);
   const runtime = visible.find(({ id }) => id === selectedId) ?? visible[0];
   const missingNode = catalog.isError && errorText(catalog.error).includes("Node.js");
-  const searchRef = useRef<HTMLInputElement>(null);
+  const toolRef = useRef<HTMLButtonElement>(null);
   const returnRef = useRef<HTMLButtonElement>(null);
 
   function checkRunner() {
@@ -212,11 +190,8 @@ export function CliProviderPicker({
 
   return (
     <div className="space-y-3">
-      <Button variant="outline" size="sm" onClick={() => onManual(runnerId, "", "", runnerName)}>
-        Manual setup
-      </Button>
-      <div className="min-w-0 shrink-0 overflow-hidden rounded-xl border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3 sm:px-4">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
           <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
             <span>Runner</span>
             {runnerId === "local" ? (
@@ -302,38 +277,39 @@ export function CliProviderPicker({
           <Loading label="Checking Runner" bare rows={2} />
         ) : (
           <div className="min-w-0">
-            <div className={cn("min-w-0 bg-sidebar", showDetail && runtime && "hidden")}>
-              <div className="sticky top-0 z-10 bg-sidebar px-3 pt-3 pb-2">
-                <label className="flex items-center gap-1 rounded-md border border-border bg-card px-2">
-                  <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <Input
-                    ref={searchRef}
-                    aria-label="Search runtimes"
-                    type="search"
-                    placeholder={`Search ${catalog.data.length} runtimes`}
-                    value={search}
-                    className="min-w-0 shadow-none max-sm:h-11"
-                    onChange={(event) => changeSearch(event.target.value)}
-                  />
-                </label>
-              </div>
-              <div className="space-y-3 px-3 pb-3">
+            <div className={cn("min-w-0", showDetail && runtime && "hidden")}>
+              {!installed.length && !query && (
+                <p className="pt-3 text-sm text-muted-foreground">
+                  No installed tools found on {runnerName}.
+                </p>
+              )}
+              {catalog.data.length > 6 || query ? (
+                <div className="pt-3 pb-2">
+                  <label className="flex items-center gap-1 rounded-md border border-border bg-card px-2">
+                    <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <Input
+                      aria-label="Search runtimes"
+                      type="search"
+                      placeholder={`Search ${catalog.data.length} runtimes`}
+                      value={search}
+                      className="min-w-0 shadow-none max-sm:h-11"
+                      onChange={(event) => changeSearch(event.target.value)}
+                    />
+                  </label>
+                </div>
+              ) : null}
+              <div className="space-y-3 pt-1">
                 {groups.map(({ title, runtimes }) =>
                   runtimes.length ? (
                     <section key={title}>
                       <h3 className="px-2 py-2 text-xs font-medium text-muted-foreground">{title}</h3>
-                      <ul className="space-y-1">
+                      <ul className="divide-y divide-border">
                         {runtimes.map((item) => (
                           <li key={item.id}>
-                            <button
-                              type="button"
-                              aria-pressed={runtime?.id === item.id}
-                              className={cn(
-                                "flex min-h-11 w-full items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-                                runtime?.id === item.id &&
-                                  showDetail &&
-                                  "border-border bg-accent text-accent-foreground",
-                              )}
+                            <Button
+                              variant="ghost"
+                              ref={selectedId === item.id ? toolRef : undefined}
+                              className="h-auto min-h-12 w-full justify-start gap-3 rounded-none px-2 py-2 text-left whitespace-normal"
                               onClick={() => {
                                 setSelectedId(item.id);
 
@@ -344,13 +320,16 @@ export function CliProviderPicker({
                                 });
                               }}
                             >
-                              <RuntimeIcon id={item.id} />
+                              <ProviderLogo
+                                kind={providerKind({ id: item.id, name: runtimeName(item.id) })}
+                                className="size-5"
+                              />
                               <span className="min-w-0 flex-1 wrap-anywhere font-medium">
                                 {runtimeName(item.id)}
                               </span>
                               <Status label={saved.has(item.id) ? "Added" : statusOf(item)} />
                               <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-                            </button>
+                            </Button>
                           </li>
                         ))}
                       </ul>
@@ -359,7 +338,7 @@ export function CliProviderPicker({
                 )}
                 {!visible.length ? (
                   <div className="px-2 py-4 text-sm text-muted-foreground">
-                    {query ? "No runtimes found." : "OAR reported no runtimes."}
+                    {query ? "No runtimes found." : "Use manual setup to enter a runtime ID."}
                     {query ? (
                       <Button variant="ghost" size="sm" onClick={() => changeSearch("")}>
                         Clear search
@@ -373,11 +352,11 @@ export function CliProviderPicker({
               <div className={cn("min-w-0", !showDetail && "hidden")}>
                 <Button
                   ref={returnRef}
-                  className="m-2 min-h-11 self-start"
+                  className="min-h-11 self-start px-0"
                   variant="ghost"
                   onClick={() => {
                     setShowDetail(false);
-                    requestAnimationFrame(() => searchRef.current?.focus());
+                    requestAnimationFrame(() => toolRef.current?.focus());
                   }}
                 >
                   <ArrowLeft aria-hidden /> All runtimes
@@ -398,6 +377,15 @@ export function CliProviderPicker({
           </div>
         )}
       </div>
+      {!showDetail || !runtime || offline || catalog.isError ? (
+        <Button
+          variant="ghost"
+          className="w-full justify-start rounded-none border-0 border-t border-border px-1 max-sm:h-11"
+          onClick={() => onManual(runnerId, "", "", runnerName)}
+        >
+          <Plus aria-hidden /> Manual setup
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -531,9 +519,9 @@ function CliRuntimeDetail({
   else if (canList) label = "Installed";
 
   return (
-    <section className="flex flex-1 flex-col gap-4 p-4 sm:p-5" aria-label={name}>
+    <section className="flex flex-1 flex-col gap-3 pb-2" aria-label={name}>
       <div className="flex min-w-0 items-center gap-3">
-        <RuntimeIcon id={runtime.id} large />
+        <ProviderLogo kind={providerKind({ id: runtime.id, name })} className="size-7" />
         <div className="min-w-0 flex-1">
           <h3 className="wrap-anywhere text-xl font-semibold tracking-tight">{name}</h3>
           <p className="wrap-anywhere text-xs text-muted-foreground">
@@ -648,24 +636,9 @@ function CliRuntimeDetail({
         </div>
       ) : (
         <>
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Facts
-              rows={[
-                [
-                  "Runner",
-                  <strong key="name" className="wrap-anywhere">
-                    {runnerName}
-                  </strong>,
-                ],
-                [
-                  "Runtime",
-                  <code key="path" className="wrap-anywhere font-mono text-xs">
-                    {runtime.command ?? runtime.id}
-                  </code>,
-                ],
-              ]}
-            />
-          </div>
+          <p className="wrap-anywhere text-sm text-muted-foreground">
+            {runnerName} · <code className="font-mono text-xs">{runtime.command ?? runtime.id}</code>
+          </p>
           {canList ? (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-1">

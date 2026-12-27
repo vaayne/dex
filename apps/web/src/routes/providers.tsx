@@ -57,15 +57,14 @@ export function ProvidersPage() {
   const users = usersOf(bots.data?.bots ?? []);
   const providers = settings.data?.providers ?? [];
   const issues = providers.filter((p) => p.error);
-  const connected = providers.filter((p) => !p.error);
 
   return (
     <SettingsPage
       page="/settings/providers"
       title="Providers"
       description={
-        issues.length
-          ? `${issues.length} ${issues.length === 1 ? "provider needs" : "providers need"} attention`
+        providers.length
+          ? `${providers.length} ${providers.length === 1 ? "connection" : "connections"}${issues.length ? ` · ${issues.length} failed to list models` : ""}`
           : undefined
       }
       actions={
@@ -77,8 +76,8 @@ export function ProvidersPage() {
       {settings.data && bots.data ? (
         <div className="space-y-6">
           {providers.length ? (
-            <InsetCard className="divide-y divide-border" aria-label="Provider connections">
-              {[...issues, ...connected].map((provider) => (
+            <InsetCard className="@container divide-y divide-border" aria-label="Provider connections">
+              {providers.map((provider) => (
                 <ProviderRow
                   key={provider.id}
                   provider={provider}
@@ -164,22 +163,29 @@ function ProviderRow({
     <div>
       <Button
         variant="ghost"
-        className="grid h-auto min-h-14 w-full grid-cols-[minmax(0,1fr)_auto_auto] gap-3 rounded-none px-3 py-2 text-left sm:px-4"
+        className="grid h-auto min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 rounded-none px-3 py-3 text-left sm:px-4 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]"
         aria-label={`Edit ${p.name}`}
         aria-haspopup="dialog"
         onClick={onEdit}
       >
         <span className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-card">
-            <ProviderLogo kind={p.api && !isCli ? "http" : providerKind(p)} className="size-4 shrink-0" />
+          <span className="grid size-7 shrink-0 place-items-center">
+            <ProviderLogo kind={p.api && !isCli ? "http" : providerKind(p)} className="size-5 shrink-0" />
           </span>
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium">{p.name}</span>
-            <span className="truncate text-xs font-normal text-muted-foreground">{subtitle}</span>
+            <span className="truncate text-xs font-normal text-muted-foreground">
+              {subtitle}
+              {p.id !== p.name.toLowerCase() && ` · ${p.id}`}
+            </span>
           </span>
         </span>
-        <span>{isCli && !p.error ? <ProviderQuota providerId={p.id} compact /> : null}</span>
-        <span className="flex items-center gap-2">
+        {isCli && !p.error ? (
+          <span className="col-span-full row-start-2 min-w-0 pl-8 @lg:col-span-1 @lg:row-start-1 @lg:col-start-2 @lg:pl-0">
+            <ProviderQuota providerId={p.id} compact />
+          </span>
+        ) : null}
+        <span className="col-start-2 row-start-1 flex items-center gap-2 @lg:col-start-3">
           <BotAvatarStack bots={users} />
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </span>
@@ -190,7 +196,8 @@ function ProviderRow({
             Listing failed
           </p>
           <Button
-            size="xs"
+            size="sm"
+            className="max-sm:h-11"
             variant="ghost"
             disabled={retry.isPending}
             onClick={() =>
@@ -211,9 +218,6 @@ function ProviderRow({
           >
             {retry.isPending ? <Spinner /> : null}
             {retry.isPending ? "Listing…" : "Retry"}
-          </Button>
-          <Button size="xs" variant="ghost" onClick={onEdit}>
-            Edit
           </Button>
         </div>
       ) : null}

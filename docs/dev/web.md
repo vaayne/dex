@@ -35,7 +35,10 @@ At 40 rem and above, the sidebar or its rail provides workspace navigation.
 The rail opens a drawer when the sidebar is unavailable. The Settings entry
 opens General at these widths.
 
-The Providers and Runners pages use `SettingsDrawer` for setup and edits.
+Providers use `AdaptiveOverlay` for setup and edits. Runners use `SettingsDrawer`.
+Provider rows show up to two limits with reset times. Prefer the highest use for
+each of the 5-hour and 7-day periods. Fill unused slots with the next highest
+readings. Open a row to see all limits.
 If Dex saves a Provider but cannot list its models, keep the form open.
 Reuse the saved key only for the same API and base URL.
 Add provider offers API and CLI. Generic API connections use the host name

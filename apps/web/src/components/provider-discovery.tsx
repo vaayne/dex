@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import type { Settings } from "../api/generated/types.gen";
 import { ProviderLogo, providerKind } from "./provider-logo";
 import { Button } from "./ui/button";
@@ -10,11 +11,9 @@ export type ProviderChoice =
 export function ApiChoices({
   settings,
   onChoose,
-  selected,
 }: {
   settings: Settings;
   onChoose: (choice: ProviderChoice) => void;
-  selected?: string;
 }) {
   const choices: ProviderChoice[] = [];
 
@@ -28,19 +27,21 @@ export function ApiChoices({
   choices.push({ kind: "custom", name: "Generic" });
 
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="API provider">
+    <div className="divide-y divide-border" role="group" aria-label="API provider">
       {choices.map((item) => (
         <Button
           key={item.name}
-          size="sm"
-          variant={selected === item.name ? "secondary" : "outline"}
-          aria-pressed={selected === item.name}
-          onClick={() => {
-            if (selected !== item.name) onChoose(item);
-          }}
+          aria-label={item.name}
+          className="h-12 w-full justify-start gap-3 rounded-none px-1"
+          variant="ghost"
+          onClick={() => onChoose(item)}
         >
           <ProviderLogo kind={item.kind === "builtin" ? providerKind(item) : "http"} />
           {item.name}
+          {item.kind === "custom" && (
+            <span className="text-xs font-normal text-muted-foreground">Local or custom API</span>
+          )}
+          <ChevronRight className="ml-auto text-muted-foreground" aria-hidden />
         </Button>
       ))}
     </div>

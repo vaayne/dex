@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ModelConfig, Provider, Settings } from "../api/generated/types.gen";
 import {
@@ -10,7 +10,7 @@ import {
 import { errorText, queryClient, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { Button } from "./ui/button";
-import { SettingsDrawer } from "./dialog";
+import { AdaptiveOverlay } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { Field, Input, RadioSegments, SavedSecret, Select } from "./form";
 import { cliPresetProviderId, cliSetupHint, ProviderModels, uniqueProviderId } from "./provider-models";
@@ -110,7 +110,7 @@ export function ProviderDialog({
   const targetId = kind === "builtin" ? builtin : id;
   const isCli = kind === "oar";
   // No change event covers Machine state, so read it fresh each time the form opens.
-  const runners = useQuery({ ...listRunnersOptions(), enabled: isCli, staleTime: 0 });
+  const runners = useQuery({ ...listRunnersOptions(), enabled: isCli && !existing, staleTime: 0 });
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
   const invalidRuntime = kind === "oar" && (!args || /^-|[\p{White_Space}\p{Cc}]/u.test(args));
 
@@ -297,7 +297,9 @@ export function ProviderDialog({
   const listingFailure = save.data?.error || existing?.error || saved?.error;
 
   return (
-    <SettingsDrawer
+    <AdaptiveOverlay
+      showClose
+      description={existing ? `${isCli ? `CLI · ${args}` : "API"} · ID ${existing.id}` : undefined}
       title={title}
       pending={save.isPending}
       onClose={onClose}
@@ -328,13 +330,28 @@ export function ProviderDialog({
             value={browseCli || isCli ? "cli" : "api"}
             onChange={(type) => choose(type === "api" ? null : "browse-cli")}
           />
-          {!browseCli && !isCli ? (
-            <ApiChoices settings={settings} selected={picked?.name} onChoose={choose} />
-          ) : null}
+          {picked ? (
+            <Button
+              variant="ghost"
+              className="justify-start rounded-md px-0 text-muted-foreground max-sm:h-11"
+              onClick={() => choose(isCli ? "browse-cli" : null)}
+            >
+              <ArrowLeft aria-hidden /> {isCli ? "Change tool" : "Change provider"}
+            </Button>
+          ) : browseCli ? (
+            <p className="text-sm text-muted-foreground">
+              Use the CLI credentials on the Runner. Billing depends on how you signed in.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">
+                Choose a provider. API usage can cost extra even if you have a subscription.
+              </p>
+              <ApiChoices settings={settings} onChoose={choose} />
+            </>
+          )}
         </fieldset>
-      ) : (
-        <p className="text-sm text-muted-foreground">{isCli ? "CLI" : "API"}</p>
-      )}
+      ) : null}
       {browseCli ? (
         <CliProviderPicker
           settings={settings}
@@ -344,7 +361,15 @@ export function ProviderDialog({
         />
       ) : showForm ? (
         <>
-          {existing && isCli ? <ProviderQuota providerId={existing.id} /> : null}
+          {existing && isCli ? (
+            <>
+              <ProviderQuota providerId={existing.id} />
+              <p className="text-xs text-muted-foreground">
+                Add a connection to change the Runner or runtime. Native tools have full access without
+                confirmation.
+              </p>
+            </>
+          ) : null}
           {listingFailure ? (
             <Failure title="Listing failed" error={listingFailure}>
               <p>
@@ -447,7 +472,7 @@ export function ProviderDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="self-start"
+                  className="w-full justify-between rounded-none border-0 border-t border-border px-0 max-sm:h-11"
                   aria-expanded={advanced}
                   onClick={() => setAdvanced(!advanced)}
                 >
@@ -456,21 +481,14 @@ export function ProviderDialog({
               ) : null}
               {isCli || advanced ? (
                 <div className="flex min-w-0 flex-col gap-4">
-                  {isCli ? (
-                    <Field
-                      label="Runner"
-                      hint={
-                        existing
-                          ? "Add a new provider to use another Runner."
-                          : "Dex lists models and runs the CLI here."
-                      }
-                    >
+                  {isCli && !existing ? (
+                    <Field label="Runner" hint="Dex lists models and runs the CLI here.">
                       {({ id: field, describedBy }) => (
                         <Select
                           id={field}
                           aria-describedby={describedBy}
                           value={runnerId}
-                          disabled={!!existing || save.isPending}
+                          disabled={save.isPending}
                           onChange={(e) => {
                             setRunnerId(e.target.value);
                           }}
@@ -532,26 +550,27 @@ export function ProviderDialog({
                         )}
                       </div>
                       {isCli ? (
-                        <Field
-                          label="Runtime"
-                          error={show("args")}
-                          hint={
-                            "Enter one runtime ID, such as claude, codex or antigravity. Uses the built-in dex-oar runtime (requires Node.js 24+). Native tools have Full access without confirmation."
-                          }
-                        >
-                          {({ id: field, describedBy, invalid }) => (
-                            <Input
-                              aria-invalid={invalid}
-                              id={field}
-                              aria-describedby={describedBy}
-                              className="font-mono"
-                              spellCheck={false}
-                              value={args}
-                              disabled={kind === "oar" && !!existing}
-                              onChange={(e) => setArgs(e.target.value)}
-                            />
-                          )}
-                        </Field>
+                        existing ? null : (
+                          <Field
+                            label="Runtime"
+                            error={show("args")}
+                            hint={
+                              "Enter one runtime ID, such as claude, codex or antigravity. Uses the built-in dex-oar runtime (requires Node.js 24+). Native tools have Full access without confirmation."
+                            }
+                          >
+                            {({ id: field, describedBy, invalid }) => (
+                              <Input
+                                aria-invalid={invalid}
+                                id={field}
+                                aria-describedby={describedBy}
+                                className="font-mono"
+                                spellCheck={false}
+                                value={args}
+                                onChange={(e) => setArgs(e.target.value)}
+                              />
+                            )}
+                          </Field>
+                        )
                       ) : (
                         <Field label="Protocol" hint={existing ? undefined : notes.get(api)}>
                           {({ id: field, describedBy }) => (
@@ -625,6 +644,6 @@ export function ProviderDialog({
           ) : null}
         </>
       ) : null}
-    </SettingsDrawer>
+    </AdaptiveOverlay>
   );
 }

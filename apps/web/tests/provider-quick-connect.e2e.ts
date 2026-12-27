@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { createClient } from "../src/api/generated/client";
 import { deleteProvider } from "../src/api/generated/sdk.gen";
 
-test("the owner retries a saved API provider in the same drawer", async ({ app, browser, screen }) => {
+test("the owner retries a saved API provider in the same form", async ({ app, browser, screen }) => {
   // Given a model service that starts responding after the first save.
   let ready = false;
 
@@ -67,6 +67,7 @@ test("the owner switches API endpoints and types without carrying a key", async 
   );
 
   await drawer.getByRole("button", "Generic").click();
+  await expect(drawer.getByRole("button", "Change provider")).toBeVisible();
   const key = drawer.getByLabel("API Key", { exact: true });
   const base = drawer.getByLabel("API Base", { exact: true });
   await base.fill("http://127.0.0.1:1234/v1");

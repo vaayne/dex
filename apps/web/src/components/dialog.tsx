@@ -87,6 +87,7 @@ type ModalProps = {
   description?: ReactNode;
   pending?: boolean;
   wide?: boolean;
+  showClose?: boolean;
   onClose: () => void;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   footer: ReactNode;
@@ -114,6 +115,7 @@ function ModalFrame({
   description,
   pending = false,
   wide = false,
+  showClose = false,
   onClose,
   finalFocus,
   footer,
@@ -141,9 +143,12 @@ function ModalFrame({
   const content = (
     <>
       <DialogHeader
-        className={cn("border-b border-border px-5 pt-5 pb-4", settings && "relative shrink-0 pr-16")}
+        className={cn(
+          "border-b border-border px-5 pt-5 pb-4",
+          (settings || showClose) && "relative shrink-0 pr-16",
+        )}
       >
-        {settings ? (
+        {settings || showClose ? (
           <Button
             type="button"
             aria-label="Close"
@@ -172,7 +177,7 @@ function ModalFrame({
         <DialogFooter
           className={cn(
             "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3",
-            settings && "flex-row",
+            (settings || showClose) && "flex-row",
           )}
         >
           {footer}
