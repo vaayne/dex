@@ -1,5 +1,7 @@
 -- name: ListTasks :many
-SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT sqlc.embed(t), CAST(EXISTS (SELECT 1 FROM task_inputs i
+  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
+FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR @include_closed)
   AND (CAST(@bot_id AS TEXT) = '' OR t.assignee_bot_id = @bot_id)
   AND (CAST(@status_filter AS TEXT) = '' OR t.status = @status_filter)

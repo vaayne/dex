@@ -57,7 +57,7 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.Tasks.ListTasks(ctx, task.Filter{})
+	tasks, err := h.Tasks.BoardTasks(ctx)
 	if err != nil {
 		return nil, err
 	}

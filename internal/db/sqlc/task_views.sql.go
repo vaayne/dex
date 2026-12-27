@@ -70,7 +70,9 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, CAST(EXISTS (SELECT 1 FROM task_inputs i
+  WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
+FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
   AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
   AND (CAST(?3 AS TEXT) = '' OR t.status = ?3)
@@ -90,7 +92,12 @@ type ListTasksParams struct {
 	Source        string `json:"source"`
 }
 
-func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, error) {
+type ListTasksRow struct {
+	Task      Task  `json:"task"`
+	HasInputs int64 `json:"has_inputs"`
+}
+
+func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTasks,
 		arg.IncludeClosed,
 		arg.BotID,
@@ -102,28 +109,29 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Task{}
+	items := []ListTasksRow{}
 	for rows.Next() {
-		var i Task
+		var i ListTasksRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.AssigneeBotID,
-			&i.Title,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Number,
-			&i.Status,
-			&i.CreatorKind,
-			&i.CreatorID,
-			&i.NextEntrySeq,
-			&i.Revision,
-			&i.ResponsibleSessionID,
-			&i.Generation,
-			&i.AcceptanceCriteria,
-			&i.LastMilestoneAt,
-			&i.NextCheckAt,
-			&i.AttentionReason,
-			&i.AcceptanceResult,
+			&i.Task.ID,
+			&i.Task.AssigneeBotID,
+			&i.Task.Title,
+			&i.Task.CreatedAt,
+			&i.Task.UpdatedAt,
+			&i.Task.Number,
+			&i.Task.Status,
+			&i.Task.CreatorKind,
+			&i.Task.CreatorID,
+			&i.Task.NextEntrySeq,
+			&i.Task.Revision,
+			&i.Task.ResponsibleSessionID,
+			&i.Task.Generation,
+			&i.Task.AcceptanceCriteria,
+			&i.Task.LastMilestoneAt,
+			&i.Task.NextCheckAt,
+			&i.Task.AttentionReason,
+			&i.Task.AcceptanceResult,
+			&i.HasInputs,
 		); err != nil {
 			return nil, err
 		}
