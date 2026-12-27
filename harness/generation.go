@@ -217,6 +217,9 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 					continue
 				}
 				_, _ = h.commit(ctx, func(tx durable.Tx) (any, error) {
+					if err := RecordUsage(tx, task.ConversationID, UsageModels, message.Provider+"/"+message.Model, message.Usage); err != nil {
+						return nil, err
+					}
 					_, err := tx.AppendEntry(task.ConversationID, durable.EntryDraft{
 						Kind: durable.AssistantEntry.Kind, Model: []ai.Message{*message}, ByTaskID: &task.ID,
 					})
@@ -539,6 +542,9 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 	err := h.commitLiveRun(ctx, task, func(tx durable.Tx, current *durable.RawTask, live *delta.Object, state LiveState) error {
 		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
 		if err != nil {
+			return err
+		}
+		if err := RecordUsage(tx, task.ConversationID, UsageModels, message.Provider+"/"+message.Model, message.Usage); err != nil {
 			return err
 		}
 		entry, err := tx.AppendEntry(task.ConversationID, durable.EntryDraft{

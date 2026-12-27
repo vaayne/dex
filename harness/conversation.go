@@ -10,6 +10,7 @@ import (
 )
 
 type Conversation interface {
+	Usage(context.Context) (UsageState, error)
 	durable.ConversationHandle
 	Commit(context.Context, func(durable.Tx) (any, error), ...durable.CommitOptions) (any, error)
 	Configure(context.Context, AgentChange) error

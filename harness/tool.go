@@ -696,6 +696,11 @@ func (h *harness) finishTool(ctx context.Context, task durable.RawTask, input to
 		if current.StartedAt != nil {
 			duration = new(int64(h.now() - *current.StartedAt))
 		}
+		if result.Usage != nil {
+			if err := RecordUsage(tx, task.ConversationID, UsageTools, call.Name, *result.Usage); err != nil {
+				return nil, err
+			}
+		}
 		outcome := durable.JSONObject{"kind": "nested"}
 		var entryID *durable.EntryID
 		if input.Kind == "nested" {

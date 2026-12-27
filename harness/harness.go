@@ -32,6 +32,7 @@ type Options struct {
 }
 
 type Harness interface {
+	Usage(context.Context) (UsageState, error)
 	durable.DocumentReader
 	CreateConversation(context.Context, ConversationCreateOptions) (Conversation, error)
 	Conversation(context.Context, durable.ConversationID) (Conversation, error)

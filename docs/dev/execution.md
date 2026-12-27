@@ -37,6 +37,10 @@ serialized protocol or backend subprocess. The plugin host uses the native
 Go code mode sandbox (`harness/codemode`) only for plugin scripts.
 
 The root Go package `harness` owns scheduling, recovery, and tool execution.
+The host can supply a compaction hook. Otherwise the agent model summarizes the
+selected messages. The checkpoint pins the model and entry range. The session
+records model attempts and tool usage in each conversation’s `pi.usage` document.
+A fork starts with an empty ledger. Costs come from reported usage.
 
 An extension registers versioned tasks by name. A phase runs outside the storage
 lock and returns a transaction that stores its checkpoint with any child tasks.
