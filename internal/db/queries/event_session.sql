@@ -63,4 +63,4 @@ WHERE id = @id AND settled_at IS NULL;
 UPDATE event_subscriptions SET consumed_seq = @consumed_seq WHERE id = @id;
 
 -- name: ListIsolatedEventSessions :many
-SELECT id FROM sessions WHERE channel_key GLOB 'event:*' OR channel_key GLOB 'event-research:*';
+SELECT id FROM sessions WHERE user_id = 'owner' AND (channel_key GLOB 'event:*' OR channel_key GLOB 'event-research:*');

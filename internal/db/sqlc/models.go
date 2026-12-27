@@ -521,6 +521,7 @@ type Session struct {
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	RunnerID      string        `json:"runner_id"`
 	SeenAt        int64         `json:"seen_at"`
+	UserID        string        `json:"user_id"`
 }
 
 type SessionAction struct {

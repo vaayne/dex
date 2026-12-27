@@ -10,6 +10,223 @@ import (
 	"database/sql"
 )
 
+const authenticateUser = `-- name: AuthenticateUser :one
+SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t
+JOIN users u ON u.id=t.user_id
+WHERE t.digest=? AND t.revoked_at IS NULL AND u.disabled_at IS NULL
+`
+
+type AuthenticateUserRow struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Role         string `json:"role"`
+	DefaultBotID string `json:"default_bot_id"`
+}
+
+func (q *Queries) AuthenticateUser(ctx context.Context, digest []byte) (AuthenticateUserRow, error) {
+	row := q.db.QueryRowContext(ctx, authenticateUser, digest)
+	var i AuthenticateUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Role,
+		&i.DefaultBotID,
+	)
+	return i, err
+}
+
+const createAccount = `-- name: CreateAccount :execrows
+INSERT INTO users(id,name,role,default_bot_id,created_at)
+SELECT ?1,?2,?3,?4,?5
+WHERE EXISTS (SELECT 1 FROM users WHERE users.id=?6 AND role='admin' AND disabled_at IS NULL)
+`
+
+type CreateAccountParams struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Role    string `json:"role"`
+	BotID   string `json:"bot_id"`
+	Now     int64  `json:"now"`
+	ActorID string `json:"actor_id"`
+}
+
+func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createAccount,
+		arg.ID,
+		arg.Name,
+		arg.Role,
+		arg.BotID,
+		arg.Now,
+		arg.ActorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const createPersonalBot = `-- name: CreatePersonalBot :exec
+INSERT INTO bots(id,name,model_provider,model_id,owner_id,created_at)
+VALUES (?,?,'','',?,?)
+`
+
+type CreatePersonalBotParams struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	OwnerID   string `json:"owner_id"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func (q *Queries) CreatePersonalBot(ctx context.Context, arg CreatePersonalBotParams) error {
+	_, err := q.db.ExecContext(ctx, createPersonalBot,
+		arg.ID,
+		arg.Name,
+		arg.OwnerID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const ensureWorkspace = `-- name: EnsureWorkspace :exec
+INSERT INTO bot_workspaces(user_id,bot_id,runtime_id) VALUES (?,?,?)
+ON CONFLICT(user_id,bot_id) DO NOTHING
+`
+
+type EnsureWorkspaceParams struct {
+	UserID    string `json:"user_id"`
+	BotID     string `json:"bot_id"`
+	RuntimeID string `json:"runtime_id"`
+}
+
+func (q *Queries) EnsureWorkspace(ctx context.Context, arg EnsureWorkspaceParams) error {
+	_, err := q.db.ExecContext(ctx, ensureWorkspace, arg.UserID, arg.BotID, arg.RuntimeID)
+	return err
+}
+
+const executionRunner = `-- name: ExecutionRunner :one
+SELECT r.id FROM runners r JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
+LEFT JOIN resource_grants g ON g.kind='runner' AND g.resource_id=r.id AND g.revoked_at IS NULL
+WHERE r.id=?2 AND r.cleanup_required=0 AND
+((g.id IS NULL AND r.owner_id=u.id) OR (r.kind='runner' AND g.user_id=u.id AND r.shareable=1))
+`
+
+type ExecutionRunnerParams struct {
+	UserID   string `json:"user_id"`
+	RunnerID string `json:"runner_id"`
+}
+
+func (q *Queries) ExecutionRunner(ctx context.Context, arg ExecutionRunnerParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, executionRunner, arg.UserID, arg.RunnerID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const executionWorkspace = `-- name: ExecutionWorkspace :one
+SELECT w.runtime_id FROM bot_workspaces w JOIN users u ON u.id=w.user_id JOIN bots b ON b.id=w.bot_id
+WHERE w.user_id=? AND w.bot_id=? AND u.disabled_at IS NULL AND b.deleted_at IS NULL
+AND (b.owner_id=u.id OR (b.shareable=1 AND EXISTS (
+    SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
+`
+
+type ExecutionWorkspaceParams struct {
+	UserID string `json:"user_id"`
+	BotID  string `json:"bot_id"`
+}
+
+func (q *Queries) ExecutionWorkspace(ctx context.Context, arg ExecutionWorkspaceParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, executionWorkspace, arg.UserID, arg.BotID)
+	var runtime_id string
+	err := row.Scan(&runtime_id)
+	return runtime_id, err
+}
+
+const grantResource = `-- name: GrantResource :execrows
+INSERT INTO resource_grants(kind,resource_id,user_id,granted_by,created_at)
+SELECT ?1,?2,?3,?4,?5
+WHERE EXISTS (SELECT 1 FROM users WHERE users.id=?4 AND role='admin' AND disabled_at IS NULL)
+AND EXISTS (SELECT 1 FROM users WHERE id=?3 AND disabled_at IS NULL)
+AND CASE ?1
+    WHEN 'bot' THEN EXISTS (SELECT 1 FROM bots WHERE id=?2 AND owner_id<>?3
+        AND shareable=1 AND deleted_at IS NULL)
+    WHEN 'provider' THEN EXISTS (SELECT 1 FROM providers WHERE id=?2 AND owner_id<>?3
+        AND shareable=1 AND api IN ('openai-completions','openai-responses','anthropic-messages'))
+    WHEN 'runner' THEN EXISTS (SELECT 1 FROM runners WHERE id=?2 AND owner_id<>?3
+        AND shareable=1 AND kind='runner' AND cleanup_required=0)
+END
+ON CONFLICT DO NOTHING
+`
+
+type GrantResourceParams struct {
+	Kind       string `json:"kind"`
+	ResourceID string `json:"resource_id"`
+	UserID     string `json:"user_id"`
+	ActorID    string `json:"actor_id"`
+	Now        int64  `json:"now"`
+}
+
+func (q *Queries) GrantResource(ctx context.Context, arg GrantResourceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, grantResource,
+		arg.Kind,
+		arg.ResourceID,
+		arg.UserID,
+		arg.ActorID,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const hTTPAccount = `-- name: HTTPAccount :one
+SELECT p.id,p.api,p.base_url,p.api_key FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
+WHERE p.id=?2 AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
+    SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
+`
+
+type HTTPAccountParams struct {
+	UserID     string `json:"user_id"`
+	ProviderID string `json:"provider_id"`
+}
+
+type HTTPAccountRow struct {
+	ID      string `json:"id"`
+	Api     string `json:"api"`
+	BaseUrl string `json:"base_url"`
+	ApiKey  string `json:"api_key"`
+}
+
+func (q *Queries) HTTPAccount(ctx context.Context, arg HTTPAccountParams) (HTTPAccountRow, error) {
+	row := q.db.QueryRowContext(ctx, hTTPAccount, arg.UserID, arg.ProviderID)
+	var i HTTPAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.Api,
+		&i.BaseUrl,
+		&i.ApiKey,
+	)
+	return i, err
+}
+
+const historyWorkspace = `-- name: HistoryWorkspace :one
+SELECT w.runtime_id FROM bot_workspaces w JOIN users u ON u.id=w.user_id
+WHERE w.user_id=? AND w.bot_id=? AND u.disabled_at IS NULL
+`
+
+type HistoryWorkspaceParams struct {
+	UserID string `json:"user_id"`
+	BotID  string `json:"bot_id"`
+}
+
+func (q *Queries) HistoryWorkspace(ctx context.Context, arg HistoryWorkspaceParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, historyWorkspace, arg.UserID, arg.BotID)
+	var runtime_id string
+	err := row.Scan(&runtime_id)
+	return runtime_id, err
+}
+
 const legacyAccessAllowed = `-- name: LegacyAccessAllowed :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM users WHERE id<>'owner')
@@ -20,4 +237,150 @@ func (q *Queries) LegacyAccessAllowed(ctx context.Context) (sql.NullBool, error)
 	var column_1 sql.NullBool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const personalSession = `-- name: PersonalSession :one
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id=? AND bot_id=? AND channel_key=?
+`
+
+type PersonalSessionParams struct {
+	UserID     string `json:"user_id"`
+	BotID      string `json:"bot_id"`
+	ChannelKey string `json:"channel_key"`
+}
+
+func (q *Queries) PersonalSession(ctx context.Context, arg PersonalSessionParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, personalSession, arg.UserID, arg.BotID, arg.ChannelKey)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.SeenAt,
+		&i.UserID,
+	)
+	return i, err
+}
+
+const quarantineRunner = `-- name: QuarantineRunner :exec
+UPDATE runners SET cleanup_required=1 WHERE id=?
+`
+
+func (q *Queries) QuarantineRunner(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, quarantineRunner, id)
+	return err
+}
+
+const recordAccessChange = `-- name: RecordAccessChange :exec
+INSERT INTO audit_events(actor_id,user_id,action,kind,resource_id,created_at)
+VALUES (?,?,?,?,?,?)
+`
+
+type RecordAccessChangeParams struct {
+	ActorID    string `json:"actor_id"`
+	UserID     string `json:"user_id"`
+	Action     string `json:"action"`
+	Kind       string `json:"kind"`
+	ResourceID string `json:"resource_id"`
+	CreatedAt  int64  `json:"created_at"`
+}
+
+func (q *Queries) RecordAccessChange(ctx context.Context, arg RecordAccessChangeParams) error {
+	_, err := q.db.ExecContext(ctx, recordAccessChange,
+		arg.ActorID,
+		arg.UserID,
+		arg.Action,
+		arg.Kind,
+		arg.ResourceID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const revokeResource = `-- name: RevokeResource :execrows
+UPDATE resource_grants SET revoked_at=?1
+WHERE kind=?2 AND resource_id=?3 AND user_id=?4 AND revoked_at IS NULL
+AND EXISTS (SELECT 1 FROM users WHERE users.id=?5 AND role='admin' AND disabled_at IS NULL)
+`
+
+type RevokeResourceParams struct {
+	Now        sql.NullInt64 `json:"now"`
+	Kind       string        `json:"kind"`
+	ResourceID string        `json:"resource_id"`
+	UserID     string        `json:"user_id"`
+	ActorID    string        `json:"actor_id"`
+}
+
+func (q *Queries) RevokeResource(ctx context.Context, arg RevokeResourceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeResource,
+		arg.Now,
+		arg.Kind,
+		arg.ResourceID,
+		arg.UserID,
+		arg.ActorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const runtimeSession = `-- name: RuntimeSession :one
+SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.user_id FROM sessions s JOIN bot_workspaces w ON w.user_id=s.user_id AND w.bot_id=s.bot_id
+WHERE w.runtime_id=? AND s.execution_id=?
+`
+
+type RuntimeSessionParams struct {
+	RuntimeID   string        `json:"runtime_id"`
+	ExecutionID sql.NullInt64 `json:"execution_id"`
+}
+
+func (q *Queries) RuntimeSession(ctx context.Context, arg RuntimeSessionParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, runtimeSession, arg.RuntimeID, arg.ExecutionID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.SeenAt,
+		&i.UserID,
+	)
+	return i, err
+}
+
+const storeUserToken = `-- name: StoreUserToken :exec
+INSERT INTO user_tokens(digest,user_id,created_at) VALUES (?,?,?)
+`
+
+type StoreUserTokenParams struct {
+	Digest    []byte `json:"digest"`
+	UserID    string `json:"user_id"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func (q *Queries) StoreUserToken(ctx context.Context, arg StoreUserTokenParams) error {
+	_, err := q.db.ExecContext(ctx, storeUserToken, arg.Digest, arg.UserID, arg.CreatedAt)
+	return err
 }

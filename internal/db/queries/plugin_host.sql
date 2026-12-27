@@ -41,7 +41,7 @@ WHERE id = @id AND bot_id = @bot_id RETURNING *;
 
 -- name: GetEventSubscriptionEventSession :one
 -- The stable channel key also locates the read-only Session after subscription deletion.
-SELECT * FROM sessions WHERE channel_key GLOB 'event:*'
+SELECT * FROM sessions WHERE user_id = 'owner' AND channel_key GLOB 'event:*'
   AND channel_key = 'event:' || CAST(@subscription_id AS TEXT);
 
 -- name: SetEventSubscriptionPreferences :execrows

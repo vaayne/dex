@@ -26,7 +26,7 @@ var (
 // stored session follows its bot: session stores the execution ID before the first input, so no
 // tool of a session runs before its row exists.
 func (s *Service) SessionRunner(ctx context.Context, ref engine.Ref) (string, error) {
-	conv, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}})
+	conv, err := s.q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{RuntimeID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

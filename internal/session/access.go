@@ -52,7 +52,7 @@ func (s *Service) writeTransaction(ctx context.Context) (*sql.Tx, *sqlc.Queries,
 // ToolSource binds a native or CLI invocation to its initiating receipt. A committed
 // tool operation may replay after settlement. CheckToolWrite gates new work only.
 func ToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: r.BotID, ExecutionID: sql.NullInt64{Int64: r.ConversationID, Valid: true}})
+	conv, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{RuntimeID: r.BotID, ExecutionID: sql.NullInt64{Int64: r.ConversationID, Valid: true}})
 	if err != nil {
 		return conv, sqlc.Submission{}, err
 	}

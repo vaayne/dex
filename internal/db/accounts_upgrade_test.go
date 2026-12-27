@@ -11,6 +11,7 @@ import (
 )
 
 func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
+	t.Parallel()
 	ctx, path := t.Context(), filepath.Join(t.TempDir(), "control.sqlite")
 	old, err := sql.Open("sqlite", path)
 	if err != nil {

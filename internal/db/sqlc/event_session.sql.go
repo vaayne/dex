@@ -207,7 +207,7 @@ func (q *Queries) LastEventSubscriptionBatchEnd(ctx context.Context, subscriptio
 }
 
 const listIsolatedEventSessions = `-- name: ListIsolatedEventSessions :many
-SELECT id FROM sessions WHERE channel_key GLOB 'event:*' OR channel_key GLOB 'event-research:*'
+SELECT id FROM sessions WHERE user_id = 'owner' AND (channel_key GLOB 'event:*' OR channel_key GLOB 'event-research:*')
 `
 
 func (q *Queries) ListIsolatedEventSessions(ctx context.Context) ([]int64, error) {

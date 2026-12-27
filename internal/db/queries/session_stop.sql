@@ -1,6 +1,3 @@
--- name: GetSessionByExecution :one
-SELECT * FROM sessions WHERE bot_id = ? AND execution_id = ?;
-
 -- name: GetBotSession :one
 SELECT * FROM sessions
 WHERE id = @session_id AND bot_id = @bot_id;

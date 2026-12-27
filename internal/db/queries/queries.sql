@@ -54,7 +54,7 @@ RETURNING *;
 -- The title and the settings are set only when the session is created.
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
+ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
 -- name: EnsureEmptySession :one
@@ -65,7 +65,7 @@ VALUES (
     @bot_id,
     coalesce((
         SELECT c.channel_key FROM sessions c
-        WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
+        WHERE c.user_id = 'owner' AND c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
             AND c.forked_from IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
@@ -73,7 +73,7 @@ VALUES (
     ), @channel_key),
     '', @created_at
 )
-ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
+ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
 -- name: CreateRelatedSession :one
@@ -90,7 +90,7 @@ UPDATE sessions SET title = ? WHERE id = ? AND title = '';
 SELECT * FROM sessions WHERE id = ?;
 
 -- name: GetSessionByKey :one
-SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ?;
+SELECT * FROM sessions WHERE user_id = 'owner' AND bot_id = ? AND channel_key = ?;
 
 -- name: SetSessionSettings :exec
 UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
