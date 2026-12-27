@@ -65,8 +65,8 @@ func TestSlimNativeShellMacDesktopSidebar(t *testing.T) {
 		t.Fatal("enabling native nav remounted the WebView")
 	}
 	collapse := app.Find("id:native-sidebar-collapse").Bounds()
-	if centerY := collapse.Origin.Y + collapse.Size.Height/2; centerY != 26 || collapse.Origin.X < 80 {
-		t.Fatalf("native-sidebar-collapse bounds = %+v, want centerY=26 and x>=80", collapse)
+	if centerY := collapse.Origin.Y + collapse.Size.Height/2; centerY != 26 || collapse.Origin.X < 80 || collapse.Size.Width != 32 || collapse.Size.Height != 32 {
+		t.Fatalf("native-sidebar-collapse bounds = %+v, want 32x32, centerY=26 and x>=80", collapse)
 	}
 	search := app.Find("id:native-nav-search").Bounds()
 	if search.Origin.Y != 46 {

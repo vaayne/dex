@@ -346,11 +346,13 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 				},
 				Children: []core.Node{
 					ui.Button{
-						Icon:    lucide.PanelLeft,
-						Variant: ui.ButtonGhost,
-						Size:    ui.SizeSmall,
-						Label:   locales.SidebarHide(cx),
-						TestID:  "native-sidebar-collapse",
+						Icon:     lucide.PanelLeft,
+						Variant:  ui.ButtonGhost,
+						Side:     32,
+						IconSize: 16,
+						Tint:     colors.Muted,
+						Label:    locales.SidebarHide(cx),
+						TestID:   "native-sidebar-collapse",
 						OnPress: func() {
 							if s.toggleSidebar != nil {
 								s.toggleSidebar()
@@ -359,6 +361,10 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 					},
 				},
 			}
+		}
+		side := core.Points(32)
+		if touchPlatform(cx) {
+			side = 0
 		}
 		return core.View{
 			Style: core.Style{
@@ -377,11 +383,14 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 					StyleFunc: ui.Colored(colors.Text),
 				},
 				ui.Button{
-					Icon:    lucide.PanelLeft,
-					Variant: ui.ButtonGhost,
-					Size:    ui.SizeSmall,
-					Label:   locales.SidebarHide(cx),
-					TestID:  "native-sidebar-collapse",
+					Icon:     lucide.PanelLeft,
+					Variant:  ui.ButtonGhost,
+					Size:     ui.SizeDefault,
+					Side:     side,
+					IconSize: 16,
+					Tint:     colors.Muted,
+					Label:    locales.SidebarHide(cx),
+					TestID:   "native-sidebar-collapse",
 					OnPress: func() {
 						if s.toggleSidebar != nil {
 							s.toggleSidebar()
