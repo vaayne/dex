@@ -44,6 +44,17 @@ The root Go package `harness` owns scheduling, recovery, and tool execution.
 `harness/env` defines file and process access. `harness/tools` provides built-in tools.
 `harness/mcp` owns the MCP client and OAuth protocol. Dex provides credentials and checks access.
 
+Local processes and paged reads use `harness/env/node`. The host supplies the SSH
+target and host-key policy to `harness/env/ssh`. The Dex Runner uses its own
+Outbound session after SSH connects. `harness/env/remote` speaks the pi-env
+daemon protocol on a separate connection. The file adapter requires a POSIX
+daemon. The caller owns the connection and must reconnect after disconnect.
+Search requires the daemon to advertise `search`. Set `PI_ENV_TEST_DAEMON` to
+the executable path to run the daemon integration tests.
+The caller must explicitly open HTTP access and set its redirect policy.
+This requires a daemon with the `http` subcommand. Closing a kept terminal
+attachment leaves its process running. Use `CloseTerminal` to end it.
+
 Drain active Code Mode scripts before an upgrade that changes the module version
 or the sandbox fingerprint, including its memory limit. Recovery rejects a changed
 sandbox and reports a tool error. A stored final result needs no script replay.
