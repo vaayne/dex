@@ -233,6 +233,9 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 			}
 			details, hasDetails, diags := h.readSlotProgress(ctx, task.ConversationID, task.ID)
 			errRes := Error("interrupted", fmt.Sprintf("Tool %s was interrupted and may have partially run", name))
+			if retained := h.readSlotOutput(ctx, task.ConversationID, task.ID); retained != "" {
+				errRes.Output = []ai.ToolResultMessageContent{ai.TextContent{Text: retained}}
+			}
 			errRes.Diagnostics = append(diags, errRes.Diagnostics...)
 			if hasDetails {
 				errRes.Details = details

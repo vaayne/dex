@@ -36,8 +36,12 @@ func TestUserUnsafeToolNotReexecutedAfterCrashRestart(t *testing.T) {
 				Description: "Charge a customer card once.",
 				Parameters:  durable.JSONObject{"type": "object"},
 				Replay:      durable.ReplayUnsafe,
-				Execute: func(execCtx context.Context, _ any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+				Execute: func(execCtx context.Context, _ any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 					toolRuns.Add(1)
+					api.Output("run 1")
+					if err := api.Details(execCtx, durable.JSONObject{"run": 1}); err != nil {
+						return durable.ToolExecutionResult{}, err
+					}
 					if block {
 						close(entered)
 						select {
@@ -110,6 +114,29 @@ func TestUserUnsafeToolNotReexecutedAfterCrashRestart(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("unsafe tool did not start")
 	}
+	// Wait for the partial text to enter the durable slot before shutdown.
+	watch, err := conv1.Watch(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	for {
+		live, err := durable.Snapshot(ctx, h1, LiveDoc, conv1.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if live != nil && len(live.Tools) == 1 && live.Tools[0].Output != nil && *live.Tools[0].Output == "run 1" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case _, ok := <-watch.Changes:
+			if !ok {
+				t.Fatal("watch closed")
+			}
+		}
+	}
 	// Simulate process stop while the unsafe tool is in-flight.
 	if err := h1.Close(ctx); err != nil {
 		t.Fatal(err)
@@ -120,6 +147,7 @@ func TestUserUnsafeToolNotReexecutedAfterCrashRestart(t *testing.T) {
 
 	// When the store and harness reopen, the unsafe tool must NOT be re-executed.
 	var seenToolResult string
+	var interrupted ai.ToolResultMessage
 	store2, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +157,7 @@ func TestUserUnsafeToolNotReexecutedAfterCrashRestart(t *testing.T) {
 		aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 			for _, msg := range tc.Messages() {
 				if tr, ok := msg.(ai.ToolResultMessage); ok && tr.ToolCallID == "call-1" {
+					interrupted = tr
 					seenToolResult = ai.ContentText(tr.Content, "")
 				}
 			}
@@ -151,6 +180,10 @@ func TestUserUnsafeToolNotReexecutedAfterCrashRestart(t *testing.T) {
 	}
 	if got := toolRuns.Load(); got != 1 {
 		t.Fatalf("unsafe tool executed %d times across restart, want 1", got)
+	}
+	details, _ := interrupted.Details.(map[string]any)
+	if !interrupted.IsError || details["run"] != float64(1) || !strings.HasPrefix(seenToolResult, "run 1") {
+		t.Fatalf("lost interrupted result: %+v", interrupted)
 	}
 	if !strings.Contains(seenToolResult, "cannot safely repeat") && !strings.Contains(seenToolResult, "interrupted") {
 		t.Fatalf("expected interrupted diagnostic in tool result, got %q", seenToolResult)
