@@ -79,7 +79,7 @@ export function ReviewEvidence({
   toggle: () => void;
 }) {
   const [phone, setPhone] = useState(() => matchMedia("(width < 48rem)").matches);
-  const [before, setBefore] = useState(false);
+  const [preferBefore, setPreferBefore] = useState(false);
   const baseline = item.before !== undefined || item.beforeUrl || item.mobileBeforeUrl ? undefined : prior;
   const old = item.beforeUrl ?? baseline?.afterUrl;
   const oldMobile = item.mobileBeforeUrl ?? baseline?.mobileAfterUrl;
@@ -88,6 +88,8 @@ export function ReviewEvidence({
   const usePhone = mobile && (phone || !desktop);
   const first = usePhone ? oldMobile : old;
   const last = usePhone ? item.mobileAfterUrl : item.afterUrl;
+  const canCompare = Boolean(first || item.before || baseline);
+  const before = preferBefore && canCompare;
   const url = before ? first : last;
   const text = before ? (item.before ?? baseline?.after) : item.after;
 
@@ -104,7 +106,7 @@ export function ReviewEvidence({
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-1 md:mx-2">
-        {first || item.before || baseline ? (
+        {canCompare ? (
           <SegmentedControl
             label="Compare"
             className="rounded-xl border bg-card p-0.5 shadow-sm [&_button]:h-9 [&_button]:font-semibold [&_button]:px-4 [&_button]:aria-pressed:bg-foreground [&_button]:aria-pressed:text-background"
@@ -113,7 +115,7 @@ export function ReviewEvidence({
               { id: "after", label: "修改后" },
             ]}
             value={before ? "before" : "after"}
-            onChange={(v) => setBefore(v === "before")}
+            onChange={(v) => setPreferBefore(v === "before")}
           />
         ) : (
           <span className="text-muted-foreground">修改后</span>

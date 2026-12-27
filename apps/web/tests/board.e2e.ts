@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { publishArtifact } from "./fixtures/artifact";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
@@ -7,6 +10,7 @@ import {
   createBot,
   createAutomation,
   createTask,
+  deleteArtifact,
   getBoardAttention,
   getMainSession,
   getTask,
@@ -794,16 +798,32 @@ test("reviews items together before sending one request for changes", async ({ a
   });
 
   const path = { taskKey: task.key };
+  const data = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(data, "agents", bot.id, "workspace");
+  const file = `review-${task.key}.png`;
+  let artifactId = "";
 
   try {
+    if (!task.responsibleSessionId) throw new Error("Missing the delivery Session");
+    const session = { botId: bot.id, sessionId: task.responsibleSessionId };
+
+    await mkdir(workspace, { recursive: true });
+    await copyFile("public/assets/dex-favicon-32.png", join(workspace, file));
+    const old = await publishArtifact(client, session, file);
+
+    artifactId = old.id;
+    await copyFile("public/assets/dex-touch-180.png", join(workspace, file));
+    const current = await publishArtifact(client, session, file, { id: artifactId, version: 2 });
+    const images = { afterUrl: current.url, mobileAfterUrl: current.url };
+
     const review = {
       type: "delivery",
       summary: "Provider settings",
       gap: "No phone test",
       next: "Check the list",
       items: [
-        { number: 1, change: "List", sample: "Desktop", after: "Usage" },
-        { number: 2, change: "Form", sample: "Desktop", after: "Name" },
+        { number: 1, change: "List", sample: "Desktop", after: "Usage", beforeUrl: old.url, ...images },
+        { number: 2, change: "Form", sample: "Phone", after: "Name", mobileBeforeUrl: old.url, ...images },
       ],
     };
 
@@ -817,8 +837,20 @@ test("reviews items together before sending one request for changes", async ({ a
     await screen.getByRole("button", "Open review", { exact: true }).click();
     const dialog = screen.getByRole("dialog", "Review");
     const feedback = dialog.getByRole("textbox", "Feedback");
+    const image = browser.locator('[role="dialog"] img');
+
+    // Each device has a baseline for only one item.
+    await dialog.getByRole("button", "修改前").click();
+    await expect(image).toHaveAttribute("src", old.url);
+    await dialog.getByRole("button", "Phone").click();
+    await expect(image).toHaveAttribute("src", current.url);
     await feedback.fill("Show limits");
     await dialog.getByRole("button", "Next item").click();
+    await dialog.getByRole("button", "Phone").click();
+    await dialog.getByRole("button", "修改前").click();
+    await expect(image).toHaveAttribute("src", old.url);
+    await dialog.getByRole("button", "Desktop").click();
+    await expect(image).toHaveAttribute("src", current.url);
     await feedback.fill("Show type");
     await dialog.getByRole("button", "Previous item").click();
     await expect(feedback).toHaveValue("Show limits");
@@ -835,6 +867,9 @@ test("reviews items together before sending one request for changes", async ({ a
       [["Show limits", "Show type"]],
     );
   } finally {
+    await rm(join(workspace, file), { force: true });
+
+    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
     await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
   }
 });
