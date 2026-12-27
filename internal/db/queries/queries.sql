@@ -615,8 +615,8 @@ SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.se
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 LEFT JOIN pending p ON p.session_id = c.id
-LEFT JOIN submissions e ON e.id = (
-    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+LEFT JOIN submissions e ON e.rowid = (
+    SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')

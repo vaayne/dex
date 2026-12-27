@@ -29,6 +29,15 @@ type Filter struct {
 }
 
 func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
+	return s.listTasks(ctx, f, false)
+}
+
+// BoardTasks omits goals and work that cannot affect the attention list.
+func (s *Service) BoardTasks(ctx context.Context) ([]Summary, error) {
+	return s.listTasks(ctx, Filter{}, true)
+}
+
+func (s *Service) listTasks(ctx context.Context, f Filter, board bool) ([]Summary, error) {
 	if f.Status != "" && !IsOpenStatus(f.Status) && f.Status != StatusDone && f.Status != StatusCancelled {
 		return nil, ErrInvalid
 	}
@@ -45,10 +54,24 @@ func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
 		return nil, err
 	}
 	out := make([]Summary, 0, len(tasks))
-	for _, task := range tasks {
-		view, err := readTaskSummary(ctx, q, task)
-		if err != nil {
-			return nil, err
+	for _, row := range tasks {
+		task := row.Task
+		if board && task.Status != StatusInProgress && task.Status != StatusInReview {
+			continue
+		}
+		view := Summary{Task: task}
+		// All work and blockers join through inputs of the current generation.
+		if row.HasInputs != 0 && (!board || task.Status == StatusInProgress) {
+			view.Work, err = InspectWork(ctx, q, task)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !board {
+			view.Goal, err = q.GetTaskGoal(ctx, task.ID)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if f.Blocked == nil || *f.Blocked == (len(view.Blockers) > 0) {
 			out = append(out, view)
