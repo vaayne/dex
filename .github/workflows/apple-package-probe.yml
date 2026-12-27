@@ -40,11 +40,13 @@ jobs:
       - name: Extract the app and install only the pinned signer
         run: |
           tar -xf original.tar
+          tar -cf baseline.tar Dex.app
+          mkdir tools
           url=https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0
           curl -fsSL "$url/apple-codesign-0.29.0-aarch64-unknown-linux-musl.tar.gz" -o signer.tar.gz
           echo '4af92c87ddf52f5f2d1258a3b4e56c7dcb8f1b2468df744976c5f139e031961f  signer.tar.gz' | sha256sum -c -
-          tar -xf signer.tar.gz --strip-components=1 --wildcards '*/rcodesign'
-          echo "RCODESIGN_PATH=$PWD/rcodesign" >> "$GITHUB_ENV"
+          tar -xf signer.tar.gz -C tools --strip-components=1 --wildcards '*/rcodesign'
+          echo "$PWD/tools" >> "$GITHUB_PATH"
       - name: Repackage a copy without setup, SDK, stripping or DMG creation
         uses: ShintoKosei/macos-cross-action/actions/package@9d7f6deea0c14e351fa452d31274741a79d7600a
         with:
@@ -57,7 +59,7 @@ jobs:
       - name: Compare the input, signatures, links and update metadata even after a partial signing failure
         if: ${{ !cancelled() }}
         run: |
-          tar -df original.tar
+          tar -df baseline.tar
           test -d comparison/Dex.app
           diff -qr --no-dereference Dex.app comparison/Dex.app || test "$?" = 1
           for root in Dex.app comparison/Dex.app; do
