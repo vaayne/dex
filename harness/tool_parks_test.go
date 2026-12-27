@@ -58,7 +58,8 @@ func parkDoneMsg() aitest.ResponseStep {
 	return aitest.AssistantMessage("done", aitest.AssistantMessageOptions{})
 }
 
-func waitForTaskStatus(ctx context.Context, t *testing.T, h Harness, convID durable.ConversationID, want durable.TaskStatus) durable.TaskID {
+func waitForSleepingTask(ctx context.Context, t *testing.T, h Harness, convID durable.ConversationID) durable.TaskID {
+	const want = durable.TaskSleeping
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -164,7 +165,7 @@ func TestToolParkSignalSleepReopenAndWake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	taskID := waitForTaskStatus(ctx, t, h1, conv1.ID(), durable.TaskSleeping)
+	taskID := waitForSleepingTask(ctx, t, h1, conv1.ID())
 
 	live, err := durable.Snapshot(ctx, h1, LiveDoc, conv1.ID())
 	if err != nil || live == nil || len(live.Tools) != 1 {
@@ -307,7 +308,7 @@ func TestToolParkTimeSleepAndWake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForTaskStatus(ctx, t, h, conv.ID(), durable.TaskSleeping)
+	waitForSleepingTask(ctx, t, h, conv.ID())
 
 	clock.Store(1_500)
 	h.Resume()
@@ -399,6 +400,15 @@ func TestToolParkWaitOnOwnedTask(t *testing.T) {
 	}
 	defer h.Close(context.WithoutCancel(ctx))
 
+	// Given independent observers before the parent starts.
+	watch, err := h.WatchTaskGraph(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	if len(watch.Snapshot.Tasks) != 0 {
+		t.Fatal("initial graph is not empty")
+	}
 	change := AgentChange{Model: SetTo(durable.ModelRef{Provider: "faux", ModelID: "m"})}
 	conv, err := h.CreateConversation(ctx, ConversationCreateOptions{
 		Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless},
@@ -411,19 +421,50 @@ func TestToolParkWaitOnOwnedTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForTaskStatus(ctx, t, h, conv.ID(), durable.TaskWaiting)
-
-	cid := durable.TaskID(childID.Load())
-	// Wait until child is sleeping.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		task, err := h.GetTask(ctx, cid)
-		if err == nil && task != nil && task.State.Status == durable.TaskSleeping {
-			break
+	// When the parent waits for a sleeping child, both edges appear in one snapshot.
+	var cid durable.TaskID
+	next := func() TaskGraph {
+		t.Helper()
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case graph, ok := <-watch.Changes:
+			if !ok {
+				t.Fatal("graph closed")
+			}
+			return graph
 		}
-		time.Sleep(15 * time.Millisecond)
+		return TaskGraph{}
 	}
-
+	for {
+		graph := next()
+		cid = durable.TaskID(childID.Load())
+		child := graph.Tasks[cid]
+		if child.State.Status != durable.TaskSleeping || child.Owner == nil {
+			continue
+		}
+		parent := graph.Tasks[*child.Owner]
+		if parent.State.Status != durable.TaskWaiting {
+			continue
+		}
+		if len(parent.State.On) != 1 || parent.State.On[0] != cid || parent.State.Policy != durable.JoinAny || len(child.State.Signals) != 1 {
+			t.Fatalf("invalid edges: %+v", graph)
+		}
+		second, err := h.WatchTaskGraph(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent.State.On[0] = 0
+		clear(graph.Tasks)
+		if second.Snapshot.Tasks[*child.Owner].State.On[0] != cid {
+			t.Fatal("shared graph")
+		}
+		second.Close()
+		if _, open := <-second.Changes; open {
+			t.Fatal("closed observer received a change")
+		}
+		break
+	}
 	sigRes, err := h.Signal(ctx, cid, testDoneSignal, "child", durable.JSONObject{"text": "go"})
 	if err != nil || sigRes != durable.SignalDelivered {
 		t.Fatalf("Signal(child) = %q, %v", sigRes, err)
@@ -431,6 +472,19 @@ func TestToolParkWaitOnOwnedTask(t *testing.T) {
 	settled, err := sub.Wait(ctx)
 	if err != nil || settled.Status != durable.SubmissionDone {
 		t.Fatalf("settled = %+v, %v", settled, err)
+	}
+
+	// Then terminal tasks leave the graph. Closing the runtime stops the remaining observer.
+	for graph := next(); len(graph.Tasks) > 0; graph = next() {
+		if child, ok := graph.Tasks[cid]; ok && child.State.Status == durable.TaskTerminal {
+			t.Fatal("terminal child still in live graph")
+		}
+	}
+	if err := h.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, open := <-watch.Changes; open {
+		t.Fatal("graph open after shutdown")
 	}
 
 	mu.Lock()
@@ -558,7 +612,7 @@ func TestToolParkInvalidParksAndWrapperRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		taskID := waitForTaskStatus(ctx, t, h, conv.ID(), durable.TaskSleeping)
+		taskID := waitForSleepingTask(ctx, t, h, conv.ID())
 		if _, err := h.Signal(ctx, taskID, testDoneSignal, "k", durable.JSONObject{"text": "x"}); err != nil {
 			t.Fatal(err)
 		}
@@ -657,7 +711,7 @@ func TestToolParkInvalidParksAndWrapperRules(t *testing.T) {
 					t.Fatalf("own wrapper park result = %+v", trs)
 				}
 			} else {
-				taskID := waitForTaskStatus(ctx, t, h, conv.ID(), durable.TaskSleeping)
+				taskID := waitForSleepingTask(ctx, t, h, conv.ID())
 				if _, err := h.Signal(ctx, taskID, testDoneSignal, "done", durable.JSONObject{"text": "ok"}); err != nil {
 					t.Fatal(err)
 				}
@@ -735,7 +789,7 @@ func TestToolParkCancelOnAbortAndUnofferedToolError(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitForTaskStatus(ctx, t, h, conv.ID(), durable.TaskSleeping)
+		waitForSleepingTask(ctx, t, h, conv.ID())
 		if _, err := conv.Abort(ctx, nil); err != nil {
 			t.Fatal(err)
 		}

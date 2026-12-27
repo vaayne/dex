@@ -33,6 +33,7 @@ type Harness interface {
 	CreateConversation(context.Context, ConversationCreateOptions) (Conversation, error)
 	Conversation(context.Context, durable.ConversationID) (Conversation, error)
 	Inspect(context.Context) (Inspection, error)
+	WatchTaskGraph(context.Context) (*TaskGraphWatch, error)
 	GetTask(context.Context, durable.TaskID) (*durable.RawTask, error)
 	WaitForTask(context.Context, durable.TaskID) (durable.SettledTask[durable.JSONValue], error)
 	AbortTask(context.Context, durable.TaskID) (string, error)
