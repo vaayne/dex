@@ -21,10 +21,6 @@ func (w *streamWriter) diagnostics(ds []types.ConversionDiagnostic) {
 	}
 }
 
-func (w *streamWriter) signatureLoss() {
-	w.message.Diagnostics = append(w.message.Diagnostics, JSONObject{"code": "thinking_signature_omitted", "severity": "warning", "path": "signature", "message": "Chat output cannot represent the Claude thinking signature"})
-}
-
 func wireResponse(format types.RelayFormat, stream bool) any {
 	switch format {
 	case types.RelayFormatClaude:
@@ -51,6 +47,7 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		if err := json.UnmarshalRead(io.LimitReader(reader, 16<<20), value); err != nil {
 			return err
 		}
+		var signed *dto.ClaudeMediaMessage
 		switch v := value.(type) {
 		case *dto.OpenAIResponsesResponse:
 			if v.Error != nil || string(v.Status) == `"failed"` {
@@ -58,9 +55,14 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 			}
 		case *dto.ClaudeResponse:
 			for _, block := range v.Content {
+				if block.Type == "redacted_thinking" {
+					return fmt.Errorf("unsupported redacted thinking")
+				}
 				if block.Signature != "" {
-					w.signatureLoss()
-					break
+					if signed != nil || block.Thinking == nil {
+						return fmt.Errorf("unsupported signed thinking layout")
+					}
+					signed = &block
 				}
 			}
 			if v.Error != nil || v.Type == "error" {
@@ -86,6 +88,12 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 			}
 			if err := a.content(choice.GetReasoningContent(), choice.StringContent()); err != nil {
 				return err
+			}
+			if signed != nil {
+				if a.thinkingIndex < 0 || a.message.Content[a.thinkingIndex] != (ThinkingContent{Thinking: *signed.Thinking}) {
+					return fmt.Errorf("claude signed thinking changed in conversion")
+				}
+				a.message.Content[a.thinkingIndex] = ThinkingContent{Thinking: *signed.Thinking, ThinkingSignature: signed.Signature}
 			}
 			for i, call := range choice.ParseToolCalls() {
 				a.tool(i, call.ID, call.Function.Name, call.Function.Arguments)
@@ -118,8 +126,26 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		if err := json.Unmarshal(raw, value); err != nil {
 			return err
 		}
-		if v, ok := value.(*dto.ClaudeResponse); ok && v.Delta != nil && v.Delta.Signature != "" {
-			w.signatureLoss()
+		if v, ok := value.(*dto.ClaudeResponse); ok {
+			if v.ContentBlock != nil {
+				switch v.ContentBlock.Type {
+				case "redacted_thinking":
+					return fmt.Errorf("unsupported redacted thinking")
+				case "thinking":
+					a.thinkingIndex = -1
+				}
+			}
+			if v.Delta != nil && v.Delta.Signature != "" {
+				if a.thinkingIndex < 0 {
+					return fmt.Errorf("claude signature without thinking")
+				}
+				thought, ok := a.message.Content[a.thinkingIndex].(ThinkingContent)
+				if !ok {
+					return fmt.Errorf("invalid thinking block")
+				}
+				thought.ThinkingSignature += v.Delta.Signature
+				a.message.Content[a.thinkingIndex] = thought
+			}
 		}
 		chunks, err := relayconvert.ConvertStreamResponseChunk(ctx, meta, state, value)
 		if err != nil {
@@ -192,8 +218,11 @@ func (a *relayOutput) content(thought, text string) error {
 		if a.thinkingIndex < 0 {
 			a.thinkingIndex = a.append(ThinkingContent{})
 		}
-		if err := a.thinking(a.thinkingIndex, thought); err != nil {
-			return err
+		// RelayKit inserts paragraph separators between Claude blocks. A signature seals the original text.
+		if block, ok := a.message.Content[a.thinkingIndex].(ThinkingContent); ok && block.ThinkingSignature == "" {
+			if err := a.thinking(a.thinkingIndex, thought); err != nil {
+				return err
+			}
 		}
 	}
 	if text != "" {

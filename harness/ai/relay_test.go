@@ -48,8 +48,8 @@ func TestUserReceivesJSONProviderResults(t *testing.T) {
 					ai.AssistantMessage{Content: []ai.AssistantContentBlock{ai.ToolCall{ID: "call-123", Name: "find", Arguments: ai.JSONObject{"x": "foo"}}}},
 					ai.ToolResultMessage{ToolCallID: "call-123", ToolName: "find", IsError: true, Content: []ai.ToolResultMessageContent{ai.TextContent{Text: "result-123"}}},
 				}})
-			// Then text and usage reach the caller. The tool error flag has no wire equivalent.
-			if len(got.Diagnostics) == 0 || got.Diagnostics[len(got.Diagnostics)-1]["path"] != "isError" {
+			// Then text and usage reach the caller. Only Claude has a tool error flag.
+			if tc.api != ai.APIAnthropicMessages && (len(got.Diagnostics) == 0 || got.Diagnostics[len(got.Diagnostics)-1]["path"] != "isError") {
 				t.Fatalf("missing tool error diagnostic: %+v", got)
 			}
 			if got.StopReason != ai.StopReasonStop || len(got.Content) != 1 || got.Content[0] != (ai.TextContent{Text: "hello"}) || got.Usage.Input != 3 || got.Usage.Output != 2 {
@@ -173,4 +173,70 @@ func relayModels(t *testing.T, api ai.API, baseURL string) *ai.Models {
 		Models: []*ai.Model{{ID: "test", ProviderMeta: ai.ProviderMetadata{API: api}}},
 	}))
 	return models
+}
+
+func TestUserClaudeToolContinuation(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprint(stream), func(t *testing.T) {
+			// Given a signed thought and a tool request from the provider.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(raw), "failed-read") {
+					for _, want := range []string{`"signature":"sig-1"`, `"thinking":"check"`, `"tool_use_id":"tool_1"`, `"is_error":true`, `"id":"tool_1"`} {
+						if !strings.Contains(string(raw), want) {
+							t.Errorf("missing %s in %s", want, raw)
+						}
+					}
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{"type":"message","role":"assistant","content":[{"type":"text","text":"retry"}],"stop_reason":"end_turn"}`)
+					return
+				}
+				if !stream {
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{"type":"message","role":"assistant","content":[{"type":"thinking","thinking":"check","signature":"sig-1"},{"type":"tool_use","id":"tool_1","name":"read","input":{"x":1}}],"stop_reason":"tool_use"}`)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, event := range []string{
+					`{"type":"message_start","message":{"id":"msg","model":"test"}}`,
+					`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"check"}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-"}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"1"}}`,
+					`{"type":"content_block_stop","index":0}`,
+					`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tool_1","name":"read","input":{}}}`,
+					`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"x\":1}"}}`,
+					`{"type":"content_block_stop","index":1}`,
+					`{"type":"message_delta","delta":{"stop_reason":"tool_use"}}`, `{"type":"message_stop"}`} {
+					fmt.Fprintf(w, "data: %s\n\n", event)
+				}
+			}))
+			defer srv.Close()
+			models := relayModels(t, ai.APIAnthropicMessages, srv.URL)
+			req := ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("go")}}}
+			model := models.GetModel("local", "test")
+			var got *ai.AssistantMessage
+			if stream {
+				got = models.StreamSimple(t.Context(), model, req).Result()
+			} else {
+				got = models.CompleteSimple(t.Context(), model, req)
+			}
+			// When a fresh client resumes from serialized history after a tool error.
+			raw, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := ai.DecodeMessage(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Messages = append(req.Messages, saved, ai.ToolResultMessage{ToolCallID: "tool_1", ToolName: "read", IsError: true, Content: ai.UserContentBlocks{ai.TextContent{Text: "failed-read"}}})
+			models = relayModels(t, ai.APIAnthropicMessages, srv.URL)
+			next := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), req)
+			// Then the server sees the signed block and can continue.
+			if next.StopReason != ai.StopReasonStop || len(next.Content) != 1 || next.Content[0] != (ai.TextContent{Text: "retry"}) {
+				t.Fatalf("first=%s next=%+v", raw, next)
+			}
+		})
+	}
 }

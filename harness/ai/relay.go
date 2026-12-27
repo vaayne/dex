@@ -88,6 +88,8 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 func relayRequest(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, model *Model, t TranscriptContext, o StreamOptions) (*relayconvert.RequestResult, error) {
 	input := make([]any, 0, len(t.messages))
 	var tools []any
+	signed := map[string][]dto.ClaudeMediaMessage{}
+	failed := map[string]bool{}
 	var losses []types.ConversionDiagnostic
 	omitted := func(path string) {
 		losses = append(losses, types.ConversionDiagnostic{Code: "transcript_field_omitted", Path: path, Message: "Responses input cannot represent this transcript field", Severity: types.ConversionDiagnosticWarning, From: "harness", To: types.RelayFormatOpenAIResponses})
@@ -120,15 +122,26 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 			}
 			input = append(input, JSONObject{"role": "user", "content": content})
 		case AssistantMessage:
+			var thoughts []dto.ClaudeMediaMessage
 			for _, block := range message.Content {
 				switch block := block.(type) {
 				case TextContent:
 					input = append(input, JSONObject{"role": "assistant", "content": block.Text})
 				case ThinkingContent:
+					if block.Redacted {
+						return nil, fmt.Errorf("cannot replay redacted thinking")
+					}
 					if block.ThinkingSignature != "" {
-						omitted("thinkingSignature")
+						if format != types.RelayFormatClaude {
+							return nil, fmt.Errorf("signed thinking requires Claude Messages")
+						}
+						thoughts = append(thoughts, dto.ClaudeMediaMessage{Type: "thinking", Thinking: &block.Thinking, Signature: block.ThinkingSignature})
 					}
 				case ToolCall:
+					if len(thoughts) > 0 {
+						signed[block.ID] = thoughts
+						thoughts = nil
+					}
 					raw, err := json.Marshal(block.Arguments)
 					if err != nil {
 						return nil, err
@@ -136,8 +149,13 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 					input = append(input, JSONObject{"type": "function_call", "call_id": block.ID, "name": block.Name, "arguments": string(raw)})
 				}
 			}
+			if len(thoughts) > 0 {
+				return nil, fmt.Errorf("cannot attach signed thinking without a following tool call")
+			}
 		case ToolResultMessage:
-			if message.IsError {
+			if message.IsError && format == types.RelayFormatClaude {
+				failed[message.ToolCallID] = true
+			} else if message.IsError {
 				omitted("isError")
 			}
 			var output any = ContentText(message.Content)
@@ -191,6 +209,39 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 	if chat, ok := result.Value.(*dto.GeneralOpenAIRequest); ok {
 		if meta.IsStream {
 			chat.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
+		}
+	}
+	// Restore fields that have no representation in the intermediate Responses DTO.
+	if len(signed)+len(failed) > 0 {
+		req, ok := result.Value.(*dto.ClaudeRequest)
+		if !ok {
+			return nil, fmt.Errorf("unexpected Claude request %T", result.Value)
+		}
+		for i := range req.Messages {
+			m := &req.Messages[i]
+			if m.IsStringContent() {
+				continue
+			}
+			blocks, err := m.ParseContent()
+			if err != nil {
+				return nil, err
+			}
+			var prefix []dto.ClaudeMediaMessage
+			for j, b := range blocks {
+				if b.Type == "tool_use" && signed[b.Id] != nil {
+					prefix = signed[b.Id]
+					delete(signed, b.Id)
+				}
+				if b.Type == "tool_result" && failed[b.ToolUseId] {
+					blocks[j].IsError = new(true)
+					delete(failed, b.ToolUseId)
+				}
+			}
+			prefix = append(prefix, blocks...)
+			m.Content = prefix
+		}
+		if len(signed)+len(failed) > 0 {
+			return nil, fmt.Errorf("claude conversion lost tool references")
 		}
 	}
 	result.Diagnostics = append(result.Diagnostics, losses...)
