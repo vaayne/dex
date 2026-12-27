@@ -2,7 +2,7 @@ package harness
 
 import (
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/internal/chord/delta"
+	"github.com/vaayne/dex/harness/durable/delta"
 )
 
 type generationTask struct{}

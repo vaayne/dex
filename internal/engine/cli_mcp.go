@@ -21,8 +21,8 @@ import (
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
 	durableenv "github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/schema"
 	"github.com/vaayne/dex/internal/cliproc"
-	"github.com/vaayne/dex/internal/schema"
 	"github.com/vaayne/dex/internal/vault"
 )
 

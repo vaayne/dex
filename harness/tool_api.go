@@ -11,9 +11,9 @@ import (
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/durable/delta"
 	"github.com/vaayne/dex/harness/durable/env"
-	"github.com/vaayne/dex/internal/chord/delta"
-	"github.com/vaayne/dex/internal/chord/output"
+	"github.com/vaayne/dex/harness/output"
 )
 
 type toolAPI struct {

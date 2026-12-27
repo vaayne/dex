@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/vaayne/dex/internal/chord/delta"
+	"github.com/vaayne/dex/harness/durable/delta"
 )
 
 type transaction struct {

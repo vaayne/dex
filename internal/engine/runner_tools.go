@@ -13,7 +13,7 @@ import (
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
 	durableenv "github.com/vaayne/dex/harness/durable/env"
-	"github.com/vaayne/dex/internal/chord/output"
+	"github.com/vaayne/dex/harness/output"
 	"github.com/vaayne/dex/internal/runner"
 )
 

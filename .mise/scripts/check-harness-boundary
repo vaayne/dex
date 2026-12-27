@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Enforce that github.com/vaayne/dex/harness/... (including tests and platform-tagged files)
+# only depends on harness/..., Go stdlib, and external module dependencies.
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+module="$(go list -m)"
+harness_prefix="${module}/harness"
+
+check_deps() {
+  local label="$1"
+  shift
+  local deps bad
+  deps="$("$@" go list -test -f '{{range .Imports}}{{.}}{{"\n"}}{{end}}{{range .Deps}}{{.}}{{"\n"}}{{end}}' ./harness/...)"
+  bad="$(sed 's/ \[.*\]$//' <<<"$deps" | grep -E "^${module}(/|$)" | grep -vE "^${harness_prefix}(/|\.test$|$)" | sort -u || true)"
+  if [[ -n "$bad" ]]; then
+    echo "harness boundary violation (${label}): harness/... (including tests) must not depend on other repository packages:" >&2
+    printf '  %s\n' $bad >&2
+    exit 1
+  fi
+}
+
+check_deps "host" env
+for target in linux/amd64 darwin/arm64 windows/amd64; do
+  os="${target%/*}"
+  arch="${target#*/}"
+  check_deps "$target" env CGO_ENABLED=0 GOOS="$os" GOARCH="$arch"
+done

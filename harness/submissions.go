@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/internal/chord/delta"
+	"github.com/vaayne/dex/harness/durable/delta"
 )
 
 // admitSubmission must run before the first table write. Its result is

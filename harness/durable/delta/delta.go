@@ -7,16 +7,6 @@ import (
 
 type Op = []any
 
-func JSONObjectOf(pairs ...any) map[string]any {
-	object := make(map[string]any, len(pairs)/2)
-	for i := 0; i < len(pairs); i += 2 {
-		if key, ok := pairs[i].(string); ok {
-			object[key] = pairs[i+1]
-		}
-	}
-	return object
-}
-
 func Clone(value any) any {
 	switch value := value.(type) {
 	case map[string]any:

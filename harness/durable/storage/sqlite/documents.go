@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/internal/chord/delta"
+	"github.com/vaayne/dex/harness/durable/delta"
 )
 
 func scopeOwner(scope durable.DocumentRecordScope) int64 {

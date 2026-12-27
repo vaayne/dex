@@ -9,7 +9,6 @@ import (
 	"github.com/vaayne/dex/harness"
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/internal/chord/delta"
 )
 
 func transcriptAssistant(text string) ai.AssistantMessage {
@@ -116,7 +115,7 @@ func TestUserSeesDistinctSystemInputsInTranscripts(t *testing.T) {
 		{"board", "dex.task_wake", "task-wake:1", "private pointers", Item{Kind: "task_wake", Title: "Task wake"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			entry := transcriptEntry(1, tc.entryKind, ai.UserMessage{Content: ai.UserText(tc.content)}, delta.JSONObjectOf("requestId", tc.id))
+			entry := transcriptEntry(1, tc.entryKind, ai.UserMessage{Content: ai.UserText(tc.content)}, map[string]any{"requestId": tc.id})
 			want := tc.want
 			want.ID, want.EntryID = tc.id, 1
 
@@ -135,9 +134,9 @@ func TestUserSeesDistinctSystemInputsInTranscripts(t *testing.T) {
 func TestUserTranscriptResetHistoryAndTaskMarkers(t *testing.T) {
 	t.Parallel()
 	// Given a reset, a durable task marker, and its answer in unordered snapshot entries.
-	reset := transcriptEntry(21, "pi.reset", nil, delta.JSONObjectOf("at", float64(7)))
+	reset := transcriptEntry(21, "pi.reset", nil, map[string]any{"at": float64(7)})
 	reset.Head = new(durable.EntryID(21))
-	task := transcriptEntry(22, "dex.session_result", ai.UserMessage{Content: ai.UserText(`{"session-result":{"session":"7","title":"Inspect","turn":"task-1","outcome":"done","answer":"private report"}}`), Timestamp: 8}, delta.JSONObjectOf("requestId", "result-1", "taskId", "task-1", "taskTitle", "Inspect"))
+	task := transcriptEntry(22, "dex.session_result", ai.UserMessage{Content: ai.UserText(`{"session-result":{"session":"7","title":"Inspect","turn":"task-1","outcome":"done","answer":"private report"}}`), Timestamp: 8}, map[string]any{"requestId": "result-1", "taskId": "task-1", "taskTitle": "Inspect"})
 	answer := transcriptEntry(23, "pi.assistant", transcriptAssistant("checked"), nil)
 	p := projection{entries: []durable.EntryRecord{task, answer, reset}}
 	snapshot := p.event()
@@ -163,8 +162,8 @@ func TestUserTranscriptResetHistoryAndTaskMarkers(t *testing.T) {
 func TestUserTranscriptQueuedAndWithdrawnInputs(t *testing.T) {
 	t.Parallel()
 	// Given the native inbox carries display metadata and attachments.
-	data := delta.JSONObjectOf("requestId", "r1", "content", "look", "origin", "web", "attachments", []any{delta.JSONObjectOf("id", "u1", "name", "a.png", "size", float64(3), "mimeType", "image/png", "path", "uploads/u1/a.png")})
-	queued := harness.InboxItem{ID: 1, Mode: harness.InboxFollowUp, Entry: delta.JSONObjectOf("kind", "dex.user", "data", data)}
+	data := map[string]any{"requestId": "r1", "content": "look", "origin": "web", "attachments": []any{map[string]any{"id": "u1", "name": "a.png", "size": float64(3), "mimeType": "image/png", "path": "uploads/u1/a.png"}}}
+	queued := harness.InboxItem{ID: 1, Mode: harness.InboxFollowUp, Entry: map[string]any{"kind": "dex.user", "data": data}}
 	p := projection{inbox: []harness.InboxItem{queued}}
 	got := p.event().Items
 	if len(got) != 1 || !got[0].Queued || got[0].Text != "look" || got[0].Origin != "web" || len(got[0].Attachments) != 1 {

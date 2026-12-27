@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/vaayne/dex/internal/chord/delta"
+	"github.com/vaayne/dex/harness/durable/delta"
 )
 
 type DocumentSemantics struct {
