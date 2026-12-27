@@ -113,7 +113,7 @@ func (s *Service) Rename(id, name string) (Artifact, error) {
 	if err := s.root.Rename(tmp, path.Join(id, "artifact.json")); err != nil {
 		return a, err
 	}
-	s.Changes.Publish(change.TopicArtifacts)
+	s.Changes.PublishFor(s.ChangeUser, change.TopicArtifacts)
 	a.Name = name
 	return a, nil
 }
@@ -133,7 +133,7 @@ func (s *Service) Delete(id string) error {
 	if err := s.root.Rename(id, tmp); err != nil {
 		return err
 	}
-	s.Changes.Publish(change.TopicArtifacts)
+	s.Changes.PublishFor(s.ChangeUser, change.TopicArtifacts)
 	return s.root.RemoveAll(tmp)
 }
 
@@ -142,6 +142,11 @@ func (s *Service) Delete(id string) error {
 // to a new Artifact named like the file. Each publish makes a Version, also when the bytes did not
 // change. The name of an existing Artifact does not change.
 func (s *Service) Publish(ctx context.Context, caller engine.TaskContext, sessionID int64, args PublishArgs) (Published, error) {
+	return s.PublishForBot(ctx, caller, caller.BotID, sessionID, args)
+}
+
+// PublishForBot records the public Bot ID when the workspace uses a private runtime ID.
+func (s *Service) PublishForBot(ctx context.Context, caller engine.TaskContext, botID string, sessionID int64, args PublishArgs) (Published, error) {
 	if !filepath.IsLocal(args.Path) || args.Path == "." {
 		return Published{}, fmt.Errorf("%w: use a workspace-relative file path", ErrInvalidName)
 	}
@@ -172,7 +177,7 @@ func (s *Service) Publish(ctx context.Context, caller engine.TaskContext, sessio
 	}
 	rec := record{Name: fileName}
 	v := Version{
-		Number: 1, FileName: fileName, Size: int64(len(data)), MimeType: mimeOf(fileName, data), BotID: caller.BotID,
+		Number: 1, FileName: fileName, Size: int64(len(data)), MimeType: mimeOf(fileName, data), BotID: botID,
 		SessionID: sessionID, RequestID: caller.SourceRequestID, Source: sourcePath, CreatedAt: time.Now().UTC(),
 	}
 	if id == "" {
@@ -182,12 +187,13 @@ func (s *Service) Publish(ctx context.Context, caller engine.TaskContext, sessio
 		if err != nil {
 			return Published{}, err
 		}
-		rec.Name, v.Number = existing.Name, existing.Latest().Number+1
+		rec = record{Name: existing.Name, LegacyName: existing.LegacyName}
+		v.Number = existing.Latest().Number + 1
 	}
 	if err := s.commit(id, rec, v, data); err != nil {
 		return Published{}, err
 	}
-	s.Changes.Publish(change.TopicArtifacts)
+	s.Changes.PublishFor(s.ChangeUser, change.TopicArtifacts)
 	return Published{ID: id, Version: v.Number, Name: rec.Name, Size: v.Size, URL: VersionURL(id, v.Number), Body: data, FileName: fileName}, nil
 }
 

@@ -12,8 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vaayne/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/settings"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/upload"
@@ -21,12 +24,13 @@ import (
 
 // Chat owns a single user's catalog, memory root and open Harnesses.
 type Chat struct {
-	mu   sync.Mutex
-	user string
-	dir  string
-	db   *sql.DB
-	q    *sqlc.Queries
-	bots *engine.Bots
+	mu        sync.Mutex
+	user      string
+	dir       string
+	db        *sql.DB
+	q         *sqlc.Queries
+	bots      *engine.Bots
+	artifacts *artifact.Service
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
@@ -44,6 +48,12 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 	q := sqlc.New(conn)
 	if prefs == nil {
 		prefs = settings.New(conn, nil, nil, nil)
+	}
+	c := &Chat{user: user, dir: dir, db: conn, q: q}
+	c.artifacts = artifact.New(dir, c.readArtifactUpload)
+	c.artifacts.ChangeUser = user
+	if err := c.artifacts.Start(); err != nil {
+		return nil, errors.Join(err, c.artifacts.Close())
 	}
 	bots, err := engine.New(engine.Config{DataDir: dir, Home: filepath.Join(dir, "home"), BaseEnv: map[string]string{},
 		ChatClient: func(ctx context.Context, runtime string, model engine.ModelRef, grant string) *http.Client {
@@ -69,6 +79,7 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			ext := []*engine.Extension{prefs.AccountPromptTools(runtime, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)
 			})}
+			ext = append(ext, session.AccountArtifactExtension(runtime, c.artifactTools()))
 			if tasks != nil {
 				ext = append(ext, tasktools.AccountTaskExtension(runtime, tasks.Handlers()))
 			}
@@ -83,12 +94,18 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, c.artifacts.Close())
 	}
-	return &Chat{user: user, dir: dir, db: conn, q: q, bots: bots}, nil
+	c.bots = bots
+	return c, nil
 }
 
-func (c *Chat) Close(ctx context.Context) error { return c.bots.Close(ctx) }
+func (c *Chat) Close(ctx context.Context) error {
+	if err := c.bots.Close(ctx); err != nil {
+		return err
+	}
+	return c.artifacts.Close()
+}
 
 // Activity returns live hints for the user's existing sessions.
 func (c *Chat) Activity(ctx context.Context, sessions []engine.Ref) map[engine.Ref]engine.Activity {
@@ -292,6 +309,7 @@ type Chats struct {
 	transport http.RoundTripper
 	prefs     *settings.Service
 	tasks     *tasktools.Service
+	changes   *change.Broker
 }
 
 func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
@@ -303,6 +321,9 @@ func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *setti
 
 // SetTaskTools supplies Task tools before the first account engine opens.
 func (c *Chats) SetTaskTools(tasks *tasktools.Service) { c.tasks = tasks }
+
+// SetArtifactChanges supplies account Artifact notifications before the first engine opens.
+func (c *Chats) SetArtifactChanges(changes *change.Broker) { c.changes = changes }
 
 func (c *Chats) For(user string) (*Chat, error) {
 	c.mu.Lock()
@@ -317,6 +338,7 @@ func (c *Chats) For(user string) (*Chat, error) {
 	if err != nil {
 		return nil, err
 	}
+	chat.artifacts.Changes = c.changes
 	c.active[user] = chat
 	return chat, nil
 }

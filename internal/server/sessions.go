@@ -425,8 +425,22 @@ func (h *handler) MarkSessionSeen(ctx context.Context, req api.MarkSessionSeenRe
 	return api.MarkSessionSeen204Response{}, nil
 }
 
+func (h *handler) monitorSession(ctx context.Context, bot string, id int64) (string, error) {
+	if user := accountID(ctx); user != "" {
+		_, err := sqlc.New(h.AccountDB).AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{
+			UserID: user, BotID: bot, SessionID: id,
+		})
+		return bot, err
+	}
+	return botID(ctx), nil
+}
+
 func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMonitorsRequestObject) (api.ListSessionMonitorsResponseObject, error) {
-	monitors, err := h.Sessions.ListMonitors(ctx, botID(ctx), req.SessionId)
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	monitors, err := h.Sessions.ListMonitors(ctx, bot, req.SessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -438,15 +452,22 @@ func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMo
 }
 
 func (h *handler) CreateSessionMonitor(ctx context.Context, req api.CreateSessionMonitorRequestObject) (api.CreateSessionMonitorResponseObject, error) {
-	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
 		return nil, err
+	}
+	if accountID(ctx) == "" {
+		if _, err := h.Sessions.Get(ctx, bot, req.SessionId); err != nil {
+			return nil, err
+		}
 	}
 	b := req.Body
 	if b == nil {
 		return nil, errInvalid
 	}
 	a := session.MonitorSetArgs{TaskID: b.TaskId, Wait: b.Wait, Prompt: b.Prompt}
-	m, err := h.Sessions.CreateOwnerMonitor(ctx, botID(ctx), req.SessionId, a)
+	user := cmp.Or(accountID(ctx), "owner")
+	m, err := h.Sessions.CreateUserMonitor(ctx, user, bot, req.SessionId, a)
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -454,13 +475,19 @@ func (h *handler) CreateSessionMonitor(ctx context.Context, req api.CreateSessio
 }
 
 func (h *handler) UpdateSessionMonitor(ctx context.Context, req api.UpdateSessionMonitorRequestObject) (api.UpdateSessionMonitorResponseObject, error) {
-	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
 		return nil, err
+	}
+	if accountID(ctx) == "" {
+		if _, err := h.Sessions.Get(ctx, bot, req.SessionId); err != nil {
+			return nil, err
+		}
 	}
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	m, err := h.Sessions.UpdateWaitMonitor(ctx, botID(ctx), req.SessionId, req.MonitorId, string(req.Body.Action), req.Body.IntervalSeconds)
+	m, err := h.Sessions.UpdateUserWaitMonitor(ctx, accountID(ctx), bot, req.SessionId, req.MonitorId, string(req.Body.Action), req.Body.IntervalSeconds)
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -468,10 +495,21 @@ func (h *handler) UpdateSessionMonitor(ctx context.Context, req api.UpdateSessio
 }
 
 func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMonitorRequestObject) (api.StopSessionMonitorResponseObject, error) {
-	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
 		return nil, err
 	}
-	row, err := h.Sessions.StopMonitor(ctx, botID(ctx), req.SessionId, req.MonitorId)
+	if accountID(ctx) == "" {
+		if _, err := h.Sessions.Get(ctx, bot, req.SessionId); err != nil {
+			return nil, err
+		}
+	}
+	var row session.MonitorInfo
+	if user := accountID(ctx); user != "" {
+		row, err = h.Sessions.StopUserMonitor(ctx, user, bot, req.SessionId, req.MonitorId)
+	} else {
+		row, err = h.Sessions.StopMonitor(ctx, bot, req.SessionId, req.MonitorId)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -479,7 +517,11 @@ func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMon
 }
 
 func (h *handler) GetSessionMonitorCommand(ctx context.Context, req api.GetSessionMonitorCommandRequestObject) (api.GetSessionMonitorCommandResponseObject, error) {
-	command, output, err := h.Sessions.MonitorCommandDetail(ctx, botID(ctx), req.SessionId, req.MonitorId)
+	bot, err := h.monitorSession(ctx, req.BotId, req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	command, output, err := h.Sessions.MonitorCommandDetail(ctx, bot, req.SessionId, req.MonitorId)
 	if err != nil {
 		return nil, err
 	}

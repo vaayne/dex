@@ -180,8 +180,19 @@ Task entries belong to their Task. Users can create ready Tasks, update
 their own Tasks and post Timeline entries. Starting delivery checks Bot
 and Provider access inside the write transaction.
 
-Account mode denies Automation, Monitor, Dream, Operation and Artifact
-routes. It does not start their workers.
+Each account has its own Artifact store. The original owner keeps the
+existing Artifacts and legacy links. Chat and Task delivery tools publish
+from that account's Bot uploads. The account can read past Versions after
+Bot or Provider access ends. Renames, deletes, and tool writes require
+authorization.
+
+Users can list, create, resume and stop quiet Task wait Monitors through
+their own Delivery Sessions. The original delivery grant must still be
+valid. The Monitor detail route can read a stored scheduled check command
+for the same account and Session. Account mode keeps the host Monitor scheduler off.
+
+Account mode denies Automation, Dream and Operation routes and keeps their
+workers off.
 
 ## Recovery
 

@@ -422,7 +422,7 @@ func (s *Service) StopMonitor(ctx context.Context, botID string, sessionID int64
 
 func (s *Service) stopMonitor(ctx context.Context, botID string, sessionID int64, id string) (MonitorInfo, error) {
 	if key, ok := strings.CutPrefix(id, "schedule-"); ok {
-		return s.cancelMonitor(ctx, botID, sessionID, key)
+		return s.cancelMonitor(ctx, "", botID, sessionID, key)
 	}
 	key, ok := strings.CutPrefix(id, "command-")
 	if !ok || s.background == nil {
@@ -444,7 +444,16 @@ func (s *Service) stopMonitor(ctx context.Context, botID string, sessionID int64
 	return monitorInfo(row), nil
 }
 
-func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int64, monitorID string) (MonitorInfo, error) {
+// StopUserMonitor cancels a quiet wait without accessing a host process.
+func (s *Service) StopUserMonitor(ctx context.Context, user, botID string, sessionID int64, id string) (MonitorInfo, error) {
+	key, ok := strings.CutPrefix(id, "schedule-")
+	if !ok {
+		return MonitorInfo{}, ErrNotFound
+	}
+	return s.cancelMonitor(ctx, user, botID, sessionID, key)
+}
+
+func (s *Service) cancelMonitor(ctx context.Context, user, botID string, sessionID int64, monitorID string) (MonitorInfo, error) {
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
 		return MonitorInfo{}, err
@@ -462,23 +471,25 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	events, err := s.q.ListPendingMonitorEvents(ctx, row.ID)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
-	ref := engine.Ref{BotID: botID, ID: row.TargetExecutionID}
 	var withdrawn []string
-	for _, id := range events {
-		if ref.ID != 0 {
-			outcome, err := s.engine.Withdraw(ctx, ref, id)
-			if err != nil {
-				return MonitorInfo{}, err
-			}
-			if outcome == engine.Placed {
-				continue
-			}
+	if user == "" {
+		events, err := s.q.ListPendingMonitorEvents(ctx, row.ID)
+		if err != nil {
+			return MonitorInfo{}, err
 		}
-		withdrawn = append(withdrawn, id)
+		ref := engine.Ref{BotID: botID, ID: row.TargetExecutionID}
+		for _, id := range events {
+			if ref.ID != 0 {
+				outcome, err := s.engine.Withdraw(ctx, ref, id)
+				if err != nil {
+					return MonitorInfo{}, err
+				}
+				if outcome == engine.Placed {
+					continue
+				}
+			}
+			withdrawn = append(withdrawn, id)
+		}
 	}
 	// Commit only after native withdrawal. A failed write can retry against the same request IDs.
 	s.writeMu.Lock()
@@ -488,6 +499,11 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 		return MonitorInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if user != "" {
+		if err := s.authorizeQuietMonitor(ctx, q, user, row); err != nil {
+			return MonitorInfo{}, err
+		}
+	}
 	now := s.now().UnixMilli()
 	for _, id := range withdrawn {
 		if _, err := q.WithdrawSubmission(ctx, sqlc.WithdrawSubmissionParams{ID: id, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {

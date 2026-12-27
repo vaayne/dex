@@ -62,6 +62,15 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusForbidden, "sessions unavailable")
 				return
 			}
+		case "GET /api/artifacts", "PATCH /api/artifacts/{artifactId}", "DELETE /api/artifacts/{artifactId}",
+			"GET /api/artifacts/{artifactId}/versions", "GET /api/artifacts/{artifactId}/versions/{version}",
+			"GET /api/bots/{botId}/artifacts/{artifactName}",
+			"GET /api/bots/{botId}/sessions/{sessionId}/monitors", "POST /api/bots/{botId}/sessions/{sessionId}/monitors",
+			"GET /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", "PATCH /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", "DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}":
+			if h.Sessions == nil || h.AccountChat == nil {
+				writeError(w, http.StatusForbidden, "sessions unavailable")
+				return
+			}
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
 		case "PATCH /api/settings/users/{userId}", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
 			admin = true

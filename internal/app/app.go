@@ -174,6 +174,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		chats := account.NewChats(conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		changes := new(change.Broker)
+		chats.SetArtifactChanges(changes)
 		sessions := session.New(conn, nil, time.Now, nil, func(sessionID int64) {
 			if row, err := q.GetSession(runCtx, sessionID); err == nil {
 				changes.PublishFor(row.UserID, change.TopicSessions, change.TopicBoard)

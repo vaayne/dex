@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,14 +23,25 @@ import (
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 	tasksvc "github.com/vaayne/dex/internal/task"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 )
 
 func TestUserStartsPrivateTaskFromAccountBoard(t *testing.T) {
+	testAccountTaskBoard(t, false)
+}
+
+func TestUserManagesPrivateArtifactsAndMonitors(t *testing.T) {
+	testAccountTaskBoard(t, true)
+}
+
+func testAccountTaskBoard(t *testing.T, artifactsAndMonitors bool) {
+	t.Helper()
 	t.Parallel()
 	// Given an owner and a member who share a Bot and a Provider.
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)
@@ -150,6 +163,17 @@ func TestUserStartsPrivateTaskFromAccountBoard(t *testing.T) {
 			if err := (account.Grant{Actor: "owner", User: user, Kind: kind, ID: id}).Set(ctx, conn, true); err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+
+	const legacyContent = "private historical Artifact"
+	if artifactsAndMonitors {
+		legacyDir := filepath.Join(dir, "users", member.ID, "agents", "coder", "artifacts")
+		if err := os.MkdirAll(legacyDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(legacyDir, "previous.txt"), []byte(legacyContent), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
 
@@ -339,6 +363,283 @@ func TestUserStartsPrivateTaskFromAccountBoard(t *testing.T) {
 	first := waitReceipt(card.Id, delivery)
 	if first.Status != "done" {
 		t.Fatalf("first receipt: %+v", first)
+	}
+
+	if artifactsAndMonitors {
+		const artifactContent = "private document from the member"
+		upload := func(token, content string) engine.Attachment {
+			t.Helper()
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			part, err := writer.CreateFormFile("file", "document.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(part, content); err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+botPath+"/uploads", &body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			res, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			data, err := io.ReadAll(res.Body)
+			var a engine.Attachment
+			if err != nil || res.StatusCode != http.StatusCreated {
+				t.Fatalf("upload: %d %s, %v", res.StatusCode, data, err)
+			}
+			if err := json.Unmarshal(data, &a); err != nil || a.Path == "" {
+				t.Fatalf("upload locator: %s, %v", data, err)
+			}
+			return a
+		}
+		file := upload(memberToken, artifactContent)
+		readPublished := func(result engine.Item) artifact.Published {
+			t.Helper()
+			var out artifact.Published
+			if err := json.Unmarshal([]byte(result.Output), &out); err != nil || result.Status != "done" || out.ID == "" {
+				t.Fatalf("artifact_publish: %+v, %v", result, err)
+			}
+			return out
+		}
+		published := readPublished(runMain(memberToken, memberMain.Id, "artifact_publish", session.ArtifactPublishArgs{Path: file.Path}))
+		if result := runMain(memberToken, memberMain.Id, "artifact_publish", session.ArtifactPublishArgs{Path: "unuploaded-fixture.txt"}); result.Status != "error" {
+			t.Fatalf("artifact_publish outside uploads: %+v", result)
+		}
+		getArgs := session.ArtifactGetArgs{ID: published.ID, Version: 1}
+		result := runMain(memberToken, memberMain.Id, "artifact_get", getArgs)
+		var copied session.ArtifactGetResult
+		if err := json.Unmarshal([]byte(result.Output), &copied); err != nil || result.Status != "done" || copied.ID != published.ID || copied.Path == file.Path {
+			t.Fatalf("artifact_get: %+v, %v", result, err)
+		}
+		copyID := strings.Split(copied.Path, "/")
+		if len(copyID) != 3 || string(request(memberToken, http.MethodGet, botPath+"/uploads/"+copyID[1], nil, http.StatusOK, nil)) != artifactContent {
+			t.Fatalf("copied Artifact upload: %+v", copied)
+		}
+
+		artifactPath := "/api/artifacts/" + published.ID
+		legacyPath := botPath + "/artifacts/previous.txt"
+		var renamed api.Artifact
+		request(memberToken, http.MethodPatch, artifactPath, map[string]string{"name": "Member document"}, http.StatusOK, &renamed)
+		if renamed.Name != "Member document" || renamed.SessionId != memberMain.Id || renamed.BotId != "coder" {
+			t.Fatalf("renamed Artifact: %+v", renamed)
+		}
+		var listed struct {
+			Artifacts []api.Artifact `json:"artifacts"`
+		}
+		request(memberToken, http.MethodGet, "/api/artifacts", nil, http.StatusOK, &listed)
+		if len(listed.Artifacts) != 2 || !slices.ContainsFunc(listed.Artifacts, func(a api.Artifact) bool {
+			return a.Id == published.ID && a.Name == renamed.Name && a.SessionId == memberMain.Id
+		}) {
+			t.Fatalf("member's Artifact list: %+v", listed)
+		}
+		if got := request(memberToken, http.MethodGet, legacyPath, nil, http.StatusOK, nil); string(got) != legacyContent {
+			t.Fatalf("legacy Artifact content: %q", got)
+		}
+		for _, user := range []struct {
+			token string
+			main  int64
+		}{{ownerToken, ownerMain.Id}, {otherToken, otherMain.Id}} {
+			for _, path := range []string{legacyPath, artifactPath + "/versions", published.URL} {
+				request(user.token, http.MethodGet, path, nil, http.StatusNotFound, nil)
+			}
+			request(user.token, http.MethodPatch, artifactPath, map[string]string{"name": "Foreign rename"}, http.StatusNotFound, nil)
+			request(user.token, http.MethodDelete, artifactPath, nil, http.StatusNotFound, nil)
+			if data := request(user.token, http.MethodGet, "/api/artifacts", nil, http.StatusOK, nil); bytes.Contains(data, []byte(published.ID)) ||
+				bytes.Contains(data, []byte("previous.txt")) {
+				t.Fatalf("foreign Artifact list: %s", data)
+			}
+			if got := runMain(user.token, user.main, "artifact_list", session.ArtifactListArgs{}); got.Status != "done" || got.Output != "[]" {
+				t.Fatalf("foreign Artifact tool list: %+v", got)
+			}
+			if got := runMain(user.token, user.main, "artifact_get", getArgs); got.Status != "error" || strings.Contains(got.Output, artifactContent) {
+				t.Fatalf("foreign Artifact tool get: %+v", got)
+			}
+			foreign := upload(user.token, "foreign document")
+			if got := runMain(user.token, user.main, "artifact_publish", session.ArtifactPublishArgs{Path: foreign.Path, ArtifactID: published.ID}); got.Status != "error" {
+				t.Fatalf("foreign Artifact tool publish: %+v", got)
+			}
+		}
+
+		artifactTask := create("Publish an Artifact from a Task delivery")
+		offered := queue("artifact_publish", "delivery-artifact", session.ArtifactPublishArgs{Path: copied.Path, ArtifactID: published.ID}, nil)
+		artifactDelivery := start(artifactTask)
+		waitOffered("artifact_publish", offered)
+		fromTask := readPublished(waitTool(memberToken, artifactDelivery, "delivery-artifact"))
+		if fromTask.ID != published.ID || fromTask.Version != 2 || string(request(memberToken, http.MethodGet, fromTask.URL, nil, http.StatusOK, nil)) != artifactContent {
+			t.Fatalf("Task Artifact version: %+v", fromTask)
+		}
+		if receipt := waitReceipt(artifactTask.Id, artifactDelivery); receipt.Status != "done" {
+			t.Fatalf("Artifact Task delivery: %+v", receipt)
+		}
+		monitorPath := sessionPath(artifactDelivery) + "/monitors"
+		waitRequest := api.MonitorCreate{TaskId: artifactTask.Id, Wait: true, Prompt: "Private member wait"}
+		createWait := func() api.Monitor {
+			t.Helper()
+			var monitor api.Monitor
+			request(memberToken, http.MethodPost, monitorPath, waitRequest, http.StatusCreated, &monitor)
+			return monitor
+		}
+		monitor := createWait()
+		monitorURL := monitorPath + "/" + monitor.Id
+		var monitors api.MonitorList
+		request(memberToken, http.MethodGet, monitorPath, nil, http.StatusOK, &monitors)
+		if len(monitors.Monitors) != 1 || monitors.Monitors[0].Id != monitor.Id {
+			t.Fatalf("member's Monitors: %+v", monitors)
+		}
+		resume := api.MonitorUpdate{Action: "resume"}
+		for _, token := range []string{ownerToken, otherToken} {
+			request(token, http.MethodGet, monitorPath, nil, http.StatusNotFound, nil)
+			request(token, http.MethodPost, monitorPath, waitRequest, http.StatusNotFound, nil)
+			request(token, http.MethodGet, monitorURL, nil, http.StatusNotFound, nil)
+			request(token, http.MethodPatch, monitorURL, resume, http.StatusNotFound, nil)
+			request(token, http.MethodDelete, monitorURL, nil, http.StatusNotFound, nil)
+		}
+		foreignSessionURL := sessionPath(memberMain.Id) + "/monitors/" + monitor.Id
+		request(memberToken, http.MethodGet, foreignSessionURL, nil, http.StatusNotFound, nil)
+		request(memberToken, http.MethodPatch, foreignSessionURL, resume, http.StatusNotFound, nil)
+		request(memberToken, http.MethodDelete, foreignSessionURL, nil, http.StatusNotFound, nil)
+		request(memberToken, http.MethodGet, monitorURL, nil, http.StatusNotFound, nil) // A quiet wait has no command detail.
+		request(memberToken, http.MethodPatch, monitorURL, api.MonitorUpdate{Action: "check"}, http.StatusForbidden, nil)
+		request(memberToken, http.MethodPatch, monitorURL, api.MonitorUpdate{Action: "frequency", IntervalSeconds: new(60)}, http.StatusForbidden, nil)
+		resumed := queue("task_read", "monitor-resumed-delivery", tasktools.TaskReadArgs{ID: artifactTask.Id}, nil)
+		request(memberToken, http.MethodPatch, monitorURL, resume, http.StatusOK, nil)
+		waitOffered("task_read", resumed)
+		if got := waitTool(memberToken, artifactDelivery, "monitor-resumed-delivery"); got.Status != "done" {
+			t.Fatalf("Monitor did not resume the Task delivery: %+v", got)
+		}
+		resumedReceipt := waitReceipt(artifactTask.Id, artifactDelivery)
+		if resumedReceipt.Status != "done" {
+			t.Fatalf("Monitor resume receipt: %+v", resumedReceipt)
+		}
+		stopped := createWait()
+		request(memberToken, http.MethodDelete, monitorPath+"/"+stopped.Id, nil, http.StatusOK, nil)
+		// The detail route can read a historical check command without enabling its execution.
+		historical := createWait()
+		const commandText = "recorded check description"
+		if _, err := conn.ExecContext(ctx, "UPDATE monitors SET command = ? WHERE id = ?", commandText, strings.TrimPrefix(historical.Id, "schedule-")); err != nil {
+			t.Fatal(err)
+		}
+		historicalURL := monitorPath + "/" + historical.Id
+		var command api.MonitorCommand
+		request(memberToken, http.MethodGet, historicalURL, nil, http.StatusOK, &command)
+		if command.Command != commandText || command.Output != nil {
+			t.Fatalf("historical Monitor: %+v", command)
+		}
+		request(ownerToken, http.MethodGet, historicalURL, nil, http.StatusNotFound, nil)
+		request(otherToken, http.MethodGet, historicalURL, nil, http.StatusNotFound, nil)
+		request(memberToken, http.MethodPatch, historicalURL, resume, http.StatusForbidden, nil)
+		request(memberToken, http.MethodDelete, historicalURL, nil, http.StatusForbidden, nil)
+		held := createWait()
+		heldURL := monitorPath + "/" + held.Id
+
+		for _, resource := range []struct{ kind, id string }{{"bot", "coder"}, {"provider", "fixture"}} {
+			grant := account.Grant{Actor: "owner", User: member.ID, Kind: resource.kind, ID: resource.id}
+			if err := grant.Set(ctx, conn, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := request(memberToken, http.MethodGet, published.URL, nil, http.StatusOK, nil); string(got) != artifactContent {
+				t.Fatalf("revoked Artifact content: %q", got)
+			}
+			request(memberToken, http.MethodGet, legacyPath, nil, http.StatusOK, nil)
+			request(memberToken, http.MethodGet, artifactPath+"/versions", nil, http.StatusOK, nil)
+			request(memberToken, http.MethodPatch, artifactPath, map[string]string{"name": "Revoked rename"}, http.StatusForbidden, nil)
+			request(memberToken, http.MethodDelete, artifactPath, nil, http.StatusForbidden, nil)
+			request(memberToken, http.MethodPost, monitorPath, waitRequest, http.StatusForbidden, nil)
+			request(memberToken, http.MethodPatch, heldURL, resume, http.StatusForbidden, nil)
+			request(memberToken, http.MethodDelete, heldURL, nil, http.StatusForbidden, nil)
+			if err := grant.Set(ctx, conn, true); err != nil {
+				t.Fatal(err)
+			}
+			old := create("Monitor wake with old " + resource.kind + " grant")
+			initial := queue("task_read", "prepare-monitor-"+resource.kind, tasktools.TaskReadArgs{ID: old.Id}, nil)
+			deliveryID := start(old)
+			waitOffered("task_read", initial)
+			if result := waitReceipt(old.Id, deliveryID); result.Status != "done" {
+				t.Fatalf("initial receipt before Monitor wake: %+v", result)
+			}
+			path := sessionPath(deliveryID) + "/monitors"
+			var delayed api.Monitor
+			request(memberToken, http.MethodPost, path, api.MonitorCreate{TaskId: old.Id, Wait: true, Prompt: "Wait for an Artifact"}, http.StatusCreated, &delayed)
+			controlRelease := make(chan struct{})
+			obsolete := "obsolete-artifact-" + resource.kind
+			offered := queue("artifact_publish", obsolete, session.ArtifactPublishArgs{Path: copied.Path, ArtifactID: published.ID}, controlRelease)
+			request(memberToken, http.MethodPatch, path+"/"+delayed.Id, resume, http.StatusOK, nil)
+			waitOffered("artifact_publish", offered)
+			pending, err := control.ListPendingSubmissions(ctx, deliveryID)
+			if err != nil || len(pending) != 1 || !pending[0].AdmittedAt.Valid {
+				t.Fatalf("expected one admitted %s receipt: %+v, %v", resource.kind, pending, err)
+			}
+			watch := watchSessionPath(t, srv, sessionPath(deliveryID)+"/events", memberToken)
+			func() {
+				defer watch.cancel()
+				tx, err := conn.BeginTx(ctx, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = tx.Rollback() }()
+				q := sqlc.New(tx)
+				if err := q.LockTaskWriter(ctx); err != nil {
+					t.Fatal(err)
+				}
+				close(controlRelease)
+				watch.until(t, "obsolete tool reached the writer", func(tr *transcript) bool {
+					return slices.ContainsFunc(tr.items, func(it item) bool {
+						return it.Kind == "tool" && it.ID == obsolete && it.Status == "running" && it.EntryID > 0
+					})
+				})
+				now := time.Now().UnixMilli()
+				count, err := q.RevokeResource(ctx, sqlc.RevokeResourceParams{ActorID: "owner", UserID: member.ID, Kind: resource.kind, ResourceID: resource.id, Now: sql.NullInt64{Int64: now, Valid: true}})
+				if err != nil || count != 1 {
+					t.Fatalf("revoke %s: %d rows, %v", resource.kind, count, err)
+				}
+				count, err = q.GrantResource(ctx, sqlc.GrantResourceParams{ActorID: "owner", UserID: member.ID, Kind: resource.kind, ResourceID: resource.id, Now: now})
+				if err != nil || count != 1 {
+					t.Fatalf("grant %s: %d rows, %v", resource.kind, count, err)
+				}
+				if err := tx.Commit(); err != nil {
+					t.Fatal(err)
+				}
+			}()
+			if result := waitTool(memberToken, deliveryID, obsolete); result.Status != "error" || !strings.Contains(result.Output, account.ErrDenied.Error()) {
+				t.Fatalf("obsolete %s tool: %+v", resource.kind, result)
+			}
+			obsoleteReceipt := waitReceipt(old.Id, deliveryID)
+			if obsoleteReceipt.ID != pending[0].ID || obsoleteReceipt.Status != "unanswered" || obsoleteReceipt.Answer.Valid || obsoleteReceipt.Reason.String != account.ErrDenied.Error() {
+				t.Fatalf("obsolete %s receipt: %+v", resource.kind, obsoleteReceipt)
+			}
+			var operations int
+			if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE source_request_id = ?", obsoleteReceipt.ID).Scan(&operations); err != nil || operations != 0 {
+				t.Fatalf("obsolete %s receipt stored %d operations: %v", resource.kind, operations, err)
+			}
+			var versions struct {
+				Versions []api.ArtifactVersion `json:"versions"`
+			}
+			request(memberToken, http.MethodGet, artifactPath+"/versions", nil, http.StatusOK, &versions)
+			if len(versions.Versions) != 2 || !slices.ContainsFunc(versions.Versions, func(v api.ArtifactVersion) bool { return v.Version == 2 && v.SessionId == artifactDelivery }) {
+				t.Fatalf("obsolete %s grant changed the Artifact: %+v", resource.kind, versions)
+			}
+		}
+		request(memberToken, http.MethodPatch, heldURL, resume, http.StatusForbidden, nil)
+		if receipt := waitReceipt(artifactTask.Id, artifactDelivery); receipt.ID != resumedReceipt.ID || receipt.Status != "done" {
+			t.Fatalf("late Monitor changed the settled delivery: %+v", receipt)
+		}
+		freshArtifact := readPublished(runMain(memberToken, memberMain.Id, "artifact_publish", session.ArtifactPublishArgs{Path: file.Path, ArtifactID: published.ID}))
+		if freshArtifact.Version != 3 || string(request(memberToken, http.MethodGet, freshArtifact.URL, nil, http.StatusOK, nil)) != artifactContent {
+			t.Fatalf("replacement grant could not publish: %+v", freshArtifact)
+		}
+		request(memberToken, http.MethodDelete, artifactPath, nil, http.StatusOK, nil)
+		request(memberToken, http.MethodGet, published.URL, nil, http.StatusNotFound, nil)
+		return
 	}
 
 	for _, user := range []struct {

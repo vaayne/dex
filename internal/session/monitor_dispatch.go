@@ -18,6 +18,11 @@ import (
 // FireDueMonitors uses the scheduler's single job. A persisted script claim with no
 // live job means execution may have started before a restart. Do not replay it.
 func (s *Service) FireDueMonitors(ctx context.Context) error {
+	// Account delivery supports quiet waits released through the authorized Task.
+	// The legacy scheduler can start host commands and has no account event ingress.
+	if s.accountTasks != nil {
+		return nil
+	}
 	if !s.monitorFireMu.TryLock() {
 		return nil
 	}
