@@ -21,7 +21,7 @@ import (
 
 func TestCodemodeReplayAcrossRestart(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"same", "old_version", "different_heap", "saved_same", "saved_old_version", "saved_different_heap", "legacy", "legacy_unverified", "changed_name", "changed_global", "changed_args", "changed_pending"} {
+	for _, name := range []string{"same", "old_version", "different_heap", "saved_same", "saved_old_version", "saved_different_heap", "legacy", "legacy_unverified", "changed_name", "changed_global", "changed_args", "changed_pending", "expired_explicit", "expired_host"} {
 		scenario, saved := strings.CutPrefix(name, "saved_")
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -44,6 +44,9 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 			result := make(chan ai.ToolResultMessage, 1)
 			open := func(t *testing.T, restart bool) Harness {
 				var opts cm.SandboxOptions
+				if scenario == "expired_host" && !restart {
+					opts.TimeoutMs = 2000
+				}
 				if restart && scenario == "different_heap" {
 					opts.MemoryLimitBytes = 48 << 20
 				}
@@ -102,7 +105,11 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 				t.Cleanup(models.Close)
 				provider := aitest.NewProvider(aitest.Config{ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "m"}}, TokensPerSecond: 10000})
 				if !restart {
-					provider.SetResponses([]aitest.ResponseStep{aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("codemode", ai.JSONObject{"code": "const receipt = await tools.charge({}); await tools.gate({}); await tools.after_gate({}); return receipt;"}, &aitest.ToolCallOptions{ID: "script"})}, aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)})})
+					code := "const receipt = await tools.charge({}); await tools.gate({}); await tools.after_gate({}); return receipt;"
+					if scenario == "expired_explicit" {
+						code = "// @options: {\"timeout_ms\":2000}\n" + code
+					}
+					provider.SetResponses([]aitest.ResponseStep{aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("codemode", ai.JSONObject{"code": code}, &aitest.ToolCallOptions{ID: "script"})}, aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)})})
 				} else {
 					provider.SetResponses([]aitest.ResponseStep{aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 						for _, msg := range tc.Messages() {
@@ -175,9 +182,12 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 			want := "receipt"
 			if rejected {
 				want = "code mode sandbox changed since the script began"
-				if scenario == "changed_pending" {
+				switch {
+				case strings.HasPrefix(scenario, "expired_"):
+					want = context.DeadlineExceeded.Error()
+				case scenario == "changed_pending":
 					want = "code mode replay call 2 changed"
-				} else if strings.HasPrefix(scenario, "changed") || scenario == "legacy_unverified" {
+				case strings.HasPrefix(scenario, "changed") || scenario == "legacy_unverified":
 					want = "code mode replay call 1 changed"
 				}
 			}
@@ -192,6 +202,17 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 				run, err := durable.Snapshot(ctx, h, cm.RunDoc, scriptID)
 				if err != nil || run == nil || run.Start == nil || (run.Result != nil) != saved {
 					t.Fatalf("unexpected run before resume: %+v, %v", run, err)
+				}
+				if strings.HasPrefix(scenario, "expired_") {
+					if run.Start.Deadline == nil || *run.Start.Deadline != run.Start.StartedAt+2000 {
+						t.Fatalf("wrong persisted deadline: %+v", run.Start)
+					}
+					// Resume only after the original deadline, with a longer host timeout.
+					select {
+					case <-time.After(time.Until(time.UnixMilli(int64(*run.Start.Deadline)))):
+					case <-ctx.Done():
+						t.Fatal(ctx.Err())
+					}
 				}
 				version := cm.ModuleVersion
 				if scenario == "old_version" {

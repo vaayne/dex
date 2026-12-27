@@ -199,12 +199,10 @@ func (s *Sandbox) Start(ctx context.Context, code string, options RunOptions) (*
 			return nil, err
 		}
 	}
-	var cancel context.CancelFunc
 	if options.DeadlineMs == nil {
-		ctx, cancel = context.WithCancel(ctx)
-	} else {
-		ctx, cancel = context.WithDeadline(ctx, time.UnixMilli(*options.DeadlineMs))
+		options.DeadlineMs = new(time.Now().UnixMilli() + int64(cmpTimeout(s.options.TimeoutMs)))
 	}
+	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(*options.DeadlineMs))
 	go func() {
 		select {
 		case <-s.ctx.Done():

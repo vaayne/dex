@@ -1,9 +1,11 @@
 package codemode_test
 
 import (
+	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/vaayne/dex/harness/codemode"
 )
@@ -12,6 +14,7 @@ func TestUserScriptTimeoutReleasesWorker(t *testing.T) {
 	t.Parallel()
 	var active atomic.Int32
 	sandbox, err := codemode.NewSandbox(codemode.SandboxOptions{
+		TimeoutMs: 200,
 		AcquireWorker: func() (func(), error) {
 			active.Add(1)
 			return func() { active.Add(-1) }, nil
@@ -21,6 +24,17 @@ func TestUserScriptTimeoutReleasesWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sandbox.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	run, err := sandbox.Start(ctx, "for (;;) {}", codemode.RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	timed, done := run.Result()
+	run.Close()
+	if ctx.Err() != nil || !done || timed.Error == nil || timed.Error.Kind != codemode.ErrorTimeout || active.Load() != 0 {
+		t.Fatalf("host timeout: %+v, workers=%d", timed, active.Load())
+	}
 	timedOut, err := sandbox.Execute(t.Context(), "for (;;) {}", codemode.ExecuteOptions{TimeoutMs: 200})
 	if err != nil || timedOut.OK || timedOut.Error == nil || timedOut.Error.Kind != codemode.ErrorTimeout {
 		t.Fatalf("timed out script = %+v, %v", timedOut, err)

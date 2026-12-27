@@ -53,6 +53,10 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	timeoutMs := cmpTimeout(i.options.Sandbox.options.TimeoutMs)
+	if parsed.Options.TimeoutMs != nil {
+		timeoutMs = float64(*parsed.Options.TimeoutMs)
+	}
 	var restored *storedResult
 	_, err = i.api.Commit(ctx, func(tx durable.Tx) (any, error) {
 		runDoc, err := durable.TxDoc(tx, RunDoc, i.api.TaskID())
@@ -96,9 +100,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		if parsed.Options.MaxOutputTokens != nil {
 			i.start.MaxOutputTokens = *parsed.Options.MaxOutputTokens
 		}
-		if parsed.Options.TimeoutMs != nil {
-			i.start.Deadline = new(i.start.StartedAt + float64(*parsed.Options.TimeoutMs))
-		}
+		i.start.Deadline = new(i.start.StartedAt + timeoutMs)
 		for _, tool := range i.start.Catalog.Tools {
 			i.start.Tools = append(i.start.Tools, tool.Declaration)
 		}
@@ -119,15 +121,13 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		PendingNamespaces: i.start.Catalog.pending(),
 		Tools:             i.start.Tools, Globals: i.start.Globals, Deterministic: true,
 	}
-	var runCtx context.Context
-	var cancelRun context.CancelFunc
+	// Older runs may have no deadline. Count elapsed time from the original start.
+	deadlineMs := int64(i.start.StartedAt + timeoutMs)
 	if i.start.Deadline != nil {
-		deadlineMs := int64(*i.start.Deadline)
-		opts.DeadlineMs = &deadlineMs
-		runCtx, cancelRun = context.WithDeadline(ctx, time.UnixMilli(deadlineMs))
-	} else {
-		runCtx, cancelRun = context.WithCancel(ctx)
+		deadlineMs = int64(*i.start.Deadline)
 	}
+	opts.DeadlineMs = &deadlineMs
+	runCtx, cancelRun := context.WithDeadline(ctx, time.UnixMilli(deadlineMs))
 	defer cancelRun()
 
 	run, err := i.options.Sandbox.Start(runCtx, parsed.Code, opts)

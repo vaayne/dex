@@ -78,6 +78,11 @@ The caller must explicitly open HTTP access and set its redirect policy.
 This requires a daemon with the `http` subcommand. Closing a kept terminal
 attachment leaves its process running. Use `CloseTerminal` to end it.
 
+Code Mode uses the script timeout when set. Otherwise it uses the host sandbox
+timeout, which defaults to 60 seconds. Durable runs save an absolute deadline.
+Time spent waiting for nested tools or offline during a restart counts toward it.
+Older runs without a saved deadline use the original start time and current host timeout.
+
 Before changing the Code Mode module version or sandbox fingerprint (including the
 heap limit), stop admitting scripts. Let active scripts and their nested calls finish
 on the old runtime. Check that the task graph has no live Code Mode calls and that
