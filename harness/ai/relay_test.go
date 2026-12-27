@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -180,12 +181,42 @@ func TestUserClaudeToolContinuation(t *testing.T) {
 		t.Run(fmt.Sprint(stream), func(t *testing.T) {
 			// Given a signed thought and a tool request from the provider.
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				raw, _ := io.ReadAll(r.Body)
-				if strings.Contains(string(raw), "failed-read") {
-					for _, want := range []string{`"signature":"sig-1"`, `"thinking":"check"`, `"tool_use_id":"tool_1"`, `"is_error":true`, `"id":"tool_1"`} {
-						if !strings.Contains(string(raw), want) {
-							t.Errorf("missing %s in %s", want, raw)
+				var body struct {
+					Stream   bool  `json:"stream"`
+					Messages []any `json:"messages"`
+				}
+				if err := json.UnmarshalRead(r.Body, &body); err != nil {
+					t.Error(err)
+					return
+				}
+				if body.Stream != stream {
+					t.Errorf("stream=%t want %t", body.Stream, stream)
+				}
+				if len(body.Messages) > 1 {
+					var want []any
+					if err := json.Unmarshal([]byte(`[
+						{"role":"user","content":[{"type":"text","text":"go"}]},
+						{"role":"assistant","content":[{"type":"thinking","thinking":"check","signature":"sig-1"},{"type":"tool_use","id":"tool_1","name":"read","input":{"x":1}}]},
+						{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","is_error":true,"content":"failed-read"}]}
+					]`), &want); err != nil {
+						t.Error(err)
+						return
+					}
+					if !reflect.DeepEqual(body.Messages, want) {
+						t.Errorf("continuation: %+v", body.Messages)
+					}
+					if stream {
+						w.Header().Set("Content-Type", "text/event-stream")
+						for _, event := range []string{
+							`{"type":"message_start","message":{"id":"msg2","model":"test"}}`,
+							`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+							`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"retry"}}`,
+							`{"type":"content_block_stop","index":0}`,
+							`{"type":"message_delta","delta":{"stop_reason":"end_turn"}}`, `{"type":"message_stop"}`,
+						} {
+							fmt.Fprintf(w, "data: %s\n\n", event)
 						}
+						return
 					}
 					w.Header().Set("Content-Type", "application/json")
 					fmt.Fprint(w, `{"type":"message","role":"assistant","content":[{"type":"text","text":"retry"}],"stop_reason":"end_turn"}`)
@@ -232,7 +263,13 @@ func TestUserClaudeToolContinuation(t *testing.T) {
 			}
 			req.Messages = append(req.Messages, saved, ai.ToolResultMessage{ToolCallID: "tool_1", ToolName: "read", IsError: true, Content: ai.UserContentBlocks{ai.TextContent{Text: "failed-read"}}})
 			models = relayModels(t, ai.APIAnthropicMessages, srv.URL)
-			next := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), req)
+			model = models.GetModel("local", "test")
+			var next *ai.AssistantMessage
+			if stream {
+				next = models.StreamSimple(t.Context(), model, req).Result()
+			} else {
+				next = models.CompleteSimple(t.Context(), model, req)
+			}
 			// Then the server sees the signed block and can continue.
 			if next.StopReason != ai.StopReasonStop || len(next.Content) != 1 || next.Content[0] != (ai.TextContent{Text: "retry"}) {
 				t.Fatalf("first=%s next=%+v", raw, next)
@@ -262,5 +299,22 @@ func TestUserClaudeContinuesAfterSignedAnswer(t *testing.T) {
 	// Then the answer can continue without fabricating a tool call.
 	if got.StopReason != ai.StopReasonStop {
 		t.Fatalf("next turn: %+v", got)
+	}
+}
+
+func TestUserClaudeRejectsReorderedThinking(t *testing.T) {
+	t.Parallel()
+	// Given a signed block after a tool, the intermediate response would move it to the front.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"type":"message","role":"assistant","content":[{"type":"tool_use","id":"a","name":"read","input":{}},{"type":"thinking","thinking":"after a","signature":"opaque"},{"type":"tool_use","id":"b","name":"read","input":{}}],"stop_reason":"tool_use"}`)
+	}))
+	defer srv.Close()
+	models := relayModels(t, ai.APIAnthropicMessages, srv.URL)
+	// When the provider returns a sequence that cannot survive conversion.
+	got := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("go")}}})
+	// Then no calls from that response are available for execution.
+	if got.StopReason != ai.StopReasonError || !strings.Contains(got.ErrorMessage, "unsupported signed thinking layout") || len(got.Content) != 0 {
+		t.Fatalf("converted response: %+v", got)
 	}
 }

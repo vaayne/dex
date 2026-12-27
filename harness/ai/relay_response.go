@@ -54,12 +54,13 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 				return fmt.Errorf("responses provider error: %v", v.Error)
 			}
 		case *dto.ClaudeResponse:
-			for _, block := range v.Content {
+			for i, block := range v.Content {
 				if block.Type == "redacted_thinking" {
 					return fmt.Errorf("unsupported redacted thinking")
 				}
 				if block.Signature != "" {
-					if signed != nil || block.Thinking == nil {
+					// RelayKit flattens JSON reasoning before text and tool calls.
+					if i != 0 || block.Type != "thinking" || block.Thinking == nil {
 						return fmt.Errorf("unsupported signed thinking layout")
 					}
 					signed = &block

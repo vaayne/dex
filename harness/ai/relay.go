@@ -3,6 +3,7 @@ package ai
 import (
 	"cmp"
 	"context"
+	jsonv1 "encoding/json"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -72,7 +73,8 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 		if o.complete {
 			accept = "application/json"
 		}
-		request, err := providerRequest(ctx, model, o, endpoint, accept, converted.Value, headers)
+		// RelayKit uses omitempty on an interface. Claude requires input even for a tool with no arguments.
+		request, err := providerRequest(ctx, model, o, endpoint, accept, converted.Value, headers, jsonv1.OmitEmptyWithLegacySemantics(format == types.RelayFormatClaude))
 		if err != nil {
 			return nil, err
 		}

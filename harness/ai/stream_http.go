@@ -75,8 +75,8 @@ func resolveMappedThinking(model *Model, level ThinkingLevel) (string, bool) {
 	return string(level), true
 }
 
-func providerRequest(ctx context.Context, model *Model, options StreamOptions, endpoint, accept string, payload any, headers map[string]string) (*http.Request, error) {
-	raw, err := json.Marshal(payload)
+func providerRequest(ctx context.Context, model *Model, options StreamOptions, endpoint, accept string, payload any, headers map[string]string, encoding ...json.Options) (*http.Request, error) {
+	raw, err := json.Marshal(payload, encoding...)
 	if err != nil {
 		return nil, err
 	}
