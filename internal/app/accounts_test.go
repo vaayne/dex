@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -18,9 +19,12 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := account.Create(ctx, conn, "owner", "Member", "user")
+	token, err := account.Initialize(ctx, conn)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err = account.Initialize(ctx, conn); !errors.Is(err, account.ErrDenied) {
+		t.Fatalf("second enrollment: %v", err)
 	}
 	if err = conn.Close(); err != nil {
 		t.Fatal(err)
@@ -44,7 +48,8 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 	}{
 		{"legacy", "/api/bots", http.StatusUnauthorized},
 		{token, "/api/bots", http.StatusOK},
-		{token, "/api/settings/users", http.StatusForbidden},
+		{token, "/api/settings/users", http.StatusOK},
+		{token, "/api/bots/default/sessions/main", http.StatusOK},
 		{token, "/api/tasks", http.StatusOK},
 		{token, "/api/automations", http.StatusForbidden},
 		{token, "/api/settings/preview", http.StatusForbidden},

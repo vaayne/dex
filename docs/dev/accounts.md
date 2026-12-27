@@ -1,8 +1,10 @@
 # Accounts
 
 The CLI starts the single-user service. It refuses to start that service
-if the database has another user. Tests can set `app.Config.AccountMode` on
-an isolated instance that has additional users. This mode starts before
+if the database has another user or an account token. On an isolated,
+offline database, `account.Initialize` issues one token for the original
+owner. The transaction preserves the default Bot and prevents a second
+initialization. Tests can then set `app.Config.AccountMode`. This mode starts before
 the host Vault, Plugins, Channels and background services. It exposes
 only the routes in [accountRoutes](../../internal/server/accounts.go).
 All API requests except sign-in need a user token, even on loopback.

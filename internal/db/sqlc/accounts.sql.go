@@ -695,6 +695,7 @@ func (q *Queries) HistoryWorkspace(ctx context.Context, arg HistoryWorkspacePara
 const legacyAccessAllowed = `-- name: LegacyAccessAllowed :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM users WHERE id<>'owner')
+    AND NOT EXISTS(SELECT 1 FROM user_tokens)
 `
 
 func (q *Queries) LegacyAccessAllowed(ctx context.Context) (sql.NullBool, error) {

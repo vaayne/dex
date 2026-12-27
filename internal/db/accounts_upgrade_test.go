@@ -54,6 +54,12 @@ func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
 	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || !allowed.Bool {
 		t.Fatalf("owner access: %v %v", allowed, err)
 	}
+	if _, err = conn.ExecContext(ctx, `INSERT INTO user_tokens(digest,user_id,created_at) VALUES(randomblob(32),'owner',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || allowed.Bool {
+		t.Fatalf("legacy access after first account token: %v %v", allowed, err)
+	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('b','B','user','b',2)`); err != nil {
 		t.Fatal(err)
 	}

@@ -37,9 +37,8 @@ func Create(ctx context.Context, conn *sql.DB, actor, name, role string) (string
 	if err = q.CreatePersonalBot(ctx, sqlc.CreatePersonalBotParams{ID: bot, Name: "Dex", OwnerID: id, CreatedAt: now}); err != nil {
 		return "", err
 	}
-	token := rand.Text() + rand.Text()
-	digest := sha256.Sum256([]byte(token))
-	if err = q.StoreUserToken(ctx, sqlc.StoreUserTokenParams{Digest: digest[:], UserID: id, CreatedAt: now}); err != nil {
+	token, err := issueToken(ctx, q, id, now)
+	if err != nil {
 		return "", err
 	}
 	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: actor, UserID: id, Action: "create", Kind: "user", ResourceID: id, CreatedAt: now}); err != nil {
@@ -93,4 +92,49 @@ func Update(ctx context.Context, conn *sql.DB, actor, user, role string, disable
 		return err
 	}
 	return tx.Commit()
+}
+
+// Initialize assigns the first account token to the original owner. Only the
+// offline setup process can call it. The server has no enrollment endpoint.
+func Initialize(ctx context.Context, conn *sql.DB) (string, error) {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlc.New(tx)
+	if err = q.LockOperations(ctx); err != nil {
+		return "", err
+	}
+	legacy, err := q.LegacyAccessAllowed(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !legacy.Valid || !legacy.Bool {
+		return "", ErrDenied
+	}
+	now := time.Now().UnixMilli()
+	if err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "default", Name: "Dex", CreatedAt: now}); err != nil {
+		return "", err
+	}
+	token, err := issueToken(ctx, q, "owner", now)
+	if err != nil {
+		return "", err
+	}
+	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: "owner", UserID: "owner", Action: "initialize", Kind: "user", ResourceID: "owner", CreatedAt: now}); err != nil {
+		return "", err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+func issueToken(ctx context.Context, q *sqlc.Queries, id string, now int64) (string, error) {
+	token := rand.Text() + rand.Text()
+	digest := sha256.Sum256([]byte(token))
+	if err := q.StoreUserToken(ctx, sqlc.StoreUserTokenParams{Digest: digest[:], UserID: id, CreatedAt: now}); err != nil {
+		return "", err
+	}
+	return token, nil
 }

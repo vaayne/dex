@@ -1,6 +1,7 @@
 -- name: LegacyAccessAllowed :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM users WHERE id<>'owner');
+    AND NOT EXISTS(SELECT 1 FROM users WHERE id<>'owner')
+    AND NOT EXISTS(SELECT 1 FROM user_tokens);
 
 -- name: AuthenticateUser :one
 SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t

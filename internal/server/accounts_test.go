@@ -26,7 +26,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	admin, err := account.Create(ctx, conn, "owner", "Admin", "admin")
+	admin, err := account.Initialize(ctx, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +59,8 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	}
 	const path = "/api/settings/users"
 	call("legacy", http.MethodGet, path, "", http.StatusUnauthorized, nil)
+	call(admin, http.MethodPatch, path+"/owner", `{"role":"user"}`, http.StatusForbidden, nil)
+	call(admin, http.MethodPatch, path+"/owner", `{"disabled":true}`, http.StatusForbidden, nil)
 	var created struct {
 		Token string `json:"token"`
 	}
