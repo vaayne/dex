@@ -578,7 +578,10 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	defer func() {
 		close(doneCh)
 		handle.setEventSink(nil)
+		// Record any accepted steer before the caller commits the assistant reply.
+		handle.inputMu.Lock()
 		handle.clearTurnState()
+		handle.inputMu.Unlock()
 		if h.OnLiveChange != nil {
 			h.OnLiveChange()
 		}
