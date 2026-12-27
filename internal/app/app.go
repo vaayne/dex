@@ -491,7 +491,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		case tasksvc.RunnerOnly:
 		// Tasks without overrides keep the Bot's fallback behavior.
 		case tasksvc.SessionModel:
-			// A restart uses the Session contract, with Bot defaults already applied.
+			// Bot defaults and resumed Sessions use the Session contract.
 			if c.ModelID == "" {
 				return "", session.ErrNoModel
 			}

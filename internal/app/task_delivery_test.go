@@ -846,3 +846,34 @@ func TestUserRestartsTaskWithSessionSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestUserStartsTaskWithBotThinkingAndLocationOverride(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	conn := sessionDB(t, d)
+	cwd := t.TempDir()
+	body := map[string]any{"title": "Use Bot defaults", "assigneeBotId": "default", "sessionSettings": map[string]string{"cwd": cwd}}
+	// A location override still requires an available Bot model.
+	d.must(t, http.MethodPost, "/api/tasks", body, nil, http.StatusBadRequest)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "faux", "modelId": "echo", "thinkingLevel": "high"}, nil)
+	for _, status := range []string{"ready", "in_progress"} {
+		body["status"] = status
+		for field, value := range map[string]string{"cwd": cwd, "runnerId": "local"} {
+			t.Run(status+"/"+field, func(t *testing.T) {
+				body["sessionSettings"] = map[string]string{field: value}
+				var task api.TaskSummary
+				d.must(t, http.MethodPost, "/api/tasks", body, &task, http.StatusCreated)
+				if status == "ready" {
+					if task.ResponsibleSessionId != nil {
+						t.Fatal("Ready started delivery")
+					}
+					d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"status": "in_progress"}, &task)
+				}
+				waitOneCurrentAssignedWake(t, conn, task.Id, *task.ResponsibleSessionId)
+			})
+		}
+		// The same effort supplied by the caller is a strict Task override.
+		body["sessionSettings"] = map[string]string{"cwd": cwd, "thinkingLevel": "high"}
+		d.must(t, http.MethodPost, "/api/tasks", body, nil, http.StatusBadRequest)
+	}
+}

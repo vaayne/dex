@@ -81,6 +81,10 @@ func (l *Ledger) checked(ctx context.Context, botID string, settings SessionSett
 	}
 	effective := settings
 	if effective.ModelID == "" && effective.Provider == "" {
+		// A location-only override keeps the Bot's model and effort contract.
+		if model == TaskModel && settings.ThinkingLevel == "" {
+			model = SessionModel
+		}
 		effective.ModelID, effective.Provider = bot.ModelID, bot.ModelProvider
 		effective.ThinkingLevel = cmp.Or(settings.ThinkingLevel, bot.ThinkingLevel)
 	}
