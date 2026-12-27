@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vaayne/dex/internal/codemode"
+	"github.com/vaayne/dex/harness/codemode"
 )
 
 func TestUserRunsFourCodemodeCallsWithFourPluginVMs(t *testing.T) {

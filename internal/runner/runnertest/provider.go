@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	durableenv "github.com/vaayne/dex/internal/durable/env"
-	envnode "github.com/vaayne/dex/internal/durable/env/node"
+	durableenv "github.com/vaayne/dex/harness/durable/env"
+	envnode "github.com/vaayne/dex/harness/durable/env/node"
 	"github.com/vaayne/dex/internal/runner"
 )
 

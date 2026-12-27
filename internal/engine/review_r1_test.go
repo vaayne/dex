@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-func TestOldBotBuiltinOpenAIGPT54ResolvesWithoutFallback(t *testing.T) {
+func TestUserExplicitOpenAIGPT54ResolvesWithoutFallback(t *testing.T) {
 	t.Parallel()
 	bots := coreEngine(t, Config{})
 	disc, err := bots.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{
-		{ID: "openai", APIKey: "sk-test-key"},
+		{ID: "openai", APIKey: "sk-test-key", Models: []string{"gpt-5.4"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -22,7 +22,7 @@ func TestOldBotBuiltinOpenAIGPT54ResolvesWithoutFallback(t *testing.T) {
 	}
 	model := bots.Catalog.Models.GetModel("openai", "gpt-5.4")
 	if model == nil {
-		t.Fatal("expected built-in openai/gpt-5.4 to resolve with API-empty built-in credential")
+		t.Fatal("expected built-in openai/gpt-5.4 to resolve with an explicit ID")
 	}
 	if model.ProviderID() != "openai" || model.ID != "gpt-5.4" {
 		t.Fatalf("got %s/%s, want openai/gpt-5.4", model.ProviderID(), model.ID)

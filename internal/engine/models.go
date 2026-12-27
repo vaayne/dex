@@ -15,7 +15,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -60,6 +60,7 @@ type Catalog struct {
 	dexoarCfg       dexoar.Config
 	dexoarSup       *dexoar.Supervisor
 	onDiscoveryDone func()
+	keyOnly         map[string]bool
 	custom          map[string]*providerRegistration
 	closed          bool
 	work            sync.WaitGroup
@@ -68,7 +69,8 @@ type Catalog struct {
 
 func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
 	credentials := ai.NewInMemoryCredentialStore()
-	c := &Catalog{credentials: credentials, custom: map[string]*providerRegistration{}, Models: ai.BuiltinModels(ai.CreateModelsOptions{Credentials: credentials, AuthContext: &ai.AuthContext{Env: func(string) (string, bool) { return "", false }, FileExists: func(string) bool { return false }}})}
+	c := &Catalog{credentials: credentials, custom: map[string]*providerRegistration{}, Models: ai.CreateModels(ai.CreateModelsOptions{Credentials: credentials, AuthContext: &ai.AuthContext{Env: func(string) (string, bool) { return "", false }, FileExists: func(string) bool { return false }}})}
+	ai.RegisterProviders(c.Models, nil)
 	if fake {
 		c.Models.SetProvider(fakeProvider(fakeInputSuffixes...))
 	}
@@ -132,9 +134,15 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			return nil, fmt.Errorf("unsupported provider API")
 		}
 	}
+	ids := map[string][]string{}
+	keyOnly := map[string]bool{}
 	desired := make(map[string]ProviderSettings, len(providers))
 	for _, p := range providers {
 		desired[p.ID] = p
+		if p.API == "" {
+			ids[p.ID] = p.Models
+			keyOnly[p.ID] = len(p.Models) == 0
+		}
 	}
 	stored, err := c.credentials.List(ctx)
 	if err != nil {
@@ -142,6 +150,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 	}
 	for _, credential := range stored {
 		if p, ok := desired[credential.ProviderID]; !ok || p.API != "" {
+			ids[credential.ProviderID] = nil
 			if err := c.credentials.Delete(ctx, credential.ProviderID); err != nil {
 				return nil, err
 			}
@@ -155,6 +164,8 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			delete(c.custom, id)
 		}
 	}
+	c.keyOnly = keyOnly
+	ai.RegisterProviders(c.Models, ids)
 	changes := map[string]*Discovery{}
 	for _, p := range providers {
 		if p.API == "" {
@@ -258,6 +269,13 @@ func (c *Catalog) discoveryReady() error {
 		}
 	}
 	return nil
+}
+
+// A saved key alone does not authorize a replacement model during migration.
+func (c *Catalog) needsModelIDs(provider string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.keyOnly[provider]
 }
 
 // ModelReady distinguishes a pending catalog from an invalid model selection.

@@ -9,10 +9,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
-	"github.com/vaayne/dex/internal/durable"
 	"github.com/vaayne/dex/internal/engine"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/vmbudget"

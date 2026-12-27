@@ -15,8 +15,8 @@ import (
 	"unicode/utf8"
 
 	esbuild "github.com/evanw/esbuild/pkg/api"
+	"github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/codemode"
 )
 
 const maxSourceFiles = 128

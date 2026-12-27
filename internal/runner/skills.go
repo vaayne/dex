@@ -16,7 +16,7 @@ import (
 	"time"
 	"uuid"
 
-	durableenv "github.com/vaayne/dex/internal/durable/env"
+	durableenv "github.com/vaayne/dex/harness/durable/env"
 )
 
 const skillManifestName = ".manifest.json"

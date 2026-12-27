@@ -4,10 +4,10 @@ import (
 	"context"
 	"slices"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/internal/dexoar"
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 type ContextReport struct {
@@ -99,7 +99,7 @@ func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report
 
 func (a *Bots) modelContextWindow(ctx context.Context, botID string, ref ModelRef) int64 {
 	model := a.Catalog.Models.GetModel(ref.Provider, ref.ModelID)
-	if model == nil && a.config.FallbackModel != nil {
+	if model == nil && !a.Catalog.needsModelIDs(ref.Provider) && a.config.FallbackModel != nil {
 		fallback := a.config.FallbackModel(ctx, botID)
 		model = a.Catalog.Models.GetModel(fallback.Provider, fallback.ModelID)
 	}

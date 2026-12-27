@@ -8,9 +8,9 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // ChannelTools connects owner tools to the control plane. The model can propose

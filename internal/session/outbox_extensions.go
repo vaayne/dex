@@ -8,8 +8,8 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // NotifyUserArgs is the input of the notify_user tool.

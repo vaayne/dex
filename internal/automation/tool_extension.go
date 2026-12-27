@@ -6,7 +6,7 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // ToolSchedule uses the same variants as the automation service.

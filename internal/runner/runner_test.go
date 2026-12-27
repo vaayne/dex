@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	durableenv "github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/durable/env/node"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
-	durableenv "github.com/vaayne/dex/internal/durable/env"
-	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/preview"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"

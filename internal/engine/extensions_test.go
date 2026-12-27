@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
-	envnode "github.com/vaayne/dex/internal/durable/env/node"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
+	envnode "github.com/vaayne/dex/harness/durable/env/node"
 	"github.com/vaayne/dex/internal/mcptest"
 )
 

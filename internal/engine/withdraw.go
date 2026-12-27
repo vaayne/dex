@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // Withdrawal is the native outcome of withdrawing one input.

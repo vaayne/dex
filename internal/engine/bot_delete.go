@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/vaayne/dex/internal/durable"
-	storage "github.com/vaayne/dex/internal/durable/storage/sqlite/node"
+	"github.com/vaayne/dex/harness/durable"
+	storage "github.com/vaayne/dex/harness/durable/storage/sqlite/node"
 	"github.com/vaayne/dex/internal/privatepath"
 )
 

@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vaayne/dex/internal/durable"
-	durableenv "github.com/vaayne/dex/internal/durable/env"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/durable"
+	durableenv "github.com/vaayne/dex/harness/durable/env"
 )
 
 func sessionTraceExtension(bot string) *durable.Extension {

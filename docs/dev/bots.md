@@ -24,7 +24,7 @@ and save one bot. Names and models use the same validation for creation and
 updates. A fallback model needs a primary model. `botModels` wraps the runtime model catalog for each bot: if a
 bot's primary model is missing or returns an error before any response block
 streams (excluding aborts and context-overflow errors), `botModels` switches to
-the bot's fallback model.
+the bot's fallback model. A built-in provider with only a saved key blocks this switch until the Owner configures model IDs.
 
 Bot resources require an explicit Bot ID, including `default`. An unknown
 Bot or a resource owned by another Bot returns `404`. See the
@@ -127,14 +127,20 @@ override applies at the next admission, including channel input on Main. The
 Main Web page has no Session model control. The API accepts settings on
 writable Sessions and Automation transcripts. An Automation that reuses its
 Session uses those settings. The thinking levels and
-the `reasoning` and `input` of a model come from PiG AI model definitions; the model adapter sends the nearest level that the model
+the `reasoning` and `input` of a model come from model metadata; the model adapter sends the nearest level that the model
 supports, and `off` to a model without reasoning.
 
 The user adds any number of providers, and then chooses one model from all of
 their models. A provider is one of:
 
-- **Built-in**: a PiG AI provider (Anthropic, OpenAI, OpenRouter, and more) with
-  an API key.
+- **Built-in**: a provider endpoint with an API key and explicit model IDs.
+  Before an upgrade, record the exact model IDs for each Bot and Session.
+  In Settings, edit each provider and enter the IDs separated by commas.
+  A key alone keeps the credential but enables no models. Settings shows
+  a warning. A missing primary on that provider cannot start a fallback.
+  Existing history stays in the execution database. Confirm protocol,
+  token limits, and image support before resuming work. For explicit
+  capability overrides, configure a custom HTTP provider.
 - **Custom**: an ID, a base URL, an optional API key, and one of the APIs
   `openai-completions`, `openai-responses`, or `anthropic-messages`. Its
   models are the listed model IDs, or else the ones that the endpoint's

@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )

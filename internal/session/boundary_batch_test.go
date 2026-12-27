@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )

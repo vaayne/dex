@@ -3028,7 +3028,7 @@ type Provider struct {
 	// ModelCount The number of models in the catalog for this provider.
 	ModelCount *int `json:"modelCount,omitempty"`
 
-	// Models The enabled model IDs; empty enables all models that the endpoint lists.
+	// Models Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
 	Models []string `json:"models"`
 	Name   string   `json:"name"`
 
@@ -3063,7 +3063,7 @@ type ProviderInput struct {
 	// ModelConfigs Per-model capability overrides for custom HTTP providers, keyed by model ID.
 	ModelConfigs *map[string]ModelConfig `json:"modelConfigs,omitempty"`
 
-	// Models The enabled model IDs. Empty enables all models that the endpoint lists.
+	// Models Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
 
@@ -3077,7 +3077,7 @@ type ProviderModel struct {
 	Id            string        `json:"id"`
 	Input         *[]ModelInput `json:"input,omitempty"`
 
-	// Matched True when auto-completed from upstream metadata, PiG built-in catalog, or models.dev cache.
+	// Matched True when auto-completed from upstream metadata or the models.dev cache.
 	Matched         *bool  `json:"matched,omitempty"`
 	MaxOutputTokens *int   `json:"maxOutputTokens,omitempty"`
 	Name            string `json:"name"`
@@ -3519,7 +3519,7 @@ type Settings struct {
 	// Apis The APIs of custom providers, ID → name.
 	Apis map[string]string `json:"apis"`
 
-	// Builtins All pi-ai built-in providers that take an API key.
+	// Builtins Built-in provider endpoints that take an API key.
 	Builtins []ProviderInfo `json:"builtins"`
 
 	// ContextWindow Default API model context window cap in tokens. Absent to use the model window.

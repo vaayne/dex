@@ -1107,7 +1107,7 @@ export const listModels = <ThrowOnError extends boolean = false>(options?: Optio
 });
 
 /**
- * Searches built-in and cached models.dev model capability presets for filling custom HTTP provider model settings.
+ * Searches cached models.dev model capability presets for filling custom HTTP provider model settings.
  *
  */
 export const searchModelTemplates = <ThrowOnError extends boolean = false>(options?: Options<SearchModelTemplatesData, ThrowOnError>): RequestResult<SearchModelTemplatesResponses, SearchModelTemplatesErrors, ThrowOnError> => (options?.client ?? client).get<SearchModelTemplatesResponses, SearchModelTemplatesErrors, ThrowOnError>({

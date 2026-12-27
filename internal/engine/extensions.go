@@ -16,9 +16,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
-	durableenv "github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
+	durableenv "github.com/vaayne/dex/harness/durable/env"
 	"github.com/vaayne/dex/internal/mcp"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"

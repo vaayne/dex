@@ -7,9 +7,9 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // Handlers supply the services for session tools.

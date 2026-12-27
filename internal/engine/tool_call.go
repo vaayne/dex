@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // TaskContext binds a tool invocation to its persisted initiating input.

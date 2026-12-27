@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 )
 
 func fixtureCLIHooks(binding *CLIBinding) CLITurnHooks {

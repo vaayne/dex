@@ -14,10 +14,10 @@ import (
 	"uuid"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/codemode"
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/toolsearch"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/codemode"
+	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/durable/toolsearch"
 	"github.com/vaayne/dex/internal/vault"
 	"github.com/vaayne/dex/internal/vmbudget"
 )

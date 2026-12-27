@@ -5,7 +5,7 @@ import (
 	"errors"
 	"runtime"
 
-	"github.com/vaayne/dex/internal/codemode"
+	"github.com/vaayne/dex/harness/codemode"
 )
 
 var (

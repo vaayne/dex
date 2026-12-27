@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	durableenv "github.com/vaayne/dex/harness/durable/env"
 	"github.com/vaayne/dex/internal/db/sqlc"
-	durableenv "github.com/vaayne/dex/internal/durable/env"
 )
 
 const (

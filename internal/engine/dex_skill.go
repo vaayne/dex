@@ -3,7 +3,7 @@ package engine
 import (
 	"context"
 
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // DexGuideSection shares the Dex workflow entry points across interactive sessions.

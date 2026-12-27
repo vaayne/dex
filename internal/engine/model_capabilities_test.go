@@ -4,12 +4,12 @@ import (
 	"compress/gzip"
 	"net/http"
 	"net/http/httptest"
-	"slices"
+
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 )
 
 func TestUserCustomModelCapabilitiesAutoCompleteAndOverride(t *testing.T) {
@@ -76,11 +76,10 @@ func TestUserCustomModelCapabilitiesAutoCompleteAndOverride(t *testing.T) {
 		t.Fatalf("stale sync fetches = %d, want 2", fetches.Load())
 	}
 
-	builtinSample := ai.GetBuiltinModels("anthropic")[0]
 	provider := ProviderSettings{
 		ID: "gw", Name: "Gateway", API: "openai-completions", BaseURL: "http://127.0.0.1:9/v1",
 		Models: []string{
-			builtinSample.ID, "deepseek/deepseek-custom-v9", "deepseek-custom-v9-20261201",
+			"deepseek/deepseek-custom-v9", "deepseek-custom-v9-20261201",
 			"unknown-private", "qwen3:32b-q4_k_m", "auto", "ambig-model", "overridden",
 		},
 		ModelConfigs: map[string]ModelConfig{
@@ -93,13 +92,6 @@ func TestUserCustomModelCapabilitiesAutoCompleteAndOverride(t *testing.T) {
 	}
 	if failures, err := d.Wait(t.Context()); err != nil || len(failures) != 0 {
 		t.Fatalf("configure: %v %v", failures, err)
-	}
-
-	gotBuiltin := catalog.Models.GetModel("gw", builtinSample.ID)
-	if gotBuiltin == nil || gotBuiltin.ProviderMeta.API != ai.API("openai-completions") ||
-		gotBuiltin.Capabilities.ContextWindow != builtinSample.Capabilities.ContextWindow ||
-		gotBuiltin.Capabilities.SupportsImages != slices.Contains(gotBuiltin.Input, ai.ModelInputImage) {
-		t.Fatalf("builtin match = %+v", gotBuiltin)
 	}
 
 	for _, id := range []string{"deepseek/deepseek-custom-v9", "deepseek-custom-v9-20261201"} {

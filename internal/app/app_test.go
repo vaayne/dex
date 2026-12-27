@@ -751,7 +751,7 @@ func TestUserProviderKeyIsSavedAndNeverShown(t *testing.T) {
 	}) {
 		t.Fatalf("the worker has no key for anthropic: %s", raw)
 	}
-	if len(s.Providers) != 1 || s.Providers[0].Name != "Anthropic" || !s.Providers[0].KeySet || s.Providers[0].ModelCount == 0 {
+	if len(s.Providers) != 1 || s.Providers[0].Name != "Anthropic" || !s.Providers[0].KeySet || s.Providers[0].ModelCount != 0 {
 		t.Fatalf("providers = %+v", s.Providers)
 	}
 }

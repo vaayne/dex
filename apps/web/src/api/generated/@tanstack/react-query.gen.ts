@@ -1331,7 +1331,7 @@ export const listModelsOptions = (options?: Options<ListModelsData>) => queryOpt
 export const searchModelTemplatesQueryKey = (options?: Options<SearchModelTemplatesData>) => createQueryKey('searchModelTemplates', options);
 
 /**
- * Searches built-in and cached models.dev model capability presets for filling custom HTTP provider model settings.
+ * Searches cached models.dev model capability presets for filling custom HTTP provider model settings.
  *
  */
 export const searchModelTemplatesOptions = (options?: Options<SearchModelTemplatesData>) => queryOptions<SearchModelTemplatesResponse, SearchModelTemplatesError, SearchModelTemplatesResponse, ReturnType<typeof searchModelTemplatesQueryKey>>({

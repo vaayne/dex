@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/vaayne/dex/internal/durable"
-	durableenv "github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/harness/durable"
+	durableenv "github.com/vaayne/dex/harness/durable/env"
 )
 
 func withinSkillPath(base, target string) bool {

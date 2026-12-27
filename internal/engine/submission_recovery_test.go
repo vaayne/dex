@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 func TestUserSubmissionReplayNeedsNoCurrentModel(t *testing.T) {

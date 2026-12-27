@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 )
 
 func TestUserCatalogDiscoversModelsAndReplacesCredentials(t *testing.T) {
@@ -56,11 +56,11 @@ func TestUserBedrockModelsHaveARegisteredProvider(t *testing.T) {
 	t.Parallel()
 	catalog := newCatalog(false, "")
 	defer catalog.Models.Close()
-	models := ai.GetBuiltinModels("amazon-bedrock")
-	if len(models) == 0 {
-		t.Fatal("Bedrock has no built-in models")
+	const id = "us.anthropic.claude-sonnet-4-6"
+	if _, err := catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: "amazon-bedrock", Models: []string{id}, APIKey: "test"}}); err != nil {
+		t.Fatal(err)
 	}
-	model := catalog.Models.GetModel("amazon-bedrock", models[0].ID)
+	model := catalog.Models.GetModel("amazon-bedrock", id)
 	if model == nil {
 		t.Fatal("Bedrock model is missing from the catalog")
 	}
@@ -210,5 +210,40 @@ func TestUserModelDiscoveryHasABoundedRequestAndCanBeCanceled(t *testing.T) {
 	}
 	if catalog.Models.GetProvider("unresponsive") == nil {
 		t.Fatal("failed discovery removed the configured provider")
+	}
+}
+
+func TestUserKeyOnlyProviderDoesNotSelectModels(t *testing.T) {
+	t.Parallel()
+	// Given a provider saved before explicit model selection.
+	c := newCatalog(false)
+	defer c.Close()
+	p := ProviderSettings{ID: "openai", APIKey: "test"}
+	// When only a credential is present, no model is available.
+	if _, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Available(t.Context()); err != nil || len(got) != 0 {
+		t.Fatalf("key alone enabled %d models, err %v", len(got), err)
+	}
+	c.Models.SetProvider(fakeProvider())
+	bot := botModels{Models: c.Models, catalog: c, fallback: func(context.Context) ModelRef { return ModelRef{Provider: "faux", ModelID: "echo"} }}
+	if got := bot.GetModel(p.ID, "old-id"); got != nil {
+		t.Fatalf("key-only provider selected %s", got.ID)
+	}
+	c.Models.DeleteProvider("faux")
+	// Then only the exact configured ID becomes available.
+	p.Models = []string{"future-custom-id"}
+	if _, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Available(t.Context()); err != nil || len(got) != 1 || got[0].ID != p.Models[0] {
+		t.Fatalf("explicit models = %v, err %v", got, err)
+	}
+	if _, err := c.ConfigureAsync(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if c.Models.GetModel(p.ID, p.Models[0]) != nil {
+		t.Fatal("removed model still resolves")
 	}
 }

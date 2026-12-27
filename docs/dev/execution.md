@@ -34,10 +34,15 @@ The engine does not import the HTTP API package. Frontend `Item`, `Event`,
 `Retry`, and `History` types live in the engine and keep the HTTP JSON field
 names. JSON encoding occurs at the HTTP boundary. The engine has no internal
 serialized protocol or backend subprocess. The plugin host uses the native
-Go code mode sandbox (`internal/codemode`) only for plugin scripts.
+Go code mode sandbox (`harness/codemode`) only for plugin scripts.
 
-Dex embeds its own Go durable runtime (`internal/durable`, `internal/ai`,
-`internal/codemode`) instead of an external PiG module. Opening a bot harness
+The root Go package `harness` owns scheduling, recovery, and tool execution.
+`harness/durable` defines the session and transaction contracts.
+`harness/durable/storage/sqlite` implements these contracts for existing bot databases.
+`harness/ai` handles protocol streams. The engine supplies model IDs and credentials.
+`harness/durable/codemode` connects durable tool calls to the sandbox.
+
+Opening a bot harness
 is a two-step lifecycle: `OpenHarness` loads persisted SQLite state without
 starting the task scheduler, `Bots` withdraws pending inputs and marks
 isolated conversations aborted, and only then calls `Resume` so unisolated

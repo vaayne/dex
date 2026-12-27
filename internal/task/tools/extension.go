@@ -6,7 +6,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	tasksvc "github.com/vaayne/dex/internal/task"
 
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // TaskTools read and change Tasks and their delivery state.

@@ -8,9 +8,9 @@ import (
 	"errors"
 
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/harness/durable/env"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/dexoar"
-	"github.com/vaayne/dex/internal/durable/env"
 )
 
 const maxDexOAREvents = 512

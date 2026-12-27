@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/tools"
+	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/durable/tools"
 )
 
 //go:embed builtin

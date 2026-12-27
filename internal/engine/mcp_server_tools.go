@@ -6,8 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // mcpServerView is the mcp_server_get result. Error explains why dex refuses

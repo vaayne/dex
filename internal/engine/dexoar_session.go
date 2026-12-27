@@ -13,8 +13,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/internal/dexoar"
-	"github.com/vaayne/dex/internal/durable"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )

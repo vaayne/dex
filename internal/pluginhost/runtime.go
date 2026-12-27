@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vaayne/dex/internal/codemode"
+	"github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
 

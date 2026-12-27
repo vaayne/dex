@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/publichttp"
 )
 
@@ -64,7 +64,7 @@ func cloneModelConfigs(src map[string]ModelConfig) map[string]ModelConfig {
 	return out
 }
 
-// ModelTemplate is a searchable model capability preset from PiG's built-in catalog or models.dev.
+// ModelTemplate is a searchable model capability preset from models.dev.
 type ModelTemplate struct {
 	ID              string                  `json:"id"`
 	Name            string                  `json:"name"`
@@ -169,45 +169,6 @@ func (idx *specIndex) lookup(key string) (modelSpec, bool) {
 	}
 	return modelSpec{}, false
 }
-
-var getBuiltinIndex = sync.OnceValue(func() *specIndex {
-	entries := make([]modelSpec, 0, len(ai.GeneratedModels))
-	ranks := make([]int, 0, len(ai.GeneratedModels))
-	seen := make(map[string]int, len(ai.GeneratedModels))
-	for i := range ai.GeneratedModels {
-		g := &ai.GeneratedModels[i]
-		if g.ID == "" || g.ContextWindow <= 0 {
-			continue
-		}
-		caps := g.ToCapabilities()
-		tplID := g.Provider + "/" + g.ID
-		if strings.Contains(g.ID, "/") {
-			tplID = g.ID
-		}
-		spec := modelSpec{
-			ID: tplID, Name: cmp.Or(g.DisplayName, g.ID),
-			ContextWindow:    cmp.Or(caps.ContextWindow, DefaultCustomContextWindow),
-			MaxOutputTokens:  cmp.Or(caps.MaxOutputTokens, DefaultCustomMaxOutputTokens),
-			Reasoning:        g.Reasoning || caps.MaxThinking != "",
-			Input:            normalizeInputModalities(g.Capabilities),
-			MaxThinking:      caps.MaxThinking,
-			ThinkingLevelMap: maps.Clone(g.ThinkingLevelMap),
-		}
-		if spec.Reasoning && spec.MaxThinking == "" {
-			spec.MaxThinking = ai.ThinkingLevelHigh
-		}
-		rank, key := vendorPriority(g.Provider, ""), strings.ToLower(tplID)
-		if pos, ok := seen[key]; ok {
-			if rank > ranks[pos] {
-				entries[pos], ranks[pos] = spec, rank
-			}
-		} else {
-			seen[key] = len(entries)
-			entries, ranks = append(entries, spec), append(ranks, rank)
-		}
-	}
-	return buildSpecIndex(entries)
-})
 
 type modelsDevCacheFile struct {
 	Version   int         `json:"version"`
@@ -491,7 +452,7 @@ func (c *Catalog) lookupKnownModel(rawID string) (modelSpec, bool) {
 			add(dashVersionPattern.ReplaceAllString(stripped, "${1}.${2}"))
 		}
 	}
-	builtin := getBuiltinIndex()
+
 	var mdIndex *specIndex
 	if c != nil && c.modelsDev != nil {
 		if snap := c.modelsDev.snap.Load(); snap != nil {
@@ -499,9 +460,6 @@ func (c *Catalog) lookupKnownModel(rawID string) (modelSpec, bool) {
 		}
 	}
 	for _, candidate := range candidates {
-		if spec, ok := builtin.lookup(candidate); ok {
-			return spec, true
-		}
 		if spec, ok := mdIndex.lookup(candidate); ok {
 			return spec, true
 		}
@@ -510,7 +468,7 @@ func (c *Catalog) lookupKnownModel(rawID string) (modelSpec, bool) {
 }
 
 // resolveCustomModel resolves a custom HTTP provider model via:
-// 1) user ModelConfig override, 2) upstream /models > PiG built-in > models.dev, 3) 272k/32k/text/reasoning=true defaults.
+// 1) user ModelConfig override, 2) upstream /models > models.dev, 3) 272k/64k/text/reasoning=true defaults.
 func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *upstreamModelMeta) (*ai.Model, bool) {
 	m := &ai.Model{
 		ID: id, DisplayName: id, Input: []ai.ModelInputModality{ai.ModelInputText},
@@ -566,7 +524,7 @@ func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *up
 	return m, matched
 }
 
-// SearchModelTemplates searches PiG's built-in catalog and the local models.dev cache.
+// SearchModelTemplates searches the local models.dev cache.
 func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate {
 	if limit <= 0 || limit > maxTemplateSearchLimit {
 		limit = maxTemplateSearchLimit
@@ -577,13 +535,8 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 		score int
 	}
 	var results []scored
-	seen := make(map[string]struct{}, len(getBuiltinIndex().entries))
-	consider := func(s modelSpec, source string) {
+	consider := func(s modelSpec) {
 		key := strings.ToLower(s.ID)
-		if _, dup := seen[key]; dup {
-			return
-		}
-		seen[key] = struct{}{}
 		vendor, _, _ := strings.Cut(key, "/")
 		score := vendorPriority(vendor, "") * 3
 		bare := key
@@ -609,19 +562,16 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 		}
 		results = append(results, scored{
 			tpl: ModelTemplate{
-				ID: s.ID, Name: cmp.Or(s.Name, s.ID), Source: source,
+				ID: s.ID, Name: cmp.Or(s.Name, s.ID), Source: "models.dev",
 				ContextWindow: s.ContextWindow, MaxOutputTokens: s.MaxOutputTokens, Reasoning: s.Reasoning, Input: s.Input,
 			},
 			score: score,
 		})
 	}
-	for _, s := range getBuiltinIndex().entries {
-		consider(s, "builtin")
-	}
 	if c.modelsDev != nil {
 		if snap := c.modelsDev.snap.Load(); snap != nil {
 			for _, s := range snap.index.entries {
-				consider(s, "models.dev")
+				consider(s)
 			}
 		}
 	}

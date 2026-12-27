@@ -14,7 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
-	"github.com/vaayne/dex/internal/durable/env"
+	"github.com/vaayne/dex/harness/durable/env"
 )
 
 // MaxFileBytes is the largest file that one Machine read or write can carry.

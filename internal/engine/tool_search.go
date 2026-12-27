@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/toolsearch"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/durable/toolsearch"
 )
 
 func toolSearchExtension() *durable.Extension {

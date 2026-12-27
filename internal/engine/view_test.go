@@ -6,10 +6,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/internal/chord/delta"
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
 )
 
 func transcriptAssistant(text string) ai.AssistantMessage {

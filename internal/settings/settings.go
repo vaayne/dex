@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -120,7 +120,7 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	providers := make([]Provider, len(rows))
 	for i, r := range rows {
 		providers[i] = s.provider(r, models)
-		// pi-ai owns the names of built-in providers.
+		// The harness owns the names of built-in providers.
 		if j := slices.IndexFunc(builtins, func(b engine.ProviderInfo) bool { return b.ID == r.ID }); r.Api == "" && j >= 0 {
 			providers[i].Name = builtins[j].Name
 		}
@@ -172,6 +172,9 @@ func (s *Service) SetQuietHours(ctx context.Context, cfg notify.QuietHours) erro
 // provider returns the view of a saved provider, with its model count and its last error.
 func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider {
 	msg := s.catalog.Failure(r.ID)
+	if r.Api == "" && r.Models == "" {
+		msg = "Set explicit model IDs for this provider. An API key alone does not select a model."
+	}
 	var available []engine.ModelInfo
 	for _, m := range models {
 		if m.Provider == r.ID {
@@ -196,7 +199,7 @@ func (s *Service) Models(ctx context.Context) ([]engine.ModelInfo, error) {
 	return s.catalog.Available(ctx)
 }
 
-// SearchModelTemplates searches built-in and cached models.dev model capability presets.
+// SearchModelTemplates searches cached models.dev model capability presets.
 func (s *Service) SearchModelTemplates(query string, limit int) []engine.ModelTemplate {
 	return s.catalog.SearchModelTemplates(query, limit)
 }
@@ -277,7 +280,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		if i < 0 {
 			return Provider{}, fmt.Errorf("%w: unknown built-in provider %q", ErrInvalid, p.ID)
 		}
-		p.Name, p.BaseURL, p.Models = builtins[i].Name, "", nil
+		p.Name, p.BaseURL = builtins[i].Name, ""
 	} else {
 		if _, ok := APIs[p.API]; !ok {
 			return Provider{}, fmt.Errorf("%w: unknown API %q", ErrInvalid, p.API)

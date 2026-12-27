@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // Watch owns one native subscription. A slow reader reconnects for a fresh snapshot.

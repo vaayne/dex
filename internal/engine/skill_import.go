@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/durable"
 
-	durableenv "github.com/vaayne/dex/internal/durable/env"
+	durableenv "github.com/vaayne/dex/harness/durable/env"
 )
 
 func (a *botExtensions) skillImportTool() *durable.ToolRegistration {

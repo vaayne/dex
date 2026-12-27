@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/vaayne/dex/harness/durable/env/node"
 	"github.com/vaayne/dex/internal/api"
-	"github.com/vaayne/dex/internal/durable/env/node"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 

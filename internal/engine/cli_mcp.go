@@ -17,11 +17,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
+	durableenv "github.com/vaayne/dex/harness/durable/env"
 	"github.com/vaayne/dex/internal/cliproc"
-	"github.com/vaayne/dex/internal/durable"
-	durableenv "github.com/vaayne/dex/internal/durable/env"
-	"github.com/vaayne/dex/internal/durable/harness"
 	"github.com/vaayne/dex/internal/schema"
 	"github.com/vaayne/dex/internal/vault"
 )

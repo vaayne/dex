@@ -3,8 +3,8 @@ package engine
 import (
 	"time"
 
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 func (a *Bots) updateActivity(ref Ref, view harness.ConversationView, observedAt int64) (bool, error) {

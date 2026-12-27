@@ -76,3 +76,23 @@ test("the owner filters the provider library and opens a connection form", async
   await connection.getByRole("button", "All providers").click();
   await expect(search).toBeVisible();
 });
+
+test("the owner saves exact model IDs for a built-in provider", async ({ app, browser, screen }) => {
+  await app.open("/settings/providers");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  try {
+    await screen.getByRole("button", "Add provider", { exact: true }).click();
+    const library = screen.getByRole("dialog", "Add provider");
+    await library.getByRole("searchbox", "Search providers or Runners").fill("Anthropic");
+    await library.getByRole("button", "Anthropic", { exact: true }).click();
+    const form = screen.getByRole("dialog", "Connect Anthropic");
+    await form.getByLabel("API key", { exact: true }).fill("test-key");
+    await form.getByLabel("Model IDs", { exact: true }).fill("alpha, beta");
+    await form.getByRole("button", "Save provider").click();
+    await screen.getByRole("button", "Edit Anthropic").click();
+    await expect(screen.getByLabel("Model IDs", { exact: true })).toHaveValue("alpha, beta");
+  } finally {
+    await deleteProvider({ client, path: { providerId: "anthropic" } });
+  }
+});

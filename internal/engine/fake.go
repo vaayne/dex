@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 )
 
 func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {

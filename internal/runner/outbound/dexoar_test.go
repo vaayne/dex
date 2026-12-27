@@ -14,8 +14,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/harness/durable/env/node"
 	"github.com/vaayne/dex/internal/dexoar"
-	"github.com/vaayne/dex/internal/durable/env/node"
 )
 
 func connectWithDexOAR(t *testing.T, oarCfg dexoar.Config) (*Client, <-chan struct{}) {

@@ -6,7 +6,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/engine"

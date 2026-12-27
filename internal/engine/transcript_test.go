@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 func TestUserNativeTranscriptSubscriptionsAndHistory(t *testing.T) {

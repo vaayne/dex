@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 )
 
 func TestUserLegacyEngineHistoryAndRequestRetry(t *testing.T) {

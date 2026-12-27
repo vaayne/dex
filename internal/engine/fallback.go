@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
@@ -47,6 +47,9 @@ type botModels struct {
 func (m *botModels) GetModel(provider, id string) *ai.Model {
 	if resolved := m.Models.GetModel(provider, id); resolved != nil {
 		return m.limitContextWindow(context.Background(), resolved)
+	}
+	if m.catalog.needsModelIDs(provider) {
+		return nil
 	}
 	fb := m.fallback(context.Background())
 	if !m.catalog.IsCLI(provider) && fb.ModelID != "" && (fb.Provider != provider || fb.ModelID != id) {

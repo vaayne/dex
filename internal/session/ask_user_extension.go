@@ -7,8 +7,8 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // AskUserArgs is the input of the ask_user tool.

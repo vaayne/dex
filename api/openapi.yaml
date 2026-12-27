@@ -1298,7 +1298,7 @@ paths:
     get:
       operationId: searchModelTemplates
       description: >
-        Searches built-in and cached models.dev model capability presets for
+        Searches cached models.dev model capability presets for
         filling custom HTTP provider model settings.
       parameters:
         - name: q
@@ -5818,7 +5818,7 @@ components:
           items: { $ref: "#/components/schemas/ProviderGroup" }
         builtins:
           type: array
-          description: All pi-ai built-in providers that take an API key.
+          description: Built-in provider endpoints that take an API key.
           items: { $ref: "#/components/schemas/ProviderInfo" }
         apis:
           type: object
@@ -6533,7 +6533,7 @@ components:
         keySet: { type: boolean }
         models:
           type: array
-          description: The enabled model IDs; empty enables all models that the endpoint lists.
+          description: Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
           items: { type: string }
         modelConfigs:
           type: object
@@ -6571,8 +6571,8 @@ components:
         models:
           type: array
           description: >
-            The enabled model IDs. Empty enables all models that the endpoint
-            lists.
+            Built-in providers need explicit IDs. An empty list enables discovery
+            for custom providers.
           items: { type: string }
         modelConfigs:
           type: object
@@ -6626,7 +6626,7 @@ components:
           items: { $ref: "#/components/schemas/ModelInput" }
         matched:
           type: boolean
-          description: True when auto-completed from upstream metadata, PiG built-in catalog, or models.dev cache.
+          description: True when auto-completed from upstream metadata or the models.dev cache.
 
     ModelConfig:
       type: object

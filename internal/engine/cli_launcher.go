@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vaayne/dex/harness/durable/env"
 	"github.com/vaayne/dex/internal/cliproc"
-	"github.com/vaayne/dex/internal/durable/env"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )

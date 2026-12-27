@@ -109,7 +109,13 @@ export function ProviderDialog({
 
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
-  // An empty saved list enables every model that the endpoint lists.
+  const [builtinIDs, setBuiltinIDs] = useState(initial?.models.join(", ") ?? "");
+
+  const builtinModels = builtinIDs
+    .split(",")
+    .map((modelId) => modelId.trim())
+    .filter(Boolean);
+
   const [allModels, setAllModels] = useState(!initial?.models.length);
   const [models, setModels] = useState<string[]>(initial?.models ?? []);
   const [modelConfigs, setModelConfigs] = useState<Record<string, ModelConfig>>(initial?.modelConfigs ?? {});
@@ -154,6 +160,8 @@ export function ProviderDialog({
   const errors: Partial<Record<"id" | "name" | "url" | "key" | "args" | "models", string>> = {};
 
   if (kind === "builtin") {
+    if (!builtinModels.length) errors.models = "Enter at least one model ID.";
+
     if (!existing?.keySet && !key.trim()) errors.key = "A built-in provider needs an API key.";
   } else if (kind) {
     if (!existing) {
@@ -226,6 +234,7 @@ export function ProviderDialog({
     setApi(defaultApi);
     setUrl("");
     setKey("");
+    setBuiltinIDs("");
     setAllModels(true);
     setModels([]);
     setModelConfigs({});
@@ -258,7 +267,7 @@ export function ProviderDialog({
       path: { providerId: targetId },
       body:
         kind === "builtin"
-          ? { api: "", apiKey: key.trim() }
+          ? { api: "", apiKey: key.trim(), models: builtinModels }
           : {
               name: name.trim(),
               ...(isCli
@@ -553,7 +562,21 @@ export function ProviderDialog({
                 </Field>
               )}
 
-              {kind !== "builtin" ? (
+              {kind === "builtin" ? (
+                <Field label="Model IDs" hint="Separate model IDs with commas." error={show("models")}>
+                  {({ id: field, describedBy, invalid }) => (
+                    <Input
+                      id={field}
+                      spellCheck={false}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      className="font-mono"
+                      value={builtinIDs}
+                      onChange={(e) => setBuiltinIDs(e.target.value)}
+                    />
+                  )}
+                </Field>
+              ) : (
                 <ProviderModels
                   input={listInput}
                   autoList={!!existing}
@@ -566,7 +589,7 @@ export function ProviderDialog({
                   onConfigsChange={kind === "custom" ? setModelConfigs : undefined}
                   error={show("models")}
                 />
-              ) : null}
+              )}
               <button type="submit" hidden />
             </fieldset>
           </form>

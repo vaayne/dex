@@ -12,7 +12,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/notify"
 
-	"github.com/vaayne/dex/internal/durable"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // ArtifactRef names one exact Version. The tool result of notify_user carries it, so the transcript

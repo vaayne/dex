@@ -1546,7 +1546,7 @@ export type Settings = {
     providers: Array<Provider>;
     providerGroups: Array<ProviderGroup>;
     /**
-     * All pi-ai built-in providers that take an API key.
+     * Built-in provider endpoints that take an API key.
      */
     builtins: Array<ProviderInfo>;
     /**
@@ -2116,7 +2116,7 @@ export type Provider = {
     cliCapabilities?: CliCapabilities;
     keySet: boolean;
     /**
-     * The enabled model IDs; empty enables all models that the endpoint lists.
+     * Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
      */
     models: Array<string>;
     /**
@@ -2156,7 +2156,7 @@ export type ProviderInput = {
      */
     apiKey?: string;
     /**
-     * The enabled model IDs. Empty enables all models that the endpoint lists.
+     * Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
      *
      */
     models?: Array<string>;
@@ -2208,7 +2208,7 @@ export type ProviderModel = {
     reasoning?: boolean;
     input?: Array<ModelInput>;
     /**
-     * True when auto-completed from upstream metadata, PiG built-in catalog, or models.dev cache.
+     * True when auto-completed from upstream metadata or the models.dev cache.
      */
     matched?: boolean;
 };

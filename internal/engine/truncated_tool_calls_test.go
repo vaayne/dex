@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vaayne/dex/internal/ai"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
 )
 
 func TestAnswerTextIncludesLengthNotice(t *testing.T) {

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/vaayne/dex/internal/durable"
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 func TestUserInspectsNativeContextAcrossCompactionAndReset(t *testing.T) {

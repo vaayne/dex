@@ -3,7 +3,7 @@ package engine
 import (
 	"context"
 
-	"github.com/vaayne/dex/internal/durable/harness"
+	"github.com/vaayne/dex/harness"
 )
 
 type childActivityWatch struct {

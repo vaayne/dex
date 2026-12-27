@@ -5,7 +5,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/vaayne/dex/internal/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/cliproc"
 )
 

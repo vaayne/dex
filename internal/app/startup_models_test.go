@@ -56,7 +56,7 @@ data: [DONE]
 	first.setModel(t, "echo")
 	first.must(t, http.MethodPut, "/api/settings/providers/lan", map[string]any{"api": "openai-completions", "baseUrl": endpoint.URL, "apiKey": "SECRET"}, nil)
 	first.must(t, http.MethodPut, "/api/settings/providers/fixed", map[string]any{"api": "openai-completions", "baseUrl": endpoint.URL, "models": []string{"static"}}, nil)
-	first.must(t, http.MethodPut, "/api/settings/providers/openai", map[string]any{"apiKey": "SECRET"}, nil)
+	first.must(t, http.MethodPut, "/api/settings/providers/openai", map[string]any{"apiKey": "SECRET", "models": []string{"my-id"}}, nil)
 	first.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "lan", "modelId": "remote", "thinkingLevel": "off"}, nil)
 	savedSession := first.newSessionWithMessage(t, "before restart")
 	first.watch(t, savedSession).until(t, "saved native dynamic conversation", answered("remote answer"))
@@ -118,7 +118,7 @@ func TestUserStartupServesHTTPAndRetainsPendingAdmissionDuringDiscovery(t *testi
 	}
 	d.must(t, http.MethodGet, "/api/settings", nil, nil)
 	models := d.models(t)
-	if !slices.Contains(models, "fixed/static") || !slices.Contains(models, "faux/echo") || !slices.ContainsFunc(models, func(m string) bool { return strings.HasPrefix(m, "openai/") }) {
+	if !slices.Contains(models, "fixed/static") || !slices.Contains(models, "faux/echo") || !slices.Contains(models, "openai/my-id") {
 		t.Fatalf("saved static models or builtin credentials were not registered: %v", models)
 	}
 	// Cold runtime operations return retryable 503 without changing saved settings.

@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/vaayne/dex/internal/durable"
-	storage "github.com/vaayne/dex/internal/durable/storage/sqlite/node"
+	"github.com/vaayne/dex/harness/durable"
+	storage "github.com/vaayne/dex/harness/durable/storage/sqlite/node"
 )
 
 // RecoveryState is how far native execution got with one input.
