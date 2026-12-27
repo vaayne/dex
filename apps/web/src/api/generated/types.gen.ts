@@ -424,12 +424,24 @@ export type TaskSession = {
     state: 'running' | 'completed' | 'failed' | 'stale' | 'cancelled';
 };
 
+/**
+ * Overrides for new delivery Sessions. Supply provider and modelId together. The directory must exist on the selected Runner.
+ */
+export type TaskSessionSettings = {
+    provider?: string;
+    modelId?: string;
+    thinkingLevel?: ThinkingLevel;
+    runnerId?: string;
+    cwd?: string;
+};
+
 export type TaskCreate = {
     title: string;
     status?: 'ready' | 'in_progress';
     assigneeBotId: string;
     acceptanceCriteria?: string;
     note?: string;
+    sessionSettings?: TaskSessionSettings;
 };
 
 export type TaskUpdate = {

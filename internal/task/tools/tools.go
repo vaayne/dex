@@ -83,6 +83,16 @@ func lookupTask(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Task, err
 
 // mutate commits the change, its wake pointers, and its replay result together.
 func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, change func(*sqlc.Queries, *tasksvc.Ledger, tasksvc.Actor, string, int64) (R, error)) (R, error) {
+	var out R
+	err := s.tasks.WithSessionCheck(ctx, func(check *tasksvc.SessionCheck) error {
+		var err error
+		out, err = mutateChecked(ctx, s, c, action, change, check)
+		return err
+	})
+	return out, err
+}
+
+func mutateChecked[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, change func(*sqlc.Queries, *tasksvc.Ledger, tasksvc.Actor, string, int64) (R, error), check *tasksvc.SessionCheck) (R, error) {
 	var zero R
 	if c.Key == "" || !strings.HasPrefix(c.Key, c.BotID+"/") {
 		return zero, invalid("a durable tool key is required")
@@ -123,6 +133,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 		return zero, err
 	}
 	ledger := tasksvc.NewLedger(q)
+	ledger.Check = check
 	ledger.Artifacts = s.Artifacts
 	result, err := change(q, ledger, actor, session.ToolInput(source, s.channelUserOrigin), s.now().UnixMilli())
 	if err != nil {
@@ -147,9 +158,26 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 	if a.AssigneeBotID != nil {
 		assignee = *a.AssigneeBotID
 	}
-	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+	return mutate(ctx, s, c, "new", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+		settings := a.SessionSettings
+		if a.InheritSession {
+			conv, _, err := session.ToolSource(ctx, q, c)
+			if err != nil {
+				return TaskInfo{}, err
+			}
+			bot, err := q.GetBot(ctx, conv.BotID)
+			if err != nil {
+				return TaskInfo{}, err
+			}
+			snapshot := session.TaskSnapshot(bot, conv)
+			if settings != nil {
+				snapshot.Overlay(*settings)
+			}
+			settings = &snapshot
+		}
 		task, err := l.CreateTask(ctx, actor, source, tasksvc.CreateTaskParams{
-			AssigneeBotID: assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
+			SessionSettings: settings,
+			AssigneeBotID:   assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
 		if errors.Is(err, sql.ErrNoRows) {
 			return TaskInfo{}, invalid("assigneeBotId must identify an active Bot")

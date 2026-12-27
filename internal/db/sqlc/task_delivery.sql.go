@@ -208,6 +208,24 @@ func (q *Queries) FenceTaskScope(ctx context.Context, id string) (Task, error) {
 	return i, err
 }
 
+const getTaskSessionSettings = `-- name: GetTaskSessionSettings :one
+SELECT task_id, provider, model_id, thinking_level, runner_id, cwd FROM task_session_settings WHERE task_id = ?
+`
+
+func (q *Queries) GetTaskSessionSettings(ctx context.Context, taskID string) (TaskSessionSetting, error) {
+	row := q.db.QueryRowContext(ctx, getTaskSessionSettings, taskID)
+	var i TaskSessionSetting
+	err := row.Scan(
+		&i.TaskID,
+		&i.Provider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.RunnerID,
+		&i.Cwd,
+	)
+	return i, err
+}
+
 const hasTaskDeliveryHistory = `-- name: HasTaskDeliveryHistory :one
 SELECT EXISTS (
     SELECT 1 FROM submissions s WHERE s.session_id = ?1
@@ -386,6 +404,32 @@ func (q *Queries) ListTaskWaitMonitors(ctx context.Context, taskID string) ([]Mo
 		return nil, err
 	}
 	return items, nil
+}
+
+const saveTaskSessionSettings = `-- name: SaveTaskSessionSettings :exec
+INSERT INTO task_session_settings (task_id, provider, model_id, thinking_level, runner_id, cwd)
+VALUES (?, ?, ?, ?, ?, ?)
+`
+
+type SaveTaskSessionSettingsParams struct {
+	TaskID        string `json:"task_id"`
+	Provider      string `json:"provider"`
+	ModelID       string `json:"model_id"`
+	ThinkingLevel string `json:"thinking_level"`
+	RunnerID      string `json:"runner_id"`
+	Cwd           string `json:"cwd"`
+}
+
+func (q *Queries) SaveTaskSessionSettings(ctx context.Context, arg SaveTaskSessionSettingsParams) error {
+	_, err := q.db.ExecContext(ctx, saveTaskSessionSettings,
+		arg.TaskID,
+		arg.Provider,
+		arg.ModelID,
+		arg.ThinkingLevel,
+		arg.RunnerID,
+		arg.Cwd,
+	)
+	return err
 }
 
 const sessionDeliveryTask = `-- name: SessionDeliveryTask :one

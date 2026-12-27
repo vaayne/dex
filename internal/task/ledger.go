@@ -20,6 +20,7 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
+	Check        *SessionCheck
 	Artifacts    *artifact.Service
 	q            *sqlc.Queries
 	lastEntryID  int64
@@ -67,6 +68,7 @@ func (l *Ledger) record(ctx context.Context, actor Actor, task sqlc.Task, entry 
 }
 
 type CreateTaskParams struct {
+	SessionSettings    *SessionSettings
 	AssigneeBotID      string
 	Title              string
 	AcceptanceCriteria string
@@ -125,6 +127,11 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	})
 	if err != nil {
 		return updated, err
+	}
+	if p.SessionSettings != nil {
+		if err := l.saveSettings(ctx, updated, actor.sourceID, *p.SessionSettings); err != nil {
+			return updated, err
+		}
 	}
 	// The creation receipt is written only after this call returns.
 	if actor.sourceID != "" {

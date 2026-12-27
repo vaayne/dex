@@ -16,8 +16,8 @@ import (
 
 func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 	defs := []ai.FauxModelDefinition{}
-	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "clear-project", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
-		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
+	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "clear-project", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "execution-probe", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
+		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think" || id == "execution-probe"})
 	}
 	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000},
 		ai.FauxModelDefinition{ID: "window"},
@@ -86,6 +86,11 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			return fakeText(fmt.Sprintf("%s: %d", text, m.Capabilities.ContextWindow)), nil
 		case "section", "section-small":
 			return fakeText("section: " + fakeSection(t, text)), nil
+		case "execution-probe":
+			if result, ok := last.(ai.ToolResultMessage); ok {
+				return fakeText(fmt.Sprintf("%s %s %s", m.ID, o.Thinking, strings.TrimSpace(ai.ContentText(result.Content, "")))), nil
+			}
+			return fakeCall("bash", map[string]any{"command": `printf '%s %s' "${REMOTE_SSH_MARKER:-local}" "$PWD"`}), nil
 		case "think":
 			level := string(o.Thinking)
 			if level == "" {

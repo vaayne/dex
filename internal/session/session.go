@@ -1275,8 +1275,13 @@ func sessionInstructions(bot sqlc.Bot, conv sqlc.Session) string {
 	return bot.Instructions + "\n\n" + extra
 }
 
-// sessionOptions are the run settings of a session: its own model, thinking level, and project,
-// else the bot's. A session that follows its bot also inherits the workdir path of the bot.
+// TaskSnapshot copies effective values so a later change to the source cannot affect delivery.
+func TaskSnapshot(bot sqlc.Bot, conv sqlc.Session) tasksvc.SessionSettings {
+	o := sessionOptions(bot, conv)
+	return tasksvc.SessionSettings{Provider: o.Model.Provider, ModelID: o.Model.ModelID, ThinkingLevel: o.ThinkingLevel, RunnerID: o.RunnerID, Cwd: o.Cwd}
+}
+
+// A Session that follows its Bot also inherits the Bot's working directory.
 func sessionOptions(bot sqlc.Bot, conv sqlc.Session) engine.Options {
 	options := engine.Options{Cwd: effectiveCwd(bot, conv.RunnerID, conv.Cwd), Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: sessionInstructions(bot, conv), RunnerID: effectiveRunner(bot, conv.RunnerID)}
 	if conv.ModelID != "" {

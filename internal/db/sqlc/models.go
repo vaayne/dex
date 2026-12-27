@@ -618,6 +618,15 @@ type TaskSession struct {
 	LinkedAt  int64  `json:"linked_at"`
 }
 
+type TaskSessionSetting struct {
+	TaskID        string `json:"task_id"`
+	Provider      string `json:"provider"`
+	ModelID       string `json:"model_id"`
+	ThinkingLevel string `json:"thinking_level"`
+	RunnerID      string `json:"runner_id"`
+	Cwd           string `json:"cwd"`
+}
+
 type TelegramAlbumMember struct {
 	SourceKey   string `json:"source_key"`
 	BotID       string `json:"bot_id"`

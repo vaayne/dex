@@ -155,3 +155,10 @@ UPDATE tasks SET last_milestone_at = max(last_milestone_at, CAST(@at AS INTEGER)
     attention_reason = CASE WHEN attention_reason = 'legacy_scope_unknown' THEN attention_reason ELSE '' END,
     next_check_at = CASE WHEN status = 'in_progress' THEN CAST(@next_check_at AS INTEGER) ELSE next_check_at END
 WHERE tasks.id = @id AND tasks.generation = @generation RETURNING *;
+
+-- name: SaveTaskSessionSettings :exec
+INSERT INTO task_session_settings (task_id, provider, model_id, thinking_level, runner_id, cwd)
+VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: GetTaskSessionSettings :one
+SELECT * FROM task_session_settings WHERE task_id = ?;

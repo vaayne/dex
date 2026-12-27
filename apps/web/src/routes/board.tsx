@@ -4,9 +4,23 @@ import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ListFilter, Plus, X } from "lucide-react";
-import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  listBotsOptions,
+  listTasksOptions,
+  listModelsOptions,
+} from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
-import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
+import { BotContext } from "../lib/bot-scope";
+import { ModelPicker } from "../components/model-picker";
+import { WorkdirDialog } from "../components/workdir";
+import { Textarea, Select } from "../components/form";
+import { thinkingNames, findModel } from "../lib/bot";
+import type {
+  AutomationResultSummary,
+  Bot,
+  TaskSummary,
+  TaskSessionSettings,
+} from "../api/generated/types.gen";
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
 import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
@@ -607,17 +621,34 @@ function QuickAddTask({
 }) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
+  const [details, setDetails] = useState(false);
+  const [note, setNote] = useState("");
+  const [criteria, setCriteria] = useState("");
+  const [settings, setSettings] = useState<TaskSessionSettings>({});
   const client = useQueryClient();
   const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
 
+  const assignee = bots.find((item) => item.id === assigneeBotId);
+
   const create = useMutation({
-    mutationFn: () =>
+    mutationFn: (status: "ready" | "in_progress") =>
       createTask({
-        body: { title: title.trim(), assigneeBotId, status: "ready" },
+        body: {
+          title: title.trim(),
+          assigneeBotId,
+          status,
+          note: note.trim() || undefined,
+          acceptanceCriteria: criteria.trim() || undefined,
+          sessionSettings: Object.values(settings).some(Boolean) ? settings : undefined,
+        },
         throwOnError: true,
       }),
     onSuccess: async () => {
       setTitle("");
+      setDetails(false);
+      setNote("");
+      setCriteria("");
+      setSettings({});
       await invalidateTasks(client);
     },
   });
@@ -633,11 +664,22 @@ function QuickAddTask({
 
           if (canSubmit) {
             playHaptic("medium");
-            create.mutate();
+            create.mutate("ready");
           }
         }}
       >
-        <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="shrink-0"
+          aria-label="Task details"
+          aria-expanded={details}
+          disabled={create.isPending}
+          onClick={() => setDetails(!details)}
+        >
+          {details ? <ChevronDown /> : <Plus />}
+        </Button>
         <input
           type="text"
           aria-label="Task title"
@@ -653,7 +695,10 @@ function QuickAddTask({
             aria-label="Assignee Bot"
             value={assigneeBotId}
             disabled={create.isPending}
-            onChange={(event) => setSelected(event.target.value)}
+            onChange={(event) => {
+              setSelected(event.target.value);
+              setSettings({});
+            }}
             className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {bots.map((choice) => (
@@ -663,7 +708,7 @@ function QuickAddTask({
             ))}
           </select>
         ) : null}
-        {title.trim() ? (
+        {title.trim() && !details ? (
           <Button
             type="submit"
             size="xs"
@@ -674,6 +719,48 @@ function QuickAddTask({
           </Button>
         ) : null}
       </form>
+      {details && assignee ? (
+        <fieldset
+          disabled={create.isPending}
+          className="space-y-3 rounded-xl border border-border bg-card p-3"
+        >
+          <label className="block space-y-1 text-sm font-medium">
+            Description
+            <Textarea
+              className="font-normal"
+              rows={3}
+              maxLength={32000}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </label>
+          <label className="block space-y-1 text-sm font-medium">
+            Acceptance criteria
+            <Textarea
+              className="font-normal"
+              rows={2}
+              maxLength={32000}
+              value={criteria}
+              onChange={(event) => setCriteria(event.target.value)}
+            />
+          </label>
+          <BotContext value={assigneeBotId}>
+            <TaskSettings key={assigneeBotId} bot={assignee} settings={settings} change={setSettings} />
+          </BotContext>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={!canSubmit} onClick={() => create.mutate("ready")}>
+              Create
+            </Button>
+            <Button
+              variant={selectionActive ? "default" : "accent"}
+              disabled={!canSubmit}
+              onClick={() => create.mutate("in_progress")}
+            >
+              Create and start
+            </Button>
+          </div>
+        </fieldset>
+      ) : null}
       {create.error ? <Failure title="Could not create task" error={create.error} /> : null}
     </div>
   );
@@ -783,4 +870,103 @@ function taskStatusDotClass(task: TaskSummary) {
   }
 
   return "size-2 shrink-0 rounded-full bg-muted-foreground/35";
+}
+
+function TaskSettings({
+  bot,
+  settings,
+  change,
+}: {
+  bot: Bot;
+  settings: TaskSessionSettings;
+  change: (settings: TaskSessionSettings) => void;
+}) {
+  const [location, setLocation] = useState(false);
+  const [open, setOpen] = useState(false);
+  const models = useQuery({ ...listModelsOptions(), enabled: open });
+  const provider = settings.provider || bot.provider;
+  const model = findModel(provider, settings.modelId || bot.modelId, models.data?.models);
+  const workdir = { runnerId: settings.runnerId ?? "", path: settings.cwd ?? "" };
+
+  return (
+    <div className="space-y-2 border-y border-border py-2">
+      <Button
+        type="button"
+        variant="ghost"
+        className="w-full justify-start"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? <ChevronDown /> : <ChevronRight />}Session settings
+      </Button>
+      {open ? (
+        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+          <ModelPicker
+            override={{
+              value: settings.modelId ? { provider, modelId: settings.modelId } : null,
+              defaultName: bot.modelId || "Bot default",
+              thinkingLevel: settings.thinkingLevel ?? "",
+              save: async (next, level) =>
+                change({
+                  ...settings,
+                  provider: next?.provider,
+                  modelId: next?.id,
+                  thinkingLevel: level || undefined,
+                }),
+            }}
+            trigger={
+              <Button variant="outline" aria-label="Set model" className="min-w-0 justify-start">
+                <span className="truncate">
+                  {settings.modelId ? provider + " / " + model.label : "Bot default · " + model.label}
+                </span>
+              </Button>
+            }
+          />
+          {model.model?.reasoning ? (
+            <Select
+              aria-label="Thinking level"
+              value={settings.thinkingLevel ?? ""}
+              onChange={(e) =>
+                change({
+                  ...settings,
+                  thinkingLevel: model.model?.thinkingLevels.find((level) => level === e.target.value),
+                })
+              }
+            >
+              <option value="">Default thinking</option>
+              {model.model.thinkingLevels.filter(Boolean).map((level) => (
+                <option key={level} value={level}>
+                  {thinkingNames[level]}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          <Button
+            variant="outline"
+            aria-label="Set Runner and working directory"
+            className="min-w-0 justify-start sm:col-span-2"
+            onClick={() => setLocation(true)}
+          >
+            <span className="truncate">
+              Runner · {workdir.runnerId || bot.workdir.runnerId || "Local"} ·{" "}
+              {workdir.path || (!workdir.runnerId && bot.workdir.path) || "Workspace"}
+            </span>
+          </Button>
+          {location ? (
+            <WorkdirDialog
+              botId={bot.id!}
+              workdir={workdir}
+              botWorkdir={bot.workdir}
+              mode="session"
+              providerId={provider}
+              onClose={() => setLocation(false)}
+              onSave={async (next) =>
+                change({ ...settings, runnerId: next.runnerId || undefined, cwd: next.path || undefined })
+              }
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
 }

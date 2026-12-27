@@ -83,6 +83,15 @@ func modelChoices(groups []db.ProviderGroup, models []engine.ModelInfo, exclude 
 // ResolveModel finds the first configured group member that supports the
 // complete selection. Quota and Runner availability are checked on each turn.
 func (s *Service) ResolveModel(ctx context.Context, provider, modelID, effort string) (string, error) {
+	return s.resolveModel(ctx, provider, modelID, effort, false)
+}
+
+func (s *Service) CheckDeliveryModel(ctx context.Context, provider, modelID, effort string) error {
+	_, err := s.resolveModel(ctx, provider, modelID, effort, true)
+	return err
+}
+
+func (s *Service) resolveModel(ctx context.Context, provider, modelID, effort string, strict bool) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	groups, err := db.ReadProviderGroups(ctx, s.q)
@@ -114,7 +123,7 @@ func (s *Service) ResolveModel(ctx context.Context, provider, modelID, effort st
 		}
 		if slices.ContainsFunc(models, func(m engine.ModelInfo) bool {
 			return m.Provider == id && m.ID == modelID &&
-				(!grouped || effort == "" || slices.Contains(m.ThinkingLevels, ai.ModelThinkingLevel(effort)))
+				(!strict && !grouped || effort == "" || slices.Contains(m.ThinkingLevels, ai.ModelThinkingLevel(effort)))
 		}) {
 			return id, nil
 		}
@@ -122,7 +131,7 @@ func (s *Service) ResolveModel(ctx context.Context, provider, modelID, effort st
 	if pending != nil {
 		return "", pending
 	}
-	if grouped && effort != "" {
+	if (strict || grouped) && effort != "" {
 		return "", fmt.Errorf("%w: no model %s/%s with credentials and thinking level %q", ErrInvalid, provider, modelID, effort)
 	}
 	return "", fmt.Errorf("%w: no model %s/%s with credentials", ErrInvalid, provider, modelID)

@@ -4372,6 +4372,19 @@ components:
             cancelled,
           ],
         }
+    TaskSessionSettings:
+      type: object
+      x-go-type: task.SessionSettings
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/task
+      additionalProperties: false
+      description: Overrides for new delivery Sessions. Supply provider and modelId together. The directory must exist on the selected Runner.
+      properties:
+        provider: { type: string }
+        modelId: { type: string }
+        thinkingLevel: { $ref: "#/components/schemas/ThinkingLevel" }
+        runnerId: { type: string }
+        cwd: { type: string }
     TaskCreate:
       type: object
       required: [assigneeBotId, title]
@@ -4381,6 +4394,7 @@ components:
         assigneeBotId: { type: string }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
+        sessionSettings: { $ref: "#/components/schemas/TaskSessionSettings" }
     TaskUpdate:
       type: object
       properties:

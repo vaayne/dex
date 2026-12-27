@@ -97,27 +97,8 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if err != nil {
 		return t, err
 	}
-	if created && t.Generation == 1 {
-		if sourceID == "" {
-			sourceID, err = l.q.TaskCreationSource(ctx, t.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return t, err
-			}
-		}
-		if sourceID != "" {
-			prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return t, err
-			}
-			if err == nil {
-				if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
-					return t, err
-				}
-				if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
-					return t, err
-				}
-			}
-		}
+	if err := l.configureDelivery(ctx, t, conv, sourceID, created); err != nil {
+		return t, err
 	}
 
 	t, err = l.q.SetTaskResponsibility(ctx, sqlc.SetTaskResponsibilityParams{

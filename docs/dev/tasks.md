@@ -23,6 +23,19 @@ work and active Processes. Queued means that input awaits admission.
 and any check schedule or error. A pending question appears in **Needs you**. Idle work
 without a dependency or question needs attention. **Up Next** shows Ready
 Tasks. **Completed** stays collapsed. Quick add creates a Ready Task.
+Select **Task details** beside the title to add a description and acceptance
+criteria. Open **Session settings** to select a model, thinking level, Runner,
+and directory. **Create** leaves the Task ready. **Create and start** starts
+delivery immediately. Both actions keep the Bot defaults unchanged.
+
+`POST /api/tasks` and `task_new` accept an optional `sessionSettings` object.
+For example, use `{"provider":"faux","modelId":"think","thinkingLevel":"high","runnerId":"local","cwd":"/tmp"}`
+on a test server. In chat, `inheritSession: true` on `task_new` takes a snapshot
+of the current Session. Explicit settings override the snapshot. Dex checks
+the directory on the selected Runner, including when the Runner changes.
+Dex checks settings before creation and again before delivery. It saves the
+settings on a new Session before it queues the first input. A restart checks
+and keeps the current settings of the linked Session.
 Moving it to In Progress starts delivery.
 
 ## Monitor dependencies

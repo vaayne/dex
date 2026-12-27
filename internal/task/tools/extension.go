@@ -37,11 +37,13 @@ type TaskReadArgs struct {
 }
 
 type TaskNewArgs struct {
-	AssigneeBotID      *string `json:"assigneeBotId,omitzero"`
-	AcceptanceCriteria string  `json:"acceptanceCriteria,omitempty"`
-	Title              string  `json:"title"`
-	Note               string  `json:"note,omitempty"`
-	Status             string  `json:"status,omitempty"`
+	SessionSettings    *tasksvc.SessionSettings `json:"sessionSettings,omitempty"`
+	InheritSession     bool                     `json:"inheritSession,omitempty"`
+	AssigneeBotID      *string                  `json:"assigneeBotId,omitzero"`
+	AcceptanceCriteria string                   `json:"acceptanceCriteria,omitempty"`
+	Title              string                   `json:"title"`
+	Note               string                   `json:"note,omitempty"`
+	Status             string                   `json:"status,omitempty"`
 }
 
 type TaskUpdateArgs struct {
@@ -161,8 +163,8 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 	tools = append(tools,
 		engine.NewContextJSONTool("task_list", "List up to 50 Tasks across Bots, newest update first. The default status filter is open. Set assigneeBotId to filter by Bot.",
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...), "assigneeBotId": str}), handlers.List != nil, handlers.List).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("task_new", "Create a Task. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle.",
-			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...), "assigneeBotId": str}), handlers.New != nil, handlers.New).CLINative(botID, cli, false),
+		engine.NewContextJSONTool("task_new", "Create a Task. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle. Set inheritSession to snapshot this Session. Explicit sessionSettings take priority.",
+			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "inheritSession": map[string]any{"type": "boolean"}, "sessionSettings": engine.ObjectSchema(nil, map[string]any{"provider": str, "modelId": str, "thinkingLevel": str, "runnerId": str, "cwd": str}), "status": enum(statuses[:2]...), "assigneeBotId": str}), handlers.New != nil, handlers.New).CLINative(botID, cli, false),
 		engine.NewContextJSONTool("task_update", "Update any Task title, assigneeBotId, or status. Set in_progress to start delivery, ready to leave it idle, or cancelled to cancel it. Only the assignee Main can set done. Only the current delivery Session on an input bound to the current Task generation can set in_review. Supply verified evidence in result after all blockers and other live work clear. Submit done and in_review separately from title or assignee changes.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id":     id,

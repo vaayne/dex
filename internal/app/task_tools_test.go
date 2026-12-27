@@ -374,3 +374,31 @@ func TestUserCannotCombineTaskReassignmentWithCloseout(t *testing.T) {
 		}
 	}
 }
+
+func TestUserSnapshotsTaskSession(t *testing.T) {
+	t.Parallel()
+	// Given a project on the caller's Session.
+	d := startDex(t, t.TempDir(), "")
+	source := d.newSession(t).ID
+	project := t.TempDir()
+	path := fmt.Sprintf("/api/bots/default/sessions/%d/project", source)
+	d.must(t, http.MethodPut, path, map[string]string{"cwd": project}, nil)
+	// When the caller snapshots the project and overrides the model.
+	var task tasktools.TaskInfo
+	taskToolJSON(t, d, source, "task_new", map[string]any{"title": "Snapshot", "inheritSession": true, "sessionSettings": map[string]string{"provider": "faux", "modelId": "execution-probe", "thinkingLevel": "medium"}}, &task)
+	d.must(t, http.MethodPut, path, map[string]string{"cwd": t.TempDir()}, nil)
+	var started api.TaskSummary
+	d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"status": "in_progress"}, &started)
+	// Then delivery uses the original project and the explicit model.
+	conn := sessionDB(t, d)
+	id := *started.ResponsibleSessionId
+	waitOneCurrentAssignedWake(t, conn, task.ID, id)
+	var answer string
+	if err := conn.QueryRowContext(t.Context(), "SELECT answer FROM submissions WHERE session_id=? AND source='task' ORDER BY created_at LIMIT 1", id).Scan(&answer); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("snapshot first response: %s", answer)
+	if answer != "execution-probe medium local "+project {
+		t.Fatalf("wrong execution: %q", answer)
+	}
+}

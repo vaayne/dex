@@ -16,6 +16,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -648,5 +649,116 @@ func assertTaskRestartReusesSession(t *testing.T, d *dex, conn *sql.DB, q *sqlc.
 	}
 	if got, err := q.GetSession(t.Context(), id); err != nil || got.AbortPending != 0 {
 		t.Fatalf("%s did not reconcile old cancellation: %+v, %v", stage, got, err)
+	}
+}
+
+func TestUserRejectsInvalidTaskSessionBeforeDelivery(t *testing.T) {
+	t.Parallel()
+	// Given a Bot with a working default model.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	// When an override selects an unknown Runner, neither creation mode may use the default.
+	for _, status := range []string{"ready", "in_progress"} {
+		d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+			"title": "Invalid environment", "status": status, "assigneeBotId": "default",
+			"sessionSettings": map[string]string{"runnerId": "missing-runner"},
+		}, nil, http.StatusBadRequest)
+	}
+	for _, settings := range []map[string]string{
+		{"provider": "faux", "modelId": "missing-model"},
+		{"provider": "faux"},
+		{"thinkingLevel": "high"},
+		{"cwd": "relative/path"},
+	} {
+		d.must(t, http.MethodPost, "/api/tasks", map[string]any{"title": "Rejected override", "status": "in_progress", "assigneeBotId": "default", "sessionSettings": settings}, nil, http.StatusBadRequest)
+	}
+	// Then no Task or first delivery was committed.
+	var list api.ListTasks200JSONResponse
+	d.must(t, http.MethodGet, "/api/tasks", nil, &list)
+	if len(list.Tasks) != 0 {
+		t.Fatalf("unexpected Tasks: %+v", list.Tasks)
+	}
+}
+
+func TestUserCreatesConfiguredTask(t *testing.T) {
+	t.Parallel()
+	// Given a local Bot and a separate SSH project.
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{"name": "Delivery", "kind": "ssh", "config": map[string]string{"host": "delivery.test", "user": "dev"}}, &remote, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/settings/runners/"+remote.ID+"/test", nil, nil)
+	project := filepath.Join(ssh.RemoteHome, "project")
+	if err := os.MkdirAll(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings := map[string]string{"provider": "faux", "modelId": "execution-probe", "thinkingLevel": "high", "runnerId": remote.ID, "cwd": project}
+	create := func(status string) api.TaskSummary {
+		t.Helper()
+		var task api.TaskSummary
+		d.must(t, http.MethodPost, "/api/tasks", map[string]any{"title": "Check first turn", "assigneeBotId": "default", "status": status, "sessionSettings": settings}, &task, http.StatusCreated)
+		return task
+	}
+	// When the Owner starts immediately or from Ready.
+	for _, status := range []string{"ready", "in_progress"} {
+		task := create(status)
+		if status == "ready" {
+			if task.ResponsibleSessionId != nil {
+				t.Fatal("Ready started delivery")
+			}
+			d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"status": "in_progress"}, &task)
+		}
+		// Then the first model response includes the selected effort and real shell output.
+		id := *task.ResponsibleSessionId
+		waitOneCurrentAssignedWake(t, conn, task.Id, id)
+		var answer string
+		if err := conn.QueryRowContext(t.Context(), "SELECT answer FROM submissions WHERE session_id=? AND source='task' ORDER BY created_at LIMIT 1", id).Scan(&answer); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s first response: %s", status, answer)
+		if answer != "execution-probe high ssh-fake-ok "+project {
+			t.Fatalf("wrong execution: %q", answer)
+		}
+	}
+	// A snapshot keeps the caller's directory when the Runner changes.
+	source := d.newSession(t).ID
+	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/project", source), map[string]string{"cwd": project}, nil)
+	inherited := map[string]any{"title": "Change Runner", "inheritSession": true, "sessionSettings": map[string]string{"runnerId": remote.ID, "provider": "faux", "modelId": "execution-probe", "thinkingLevel": "medium"}, "status": "in_progress"}
+	var snapshot struct {
+		ID        string `json:"id"`
+		SessionID int64  `json:"responsibleSessionId"`
+	}
+	taskToolJSON(t, d, source, "task_new", inherited, &snapshot)
+	waitOneCurrentAssignedWake(t, conn, snapshot.ID, snapshot.SessionID)
+	var answer string
+	if err := conn.QueryRowContext(t.Context(), "SELECT answer FROM submissions WHERE session_id=? AND source='task' ORDER BY created_at LIMIT 1", snapshot.SessionID).Scan(&answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer != "execution-probe medium ssh-fake-ok "+project {
+		t.Fatalf("wrong inherited execution: %q", answer)
+	}
+	t.Logf("changed Runner first response: %s", answer)
+	// A removed directory blocks the start without an input or a linked Session.
+	pending := create("ready")
+	if err := os.Remove(project); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPatch, "/api/tasks/"+pending.Key, map[string]string{"status": "in_progress"}, nil, http.StatusBadRequest)
+	if count(t, conn, "SELECT count(*) FROM task_inputs WHERE task_id=?", pending.Id) != 0 || count(t, conn, "SELECT count(*) FROM task_sessions WHERE task_id=?", pending.Id) != 0 {
+		t.Fatal("invalid project started delivery")
+	}
+
+	if err := os.MkdirAll(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodDelete, "/api/settings/runners/"+remote.ID, nil, nil)
+	if got := taskTool(t, d, source, "task_new", inherited); !strings.Contains(got, "Runner") {
+		t.Fatalf("removed Runner: %s", got)
+	}
+	d.must(t, http.MethodPatch, "/api/tasks/"+pending.Key, map[string]string{"status": "in_progress"}, nil, http.StatusBadRequest)
+	if count(t, conn, "SELECT count(*) FROM task_inputs WHERE task_id=?", pending.Id) != 0 {
+		t.Fatal("removed Runner started delivery")
 	}
 }

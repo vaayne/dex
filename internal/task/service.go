@@ -31,10 +31,11 @@ func Content(content string) (string, error) {
 
 // Service stores Tasks in the control database.
 type Service struct {
-	db       *sql.DB
-	q        *sqlc.Queries
-	wake     func(sessionID int64)
-	onChange func()
+	ValidateSession func(context.Context, string, SessionSettings) (string, error)
+	db              *sql.DB
+	q               *sqlc.Queries
+	wake            func(sessionID int64)
+	onChange        func()
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
@@ -61,6 +62,12 @@ func (s *Service) Notify(l *Ledger) {
 }
 
 func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) error {
+	return s.WithSessionCheck(ctx, func(check *SessionCheck) error {
+		return s.writeChecked(ctx, change, check)
+	})
+}
+
+func (s *Service) writeChecked(ctx context.Context, change func(*Ledger, int64) error, check *SessionCheck) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -71,6 +78,7 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 		return err
 	}
 	ledger := NewLedger(q)
+	ledger.Check = check
 	if err := change(ledger, time.Now().UnixMilli()); err != nil {
 		return err
 	}

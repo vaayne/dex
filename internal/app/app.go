@@ -486,6 +486,21 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
 	sessions.ConfigureSessions(prefs.ResolveSession)
+	tasks.ValidateSession = func(ctx context.Context, botID string, c tasksvc.SessionSettings) (string, error) {
+		if err := prefs.CheckDeliveryModel(ctx, c.Provider, c.ModelID, c.ThinkingLevel); err != nil {
+			return "", err
+		}
+		runners, err := prefs.SessionRunners(ctx, botID)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range runners {
+			if r.ID == c.RunnerID && r.Status == "available" {
+				return native.ResolveProjectPath(ctx, botID, c.RunnerID, c.Cwd)
+			}
+		}
+		return "", fmt.Errorf("selected Runner %q is unavailable for Bot %q", c.RunnerID, botID)
+	}
 	var feishuSetup *feishu.SetupService
 	setFeishu := func(botID string, config *feishu.Config) { //nolint:contextcheck // The manager owns the bot lifetime.
 		manager := bots.Bot(botID).Manager

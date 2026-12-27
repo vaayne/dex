@@ -873,3 +873,22 @@ test("reviews items together before sending one request for changes", async ({ a
     await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
   }
 });
+
+test("creates a Ready Task with a brief and checks the location picker", async ({ app, screen }) => {
+  await app.open("/board?bot=default");
+  const title = "Delivery settings " + randomUUID();
+  await screen.getByRole("textbox", "Task title").fill(title);
+  await screen.getByRole("button", "Task details", { exact: true }).tap();
+  await screen.getByRole("textbox", "Description", { exact: true }).fill("Prepare the next release");
+  await screen.getByRole("textbox", "Acceptance criteria").fill("The release checks pass");
+  const location = screen.getByRole("button", "Set Runner and working directory");
+  await expect(location).toHaveCount(0);
+  await screen.getByRole("button", "Session settings", { exact: true }).tap();
+  await location.tap();
+  await expect(screen.getByRole("combobox", "Runner", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Cancel", { exact: true }).tap();
+  await screen.getByRole("button", "Create", { exact: true }).tap();
+  await screen.getByRole("link", new RegExp(title)).tap();
+  await expect(screen.getByText("Prepare the next release").first()).toBeVisible();
+  await expect(screen.getByText("The release checks pass").first()).toBeVisible();
+});

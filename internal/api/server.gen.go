@@ -3728,11 +3728,14 @@ type TaskBlockerKind string
 
 // TaskCreate defines model for TaskCreate.
 type TaskCreate struct {
-	AcceptanceCriteria *string           `json:"acceptanceCriteria,omitempty"`
-	AssigneeBotId      string            `json:"assigneeBotId"`
-	Note               *string           `json:"note,omitempty"`
-	Status             *TaskCreateStatus `json:"status,omitempty"`
-	Title              string            `json:"title"`
+	AcceptanceCriteria *string `json:"acceptanceCriteria,omitempty"`
+	AssigneeBotId      string  `json:"assigneeBotId"`
+	Note               *string `json:"note,omitempty"`
+
+	// SessionSettings Overrides for new delivery Sessions. Supply provider and modelId together. The directory must exist on the selected Runner.
+	SessionSettings *TaskSessionSettings `json:"sessionSettings,omitempty"`
+	Status          *TaskCreateStatus    `json:"status,omitempty"`
+	Title           string               `json:"title"`
 }
 
 // TaskCreateStatus defines model for TaskCreate.Status.
@@ -3835,6 +3838,9 @@ type TaskSession struct {
 
 // TaskSessionState defines model for TaskSession.State.
 type TaskSessionState string
+
+// TaskSessionSettings Overrides for new delivery Sessions. Supply provider and modelId together. The directory must exist on the selected Runner.
+type TaskSessionSettings = task.SessionSettings
 
 // TaskStatus defines model for TaskStatus.
 type TaskStatus string

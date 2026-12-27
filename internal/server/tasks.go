@@ -36,7 +36,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	}
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
-		AcceptanceCriteria: deref(b.AcceptanceCriteria),
+		AcceptanceCriteria: deref(b.AcceptanceCriteria), SessionSettings: b.SessionSettings,
 	})
 	if err != nil {
 		return nil, taskError(err)
