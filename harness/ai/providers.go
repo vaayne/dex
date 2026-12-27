@@ -2,10 +2,8 @@
 package ai
 
 import (
-	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"strings"
 )
 
@@ -121,19 +119,12 @@ func (p builtinProvider) model(id string) *Model {
 	return m
 }
 
-func dynamicProviderStreams(defaultAPI API) *ProviderStreams {
-	dispatch := func(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
-		var api API
-		if model != nil {
-			api = model.ProviderMeta.API
-		}
-		streams, err := NewOptionalAPIProvider(cmp.Or(api, defaultAPI), Model{})
-		if err != nil {
-			return nil, err
-		}
-		return streams.StreamSimple(ctx, model, t, o)
+func streamProvider(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
+	stream, err := ProviderStream(model.ProviderMeta.API)
+	if err != nil {
+		return nil, err
 	}
-	return &ProviderStreams{Stream: dispatch, StreamSimple: dispatch}
+	return stream(ctx, model, t, o)
 }
 
 func providerExtraEnvKeys(providerID string, api API) []string {
@@ -151,16 +142,15 @@ func providerExtraEnvKeys(providerID string, api API) []string {
 	return nil
 }
 
-func collectExtraEnv(input APIKeyAuthInput, providerID string, api API) map[string]string {
+type AuthResult struct {
+	APIKey, Source string
+	Env            map[string]string
+}
+
+func collectExtraEnv(lookup func(string) (string, bool), providerID string, api API) map[string]string {
 	var env map[string]string
-	if input.Credential != nil && len(input.Credential.Env) > 0 {
-		env = maps.Clone(input.Credential.Env)
-	}
 	for _, key := range providerExtraEnvKeys(providerID, api) {
-		if env[key] != "" {
-			continue
-		}
-		if value, ok := input.Env(key); ok && value != "" {
+		if value, ok := lookup(key); ok && value != "" {
 			if env == nil {
 				env = make(map[string]string)
 			}
@@ -170,8 +160,8 @@ func collectExtraEnv(input APIKeyAuthInput, providerID string, api API) map[stri
 	return env
 }
 
-// RegisterProviders installs all endpoint defaults for a nil map. Otherwise it updates only the listed providers.
-func RegisterProviders(models *Models, ids map[string][]string) {
+// RegisterProviders uses only the supplied credentials and environment.
+func RegisterProviders(models *Models, ids map[string][]string, keys map[string]string, lookup func(string) (string, bool)) {
 	for _, p := range providers {
 		if _, ok := ids[p.ID]; ids != nil && !ok {
 			continue
@@ -180,46 +170,46 @@ func RegisterProviders(models *Models, ids map[string][]string) {
 		for _, id := range ids[p.ID] {
 			configured = append(configured, p.model(id))
 		}
-		stream := dynamicProviderStreams(p.API)
-		auth := &APIKeyAuth{Name: p.Name, Resolve: func(ctx context.Context, input APIKeyAuthInput) (*AuthResult, error) {
-			extraEnv := collectExtraEnv(input, p.ID, p.API)
-			if credential := input.Credential; credential != nil && credential.Key != "" {
-				return &AuthResult{Auth: ModelAuth{APIKey: credential.Key}, Env: extraEnv, Source: "stored credential"}, nil
+		key := keys[p.ID]
+		auth := func() *AuthResult {
+			extraEnv := collectExtraEnv(lookup, p.ID, p.API)
+			if key != "" {
+				return &AuthResult{APIKey: key, Env: extraEnv, Source: "settings"}
 			}
 			if p.EnvKey != "" {
-				if key, found := input.Env(p.EnvKey); found && key != "" {
-					return &AuthResult{Auth: ModelAuth{APIKey: key}, Env: extraEnv, Source: p.EnvKey}, nil
+				if key, found := lookup(p.EnvKey); found && key != "" {
+					return &AuthResult{APIKey: key, Env: extraEnv, Source: p.EnvKey}
 				}
 			}
 			if p.API == APIBedrockConverseStream {
-				env := maps.Clone(extraEnv)
+				env := extraEnv
 				if env == nil {
 					env = make(map[string]string)
 				}
-				for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION"} {
-					if value, ok := input.Env(key); ok && value != "" {
+				for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"} {
+					if value, ok := lookup(key); ok && value != "" {
 						env[key] = value
 					}
 				}
 				if env["AWS_ACCESS_KEY_ID"] != "" && env["AWS_SECRET_ACCESS_KEY"] != "" {
-					return &AuthResult{Env: env, Source: "AWS access keys"}, nil
+					return &AuthResult{Env: env, Source: "AWS access keys"}
 				}
 			}
-			return nil, ctx.Err()
-		}}
+			return nil
+		}
 		models.SetProvider(CreateProvider(CreateProviderOptions{
 			ID:      p.ID,
-			Name:    new(p.Name),
+			Name:    p.Name,
 			BaseURL: p.Base,
-			API:     stream,
-			Auth:    ProviderAuth{APIKey: auth},
+			API:     streamProvider,
+			Auth:    auth,
 			Models:  configured,
 		}))
 	}
 }
 
-func NewOptionalAPIProvider(api API, model Model) (*ProviderStreams, error) {
-	switch cmp.Or(api, model.ProviderMeta.API) {
+func ProviderStream(api API) (ModelsStreamFunction, error) {
+	switch api {
 	case APIOpenAICompletions:
 		return OpenAICompletionsAPI(), nil
 	case APIOpenAIResponses:

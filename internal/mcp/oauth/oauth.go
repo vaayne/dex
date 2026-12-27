@@ -19,30 +19,12 @@ import (
 	"golang.org/x/oauth2"
 )
 
-type URL struct {
-	value *url.URL
-	Query string
-}
-
-func (u URL) Href() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.String()
-}
-
-func (u URL) WithQuery(query string) URL {
-	v := u.value.Clone()
-	v.RawQuery = query
-	return URL{value: v, Query: query}
-}
-
-func parseURL(raw string) (URL, error) {
+func parseURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
-		return URL{}, errors.New("invalid OAuth URL")
+		return nil, errors.New("invalid OAuth URL")
 	}
-	return URL{value: u, Query: u.RawQuery}, nil
+	return u, nil
 }
 
 type ProtectedResourceMetadata struct {
@@ -100,7 +82,7 @@ type Error struct {
 func (e *Error) Error() string { return "OAuth error: " + e.Code }
 
 type Challenge struct {
-	ResourceMetadataURL *URL
+	ResourceMetadataURL *url.URL
 	Scope, Error        string
 }
 
@@ -123,7 +105,7 @@ func ParseWWWAuthenticate(header string) Challenge {
 		switch strings.ToLower(param[1]) {
 		case "resource_metadata":
 			if u, err := parseURL(value); err == nil {
-				challenge.ResourceMetadataURL = &u
+				challenge.ResourceMetadataURL = u
 			}
 		case "scope":
 			challenge.Scope = value
@@ -153,13 +135,13 @@ func DiscoverProtectedResourceMetadata(ctx context.Context, server string, optio
 	if err != nil {
 		return nil, err
 	}
-	path := strings.TrimSuffix(u.value.Path, "/")
+	path := strings.TrimSuffix(u.Path, "/")
 	const prefix = "/.well-known/oauth-protected-resource"
-	endpoint := cmp.Or(options.ResourceMetadataURL, metadataURL(u.value, prefix+path))
+	endpoint := cmp.Or(options.ResourceMetadataURL, metadataURL(u, prefix+path))
 	var result ProtectedResourceMetadata
 	status, err := requestJSON(ctx, options.Fetch, http.MethodGet, endpoint, "", nil, nil, &result)
 	if err != nil && options.ResourceMetadataURL == "" && path != "" && discoveryMiss(status) {
-		_, err = requestJSON(ctx, options.Fetch, http.MethodGet, metadataURL(u.value, prefix), "", nil, nil, &result)
+		_, err = requestJSON(ctx, options.Fetch, http.MethodGet, metadataURL(u, prefix), "", nil, nil, &result)
 	}
 	if err != nil {
 		return nil, err
@@ -175,14 +157,14 @@ func DiscoverAuthorizationServerMetadata(ctx context.Context, issuer string, opt
 	if err != nil {
 		return nil, err
 	}
-	path := strings.TrimSuffix(u.value.Path, "/")
+	path := strings.TrimSuffix(u.Path, "/")
 	paths := []string{"/.well-known/oauth-authorization-server" + path, "/.well-known/openid-configuration" + path}
 	if path != "" {
 		paths = append(paths, path+"/.well-known/openid-configuration")
 	}
 	for _, path := range paths {
 		var result AuthorizationServerMetadata
-		status, err := requestJSON(ctx, options.Fetch, http.MethodGet, metadataURL(u.value, path), "", nil, nil, &result)
+		status, err := requestJSON(ctx, options.Fetch, http.MethodGet, metadataURL(u, path), "", nil, nil, &result)
 		if discoveryMiss(status) {
 			continue
 		}
@@ -213,8 +195,8 @@ func SelectResource(server string, metadata *ProtectedResourceMetadata) (string,
 	if err != nil {
 		return "", err
 	}
-	if !strings.EqualFold(a.value.Hostname(), b.value.Hostname()) || a.value.Scheme != b.value.Scheme ||
-		port(a.value) != port(b.value) || !strings.HasPrefix(pathPrefix(a.value), pathPrefix(b.value)) {
+	if !strings.EqualFold(a.Hostname(), b.Hostname()) || a.Scheme != b.Scheme ||
+		port(a) != port(b) || !strings.HasPrefix(pathPrefix(a), pathPrefix(b)) {
 		return "", errors.New("protected resource does not match the MCP server")
 	}
 	return metadata.Resource, nil
@@ -235,22 +217,22 @@ type StartAuthorizationOptions struct {
 	RedirectURL, Scope, State, Resource string
 }
 
-func StartAuthorization(issuer string, options StartAuthorizationOptions) (URL, string, error) {
+func StartAuthorization(issuer string, options StartAuthorizationOptions) (*url.URL, string, error) {
 	endpoint := strings.TrimRight(issuer, "/") + "/authorize"
 	if options.Metadata != nil {
 		if !slices.Contains(options.Metadata.ResponseTypesSupported, "code") ||
 			(options.Metadata.CodeChallengeMethodsSupported != nil && !slices.Contains(options.Metadata.CodeChallengeMethodsSupported, "S256")) {
-			return URL{}, "", errors.New("authorization server does not support authorization codes with PKCE S256")
+			return nil, "", errors.New("authorization server does not support authorization codes with PKCE S256")
 		}
 		endpoint = options.Metadata.AuthorizationEndpoint
 	}
 	u, err := parseURL(endpoint)
 	if err != nil {
-		return URL{}, "", err
+		return nil, "", err
 	}
-	params, err := url.ParseQuery(u.Query)
+	params, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
-		return URL{}, "", err
+		return nil, "", err
 	}
 	verifier := oauth2.GenerateVerifier()
 	params.Set("response_type", "code")
@@ -263,7 +245,8 @@ func StartAuthorization(issuer string, options StartAuthorizationOptions) (URL, 
 			params.Set(key, value)
 		}
 	}
-	return u.WithQuery(params.Encode()), verifier, nil
+	u.RawQuery = params.Encode()
+	return u, verifier, nil
 }
 
 type RegisterClientOptions struct {
@@ -391,7 +374,7 @@ func requestJSON(ctx context.Context, fetch mcp.Fetcher, method, endpoint, conte
 	if err != nil {
 		return 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u.Href(), bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(data))
 	if err != nil {
 		return 0, err
 	}

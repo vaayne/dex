@@ -9,7 +9,7 @@ import (
 	"sync"
 
 	"github.com/vaayne/dex/harness/durable"
-	storage "github.com/vaayne/dex/harness/durable/storage/sqlite/node"
+	storage "github.com/vaayne/dex/harness/durable/storage/sqlite"
 	"github.com/vaayne/dex/internal/privatepath"
 )
 
@@ -80,7 +80,7 @@ func (a *Bots) checkColdDeleteIdle(ctx context.Context, id string) (resultErr er
 	} else if err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("%w: the native database cannot be checked", ErrBusy)
 	}
-	store, err := storage.OpenNodeSqliteStorage(ctx, path, storage.SqliteStorageOptions{})
+	store, err := storage.Open(ctx, path, storage.Options{})
 	if err != nil {
 		return fmt.Errorf("%w: check native database: %w", ErrBusy, err)
 	}

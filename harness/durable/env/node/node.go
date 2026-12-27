@@ -21,7 +21,6 @@ import (
 type ExecutionEnvOptions struct {
 	Cwd, ShellPath string
 	ShellEnv       map[string]string
-	Watch          WatchOptions
 }
 type ExecutionEnv struct {
 	mu       sync.RWMutex
@@ -183,7 +182,7 @@ func (e *ExecutionEnv) FlushFile(ctx context.Context, p string) error {
 func (e *ExecutionEnv) FlushDir(ctx context.Context, p string) error {
 	p = e.resolve(p)
 	return fileAction(ctx, p, func() error {
-		f, err := openDirectory(p, true)
+		f, err := openDirectory(p)
 		if err != nil {
 			return err
 		}
@@ -311,11 +310,4 @@ func (e *ExecutionEnv) CreateTempFile(ctx context.Context, opts *env.CreateTempF
 		return "", err
 	}
 	return p, nil
-}
-func (e *ExecutionEnv) ListFiles(_ context.Context, p string, _ *env.ListFilesOptions) (env.FileListing, error) {
-	// The upstream Node environment leaves this optional accelerator undefined.
-	return env.FileListing{}, env.NewFileError(env.FileErrorNotSupported, "Use directory traversal", e.resolve(p), nil)
-}
-func (e *ExecutionEnv) OpenFileSearch(_ context.Context, p string, _ *env.FileSearchOptions) (env.FileSearch, error) {
-	return nil, env.NewFileError(env.FileErrorNotSupported, "File search unavailable", e.resolve(p), nil)
 }

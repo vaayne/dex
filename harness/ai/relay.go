@@ -15,15 +15,15 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
 
-func OpenAICompletionsAPI() *ProviderStreams {
+func OpenAICompletionsAPI() ModelsStreamFunction {
 	return relayAPI(types.RelayFormatOpenAI)
 }
-func OpenAIResponsesAPI() *ProviderStreams {
+func OpenAIResponsesAPI() ModelsStreamFunction {
 	return relayAPI(types.RelayFormatOpenAIResponses)
 }
-func AnthropicMessagesAPI() *ProviderStreams { return relayAPI(types.RelayFormatClaude) }
+func AnthropicMessagesAPI() ModelsStreamFunction { return relayAPI(types.RelayFormatClaude) }
 
-func relayAPI(format types.RelayFormat) *ProviderStreams {
+func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 	stream := func(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
 		baseURL, provider, key := "https://api.openai.com/v1", "openai", "Authorization"
 		headers := map[string]string{}
@@ -78,10 +78,10 @@ func relayAPI(format types.RelayFormat) *ProviderStreams {
 		}
 		return consumeProvider(ctx, model, o, request, func(reader io.Reader, w *streamWriter) error {
 			w.diagnostics(converted.Diagnostics)
-			return w.readRelay(ctx, meta, format, reader, model, o)
+			return w.readRelay(ctx, meta, format, reader, model)
 		}), nil
 	}
-	return &ProviderStreams{Stream: stream, StreamSimple: stream}
+	return stream
 }
 
 // Responses input keeps call IDs and multimodal tool results together.
@@ -163,23 +163,14 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 	if o.MaxTokens > 0 {
 		source.MaxOutputTokens = new(uint(o.MaxTokens))
 	}
-	if o.TemperatureSet {
-		source.Temperature = &o.Temperature
-	}
-	if o.ToolChoice != nil {
-		source.ToolChoice, err = json.Marshal(o.ToolChoice)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if model.ProviderMeta.Reasoning {
-		requested := cmp.Or(o.ReasoningEffort, string(o.Thinking))
+		requested := string(o.Thinking)
 		if requested == "" || requested == string(ThinkingOff) {
 			if mapped, ok := resolveMappedThinking(model, ThinkingLevel(ThinkingOff)); ok {
 				source.Reasoning = &dto.Reasoning{Effort: mapped}
 			}
 		} else if mapped, ok := resolveMappedThinking(model, ThinkingLevel(requested)); ok {
-			source.Reasoning = &dto.Reasoning{Effort: mapped, Summary: cmp.Or(o.ReasoningSummary, "auto")}
+			source.Reasoning = &dto.Reasoning{Effort: mapped, Summary: "auto"}
 		}
 	}
 
@@ -198,16 +189,7 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 		return nil, err
 	}
 	if chat, ok := result.Value.(*dto.GeneralOpenAIRequest); ok {
-		compat := model.ProviderMeta.Compat
-		if compat != nil {
-			if compat.MaxTokensField == "max_tokens" {
-				chat.MaxTokens, chat.MaxCompletionTokens = chat.MaxCompletionTokens, nil
-			}
-			if compat.SupportsReasoningEffort != nil && !*compat.SupportsReasoningEffort {
-				chat.ReasoningEffort = ""
-			}
-		}
-		if meta.IsStream && (compat == nil || compat.SupportsUsageInStreaming == nil || *compat.SupportsUsageInStreaming) {
+		if meta.IsStream {
 			chat.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
 		}
 	}

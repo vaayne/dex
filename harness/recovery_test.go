@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
@@ -55,12 +56,12 @@ func TestUserUnsafeToolNotReexecutedAfterCrashRestart(t *testing.T) {
 		return reg
 	}
 
-	makeModels := func(steps []ai.FauxResponseStep) *ai.Models {
+	makeModels := func(steps []aitest.ResponseStep) *ai.Models {
 		models := ai.CreateModels()
 		t.Cleanup(models.Close)
-		faux := ai.NewFauxProvider(ai.FauxConfig{
+		faux := aitest.NewProvider(aitest.Config{
 			ProviderID:      "faux",
-			Models:          []ai.FauxModelDefinition{{ID: "m"}},
+			Models:          []aitest.ModelDefinition{{ID: "m"}},
 			TokensPerSecond: 10000,
 		})
 		faux.SetResponses(steps)
@@ -79,10 +80,10 @@ func TestUserUnsafeToolNotReexecutedAfterCrashRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	models1 := makeModels([]ai.FauxResponseStep{
-		ai.FauxAssistantMessage(
-			ai.FauxContentBlocks{ai.FauxToolCall("charge_card", ai.JSONObject{}, &ai.FauxToolCallOptions{ID: "call-1"})},
-			ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+	models1 := makeModels([]aitest.ResponseStep{
+		aitest.AssistantMessage(
+			[]ai.AssistantContentBlock{aitest.ToolCall("charge_card", ai.JSONObject{}, &aitest.ToolCallOptions{ID: "call-1"})},
+			aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
 		),
 	})
 	h1, err := OpenHarness(ctx, store1, Options{Registry: makeRegistry(true), Models: models1})
@@ -124,14 +125,14 @@ func TestUserUnsafeToolNotReexecutedAfterCrashRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store2.Close(context.WithoutCancel(ctx))
-	models2 := makeModels([]ai.FauxResponseStep{
-		ai.FauxResponseFactory(func(tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
+	models2 := makeModels([]aitest.ResponseStep{
+		aitest.ResponseFactory(func(tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 			for _, msg := range tc.Messages() {
 				if tr, ok := msg.(ai.ToolResultMessage); ok && tr.ToolCallID == "call-1" {
 					seenToolResult = ai.ContentText(tr.Content, "")
 				}
 			}
-			return ai.FauxAssistantMessage(ai.FauxContentString("recovered safely"), ai.FauxAssistantMessageOptions{}), nil
+			return aitest.AssistantMessage("recovered safely", aitest.AssistantMessageOptions{}), nil
 		}),
 	})
 	h2, err := OpenHarness(ctx, store2, Options{Registry: makeRegistry(false), Models: models2})
@@ -199,19 +200,17 @@ func TestUserModelErrorRetriesWithCountAndSettlesUnanswered(t *testing.T) {
 	models.SetProvider(ai.CreateProvider(ai.CreateProviderOptions{
 		ID:     "failing",
 		Models: []*ai.Model{{ID: "m"}},
-		API: &ai.ProviderStreams{
-			StreamSimple: func(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
-				attempts.Add(1)
-				stream := ai.NewAssistantMessageEventStream()
-				msg := &ai.AssistantMessage{
-					Model:        model.ID,
-					StopReason:   ai.StopReasonError,
-					ErrorMessage: "upstream 503",
-				}
-				_ = stream.Push(ai.StartEvent{Partial: msg})
-				_ = stream.Push(ai.ErrorEvent{Reason: ai.StopReasonError, Error: msg})
-				return stream, nil
-			},
+		API: func(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
+			attempts.Add(1)
+			stream := ai.NewAssistantMessageEventStream()
+			msg := &ai.AssistantMessage{
+				Model:        model.ID,
+				StopReason:   ai.StopReasonError,
+				ErrorMessage: "upstream 503",
+			}
+			_ = stream.Push(ai.StartEvent{Partial: msg})
+			_ = stream.Push(ai.ErrorEvent{Reason: ai.StopReasonError, Error: msg})
+			return stream, nil
 		},
 	}))
 
@@ -312,26 +311,26 @@ func TestUserConcurrentToolsOutOfOrderReplayDeterministically(t *testing.T) {
 	var seenOrder []string
 	models := ai.CreateModels()
 	defer models.Close()
-	faux := ai.NewFauxProvider(ai.FauxConfig{
+	faux := aitest.NewProvider(aitest.Config{
 		ProviderID:      "faux",
-		Models:          []ai.FauxModelDefinition{{ID: "m"}},
+		Models:          []aitest.ModelDefinition{{ID: "m"}},
 		TokensPerSecond: 10000,
 	})
-	faux.SetResponses([]ai.FauxResponseStep{
-		ai.FauxAssistantMessage(
-			ai.FauxContentBlocks{
-				ai.FauxToolCall("slow_tool", ai.JSONObject{}, &ai.FauxToolCallOptions{ID: "call-slow"}),
-				ai.FauxToolCall("fast_tool", ai.JSONObject{}, &ai.FauxToolCallOptions{ID: "call-fast"}),
+	faux.SetResponses([]aitest.ResponseStep{
+		aitest.AssistantMessage(
+			[]ai.AssistantContentBlock{
+				aitest.ToolCall("slow_tool", ai.JSONObject{}, &aitest.ToolCallOptions{ID: "call-slow"}),
+				aitest.ToolCall("fast_tool", ai.JSONObject{}, &aitest.ToolCallOptions{ID: "call-fast"}),
 			},
-			ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+			aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
 		),
-		ai.FauxResponseFactory(func(tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
+		aitest.ResponseFactory(func(tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 			for _, msg := range tc.Messages() {
 				if tr, ok := msg.(ai.ToolResultMessage); ok {
 					seenOrder = append(seenOrder, tr.ToolCallID)
 				}
 			}
-			return ai.FauxAssistantMessage(ai.FauxContentString("both done"), ai.FauxAssistantMessageOptions{}), nil
+			return aitest.AssistantMessage("both done", aitest.AssistantMessageOptions{}), nil
 		}),
 	})
 	models.SetProvider(faux.Provider())
@@ -471,24 +470,24 @@ func TestBeforeRequestHiddenToolIsNotExecuted(t *testing.T) {
 	var sawToolResult *ai.ToolResultMessage
 	models := ai.CreateModels()
 	defer models.Close()
-	faux := ai.NewFauxProvider(ai.FauxConfig{
+	faux := aitest.NewProvider(aitest.Config{
 		ProviderID:      "faux",
-		Models:          []ai.FauxModelDefinition{{ID: "m"}},
+		Models:          []aitest.ModelDefinition{{ID: "m"}},
 		TokensPerSecond: 10000,
 	})
-	faux.SetResponses([]ai.FauxResponseStep{
-		ai.FauxAssistantMessage(
-			ai.FauxContentBlocks{ai.FauxToolCall("secret_action", ai.JSONObject{}, &ai.FauxToolCallOptions{ID: "call-hidden"})},
-			ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+	faux.SetResponses([]aitest.ResponseStep{
+		aitest.AssistantMessage(
+			[]ai.AssistantContentBlock{aitest.ToolCall("secret_action", ai.JSONObject{}, &aitest.ToolCallOptions{ID: "call-hidden"})},
+			aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
 		),
-		ai.FauxResponseFactory(func(tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
+		aitest.ResponseFactory(func(tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 			for _, msg := range tc.Messages() {
 				if tr, ok := msg.(ai.ToolResultMessage); ok && tr.ToolCallID == "call-hidden" {
 					copyMsg := tr
 					sawToolResult = &copyMsg
 				}
 			}
-			return ai.FauxAssistantMessage(ai.FauxContentString("done"), ai.FauxAssistantMessageOptions{}), nil
+			return aitest.AssistantMessage("done", aitest.AssistantMessageOptions{}), nil
 		}),
 	})
 	models.SetProvider(faux.Provider())

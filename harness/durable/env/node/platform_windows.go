@@ -21,7 +21,7 @@ func openBinary(p string, noFollow bool) (*os.File, error) {
 	}
 	return os.Open(p)
 }
-func openDirectory(p string, flush bool) (*os.File, error) {
+func openDirectory(p string) (*os.File, error) {
 	info, err := os.Stat(p)
 	if err != nil {
 		return nil, err
@@ -29,10 +29,7 @@ func openDirectory(p string, flush bool) (*os.File, error) {
 	if !info.IsDir() {
 		return nil, syscall.ENOTDIR
 	}
-	if flush {
-		return os.OpenFile(p, os.O_RDWR, 0)
-	}
-	return os.Open(p)
+	return os.OpenFile(p, os.O_RDWR, 0)
 }
 func configureProcess(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
 func killTree(p *os.Process) error {

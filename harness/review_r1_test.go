@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	cm "github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
 	dcm "github.com/vaayne/dex/harness/durable/codemode"
@@ -60,14 +61,14 @@ func TestOpenHarnessIsolateBeforeSchedule(t *testing.T) {
 	makeModels := func() *ai.Models {
 		models := ai.CreateModels()
 		t.Cleanup(models.Close)
-		faux := ai.NewFauxProvider(ai.FauxConfig{
+		faux := aitest.NewProvider(aitest.Config{
 			ProviderID:      "faux",
-			Models:          []ai.FauxModelDefinition{{ID: "m"}},
+			Models:          []aitest.ModelDefinition{{ID: "m"}},
 			TokensPerSecond: 10000,
 		})
-		faux.SetResponses([]ai.FauxResponseStep{
-			ai.FauxAssistantMessage(ai.FauxContentString("done"), ai.FauxAssistantMessageOptions{}),
-			ai.FauxAssistantMessage(ai.FauxContentString("done"), ai.FauxAssistantMessageOptions{}),
+		faux.SetResponses([]aitest.ResponseStep{
+			aitest.AssistantMessage("done", aitest.AssistantMessageOptions{}),
+			aitest.AssistantMessage("done", aitest.AssistantMessageOptions{}),
 		})
 		models.SetProvider(faux.Provider())
 		return models
@@ -262,12 +263,12 @@ func TestSequentialToolsAcrossRestart(t *testing.T) {
 		return reg
 	}
 
-	makeModels := func(steps []ai.FauxResponseStep) *ai.Models {
+	makeModels := func(steps []aitest.ResponseStep) *ai.Models {
 		models := ai.CreateModels()
 		t.Cleanup(models.Close)
-		faux := ai.NewFauxProvider(ai.FauxConfig{
+		faux := aitest.NewProvider(aitest.Config{
 			ProviderID:      "faux",
-			Models:          []ai.FauxModelDefinition{{ID: "m"}},
+			Models:          []aitest.ModelDefinition{{ID: "m"}},
 			TokensPerSecond: 10000,
 		})
 		faux.SetResponses(steps)
@@ -281,15 +282,15 @@ func TestSequentialToolsAcrossRestart(t *testing.T) {
 	}
 	h1, err := OpenHarness(ctx, store1, Options{
 		Registry: makeRegistry(true),
-		Models: makeModels([]ai.FauxResponseStep{
-			ai.FauxAssistantMessage(
-				ai.FauxContentBlocks{
-					ai.FauxToolCall("seq_edit", ai.JSONObject{"old": "A", "new": "B"}, &ai.FauxToolCallOptions{ID: "c1"}),
-					ai.FauxToolCall("seq_edit", ai.JSONObject{"old": "B", "new": "C"}, &ai.FauxToolCallOptions{ID: "c2"}),
+		Models: makeModels([]aitest.ResponseStep{
+			aitest.AssistantMessage(
+				[]ai.AssistantContentBlock{
+					aitest.ToolCall("seq_edit", ai.JSONObject{"old": "A", "new": "B"}, &aitest.ToolCallOptions{ID: "c1"}),
+					aitest.ToolCall("seq_edit", ai.JSONObject{"old": "B", "new": "C"}, &aitest.ToolCallOptions{ID: "c2"}),
 				},
-				ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+				aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
 			),
-			ai.FauxAssistantMessage(ai.FauxContentString("updated"), ai.FauxAssistantMessageOptions{}),
+			aitest.AssistantMessage("updated", aitest.AssistantMessageOptions{}),
 		}),
 	})
 	if err != nil {
@@ -324,7 +325,7 @@ func TestSequentialToolsAcrossRestart(t *testing.T) {
 	defer store2.Close(context.WithoutCancel(ctx))
 	h2, err := OpenHarness(ctx, store2, Options{
 		Registry: makeRegistry(false),
-		Models:   makeModels([]ai.FauxResponseStep{ai.FauxAssistantMessage(ai.FauxContentString("updated"), ai.FauxAssistantMessageOptions{})}),
+		Models:   makeModels([]aitest.ResponseStep{aitest.AssistantMessage("updated", aitest.AssistantMessageOptions{})}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -475,7 +476,7 @@ func TestCodemodeTimeoutAndRaceAbortNestedTools(t *testing.T) {
 		dbPath := filepath.Join(dir, "state.sqlite")
 		leaked := filepath.Join(dir, "leaked.txt")
 
-		makeHarness := func(steps []ai.FauxResponseStep) (Harness, *cm.Sandbox, durable.Storage) {
+		makeHarness := func(steps []aitest.ResponseStep) (Harness, *cm.Sandbox, durable.Storage) {
 			sb, err := cm.NewSandbox(cm.SandboxOptions{})
 			if err != nil {
 				t.Fatal(err)
@@ -490,8 +491,8 @@ func TestCodemodeTimeoutAndRaceAbortNestedTools(t *testing.T) {
 			}
 			models := ai.CreateModels()
 			t.Cleanup(models.Close)
-			faux := ai.NewFauxProvider(ai.FauxConfig{
-				ProviderID: "faux", Models: []ai.FauxModelDefinition{{ID: "m"}}, TokensPerSecond: 10000,
+			faux := aitest.NewProvider(aitest.Config{
+				ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "m"}}, TokensPerSecond: 10000,
 			})
 			faux.SetResponses(steps)
 			models.SetProvider(faux.Provider())
@@ -512,12 +513,12 @@ func TestCodemodeTimeoutAndRaceAbortNestedTools(t *testing.T) {
 		}
 
 		script := fmt.Sprintf("// @options: {\"timeout_ms\":200}\nawait tools.bash({command: \"sleep 30 && touch %s\"})", leaked)
-		h1, sb1, store1 := makeHarness([]ai.FauxResponseStep{
-			ai.FauxAssistantMessage(
-				ai.FauxContentBlocks{ai.FauxToolCall("codemode", ai.JSONObject{"code": script}, &ai.FauxToolCallOptions{ID: "cm1"})},
-				ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+		h1, sb1, store1 := makeHarness([]aitest.ResponseStep{
+			aitest.AssistantMessage(
+				[]ai.AssistantContentBlock{aitest.ToolCall("codemode", ai.JSONObject{"code": script}, &aitest.ToolCallOptions{ID: "cm1"})},
+				aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
 			),
-			ai.FauxAssistantMessage(ai.FauxContentString("timed out"), ai.FauxAssistantMessageOptions{}),
+			aitest.AssistantMessage("timed out", aitest.AssistantMessageOptions{}),
 		})
 		conv1, err := h1.CreateConversation(ctx, ConversationCreateOptions{
 			Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless},
@@ -603,15 +604,15 @@ func TestCodemodeTimeoutAndRaceAbortNestedTools(t *testing.T) {
 		}
 		models := ai.CreateModels()
 		defer models.Close()
-		faux := ai.NewFauxProvider(ai.FauxConfig{
-			ProviderID: "faux", Models: []ai.FauxModelDefinition{{ID: "m"}}, TokensPerSecond: 10000,
+		faux := aitest.NewProvider(aitest.Config{
+			ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "m"}}, TokensPerSecond: 10000,
 		})
-		faux.SetResponses([]ai.FauxResponseStep{
-			ai.FauxAssistantMessage(
-				ai.FauxContentBlocks{ai.FauxToolCall("codemode", ai.JSONObject{"code": `return await Promise.race([tools.fast({}), tools.slow({})]);`}, &ai.FauxToolCallOptions{ID: "cm_race"})},
-				ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+		faux.SetResponses([]aitest.ResponseStep{
+			aitest.AssistantMessage(
+				[]ai.AssistantContentBlock{aitest.ToolCall("codemode", ai.JSONObject{"code": `return await Promise.race([tools.fast({}), tools.slow({})]);`}, &aitest.ToolCallOptions{ID: "cm_race"})},
+				aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
 			),
-			ai.FauxAssistantMessage(ai.FauxContentString("raced"), ai.FauxAssistantMessageOptions{}),
+			aitest.AssistantMessage("raced", aitest.AssistantMessageOptions{}),
 		})
 		models.SetProvider(faux.Provider())
 		store, err := sqlite.Open(ctx, filepath.Join(dir, "state.sqlite"), sqlite.Options{})
@@ -669,13 +670,13 @@ func TestToolStreamingOutputAndPreserveOnAbort(t *testing.T) {
 	}
 	models := ai.CreateModels()
 	defer models.Close()
-	faux := ai.NewFauxProvider(ai.FauxConfig{
-		ProviderID: "faux", Models: []ai.FauxModelDefinition{{ID: "m"}}, TokensPerSecond: 10000,
+	faux := aitest.NewProvider(aitest.Config{
+		ProviderID: "faux", Models: []aitest.ModelDefinition{{ID: "m"}}, TokensPerSecond: 10000,
 	})
-	faux.SetResponses([]ai.FauxResponseStep{
-		ai.FauxAssistantMessage(
-			ai.FauxContentBlocks{ai.FauxToolCall("bash", ai.JSONObject{"command": "printf 'marker\\n'; sleep 30"}, &ai.FauxToolCallOptions{ID: "bash_1"})},
-			ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+	faux.SetResponses([]aitest.ResponseStep{
+		aitest.AssistantMessage(
+			[]ai.AssistantContentBlock{aitest.ToolCall("bash", ai.JSONObject{"command": "printf 'marker\\n'; sleep 30"}, &aitest.ToolCallOptions{ID: "bash_1"})},
+			aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
 		),
 	})
 	models.SetProvider(faux.Provider())

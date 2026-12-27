@@ -31,6 +31,13 @@ func (s *AssistantMessageEventStream) Push(event AssistantMessageEvent) error {
 	if s.ended {
 		return fmt.Errorf("assistant stream has ended")
 	}
+	if s.started.IsZero() {
+		switch event.(type) {
+		case StartEvent, ErrorEvent:
+		default:
+			return fmt.Errorf("assistant stream has not started")
+		}
+	}
 	switch e := event.(type) {
 	case StartEvent:
 		if !s.started.IsZero() {
@@ -40,57 +47,30 @@ func (s *AssistantMessageEventStream) Push(event AssistantMessageEvent) error {
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case TextStartEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case TextDeltaEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case TextEndEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case ThinkingStartEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case ThinkingDeltaEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case ThinkingEndEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case ToolCallStartEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case ToolCallDeltaEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case ToolCallEndEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Partial = cloneAssistantMessage(e.Partial)
 		event = e
 	case ErrorEvent:
@@ -98,16 +78,9 @@ func (s *AssistantMessageEventStream) Push(event AssistantMessageEvent) error {
 		s.finish(e.Error)
 		event = e
 	case DoneEvent:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 		e.Message = cloneAssistantMessage(e.Message)
 		s.finish(e.Message)
 		event = e
-	default:
-		if s.started.IsZero() {
-			return fmt.Errorf("assistant stream has not started")
-		}
 	}
 	s.queue = append(s.queue, event)
 	s.notify()
@@ -205,11 +178,6 @@ func (s *AssistantMessageEventStream) ResultContext(ctx context.Context) (*Assis
 			return nil, context.Cause(ctx)
 		}
 	}
-}
-func (s *AssistantMessageEventStream) SettledResult() (*AssistantMessage, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.result, s.ended
 }
 
 const EventStart AssistantEventType = "start"

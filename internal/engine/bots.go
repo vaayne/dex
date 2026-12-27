@@ -21,7 +21,7 @@ import (
 	"github.com/vaayne/dex/harness/durable"
 	durablecode "github.com/vaayne/dex/harness/durable/codemode"
 	durableenv "github.com/vaayne/dex/harness/durable/env"
-	storage "github.com/vaayne/dex/harness/durable/storage/sqlite/node"
+	storage "github.com/vaayne/dex/harness/durable/storage/sqlite"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
 	"github.com/vaayne/dex/internal/vault"
@@ -531,7 +531,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 	}
-	store, err := storage.OpenNodeSqliteStorage(ctx, filepath.Join(dir, "state.sqlite"), storage.SqliteStorageOptions{})
+	store, err := storage.Open(ctx, filepath.Join(dir, "state.sqlite"), storage.Options{})
 	if err != nil {
 		return nil, err
 	}

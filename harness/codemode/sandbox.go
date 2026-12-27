@@ -472,7 +472,7 @@ func cmpTimeout(values ...float64) float64 {
 	return 60_000
 }
 
-func RenderToolSignature(tool Tool, _ ToolRenderOptions) string {
+func RenderToolSignature(tool Tool) string {
 	id := ToCodemodeIdentifier(tool.Name)
 	if len(tool.InputSchema) == 0 {
 		return fmt.Sprintf("%s(args?: Record<string, unknown>): Promise<unknown>", id)
@@ -567,5 +567,3 @@ func renderSchemaType(s map[string]any, depth int) string {
 	}
 	return "unknown"
 }
-
-type ToolRenderOptions struct{}

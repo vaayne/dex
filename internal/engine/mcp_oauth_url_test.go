@@ -34,7 +34,7 @@ func TestUserRequestsOfflineGoogleMCPAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			q, err := url.ParseQuery(link.Query)
+			q, err := url.ParseQuery(link.RawQuery)
 			if err != nil {
 				t.Fatal(err)
 			}

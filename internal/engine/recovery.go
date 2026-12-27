@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/vaayne/dex/harness/durable"
-	storage "github.com/vaayne/dex/harness/durable/storage/sqlite/node"
+	storage "github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
 
 // RecoveryState is how far native execution got with one input.
@@ -59,7 +59,7 @@ func (a *Bots) RecoveryOutcome(ctx context.Context, ref Ref, requestID string) (
 	} else if err != nil {
 		return Recovered{}, err
 	}
-	store, err := storage.OpenNodeSqliteStorage(ctx, path, storage.SqliteStorageOptions{})
+	store, err := storage.Open(ctx, path, storage.Options{})
 	if err != nil {
 		return Recovered{}, err
 	}

@@ -15,7 +15,7 @@ func openBinary(p string, noFollow bool) (*os.File, error) {
 	}
 	return os.OpenFile(p, flags, 0) //nolint:gosec // execution env opens tool-requested path
 }
-func openDirectory(p string, _ bool) (*os.File, error) {
+func openDirectory(p string) (*os.File, error) {
 	return os.OpenFile(p, os.O_RDONLY|syscall.O_DIRECTORY, 0) //nolint:gosec // execution env opens tool-requested directory
 }
 func configureProcess(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }

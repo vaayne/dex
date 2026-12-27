@@ -361,7 +361,6 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 	}
 	stream := h.options.Models.StreamSimple(ctx, model, request, ai.StreamOptions{
 		Thinking: ai.ThinkingLevel(agent.ThinkingLevel), Headers: headers,
-		SessionID: fmt.Sprint(task.ConversationID), CacheRetention: string(settings.Stream.CacheRetention),
 	})
 	last := time.Now()
 	interval := time.Duration(max(100, settings.Progress.PartialIntervalMs)) * time.Millisecond

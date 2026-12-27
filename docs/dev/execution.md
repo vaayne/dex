@@ -42,8 +42,18 @@ The root Go package `harness` owns scheduling, recovery, and tool execution.
 `harness/ai` handles protocol streams. The engine supplies model IDs and credentials.
 `harness/durable/codemode` connects durable tool calls to the sandbox.
 
-Opening a bot harness
-is a two-step lifecycle: `OpenHarness` loads persisted SQLite state without
+The engine registers each provider with its configured key and model IDs.
+Server requests never read keys from the host environment. Each discovery
+request updates only its own provider instance. Replacing a provider
+cancels discovery. Shutdown waits for outstanding requests. Scripted
+models live in `harness/ai/aitest` for tests and the faux server.
+
+The local and remote file tools use binary readers, line scans, and
+directory listings. Conversation `Watch` reads durable progress. It does
+not use filesystem notifications. SSH and Outbound share the Runner
+client. The standalone SSH helper uses only the Go standard library.
+
+Opening a bot harness takes two steps. `OpenHarness` loads persisted SQLite state without
 starting the task scheduler, `Bots` withdraws pending inputs and marks
 isolated conversations aborted, and only then calls `Resume` so unisolated
 work can run.
@@ -57,8 +67,8 @@ Anthropic Messages with `ConvertRequest`. The harness supplies model limits,
 thinking budgets, and endpoint options. The media resolver accepts inline
 images only.
 
-`Complete` and `CompleteSimple` request JSON. `Stream` and `StreamSimple`
-request SSE. The response content type selects the decoder. RelayKit
+The AI registry requests JSON for `CompleteSimple` and SSE for
+`StreamSimple`. The response content type selects the decoder. RelayKit
 normalizes JSON with `ConvertResponse` and stream events with
 `ConvertStreamResponseChunk` and `FinalizeStreamResponse`. The harness
 maps Chat output to native events and usage. Same-format conversions

@@ -118,7 +118,7 @@ func (a cliMetaTools) search(ctx context.Context, raw jsontext.Value) (*mcp.Call
 		if entry.readOnly {
 			text += " [read-only]"
 		}
-		signature := codemode.RenderToolSignature(tool, codemode.ToolRenderOptions{})
+		signature := codemode.RenderToolSignature(tool)
 		if strings.Contains(signature, "(args: unknown)") && len(tool.InputSchema) != 0 {
 			signature = string(tool.InputSchema)
 		}

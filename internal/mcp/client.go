@@ -24,8 +24,6 @@ import (
 const LatestProtocolVersion = "2026-07-28"
 
 type Transport = sdk.Transport
-type InitializeResult = sdk.InitializeResult
-type CallToolResult = sdk.CallToolResult
 
 type ClientOptions struct {
 	Name, Version    string
@@ -52,7 +50,7 @@ func NewClient(options ClientOptions) *Client {
 	}
 }
 
-func (c *Client) Connect(ctx context.Context, transport Transport) (*InitializeResult, error) {
+func (c *Client) Connect(ctx context.Context, transport Transport) (*sdk.InitializeResult, error) {
 	ctx, cancel := c.deadline(ctx, RequestOptions{})
 	defer cancel()
 	wrapped := rawSchemaTransport{
@@ -158,7 +156,7 @@ func (c *Client) ListTools(ctx context.Context, options RequestOptions) ([]Tool,
 	return tools, nil
 }
 
-func (c *Client) CallTool(ctx context.Context, name string, args any, options RequestOptions) (*CallToolResult, error) {
+func (c *Client) CallTool(ctx context.Context, name string, args any, options RequestOptions) (*sdk.CallToolResult, error) {
 	ctx, cancel := c.deadline(ctx, options)
 	defer cancel()
 	return c.session.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
@@ -168,7 +166,7 @@ type LLMContent struct {
 	Type, Text, Data, MimeType string
 }
 
-func ToLLMContent(result CallToolResult) []LLMContent {
+func ToLLMContent(result sdk.CallToolResult) []LLMContent {
 	var blocks []LLMContent
 	for _, content := range result.Content {
 		switch v := content.(type) {

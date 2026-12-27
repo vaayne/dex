@@ -8,27 +8,6 @@ import (
 	"fmt"
 )
 
-type Result[V, E any] struct {
-	Ok    bool
-	Value V
-	Error E
-}
-
-func Ok[V, E any](value V) Result[V, E] { return Result[V, E]{Ok: true, Value: value} }
-func Err[V, E any](err E) Result[V, E]  { return Result[V, E]{Error: err} }
-func GetOrThrow[V any, E error](r Result[V, E]) (V, error) {
-	if r.Ok {
-		return r.Value, nil
-	}
-	var zero V
-	return zero, r.Error
-}
-func GetOrUndefined[V, E any](r Result[*V, E]) *V {
-	if r.Ok {
-		return r.Value
-	}
-	return nil
-}
 func ToError(value any) error {
 	switch v := value.(type) {
 	case error:
@@ -112,14 +91,6 @@ type FileInfo struct {
 	Size    int64    `json:"size"`
 	MtimeMs float64  `json:"mtimeMs"`
 }
-type TextLine struct {
-	Text       string `json:"text"`
-	Terminated bool   `json:"terminated"`
-}
-type TextLineReader interface {
-	ReadLine(context.Context) (*TextLine, error)
-	Close(context.Context) error
-}
 type BinaryReader interface {
 	Info(context.Context) (FileInfo, error)
 	Read(ctx context.Context, offset, length int64) ([]byte, error)
@@ -133,45 +104,7 @@ type ScanLinesOptions struct {
 type LineScan struct {
 	Newlines, Start, End, FirstLineEnd, LastLineStart, SelectedBytes, FirstLineBytes int64
 }
-type DirPage struct {
-	Entries []FileInfo
-	Done    bool
-}
-type DirReader interface {
-	Next(context.Context, int) (DirPage, error)
-	Close(context.Context) error
-}
 type OpenBinaryReaderOptions struct{ NoFollow bool }
-type WatchExclude struct {
-	Hidden bool
-	Names  []string
-}
-type WatchTarget struct {
-	Path      string
-	Recursive bool
-	Exclude   *WatchExclude
-}
-type FileChange interface{ fileChange() }
-type FileChangePaths struct{ Paths []string }
-type FileChangeOverflow struct{}
-type FileChangeFailed struct{ Error *FileError }
-
-func (FileChangePaths) fileChange()    {}
-func (FileChangeOverflow) fileChange() {}
-func (FileChangeFailed) fileChange()   {}
-
-type WatchMode string
-
-const (
-	WatchNative  WatchMode = "native"
-	WatchPolling WatchMode = "polling"
-)
-
-type FileWatcher interface {
-	Mode() WatchMode
-	Stop(context.Context) error
-}
-type ReadTextLinesOptions struct{ MaxLines *int }
 type CreateDirOptions struct{ Recursive *bool }
 type RemoveOptions struct{ Recursive, Force bool }
 type CreateTempFileOptions struct{ Prefix, Suffix string }
@@ -183,8 +116,6 @@ type FileSystem interface {
 	AbsolutePath(context.Context, string) (string, error)
 	JoinPath(context.Context, []string) (string, error)
 	ReadTextFile(context.Context, string) (string, error)
-	OpenTextLineReader(context.Context, string) (TextLineReader, error)
-	ReadTextLines(context.Context, string, *ReadTextLinesOptions) ([]string, error)
 	ReadBinaryFile(context.Context, string) ([]byte, error)
 	OpenBinaryReader(context.Context, string, *OpenBinaryReaderOptions) (BinaryReader, error)
 	WriteFile(context.Context, string, any) error
@@ -195,10 +126,6 @@ type FileSystem interface {
 	RenameFile(context.Context, string, string) error
 	FileInfo(context.Context, string) (FileInfo, error)
 	ListDir(context.Context, string) ([]FileInfo, error)
-	ListFiles(context.Context, string, *ListFilesOptions) (FileListing, error)
-	OpenFileSearch(context.Context, string, *FileSearchOptions) (FileSearch, error)
-	OpenDirReader(context.Context, string) (DirReader, error)
-	Watch(context.Context, []WatchTarget, func(FileChange)) (FileWatcher, error)
 	CanonicalPath(context.Context, string) (string, error)
 	Exists(context.Context, string) (bool, error)
 	CreateDir(context.Context, string, *CreateDirOptions) error
@@ -207,40 +134,6 @@ type FileSystem interface {
 	CreateTempFile(context.Context, *CreateTempFileOptions) (string, error)
 	Cleanup(context.Context) error
 }
-type ListFilesOptions struct {
-	Hidden, Gitignore               *bool
-	Exclude                         []string
-	MaxEntries, MaxBytes, TimeoutMs *float64
-}
-type FileListEntry struct {
-	Path string
-	Kind FileKind
-}
-type FileListing struct {
-	Entries   []FileListEntry
-	Truncated bool
-}
-type FileSearchOptions struct {
-	Gitignore      *bool
-	Exclude, Defer []string
-	MaxEntries     *float64
-}
-type FileSearchMatch struct {
-	Path  string `json:"path"`
-	Dir   bool   `json:"dir"`
-	Marks []int  `json:"marks,omitempty"`
-}
-type FileSearchResult struct {
-	Matches             []FileSearchMatch
-	Scanned             int
-	Complete, Truncated bool
-}
-type FileSearchQueryOptions struct{ Limit *int }
-type FileSearch interface {
-	Query(context.Context, string, *FileSearchQueryOptions) (FileSearchResult, error)
-	Close(context.Context) error
-}
-
 type ShellSpillOptions struct{ AfterBytes, AfterLines int64 }
 type ShellExecResult struct {
 	ExitCode  int

@@ -478,9 +478,7 @@ func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *up
 		},
 		ProviderMeta: ai.ProviderMetadata{ProviderID: p.ID, API: ai.API(p.API), BaseURL: p.BaseURL, Reasoning: DefaultCustomReasoning},
 	}
-	if p.API == "openai-responses" {
-		m.ProviderMeta.Compat = &ai.ModelCompat{SupportsStrictMode: new(true)}
-	}
+
 	setReasoning := func(on bool, maxLevel ai.ThinkingLevel, levelMap ai.ThinkingLevelMap) {
 		m.ProviderMeta.Reasoning = on
 		if on {

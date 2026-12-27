@@ -12,8 +12,9 @@ import (
 
 	"github.com/vaayne/dex/harness"
 	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	"github.com/vaayne/dex/harness/durable"
-	storage "github.com/vaayne/dex/harness/durable/storage/sqlite/node"
+	storage "github.com/vaayne/dex/harness/durable/storage/sqlite"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -63,9 +64,9 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			defer bots.Close(context.WithoutCancel(ctx))
 			service = session.New(conn, bots, time.Now, nil, nil)
 
-			oldModel := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "upgrade", Models: []ai.FauxModelDefinition{{ID: "script"}}, TokensPerSecond: 10000})
-			oldModel.SetResponses([]ai.FauxResponseStep{ai.FauxFactoryStep(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
-				return ai.FauxAssistantMessage(ai.FauxContentBlocks{ai.FauxToolCall("session_report", map[string]any{"content": content}, nil)}, ai.FauxAssistantMessageOptions{StopReason: "toolUse"}), nil
+			oldModel := aitest.NewProvider(aitest.Config{ProviderID: "upgrade", Models: []aitest.ModelDefinition{{ID: "script"}}, TokensPerSecond: 10000})
+			oldModel.SetResponses([]aitest.ResponseStep{aitest.ResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
+				return aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("session_report", map[string]any{"content": content}, nil)}, aitest.AssistantMessageOptions{StopReason: "toolUse"}), nil
 			})})
 			bots.Catalog.Models.SetProvider(oldModel.Provider())
 			reached := make(chan string, 1)
@@ -99,7 +100,7 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				t.Fatal(err)
 			}
-			store, err := storage.OpenNodeSqliteStorage(t.Context(), path, storage.SqliteStorageOptions{})
+			store, err := storage.Open(t.Context(), path, storage.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,9 +140,9 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			}
 
 			// When Dex reopens the same execution and attaches to the saved input.
-			oldModel.SetResponses([]ai.FauxResponseStep{ai.FauxFactoryStep(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+			oldModel.SetResponses([]aitest.ResponseStep{aitest.ResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 				t.Error("a replayed final report must end without another model call")
-				return ai.FauxResponse{Content: ai.FauxContentBlocks{ai.FauxText("Child turn completed.")}}.AssistantMessage(), nil
+				return aitest.AssistantMessage("Child turn completed.", aitest.AssistantMessageOptions{}), nil
 			})})
 			replay, err := bots.Submit(ctx, ref, engine.Input{RequestID: request})
 			if err != nil {

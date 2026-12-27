@@ -190,14 +190,6 @@ func (e *e2bExecEnv) ListDir(ctx context.Context, targetPath string) ([]durablee
 	return out, nil
 }
 
-func (e *e2bExecEnv) OpenDirReader(ctx context.Context, targetPath string) (durableenv.DirReader, error) {
-	entries, err := e.ListDir(ctx, targetPath)
-	if err != nil {
-		return nil, err
-	}
-	return &sliceDirReader{entries: entries}, nil
-}
-
 func (e *e2bExecEnv) ReadBinaryFile(ctx context.Context, targetPath string) ([]byte, error) {
 	resolved := e.resolve(targetPath)
 	if err := checkE2BAborted(ctx, resolved); err != nil {
@@ -336,21 +328,6 @@ func (e *e2bExecEnv) Remove(ctx context.Context, targetPath string, options *dur
 }
 
 // Optional or jsonl-only FileSystem methods return FileErrorNotSupported.
-func (e *e2bExecEnv) ListFiles(_ context.Context, p string, _ *durableenv.ListFilesOptions) (durableenv.FileListing, error) {
-	return durableenv.FileListing{}, notSupportedE2B(e.resolve(p))
-}
-func (e *e2bExecEnv) OpenFileSearch(_ context.Context, p string, _ *durableenv.FileSearchOptions) (durableenv.FileSearch, error) {
-	return nil, notSupportedE2B(e.resolve(p))
-}
-func (e *e2bExecEnv) Watch(_ context.Context, _ []durableenv.WatchTarget, _ func(durableenv.FileChange)) (durableenv.FileWatcher, error) {
-	return nil, notSupportedE2B(e.Cwd())
-}
-func (e *e2bExecEnv) OpenTextLineReader(_ context.Context, p string) (durableenv.TextLineReader, error) {
-	return nil, notSupportedE2B(e.resolve(p))
-}
-func (e *e2bExecEnv) ReadTextLines(_ context.Context, p string, _ *durableenv.ReadTextLinesOptions) ([]string, error) {
-	return nil, notSupportedE2B(e.resolve(p))
-}
 func (e *e2bExecEnv) AppendFile(_ context.Context, p string, _ any) error {
 	return notSupportedE2B(e.resolve(p))
 }
@@ -695,24 +672,6 @@ func (r *e2bBinaryReader) Close(context.Context) error {
 	r.mu.Unlock()
 	return nil
 }
-
-type sliceDirReader struct {
-	entries []durableenv.FileInfo
-	offset  int
-}
-
-func (r *sliceDirReader) Next(_ context.Context, maxEntries int) (durableenv.DirPage, error) {
-	if r.offset >= len(r.entries) {
-		return durableenv.DirPage{Entries: []durableenv.FileInfo{}, Done: true}, nil
-	}
-	limit := max(maxEntries, 1)
-	end := min(r.offset+limit, len(r.entries))
-	page := r.entries[r.offset:end]
-	r.offset = end
-	return durableenv.DirPage{Entries: page, Done: r.offset >= len(r.entries)}, nil
-}
-
-func (r *sliceDirReader) Close(context.Context) error { return nil }
 
 func toE2BFileInfo(resolved string, entry envdEntry, keepSymlink bool) durableenv.FileInfo {
 	kind := durableenv.FileKindFile

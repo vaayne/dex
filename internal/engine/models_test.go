@@ -64,7 +64,7 @@ func TestUserBedrockModelsHaveARegisteredProvider(t *testing.T) {
 	if model == nil {
 		t.Fatal("Bedrock model is missing from the catalog")
 	}
-	if _, err := ai.NewOptionalAPIProvider(ai.APIBedrockConverseStream, *model); err != nil {
+	if _, err := ai.ProviderStream(ai.APIBedrockConverseStream); err != nil {
 		t.Fatalf("Bedrock provider is not registered: %v", err)
 	}
 }
@@ -75,7 +75,7 @@ func TestUserFakeProviderStreamsWithoutCredentials(t *testing.T) {
 	defer catalog.Models.Close()
 	for _, id := range []string{"echo", "shout", "think", "context"} {
 		model := catalog.Models.GetModel("faux", id)
-		result := catalog.Models.Complete(t.Context(), model, ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("hello")}}})
+		result := catalog.Models.CompleteSimple(t.Context(), model, ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("hello")}}})
 		if result.ErrorMessage != "" || !strings.Contains(ai.ContentText(result.Content), "hello") {
 			t.Fatalf("%s: %#v", id, result)
 		}
@@ -240,10 +240,20 @@ func TestUserKeyOnlyProviderDoesNotSelectModels(t *testing.T) {
 	if got, err := c.Available(t.Context()); err != nil || len(got) != 1 || got[0].ID != p.Models[0] {
 		t.Fatalf("explicit models = %v, err %v", got, err)
 	}
+	p.APIKey = "rotated"
+	if _, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
+		t.Fatal(err)
+	}
+	if key, err := c.ProviderAPIKey(t.Context(), p.ID); err != nil || key != p.APIKey {
+		t.Fatalf("provider did not use the replacement key: %v", err)
+	}
 	if _, err := c.ConfigureAsync(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if c.Models.GetModel(p.ID, p.Models[0]) != nil {
 		t.Fatal("removed model still resolves")
+	}
+	if key, err := c.ProviderAPIKey(t.Context(), p.ID); err != nil || key != "" {
+		t.Fatalf("removed provider retained a credential: %v", err)
 	}
 }

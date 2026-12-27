@@ -333,48 +333,6 @@ func (e *runnerEnv) WriteFile(ctx context.Context, p string, v any) error {
 func (e *runnerEnv) AppendFile(ctx context.Context, p string, v any) error {
 	return e.write(ctx, outbound.MethodAppend, p, v)
 }
-func (e *runnerEnv) OpenDirReader(ctx context.Context, p string) (env.DirReader, error) {
-	entries, err := e.ListDir(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	return &sliceDirReader{entries: entries}, nil
-}
-func (e *runnerEnv) Watch(context.Context, []env.WatchTarget, func(env.FileChange)) (env.FileWatcher, error) {
-	return nil, env.NewFileError(env.FileErrorNotSupported, "this machine does not support file watches", e.Cwd(), nil)
-}
-func (e *runnerEnv) ListFiles(context.Context, string, *env.ListFilesOptions) (env.FileListing, error) {
-	return env.FileListing{}, env.NewFileError(env.FileErrorNotSupported, "use directory traversal", e.Cwd(), nil)
-}
-func (e *runnerEnv) OpenFileSearch(_ context.Context, p string, _ *env.FileSearchOptions) (env.FileSearch, error) {
-	return nil, env.NewFileError(env.FileErrorNotSupported, "this machine does not support file search", e.resolve(p), nil)
-}
-func (e *runnerEnv) ReadTextLines(ctx context.Context, p string, opts *env.ReadTextLinesOptions) ([]string, error) {
-	r, err := e.OpenTextLineReader(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close(ctx)
-	var lines []string
-	for opts == nil || opts.MaxLines == nil || len(lines) < *opts.MaxLines {
-		line, err := r.ReadLine(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if line == nil {
-			break
-		}
-		lines = append(lines, line.Text)
-	}
-	return lines, nil
-}
-func (e *runnerEnv) OpenTextLineReader(ctx context.Context, p string) (env.TextLineReader, error) {
-	text, err := e.ReadTextFile(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	return &runnerText{remaining: text}, nil
-}
 func (e *runnerEnv) OpenBinaryReader(ctx context.Context, p string, opts *env.OpenBinaryReaderOptions) (env.BinaryReader, error) {
 	info, err := e.FileInfo(ctx, p)
 	if err != nil {
@@ -412,24 +370,6 @@ func (e *runnerEnv) Exec(ctx context.Context, command any, opts *env.ShellExecOp
 	return env.ShellExecResult{ExitCode: code}, err
 }
 func (e *runnerEnv) Cleanup(context.Context) error { return nil }
-
-type runnerText struct{ remaining string }
-
-func (r *runnerText) ReadLine(ctx context.Context) (*env.TextLine, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if r.remaining == "" {
-		return nil, nil
-	}
-	line, rest, found := strings.Cut(r.remaining, "\n")
-	r.remaining = rest
-	if found {
-		line = strings.TrimSuffix(line, "\r")
-	}
-	return &env.TextLine{Text: line, Terminated: found}, nil
-}
-func (r *runnerText) Close(context.Context) error { r.remaining = ""; return nil }
 
 type runnerBinary struct {
 	data   []byte

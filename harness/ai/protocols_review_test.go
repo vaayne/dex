@@ -19,20 +19,20 @@ import (
 	"github.com/vaayne/dex/harness/ai"
 )
 
-func testProviders(options ai.CreateModelsOptions) *ai.Models {
-	models := ai.CreateModels(options)
+func testProviders(env map[string]string) *ai.Models {
+	models := ai.CreateModels()
 	ai.RegisterProviders(models, map[string][]string{
 		"openai": {"gpt-5.4", "gpt-6.3-astra"}, "anthropic": {"claude-sonnet-4-6"}, "deepseek": {"deepseek-flash"},
 		"azure": {"deepseek-v4-pro"}, "cloudflare-ai-gateway": {"gpt-5.4"},
 		"amazon-bedrock": {"eu.anthropic.claude-sonnet-4-6", "us.anthropic.claude-sonnet-4-6", "openai.gpt-5.4", "global.moonshotai.kimi-k3.1", "us.amazon.nova-2-lite-v1:0", "openai.gpt-oss-120b-1:0"},
 		"opencode":       {"gpt-6.3-astra"}, "openrouter": {"openai/gpt-6.3-astra", "openai/gpt-6.3-astra:batch", "anthropic/claude-sonnet-4-6", "anthropic/claude-sonnet-4-6:batch"},
 		"together": {"deepseek-ai/DeepSeek-V4.1-Flash-1017-spot"}, "vercel-ai-gateway": {"openai/gpt-6.3-astra", "openai/gpt-6.3-astra-fast"},
-	})
+	}, nil, func(k string) (string, bool) { v, ok := env[k]; return v, ok })
 	return models
 }
 func TestExplicitIDsResolveLegacyOpenAIGPT54(t *testing.T) {
 	t.Parallel()
-	models := testProviders(ai.CreateModelsOptions{})
+	models := testProviders(nil)
 	defer models.Close()
 
 	model := models.GetModel("openai", "gpt-5.4")
@@ -331,9 +331,7 @@ func TestBuiltinDynamicEndpointsNeverLeakOrMisroute(t *testing.T) {
 
 	t.Run("azure_unconfigured_rejects_with_zero_http", func(t *testing.T) {
 		envMap := map[string]string{"AZURE_OPENAI_API_KEY": "fake-azure-key"}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("azure", "deepseek-v4-pro")
 		if m == nil {
@@ -354,9 +352,7 @@ func TestBuiltinDynamicEndpointsNeverLeakOrMisroute(t *testing.T) {
 			"AZURE_OPENAI_API_KEY":       "fake-azure-key",
 			"AZURE_OPENAI_RESOURCE_NAME": "corp-azure",
 		}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("azure", "deepseek-v4-pro")
 		client, calls, getLast := newOfflineInterceptClient()
@@ -372,9 +368,7 @@ func TestBuiltinDynamicEndpointsNeverLeakOrMisroute(t *testing.T) {
 
 	t.Run("cloudflare_missing_placeholders_zero_http", func(t *testing.T) {
 		envMap := map[string]string{"CLOUDFLARE_AI_GATEWAY_API_KEY": "fake-cf-key"}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("cloudflare-ai-gateway", "gpt-5.4")
 		if m == nil {
@@ -396,9 +390,7 @@ func TestBuiltinDynamicEndpointsNeverLeakOrMisroute(t *testing.T) {
 			"CLOUDFLARE_ACCOUNT_ID":         "acct-123",
 			"CLOUDFLARE_GATEWAY_ID":         "gw-456",
 		}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("cloudflare-ai-gateway", "gpt-5.4")
 		client, calls, getLast := newOfflineInterceptClient()
@@ -427,9 +419,7 @@ func TestBuiltinBedrockRegionConsistencyAndCustomEndpoint(t *testing.T) {
 			"AWS_SECRET_ACCESS_KEY": "fakesecretkey",
 			"AWS_REGION":            "us-west-2",
 		}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-6")
 		if m == nil {
@@ -451,7 +441,7 @@ func TestBuiltinBedrockRegionConsistencyAndCustomEndpoint(t *testing.T) {
 
 	t.Run("eu_profile_default_region", func(t *testing.T) {
 		env := map[string]string{"AWS_ACCESS_KEY_ID": "test", "AWS_SECRET_ACCESS_KEY": "test"}
-		models := testProviders(ai.CreateModelsOptions{AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}})
+		models := testProviders(env)
 		defer models.Close()
 		m := models.GetModel("amazon-bedrock", "eu.anthropic.claude-sonnet-4-6")
 		client, _, last := newOfflineInterceptClient()
@@ -463,9 +453,7 @@ func TestBuiltinBedrockRegionConsistencyAndCustomEndpoint(t *testing.T) {
 	})
 	t.Run("explicit_region_with_bearer", func(t *testing.T) {
 		envMap := map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "fake-bearer"}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-6")
 		client, calls, getLast := newOfflineInterceptClient()
@@ -501,7 +489,7 @@ func TestBuiltinBedrockRegionConsistencyAndCustomEndpoint(t *testing.T) {
 
 func TestExplicitIDsResolveLegacy7Models(t *testing.T) {
 	t.Parallel()
-	models := testProviders(ai.CreateModelsOptions{})
+	models := testProviders(nil)
 	defer models.Close()
 	want := []struct {
 		provider string
@@ -533,9 +521,7 @@ func TestBuiltinModelThinkingLevelMappingOffline(t *testing.T) {
 
 	t.Run("openai_gpt54_off_sends_none", func(t *testing.T) {
 		envMap := map[string]string{"OPENAI_API_KEY": "fake-key"}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("openai", "gpt-5.4")
 		client, calls, getLast := newOfflineInterceptClient()
@@ -552,9 +538,7 @@ func TestBuiltinModelThinkingLevelMappingOffline(t *testing.T) {
 
 	t.Run("bedrock_openai_gpt54_high_uses_reasoning_effort", func(t *testing.T) {
 		envMap := map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "fake-bearer", "AWS_REGION": "us-west-2"}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("amazon-bedrock", "openai.gpt-5.4")
 		if m == nil {
@@ -581,9 +565,7 @@ func TestBuiltinModelThinkingLevelMappingOffline(t *testing.T) {
 
 	t.Run("bedrock_claude_high_uses_thinking_budget", func(t *testing.T) {
 		envMap := map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "fake-bearer", "AWS_REGION": "us-west-2"}
-		models := testProviders(ai.CreateModelsOptions{
-			AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-		})
+		models := testProviders(envMap)
 		defer models.Close()
 		m := models.GetModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-6")
 		client, calls, getLast := newOfflineInterceptClient()
@@ -604,9 +586,7 @@ func TestBedrockAdditionalModelRequestFieldsTableDriven(t *testing.T) {
 	t.Parallel()
 	transcript := ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("hi")}}}
 	envMap := map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "fake-bearer", "AWS_REGION": "us-west-2"}
-	models := testProviders(ai.CreateModelsOptions{
-		AuthContext: &ai.AuthContext{Env: func(k string) (string, bool) { v, ok := envMap[k]; return v, ok }},
-	})
+	models := testProviders(envMap)
 	defer models.Close()
 
 	tests := []struct {

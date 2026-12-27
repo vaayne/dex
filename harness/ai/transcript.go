@@ -28,10 +28,9 @@ func NormalizeContext(c Context) TranscriptContext {
 	}
 	return TranscriptContext{messages}
 }
-func (t TranscriptContext) Len() int               { return len(t.messages) }
-func (t TranscriptContext) At(i int) Message       { return t.messages[i] }
-func (t TranscriptContext) Messages() []Message    { return slices.Clone(t.messages) }
-func (t TranscriptContext) FrozenContext() Context { return Context{Messages: t.Messages()} }
+func (t TranscriptContext) Len() int            { return len(t.messages) }
+func (t TranscriptContext) At(i int) Message    { return t.messages[i] }
+func (t TranscriptContext) Messages() []Message { return slices.Clone(t.messages) }
 
 func GetCurrentSystemMessage(messages []Message) *SystemMessage {
 	var merged *SystemMessage

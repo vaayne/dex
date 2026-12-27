@@ -43,7 +43,7 @@ func wireResponse(format types.RelayFormat, stream bool) any {
 	return nil
 }
 
-func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, reader io.Reader, model *Model, o StreamOptions) error {
+func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, reader io.Reader, model *Model) error {
 	a := relayOutput{streamWriter: w, textIndex: -1, thinkingIndex: -1, calls: map[int]int{}, args: map[int]string{}}
 	if strings.HasPrefix(w.contentType, "application/json") || (!meta.IsStream && !strings.HasPrefix(w.contentType, "text/event-stream")) {
 		meta.IsStream = false
@@ -110,11 +110,6 @@ func (w *streamWriter) readRelay(ctx context.Context, meta *convmeta.Values, for
 		var event JSONObject
 		if err := json.Unmarshal(raw, &event); err != nil {
 			return err
-		}
-		if o.OnProviderStreamEvent != nil {
-			if err := o.OnProviderStreamEvent(ctx, event, model); err != nil {
-				return err
-			}
 		}
 		if event["error"] != nil || event["type"] == "error" || event["type"] == "response.failed" {
 			return fmt.Errorf("provider stream error: %v", cmp.Or(event["error"], event["message"], event["type"]))

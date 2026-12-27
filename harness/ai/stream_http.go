@@ -76,15 +76,6 @@ func resolveMappedThinking(model *Model, level ThinkingLevel) (string, bool) {
 }
 
 func providerRequest(ctx context.Context, model *Model, options StreamOptions, endpoint, accept string, payload any, headers map[string]string) (*http.Request, error) {
-	if options.OnPayload != nil {
-		override, err := options.OnPayload(payload, model)
-		if err != nil {
-			return nil, err
-		}
-		if override != nil {
-			payload = override
-		}
-	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -116,10 +107,10 @@ type streamConsumer func(io.Reader, *streamWriter) error
 func consumeProvider(ctx context.Context, model *Model, options StreamOptions, request *http.Request, consumer streamConsumer) *AssistantMessageEventStream {
 	out := NewAssistantMessageEventStream()
 	go func() {
-		writer := &streamWriter{ctx: ctx, out: out, message: responseMessage(model)}
+		writer := &streamWriter{ctx: ctx, out: out, message: ResponseMessage(model)}
 		response, err := cmp.Or(options.Fetch, http.DefaultClient).Do(request)
 		if err != nil {
-			failResponse(ctx, out, writer.message, err)
+			FailResponse(ctx, out, writer.message, err)
 			return
 		}
 		defer response.Body.Close()
@@ -129,7 +120,7 @@ func consumeProvider(ctx context.Context, model *Model, options StreamOptions, r
 		}
 		if options.OnResponse != nil {
 			if err := options.OnResponse(ctx, ProviderResponse{Status: response.StatusCode, Headers: headers}, model); err != nil {
-				failResponse(ctx, out, writer.message, err)
+				FailResponse(ctx, out, writer.message, err)
 				return
 			}
 		}
@@ -142,17 +133,17 @@ func consumeProvider(ctx context.Context, model *Model, options StreamOptions, r
 				_ = json.Unmarshal(raw, &wire)
 			}
 			writer.message.FailureResponse = &ProviderResponse{Status: response.StatusCode, Headers: headers}
-			failResponse(ctx, out, writer.message, fmt.Errorf("%s HTTP %d: %s", model.ProviderMeta.API, response.StatusCode, cmp.Or(wire.Error.Message, wire.Message, wire.Error.Code, http.StatusText(response.StatusCode))))
+			FailResponse(ctx, out, writer.message, fmt.Errorf("%s HTTP %d: %s", model.ProviderMeta.API, response.StatusCode, cmp.Or(wire.Error.Message, wire.Message, wire.Error.Code, http.StatusText(response.StatusCode))))
 			return
 		}
 		writer.contentType = response.Header.Get("Content-Type")
 		writer.emit(StartEvent{Partial: writer.snapshot()})
 		if err := consumer(response.Body, writer); err != nil {
-			failResponse(ctx, out, writer.message, err)
+			FailResponse(ctx, out, writer.message, err)
 			return
 		}
 		if writer.message.StopReason == StopReasonPending {
-			failResponse(ctx, out, writer.message, fmt.Errorf("provider ended the stream before its terminal event"))
+			FailResponse(ctx, out, writer.message, fmt.Errorf("provider ended the stream before its terminal event"))
 			return
 		}
 		_ = out.Push(DoneEvent{Reason: writer.message.StopReason, Message: writer.message})

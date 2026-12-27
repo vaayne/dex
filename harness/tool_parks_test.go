@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
@@ -32,13 +33,13 @@ type parkRun struct {
 	hasCheckpoint bool
 }
 
-func makeParkModels(t *testing.T, steps []ai.FauxResponseStep) *ai.Models {
+func makeParkModels(t *testing.T, steps []aitest.ResponseStep) *ai.Models {
 	t.Helper()
 	models := ai.CreateModels()
 	t.Cleanup(models.Close)
-	faux := ai.NewFauxProvider(ai.FauxConfig{
+	faux := aitest.NewProvider(aitest.Config{
 		ProviderID:      "faux",
-		Models:          []ai.FauxModelDefinition{{ID: "m"}},
+		Models:          []aitest.ModelDefinition{{ID: "m"}},
 		TokensPerSecond: 10000,
 	})
 	faux.SetResponses(steps)
@@ -46,15 +47,15 @@ func makeParkModels(t *testing.T, steps []ai.FauxResponseStep) *ai.Models {
 	return models
 }
 
-func parkToolCallMsg(name string) ai.FauxResponseStep {
-	return ai.FauxAssistantMessage(
-		ai.FauxContentBlocks{ai.FauxToolCall(name, ai.JSONObject{}, &ai.FauxToolCallOptions{ID: "c1"})},
-		ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+func parkToolCallMsg(name string) aitest.ResponseStep {
+	return aitest.AssistantMessage(
+		[]ai.AssistantContentBlock{aitest.ToolCall(name, ai.JSONObject{}, &aitest.ToolCallOptions{ID: "c1"})},
+		aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
 	)
 }
 
-func parkDoneMsg() ai.FauxResponseStep {
-	return ai.FauxAssistantMessage(ai.FauxContentString("done"), ai.FauxAssistantMessageOptions{})
+func parkDoneMsg() aitest.ResponseStep {
+	return aitest.AssistantMessage("done", aitest.AssistantMessageOptions{})
 }
 
 func waitForTaskStatus(ctx context.Context, t *testing.T, h Harness, convID durable.ConversationID, want durable.TaskStatus) durable.TaskID {
@@ -146,7 +147,7 @@ func TestToolParkSignalSleepReopenAndWake(t *testing.T) {
 	}
 	h1, err := OpenHarness(ctx, store1, Options{
 		Registry: makeReg(),
-		Models:   makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("ci"), parkDoneMsg()}),
+		Models:   makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("ci"), parkDoneMsg()}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +189,7 @@ func TestToolParkSignalSleepReopenAndWake(t *testing.T) {
 	defer store2.Close(context.WithoutCancel(ctx))
 	h2, err := OpenHarness(ctx, store2, Options{
 		Registry: makeReg(),
-		Models:   makeParkModels(t, []ai.FauxResponseStep{parkDoneMsg()}),
+		Models:   makeParkModels(t, []aitest.ResponseStep{parkDoneMsg()}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +287,7 @@ func TestToolParkTimeSleepAndWake(t *testing.T) {
 
 	h, err := OpenHarness(ctx, store, Options{
 		Registry: reg,
-		Models:   makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("poll"), parkDoneMsg()}),
+		Models:   makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("poll"), parkDoneMsg()}),
 		Now:      func() float64 { return float64(clock.Load()) },
 	})
 	if err != nil {
@@ -391,7 +392,7 @@ func TestToolParkWaitOnOwnedTask(t *testing.T) {
 
 	h, err := OpenHarness(ctx, store, Options{
 		Registry: reg,
-		Models:   makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("spawn"), parkDoneMsg()}),
+		Models:   makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("spawn"), parkDoneMsg()}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -481,7 +482,7 @@ func TestToolParkInvalidParksAndWrapperRules(t *testing.T) {
 			}
 			h, err := OpenHarness(ctx, store, Options{
 				Registry: reg,
-				Models:   makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg(tc.name), parkDoneMsg()}),
+				Models:   makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg(tc.name), parkDoneMsg()}),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -538,7 +539,7 @@ func TestToolParkInvalidParksAndWrapperRules(t *testing.T) {
 		}
 		h, err := OpenHarness(ctx, store, Options{
 			Registry: reg,
-			Models:   makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("again"), parkDoneMsg()}),
+			Models:   makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("again"), parkDoneMsg()}),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -627,7 +628,7 @@ func TestToolParkInvalidParksAndWrapperRules(t *testing.T) {
 
 			h, err := OpenHarness(ctx, store, Options{
 				Registry: reg,
-				Models:   makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("ci"), parkDoneMsg()}),
+				Models:   makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("ci"), parkDoneMsg()}),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -715,7 +716,7 @@ func TestToolParkCancelOnAbortAndUnofferedToolError(t *testing.T) {
 		}
 		h, err := OpenHarness(ctx, store, Options{
 			Registry: reg,
-			Models:   makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("ci"), parkDoneMsg()}),
+			Models:   makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("ci"), parkDoneMsg()}),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -764,7 +765,7 @@ func TestToolParkCancelOnAbortAndUnofferedToolError(t *testing.T) {
 
 		h, err := OpenHarness(ctx, store, Options{
 			Registry: CreateRegistry(),
-			Models:   makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("secret_tool"), parkDoneMsg()}),
+			Models:   makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("secret_tool"), parkDoneMsg()}),
 		})
 		if err != nil {
 			t.Fatal(err)

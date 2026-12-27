@@ -19,8 +19,8 @@ import (
 	"github.com/aws/smithy-go/eventstream"
 )
 
-func BedrockConverseStreamAPI() *ProviderStreams {
-	return &ProviderStreams{Stream: streamBedrock, StreamSimple: streamBedrock}
+func BedrockConverseStreamAPI() ModelsStreamFunction {
+	return streamBedrock
 }
 
 func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
@@ -40,9 +40,6 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 	config := JSONObject{}
 	if o.MaxTokens > 0 {
 		config["maxTokens"] = o.MaxTokens
-	}
-	if o.TemperatureSet {
-		config["temperature"] = o.Temperature
 	}
 	maxTokens := cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)
 	if model.ProviderMeta.Reasoning {
@@ -175,9 +172,7 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 			return nil, err
 		}
 	}
-	return consumeProvider(ctx, model, o, request, func(reader io.Reader, w *streamWriter) error {
-		return readBedrock(ctx, model, o, reader, w)
-	}), nil
+	return consumeProvider(ctx, model, o, request, readBedrock), nil
 }
 
 func bedrockOpenAIEffort(level ThinkingLevel) string {
@@ -225,7 +220,7 @@ func bedrockUserBlocks(content []UserContentBlock) []any {
 	return blocks
 }
 
-func readBedrock(ctx context.Context, model *Model, o StreamOptions, reader io.Reader, w *streamWriter) error {
+func readBedrock(reader io.Reader, w *streamWriter) error {
 	decoder := eventstream.NewDecoder()
 	type block struct {
 		index int
@@ -271,15 +266,6 @@ func readBedrock(ctx context.Context, model *Model, o StreamOptions, reader io.R
 		}
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
 			return err
-		}
-		if o.OnProviderStreamEvent != nil {
-			var value JSONObject
-			if err := json.Unmarshal(event.Payload, &value); err != nil {
-				return err
-			}
-			if err := o.OnProviderStreamEvent(ctx, value, model); err != nil {
-				return err
-			}
 		}
 		switch event.Headers.Get(":message-type") {
 		case eventstream.StringValue("exception"), eventstream.StringValue("error"):

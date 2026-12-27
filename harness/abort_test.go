@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
@@ -67,7 +68,7 @@ func TestConversationAbortDirectWithdrawsAndWaitsForIdle(t *testing.T) {
 
 	started := make(chan struct{})
 	reg := makeBlockingRegistry(t, map[string]chan struct{}{"block": started})
-	models := makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("block"), parkDoneMsg()})
+	models := makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("block"), parkDoneMsg()})
 	h := openAbortTestHarness(t, reg, models)
 
 	change := AgentChange{Model: SetTo(durable.ModelRef{Provider: "faux", ModelID: "m"})}
@@ -132,7 +133,7 @@ func TestConversationAbortOwnershipChildAndBackgroundBoundary(t *testing.T) {
 		"wait_fg": fgStarted,
 		"wait_bg": bgStarted,
 	})
-	models := makeParkModels(t, []ai.FauxResponseStep{
+	models := makeParkModels(t, []aitest.ResponseStep{
 		parkToolCallMsg("wait_fg"),
 		parkToolCallMsg("wait_bg"),
 		parkDoneMsg(),
@@ -273,7 +274,7 @@ func TestConversationAbortConcurrentEnqueue(t *testing.T) {
 
 	started := make(chan struct{})
 	reg := makeBlockingRegistry(t, map[string]chan struct{}{"block": started})
-	models := makeParkModels(t, []ai.FauxResponseStep{parkToolCallMsg("block"), parkDoneMsg()})
+	models := makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("block"), parkDoneMsg()})
 	h := openAbortTestHarness(t, reg, models)
 
 	change := AgentChange{Model: SetTo(durable.ModelRef{Provider: "faux", ModelID: "m"})}
@@ -343,7 +344,7 @@ func TestConversationAbortClearsRestartReasonAndRestarts(t *testing.T) {
 		"block1": started1,
 		"block2": started2,
 	})
-	models := makeParkModels(t, []ai.FauxResponseStep{
+	models := makeParkModels(t, []aitest.ResponseStep{
 		parkToolCallMsg("block1"),
 		parkToolCallMsg("block2"),
 		parkDoneMsg(),

@@ -162,7 +162,7 @@ func TestUserReceivesJSONToolCalls(t *testing.T) {
 
 func relayModels(t *testing.T, api ai.API, baseURL string) *ai.Models {
 	t.Helper()
-	streams, err := ai.NewOptionalAPIProvider(api, ai.Model{})
+	streams, err := ai.ProviderStream(api)
 	if err != nil {
 		t.Fatal(err)
 	}
