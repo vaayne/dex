@@ -182,6 +182,7 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 	if startNew {
 		var err error
 		conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+			UserID:     in.Expected.UserID,
 			BotID:      in.Expected.BotID,
 			ChannelKey: sessionPrefix + uuid.NewV7().String(),
 			Title:      in.Expected.Name,

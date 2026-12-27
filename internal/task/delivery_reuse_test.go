@@ -18,7 +18,7 @@ func TestUserChoosesEarliestTopLevelLinkedSessionForTaskBot(t *testing.T) {
 	initialID := task.ResponsibleSessionID.Int64
 	ensure := func(botID, key string) int64 {
 		t.Helper()
-		c, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: botID, ChannelKey: key, Title: key, CreatedAt: 1})
+		c, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: botID, ChannelKey: key, Title: key, CreatedAt: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -229,7 +229,7 @@ func TestUserTaskSourceDefaultsApplyOnlyWhenCreatingSession(t *testing.T) {
 	t.Parallel()
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
-	source, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "assignee", ChannelKey: "chat:source", Title: "Source", CreatedAt: 1})
+	source, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "assignee", ChannelKey: "chat:source", Title: "Source", CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestUserTaskSourceDefaultsApplyOnlyWhenCreatingSession(t *testing.T) {
 	}
 
 	// Reusing an existing historical Session must not overwrite its runner, cwd, or other settings.
-	existing, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "assignee", ChannelKey: "chat:existing", Title: "Existing", CreatedAt: 2})
+	existing, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "assignee", ChannelKey: "chat:existing", Title: "Existing", CreatedAt: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

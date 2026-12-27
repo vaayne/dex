@@ -296,12 +296,13 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 }
 
 const createRelatedSession = `-- name: CreateRelatedSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id
 `
 
 type CreateRelatedSessionParams struct {
+	UserID        string        `json:"user_id"`
 	BotID         string        `json:"bot_id"`
 	ChannelKey    string        `json:"channel_key"`
 	Title         string        `json:"title"`
@@ -320,6 +321,7 @@ type CreateRelatedSessionParams struct {
 // Only a fork with copied history starts with a native execution.
 func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSessionParams) (Session, error) {
 	row := q.db.QueryRowContext(ctx, createRelatedSession,
+		arg.UserID,
 		arg.BotID,
 		arg.ChannelKey,
 		arg.Title,
@@ -486,25 +488,26 @@ func (q *Queries) DreamBoundary(ctx context.Context, botID string) (DreamBoundar
 }
 
 const ensureEmptySession = `-- name: EnsureEmptySession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, created_at)
 VALUES (
     (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1),
-    ?1,
+    ?1, ?2,
     coalesce((
         SELECT c.channel_key FROM sessions c
-        WHERE c.user_id = 'owner' AND c.bot_id = ?1 AND c.channel_key LIKE 'chat:%'
+        WHERE c.user_id = ?1 AND c.bot_id = ?2 AND c.channel_key LIKE 'chat:%'
             AND c.forked_from IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
-    ), ?2),
-    '', ?3
+    ), ?3),
+    '', ?4
 )
 ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id
 `
 
 type EnsureEmptySessionParams struct {
+	UserID     string `json:"user_id"`
 	BotID      string `json:"bot_id"`
 	ChannelKey any    `json:"channel_key"`
 	CreatedAt  int64  `json:"created_at"`
@@ -512,7 +515,12 @@ type EnsureEmptySessionParams struct {
 
 // One write statement serializes concurrent opens and first-message admission.
 func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, ensureEmptySession, arg.BotID, arg.ChannelKey, arg.CreatedAt)
+	row := q.db.QueryRowContext(ctx, ensureEmptySession,
+		arg.UserID,
+		arg.BotID,
+		arg.ChannelKey,
+		arg.CreatedAt,
+	)
 	var i Session
 	err := row.Scan(
 		&i.ID,
@@ -536,13 +544,14 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 }
 
 const ensureSession = `-- name: EnsureSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id
 `
 
 type EnsureSessionParams struct {
+	UserID        string `json:"user_id"`
 	BotID         string `json:"bot_id"`
 	ChannelKey    string `json:"channel_key"`
 	Title         string `json:"title"`
@@ -555,6 +564,7 @@ type EnsureSessionParams struct {
 // The title and the settings are set only when the session is created.
 func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (Session, error) {
 	row := q.db.QueryRowContext(ctx, ensureSession,
+		arg.UserID,
 		arg.BotID,
 		arg.ChannelKey,
 		arg.Title,
@@ -750,7 +760,8 @@ func (q *Queries) GetBotAvatarImage(ctx context.Context, botID string) (GetBotAv
 
 const getLatestAutomationSession = `-- name: GetLatestAutomationSession :one
 SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.user_id FROM automation_runs r
-JOIN sessions c ON c.id = r.session_id
+JOIN automations a ON a.id = r.automation_id
+JOIN sessions c ON c.id = r.session_id AND c.user_id = a.user_id
 WHERE r.automation_id = ? AND r.session_id IS NOT NULL
 ORDER BY r.created_at DESC, r.rowid DESC
 LIMIT 1
@@ -940,16 +951,17 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 }
 
 const getSessionByKey = `-- name: GetSessionByKey :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id = 'owner' AND bot_id = ? AND channel_key = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id = ? AND bot_id = ? AND channel_key = ?
 `
 
 type GetSessionByKeyParams struct {
+	UserID     string `json:"user_id"`
 	BotID      string `json:"bot_id"`
 	ChannelKey string `json:"channel_key"`
 }
 
 func (q *Queries) GetSessionByKey(ctx context.Context, arg GetSessionByKeyParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, getSessionByKey, arg.BotID, arg.ChannelKey)
+	row := q.db.QueryRowContext(ctx, getSessionByKey, arg.UserID, arg.BotID, arg.ChannelKey)
 	var i Session
 	err := row.Scan(
 		&i.ID,

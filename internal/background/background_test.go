@@ -49,7 +49,7 @@ func newFixture(t *testing.T, limits background.Limits) *fixture {
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: "bot", Name: "Bot", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	conv, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "chat:test", Title: "t", CreatedAt: 1})
+	conv, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: "chat:test", Title: "t", CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

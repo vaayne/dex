@@ -123,7 +123,7 @@ func TestUserKeepsFrozenEventsWhenLaterEventsArrive(t *testing.T) {
 	}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("update under a different Bot: %v", err)
 	}
-	session, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "event:" + source.ID, CreatedAt: 1})
+	session, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: "event:" + source.ID, CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

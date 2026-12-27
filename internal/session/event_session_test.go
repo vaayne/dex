@@ -20,7 +20,7 @@ func TestUserEventHistoryStaysOutsideTheSessionSwitcher(t *testing.T) {
 	r := startNative(t, "echo")
 	ctx := t.Context()
 	// Given an Event Session and an existing Main.
-	event, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "event:source-test", Title: "subscription", CreatedAt: 1})
+	event, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: "event:source-test", Title: "subscription", CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

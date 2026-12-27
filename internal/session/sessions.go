@@ -286,7 +286,8 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	}
 	return s.sendChildTurn(ctx, r, parent, a.Message, "followUp", func(q *sqlc.Queries, now int64) (sqlc.Session, error) {
 		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
-			BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
+			UserID: parent.UserID,
+			BotID:  target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
 			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
 		})

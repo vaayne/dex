@@ -80,7 +80,7 @@ func (c *Chat) History(ctx context.Context, bot string, before int64, limit int)
 	if err != nil {
 		return engine.History{}, err
 	}
-	s, err := c.q.PersonalSession(ctx, sqlc.PersonalSessionParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	s, err := c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !s.ExecutionID.Valid {
 		return engine.History{Items: []engine.Item{}}, nil
 	}
@@ -161,7 +161,7 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 		return nil, err
 	}
 	opts := engine.Options{Model: model, Instructions: strings.TrimSpace(b.Instructions + "\n" + b.MainInstructions)}
-	s, err := c.q.EnsurePersonalMain(ctx, sqlc.EnsurePersonalMainParams{UserID: c.user, BotID: bot, CreatedAt: time.Now().UnixMilli()})
+	s, err := c.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: c.user, BotID: bot, ChannelKey: "main", CreatedAt: time.Now().UnixMilli()})
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +253,7 @@ func (c *Chat) Watch(ctx context.Context, bot string) (*engine.Watch, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := c.q.PersonalSession(ctx, sqlc.PersonalSessionParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	s, err := c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +276,7 @@ func (c *Chat) Stop(ctx context.Context, bot, target string) error {
 	if err != nil {
 		return err
 	}
-	s, err := c.q.PersonalSession(ctx, sqlc.PersonalSessionParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	s, err := c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
 	if err != nil {
 		return err
 	}

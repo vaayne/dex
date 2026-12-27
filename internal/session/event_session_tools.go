@@ -218,7 +218,7 @@ func settleEventBatch(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, s
 		if err != nil {
 			return 0, err
 		}
-		main, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: src.BotID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: now})
+		main, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: conv.UserID, BotID: src.BotID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: now})
 		if err != nil {
 			return 0, err
 		}

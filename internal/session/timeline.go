@@ -30,7 +30,8 @@ func InDream(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error)
 func (s *Service) Create(ctx context.Context, botID string) (Session, error) {
 	key := sessionPrefix + uuid.NewV7().String()
 	c, err := s.q.EnsureEmptySession(ctx, sqlc.EnsureEmptySessionParams{
-		BotID: botID, ChannelKey: key, CreatedAt: s.now().UnixMilli(),
+		UserID: "owner",
+		BotID:  botID, ChannelKey: key, CreatedAt: s.now().UnixMilli(),
 	})
 	if err != nil {
 		return Session{}, err
@@ -46,7 +47,7 @@ var ErrResetID = errors.New("the reset ID belongs to another input")
 
 // ExistingMain reads the main conversation without creating one.
 func (s *Service) ExistingMain(ctx context.Context, botID string) (*Session, error) {
-	row, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: botID, ChannelKey: MainKey})
+	row, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: botID, ChannelKey: MainKey})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -67,7 +68,8 @@ func (s *Service) Main(ctx context.Context, botID string) (Session, error) {
 		return Session{}, err
 	}
 	c, err := s.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: botID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
+		UserID: "owner",
+		BotID:  botID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
 	})
 	if err != nil {
 		return Session{}, err

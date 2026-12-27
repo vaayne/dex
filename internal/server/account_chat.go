@@ -21,8 +21,11 @@ import (
 type accountHandler struct{ *handler }
 
 func accountID(ctx context.Context) string {
-	u, _ := ctx.Value(accountKey{}).(sqlc.AuthenticateUserRow)
-	return u.ID
+	u := requester(ctx)
+	if !u.enrolled {
+		return ""
+	}
+	return u.id
 }
 
 func (h *accountHandler) ListBots(ctx context.Context, _ api.ListBotsRequestObject) (api.ListBotsResponseObject, error) {
@@ -69,7 +72,7 @@ func (h *accountHandler) ListModels(ctx context.Context, req api.ListModelsReque
 func (h *accountHandler) main(ctx context.Context, bot string, id int64) (api.Session, error) {
 	user := accountID(ctx)
 	q := sqlc.New(h.AccountDB)
-	s, err := q.PersonalSession(ctx, sqlc.PersonalSessionParams{UserID: user, BotID: bot, ChannelKey: "main"})
+	s, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: user, BotID: bot, ChannelKey: "main"})
 	if err != nil {
 		return api.Session{}, err
 	}
@@ -90,9 +93,9 @@ func (h *accountHandler) GetMainSession(ctx context.Context, req api.GetMainSess
 	var s sqlc.Session
 	switch {
 	case err == nil:
-		s, err = q.EnsurePersonalMain(ctx, sqlc.EnsurePersonalMainParams{UserID: user, BotID: req.BotId, CreatedAt: time.Now().UnixMilli()})
+		s, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: user, BotID: req.BotId, ChannelKey: "main", CreatedAt: time.Now().UnixMilli()})
 	case errors.Is(err, sql.ErrNoRows):
-		s, err = q.PersonalSession(ctx, sqlc.PersonalSessionParams{UserID: user, BotID: req.BotId, ChannelKey: "main"})
+		s, err = q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: user, BotID: req.BotId, ChannelKey: "main"})
 	}
 	if err != nil {
 		return nil, err

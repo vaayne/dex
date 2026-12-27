@@ -135,7 +135,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 		}),
 		step(func(ai.TranscriptContext) ai.AssistantMessage { return text("Waiting for the wake.") }),
 	})
-	parentConv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "chat:local-fixture", CreatedAt: 1})
+	parentConv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: "chat:local-fixture", CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

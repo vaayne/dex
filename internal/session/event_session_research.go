@@ -43,7 +43,8 @@ func (s *Service) newEventResearch(ctx context.Context, call engine.TaskContext,
 			return sqlc.Session{}, err
 		}
 		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
-			BotID: main.BotID, ChannelKey: key, Title: "Event research",
+			UserID: main.UserID,
+			BotID:  main.BotID, ChannelKey: key, Title: "Event research",
 			ModelProvider: options.Model.Provider, ModelID: options.Model.ModelID, ThinkingLevel: options.ThinkingLevel,
 			ParentID: sql.NullInt64{Int64: main.ID, Valid: true}, CreatedAt: now,
 		})

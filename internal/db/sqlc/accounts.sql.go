@@ -597,43 +597,6 @@ func (q *Queries) EditAccountRunner(ctx context.Context, arg EditAccountRunnerPa
 	return i, err
 }
 
-const ensurePersonalMain = `-- name: EnsurePersonalMain :one
-INSERT INTO sessions(id,user_id,bot_id,channel_key,created_at)
-VALUES ((SELECT last_id+1 FROM session_id_watermark WHERE id=1),?,?,'main',?)
-ON CONFLICT(user_id,bot_id,channel_key) DO UPDATE SET bot_id=excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id
-`
-
-type EnsurePersonalMainParams struct {
-	UserID    string `json:"user_id"`
-	BotID     string `json:"bot_id"`
-	CreatedAt int64  `json:"created_at"`
-}
-
-func (q *Queries) EnsurePersonalMain(ctx context.Context, arg EnsurePersonalMainParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, ensurePersonalMain, arg.UserID, arg.BotID, arg.CreatedAt)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.ChannelKey,
-		&i.ExecutionID,
-		&i.CreatedAt,
-		&i.Title,
-		&i.ModelProvider,
-		&i.ModelID,
-		&i.ThinkingLevel,
-		&i.AbortPending,
-		&i.Cwd,
-		&i.ForkedFrom,
-		&i.ParentID,
-		&i.RunnerID,
-		&i.SeenAt,
-		&i.UserID,
-	)
-	return i, err
-}
-
 const ensureWorkspace = `-- name: EnsureWorkspace :exec
 INSERT INTO bot_workspaces(user_id,bot_id,runtime_id) VALUES (?,?,?)
 ON CONFLICT(user_id,bot_id) DO NOTHING
@@ -919,40 +882,6 @@ func (q *Queries) OwnedResources(ctx context.Context, userID string) ([]OwnedRes
 		return nil, err
 	}
 	return items, nil
-}
-
-const personalSession = `-- name: PersonalSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id=? AND bot_id=? AND channel_key=?
-`
-
-type PersonalSessionParams struct {
-	UserID     string `json:"user_id"`
-	BotID      string `json:"bot_id"`
-	ChannelKey string `json:"channel_key"`
-}
-
-func (q *Queries) PersonalSession(ctx context.Context, arg PersonalSessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, personalSession, arg.UserID, arg.BotID, arg.ChannelKey)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.ChannelKey,
-		&i.ExecutionID,
-		&i.CreatedAt,
-		&i.Title,
-		&i.ModelProvider,
-		&i.ModelID,
-		&i.ThinkingLevel,
-		&i.AbortPending,
-		&i.Cwd,
-		&i.ForkedFrom,
-		&i.ParentID,
-		&i.RunnerID,
-		&i.SeenAt,
-		&i.UserID,
-	)
-	return i, err
 }
 
 const recordAccessChange = `-- name: RecordAccessChange :exec

@@ -52,20 +52,20 @@ RETURNING *;
 
 -- name: EnsureSession :one
 -- The title and the settings are set only when the session is created.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (user_id, bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
 -- name: EnsureEmptySession :one
 -- One write statement serializes concurrent opens and first-message admission.
-INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, created_at)
 VALUES (
     (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1),
-    @bot_id,
+    @user_id, @bot_id,
     coalesce((
         SELECT c.channel_key FROM sessions c
-        WHERE c.user_id = 'owner' AND c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
+        WHERE c.user_id = @user_id AND c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
             AND c.forked_from IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
@@ -79,8 +79,8 @@ RETURNING *;
 -- name: CreateRelatedSession :one
 -- A child has a parent; a fork has forked_from and keeps the parent of its source.
 -- Only a fork with copied history starts with a native execution.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, user_id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: SetFirstSessionTitle :exec
@@ -90,7 +90,7 @@ UPDATE sessions SET title = ? WHERE id = ? AND title = '';
 SELECT * FROM sessions WHERE id = ?;
 
 -- name: GetSessionByKey :one
-SELECT * FROM sessions WHERE user_id = 'owner' AND bot_id = ? AND channel_key = ?;
+SELECT * FROM sessions WHERE user_id = ? AND bot_id = ? AND channel_key = ?;
 
 -- name: SetSessionSettings :exec
 UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
@@ -479,7 +479,8 @@ SELECT
 -- name: GetLatestAutomationSession :one
 -- The newest Automation-owned Session, for reuse mode.
 SELECT c.* FROM automation_runs r
-JOIN sessions c ON c.id = r.session_id
+JOIN automations a ON a.id = r.automation_id
+JOIN sessions c ON c.id = r.session_id AND c.user_id = a.user_id
 WHERE r.automation_id = ? AND r.session_id IS NOT NULL
 ORDER BY r.created_at DESC, r.rowid DESC
 LIMIT 1;

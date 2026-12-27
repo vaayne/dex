@@ -284,7 +284,7 @@ func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message)
 		return 0, eventScopeError()
 	}
 	if channelKey != MainKey && !strings.HasPrefix(channelKey, sessionPrefix) {
-		if _, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: botID, ChannelKey: channelKey}); errors.Is(err, sql.ErrNoRows) {
+		if _, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: botID, ChannelKey: channelKey}); errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		} else if err != nil {
 			return 0, err
@@ -452,7 +452,8 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				sessionTitle = bot.Name
 			}
 			conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-				BotID: botID, ChannelKey: channelKey, Title: sessionTitle,
+				UserID: "owner",
+				BotID:  botID, ChannelKey: channelKey, Title: sessionTitle,
 				CreatedAt: submittedAt,
 			})
 			if err != nil {

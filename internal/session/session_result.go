@@ -210,7 +210,8 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 			return "", err
 		}
 		main, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-			BotID: bot.ID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
+			UserID: conv.UserID,
+			BotID:  bot.ID, ChannelKey: MainKey, Title: bot.Name, CreatedAt: s.now().UnixMilli(),
 		})
 		if err != nil {
 			return "", err

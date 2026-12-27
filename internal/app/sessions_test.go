@@ -34,7 +34,8 @@ func sessionFixture(t *testing.T, d *dex, key string, at int64) int64 {
 	t.Helper()
 	q := sqlc.New(sessionDB(t, d))
 	c, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{
-		BotID: "default", ChannelKey: key, CreatedAt: at,
+		UserID: "owner",
+		BotID:  "default", ChannelKey: key, CreatedAt: at,
 	})
 	if err != nil {
 		t.Fatal(err)

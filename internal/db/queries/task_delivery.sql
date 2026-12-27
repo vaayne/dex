@@ -48,7 +48,8 @@ SELECT EXISTS (
 
 -- name: TaskDeliverySession :one
 -- The earliest linked top-level Session of the current Assignee Bot.
-SELECT c.* FROM task_sessions s JOIN sessions c ON c.id = s.session_id
+SELECT c.* FROM task_sessions s JOIN tasks t ON t.id = s.task_id
+JOIN sessions c ON c.id = s.session_id AND c.user_id = t.user_id
 WHERE s.task_id = @task_id AND c.bot_id = @bot_id AND c.parent_id IS NULL
   AND NOT EXISTS (
       SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id

@@ -188,7 +188,7 @@ func TestUserDreamClipsLongMessageAndCapsBatchBytes(t *testing.T) {
 	if err := q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: "default", Name: "Dex", ModelProvider: "faux", ModelID: "echo", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	conv, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "default", ChannelKey: "chat:clip", Title: "Clip", CreatedAt: 1})
+	conv, err := q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{UserID: "owner", BotID: "default", ChannelKey: "chat:clip", Title: "Clip", CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

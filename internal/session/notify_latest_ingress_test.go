@@ -77,7 +77,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	if err := r.q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "other", Name: "Other"}); err != nil {
 		t.Fatal(err)
 	}
-	other, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "other", ChannelKey: MainKey, Title: "Other"})
+	other, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "other", ChannelKey: MainKey, Title: "Other"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -90,7 +90,8 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 		created = true
 		// The responsible Session is the only relation to the Task. Its key is a plain chat key.
 		conv, err = l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-			BotID: t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),
+			UserID: t.UserID,
+			BotID:  t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),
 			Title: t.Title, CreatedAt: now,
 		})
 	}

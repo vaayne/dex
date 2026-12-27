@@ -207,7 +207,7 @@ func TestUserWebSteerDuringTelegramRunKeepsAnswerInWebAndPreservesOrderAcrossRes
 	for _, id := range []string{tgID, webID} {
 		waitSubSettled(t, r, id)
 	}
-	conv, err := r.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: "bot", ChannelKey: MainKey})
+	conv, err := r.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: "bot", ChannelKey: MainKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestUserBackToBackTelegramMessagesKeepQuestionButtons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conv, err := r.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: "bot", ChannelKey: MainKey})
+	conv, err := r.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: "bot", ChannelKey: MainKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +371,7 @@ func TestUserChannelClearWritesZeroOutboxRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	conv, err := r.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: "bot", ChannelKey: MainKey})
+	conv, err := r.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: "bot", ChannelKey: MainKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,6 +591,7 @@ func TestUserDelegationPermanentAdmissionRejectionReportsOnceToParentWithoutChan
 	ctx := t.Context()
 	parentConv, parentReq := taskParent(t, r)
 	childConv, err := r.q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
+		UserID:     "owner",
 		BotID:      "bot",
 		ChannelKey: "chat:child-reject",
 		Title:      "Rejected Child",

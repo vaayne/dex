@@ -16,6 +16,20 @@ import (
 
 const sessionCookie = "dex_session"
 
+type identityKey struct{}
+
+type requestIdentity struct {
+	id, role, defaultBotID string
+	enrolled               bool
+}
+
+func requester(ctx context.Context) requestIdentity {
+	user, _ := ctx.Value(identityKey{}).(requestIdentity)
+	return user
+}
+
+func requestUserID(ctx context.Context) string { return requester(ctx).id }
+
 const signIn = "sign in with the access token; run `dex token` on the dex host to print it"
 
 // requireToken lets a request reach the API only with the token, as a Bearer token or as the
@@ -34,9 +48,12 @@ func requireToken(token string, next http.Handler) http.Handler {
 		}
 		public := !strings.HasPrefix(r.URL.Path, "/api/") ||
 			r.URL.Path == "/api/session" && (r.Method == http.MethodPost || r.Method == http.MethodDelete)
-		if !public && token != "" && !authorized(r, token) {
-			writeError(w, http.StatusUnauthorized, signIn)
-			return
+		if !public {
+			if token != "" && !authorized(r, token) {
+				writeError(w, http.StatusUnauthorized, signIn)
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), identityKey{}, requestIdentity{id: "owner", role: "admin"}))
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -24,7 +24,7 @@ const (
 )
 
 func ensureEventSession(ctx context.Context, q *sqlc.Queries, src sqlc.GetEventSessionEventSubscriptionRow, now int64) (sqlc.Session, error) {
-	return q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: src.BotID, ChannelKey: db.EventChannel(src.ID, src.OwnerID, src.BotID), Title: src.Name, CreatedAt: now})
+	return q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: src.BotID, ChannelKey: db.EventChannel(src.ID, src.OwnerID, src.BotID), Title: src.Name, CreatedAt: now})
 }
 
 // WakeEventSubscription checks a realtime subscription after its intake commits. The scheduler

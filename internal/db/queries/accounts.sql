@@ -115,9 +115,6 @@ WHERE digest=? AND expires_at>? AND EXISTS (
 -- name: InvalidateAccountLogin :exec
 UPDATE users SET auth_epoch=auth_epoch+1 WHERE id=?;
 
--- name: PersonalSession :one
-SELECT * FROM sessions WHERE user_id=? AND bot_id=? AND channel_key=?;
-
 -- name: RuntimeSession :one
 SELECT s.* FROM sessions s JOIN bot_workspaces w ON w.user_id=s.user_id AND w.bot_id=s.bot_id
 WHERE w.runtime_id=? AND s.execution_id=?;
@@ -141,12 +138,6 @@ SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.
 WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
-
--- name: EnsurePersonalMain :one
-INSERT INTO sessions(id,user_id,bot_id,channel_key,created_at)
-VALUES ((SELECT last_id+1 FROM session_id_watermark WHERE id=1),?,?,'main',?)
-ON CONFLICT(user_id,bot_id,channel_key) DO UPDATE SET bot_id=excluded.bot_id
-RETURNING *;
 
 -- name: VisibleBots :many
 SELECT b.id,b.name FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id

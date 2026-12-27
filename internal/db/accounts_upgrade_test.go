@@ -138,12 +138,12 @@ func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
 	if err != nil || holder.ID != "claimed" || holder.DefaultBotID != "claimed-bot" {
 		t.Fatalf("claim holder lost access or default Bot: %v", err)
 	}
-	params := sqlc.PersonalSessionParams{UserID: holder.ID, BotID: holder.DefaultBotID, ChannelKey: "main"}
-	if session, err := q.PersonalSession(ctx, params); err != nil || session.ID != 50 {
+	params := sqlc.GetSessionByKeyParams{UserID: holder.ID, BotID: holder.DefaultBotID, ChannelKey: "main"}
+	if session, err := q.GetSessionByKey(ctx, params); err != nil || session.ID != 50 {
 		t.Fatalf("claim holder lost original Session: %v", err)
 	}
 	params.UserID = "owner"
-	if _, err = q.PersonalSession(ctx, params); !errors.Is(err, sql.ErrNoRows) {
+	if _, err = q.GetSessionByKey(ctx, params); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("member Session moved to owner: %v", err)
 	}
 	for user, want := range map[string]string{"owner": "owner-only", "claimed": "member-only"} {

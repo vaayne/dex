@@ -100,6 +100,9 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	if cfg.Changes == nil {
 		cfg.Changes = new(change.Broker)
 	}
+	if cfg.Settings == nil && cfg.AccountDB != nil {
+		cfg.Settings = settings.New(cfg.AccountDB, nil, nil, nil)
+	}
 	mux := http.NewServeMux()
 	h := &handler{Config: cfg, Service: cfg.PluginHost}
 	if cfg.BindMCPFlowCancellation != nil {

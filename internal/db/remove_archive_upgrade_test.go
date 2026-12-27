@@ -22,7 +22,7 @@ func TestUserSessionIDsDoNotPointAtNewSessionsAfterDeletion(t *testing.T) {
 	// When the old row is removed and the Owner creates and reopens a new Session.
 	execBotSQL(t, conn, `DELETE FROM sessions WHERE id = 99`)
 	q := sqlc.New(conn)
-	params := sqlc.EnsureEmptySessionParams{BotID: "default", ChannelKey: "chat:new", CreatedAt: 2}
+	params := sqlc.EnsureEmptySessionParams{UserID: "owner", BotID: "default", ChannelKey: "chat:new", CreatedAt: 2}
 	first, err := q.EnsureEmptySession(t.Context(), params)
 	if err != nil {
 		t.Fatal(err)

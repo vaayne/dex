@@ -192,7 +192,7 @@ func TestUserCannotDeleteDefaultSelfAndBusyBots(t *testing.T) {
 	}
 
 	// Given a bot with a pending input in any conversation, then the tool refuses to ask.
-	busySession, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "coder", ChannelKey: "chat:busy", CreatedAt: 1})
+	busySession, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{UserID: "owner", BotID: "coder", ChannelKey: "chat:busy", CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestUserCannotDeleteBotThatBecameBusyAfterQuestion(t *testing.T) {
 	q := askDelete(t, r, source)
 
 	// When the bot gets a running input before the owner approves.
-	busySession, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "coder", ChannelKey: "chat:busy", CreatedAt: 1})
+	busySession, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{UserID: "owner", BotID: "coder", ChannelKey: "chat:busy", CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 	} {
 		next++
 		t.Run(fmt.Sprintf("%s %s owner=%s change=%v", c.key, c.origin, c.owner, c.change), func(t *testing.T) {
-			conv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: c.key, CreatedAt: 1})
+			conv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: c.key, CreatedAt: 1})
 			if err != nil {
 				t.Fatal(err)
 			}

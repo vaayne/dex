@@ -12,7 +12,6 @@ import (
 	"github.com/vaayne/dex/internal/upload"
 )
 
-type accountKey struct{}
 type streamCheckKey struct{}
 type accountTokenKey struct{}
 
@@ -78,7 +77,8 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			writeError(w, http.StatusForbidden, "admin required")
 			return
 		}
-		ctx := context.WithValue(r.Context(), accountKey{}, user)
+		identity := requestIdentity{id: user.ID, role: user.Role, defaultBotID: user.DefaultBotID, enrolled: true}
+		ctx := context.WithValue(r.Context(), identityKey{}, identity)
 		if pattern == "POST /api/session/recovery-code" {
 			ctx = context.WithValue(ctx, accountTokenKey{}, token)
 		}
@@ -93,7 +93,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 }
 
 func (h *handler) ListUsers(ctx context.Context, _ api.ListUsersRequestObject) (api.ListUsersResponseObject, error) {
-	if ctx.Value(accountKey{}) == nil {
+	if user := requester(ctx); !user.enrolled || user.role != "admin" {
 		return api.ListUsers403JSONResponse{}, nil
 	}
 	q := sqlc.New(h.AccountDB)
@@ -123,11 +123,11 @@ func (h *handler) ListUsers(ctx context.Context, _ api.ListUsersRequestObject) (
 }
 
 func (h *handler) CreateUser(ctx context.Context, req api.CreateUserRequestObject) (api.CreateUserResponseObject, error) {
-	actor, ok := ctx.Value(accountKey{}).(sqlc.AuthenticateUserRow)
-	if !ok || req.Body == nil {
+	actor := requester(ctx)
+	if !actor.enrolled || actor.role != "admin" || req.Body == nil {
 		return api.CreateUser403JSONResponse{}, nil
 	}
-	code, err := account.Create(ctx, h.AccountDB, actor.ID, req.Body.Name, string(req.Body.Role))
+	code, err := account.Create(ctx, h.AccountDB, actor.id, req.Body.Name, string(req.Body.Role))
 	if errors.Is(err, account.ErrDenied) {
 		return api.CreateUser403JSONResponse{}, nil
 	}
@@ -182,11 +182,11 @@ func (h *handler) RecoverAccount(ctx context.Context, req api.RecoverAccountRequ
 }
 
 func (h *handler) SetUserGrant(ctx context.Context, req api.SetUserGrantRequestObject) (api.SetUserGrantResponseObject, error) {
-	actor, ok := ctx.Value(accountKey{}).(sqlc.AuthenticateUserRow)
-	if !ok || req.Body == nil {
+	actor := requester(ctx)
+	if !actor.enrolled || actor.role != "admin" || req.Body == nil {
 		return api.SetUserGrant403JSONResponse{}, nil
 	}
-	g := account.Grant{Actor: actor.ID, User: req.Body.UserId, Kind: string(req.Body.Kind), ID: req.Body.ResourceId}
+	g := account.Grant{Actor: actor.id, User: req.Body.UserId, Kind: string(req.Body.Kind), ID: req.Body.ResourceId}
 	if err := g.Set(ctx, h.AccountDB, req.Body.Allow); errors.Is(err, account.ErrRunnerCleanup) {
 		return api.SetUserGrant409JSONResponse{Error: err.Error()}, nil
 	} else if errors.Is(err, account.ErrDenied) {

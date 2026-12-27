@@ -147,7 +147,8 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 
 func (l *Ledger) wakeMain(ctx context.Context, t sqlc.Task, reason, key, body string, now int64) error {
 	mainConv, err := l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: t.AssigneeBotID, ChannelKey: "main", Title: "", CreatedAt: now,
+		UserID: t.UserID,
+		BotID:  t.AssigneeBotID, ChannelKey: "main", Title: "", CreatedAt: now,
 	})
 	if err != nil {
 		return err

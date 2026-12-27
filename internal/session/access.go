@@ -88,7 +88,11 @@ func checkLiveToolInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session,
 	if source.ChannelRevoked != 0 {
 		return ErrChannelUnauthorized
 	}
-	if err := db.RequireBotExists(ctx, q, conv.BotID); err != nil {
+	_, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: conv.UserID, BotID: conv.BotID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
 		return err
 	}
 	return checkRunScope(ctx, q, conv, source)

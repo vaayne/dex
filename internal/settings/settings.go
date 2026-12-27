@@ -89,19 +89,18 @@ type Service struct {
 	Previews *preview.Service
 	Changes  *change.Broker // Set before use.
 
-	promptUser string
-	db         *sql.DB
-	q          *sqlc.Queries
-	catalog    *engine.Catalog
-	bots       *engine.Bots
-	envs       *runner.Manager
+	db      *sql.DB
+	q       *sqlc.Queries
+	catalog *engine.Catalog
+	bots    *engine.Bots
+	envs    *runner.Manager
 	// Serializes provider save and apply. Bot and channel changes have their own lock.
 	mu sync.Mutex
 }
 
 // New returns the global settings service.
 func New(conn *sql.DB, catalog *engine.Catalog, bots *engine.Bots, envs *runner.Manager) *Service {
-	return &Service{promptUser: "owner", db: conn, q: sqlc.New(conn), catalog: catalog, bots: bots, envs: envs}
+	return &Service{db: conn, q: sqlc.New(conn), catalog: catalog, bots: bots, envs: envs}
 }
 
 // Get returns all settings. It asks the runtime which providers exist.

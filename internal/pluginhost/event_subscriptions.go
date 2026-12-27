@@ -79,7 +79,7 @@ func (s *Service) subscriptionView(ctx context.Context, row sqlc.EventSubscripti
 		view.LastRun = new(row.LastRun.Int64)
 	}
 	view.LastError = optionalText(row.LastError)
-	conv, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: row.BotID, ChannelKey: "event:" + row.ID})
+	conv, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: row.BotID, ChannelKey: "event:" + row.ID})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return view, err
 	}
@@ -345,7 +345,8 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			}
 		}
 		if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-			BotID: botID, ChannelKey: "event:" + id, Title: settings.Name, CreatedAt: s.now().UnixMilli(),
+			UserID: "owner",
+			BotID:  botID, ChannelKey: "event:" + id, Title: settings.Name, CreatedAt: s.now().UnixMilli(),
 		}); err != nil {
 			return out, err
 		}
@@ -368,7 +369,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		}
 	}
 	if target.Valid {
-		if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: target.String, ChannelKey: db.EventChannel(id, botID, target.String), Title: settings.Name, CreatedAt: s.now().UnixMilli()}); err != nil {
+		if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: target.String, ChannelKey: db.EventChannel(id, botID, target.String), Title: settings.Name, CreatedAt: s.now().UnixMilli()}); err != nil {
 			return out, err
 		}
 	}
@@ -562,5 +563,5 @@ func (s *Service) EventSubscriptionSession(ctx context.Context, id string) (api.
 }
 
 func (s *Service) deliverySession(ctx context.Context, row sqlc.EventSubscription) (sqlc.Session, error) {
-	return s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: row.NotifyBotID.String, ChannelKey: db.EventChannel(row.ID, row.BotID, row.NotifyBotID.String)})
+	return s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: row.NotifyBotID.String, ChannelKey: db.EventChannel(row.ID, row.BotID, row.NotifyBotID.String)})
 }

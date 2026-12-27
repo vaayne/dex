@@ -16,7 +16,7 @@ func TestUserMainQueuesIndependentSessionInput(t *testing.T) {
 	r := startNative(t, "echo")
 	parent, call := taskParent(t, r)
 	ctx := t.Context()
-	target, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "chat:standalone"})
+	target, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: "chat:standalone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestUserCannotSendOrControlRetiredTaskDeliveryAsChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordinary, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "chat:linked-only"})
+	ordinary, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: "chat:linked-only"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestUserIndependentRequestCannotReportToTargetsMain(t *testing.T) {
 	r := startNative(t, "echo")
 	ctx := t.Context()
 	_, main := taskParent(t, r)
-	target, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "chat:report-target"})
+	target, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: "bot", ChannelKey: "chat:report-target"})
 	if err != nil {
 		t.Fatal(err)
 	}
