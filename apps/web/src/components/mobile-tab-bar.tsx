@@ -11,13 +11,22 @@ const tabs = [
   { to: "/settings", label: "Settings", icon: Settings, prefetch: () => prefetchSettings() },
 ] as const;
 
-export function MobileTabBar({ attention, providerErrors }: { attention: number; providerErrors: number }) {
+export function MobileTabBar({
+  attention,
+  providerErrors,
+  hostControls,
+}: {
+  attention: number;
+  providerErrors: number;
+  hostControls: boolean;
+}) {
   const badge = formatTabBadge(attention);
+  const visible = hostControls ? tabs : tabs.filter(({ to }) => to === "/bots" || to === "/settings");
 
   return (
     <nav aria-label="Primary navigation" className="dex-mobile-tabbar shrink-0 border-t border-border/80">
-      <div className="grid min-h-14 grid-cols-4 items-center gap-1 px-2">
-        {tabs.map(({ to, label, icon: Icon, prefetch }) => (
+      <div className="grid min-h-14 grid-flow-col auto-cols-fr items-center gap-1 px-2">
+        {visible.map(({ to, label, icon: Icon, prefetch }) => (
           <Link
             key={to}
             to={to}

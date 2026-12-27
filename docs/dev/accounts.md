@@ -71,7 +71,17 @@ An owner can use a resource without a grant. The owner must first permit
 sharing. An administrator can then grant use to a specific user. An
 administrator cannot read another user's Main or uploads through this role.
 The user keeps read access to their own history after revocation or Bot
-archive. The server checks execution access separately. An assigned Runner
+archive. The Web client refreshes the session every five seconds while
+visible. A revoked Bot opens in read-only mode. The server checks the
+account and token before it releases each chunk of a transcript, including
+snapshots, updates and heartbeats. Disabling an account or revoking its
+token stops further delivery.
+
+The account chat hides host controls, file selection and new sessions.
+The sidebar and mobile tabs omit the host Board, Artifacts and Integrations.
+The scoped upload and Task APIs remain available.
+
+The server checks execution access separately. An assigned Runner
 is unavailable to its owner. Revocation places the Runner in quarantine.
 The [database guards](../../internal/db/migrations/20261227034824_account_guards.sql)
 quarantine the Runner in the same statement that revokes the grant.

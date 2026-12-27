@@ -42,6 +42,13 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 		t.Fatal("legacy app opened accounts")
 	}
 	cfg.AccountMode = true
+	webDir := t.TempDir()
+	for _, page := range []string{"bots", "settings", "integrations", "artifacts"} {
+		if err := os.WriteFile(filepath.Join(webDir, page), []byte(page), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg.WebHandler = http.FileServerFS(os.DirFS(webDir))
 	instance, err := app.Start(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +60,10 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 		key, path string
 		status    int
 	}{
+		{token, "/bots", http.StatusOK},
+		{token, "/settings", http.StatusOK},
+		{token, "/integrations", http.StatusNotFound},
+		{token, "/artifacts", http.StatusNotFound},
 		{"legacy", "/api/bots", http.StatusUnauthorized},
 		{token, "/api/bots", http.StatusOK},
 		{token, "/api/settings/users", http.StatusOK},

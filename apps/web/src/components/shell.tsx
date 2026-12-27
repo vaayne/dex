@@ -141,12 +141,14 @@ function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   const navigation = useNavigationModel();
 
   useEffect(() => {
+    if (!navigation.hostControls) return;
+
     return scheduleWorkspaceWarmup(queryClient, {
       preloadRoutes: () => {
         void preloadCoreRoutes();
       },
     });
-  }, []);
+  }, [navigation.hostControls]);
 
   return (
     <NavigationContext.Provider value={navigation}>
@@ -248,9 +250,9 @@ function useSoftKeyboardOpen(phone: boolean) {
 }
 
 function FullShell({ thinShell }: { thinShell: boolean }) {
-  useChangeStream();
   useSystemTheme(thinShell);
-  const { model, attention: attentionCount, errors } = useNavigation();
+  const { model, attention: attentionCount, errors, hostControls } = useNavigation();
+  useChangeStream(hostControls);
   const attention = attentionCount > 0;
   const statuses = new Map(model.bots.map((bot) => [bot.id, bot.status]));
 
@@ -369,6 +371,8 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       return;
     }
 
+    if (!hostControls && command !== "settings" && command !== "toggle-sidebar") return;
+
     switch (command) {
       case "help":
         setHelpOpen(true);
@@ -471,7 +475,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
     const targetBot = share.botId ?? routeBot ?? lastBot ?? "default";
-    putMainSessionDraft(targetBot, share.text, share.files);
+    putMainSessionDraft(targetBot, share.text, hostControls ? share.files : []);
     const targetHref = sessionRoute(targetBot, "main");
 
     if (location.href !== targetHref) void router.navigate({ href: targetHref });
@@ -696,7 +700,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             </BotContext.Provider>
           </main>
           {phone && tabRoot && overlays === 0 && !keyboardOpen ? (
-            <MobileTabBar attention={attentionCount} providerErrors={errors} />
+            <MobileTabBar hostControls={hostControls} attention={attentionCount} providerErrors={errors} />
           ) : null}
         </div>
       </div>

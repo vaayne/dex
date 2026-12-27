@@ -334,18 +334,22 @@ function Session({
   if (waitingSession !== nextWaiting) setWaitingSession(nextWaiting);
 
   const isAutomation = confirmedSession?.channel === "automation";
-  const eventSession = readOnly || isEventSession(confirmedSession);
+  const health = useQuery(getHealthOptions());
+  const accountMode = health.data?.manageUsers !== undefined;
+  const hostControls = health.isSuccess && !accountMode;
+  const historyOnly = accountMode ? (confirmedSession?.readOnly ?? readOnly) : readOnly;
+  const eventSession = historyOnly || isEventSession(confirmedSession);
 
-  useMarkSeen(botId, sessionId, !eventSession);
+  useMarkSeen(botId, sessionId, hostControls && !eventSession);
 
   const refetchSession = session.refetch;
 
-  // The live stream carries native events only. The question changes in the control store when its answer
-  // ends (pushed by change-stream), so keep a light 5s foreground fallback while an answer waits.
+  // Native events contain neither grant changes nor the end of an answered question.
+  // Refresh the existing session while visible, including after a grant is restored.
   const answerWaiting = confirmedSession?.question?.status === "answered";
 
   useEffect(() => {
-    if (!answerWaiting || !visible || eventSession) return;
+    if (!visible || (!accountMode && (!answerWaiting || eventSession))) return;
 
     const poll = () => {
       if (!document.hidden) void refetchSession({ cancelRefetch: false });
@@ -358,17 +362,16 @@ function Session({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [answerWaiting, eventSession, refetchSession, visible]);
+  }, [accountMode, answerWaiting, eventSession, refetchSession, visible]);
 
   const sessions = useQuery({
     ...listSessionsOptions({ path: { botId } }),
-    enabled: hasSession,
+    enabled: hostControls && hasSession,
   });
 
   // Main stops only the run that it shows. Stop never reaches child sessions.
   const isMain = main || confirmedSession?.main === true;
 
-  const health = useQuery(getHealthOptions());
   const memory = health.data?.dataDir ? `${health.data.dataDir}/memory` : undefined;
   const draftState = useComposerDraft(main ? undefined : sessionId);
   const draft = draftState.text;
@@ -399,7 +402,7 @@ function Session({
   const applyDraft = useEffectEvent((text: string, sharedFiles: File[]) => {
     if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));
 
-    if (sharedFiles.length) files.add(sharedFiles);
+    if (hostControls && sharedFiles.length) files.add(sharedFiles);
   });
 
   useEffect(() => {
@@ -666,7 +669,7 @@ function Session({
     id: string;
   } | null>(null);
 
-  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
+  const runners = useQuery({ ...listBotRunnersOptions({ path: { botId } }), enabled: hostControls });
   const runnerList = useMemo(() => runners.data?.runners ?? [], [runners.data?.runners]);
 
   const runnerNames = useMemo(() => new Map(runnerList.map((env) => [env.id, env.name])), [runnerList]);
@@ -854,7 +857,7 @@ function Session({
     setJump(false);
 
     try {
-      await sendText(text, files.ready, undefined, mode, false, attempt, () => {
+      await sendText(text, hostControls ? files.ready : [], undefined, mode, false, attempt, () => {
         started = true;
       });
     } catch (cause) {
@@ -1090,7 +1093,7 @@ function Session({
             ))}
           </div>
         ) : null}
-        {confirmedSession ? (
+        {hostControls && confirmedSession ? (
           <SessionMonitors sessionId={confirmedSession.id} visible={visible} ready={connection === "ready"} />
         ) : null}
         {openQuestion ? (
@@ -1131,7 +1134,7 @@ function Session({
             confirmedSession ? (
               <>
                 <SessionModel session={confirmedSession} settings={settings} />
-                {health.data?.manageUsers === undefined ? (
+                {hostControls ? (
                   <SessionLocation
                     session={confirmedSession}
                     settings={settings}
@@ -1143,30 +1146,32 @@ function Session({
                     onOpenChange={setLocationOpen}
                   />
                 ) : null}
-                <ContextRing
-                  usage={contextUsage}
-                  botId={botId}
-                  sessionId={sessionId}
-                  modelName={(model.ok ? model : fallback).label}
-                  provider={providerKind(
-                    model.ok || !fallback.ok
-                      ? provider
-                      : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
-                  )}
-                  compacting={compacting}
-                  compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
-                  onCompact={
-                    canCompact && !empty && !running && !pending && !compacting
-                      ? async () => {
-                          await compactCommand.run("");
-                        }
-                      : undefined
-                  }
-                />
+                {hostControls ? (
+                  <ContextRing
+                    usage={contextUsage}
+                    botId={botId}
+                    sessionId={sessionId}
+                    modelName={(model.ok ? model : fallback).label}
+                    provider={providerKind(
+                      model.ok || !fallback.ok
+                        ? provider
+                        : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
+                    )}
+                    compacting={compacting}
+                    compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
+                    onCompact={
+                      canCompact && !empty && !running && !pending && !compacting
+                        ? async () => {
+                            await compactCommand.run("");
+                          }
+                        : undefined
+                    }
+                  />
+                ) : null}
               </>
             ) : null
           }
-          commands={commands}
+          commands={hostControls ? commands : []}
           fix={
             modelReady ? (
               runnerBlock && !settingsPending ? (
@@ -1198,7 +1203,7 @@ function Session({
               </Link>
             )
           }
-          files={files}
+          files={hostControls ? files : undefined}
           running={running}
           queueOnly={!canSteer}
           stoppable={stoppable}
@@ -1303,8 +1308,8 @@ function Session({
               canRetry={canWrite && !isCli && !reason && !pending}
               memory={memory}
               runners={runnerNames}
-              queuedActions={canWrite ? queuedActions : undefined}
-              messageActions={canWrite ? messageActions : undefined}
+              queuedActions={hostControls && canWrite ? queuedActions : undefined}
+              messageActions={hostControls && canWrite ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
@@ -1356,7 +1361,9 @@ function Session({
                   )}
                 >
                   {eventSession && displayedItems.length === 0 && connection === "ready" ? (
-                    <p className="text-sm text-muted-foreground">No Event Session activity yet.</p>
+                    <p className="text-sm text-muted-foreground">
+                      {main ? "No messages yet." : "No Event Session activity yet."}
+                    </p>
                   ) : null}
                   {transcript}
                 </div>
@@ -1383,6 +1390,14 @@ function Session({
                 </div>
               ) : null}
             </div>
+            {accountMode && historyOnly ? (
+              <p
+                role="status"
+                className="shrink-0 border-t px-4 py-3 text-center text-sm text-muted-foreground"
+              >
+                Read only. You can still view your conversation.
+              </p>
+            ) : null}
             {hasSession && !eventSession ? (
               <div
                 className={cn(

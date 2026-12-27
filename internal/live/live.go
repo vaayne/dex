@@ -412,6 +412,26 @@ func (h *Hub) History(ctx context.Context, botID string, sessionID, before int64
 	return h.bots.History(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, before, limit)
 }
 
+// Check the identity after the pipe unblocks. A snapshot can span several
+// HTTP writes, and the caller can lose access while waiting for the next one.
+type transcriptReader struct {
+	*streamReader
+	ctx    context.Context
+	verify func(context.Context) error
+}
+
+func (r *transcriptReader) Read(p []byte) (int, error) {
+	n, err := r.PipeReader.Read(p)
+	if n > 0 {
+		if denied := r.verify(r.ctx); denied != nil {
+			clear(p[:n])
+			_ = r.Close()
+			return 0, denied
+		}
+	}
+	return n, err
+}
+
 // OpenTranscript streams only the native conversation. An empty archived Main
 // has no execution and must not start one to show an empty snapshot.
 func OpenTranscript(ctx context.Context, watch *engine.Watch, verify func(context.Context) error) io.ReadCloser {
@@ -442,12 +462,10 @@ func OpenTranscript(ctx context.Context, watch *engine.Watch, verify func(contex
 				}
 				err = writeEvent(writer, event)
 			case <-tick.C:
-				if err = verify(ctx); err == nil {
-					_, err = io.WriteString(writer, ": ping\n\n")
-				}
+				_, err = io.WriteString(writer, ": ping\n\n")
 			}
 		}
 		_ = writer.CloseWithError(err)
 	}()
-	return &streamReader{PipeReader: reader, cancel: cancel}
+	return &transcriptReader{streamReader: &streamReader{PipeReader: reader, cancel: cancel}, ctx: ctx, verify: verify}
 }

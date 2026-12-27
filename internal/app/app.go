@@ -190,6 +190,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			mux.Handle("GET /assets/", cfg.WebHandler)
 			mux.Handle("GET /{$}", cfg.WebHandler)
 			mux.Handle("GET /b/{botId}", cfg.WebHandler)
+			mux.Handle("GET /bots", cfg.WebHandler)
+			mux.Handle("GET /settings", cfg.WebHandler)
 			mux.Handle("GET /settings/providers", cfg.WebHandler)
 			mux.Handle("GET /settings/runners", cfg.WebHandler)
 			mux.Handle("GET /settings/prompts", cfg.WebHandler)

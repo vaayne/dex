@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import {
   getBotOptions,
+  getHealthQueryKey,
   getMainSessionOptions,
   getSessionOptions,
   getSettingsOptions,
@@ -180,6 +181,7 @@ test("the desktop Web header opens the uniform Session Switcher and keeps tools 
     settings: {},
   };
 
+  client.setQueryData(getHealthQueryKey(), { status: "ok" });
   client.setQueryData(listBotsOptions().queryKey, { bots: [fixture] });
   client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, fixture);
   client.setQueryData(getSettingsOptions().queryKey, {

@@ -34,7 +34,13 @@ const globalPages = [
 export function useSettingsPages() {
   const health = useQuery(getHealthOptions());
 
-  return globalPages.filter((page) => page.to !== "/settings/users" || health.data?.manageUsers === true);
+  return globalPages.filter((page) => {
+    if (page.to === "/settings/users") return health.data?.manageUsers === true;
+
+    if (page.to === "/settings/about") return health.isSuccess && health.data.manageUsers === undefined;
+
+    return true;
+  });
 }
 
 type GlobalPage = (typeof globalPages)[number]["to"];

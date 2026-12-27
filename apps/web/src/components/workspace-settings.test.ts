@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { NavigationContext, useNavigationModel } from "../lib/navigation-model";
+import { getHealthQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { Sidebar } from "./sidebar";
 import { applyNativeShellClass, isNativeMac, isNativeMobile, isNativeWorkspace } from "../lib/native-host";
 import { getWorkspaceInfo, WorkspaceSettings } from "./workspace-settings";
@@ -98,8 +99,10 @@ test("handles startup without browser globals", () => {
   expect(applyNativeShellClass()).toBe(false);
 });
 
-async function renderSidebar() {
+async function renderSidebar(manageUsers?: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+
+  client.setQueryData(getHealthQueryKey(), { status: "ok", manageUsers });
 
   const router = createRouter({
     routeTree: createRootRoute({
@@ -179,3 +182,12 @@ test.each(["Mozilla/5.0", "Mozilla/5.0 DexWorkspace/10"])(
     expect(renderToStaticMarkup(createElement(WorkspaceSettings))).toBe("");
   },
 );
+
+test.each([true, false])("account sidebar hides host routes for manageUsers=%s", async (manageUsers) => {
+  const sidebar = await renderSidebar(manageUsers);
+
+  expect(sidebar).toContain('aria-label="Bots"');
+  expect(sidebar).toContain('aria-label="Settings"');
+  expect(sidebar).not.toContain('aria-label="Workspace"');
+  expect(sidebar).not.toContain('aria-label="Search bots and sessions"');
+});
