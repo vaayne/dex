@@ -30,6 +30,7 @@ import (
 const (
 	artifactPreviewUA = "DexHtmlPreview/1"
 	artifactViewerUA  = "DexArtifactViewer/1"
+	nativeNavUA       = "DexNativeNav/1"
 )
 
 // Options returns the NSGo registration for the workspace view.
@@ -510,6 +511,7 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 		agent = "DexWorkspace/1 DexPlatform/iOS"
 	}
 	agent += " DexShell/2"
+	agent += " " + nativeNavUA
 	if preview {
 		agent += " " + artifactPreviewUA
 	}

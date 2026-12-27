@@ -67,10 +67,18 @@ const manualReads = new WeakSet<Query>();
 const Quotas = createContext<{
   items: Item[];
   summary: Summary;
-  open: (el: HTMLElement) => void;
+  open: (el: HTMLElement | null) => void;
   now: number;
   setVisible: (el: HTMLElement, shown: boolean) => void;
 } | null>(null);
+
+export function useOpenQuota() {
+  const ctx = useContext(Quotas);
+
+  return () => {
+    ctx?.open(null);
+  };
+}
 
 const Current = createContext<(id?: string) => void>(() => {});
 

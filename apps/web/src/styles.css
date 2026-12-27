@@ -298,6 +298,25 @@ body,
     .dex-session-rail {
     border-left-width: 1px;
   }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-shell[data-native-nav="true"] {
+    --dex-shell-inset: 0px;
+    gap: 0;
+    padding: 0;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"]
+    .dex-main-pane {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="true"]
+    .dex-pane-titlebar {
+    height: max(36px, calc(var(--dex-titlebar-height) - 12px));
+  }
 }
 
 @layer components {
