@@ -1,0 +1,77 @@
+name: Apple package probe
+
+on:
+  push:
+    branches: [ci/apple-linux-2214]
+    paths: [.github/workflows/apple-package-probe.yml]
+
+permissions: {}
+
+jobs:
+  original:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Verify and extract the public NSGo release
+        run: |
+          url=https://github.com/vaayne/dex/releases/download/v0.37.0
+          curl -fsSL "$url/dex-0.37.0-macos-arm64.dmg" -o Dex.dmg
+          echo '1563cbf9841ae37d5a7b79a3ce5e2c0a151971e2195b92f68d19f3f4781e2fe2  Dex.dmg' | shasum -a 256 -c -
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" Dex.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          codesign --verify --deep --strict "$mount/Dex.app"
+          lipo "$mount/Dex.app/Contents/MacOS/Dex" -verify_arch arm64
+          COPYFILE_DISABLE=1 tar -cf original.tar -C "$mount" Dex.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: original
+          path: original.tar
+          retention-days: 1
+
+  compare:
+    needs: original
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: original
+      - name: Extract the app and install only the pinned signer
+        run: |
+          tar -xf original.tar
+          url=https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0
+          curl -fsSL "$url/apple-codesign-0.29.0-aarch64-unknown-linux-musl.tar.gz" -o signer.tar.gz
+          echo '4af92c87ddf52f5f2d1258a3b4e56c7dcb8f1b2468df744976c5f139e031961f  signer.tar.gz' | sha256sum -c -
+          tar -xf signer.tar.gz --strip-components=1 --wildcards '*/rcodesign'
+          echo "RCODESIGN_PATH=$PWD/rcodesign" >> "$GITHUB_ENV"
+      - name: Repackage a copy without setup, SDK, stripping or DMG creation
+        uses: ShintoKosei/macos-cross-action/actions/package@9d7f6deea0c14e351fa452d31274741a79d7600a
+        with:
+          app-name: Dex
+          bundle-id: io.recally.dex
+          app-bundle: Dex.app
+          strip-symbols: "false"
+          build-dmg: "false"
+          output-dir: comparison
+      - name: Compare the input, signatures, links and update metadata even after a partial signing failure
+        if: ${{ !cancelled() }}
+        run: |
+          tar -df original.tar
+          test -d comparison/Dex.app
+          diff -qr --no-dereference Dex.app comparison/Dex.app || test "$?" = 1
+          for root in Dex.app comparison/Dex.app; do
+            (cd "$root" && find . -printf '%m %y %p %l\n' | sort) > "$root.list"
+            grep ' l ' "$root.list" || echo "No symbolic links in $root"
+            sha256sum "$root/Contents/MacOS/Dex"
+          done
+          cmp Dex.app/Contents/Info.plist comparison/Dex.app/Contents/Info.plist
+          python3 - <<'PY'
+          import plistlib
+          with open("Dex.app/Contents/Info.plist", "rb") as f:
+              info = plistlib.load(f)
+          assert info["CFBundleIdentifier"] == "io.recally.dex"
+          assert info["SUPublicEDKey"]
+          print("The app retains the Sparkle public key.")
+          PY
+          diff -u Dex.app.list comparison/Dex.app.list
