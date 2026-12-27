@@ -21,16 +21,16 @@ import (
 func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	root := t.TempDir()
+	admin, err := account.Initialize(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Open(ctx, filepath.Join(root, "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	admin, err := account.Initialize(ctx, conn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
 	sessions := account.NewChats(conn, root)
 	defer sessions.Close(ctx)
 	srv := httptest.NewServer(server.New(server.Config{AccountDB: conn, AccountChat: sessions.For, Token: "legacy"}))
@@ -51,7 +51,8 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 		}
 		defer res.Body.Close()
 		if res.StatusCode != want {
-			t.Fatalf("%s %s: %d", method, path, res.StatusCode)
+			t.Errorf("%s %s: got %d, want %d", method, path, res.StatusCode, want)
+			return
 		}
 		if out != nil {
 			if err = json.UnmarshalRead(res.Body, out); err != nil {
@@ -205,18 +206,30 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	if shared.ReadOnly == nil || !*shared.ReadOnly {
 		t.Fatal("old grant recovered after sharing again")
 	}
-	// The authenticated role and suspension must change without reissuing the token.
+	// Credentials issued before an access change must no longer work.
+	var proof struct {
+		RecoveryCode string `json:"recoveryCode"`
+	}
+	call(created.Token, http.MethodPost, "/api/session/recovery-code", "", http.StatusOK, &proof)
+	recovery := fmt.Sprintf(`{"recoveryCode":%q}`, proof.RecoveryCode)
 	access := path + "/" + member.ID
 	call(created.Token, http.MethodPatch, access, `{"role":"admin"}`, http.StatusForbidden, nil)
 	call(admin, http.MethodPatch, access, `{"role":"admin"}`, http.StatusNoContent, nil)
-	call(created.Token, http.MethodGet, path, "", http.StatusOK, nil)
+	call(created.Token, http.MethodGet, path, "", http.StatusUnauthorized, nil)
 	call(admin, http.MethodPatch, access, `{"disabled":true}`, http.StatusNoContent, nil)
+	call("", http.MethodPost, "/api/recover", recovery, http.StatusForbidden, nil)
 	call(created.Token, http.MethodGet, "/api/bots", "", http.StatusUnauthorized, nil)
 	call(admin, http.MethodPatch, access, `{"role":"user"}`, http.StatusNoContent, nil)
 	call(created.Token, http.MethodGet, "/api/bots", "", http.StatusUnauthorized, nil)
 	call(admin, http.MethodPatch, access, `{"disabled":false}`, http.StatusNoContent, nil)
-	call(created.Token, http.MethodGet, path, "", http.StatusForbidden, nil)
-	call(created.Token, http.MethodGet, "/api/bots", "", http.StatusOK, nil)
+	call(created.Token, http.MethodGet, "/api/bots", "", http.StatusUnauthorized, nil)
+	var replacement struct {
+		Token string `json:"token"`
+	}
+	call("", http.MethodPost, "/api/recover", recovery, http.StatusOK, &replacement)
+	call("", http.MethodPost, "/api/recover", recovery, http.StatusForbidden, nil)
+	call(replacement.Token, http.MethodGet, "/api/bots", "", http.StatusOK, nil)
+	call(replacement.Token, http.MethodGet, path, "", http.StatusForbidden, nil)
 	for _, blocked := range []string{"/api/settings/preview", "/api/automations", "/api/../api/bots", "/install-machine.sh", "/hooks/events/a"} {
 		call(admin, http.MethodGet, blocked, "", http.StatusForbidden, nil)
 	}

@@ -175,6 +175,7 @@ const authenticateUser = `-- name: AuthenticateUser :one
 SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t
 JOIN users u ON u.id=t.user_id
 WHERE t.digest=? AND t.revoked_at IS NULL AND u.disabled_at IS NULL
+AND t.auth_epoch=u.auth_epoch AND (t.expires_at IS NULL OR t.expires_at>unixepoch('subsec')*1000)
 `
 
 type AuthenticateUserRow struct {
@@ -197,11 +198,12 @@ func (q *Queries) AuthenticateUser(ctx context.Context, digest []byte) (Authenti
 }
 
 const changeUserAccess = `-- name: ChangeUserAccess :execrows
-UPDATE users SET role=coalesce(?1,role),
+UPDATE users SET auth_epoch=auth_epoch+1,role=coalesce(?1,role),
  disabled_at=CASE WHEN CAST(?2 AS INTEGER)=1 THEN ?3 WHEN CAST(?2 AS INTEGER)=0 THEN NULL ELSE disabled_at END
 WHERE users.id=?4 AND EXISTS (
     SELECT 1 FROM users actor WHERE actor.id=?5 AND actor.role='admin' AND actor.disabled_at IS NULL
-) AND (role<>'admin' OR disabled_at IS NOT NULL OR EXISTS (
+) AND (role<>'admin' OR disabled_at IS NOT NULL
+    OR (CAST(?2 AS INTEGER)=0 OR ?1='admin') OR EXISTS (
     SELECT 1 FROM users other WHERE other.id<>?4 AND other.role='admin' AND other.disabled_at IS NULL
 ))
 `
@@ -273,7 +275,10 @@ func (q *Queries) ChatProviders(ctx context.Context, userID string) ([]ChatProvi
 }
 
 const consumeClaim = `-- name: ConsumeClaim :one
-DELETE FROM account_claims WHERE digest=? AND expires_at>?
+DELETE FROM account_claims WHERE digest=? AND expires_at>? AND EXISTS (
+    SELECT 1 FROM users WHERE id=account_claims.issued_by AND role='admin'
+    AND disabled_at IS NULL AND users.auth_epoch=account_claims.auth_epoch
+)
 RETURNING name,role,issued_by
 `
 
@@ -293,6 +298,25 @@ func (q *Queries) ConsumeClaim(ctx context.Context, arg ConsumeClaimParams) (Con
 	var i ConsumeClaimRow
 	err := row.Scan(&i.Name, &i.Role, &i.IssuedBy)
 	return i, err
+}
+
+const consumeRecoveryCode = `-- name: ConsumeRecoveryCode :one
+DELETE FROM account_recovery
+WHERE digest=? AND expires_at>? AND EXISTS (
+    SELECT 1 FROM users WHERE id=account_recovery.user_id AND disabled_at IS NULL
+) RETURNING user_id
+`
+
+type ConsumeRecoveryCodeParams struct {
+	Digest    []byte `json:"digest"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+func (q *Queries) ConsumeRecoveryCode(ctx context.Context, arg ConsumeRecoveryCodeParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, consumeRecoveryCode, arg.Digest, arg.ExpiresAt)
+	var user_id string
+	err := row.Scan(&user_id)
+	return user_id, err
 }
 
 const createAccount = `-- name: CreateAccount :execrows
@@ -717,9 +741,18 @@ func (q *Queries) HistoryWorkspace(ctx context.Context, arg HistoryWorkspacePara
 	return runtime_id, err
 }
 
+const invalidateAccountLogin = `-- name: InvalidateAccountLogin :exec
+UPDATE users SET auth_epoch=auth_epoch+1 WHERE id=?
+`
+
+func (q *Queries) InvalidateAccountLogin(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, invalidateAccountLogin, id)
+	return err
+}
+
 const legacyAccessAllowed = `-- name: LegacyAccessAllowed :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM enrolled_accounts)
+    AND NOT EXISTS(SELECT 1 FROM account_enrollment)
 `
 
 func (q *Queries) LegacyAccessAllowed(ctx context.Context) (sql.NullBool, error) {
@@ -1036,6 +1069,22 @@ func (q *Queries) SaveMainModel(ctx context.Context, arg SaveMainModelParams) (i
 	return result.RowsAffected()
 }
 
+const saveRecoveryCode = `-- name: SaveRecoveryCode :exec
+INSERT INTO account_recovery(user_id,digest,expires_at) VALUES(?,?,?)
+ON CONFLICT(user_id) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at
+`
+
+type SaveRecoveryCodeParams struct {
+	UserID    string `json:"user_id"`
+	Digest    []byte `json:"digest"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+func (q *Queries) SaveRecoveryCode(ctx context.Context, arg SaveRecoveryCodeParams) error {
+	_, err := q.db.ExecContext(ctx, saveRecoveryCode, arg.UserID, arg.Digest, arg.ExpiresAt)
+	return err
+}
+
 const shareBot = `-- name: ShareBot :execrows
 UPDATE bots SET shareable=? WHERE id=? AND owner_id=? AND deleted_at IS NULL
 `
@@ -1091,12 +1140,12 @@ func (q *Queries) ShareRunner(ctx context.Context, arg ShareRunnerParams) (int64
 }
 
 const storeClaim = `-- name: StoreClaim :execrows
-INSERT INTO account_claims(digest,name,role,issued_by,expires_at)
-SELECT ?1,?2,?3,?4,?5
-WHERE EXISTS (SELECT 1 FROM users WHERE id=?4 AND role='admin' AND disabled_at IS NULL)
+INSERT INTO account_claims(digest,name,role,issued_by,expires_at,auth_epoch)
+SELECT ?1,?2,?3,users.id,?4,users.auth_epoch FROM users
+WHERE users.id=?5 AND users.role='admin' AND users.disabled_at IS NULL
 AND NOT EXISTS (SELECT 1 FROM users WHERE name=?2)
 ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role,
-    issued_by=excluded.issued_by,expires_at=excluded.expires_at
+    issued_by=excluded.issued_by,expires_at=excluded.expires_at,auth_epoch=excluded.auth_epoch
 WHERE account_claims.expires_at<=?6
 `
 
@@ -1104,8 +1153,8 @@ type StoreClaimParams struct {
 	Digest    []byte `json:"digest"`
 	Name      string `json:"name"`
 	Role      string `json:"role"`
-	ActorID   string `json:"actor_id"`
 	ExpiresAt int64  `json:"expires_at"`
+	ActorID   string `json:"actor_id"`
 	Now       int64  `json:"now"`
 }
 
@@ -1114,8 +1163,8 @@ func (q *Queries) StoreClaim(ctx context.Context, arg StoreClaimParams) (int64, 
 		arg.Digest,
 		arg.Name,
 		arg.Role,
-		arg.ActorID,
 		arg.ExpiresAt,
+		arg.ActorID,
 		arg.Now,
 	)
 	if err != nil {
@@ -1125,17 +1174,24 @@ func (q *Queries) StoreClaim(ctx context.Context, arg StoreClaimParams) (int64, 
 }
 
 const storeUserToken = `-- name: StoreUserToken :exec
-INSERT INTO user_tokens(digest,user_id,created_at) VALUES (?,?,?)
+INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,expires_at)
+SELECT ?1,id,?2,auth_epoch,?3 FROM users WHERE id=?4
 `
 
 type StoreUserTokenParams struct {
-	Digest    []byte `json:"digest"`
-	UserID    string `json:"user_id"`
-	CreatedAt int64  `json:"created_at"`
+	Digest    []byte        `json:"digest"`
+	CreatedAt int64         `json:"created_at"`
+	ExpiresAt sql.NullInt64 `json:"expires_at"`
+	UserID    string        `json:"user_id"`
 }
 
 func (q *Queries) StoreUserToken(ctx context.Context, arg StoreUserTokenParams) error {
-	_, err := q.db.ExecContext(ctx, storeUserToken, arg.Digest, arg.UserID, arg.CreatedAt)
+	_, err := q.db.ExecContext(ctx, storeUserToken,
+		arg.Digest,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+		arg.UserID,
+	)
 	return err
 }
 

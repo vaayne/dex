@@ -19,6 +19,17 @@ type AccountClaim struct {
 	Role      string `json:"role"`
 	IssuedBy  string `json:"issued_by"`
 	ExpiresAt int64  `json:"expires_at"`
+	AuthEpoch int64  `json:"auth_epoch"`
+}
+
+type AccountEnrollment struct {
+	ID int64 `json:"id"`
+}
+
+type AccountRecovery struct {
+	UserID    string `json:"user_id"`
+	Digest    []byte `json:"digest"`
+	ExpiresAt int64  `json:"expires_at"`
 }
 
 type AuditEvent struct {
@@ -200,10 +211,6 @@ type EffectivePluginTool struct {
 	BotID      string `json:"bot_id"`
 	PluginName string `json:"plugin_name"`
 	ToolName   string `json:"tool_name"`
-}
-
-type EnrolledAccount struct {
-	Active int64 `json:"active"`
 }
 
 type Event struct {
@@ -765,6 +772,7 @@ type User struct {
 	DefaultBotID string        `json:"default_bot_id"`
 	DisabledAt   sql.NullInt64 `json:"disabled_at"`
 	CreatedAt    int64         `json:"created_at"`
+	AuthEpoch    int64         `json:"auth_epoch"`
 }
 
 type UserToken struct {
@@ -772,6 +780,8 @@ type UserToken struct {
 	UserID    string        `json:"user_id"`
 	CreatedAt int64         `json:"created_at"`
 	RevokedAt sql.NullInt64 `json:"revoked_at"`
+	AuthEpoch int64         `json:"auth_epoch"`
+	ExpiresAt sql.NullInt64 `json:"expires_at"`
 }
 
 type VaultEntry struct {

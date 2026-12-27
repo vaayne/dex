@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,19 +23,12 @@ import (
 func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 	t.Parallel()
 	ctx, root := t.Context(), t.TempDir()
-	conn, err := db.Open(ctx, filepath.Join(root, "control.sqlite"))
+	token, err := account.Initialize(ctx, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := account.Initialize(ctx, conn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = account.Initialize(ctx, conn); !errors.Is(err, account.ErrDenied) {
+	if _, err = account.Initialize(ctx, root); !errors.Is(err, account.ErrDenied) {
 		t.Fatalf("second enrollment: %v", err)
-	}
-	if err = conn.Close(); err != nil {
-		t.Fatal(err)
 	}
 	cfg := app.Config{DataDir: root, Home: t.TempDir(), Token: "legacy", ToolEnv: map[string]string{}}
 	if legacy, err := app.Start(ctx, cfg); err == nil {
@@ -104,8 +98,14 @@ func TestUserEnrollmentBlocksLegacyStartupAndBackup(t *testing.T) {
 	if token, err := service.StoredToken(ctx, root); err != nil || token == "" {
 		t.Fatalf("missing original token: %v", err)
 	}
-	if _, err = account.Initialize(ctx, conn); err != nil {
+	if _, err = account.Initialize(ctx, root); err != nil {
 		t.Fatal(err)
+	}
+	if _, err = conn.ExecContext(ctx, "DELETE FROM user_tokens"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = account.Initialize(ctx, root); !errors.Is(err, account.ErrDenied) {
+		t.Fatalf("enrollment reopened after token records were removed: %v", err)
 	}
 	backup, err := sysops.BackupDatabase(ctx, conn, root, "test", time.Now())
 	if err != nil {
@@ -132,5 +132,39 @@ func TestUserEnrollmentBlocksLegacyStartupAndBackup(t *testing.T) {
 		if _, err = legacy.ExecContext(ctx, seed); err == nil || !strings.Contains(err.Error(), blocked) {
 			t.Fatalf("legacy token creation: %v", err)
 		}
+	}
+}
+
+func TestUserCannotEnrollWhileDexOwnsDataDirectory(t *testing.T) {
+	t.Parallel()
+	ctx, root := t.Context(), t.TempDir()
+	instance, err := app.Start(ctx, app.Config{
+		DataDir: root, Home: t.TempDir(), Token: "legacy", ToolEnv: map[string]string{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if instance != nil {
+			_ = instance.Close()
+		}
+	})
+	if _, err = account.Initialize(ctx, root); !errors.Is(err, syscall.EWOULDBLOCK) {
+		t.Fatalf("enrollment while Dex owns the directory: %v", err)
+	}
+	if err = instance.Close(); err != nil {
+		t.Fatal(err)
+	}
+	instance = nil
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := account.Initialize(ctx, root)
+			results <- err
+		}()
+	}
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatalf("expected one successful enrollment, got %v and %v", first, second)
 	}
 }

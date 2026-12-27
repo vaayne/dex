@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/vaayne/dex/internal/account"
@@ -37,6 +35,7 @@ import (
 	"github.com/vaayne/dex/internal/event"
 	"github.com/vaayne/dex/internal/host/loginenv"
 	"github.com/vaayne/dex/internal/host/sysops"
+	"github.com/vaayne/dex/internal/host/workspacelock"
 	"github.com/vaayne/dex/internal/live"
 	"github.com/vaayne/dex/internal/pluginhost"
 	"github.com/vaayne/dex/internal/runner"
@@ -150,25 +149,13 @@ func (a *App) SetDexOARScript(path string) {
 
 // Start restores task cancellation, applies settings, and starts business services.
 func Start(ctx context.Context, cfg Config) (_ *App, err error) {
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return nil, err
-	}
-	lock, err := os.OpenFile(filepath.Join(cfg.DataDir, ".dex.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := workspacelock.Acquire(cfg.DataDir)
 	if err != nil {
-		return nil, fmt.Errorf("open workspace lock: %w", err)
-	}
-	// The CLI and native app can select the same directory. Only one may own
-	// recovery, channel jobs, and the bot execution stores at a time.
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		closeErr := lock.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errors.Join(fmt.Errorf("workspace is already open in Dex: %s", cfg.DataDir), closeErr)
-		}
-		return nil, errors.Join(fmt.Errorf("lock workspace: %w", err), closeErr)
+		return nil, err
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, releaseWorkspaceLock(lock))
+			err = errors.Join(err, workspacelock.Release(lock))
 		}
 	}()
 	conn, err := db.Open(ctx, filepath.Join(cfg.DataDir, "control.sqlite"))
@@ -759,7 +746,7 @@ func (a *App) Cancel() { a.cancel() }
 func (a *App) Close() error {
 	if a.chats != nil {
 		a.Cancel()
-		return errors.Join(a.chats.Close(context.Background()), a.db.Close(), releaseWorkspaceLock(a.dataLock))
+		return errors.Join(a.chats.Close(context.Background()), a.db.Close(), workspacelock.Release(a.dataLock))
 	}
 	a.deletionMu.Lock()
 	a.deletionClosed = true
@@ -774,15 +761,9 @@ func (a *App) Close() error {
 	engineErr := a.engine.Close(context.Background())
 	err := errors.Join(engineErr, a.pluginHost.Close(), a.envs.Close(context.Background()), a.db.Close())
 	if a.dataLock != nil {
-		err = errors.Join(err, releaseWorkspaceLock(a.dataLock))
+		err = errors.Join(err, workspacelock.Release(a.dataLock))
 	}
 	return err
-}
-
-func releaseWorkspaceLock(file *os.File) error {
-	// A concurrent fork can hold the descriptor until it execs. Release the
-	// lock before close so reopening does not wait for that process.
-	return errors.Join(syscall.Flock(int(file.Fd()), syscall.LOCK_UN), file.Close())
 }
 
 // ApplyHostEnv configures the desktop tool environment and its login shell capture.

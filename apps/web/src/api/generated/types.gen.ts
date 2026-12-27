@@ -3629,6 +3629,71 @@ export type ClaimAccountResponses = {
 
 export type ClaimAccountResponse = ClaimAccountResponses[keyof ClaimAccountResponses];
 
+export type CreateRecoveryCodeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/session/recovery-code';
+};
+
+export type CreateRecoveryCodeErrors = {
+    /**
+     * The request failed.
+     */
+    401: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreateRecoveryCodeError = CreateRecoveryCodeErrors[keyof CreateRecoveryCodeErrors];
+
+export type CreateRecoveryCodeResponses = {
+    /**
+     * Recovery code returned only to the signed-in holder
+     */
+    200: {
+        recoveryCode: string;
+    };
+};
+
+export type CreateRecoveryCodeResponse = CreateRecoveryCodeResponses[keyof CreateRecoveryCodeResponses];
+
+export type RecoverAccountData = {
+    body: {
+        recoveryCode: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/recover';
+};
+
+export type RecoverAccountErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type RecoverAccountError = RecoverAccountErrors[keyof RecoverAccountErrors];
+
+export type RecoverAccountResponses = {
+    /**
+     * Replacement credentials returned only to the recovery code holder
+     */
+    200: {
+        token: string;
+        recoveryCode: string;
+    };
+};
+
+export type RecoverAccountResponse = RecoverAccountResponses[keyof RecoverAccountResponses];
+
 export type CreateSessionData = {
     body: NewSession;
     path?: never;

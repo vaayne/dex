@@ -119,7 +119,8 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 				return
 			}
 			// Decoder errors can quote a value with the wrong JSON type.
-			if strings.HasPrefix(r.URL.Path, "/api/settings/plugins") || strings.HasPrefix(r.URL.Path, "/api/settings/events") || strings.HasSuffix(r.URL.Path, "/vault") || strings.HasSuffix(r.URL.Path, "/oauth") || strings.Contains(r.URL.Path, "/integrations/mcp") {
+			if r.URL.Path == "/api/session" || r.URL.Path == "/api/claim" || r.URL.Path == "/api/recover" ||
+				strings.HasPrefix(r.URL.Path, "/api/settings/plugins") || strings.HasPrefix(r.URL.Path, "/api/settings/events") || strings.HasSuffix(r.URL.Path, "/vault") || strings.HasSuffix(r.URL.Path, "/oauth") || strings.Contains(r.URL.Path, "/integrations/mcp") {
 				writeError(w, http.StatusBadRequest, "the request is not valid")
 				return
 			}

@@ -4415,6 +4415,11 @@ type ListModelsParams struct {
 	ExcludeProvider *string `form:"excludeProvider,omitempty" json:"excludeProvider,omitempty"`
 }
 
+// RecoverAccountJSONBody defines body for RecoverAccount for application/json ContentType.
+type RecoverAccountJSONBody struct {
+	RecoveryCode string `json:"recoveryCode"`
+}
+
 // QueryEventArchiveJSONBody defines body for QueryEventArchive for application/json ContentType.
 type QueryEventArchiveJSONBody struct {
 	Action  QueryEventArchiveJSONBodyAction `json:"action"`
@@ -4701,6 +4706,9 @@ type CreateSharedSkillJSONRequestBody = SkillCreateInput
 
 // UpdateSharedSkillJSONRequestBody defines body for UpdateSharedSkill for application/json ContentType.
 type UpdateSharedSkillJSONRequestBody = SkillUpdateInput
+
+// RecoverAccountJSONRequestBody defines body for RecoverAccount for application/json ContentType.
+type RecoverAccountJSONRequestBody RecoverAccountJSONBody
 
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = NewSession
@@ -5833,9 +5841,15 @@ type ServerInterface interface {
 
 	// (GET /api/models)
 	ListModels(w http.ResponseWriter, r *http.Request, params ListModelsParams)
+	// RecoverAccount Exchange a personal recovery code and invalidate all old logins
+	// (POST /api/recover)
+	RecoverAccount(w http.ResponseWriter, r *http.Request)
 
 	// (POST /api/session)
 	CreateSession(w http.ResponseWriter, r *http.Request)
+	// CreateRecoveryCode Replace the recovery code for the signed-in account
+	// (POST /api/session/recovery-code)
+	CreateRecoveryCode(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/settings)
 	GetSettings(w http.ResponseWriter, r *http.Request)
@@ -9667,11 +9681,39 @@ func (siw *ServerInterfaceWrapper) ListModels(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// RecoverAccount operation middleware
+func (siw *ServerInterfaceWrapper) RecoverAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecoverAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateSession operation middleware
 func (siw *ServerInterfaceWrapper) CreateSession(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRecoveryCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateRecoveryCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRecoveryCode(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11627,6 +11669,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/results/{runId}/read", wrapper.ReadAutomationResult)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/results/{runId}/dismiss", wrapper.DismissAutomationResult)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/claim", wrapper.ClaimAccount)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session/recovery-code", wrapper.CreateRecoveryCode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/recover", wrapper.RecoverAccount)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session", wrapper.CreateSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/health", wrapper.GetHealth)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/maintenance", wrapper.ReleaseMaintenance)
@@ -18824,6 +18868,62 @@ func (response ListModelsdefaultJSONResponse) VisitListModelsResponse(w http.Res
 	return err
 }
 
+type RecoverAccountRequestObject struct {
+	Body *RecoverAccountJSONRequestBody
+}
+
+type RecoverAccountResponseObject interface {
+	VisitRecoverAccountResponse(w http.ResponseWriter) error
+}
+
+type RecoverAccount200JSONResponse struct {
+	RecoveryCode string `json:"recoveryCode"`
+	Token        string `json:"token"`
+}
+
+func (response RecoverAccount200JSONResponse) VisitRecoverAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverAccount403JSONResponse struct{ ErrorJSONResponse }
+
+func (response RecoverAccount403JSONResponse) VisitRecoverAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverAccountdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RecoverAccountdefaultJSONResponse) VisitRecoverAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSessionRequestObject struct {
 	Body *CreateSessionJSONRequestBody
 }
@@ -18874,6 +18974,60 @@ type CreateSessiondefaultJSONResponse struct {
 }
 
 func (response CreateSessiondefaultJSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecoveryCodeRequestObject struct {
+}
+
+type CreateRecoveryCodeResponseObject interface {
+	VisitCreateRecoveryCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateRecoveryCode200JSONResponse struct {
+	RecoveryCode string `json:"recoveryCode"`
+}
+
+func (response CreateRecoveryCode200JSONResponse) VisitCreateRecoveryCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecoveryCode401JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateRecoveryCode401JSONResponse) VisitCreateRecoveryCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecoveryCodedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateRecoveryCodedefaultJSONResponse) VisitCreateRecoveryCodeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -22499,9 +22653,15 @@ type StrictServerInterface interface {
 
 	// (GET /api/models)
 	ListModels(ctx context.Context, request ListModelsRequestObject) (ListModelsResponseObject, error)
+	// RecoverAccount Exchange a personal recovery code and invalidate all old logins
+	// (POST /api/recover)
+	RecoverAccount(ctx context.Context, request RecoverAccountRequestObject) (RecoverAccountResponseObject, error)
 
 	// (POST /api/session)
 	CreateSession(ctx context.Context, request CreateSessionRequestObject) (CreateSessionResponseObject, error)
+	// CreateRecoveryCode Replace the recovery code for the signed-in account
+	// (POST /api/session/recovery-code)
+	CreateRecoveryCode(ctx context.Context, request CreateRecoveryCodeRequestObject) (CreateRecoveryCodeResponseObject, error)
 
 	// (GET /api/settings)
 	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
@@ -26116,6 +26276,37 @@ func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request, para
 	}
 }
 
+// RecoverAccount operation middleware
+func (sh *strictHandler) RecoverAccount(w http.ResponseWriter, r *http.Request) {
+	var request RecoverAccountRequestObject
+
+	var body RecoverAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RecoverAccount(ctx, request.(RecoverAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecoverAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecoverAccountResponseObject); ok {
+		if err := validResponse.VisitRecoverAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateSession operation middleware
 func (sh *strictHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	var request CreateSessionRequestObject
@@ -26140,6 +26331,30 @@ func (sh *strictHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateSessionResponseObject); ok {
 		if err := validResponse.VisitCreateSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRecoveryCode operation middleware
+func (sh *strictHandler) CreateRecoveryCode(w http.ResponseWriter, r *http.Request) {
+	var request CreateRecoveryCodeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRecoveryCode(ctx, request.(CreateRecoveryCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRecoveryCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRecoveryCodeResponseObject); ok {
+		if err := validResponse.VisitCreateRecoveryCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

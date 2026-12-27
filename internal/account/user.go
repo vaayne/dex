@@ -6,11 +6,14 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"strings"
 	"time"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/host/workspacelock"
 )
 
 // Create reserves the name. Only the claimant receives an account credential.
@@ -127,7 +130,21 @@ func Update(ctx context.Context, conn *sql.DB, actor, user, role string, disable
 
 // Initialize assigns the first account token to the original owner. Only the
 // offline setup process can call it. The server has no enrollment endpoint.
-func Initialize(ctx context.Context, conn *sql.DB) (string, error) {
+func Initialize(ctx context.Context, dir string) (_ string, err error) {
+	lock, err := workspacelock.Acquire(dir)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, workspacelock.Release(lock)) }()
+	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	return initialize(ctx, conn)
+}
+
+func initialize(ctx context.Context, conn *sql.DB) (string, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -164,7 +181,9 @@ func Initialize(ctx context.Context, conn *sql.DB) (string, error) {
 func issueToken(ctx context.Context, q *sqlc.Queries, id string, now int64) (string, error) {
 	token := rand.Text() + rand.Text()
 	digest := sha256.Sum256([]byte(token))
-	if err := q.StoreUserToken(ctx, sqlc.StoreUserTokenParams{Digest: digest[:], UserID: id, CreatedAt: now}); err != nil {
+	if err := q.StoreUserToken(ctx, sqlc.StoreUserTokenParams{Digest: digest[:], UserID: id, CreatedAt: now,
+		ExpiresAt: sql.NullInt64{Int64: time.UnixMilli(now).Add(400 * 24 * time.Hour).UnixMilli(), Valid: true},
+	}); err != nil {
 		return "", err
 	}
 	return token, nil

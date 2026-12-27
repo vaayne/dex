@@ -15,6 +15,7 @@ import (
 
 type accountKey struct{}
 type streamCheckKey struct{}
+type accountTokenKey struct{}
 
 // Only explicitly scoped routes can reach the API in account mode.
 func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
@@ -36,10 +37,10 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				return
 			}
 			fallthrough
-		case "POST /api/session":
+		case "POST /api/session", "POST /api/recover":
 			limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r)
 			return
-		case "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}":
+		case "POST /api/session/recovery-code", "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}":
 		case "GET /api/settings/prompts", "POST /api/settings/prompts", "GET /api/settings/prompts/{promptId}", "PUT /api/settings/prompts/{promptId}", "DELETE /api/settings/prompts/{promptId}":
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
 		case "PATCH /api/settings/users/{userId}", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
@@ -80,6 +81,9 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			return
 		}
 		ctx := context.WithValue(r.Context(), accountKey{}, user)
+		if pattern == "POST /api/session/recovery-code" {
+			ctx = context.WithValue(ctx, accountTokenKey{}, token)
+		}
 		if pattern == "GET /api/bots/{botId}/sessions/{sessionId}/events" {
 			ctx = context.WithValue(ctx, streamCheckKey{}, func(ctx context.Context) error {
 				_, err := account.Authenticate(ctx, sqlc.New(h.AccountDB), token)
@@ -147,6 +151,36 @@ func (h *handler) ClaimAccount(ctx context.Context, req api.ClaimAccountRequestO
 		return nil, err
 	}
 	return api.ClaimAccount200JSONResponse{Token: token}, nil
+}
+
+func (h *handler) CreateRecoveryCode(ctx context.Context, _ api.CreateRecoveryCodeRequestObject) (api.CreateRecoveryCodeResponseObject, error) {
+	token, ok := ctx.Value(accountTokenKey{}).(string)
+	if !ok {
+		return api.CreateRecoveryCode401JSONResponse{Error: signIn}, nil
+	}
+	code, err := account.CreateRecoveryCode(ctx, h.AccountDB, token)
+	if errors.Is(err, account.ErrDenied) {
+		return api.CreateRecoveryCode401JSONResponse{Error: signIn}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.CreateRecoveryCode200JSONResponse{RecoveryCode: code}, nil
+}
+
+func (h *handler) RecoverAccount(ctx context.Context, req api.RecoverAccountRequestObject) (api.RecoverAccountResponseObject, error) {
+	denied := api.RecoverAccount403JSONResponse{Error: "invalid or expired recovery code"}
+	if h.AccountDB == nil || req.Body == nil {
+		return denied, nil
+	}
+	token, next, err := account.Recover(ctx, h.AccountDB, req.Body.RecoveryCode)
+	if errors.Is(err, account.ErrDenied) {
+		return denied, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.RecoverAccount200JSONResponse{Token: token, RecoveryCode: next}, nil
 }
 
 func (h *handler) SetUserGrant(ctx context.Context, req api.SetUserGrantRequestObject) (api.SetUserGrantResponseObject, error) {

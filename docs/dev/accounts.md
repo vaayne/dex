@@ -2,12 +2,13 @@
 
 The CLI starts the single-user service. It refuses to start that service
 if the database has another user or an account token. On an isolated,
-offline database, `account.Initialize` issues one token for the original
+offline data directory, `account.Initialize` holds the same directory lock
+as the running server while it opens the database and issues one token for the original
 owner. The transaction preserves the default Bot and prevents a second
 initialization. Tests can then set `app.Config.AccountMode`. This mode starts before
 the host Vault, Plugins, Channels and background services. It exposes
 only the routes in [accountRoutes](../../internal/server/accounts.go).
-All API requests except sign-in and account claims need a user token,
+All API requests except sign-in, claims and recovery need a user token,
 even on loopback.
 
 ## Account claims
@@ -24,15 +25,26 @@ to redeem it receives the token. There is no separate identity check.
 Anyone with an unused code can claim the new account first.
 
 The server consumes the code, verifies the issuer still has administrator
-access, creates the account and personal Bot, and records the token digest
+access at the original login epoch, creates the account and personal Bot, and records the token digest
 in one transaction. A failed transaction leaves the code available until
 expiry. After expiry an administrator can issue a new code for that name.
 The server never issues a claim code for an existing account.
 
 Earlier previews gave administrators the initial member tokens. The migration
 revokes those tokens and preserves the offline owner token. Existing preview
-members cannot sign in again with the exposed tokens. This preview has no
-account recovery route.
+members cannot sign in again with the exposed tokens.
+
+## Personal recovery
+
+A signed-in holder can use `POST /api/session/recovery-code` to replace
+their one-time recovery code. The server stores only the digest. The code
+expires after one year. An administrator cannot issue a code for another
+account. An account with no live login or valid recovery code stays locked.
+
+The holder sends the code to `POST /api/recover`. A suspended account
+cannot use recovery. The server consumes the code, revokes old logins, and
+issues a replacement token and recovery code in the same transaction. The
+holder signs in with the replacement token.
 
 ## Ownership
 
@@ -43,9 +55,10 @@ creates five tables in `control.sqlite`.
   disable time. The roles are `admin` and `user`. Triggers keep the user IDs
   and prevent removal of the last active administrator.
 - `user_tokens` stores a SHA-256 digest and a revocation time for each token.
-  The server returns the initial token once. Suspension blocks the token.
-  Restoring the account allows the same token again. A role change does
-  not end a suspension. The server checks the current role on each request.
+  New tokens expire after 400 days. A role change, suspension or
+  reactivation revokes earlier login tokens and pending invitations
+  from that user. A role change does not end a suspension. The server
+  checks the token and current role on each request.
 - `bot_workspaces` maps a user and a Bot to one unique runtime ID.
 - `resource_grants` records access to a Bot, Provider or Runner. Partial
   unique indexes enforce one active grant per resource and user, and one
@@ -127,7 +140,8 @@ Never restore an old control database over a directory with newer private
 files. A pre-upgrade backup can still contain the old access token. Keep
 the upgraded directory separate for recovery.
 
-Enrollment removes the stored host token and blocks a downgrade. The server
+Enrollment removes the stored host token and records enrollment even if all
+login token records are later removed. The server
 at `bf08c7b7` always tries to create the default Bot at startup. A database
 trigger rejects that insert even if the Bot already exists. The guard also
 applies to snapshots from `VACUUM INTO`. This check depends on the startup

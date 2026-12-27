@@ -1,11 +1,12 @@
 -- name: LegacyAccessAllowed :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM enrolled_accounts);
+    AND NOT EXISTS(SELECT 1 FROM account_enrollment);
 
 -- name: AuthenticateUser :one
 SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t
 JOIN users u ON u.id=t.user_id
-WHERE t.digest=? AND t.revoked_at IS NULL AND u.disabled_at IS NULL;
+WHERE t.digest=? AND t.revoked_at IS NULL AND u.disabled_at IS NULL
+AND t.auth_epoch=u.auth_epoch AND (t.expires_at IS NULL OR t.expires_at>unixepoch('subsec')*1000);
 
 -- name: GrantResource :execrows
 INSERT INTO resource_grants(kind,resource_id,user_id,granted_by,created_at)
@@ -73,7 +74,21 @@ INSERT INTO bots(id,name,model_provider,model_id,owner_id,created_at)
 VALUES (?,?,'','',?,?);
 
 -- name: StoreUserToken :exec
-INSERT INTO user_tokens(digest,user_id,created_at) VALUES (?,?,?);
+INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,expires_at)
+SELECT @digest,id,@created_at,auth_epoch,@expires_at FROM users WHERE id=@user_id;
+
+-- name: SaveRecoveryCode :exec
+INSERT INTO account_recovery(user_id,digest,expires_at) VALUES(?,?,?)
+ON CONFLICT(user_id) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at;
+
+-- name: ConsumeRecoveryCode :one
+DELETE FROM account_recovery
+WHERE digest=? AND expires_at>? AND EXISTS (
+    SELECT 1 FROM users WHERE id=account_recovery.user_id AND disabled_at IS NULL
+) RETURNING user_id;
+
+-- name: InvalidateAccountLogin :exec
+UPDATE users SET auth_epoch=auth_epoch+1 WHERE id=?;
 
 -- name: PersonalSession :one
 SELECT * FROM sessions WHERE user_id=? AND bot_id=? AND channel_key=?;
@@ -186,23 +201,27 @@ UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND c
 UPDATE resource_grants SET revoked_at=? WHERE kind=? AND resource_id=? AND revoked_at IS NULL;
 
 -- name: ChangeUserAccess :execrows
-UPDATE users SET role=coalesce(sqlc.narg(new_role),role),
+UPDATE users SET auth_epoch=auth_epoch+1,role=coalesce(sqlc.narg(new_role),role),
  disabled_at=CASE WHEN CAST(@suspend AS INTEGER)=1 THEN @now WHEN CAST(@suspend AS INTEGER)=0 THEN NULL ELSE disabled_at END
 WHERE users.id=@user_id AND EXISTS (
     SELECT 1 FROM users actor WHERE actor.id=@actor_id AND actor.role='admin' AND actor.disabled_at IS NULL
-) AND (role<>'admin' OR disabled_at IS NOT NULL OR EXISTS (
+) AND (role<>'admin' OR disabled_at IS NOT NULL
+    OR (CAST(@suspend AS INTEGER)=0 OR sqlc.narg(new_role)='admin') OR EXISTS (
     SELECT 1 FROM users other WHERE other.id<>@user_id AND other.role='admin' AND other.disabled_at IS NULL
 ));
 
 -- name: StoreClaim :execrows
-INSERT INTO account_claims(digest,name,role,issued_by,expires_at)
-SELECT @digest,@name,@role,@actor_id,@expires_at
-WHERE EXISTS (SELECT 1 FROM users WHERE id=@actor_id AND role='admin' AND disabled_at IS NULL)
+INSERT INTO account_claims(digest,name,role,issued_by,expires_at,auth_epoch)
+SELECT @digest,@name,@role,users.id,@expires_at,users.auth_epoch FROM users
+WHERE users.id=@actor_id AND users.role='admin' AND users.disabled_at IS NULL
 AND NOT EXISTS (SELECT 1 FROM users WHERE name=@name)
 ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role,
-    issued_by=excluded.issued_by,expires_at=excluded.expires_at
+    issued_by=excluded.issued_by,expires_at=excluded.expires_at,auth_epoch=excluded.auth_epoch
 WHERE account_claims.expires_at<=@now;
 
 -- name: ConsumeClaim :one
-DELETE FROM account_claims WHERE digest=? AND expires_at>?
+DELETE FROM account_claims WHERE digest=? AND expires_at>? AND EXISTS (
+    SELECT 1 FROM users WHERE id=account_claims.issued_by AND role='admin'
+    AND disabled_at IS NULL AND users.auth_epoch=account_claims.auth_epoch
+)
 RETURNING name,role,issued_by;

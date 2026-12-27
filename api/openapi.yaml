@@ -473,6 +473,50 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/session/recovery-code:
+    post:
+      operationId: createRecoveryCode
+      summary: Replace the recovery code for the signed-in account
+      responses:
+        "200":
+          description: Recovery code returned only to the signed-in holder
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recoveryCode]
+                properties:
+                  recoveryCode: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/recover:
+    post:
+      operationId: recoverAccount
+      summary: Exchange a personal recovery code and invalidate all old logins
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recoveryCode]
+              properties:
+                recoveryCode: { type: string }
+      responses:
+        "200":
+          description: Replacement credentials returned only to the recovery code holder
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, recoveryCode]
+                properties:
+                  token: { type: string }
+                  recoveryCode: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/session:
     post:
       operationId: createSession
