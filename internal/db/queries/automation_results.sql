@@ -9,14 +9,16 @@ FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
 JOIN bots b ON b.id = a.bot_id
 LEFT JOIN submissions s ON s.id = r.id AND s.user_id = a.user_id
-WHERE a.user_id = @user_id AND (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
+WHERE a.user_id = @user_id AND r.status <> 'skipped' AND (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
     AND (s.status <> 'pending' OR (s.id IS NULL AND r.status = 'failed'))
     AND (r.dismissed_at IS NULL OR sqlc.arg(include_dismissed) = 1)
 ORDER BY r.created_at DESC, r.id DESC;
 
 -- name: ReadAutomationResult :execrows
 UPDATE automation_runs SET read_at = coalesce(read_at, sqlc.arg(now))
-WHERE automation_runs.id = sqlc.arg(id) AND (
+WHERE automation_runs.id = sqlc.arg(id) AND automation_runs.status <> 'skipped'
+AND EXISTS (SELECT 1 FROM automations a WHERE a.id = automation_runs.automation_id
+    AND a.user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner')) AND (
     (automation_runs.status = 'failed' AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id)) OR
     EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id AND s.status <> 'pending'
         AND (outcome = 'failed' OR automation_runs.status = 'failed' OR s.status = 'unanswered' OR (outcome = 'changed' AND duplicate = 0)))
@@ -24,8 +26,26 @@ WHERE automation_runs.id = sqlc.arg(id) AND (
 
 -- name: DismissAutomationResult :execrows
 UPDATE automation_runs SET dismissed_at = coalesce(dismissed_at, sqlc.arg(now))
-WHERE automation_runs.id = sqlc.arg(id) AND (
+WHERE automation_runs.id = sqlc.arg(id) AND automation_runs.status <> 'skipped'
+AND EXISTS (SELECT 1 FROM automations a WHERE a.id = automation_runs.automation_id
+    AND a.user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner')) AND (
     (automation_runs.status = 'failed' AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id)) OR
     EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id AND s.status <> 'pending'
         AND (outcome = 'failed' OR automation_runs.status = 'failed' OR s.status = 'unanswered' OR (outcome = 'changed' AND duplicate = 0)))
 );
+
+-- name: GetUserAutomationForRun :one
+SELECT a.* FROM automations a
+JOIN automation_runs r ON r.automation_id = a.id
+WHERE r.id = @run_id AND a.user_id = @user_id;
+
+-- name: AccountAutomationRunGrant :one
+SELECT r.account_grant FROM automation_runs r
+JOIN automations a ON a.id = r.automation_id
+JOIN submissions s ON s.id = r.id AND s.user_id = a.user_id
+WHERE s.id = @id AND s.user_id = @user_id AND s.session_id = @session_id
+  AND s.source = 'automation' AND a.bot_id = @bot_id AND r.account_grant <> '';
+
+-- name: DiscardRevokedAutomationResult :exec
+UPDATE automation_runs SET status = 'skipped', reason = @reason, outcome = '', summary = '', change_key = ''
+WHERE id = @id AND status = 'started';

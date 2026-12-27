@@ -79,7 +79,7 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			ext := []*engine.Extension{prefs.AccountPromptTools(runtime, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)
 			})}
-			ext = append(ext, session.AccountArtifactExtension(runtime, c.artifactTools()))
+			ext = append(ext, session.AccountArtifactExtension(runtime, c.artifactTools()), session.AccountCheckExtension(runtime, c.reportAutomation))
 			if tasks != nil {
 				ext = append(ext, tasktools.AccountTaskExtension(runtime, tasks.Handlers()))
 			}

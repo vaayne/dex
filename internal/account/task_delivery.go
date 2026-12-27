@@ -114,6 +114,10 @@ func (c *Chat) SubmitTaskDelivery(ctx context.Context, delivery sqlc.Session, in
 	if err != nil {
 		return nil, err
 	}
+	return c.submitAccountInput(ctx, delivery, input, grant)
+}
+
+func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, input engine.Input, grant string) (*engine.Submission, error) {
 	var auth chatAuthorization
 	if err := json.Unmarshal([]byte(grant), &auth); err != nil {
 		return nil, ErrDenied

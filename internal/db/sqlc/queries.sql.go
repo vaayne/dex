@@ -106,8 +106,8 @@ func (q *Queries) CreateAccessTokenIfMissing(ctx context.Context, token string) 
 
 const createAutomation = `-- name: CreateAutomation :exec
 INSERT INTO automations (
-    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id, account_grant
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateAutomationParams struct {
@@ -128,6 +128,7 @@ type CreateAutomationParams struct {
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
 	NotificationTarget sql.NullString `json:"notification_target"`
 	UserID             string         `json:"user_id"`
+	AccountGrant       string         `json:"account_grant"`
 }
 
 func (q *Queries) CreateAutomation(ctx context.Context, arg CreateAutomationParams) error {
@@ -149,13 +150,14 @@ func (q *Queries) CreateAutomation(ctx context.Context, arg CreateAutomationPara
 		arg.TargetSessionID,
 		arg.NotificationTarget,
 		arg.UserID,
+		arg.AccountGrant,
 	)
 	return err
 }
 
 const createAutomationRun = `-- name: CreateAutomationRun :execrows
-INSERT INTO automation_runs (id, automation_id, due_at, status, reason, created_at, runner_id, cwd)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO automation_runs (id, automation_id, due_at, status, reason, created_at, runner_id, cwd, account_grant)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
 `
 
@@ -168,6 +170,7 @@ type CreateAutomationRunParams struct {
 	CreatedAt    int64          `json:"created_at"`
 	RunnerID     string         `json:"runner_id"`
 	Cwd          string         `json:"cwd"`
+	AccountGrant string         `json:"account_grant"`
 }
 
 // A run for a scheduled time that has a run already is not stored again.
@@ -181,6 +184,7 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 		arg.CreatedAt,
 		arg.RunnerID,
 		arg.Cwd,
+		arg.AccountGrant,
 	)
 	if err != nil {
 		return 0, err
@@ -415,16 +419,17 @@ func (q *Queries) CreateSubmission(ctx context.Context, arg CreateSubmissionPara
 }
 
 const deleteAutomation = `-- name: DeleteAutomation :exec
-DELETE FROM automations WHERE id = ? AND bot_id = ?
+DELETE FROM automations WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(? AS TEXT), ''), 'owner')
 `
 
 type DeleteAutomationParams struct {
-	ID    string `json:"id"`
-	BotID string `json:"bot_id"`
+	ID     string `json:"id"`
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
 }
 
 func (q *Queries) DeleteAutomation(ctx context.Context, arg DeleteAutomationParams) error {
-	_, err := q.db.ExecContext(ctx, deleteAutomation, arg.ID, arg.BotID)
+	_, err := q.db.ExecContext(ctx, deleteAutomation, arg.ID, arg.BotID, arg.UserID)
 	return err
 }
 
@@ -650,16 +655,17 @@ func (q *Queries) GetAccessToken(ctx context.Context) (string, error) {
 }
 
 const getAutomation = `-- name: GetAutomation :one
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id FROM automations WHERE id = ? AND bot_id = ?
+SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id, account_grant FROM automations WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(? AS TEXT), ''), 'owner')
 `
 
 type GetAutomationParams struct {
-	ID    string `json:"id"`
-	BotID string `json:"bot_id"`
+	ID     string `json:"id"`
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
 }
 
 func (q *Queries) GetAutomation(ctx context.Context, arg GetAutomationParams) (Automation, error) {
-	row := q.db.QueryRowContext(ctx, getAutomation, arg.ID, arg.BotID)
+	row := q.db.QueryRowContext(ctx, getAutomation, arg.ID, arg.BotID, arg.UserID)
 	var i Automation
 	err := row.Scan(
 		&i.ID,
@@ -679,12 +685,13 @@ func (q *Queries) GetAutomation(ctx context.Context, arg GetAutomationParams) (A
 		&i.TargetSessionID,
 		&i.NotificationTarget,
 		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
 
 const getAutomationRun = `-- name: GetAutomationRun :one
-SELECT id, automation_id, due_at, status, reason, created_at, outcome, summary, change_key, duplicate, read_at, dismissed_at, runner_id, cwd, notification_note, session_id FROM automation_runs WHERE id = ?
+SELECT id, automation_id, due_at, status, reason, created_at, outcome, summary, change_key, duplicate, read_at, dismissed_at, runner_id, cwd, notification_note, session_id, account_grant FROM automation_runs WHERE id = ?
 `
 
 func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRun, error) {
@@ -707,6 +714,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 		&i.Cwd,
 		&i.NotificationNote,
 		&i.SessionID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
@@ -853,7 +861,7 @@ func (q *Queries) GetOnePassword(ctx context.Context) (GetOnePasswordRow, error)
 }
 
 const getPreviousFinishedAutomationRun = `-- name: GetPreviousFinishedAutomationRun :one
-SELECT prior.id, prior.automation_id, prior.due_at, prior.status, prior.reason, prior.created_at, prior.outcome, prior.summary, prior.change_key, prior.duplicate, prior.read_at, prior.dismissed_at, prior.runner_id, prior.cwd, prior.notification_note, prior.session_id, s.status AS execution_status, s.reason AS execution_reason
+SELECT prior.id, prior.automation_id, prior.due_at, prior.status, prior.reason, prior.created_at, prior.outcome, prior.summary, prior.change_key, prior.duplicate, prior.read_at, prior.dismissed_at, prior.runner_id, prior.cwd, prior.notification_note, prior.session_id, prior.account_grant, s.status AS execution_status, s.reason AS execution_reason
 FROM automation_runs current
 JOIN automation_runs prior ON prior.automation_id = current.automation_id
 LEFT JOIN submissions s ON s.id = prior.id
@@ -891,6 +899,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 		&i.AutomationRun.Cwd,
 		&i.AutomationRun.NotificationNote,
 		&i.AutomationRun.SessionID,
+		&i.AutomationRun.AccountGrant,
 		&i.ExecutionStatus,
 		&i.ExecutionReason,
 	)
@@ -1254,11 +1263,11 @@ func (q *Queries) LatestDream(ctx context.Context, botID string) (LatestDreamRow
 }
 
 const listAllAutomations = `-- name: ListAllAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id, a.account_grant FROM automations a JOIN bots b ON b.id = a.bot_id WHERE a.user_id = ? ORDER BY a.created_at, a.id
 `
 
-func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) {
-	rows, err := q.db.QueryContext(ctx, listAllAutomations)
+func (q *Queries) ListAllAutomations(ctx context.Context, userID string) ([]Automation, error) {
+	rows, err := q.db.QueryContext(ctx, listAllAutomations, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -1284,6 +1293,7 @@ func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) 
 			&i.TargetSessionID,
 			&i.NotificationTarget,
 			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -1384,11 +1394,16 @@ func (q *Queries) ListAutomationRuns(ctx context.Context, arg ListAutomationRuns
 }
 
 const listAutomationTargetCandidates = `-- name: ListAutomationTargetCandidates :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE bot_id = ? AND user_id = ? ORDER BY created_at DESC, id DESC
 `
 
-func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID string) ([]Session, error) {
-	rows, err := q.db.QueryContext(ctx, listAutomationTargetCandidates, botID)
+type ListAutomationTargetCandidatesParams struct {
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, arg ListAutomationTargetCandidatesParams) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listAutomationTargetCandidates, arg.BotID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -1428,11 +1443,16 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 }
 
 const listAutomations = `-- name: ListAutomations :many
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id FROM automations WHERE bot_id = ? ORDER BY created_at, id
+SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id, account_grant FROM automations WHERE bot_id = ? AND user_id = ? ORDER BY created_at, id
 `
 
-func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automation, error) {
-	rows, err := q.db.QueryContext(ctx, listAutomations, botID)
+type ListAutomationsParams struct {
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) ListAutomations(ctx context.Context, arg ListAutomationsParams) ([]Automation, error) {
+	rows, err := q.db.QueryContext(ctx, listAutomations, arg.BotID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -1458,6 +1478,7 @@ func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automati
 			&i.TargetSessionID,
 			&i.NotificationTarget,
 			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -1788,7 +1809,7 @@ func (q *Queries) ListDreamInput(ctx context.Context, arg ListDreamInputParams) 
 }
 
 const listDueAutomations = `-- name: ListDueAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id FROM automations a JOIN bots b ON b.id = a.bot_id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id, a.account_grant FROM automations a JOIN bots b ON b.id = a.bot_id
 WHERE a.enabled = 1 AND a.next_due_at <= ? ORDER BY a.next_due_at
 `
 
@@ -1819,6 +1840,7 @@ func (q *Queries) ListDueAutomations(ctx context.Context, nextDueAt sql.NullInt6
 			&i.TargetSessionID,
 			&i.NotificationTarget,
 			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -2565,8 +2587,8 @@ func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionPara
 const updateAutomation = `-- name: UpdateAutomation :execrows
 UPDATE automations SET
     cwd = ?, name = ?, prompt = ?, schedule = ?, time_zone = ?, session = ?, enabled = ?, next_due_at = ?,
-    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?
-WHERE id = ? AND bot_id = ?
+    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?, account_grant = ?
+WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(? AS TEXT), ''), 'owner')
 `
 
 type UpdateAutomationParams struct {
@@ -2583,8 +2605,10 @@ type UpdateAutomationParams struct {
 	RunnerID           string         `json:"runner_id"`
 	UpdatedAt          int64          `json:"updated_at"`
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
+	AccountGrant       string         `json:"account_grant"`
 	ID                 string         `json:"id"`
 	BotID              string         `json:"bot_id"`
+	UserID             string         `json:"user_id"`
 }
 
 func (q *Queries) UpdateAutomation(ctx context.Context, arg UpdateAutomationParams) (int64, error) {
@@ -2602,8 +2626,10 @@ func (q *Queries) UpdateAutomation(ctx context.Context, arg UpdateAutomationPara
 		arg.RunnerID,
 		arg.UpdatedAt,
 		arg.TargetSessionID,
+		arg.AccountGrant,
 		arg.ID,
 		arg.BotID,
+		arg.UserID,
 	)
 	if err != nil {
 		return 0, err

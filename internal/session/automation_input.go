@@ -135,17 +135,21 @@ func (s *Service) EnqueueAutomation(ctx context.Context, in AutomationInput) (Au
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	out, err := StoreAutomationInput(ctx, q, in)
+	out, err := storeAutomationInput(ctx, q, in, s.accountAutomation)
 	if err != nil || !out.Created {
 		return AutomationInputResult{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return AutomationInputResult{}, err
 	}
-	s.Changes.Publish(change.TopicBots, change.TopicBoard, change.TopicAutomations)
+	user := ""
+	if s.accountAutomation != nil {
+		user = in.Expected.UserID
+	}
+	s.Changes.PublishFor(user, change.TopicBots, change.TopicBoard, change.TopicAutomations)
 	if out.SessionID != 0 {
 		s.WakeSession(out.SessionID)
-	} else {
+	} else if s.accountAutomation == nil {
 		s.WakeAutomationOutbox(ctx, in.Run.ID)
 	}
 	return out, nil
@@ -211,6 +215,10 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 // The caller must wake native delivery after commit only when the run has an input.
 // A skipped run has no input and its session ID is 0.
 func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInput) (AutomationInputResult, error) {
+	return storeAutomationInput(ctx, q, in, nil)
+}
+
+func storeAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInput, account *AccountAutomationExecution) (AutomationInputResult, error) {
 	// Take the SQLite writer before reading, so an edit or a deletion cannot pass a check before the insert.
 	if err := q.LockOperations(ctx); err != nil {
 		return AutomationInputResult{}, err
@@ -219,7 +227,7 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 		return AutomationInputResult{}, err
 	}
 	expected := in.Expected
-	current, err := q.GetAutomation(ctx, sqlc.GetAutomationParams{ID: expected.ID, BotID: expected.BotID})
+	current, err := q.GetAutomation(ctx, sqlc.GetAutomationParams{ID: expected.ID, BotID: expected.BotID, UserID: expected.UserID})
 	if current.Session == "session" && !current.TargetSessionID.Valid {
 		// ON DELETE SET NULL invalidates the binding, not the scheduled snapshot.
 		expected.TargetSessionID = sql.NullInt64{}
@@ -232,7 +240,31 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 	}
 	in.Run.AutomationID = current.ID
 	var conv sqlc.Session
-	if in.Skip != RoutineSkipMissed {
+	if account != nil {
+		conv, err = AccountAutomationTarget(ctx, q, current, account.Denied)
+		if err != nil {
+			if in.Run.DueAt.Valid && (errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrNotFound)) {
+				return AutomationInputResult{}, account.Denied
+			}
+			return AutomationInputResult{}, err
+		}
+		in.Run.AccountGrant, err = account.Pin(ctx, q, current, conv)
+		if err != nil {
+			return AutomationInputResult{}, err
+		}
+		if in.Run.DueAt.Valid && in.Run.AccountGrant != current.AccountGrant {
+			return AutomationInputResult{}, account.Denied
+		}
+		if in.Skip == "" {
+			n, err := q.CountBoundAutomationPending(ctx, current.ID)
+			if err != nil {
+				return AutomationInputResult{}, err
+			}
+			if n > 0 {
+				in.Skip = RoutineSkipBusy
+			}
+		}
+	} else if in.Skip != RoutineSkipMissed {
 		var project ScheduledProject
 		var skip string
 		conv, project, skip, err = ResolveAutomation(ctx, q, current)
@@ -255,8 +287,10 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 		return AutomationInputResult{}, err
 	}
 	if in.Skip != "" {
-		if err := queueAutomationOutbox(ctx, q, in.Run.ID, 0, in.Run.CreatedAt, nil, nil); err != nil {
-			return AutomationInputResult{}, err
+		if account == nil {
+			if err := queueAutomationOutbox(ctx, q, in.Run.ID, 0, in.Run.CreatedAt, nil, nil); err != nil {
+				return AutomationInputResult{}, err
+			}
 		}
 		return AutomationInputResult{Skip: in.Skip, Created: true}, nil
 	}

@@ -174,7 +174,7 @@ func (s *Service) dispatch(ctx context.Context) error {
 	}
 	stopSessions := s.q.ListStopPendingSessions
 	if s.accountTasks != nil {
-		pending = slices.DeleteFunc(pending, func(p sqlc.ListPendingSubmissionsRow) bool { return p.Source != db.SourceTask })
+		pending = slices.DeleteFunc(pending, func(p sqlc.ListPendingSubmissionsRow) bool { return !s.acceptsAccountInput(p.Source) })
 		stopSessions = s.q.ListAccountTaskStopPendingSessions
 	}
 	sessions := make(map[int64]struct{})

@@ -414,23 +414,23 @@ SELECT id FROM bots ORDER BY id;
 
 -- name: CreateAutomation :exec
 INSERT INTO automations (
-    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target, user_id, account_grant
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateAutomation :execrows
 UPDATE automations SET
     cwd = ?, name = ?, prompt = ?, schedule = ?, time_zone = ?, session = ?, enabled = ?, next_due_at = ?,
-    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?
-WHERE id = ? AND bot_id = ?;
+    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?, account_grant = ?
+WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner');
 
 -- name: GetAutomation :one
-SELECT * FROM automations WHERE id = ? AND bot_id = ?;
+SELECT * FROM automations WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner');
 
 -- name: ListAutomations :many
-SELECT * FROM automations WHERE bot_id = ? ORDER BY created_at, id;
+SELECT * FROM automations WHERE bot_id = ? AND user_id = ? ORDER BY created_at, id;
 
 -- name: ListAllAutomations :many
-SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id;
+SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id WHERE a.user_id = ? ORDER BY a.created_at, a.id;
 
 -- name: ListDueAutomations :many
 SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
@@ -445,12 +445,12 @@ WHERE id = @id AND next_due_at = @expected_due_at AND updated_at = @expected_upd
 DELETE FROM automation_runs WHERE automation_id = ?;
 
 -- name: DeleteAutomation :exec
-DELETE FROM automations WHERE id = ? AND bot_id = ?;
+DELETE FROM automations WHERE id = ? AND bot_id = ? AND user_id = coalesce(nullif(CAST(@user_id AS TEXT), ''), 'owner');
 
 -- name: CreateAutomationRun :execrows
 -- A run for a scheduled time that has a run already is not stored again.
-INSERT INTO automation_runs (id, automation_id, due_at, status, reason, created_at, runner_id, cwd)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO automation_runs (id, automation_id, due_at, status, reason, created_at, runner_id, cwd, account_grant)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING;
 
 -- name: ListAutomationRuns :many
@@ -490,7 +490,7 @@ LIMIT 1;
 UPDATE automation_runs SET session_id = @session_id WHERE id = @id;
 
 -- name: ListAutomationTargetCandidates :many
-SELECT * FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC;
+SELECT * FROM sessions WHERE bot_id = ? AND user_id = ? ORDER BY created_at DESC, id DESC;
 
 -- name: CountBoundAutomationPending :one
 SELECT count(*) FROM automation_runs r

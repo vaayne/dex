@@ -10,9 +10,53 @@ import (
 	"database/sql"
 )
 
+const accountAutomationRunGrant = `-- name: AccountAutomationRunGrant :one
+SELECT r.account_grant FROM automation_runs r
+JOIN automations a ON a.id = r.automation_id
+JOIN submissions s ON s.id = r.id AND s.user_id = a.user_id
+WHERE s.id = ?1 AND s.user_id = ?2 AND s.session_id = ?3
+  AND s.source = 'automation' AND a.bot_id = ?4 AND r.account_grant <> ''
+`
+
+type AccountAutomationRunGrantParams struct {
+	ID        string `json:"id"`
+	UserID    string `json:"user_id"`
+	SessionID int64  `json:"session_id"`
+	BotID     string `json:"bot_id"`
+}
+
+func (q *Queries) AccountAutomationRunGrant(ctx context.Context, arg AccountAutomationRunGrantParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, accountAutomationRunGrant,
+		arg.ID,
+		arg.UserID,
+		arg.SessionID,
+		arg.BotID,
+	)
+	var account_grant string
+	err := row.Scan(&account_grant)
+	return account_grant, err
+}
+
+const discardRevokedAutomationResult = `-- name: DiscardRevokedAutomationResult :exec
+UPDATE automation_runs SET status = 'skipped', reason = ?1, outcome = '', summary = '', change_key = ''
+WHERE id = ?2 AND status = 'started'
+`
+
+type DiscardRevokedAutomationResultParams struct {
+	Reason sql.NullString `json:"reason"`
+	ID     string         `json:"id"`
+}
+
+func (q *Queries) DiscardRevokedAutomationResult(ctx context.Context, arg DiscardRevokedAutomationResultParams) error {
+	_, err := q.db.ExecContext(ctx, discardRevokedAutomationResult, arg.Reason, arg.ID)
+	return err
+}
+
 const dismissAutomationResult = `-- name: DismissAutomationResult :execrows
 UPDATE automation_runs SET dismissed_at = coalesce(dismissed_at, ?1)
-WHERE automation_runs.id = ?2 AND (
+WHERE automation_runs.id = ?2 AND automation_runs.status <> 'skipped'
+AND EXISTS (SELECT 1 FROM automations a WHERE a.id = automation_runs.automation_id
+    AND a.user_id = coalesce(nullif(CAST(?3 AS TEXT), ''), 'owner')) AND (
     (automation_runs.status = 'failed' AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id)) OR
     EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id AND s.status <> 'pending'
         AND (outcome = 'failed' OR automation_runs.status = 'failed' OR s.status = 'unanswered' OR (outcome = 'changed' AND duplicate = 0)))
@@ -20,16 +64,54 @@ WHERE automation_runs.id = ?2 AND (
 `
 
 type DismissAutomationResultParams struct {
-	Now sql.NullInt64 `json:"now"`
-	ID  string        `json:"id"`
+	Now    sql.NullInt64 `json:"now"`
+	ID     string        `json:"id"`
+	UserID string        `json:"user_id"`
 }
 
 func (q *Queries) DismissAutomationResult(ctx context.Context, arg DismissAutomationResultParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, dismissAutomationResult, arg.Now, arg.ID)
+	result, err := q.db.ExecContext(ctx, dismissAutomationResult, arg.Now, arg.ID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getUserAutomationForRun = `-- name: GetUserAutomationForRun :one
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target, a.user_id, a.account_grant FROM automations a
+JOIN automation_runs r ON r.automation_id = a.id
+WHERE r.id = ?1 AND a.user_id = ?2
+`
+
+type GetUserAutomationForRunParams struct {
+	RunID  string `json:"run_id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) GetUserAutomationForRun(ctx context.Context, arg GetUserAutomationForRunParams) (Automation, error) {
+	row := q.db.QueryRowContext(ctx, getUserAutomationForRun, arg.RunID, arg.UserID)
+	var i Automation
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.Name,
+		&i.Prompt,
+		&i.Schedule,
+		&i.TimeZone,
+		&i.Enabled,
+		&i.NextDueAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Cwd,
+		&i.NotificationRoute,
+		&i.RunnerID,
+		&i.Session,
+		&i.TargetSessionID,
+		&i.NotificationTarget,
+		&i.UserID,
+		&i.AccountGrant,
+	)
+	return i, err
 }
 
 const listAutomationResults = `-- name: ListAutomationResults :many
@@ -43,7 +125,7 @@ FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
 JOIN bots b ON b.id = a.bot_id
 LEFT JOIN submissions s ON s.id = r.id AND s.user_id = a.user_id
-WHERE a.user_id = ?1 AND (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
+WHERE a.user_id = ?1 AND r.status <> 'skipped' AND (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
     AND (s.status <> 'pending' OR (s.id IS NULL AND r.status = 'failed'))
     AND (r.dismissed_at IS NULL OR ?2 = 1)
 ORDER BY r.created_at DESC, r.id DESC
@@ -109,7 +191,9 @@ func (q *Queries) ListAutomationResults(ctx context.Context, arg ListAutomationR
 
 const readAutomationResult = `-- name: ReadAutomationResult :execrows
 UPDATE automation_runs SET read_at = coalesce(read_at, ?1)
-WHERE automation_runs.id = ?2 AND (
+WHERE automation_runs.id = ?2 AND automation_runs.status <> 'skipped'
+AND EXISTS (SELECT 1 FROM automations a WHERE a.id = automation_runs.automation_id
+    AND a.user_id = coalesce(nullif(CAST(?3 AS TEXT), ''), 'owner')) AND (
     (automation_runs.status = 'failed' AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id)) OR
     EXISTS (SELECT 1 FROM submissions s WHERE s.id = automation_runs.id AND s.status <> 'pending'
         AND (outcome = 'failed' OR automation_runs.status = 'failed' OR s.status = 'unanswered' OR (outcome = 'changed' AND duplicate = 0)))
@@ -117,12 +201,13 @@ WHERE automation_runs.id = ?2 AND (
 `
 
 type ReadAutomationResultParams struct {
-	Now sql.NullInt64 `json:"now"`
-	ID  string        `json:"id"`
+	Now    sql.NullInt64 `json:"now"`
+	ID     string        `json:"id"`
+	UserID string        `json:"user_id"`
 }
 
 func (q *Queries) ReadAutomationResult(ctx context.Context, arg ReadAutomationResultParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, readAutomationResult, arg.Now, arg.ID)
+	result, err := q.db.ExecContext(ctx, readAutomationResult, arg.Now, arg.ID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}

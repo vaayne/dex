@@ -191,8 +191,19 @@ their own Delivery Sessions. The original delivery grant must still be
 valid. The Monitor detail route can read a stored scheduled check command
 for the same account and Session. Account mode keeps the host Monitor scheduler off.
 
-Account mode denies Automation, Dream and Operation routes and keeps their
-workers off.
+Automation settings, runs and results belong to the account that creates
+the Automation. Manual and scheduled runs use the account's Bot workspace
+and authorized model. The schedule and each run store their grant versions.
+Save the Automation after a grant changes to authorize future scheduled
+runs. Old queued or running work cannot use the new grant. The Automation
+keeps past runs and results for the account.
+
+Account Automations use Web results. Host project paths, Runner selections
+and channel notification targets are blocked. Existing schedules keep their
+settings and history on upgrade. Save an existing Automation to authorize
+its future scheduled runs.
+
+Account mode denies Dream and Operation routes and keeps their workers off.
 
 ## Recovery
 

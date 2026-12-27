@@ -62,6 +62,16 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusForbidden, "sessions unavailable")
 				return
 			}
+		case "POST /api/automations/preview", "GET /api/automations", "GET /api/automations/results",
+			"POST /api/automations/results/{runId}/read", "POST /api/automations/results/{runId}/dismiss",
+			"GET /api/bots/{botId}/automations", "POST /api/bots/{botId}/automations", "GET /api/bots/{botId}/automations/targets",
+			"GET /api/bots/{botId}/automations/{automationId}", "PUT /api/bots/{botId}/automations/{automationId}",
+			"DELETE /api/bots/{botId}/automations/{automationId}", "POST /api/bots/{botId}/automations/{automationId}/run",
+			"GET /api/bots/{botId}/automations/{automationId}/runs":
+			if h.Automations == nil {
+				writeError(w, http.StatusForbidden, "automations unavailable")
+				return
+			}
 		case "GET /api/artifacts", "PATCH /api/artifacts/{artifactId}", "DELETE /api/artifacts/{artifactId}",
 			"GET /api/artifacts/{artifactId}/versions", "GET /api/artifacts/{artifactId}/versions/{version}",
 			"GET /api/bots/{botId}/artifacts/{artifactName}",

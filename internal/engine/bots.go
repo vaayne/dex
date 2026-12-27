@@ -452,7 +452,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err != nil {
 			return nil, err
 		}
-		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir), a.accountChatGrant(botID, store)}
+		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir), a.accountChatGrant(botID, store), automationReportPrompt(store)}
 		if a.config.AccountTools != nil {
 			extensions = append(extensions, a.config.AccountTools(botID)...)
 		}

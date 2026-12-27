@@ -118,7 +118,7 @@ func (s *Service) reconcileAccountTaskStop(ctx context.Context, id int64) error 
 	return s.q.FinishExecutionAbort(ctx, id)
 }
 
-func (s *Service) authorizeAccountTaskOutcome(ctx context.Context, q *sqlc.Queries, id string, event engine.Outcome) (engine.Outcome, error) {
+func (s *Service) authorizeAccountOutcome(ctx context.Context, q *sqlc.Queries, id string, event engine.Outcome) (engine.Outcome, error) {
 	if event.Status == "unanswered" && event.Reason == s.accountTasks.Denied.Error() {
 		return event, nil
 	}
@@ -130,7 +130,11 @@ func (s *Service) authorizeAccountTaskOutcome(ctx context.Context, q *sqlc.Queri
 	if err != nil {
 		return event, err
 	}
-	if _, err := s.accountTasks.Check(ctx, q, conv, id); errors.Is(err, s.accountTasks.Denied) {
+	check := s.accountTasks.Check
+	if current.Source == db.SourceAutomation && s.accountAutomation != nil {
+		check = s.accountAutomation.Check
+	}
+	if _, err := check(ctx, q, conv, id); errors.Is(err, s.accountTasks.Denied) {
 		return engine.Outcome{Status: "unanswered", Reason: s.accountTasks.Denied.Error()}, nil
 	} else if err != nil {
 		return event, err

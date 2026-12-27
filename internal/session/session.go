@@ -151,20 +151,21 @@ type Service struct {
 	Changes            *change.Broker // Set before use.
 
 	// The database holds work. A wake can coalesce without losing a submission.
-	wake            chan struct{}
-	waiting         sync.Map // deduplicates Wait goroutines; PiG owns execution state
-	cliTurns        sync.Map // execution Ref -> turn cleanup channel
-	applying        sync.Map // session ID -> the worker that applies its queued actions
-	ctx             context.Context
-	cancel          context.CancelFunc
-	wg              sync.WaitGroup
-	db              *sql.DB
-	monitorFireMu   sync.Mutex // one active scheduler batch; SQLite claims survive restart
-	writeMu         sync.Mutex // writer-first control transactions; per bot if throughput matters
-	resolveSettings func(context.Context, Settings) (Settings, error)
-	background      *background.Manager
-	tasks           *tasksvc.Service
-	accountTasks    *AccountTaskExecution
+	wake              chan struct{}
+	waiting           sync.Map // deduplicates Wait goroutines; PiG owns execution state
+	cliTurns          sync.Map // execution Ref -> turn cleanup channel
+	applying          sync.Map // session ID -> the worker that applies its queued actions
+	ctx               context.Context
+	cancel            context.CancelFunc
+	wg                sync.WaitGroup
+	db                *sql.DB
+	monitorFireMu     sync.Mutex // one active scheduler batch; SQLite claims survive restart
+	writeMu           sync.Mutex // writer-first control transactions; per bot if throughput matters
+	resolveSettings   func(context.Context, Settings) (Settings, error)
+	background        *background.Manager
+	tasks             *tasksvc.Service
+	accountTasks      *AccountTaskExecution
+	accountAutomation *AccountAutomationExecution
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
@@ -260,7 +261,7 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 		return err
 	}
 	for _, p := range pending {
-		if s.accountTasks != nil && p.Source != db.SourceTask {
+		if s.accountTasks != nil && !s.acceptsAccountInput(p.Source) {
 			continue
 		}
 		if blocked && p.WhenBusy != "steer" {
@@ -914,6 +915,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		return nil
 	}
 	if s.accountTasks != nil {
+		if p.Source == db.SourceAutomation && s.accountAutomation != nil {
+			return s.admitAccountAutomation(parent, p)
+		}
 		return s.admitAccountTask(parent, p)
 	}
 	ctx, cancel := context.WithTimeout(parent, cmp.Or(s.admissionTimeout, 90*time.Second))
@@ -1392,8 +1396,10 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 		s.Changes.Publish(change.TopicSettings)
 	}
 	if result.automation {
-		s.Changes.Publish(change.TopicAutomations)
-		s.WakeAutomationOutbox(ctx, id)
+		s.Changes.PublishFor(result.automationUser, change.TopicAutomations)
+		if s.accountAutomation == nil {
+			s.WakeAutomationOutbox(ctx, id)
+		}
 	}
 	receiptTrace(result.sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", settlementTraceReason(event))
 	s.coordinationMu.Lock()

@@ -180,7 +180,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				changes.PublishFor(row.UserID, change.TopicSessions, change.TopicBoard)
 			}
 		})
-		automations := automation.New(q, nil, time.Now)
+		sessions.Changes = changes
+		automations := automation.New(q, sessions, time.Now)
+		automations.Changes = changes
 		tasks := tasksvc.New(conn, sessions.WakeSession)
 		tasks.SetOnChange(func(user string) { changes.PublishFor(user, change.TopicBoard) })
 		tasks.SetDeliveryAuthorization(account.PinTaskDelivery)
@@ -203,6 +205,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			},
 			Denied: account.ErrDenied,
 		})
+		automationExecution := &session.AccountAutomationExecution{
+			Pin: account.PinAutomation, Check: account.CheckAutomationRun, Denied: account.ErrDenied,
+			Submit: func(ctx context.Context, conv sqlc.Session, input engine.Input, grant string) (*engine.Submission, error) {
+				chat, err := chats.For(conv.UserID)
+				if err != nil {
+					return nil, err
+				}
+				return chat.SubmitAutomation(ctx, conv, input, grant)
+			},
+		}
+		sessions.ConfigureAccountAutomations(automationExecution)
+		automations.ConfigureAccounts(conn, automationExecution)
 		taskTools := tasktools.New(conn)
 		taskTools.ConfigureTasks(tasks)
 		taskTools.ConfigureSource(account.TaskToolSource)
@@ -225,8 +239,19 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			mux.Handle("GET /settings/users", cfg.WebHandler)
 			mux.Handle("GET /settings/general", cfg.WebHandler)
 		}
-		app := &App{dataLock: lock, db: conn, chats: chats, cancel: cancel, handler: mux}
+		jobs := scheduler.New()
+		if err := jobs.Every("automations", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) {
+			if err := automations.Check(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("dispatch account Automations", "err", err)
+			}
+		}); err != nil {
+			cancel()
+			jobs.Close()
+			return nil, errors.Join(err, conn.Close())
+		}
+		app := &App{dataLock: lock, db: conn, chats: chats, jobs: jobs, cancel: cancel, handler: mux}
 		app.wg.Go(func() { sessions.Run(runCtx) })
+		jobs.Start(runCtx)
 		return app, nil
 	}
 	if cfg.AccountMode || !legacy.Valid || !legacy.Bool {
@@ -788,6 +813,7 @@ func (a *App) Cancel() { a.cancel() }
 func (a *App) Close() error {
 	if a.chats != nil {
 		a.Cancel()
+		a.jobs.Close()
 		a.wg.Wait()
 		return errors.Join(a.chats.Close(context.Background()), a.db.Close(), workspacelock.Release(a.dataLock))
 	}

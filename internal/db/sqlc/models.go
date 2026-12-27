@@ -60,6 +60,7 @@ type Automation struct {
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
 	NotificationTarget sql.NullString `json:"notification_target"`
 	UserID             string         `json:"user_id"`
+	AccountGrant       string         `json:"account_grant"`
 }
 
 type AutomationRun struct {
@@ -79,6 +80,7 @@ type AutomationRun struct {
 	Cwd              string         `json:"cwd"`
 	NotificationNote string         `json:"notification_note"`
 	SessionID        sql.NullInt64  `json:"session_id"`
+	AccountGrant     string         `json:"account_grant"`
 }
 
 type BlockedPluginTool struct {

@@ -247,7 +247,9 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 		webMessage := input.Kind == "message" && input.Origin == "web"
 		deliveryWake := input.Kind == "task_wake" && input.TaskDelivery && input.Origin == "" &&
 			input.ChatGrant != "" && input.BeforeAdmission != nil && input.RefreshContent != nil
-		if input.CLI || input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake) {
+		automation := input.Kind == "message" && input.Origin == "automation" &&
+			input.ChatGrant != "" && input.BeforeAdmission != nil
+		if input.CLI || input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !automation) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {
