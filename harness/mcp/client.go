@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,8 @@ const LatestProtocolVersion = "2026-07-28"
 type Transport = sdk.Transport
 
 type ClientOptions struct {
+	SDK              *sdk.ClientOptions
+	ProtocolVersion  string
 	Name, Version    string
 	RequestTimeoutMs int
 }
@@ -35,18 +38,20 @@ type RequestOptions struct {
 }
 
 type Client struct {
-	client     *sdk.Client
-	session    *sdk.ClientSession
-	timeout    int
-	mu         sync.Mutex
-	rawSchemas map[string]jsontext.Value
+	protocolVersion string
+	client          *sdk.Client
+	session         *sdk.ClientSession
+	timeout         int
+	mu              sync.Mutex
+	rawSchemas      map[string]jsontext.Value
 }
 
 func NewClient(options ClientOptions) *Client {
 	return &Client{
-		client:     sdk.NewClient(&sdk.Implementation{Name: options.Name, Version: options.Version}, nil),
-		timeout:    options.RequestTimeoutMs,
-		rawSchemas: make(map[string]jsontext.Value),
+		client:          sdk.NewClient(&sdk.Implementation{Name: options.Name, Version: options.Version}, options.SDK),
+		protocolVersion: cmp.Or(options.ProtocolVersion, "2025-11-25"),
+		timeout:         options.RequestTimeoutMs,
+		rawSchemas:      make(map[string]jsontext.Value),
 	}
 }
 
@@ -61,7 +66,7 @@ func (c *Client) Connect(ctx context.Context, transport Transport) (*sdk.Initial
 			c.mu.Unlock()
 		},
 	}
-	session, err := c.client.Connect(ctx, wrapped, &sdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+	session, err := c.client.Connect(ctx, wrapped, &sdk.ClientSessionOptions{ProtocolVersion: c.protocolVersion})
 	if err != nil {
 		if ht, ok := transport.(*StreamableHTTPTransport); ok {
 			if last := ht.lastTransportError(); last != nil && !errors.Is(err, last) {
@@ -175,8 +180,15 @@ func ToLLMContent(result sdk.CallToolResult) []LLMContent {
 		case *sdk.ImageContent:
 			blocks = append(blocks, LLMContent{Type: "image", Data: base64.StdEncoding.EncodeToString(v.Data), MimeType: v.MIMEType})
 		case *sdk.EmbeddedResource:
-			if v.Resource != nil && v.Resource.Text != "" {
-				blocks = append(blocks, LLMContent{Type: "text", Text: v.Resource.Text})
+			if resource := v.Resource; resource != nil {
+				switch {
+				case resource.Blob == nil:
+					blocks = append(blocks, LLMContent{Type: "text", Text: resource.Text})
+				case strings.HasPrefix(strings.ToLower(resource.MIMEType), "image/"):
+					blocks = append(blocks, LLMContent{Type: "image", Data: base64.StdEncoding.EncodeToString(resource.Blob), MimeType: resource.MIMEType})
+				default:
+					blocks = append(blocks, LLMContent{Type: "text", Text: resource.URI})
+				}
 			}
 		case *sdk.ResourceLink:
 			blocks = append(blocks, LLMContent{Type: "text", Text: v.URI})
@@ -343,3 +355,10 @@ func (c *Client) OnClose(notify func()) {
 		notify()
 	}()
 }
+
+// Session gives access to resources, prompts and subscriptions on the same connection.
+// Call Connect first. Pass a context with a deadline for direct SDK operations.
+func (c *Client) Session() *sdk.ClientSession { return c.session }
+
+// SDK exposes the client for middleware and custom method registration before Connect.
+func (c *Client) SDK() *sdk.Client { return c.client }

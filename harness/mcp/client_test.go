@@ -18,7 +18,7 @@ func TestUserMCPListsAndCallsAuthorizedTool(t *testing.T) {
 	server.AddTool(&sdk.Tool{
 		Name: "read_note", InputSchema: map[string]any{"type": "object"},
 	}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "local note"}}}, nil
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "local note"}, &sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///note.png", MIMEType: "image/png", Blob: []byte{0, 255, 1}}}}}, nil
 	})
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true,
@@ -63,7 +63,7 @@ func TestUserMCPListsAndCallsAuthorizedTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := mcp.ToLLMContent(*result)
-	if result.IsError || len(content) != 1 || content[0].Text != "local note" {
+	if result.IsError || len(content) != 2 || content[0].Text != "local note" || content[1].Type != "image" || content[1].Data != "AP8B" {
 		t.Fatalf("tool result = %+v", result)
 	}
 }
