@@ -139,6 +139,7 @@ export function Shell() {
 
 function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   const navigation = useNavigationModel();
+  useChangeStream(navigation.hostControls);
 
   useEffect(() => {
     if (!navigation.hostControls) return;
@@ -153,7 +154,7 @@ function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
   return (
     <NavigationContext.Provider value={navigation}>
       <QuotaScope>
-        <FullShell thinShell={thinShell} />
+        <FullShell thinShell={thinShell} hostControls={navigation.hostControls} />
       </QuotaScope>
     </NavigationContext.Provider>
   );
@@ -249,10 +250,9 @@ function useSoftKeyboardOpen(phone: boolean) {
   return nativeHeight > 0 || (phone && browserKeyboard);
 }
 
-function FullShell({ thinShell }: { thinShell: boolean }) {
+function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostControls: boolean }) {
   useSystemTheme(thinShell);
-  const { model, attention: attentionCount, errors, hostControls } = useNavigation();
-  useChangeStream(hostControls);
+  const { model, attention: attentionCount, errors } = useNavigation();
   const attention = attentionCount > 0;
   const statuses = new Map(model.bots.map((bot) => [bot.id, bot.status]));
 
@@ -700,7 +700,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             </BotContext.Provider>
           </main>
           {phone && tabRoot && overlays === 0 && !keyboardOpen ? (
-            <MobileTabBar hostControls={hostControls} attention={attentionCount} providerErrors={errors} />
+            <MobileTabBar attention={attentionCount} providerErrors={errors} />
           ) : null}
         </div>
       </div>
