@@ -226,7 +226,7 @@ func (s *Service) ResolveSession(ctx context.Context, c session.Settings) (sessi
 }
 
 // SetProvider adds provider p or changes it, gives all providers to the runtime, and returns the
-// saved provider. An empty APIKey keeps the saved key for HTTP providers. When the runtime cannot list the models of
+// saved provider. An empty APIKey keeps the saved key only for the same endpoint. When the runtime cannot list the models of
 // p, p stays saved and the returned provider has the reason in Error.
 func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error) {
 	return s.saveProvider(ctx, p.ID, providerUpsert, func(Provider) Provider { return p })
@@ -308,7 +308,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 	if saved.Api == "oar" && saved.Args != p.Args {
 		return Provider{}, fmt.Errorf("%w: add a new OAR provider to use a different runtime", ErrConflict)
 	}
-	if !engine.IsCLIAPI(p.API) {
+	if p.API == saved.Api && p.BaseURL == saved.BaseUrl && !engine.IsCLIAPI(p.API) {
 		p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
 	}
 	if p.API == "" && p.APIKey == "" {
@@ -353,7 +353,7 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 }
 
 // ListProviderModels lists the models of a custom provider and saves nothing.
-// For HTTP providers, an empty APIKey uses the saved key. A failed listing wraps
+// For HTTP providers, an empty APIKey uses the saved key only for the same endpoint. A failed listing wraps
 // ErrInvalid, because the user can fix it in the input.
 func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.ListedModel, error) {
 	if _, ok := APIs[p.API]; !ok {
@@ -369,8 +369,7 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 	if !engine.IsCLIAPI(p.API) && p.APIKey == "" && p.ID != "" {
 		saved, err := s.q.GetProvider(ctx, p.ID)
 		switch {
-		// A built-in key must not go to a custom URL.
-		case err == nil && saved.Api != "":
+		case err == nil && p.API == saved.Api && p.BaseURL == saved.BaseUrl:
 			p.APIKey = saved.ApiKey
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return nil, err

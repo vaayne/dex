@@ -2152,7 +2152,7 @@ export type ProviderInput = {
      */
     runnerId?: string;
     /**
-     * Write-only. Empty keeps the saved key.
+     * Write-only. Empty keeps the saved key only if api and baseUrl stay the same.
      */
     apiKey?: string;
     /**
@@ -2170,7 +2170,7 @@ export type ProviderInput = {
 
 export type ProviderModelsInput = {
     /**
-     * A saved custom provider whose key to use when apiKey is empty.
+     * Use the saved key only if apiKey is empty and api and baseUrl match.
      */
     providerId?: string;
     api: string;

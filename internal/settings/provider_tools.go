@@ -204,7 +204,7 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 	})
 	writeSchema := engine.ObjectSchema([]string{"id"}, map[string]any{
 		"id": id, "name": str, "api": str, "baseUrl": str,
-		"apiKey":  map[string]any{"type": "string", "description": "Write-only. Omit it to keep a saved key. Use Settings to enter a secret outside the conversation."},
+		"apiKey":  map[string]any{"type": "string", "description": "Write-only. An omitted key stays valid only for the same API and base URL. Use Settings to enter a secret outside the conversation."},
 		"command": str, "args": str, "runnerId": str, "models": stringsSchema,
 		"modelConfigs": map[string]any{"type": "object", "additionalProperties": config},
 	})

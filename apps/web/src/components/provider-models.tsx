@@ -28,6 +28,11 @@ export function cliPresetProviderId(runtimeId: string, runnerName: string, reser
     .replace(/^-|-$/g, "");
 
   const stem = `${runtimeId}-${runnerSlug || "runner"}`.slice(0, 40).replace(/-+$/g, "");
+
+  return uniqueProviderId(stem, reserved);
+}
+
+export function uniqueProviderId(stem: string, reserved: string[]) {
   let candidate = stem;
 
   for (let suffix = 2; reserved.includes(candidate); suffix++) {
