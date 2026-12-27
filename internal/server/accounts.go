@@ -54,6 +54,18 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "POST /machine/{id}/pair", "GET /machine/{id}/connect", "GET /machine/{id}/release/{file}", "POST /machine/{id}/mcp":
 			mux.ServeHTTP(w, r)
 			return
+		case "GET /api/bots/{botId}/channels", "GET /api/bots/{botId}/channels/feishu", "GET /api/bots/{botId}/notification-targets",
+			"PUT /api/bots/{botId}/notification-targets":
+			if h.Pairing == nil || h.Feishu == nil {
+				writeError(w, http.StatusForbidden, "channels unavailable")
+				return
+			}
+		case "PUT /api/telegram/manager",
+			"POST /api/bots/{botId}/channels/telegram/managed",
+			"GET /api/bots/{botId}/channels/telegram/managed/{setupId}",
+			"DELETE /api/bots/{botId}/channels/telegram/managed/{setupId}":
+			writeError(w, http.StatusForbidden, "the host Telegram Manager is unavailable in account mode")
+			return
 		case "GET /api/system/status":
 			admin = true
 		case "GET /api/bots/{botId}/runners", "GET /api/directories", "GET /api/bots/{botId}/projects":

@@ -308,6 +308,17 @@ A Bot owner can upload an avatar to the database. A user with an active
 Bot grant can read the image. When the grant ends, the image request
 returns 404. The image route reads no workspace files.
 
+## Channels
+
+AccountMode uses the caller's Bot workspace to read saved channel settings.
+The original Bot owner can read existing Telegram, WeChat and Feishu
+settings and choose a saved notification destination. Other accounts that
+share the Bot have separate workspaces. They cannot see or select the
+owner's destinations. The API omits saved credentials and reports the
+channel runtime as off. Personal channel setup and delivery require
+account-scoped runtime support. The host Telegram Manager and its managed
+setup operations return HTTP 403 in AccountMode.
+
 ## Skills and Vault
 
 An account shares its personal Skills among its own Bot workspaces. Bot

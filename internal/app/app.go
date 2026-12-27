@@ -271,10 +271,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			}
 		}
 		chats.SetCLI(machines, accountMCP)
+		// These services read existing configuration while its account runtime is off.
+		channelMu := new(sync.Mutex)
+		channelStatus := func(string) channel.Status { return channel.Status{State: "off"} }
+		telegramSetup := telegram.NewSetup(q, conn, channelMu, cfg.TelegramAPIURL, secrets, nil, channelStatus)
+		feishuSetup := feishu.NewSetup(q, conn, channelMu, cfg.FeishuAPIURL, cfg.FeishuAccountsURL, nil, channelStatus)
+		wechatSetup := wechat.NewSetup(q, conn, channelMu, wechat.Options{}, nil, channelStatus)
+		channelPairing := pairing.New(q, channelMu, telegramSetup, feishuSetup, wechatSetup)
 		apiHandler := server.NewWithContext(runCtx, server.Config{
 			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, AccountVault: secrets, Settings: prefs, Tasks: tasks, Sessions: sessions,
 			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
 			Runners: machines, CLIMCP: accountMCP, DataDir: cfg.DataDir, ReleaseBase: cfg.ReleaseBase,
+			Pairing: channelPairing, Feishu: feishuSetup,
 			SkillCatalogURL: cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
 		})
 		mux := http.NewServeMux()
