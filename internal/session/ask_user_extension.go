@@ -13,8 +13,9 @@ import (
 
 // AskUserArgs is the input of the ask_user tool.
 type AskUserArgs struct {
-	Question string   `json:"question"`
-	Options  []string `json:"options"`
+	PlanEntryID int64    `json:"planEntryId,omitzero"`
+	Question    string   `json:"question"`
+	Options     []string `json:"options"`
 }
 
 // QuestionInfo is a saved question. The tool returns it to the model.
@@ -31,8 +32,9 @@ func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Contex
 	schema := map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{"question", "options"},
 		"properties": map[string]any{
-			"question": map[string]any{"type": "string", "minLength": 1},
-			"options":  map[string]any{"type": "array", "minItems": 2, "maxItems": 4, "items": map[string]any{"type": "string", "minLength": 1}},
+			"planEntryId": map[string]any{"type": "integer", "minimum": 1},
+			"question":    map[string]any{"type": "string", "minLength": 1},
+			"options":     map[string]any{"type": "array", "minItems": 2, "maxItems": 4, "items": map[string]any{"type": "string", "minLength": 1}},
 		},
 	}
 	questionJSON := func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {

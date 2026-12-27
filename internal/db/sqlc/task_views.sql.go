@@ -25,6 +25,32 @@ func (q *Queries) HasTaskSession(ctx context.Context, sessionID int64) (bool, er
 	return exists, err
 }
 
+const latestTaskReview = `-- name: LatestTaskReview :one
+SELECT e.id, e.meta_json FROM task_entries e
+WHERE e.task_id = ?1 AND e.kind = 'decision' AND e.actor_kind = 'bot'
+  AND json_extract(e.meta_json, '$.reviewGeneration') = CAST(?2 AS INTEGER)
+  AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+    AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
+ORDER BY e.seq DESC LIMIT 1
+`
+
+type LatestTaskReviewParams struct {
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+}
+
+type LatestTaskReviewRow struct {
+	ID       int64  `json:"id"`
+	MetaJson string `json:"meta_json"`
+}
+
+func (q *Queries) LatestTaskReview(ctx context.Context, arg LatestTaskReviewParams) (LatestTaskReviewRow, error) {
+	row := q.db.QueryRowContext(ctx, latestTaskReview, arg.TaskID, arg.Generation)
+	var i LatestTaskReviewRow
+	err := row.Scan(&i.ID, &i.MetaJson)
+	return i, err
+}
+
 const listTaskEntries = `-- name: ListTaskEntries :many
 SELECT e.id, e.task_id, e.seq, e.actor_kind, e.actor_bot_id, e.actor_execution_id, e.trust, e.event_id, e.meta_json, e.content, e.created_at, e.kind FROM task_entries e
 WHERE e.task_id = ?1 AND e.kind <> 'tombstone'
@@ -144,6 +170,28 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 		return nil, err
 	}
 	return items, nil
+}
+
+const planQuestionClosed = `-- name: PlanQuestionClosed :one
+SELECT EXISTS (
+  SELECT 1 FROM task_entries e
+  JOIN questions q ON q.id = json_extract(e.meta_json, '$.questionId')
+  WHERE e.task_id = ?1 AND e.kind = 'update' AND e.actor_kind = 'system'
+    AND json_extract(e.meta_json, '$.planEntryId') = CAST(?2 AS INTEGER)
+    AND q.status <> 'open'
+)
+`
+
+type PlanQuestionClosedParams struct {
+	TaskID  string `json:"task_id"`
+	EntryID int64  `json:"entry_id"`
+}
+
+func (q *Queries) PlanQuestionClosed(ctx context.Context, arg PlanQuestionClosedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, planQuestionClosed, arg.TaskID, arg.EntryID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const updateTaskRoles = `-- name: UpdateTaskRoles :one

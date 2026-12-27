@@ -1,3 +1,4 @@
+import { ReviewSummary } from "./task-review";
 import type { MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import type { TaskSummary } from "../api/generated/types.gen";
@@ -12,6 +13,7 @@ import { HeldEventRows } from "./held-events";
 import { buttonVariants } from "./ui/button";
 
 export function NeedsYouRows({
+  tasks,
   items,
   groups,
   botOf,
@@ -20,6 +22,7 @@ export function NeedsYouRows({
   onSelectTask,
 }: {
   items: ReturnType<typeof attentionItems>;
+  tasks?: TaskSummary[];
   groups: ReturnType<typeof partitionBoardTasks>;
   botOf: (id: string) => RowBotIdentity;
   onNavigate?: () => void;
@@ -32,6 +35,12 @@ export function NeedsYouRows({
     <>
       {questions.map(({ session, question }) => (
         <QuestionRow
+          plan={tasks?.find(
+            (t) =>
+              t.review?.type === "plan" &&
+              t.responsibleSessionId === session.id &&
+              t.assigneeBotId === session.botId,
+          )}
           key={`${session.botId}:${session.id}:${question.id}`}
           bot={botOf(session.botId)}
           session={session}
@@ -212,6 +221,7 @@ function NeedsYouTaskRow({
           >
             {task.title}
           </span>
+          {!onNavigate && <ReviewSummary task={task} />}
           {onNavigate && <BotMeta bot={bot} suffix={task.key} />}
         </span>
         <span

@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { publishArtifact } from "./fixtures/artifact";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
@@ -7,6 +10,7 @@ import {
   createBot,
   createAutomation,
   createTask,
+  deleteArtifact,
   getBoardAttention,
   getMainSession,
   getTask,
@@ -773,5 +777,99 @@ test("controls a delivery check without resuming the task", async ({ app, browse
       body: { status: "cancelled" },
       throwOnError: true,
     });
+  }
+});
+
+test("reviews items together before sending one request for changes", async ({ app, browser, screen }) => {
+  // Given a delivery with two observations.
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Review " + randomUUID().slice(0, 8), provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Review " + randomUUID(), assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  const path = { taskKey: task.key };
+  const data = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(data, "agents", bot.id, "workspace");
+  const file = `review-${task.key}.png`;
+  let artifactId = "";
+
+  try {
+    if (!task.responsibleSessionId) throw new Error("Missing the delivery Session");
+    const session = { botId: bot.id, sessionId: task.responsibleSessionId };
+
+    await mkdir(workspace, { recursive: true });
+    await copyFile("public/assets/dex-favicon-32.png", join(workspace, file));
+    const old = await publishArtifact(client, session, file);
+
+    artifactId = old.id;
+    await copyFile("public/assets/dex-touch-180.png", join(workspace, file));
+    const current = await publishArtifact(client, session, file, { id: artifactId, version: 2 });
+    const images = { afterUrl: current.url, mobileAfterUrl: current.url };
+
+    const review = {
+      type: "delivery",
+      summary: "Provider settings",
+      gap: "No phone test",
+      next: "Check the list",
+      items: [
+        { number: 1, change: "List", sample: "Desktop", after: "Usage", beforeUrl: old.url, ...images },
+        { number: 2, change: "Form", sample: "Phone", after: "Name", mobileBeforeUrl: old.url, ...images },
+      ],
+    };
+
+    await sendDeliveryCommand(
+      client,
+      task,
+      `task_update ${JSON.stringify({ id: task.key, status: "in_review", result: review.summary, review })}`,
+    );
+    await app.open("/board/" + task.key);
+    // When the Owner writes two comments in the full-screen review.
+    await screen.getByRole("button", "Open review", { exact: true }).click();
+    const dialog = screen.getByRole("dialog", "Review");
+    const feedback = dialog.getByRole("textbox", "Feedback");
+    const image = browser.locator('[role="dialog"] img');
+
+    // Each device has a baseline for only one item.
+    await dialog.getByRole("button", "修改前").click();
+    await expect(image).toHaveAttribute("src", old.url);
+    await dialog.getByRole("button", "Phone").click();
+    await expect(image).toHaveAttribute("src", current.url);
+    await feedback.fill("Show limits");
+    await dialog.getByRole("button", "Next item").click();
+    await dialog.getByRole("button", "Phone").click();
+    await dialog.getByRole("button", "修改前").click();
+    await expect(image).toHaveAttribute("src", old.url);
+    await dialog.getByRole("button", "Desktop").click();
+    await expect(image).toHaveAttribute("src", current.url);
+    await feedback.fill("Show type");
+    await dialog.getByRole("button", "Previous item").click();
+    await expect(feedback).toHaveValue("Show limits");
+    await expect(dialog.getByRole("button", "通过")).toBeDisabled();
+    await dialog.getByRole("button", /请求修改/).click();
+    // Then only confirmation sends the batch and returns the task to work.
+    const before = await getTask({ client, path, throwOnError: true });
+    expect(before.data.task.status).toBe("in_review");
+    await dialog.getByRole("button", "发送意见").click();
+    await expect(dialog).toHaveCount(0);
+    const after = await getTask({ client, path, throwOnError: true });
+    expect(after.data.task.status).toBe("in_progress");
+    expect(after.data.entries.filter((e) => e.items?.length).map((e) => e.items?.map((i) => i.text))).toEqual(
+      [["Show limits", "Show type"]],
+    );
+  } finally {
+    await rm(join(workspace, file), { force: true });
+
+    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+    await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
   }
 });

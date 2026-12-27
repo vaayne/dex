@@ -1,3 +1,4 @@
+import { ReviewPanel } from "../components/task-review";
 import { isCommandKey } from "../lib/keyboard";
 import { useRef, useState } from "react";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
@@ -159,6 +160,8 @@ function TaskWorkspace({
 
   const hasContext = detail.sessions.length > 0 || detail.links.length > 0 || deliverables.length > 0;
 
+  const [dirty, setDirty] = useState(false);
+
   const patchTask = useMutation({
     mutationFn: async (changes: TaskUpdate) => {
       const { error, response } = await updateTask({
@@ -218,6 +221,7 @@ function TaskWorkspace({
   const mainColumn = (
     <div className="min-w-0 space-y-6">
       <BlockerActionCard key={task.key} detail={detail} />
+      <ReviewPanel task={task} entries={detail.entries} onDirty={setDirty} />
       <TaskBriefCard task={task} />
 
       <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
@@ -231,7 +235,7 @@ function TaskWorkspace({
         assignee={assignee}
         bots={bots}
         latestSession={latestSession}
-        pending={patchTask.isPending}
+        pending={dirty || patchTask.isPending}
         onPatch={(changes) => patchTask.mutate(changes)}
       />
 
@@ -500,7 +504,7 @@ function TaskPropertyStrip({
 function TaskBriefCard({ task }: { task: TaskSummary }) {
   const [expanded, setExpanded] = useState(false);
 
-  if (!task.acceptanceResult && !task.goal && !task.acceptanceCriteria) return null;
+  if ((!task.acceptanceResult || task.review) && !task.goal && !task.acceptanceCriteria) return null;
 
   const collapsible = isLongBrief([task.acceptanceResult, task.goal, task.acceptanceCriteria]);
 
@@ -508,7 +512,7 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
     <section aria-label="Brief">
       <Panel className="p-3.5">
         <dl className="space-y-3 text-sm">
-          {task.acceptanceResult ? (
+          {task.acceptanceResult && !task.review ? (
             <div>
               <dt className="mb-1 text-xs font-medium text-muted-foreground">Result</dt>
               <dd

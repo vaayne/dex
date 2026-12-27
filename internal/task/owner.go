@@ -16,7 +16,9 @@ var ErrRevision = errors.New("task changed since you opened it")
 
 // Summary contains the projection used in Board cards and mutation responses.
 type Summary struct {
-	Task sqlc.Task
+	Review        *Review
+	ReviewEntryID int64
+	Task          sqlc.Task
 	Work
 	Goal     string
 	Sessions []sqlc.ListTaskSessionsRow
@@ -68,6 +70,9 @@ func (s *Service) listTasks(ctx context.Context, f Filter, board bool) ([]Summar
 			}
 		}
 		if !board {
+			if err := view.loadReview(ctx, q); err != nil {
+				return nil, err
+			}
 			view.Goal, err = q.GetTaskGoal(ctx, task.ID)
 			if err != nil {
 				return nil, err
@@ -93,6 +98,9 @@ func Lookup(ctx context.Context, q *sqlc.Queries, key string) (sqlc.Task, error)
 // detail view needs the linked Sessions.
 func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, sessions bool) (Summary, error) {
 	out := Summary{Task: task}
+	if err := out.loadReview(ctx, q); err != nil {
+		return out, err
+	}
 	var err error
 	if out.Work, err = InspectWork(ctx, q, task); err != nil {
 		return out, err
@@ -118,6 +126,7 @@ func checkRevision(task sqlc.Task, expected *int64) error {
 }
 
 type UpdateParams struct {
+	Review                       *Review
 	Title, Status, AssigneeBotID *string
 	Revision                     *int64
 	DeliveryAction               string
@@ -155,6 +164,9 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 
 // UpdateFromBot applies the tool fields together in the caller's transaction.
 func (l *Ledger) UpdateFromBot(ctx context.Context, actor Actor, source string, task sqlc.Task, p UpdateParams, result string, now int64) (sqlc.Task, error) {
+	if p.Review != nil && (p.Status == nil || *p.Status != StatusInReview) {
+		return task, ErrInvalid
+	}
 	if !actor.isBot() || !actor.canWriteTask(source) {
 		return task, ErrForbidden
 	}
@@ -190,7 +202,7 @@ func (l *Ledger) updateFields(ctx context.Context, actor Actor, source string, t
 		}
 	}
 	if p.Status != nil && (actor.isBot() || *p.Status != task.Status || *p.Status == StatusInReview) {
-		task, err = l.TransitionStatus(ctx, actor, source, task, *p.Status, result, now)
+		task, err = l.transitionStatus(ctx, actor, source, task, *p.Status, result, now, p.Review)
 		if err != nil {
 			return sqlc.Task{}, err
 		}
