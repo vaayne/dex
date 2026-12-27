@@ -26,30 +26,41 @@ type StagedSource struct {
 	OwnsUploads  bool
 }
 
-// SubmissionSourceIn finds the global business receipt with the caller's queries.
+// SubmissionSourceIn finds the receipt owned by a user.
 // An empty ID means no receipt exists. A staged source does not count here.
-func SubmissionSourceIn(ctx context.Context, q *sqlc.Queries, source string) (string, error) {
-	id, err := q.GetSubmissionBySource(ctx, sql.NullString{String: source, Valid: true})
+func SubmissionSourceIn(ctx context.Context, q *sqlc.Queries, userID, source string) (string, error) {
+	id, err := q.GetSubmissionBySource(ctx, sqlc.GetSubmissionBySourceParams{UserID: userID, SourceKey: sql.NullString{String: source, Valid: true}})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return id, err
 }
 
-// ReceivedSource reports whether a global platform source is already stored.
-// A bot credential can move between bots without changing its source identities.
-func (s *Service) ReceivedSource(ctx context.Context, source string) (bool, error) {
-	id, err := SubmissionSourceIn(ctx, s.q, source)
+// ReceivedSource reports whether this Bot's user has a receipt for the platform source.
+// A credential can move between Bots of the same user and keep its receipts.
+func (s *Service) ReceivedSource(ctx context.Context, botID, source string) (bool, error) {
+	bot, err := s.q.GetBot(ctx, botID)
+	if err != nil {
+		return false, err
+	}
+	id, err := SubmissionSourceIn(ctx, s.q, bot.OwnerID, source)
 	if err != nil || id != "" || s.lookupStagedSourceIn == nil {
 		return id != "", err
 	}
-	staged, err := s.lookupStagedSourceIn(ctx, s.q, source, false)
+	staged, err := s.lookupStagedSourceIn(ctx, s.q, bot.OwnerID, source, false)
 	return staged.Received, err
 }
 
 // LookupSource finds stored input for a bot. It rejects another bot's source.
 func (s *Service) LookupSource(ctx context.Context, botID, source string) (SourceReceipt, error) {
-	id, err := SubmissionSourceIn(ctx, s.q, source)
+	bot, err := s.q.GetBot(ctx, botID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SourceReceipt{}, ErrNotFound
+	}
+	if err != nil {
+		return SourceReceipt{}, err
+	}
+	id, err := SubmissionSourceIn(ctx, s.q, bot.OwnerID, source)
 	if err != nil {
 		return SourceReceipt{}, err
 	}
@@ -57,7 +68,7 @@ func (s *Service) LookupSource(ctx context.Context, botID, source string) (Sourc
 		if s.lookupStagedSourceIn == nil {
 			return SourceReceipt{}, nil
 		}
-		staged, err := s.lookupStagedSourceIn(ctx, s.q, source, true)
+		staged, err := s.lookupStagedSourceIn(ctx, s.q, bot.OwnerID, source, true)
 		if err != nil {
 			return SourceReceipt{}, err
 		}

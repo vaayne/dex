@@ -20,8 +20,8 @@ func (q *Queries) ClearTaskWakeAssociation(ctx context.Context, submissionID str
 }
 
 const createMainAttentionWake = `-- name: CreateMainAttentionWake :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context)
-VALUES (?1, ?2, ?3, 'null', NULL, '', 'wake', 'followUp', 'pending', ?4, '{}')
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, user_id)
+VALUES (?1, ?2, ?3, 'null', NULL, '', 'wake', 'followUp', 'pending', ?4, '{}', (SELECT user_id FROM sessions WHERE id = ?2))
 ON CONFLICT DO NOTHING
 `
 
@@ -47,8 +47,8 @@ func (q *Queries) CreateMainAttentionWake(ctx context.Context, arg CreateMainAtt
 }
 
 const createTaskWake = `-- name: CreateTaskWake :exec
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context)
-VALUES (?1, ?2, ?3, 'null', ?1, '', 'task', ?4, 'pending', ?5, '{}')
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, user_id)
+VALUES (?1, ?2, ?3, 'null', ?1, '', 'task', ?4, 'pending', ?5, '{}', (SELECT user_id FROM sessions WHERE id = ?2))
 `
 
 type CreateTaskWakeParams struct {
@@ -95,7 +95,7 @@ func (q *Queries) FreezeTaskWake(ctx context.Context, arg FreezeTaskWakeParams) 
 }
 
 const getUnadmittedTaskWake = `-- name: GetUnadmittedTaskWake :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id FROM submissions WHERE session_id = ? AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
+SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id, user_id FROM submissions WHERE session_id = ? AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
 `
 
 func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (Submission, error) {
@@ -127,6 +127,7 @@ func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (S
 		&i.ReportedFinal,
 		&i.Source,
 		&i.SessionSenderID,
+		&i.UserID,
 	)
 	return i, err
 }

@@ -358,7 +358,7 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 }
 
 const createSubmission = `-- name: CreateSubmission :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, received_at)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, received_at, user_id)
 VALUES (
     ?1,
     ?2,
@@ -372,7 +372,8 @@ VALUES (
     ?9,
     coalesce(nullif(CAST(?10 AS TEXT), ''), '{}'),
     -- Zero means the input was received when it was stored.
-    coalesce(nullif(CAST(?11 AS INTEGER), 0), ?9)
+    coalesce(nullif(CAST(?11 AS INTEGER), 0), ?9),
+    (SELECT user_id FROM sessions WHERE id = ?2)
 )
 ON CONFLICT DO NOTHING
 `
@@ -1147,7 +1148,7 @@ func (q *Queries) GetSessionOwner(ctx context.Context, id int64) (GetSessionOwne
 }
 
 const getSubmission = `-- name: GetSubmission :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id FROM submissions WHERE id = ?
+SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id, user_id FROM submissions WHERE id = ?
 `
 
 func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, error) {
@@ -1179,6 +1180,7 @@ func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, err
 		&i.ReportedFinal,
 		&i.Source,
 		&i.SessionSenderID,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -2502,7 +2504,7 @@ func (q *Queries) SetTelegramSettings(ctx context.Context, arg SetTelegramSettin
 const settleSubmission = `-- name: SettleSubmission :one
 UPDATE submissions SET status = ?, answer = ?, reason = ?, settled_at = ?
 WHERE id = ? AND status = 'pending'
-RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id
+RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, reported_final, source, session_sender_id, user_id
 `
 
 type SettleSubmissionParams struct {
@@ -2548,6 +2550,7 @@ func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionPara
 		&i.ReportedFinal,
 		&i.Source,
 		&i.SessionSenderID,
+		&i.UserID,
 	)
 	return i, err
 }

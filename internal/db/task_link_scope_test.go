@@ -25,8 +25,8 @@ func TestTaskDeliveryRejectsForeignSessionAndSubmission(t *testing.T) {
 		  VALUES (11,'shared','owner','main',1),(21,'shared','member','main',1);
 		INSERT INTO tasks (id,number,assignee_bot_id,user_id,title,created_at,updated_at)
 		  VALUES ('member-task',1,'shared','member','Member Task',1,1);
-		INSERT INTO submissions (id,session_id,content,status,created_at)
-		  VALUES ('owner-in',11,'owner message','pending',1),('member-in',21,'member message','pending',1);
+		INSERT INTO submissions (user_id, id,session_id,content,status,created_at)
+		  VALUES ('owner', 'owner-in',11,'owner message','pending',1),('member', 'member-in',21,'member message','pending',1);
 	`); err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 -- name: GetSubmissionBySource :one
-SELECT id FROM submissions WHERE source_key = @source_key;
+SELECT id FROM submissions WHERE user_id = @user_id AND source_key = @source_key;
 
 -- name: CreateChannelCommand :exec
 -- Zero received_at means the command was received when this statement writes it.

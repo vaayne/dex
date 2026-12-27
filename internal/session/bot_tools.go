@@ -132,14 +132,18 @@ func (s *Service) reserveAnswerDelete(ctx context.Context, botID, sourceKey, ori
 	if _, err := s.q.GetSubmission(ctx, m.ID); err == nil {
 		return deleteReservation{}
 	}
-	if sourceKey != "" {
-		if _, err := s.q.GetSubmissionBySource(ctx, sql.NullString{String: sourceKey, Valid: true}); err == nil {
-			return deleteReservation{}
-		}
-	}
 	row, err := s.q.GetQuestion(ctx, m.AnswersQuestion)
 	if err != nil || row.BotID != botID || row.Status != "open" || row.Action.String != deleteAction || NormalizeText(m.Content) != NormalizeText(row.ApproveText.String) || !row.ActionBotID.Valid {
 		return deleteReservation{}
+	}
+	if sourceKey != "" {
+		conv, err := s.q.GetSession(ctx, row.SessionID)
+		if err != nil {
+			return deleteReservation{}
+		}
+		if id, err := SubmissionSourceIn(ctx, s.q, conv.UserID, sourceKey); err != nil || id != "" {
+			return deleteReservation{}
+		}
 	}
 	r := deleteReservation{botID: row.ActionBotID.String}
 	fence := s.botFence(r.botID)

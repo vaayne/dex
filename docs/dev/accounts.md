@@ -128,17 +128,26 @@ Each user has one Engine with a separate catalog and Memory repository.
 The original account uses the original data directory and Bot IDs.
 Other accounts use `users/<user-id>` below that directory. The Engine
 opens `agents/<runtime-id>/state.sqlite` and `agents/<runtime-id>/workspace/uploads`
-relative to the account directory. It installs Memory and Prompt tools and
-a reader for uploaded files. Prompt tools and the HTTP Prompt library use
-the same settings service. The Web client uses the same Bot ID for all
-users. The server resolves each runtime ID from the signed-in user.
+relative to the account directory. The account chat engine installs Memory
+tools and a reader for uploaded files. The account HTTP Prompt library
+uses the shared settings service. Prompt tools use that service when the
+standard engine installs them. AccountMode chat does not register Prompt
+or Task tools. The Web client uses the same Bot ID for all users. The
+server resolves each runtime ID from the signed-in user.
 
 The shared Task service scopes list and lookup by user before it reads
-entries or changes a Task. Task tools use the initiating Session's user.
+entries or changes a Task. When installed, Task tools use the initiating
+Session's user.
 The database requires Tasks, linked Sessions and input receipts to have
 the same user. The operation key is unique per user, so a replay cannot
 return another user's result. The preview API still limits Task creation
 to ready records. Full account Task delivery is pending.
+
+A Submission inherits its user from its Session. The database requires
+parent inputs, sender Sessions and child results to belong to that user.
+Source keys identify retries within one user. Two users can receive the
+same source key without sharing a receipt. The migration keeps existing
+receipt IDs, input order and Task links.
 
 The server checks Bot and HTTP Provider access before admission and on
 each outbound request. Each admitted input records the grant versions

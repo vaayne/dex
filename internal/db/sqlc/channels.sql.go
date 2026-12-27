@@ -140,11 +140,16 @@ func (q *Queries) GetChannelCommand(ctx context.Context, sourceKey string) (Chan
 }
 
 const getSubmissionBySource = `-- name: GetSubmissionBySource :one
-SELECT id FROM submissions WHERE source_key = ?1
+SELECT id FROM submissions WHERE user_id = ?1 AND source_key = ?2
 `
 
-func (q *Queries) GetSubmissionBySource(ctx context.Context, sourceKey sql.NullString) (string, error) {
-	row := q.db.QueryRowContext(ctx, getSubmissionBySource, sourceKey)
+type GetSubmissionBySourceParams struct {
+	UserID    string         `json:"user_id"`
+	SourceKey sql.NullString `json:"source_key"`
+}
+
+func (q *Queries) GetSubmissionBySource(ctx context.Context, arg GetSubmissionBySourceParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSubmissionBySource, arg.UserID, arg.SourceKey)
 	var id string
 	err := row.Scan(&id)
 	return id, err

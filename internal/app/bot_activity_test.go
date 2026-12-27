@@ -49,7 +49,7 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 		case "chat:dream-hidden":
 			source = db.SourceDream
 		}
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES (?,?,'fixture','pending',1,?)", fmt.Sprint(id), id, source); err != nil {
+		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (user_id, id,session_id,content,status,created_at,source) VALUES ('owner', ?,?,'fixture','pending',1,?)", fmt.Sprint(id), id, source); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -58,7 +58,7 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 		"UPDATE submissions SET status='done' WHERE session_id=103",
 		// A finished task has settled its own input. A pending input there would be a continuation.
 		"UPDATE submissions SET status='done' WHERE session_id IN (105,106,107,108)",
-		"INSERT INTO submissions (id,session_id,content,status,created_at) VALUES ('second-input',101,'second','pending',2)",
+		"INSERT INTO submissions (user_id, id,session_id,content,status,created_at) VALUES ('owner', 'second-input',101,'second','pending',2)",
 	} {
 		if _, err := conn.ExecContext(t.Context(), stmt); err != nil {
 			t.Fatal(err)
@@ -67,8 +67,8 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 	// A finished child session that holds a pending user message is active again.
 	for _, stmt := range []string{
 		"INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (300,'default','chat:continued',100,1)",
-		"INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES ('300',300,'goal','done',1,'user')",
-		"INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES ('continuation',300,'reply','pending',2,'user')",
+		"INSERT INTO submissions (user_id, id,session_id,content,status,created_at,source) VALUES ('owner', '300',300,'goal','done',1,'user')",
+		"INSERT INTO submissions (user_id, id,session_id,content,status,created_at,source) VALUES ('owner', 'continuation',300,'reply','pending',2,'user')",
 	} {
 		if _, err := conn.ExecContext(t.Context(), stmt); err != nil {
 			t.Fatal(err)
@@ -77,7 +77,7 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (301,?,'chat:B',1)", b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,status,created_at) VALUES ('B-input',301,'B','pending',1)"); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (user_id, id,session_id,content,status,created_at) VALUES ('owner', 'B-input',301,'B','pending',1)"); err != nil {
 		t.Fatal(err)
 	}
 	for i, bot := range []string{"default", "default", "default", b.ID} {

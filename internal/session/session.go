@@ -140,7 +140,7 @@ type Service struct {
 	channelIntake        func(bot, origin, id string, source ChannelContext)
 	channelAdmission     func(bot, origin, id string, sub *engine.Submission)
 	channelPolicy        ChannelPolicy
-	lookupStagedSourceIn func(context.Context, *sqlc.Queries, string, bool) (StagedSource, error)
+	lookupStagedSourceIn func(context.Context, *sqlc.Queries, string, string, bool) (StagedSource, error)
 	checkStagedInputIn   func(context.Context, *sqlc.Queries, string, string, Message) error
 	discardStagedIn      func(context.Context, *sqlc.Queries, string) error
 	changed              func(sessionID int64)
@@ -303,7 +303,7 @@ func (s *Service) EnqueueDream(ctx context.Context, botID, id, content string) e
 // ConfigureChannelStaging binds adapter storage before recovery or intake starts.
 // The write hooks must use these queries without opening a transaction or calling the network.
 func (s *Service) ConfigureChannelStaging(
-	lookup func(ctx context.Context, q *sqlc.Queries, source string, includeUnreceived bool) (StagedSource, error),
+	lookup func(ctx context.Context, q *sqlc.Queries, userID, source string, includeUnreceived bool) (StagedSource, error),
 	check func(ctx context.Context, q *sqlc.Queries, botID, peer string, input Message) error,
 	discard func(ctx context.Context, q *sqlc.Queries, botID string) error,
 ) {
@@ -379,8 +379,8 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		if origin == "web" && s.leaseUntil.Load() != 0 {
 			return 0, engine.ErrMaintenance
 		}
-		// A platform source identifies an update across retries, even if its Bot
-		// changed. Reuse the original receipt without deciding an action again.
+		// A platform source identifies an update across retries for the same
+		// user. Reuse its receipt after the credential moves to another Bot.
 		replay := func(prior sqlc.Submission) (int64, error) {
 			m.ID = prior.ID
 			complete = prior.Status != "pending" || prior.AdmittedAt.Valid
@@ -407,7 +407,11 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				return 0, err
 			}
 			if sourceKey != "" {
-				id, err := SubmissionSourceIn(ctx, q, sourceKey)
+				channelBot, err := q.GetBot(ctx, channelBotID)
+				if err != nil {
+					return 0, err
+				}
+				id, err := SubmissionSourceIn(ctx, q, channelBot.OwnerID, sourceKey)
 				if err != nil {
 					return 0, err
 				}
@@ -451,8 +455,12 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				// Keep Main creation in the receipt transaction so a rejected input leaves no session.
 				sessionTitle = bot.Name
 			}
+			userID := "owner"
+			if channelInput {
+				userID = bot.OwnerID
+			}
 			conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-				UserID: "owner",
+				UserID: userID,
 				BotID:  botID, ChannelKey: channelKey, Title: sessionTitle,
 				CreatedAt: submittedAt,
 			})
@@ -510,7 +518,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		var decision answerDecision
 
 		if sourceKey != "" {
-			id, err := SubmissionSourceIn(ctx, q, sourceKey)
+			id, err := SubmissionSourceIn(ctx, q, conv.UserID, sourceKey)
 			if err != nil {
 				return 0, err
 			}

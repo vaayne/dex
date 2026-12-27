@@ -595,6 +595,7 @@ type Submission struct {
 	ReportedFinal   int64          `json:"reported_final"`
 	Source          string         `json:"source"`
 	SessionSenderID sql.NullInt64  `json:"session_sender_id"`
+	UserID          string         `json:"user_id"`
 }
 
 type SubscriptionArticle struct {

@@ -82,7 +82,7 @@ func TestUserNotificationEnqueueIsAtomicAndReplaySafe(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
 INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
 INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42,43');
-INSERT INTO submissions (id, session_id, content, status, origin, created_at) VALUES ('source', 1, '', 'done', 'web', 1);`); err != nil {
+INSERT INTO submissions (user_id, id, session_id, content, status, origin, created_at) VALUES ('owner', 'source', 1, '', 'done', 'web', 1);`); err != nil {
 		t.Fatal(err)
 	}
 	q := sqlc.New(conn)

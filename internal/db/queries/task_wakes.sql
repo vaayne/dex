@@ -3,8 +3,8 @@ SELECT * FROM submissions WHERE session_id = ? AND source = 'task' AND status = 
 
 -- name: CreateTaskWake :exec
 -- A Task wake has no reply route. Its content stays mutable until admission freezes it.
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context)
-VALUES (@id, @session_id, @content, 'null', @id, '', 'task', @when_busy, 'pending', @created_at, '{}');
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, user_id)
+VALUES (@id, @session_id, @content, 'null', @id, '', 'task', @when_busy, 'pending', @created_at, '{}', (SELECT user_id FROM sessions WHERE id = @session_id));
 
 -- name: UpdateUnadmittedTaskWake :exec
 UPDATE submissions
@@ -22,6 +22,6 @@ DELETE FROM task_inputs WHERE submission_id = ?;
 
 -- name: CreateMainAttentionWake :execrows
 -- Route Task attention to the Assignee Bot's Main session.
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context)
-VALUES (@id, @session_id, @content, 'null', NULL, '', 'wake', 'followUp', 'pending', @created_at, '{}')
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, user_id)
+VALUES (@id, @session_id, @content, 'null', NULL, '', 'wake', 'followUp', 'pending', @created_at, '{}', (SELECT user_id FROM sessions WHERE id = @session_id))
 ON CONFLICT DO NOTHING;

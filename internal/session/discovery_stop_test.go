@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
@@ -82,7 +83,7 @@ func TestUserStopDuringModelDiscoveryKeepsCancellationDurable(t *testing.T) {
 	if err = service.SubmitMessage(t.Context(), "bot", "telegram:7", "after-discovery-stop", Message{Content: "printf next"}); err != nil {
 		t.Fatal(err)
 	}
-	laterID, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "after-discovery-stop", Valid: true})
+	laterID, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "after-discovery-stop", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

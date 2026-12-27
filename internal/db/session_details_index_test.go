@@ -21,10 +21,10 @@ func TestSessionDetailsFindsLastSettlementWithoutSorting(t *testing.T) {
 	for _, stmt := range []string{
 		`INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('default', 'Dex', '', '', 1)`,
 		`INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'default', 'main', 1)`,
-		`INSERT INTO submissions (id, session_id, content, status, created_at, settled_at, reason) VALUES
-			('z-first', 1, '', 'done', 2, 9, NULL),
-			('a-last', 1, '', 'unanswered', 3, 9, 'last result'),
-			('pending', 1, '', 'pending', 10, NULL, NULL)`,
+		`INSERT INTO submissions (user_id, id, session_id, content, status, created_at, settled_at, reason) VALUES
+			('owner', 'z-first', 1, '', 'done', 2, 9, NULL),
+			('owner', 'a-last', 1, '', 'unanswered', 3, 9, 'last result'),
+			('owner', 'pending', 1, '', 'pending', 10, NULL, NULL)`,
 	} {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)

@@ -21,14 +21,14 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 		(7, 'assignee', 'chat:worker', 7, 1, 1), (8, 'reviewer', 'chat:worker', 8, 1, 2), (9, 'assignee', 'chat:worker-2', 9, 1, 5)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, origin, source, parent_request_id) VALUES
-		('auto-turn', 1, 'x', 'pending', 1, '', 'automation', NULL),
-		('child-message', 1, 'x', 'pending', 1, '', 'child', 'user'),
-		('main-wake', 1, 'x', 'pending', 1, '', 'wake', NULL),
-		('rev-user-live', 2, 'x', 'pending', 1, 'web', 'user', NULL),
-		('session-user-live', 5, 'x', 'pending', 1, 'web', 'user', NULL),
-		('session-wake', 5, 'x', 'pending', 1, '', 'wake', NULL),
-		('worker-turn', 7, 'x', 'pending', 1, '', 'parent', 'user')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (user_id, id, session_id, content, status, created_at, origin, source, parent_request_id) VALUES
+		('owner', 'auto-turn', 1, 'x', 'pending', 1, '', 'automation', NULL),
+		('owner', 'child-message', 1, 'x', 'pending', 1, '', 'child', 'user'),
+		('owner', 'main-wake', 1, 'x', 'pending', 1, '', 'wake', NULL),
+		('owner', 'rev-user-live', 2, 'x', 'pending', 1, 'web', 'user', NULL),
+		('owner', 'session-user-live', 5, 'x', 'pending', 1, 'web', 'user', NULL),
+		('owner', 'session-wake', 5, 'x', 'pending', 1, '', 'wake', NULL),
+		('owner', 'worker-turn', 7, 'x', 'pending', 1, '', 'parent', 'user')`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -159,8 +159,8 @@ func TestUserCannotSubmitReviewFromMismatchedOrStaleTaskInput(t *testing.T) {
 
 	// When a receipt in a different delivery Session refers to the target, the Session guard still applies.
 	const mismatched = "mismatched-review"
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, admitted_at, origin, source)
-		SELECT ?, session_id, content, status, created_at, created_at, origin, source FROM submissions WHERE id = ?`,
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (user_id, id, session_id, content, status, created_at, admitted_at, origin, source)
+		SELECT user_id, ?, session_id, content, status, created_at, created_at, origin, source FROM submissions WHERE id = ?`,
 		mismatched, other.SourceRequestID); err != nil {
 		t.Fatal(err)
 	}
@@ -208,8 +208,8 @@ func TestUserOldDeliveryCannotCancelReassignedTask(t *testing.T) {
 
 	// A user input admitted in the review state has no task_inputs binding.
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions
-		(id, session_id, content, status, created_at, admitted_at, origin, source)
-		VALUES ('while-reviewing', ?, 'Review follow-up', 'pending', 2, 2, 'web', 'user')`,
+		(user_id, id, session_id, content, status, created_at, admitted_at, origin, source)
+		VALUES ('owner', 'while-reviewing', ?, 'Review follow-up', 'pending', 2, 2, 'web', 'user')`,
 		task.ResponsibleSessionID.Int64); err != nil {
 		t.Fatal(err)
 	}

@@ -167,9 +167,9 @@ func (m *Manager) Notify(key string) {
 	}
 }
 
-// ReceivedSource reports stored platform input, including input received by a previous bot.
+// ReceivedSource reports stored platform input for the owner of this Bot.
 func (m *Manager) ReceivedSource(ctx context.Context, source string) (bool, error) {
-	return m.sessions.ReceivedSource(ctx, source)
+	return m.sessions.ReceivedSource(ctx, m.botID, source)
 }
 
 // Source returns the stored input and typing state for this manager's bot.

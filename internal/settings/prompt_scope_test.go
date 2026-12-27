@@ -69,8 +69,8 @@ func TestUserPromptToolsUseTheInitiatingSessionsUser(t *testing.T) {
 	run := func(id, text string) string {
 		t.Helper()
 		if _, err := conn.ExecContext(ctx, `
-			INSERT INTO submissions (id,session_id,content,status,created_at,source,origin)
-			  VALUES (?,1,?,'pending',1,'user','web');
+			INSERT INTO submissions (user_id, id,session_id,content,status,created_at,source,origin)
+			  VALUES ('member', ?,1,?,'pending',1,'user','web');
 		`, id, text); err != nil {
 			t.Fatal(err)
 		}

@@ -36,9 +36,9 @@ INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('fixture-b
 INSERT INTO telegram_settings (bot_id,token,allowed_users) VALUES ('fixture-bot','123:fixture','42');
 INSERT INTO sessions (id,bot_id,channel_key,title,created_at) VALUES (1,'fixture-bot','main','Main',1),(2,'fixture-bot','session:child','Child',1);
 UPDATE sessions SET parent_id=1 WHERE id=2;
-INSERT INTO submissions (id,session_id,content,status,source_key,origin,source,channel_context,created_at) VALUES
-    ('original',1,'Delegate','done','original-key','telegram:42','user','{"accountId":"123","senderId":"42"}',1),
-    ('child-turn',2,'Ask user','done',NULL,'','parent','{}',2);
+INSERT INTO submissions (user_id, id,session_id,content,status,source_key,origin,source,channel_context,created_at) VALUES
+    ('owner', 'original',1,'Delegate','done','original-key','telegram:42','user','{"accountId":"123","senderId":"42"}',1),
+    ('owner', 'child-turn',2,'Ask user','done',NULL,'','parent','{}',2);
 UPDATE submissions SET parent_request_id='original' WHERE id='child-turn';
 INSERT INTO questions (id,bot_id,session_id,source_submission_id,tool_operation_key,text,options_json,status,created_at)
 VALUES ('q-1','fixture-bot',2,'child-turn','op-1','Proceed?','["Yes","No"]','open',2);

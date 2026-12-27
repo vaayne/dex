@@ -196,8 +196,8 @@ func TestUserSeesCurrentBoardAcrossConcurrentRefreshes(t *testing.T) {
  INSERT INTO sessions(id,bot_id,channel_key,title,created_at,parent_id) VALUES
  (472,'default','main','Owner',1,NULL),(473,'other','chat:child','Long chat',1,472);
  WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1592)
- INSERT INTO submissions(id,session_id,content,status,created_at,settled_at,admitted_at,origin,source)
- SELECT 's'||i,473,'input',CASE WHEN i>1590 THEN 'pending' ELSE 'done' END,i,
+ INSERT INTO submissions(user_id, id,session_id,content,status,created_at,settled_at,admitted_at,origin,source)
+ SELECT 'owner', 's'||i,473,'input',CASE WHEN i>1590 THEN 'pending' ELSE 'done' END,i,
  CASE WHEN i<=1590 THEN i+1 END,CASE WHEN i=1591 THEN 1591 END,'web','user' FROM n;`)
 	// When several clients refresh, the child appears once under its own Bot.
 	refresh := func(t *testing.T) {
@@ -229,7 +229,7 @@ func TestUserSeesMonitorOnlySessionUntilCancellation(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	db := sessionDB(t, d)
 	_, err := db.ExecContext(t.Context(), `INSERT INTO sessions(id,bot_id,channel_key,created_at) VALUES (473,'default','chat:mon',1);
- INSERT INTO submissions(id,session_id,content,status,created_at,settled_at,source) VALUES ('s',473,'hello','done',1,2,'user');
+ INSERT INTO submissions(user_id, id,session_id,content,status,created_at,settled_at,source) VALUES ('owner', 's',473,'hello','done',1,2,'user');
  UPDATE sessions SET seen_at=3 WHERE id=473;
  INSERT INTO monitors(id, operation_key, bot_id, session_id, root_request_id, source_submission_id,chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,max_runs,kind)
  VALUES('m','op','default',473,'s','s',1,2900000000000,'UTC','check','scheduled',1,1,1,'timer')`)

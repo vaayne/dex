@@ -223,7 +223,7 @@ func TestUserAutomationBusinessBoundaryRejectsUntrustedSources(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET origin='web' WHERE id=?", source.SourceRequestID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,attachments,source,status,created_at) VALUES ('dream-owner',?,'x','[]','dream','done',1)", id); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (user_id, id,session_id,content,attachments,source,status,created_at) VALUES ('owner', 'dream-owner',?,'x','[]','dream','done',1)", id); err != nil {
 		t.Fatal(err)
 	}
 	reject(source)

@@ -215,8 +215,8 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 }
 
 // QuestionAnswerableFromChannel verifies that an inbound channel actor can answer questionID.
-// Main sessions keep single-owner channel authorization; non-Main sessions must belong to the
-// bot's session tree and trace their question source back to the same channel bot and peer.
+// The channel Bot's owner must own the Session. Non-Main Sessions must also
+// trace the question to the same channel Bot and peer.
 func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Queries, botID, peer string, identity ChannelContext, questionID string) (sqlc.Question, sqlc.Session, error) {
 	if q == nil {
 		q = s.q
@@ -233,6 +233,13 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 	}
 	conv, err := q.GetSession(ctx, row.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	if err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	bot, err := q.GetBot(ctx, botID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && conv.UserID != bot.OwnerID) {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	}
 	if err != nil {

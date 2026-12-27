@@ -232,7 +232,7 @@ func TestUserSameBotSessionsAdmitWhileChildWaitsForEnvironment(t *testing.T) {
 	if got := awaitReceipt(t, r, "second"); got.Status != "done" || got.Answer.String != `context: ["first","second"]` {
 		t.Fatalf("second receipt: %+v", got)
 	}
-	if _, err := r.q.GetSubmissionBySource(ctx, sql.NullString{String: "result:" + first, Valid: true}); err != nil {
+	if _, err := r.q.GetSubmissionBySource(ctx, sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "result:" + first, Valid: true}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -247,7 +247,7 @@ func TestUserCannotSwitchRunnerDuringFirstAdmission(t *testing.T) {
 	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", "first-on-old-runner", Message{Content: "one answer"}); err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "first-on-old-runner", Valid: true})
+	id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "first-on-old-runner", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestUserInputRetriesAfterStalledRunnerOpen(t *testing.T) {
 	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", key, Message{Content: "retry me"}); err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: key, Valid: true})
+	id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: key, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

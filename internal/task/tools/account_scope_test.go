@@ -24,8 +24,8 @@ func TestUserCannotReadOrChangeAnotherUsersTasksFromSharedBot(t *testing.T) {
 		INSERT INTO bot_workspaces (user_id,bot_id,runtime_id) VALUES ('member','assignee','shared-member-runtime');
 		INSERT INTO sessions (id,user_id,bot_id,channel_key,execution_id,created_at)
 		  VALUES ((SELECT last_id+1 FROM session_id_watermark WHERE id=1),'member','assignee','main',1,2);
-		INSERT INTO submissions (id,session_id,content,status,created_at,source,origin)
-		  VALUES ('member-user',(SELECT last_id FROM session_id_watermark WHERE id=1),'x','pending',2,'user','web');
+		INSERT INTO submissions (user_id, id,session_id,content,status,created_at,source,origin)
+		  VALUES ('member', 'member-user',(SELECT last_id FROM session_id_watermark WHERE id=1),'x','pending',2,'user','web');
 	`); err != nil {
 		t.Fatal(err)
 	}

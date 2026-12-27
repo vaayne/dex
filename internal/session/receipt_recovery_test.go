@@ -28,7 +28,7 @@ func TestUserReceiptRecoveryKeepsNativeAnswerAfterModelChange(t *testing.T) {
 				if err := r.service.SubmitMessage(t.Context(), "bot", "telegram:7", "stable-source", Message{Content: content}); err != nil {
 					t.Fatal(err)
 				}
-				id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "stable-source", Valid: true})
+				id, err := r.q.GetSubmissionBySource(t.Context(), sqlc.GetSubmissionBySourceParams{UserID: "owner", SourceKey: sql.NullString{String: "stable-source", Valid: true}})
 				if err != nil {
 					t.Fatal(err)
 				}

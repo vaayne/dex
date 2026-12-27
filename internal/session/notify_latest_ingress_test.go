@@ -29,7 +29,9 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	}
 	// Staged input reaches the shared write path with its adapter check.
 	r.service.ConfigureChannelStaging(
-		func(context.Context, *sqlc.Queries, string, bool) (StagedSource, error) { return StagedSource{}, nil },
+		func(context.Context, *sqlc.Queries, string, string, bool) (StagedSource, error) {
+			return StagedSource{}, nil
+		},
 		func(context.Context, *sqlc.Queries, string, string, Message) error { return nil },
 		func(context.Context, *sqlc.Queries, string) error { return nil },
 	)

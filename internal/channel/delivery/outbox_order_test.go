@@ -113,10 +113,10 @@ func TestUserChannelRepliesKeepInputOrderThroughStopAndRetry(t *testing.T) {
 	exec(`INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
 INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
 INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42,43');
-INSERT INTO submissions (id, session_id, content, status, origin, created_at, channel_context) VALUES
-    ('first', 1, 'first', 'pending', 'telegram:42', 1, '{"accountId":"123"}'),
-    ('second', 1, 'second', 'done', 'telegram:42', 2, '{"accountId":"123"}'),
-    ('other', 1, 'other', 'done', 'telegram:43', 3, '{"accountId":"123"}');
+INSERT INTO submissions (user_id, id, session_id, content, status, origin, created_at, channel_context) VALUES
+    ('owner', 'first', 1, 'first', 'pending', 'telegram:42', 1, '{"accountId":"123"}'),
+    ('owner', 'second', 1, 'second', 'done', 'telegram:42', 2, '{"accountId":"123"}'),
+    ('owner', 'other', 1, 'other', 'done', 'telegram:43', 3, '{"accountId":"123"}');
 INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
 VALUES ('second', 'reply:bot:second', 'bot', 1, 'second', 'reply', 'telegram:42', '{"accountId":"123"}', 'second answer', 2),
        ('other', 'reply:bot:other', 'bot', 1, 'other', 'reply', 'telegram:43', '{"accountId":"123"}', 'other answer', 3);`)
@@ -148,11 +148,11 @@ VALUES ('second', 'reply:bot:second', 'bot', 1, 'second', 'reply', 'telegram:42'
 
 	// Then settled silent inputs, revoked inputs, and terminal delivery failures
 	// do not stop a new answer, even if a failed reply's input is still pending.
-	exec(`INSERT INTO submissions (id, session_id, content, status, origin, created_at, channel_revoked) VALUES
-    ('silent', 1, 'silent', 'done', 'telegram:42', 5, 0),
-    ('revoked', 1, 'revoked', 'pending', 'telegram:42', 6, 1),
-    ('failed', 1, 'failed', 'pending', 'telegram:42', 7, 0),
-    ('last', 1, 'last', 'done', 'telegram:42', 8, 0);
+	exec(`INSERT INTO submissions (user_id, id, session_id, content, status, origin, created_at, channel_revoked) VALUES
+    ('owner', 'silent', 1, 'silent', 'done', 'telegram:42', 5, 0),
+    ('owner', 'revoked', 1, 'revoked', 'pending', 'telegram:42', 6, 1),
+    ('owner', 'failed', 1, 'failed', 'pending', 'telegram:42', 7, 0),
+    ('owner', 'last', 1, 'last', 'done', 'telegram:42', 8, 0);
 INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel_context, body, created_at)
 VALUES ('failed', 'reply:bot:failed', 'bot', 1, 'failed', 'reply', 'telegram:42', '{"accountId":"123"}', 'failed answer', 7),
        ('last', 'reply:bot:last', 'bot', 1, 'last', 'reply', 'telegram:42', '{"accountId":"123"}', 'last answer', 8);`)

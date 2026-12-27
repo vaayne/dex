@@ -815,7 +815,7 @@ func (q *Queries) ScheduleWaitCheck(ctx context.Context, arg ScheduleWaitCheckPa
 }
 
 const waitDeliveryInput = `-- name: WaitDeliveryInput :one
-SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.reported_final, s.source, s.session_sender_id FROM submissions s JOIN task_inputs i ON i.submission_id=s.id
+SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.reported_final, s.source, s.session_sender_id, s.user_id FROM submissions s JOIN task_inputs i ON i.submission_id=s.id
 WHERE i.task_id=?1 AND i.generation=?2 AND s.session_id=?3
 AND s.source='task' ORDER BY s.rowid LIMIT 1
 `
@@ -855,6 +855,7 @@ func (q *Queries) WaitDeliveryInput(ctx context.Context, arg WaitDeliveryInputPa
 		&i.ReportedFinal,
 		&i.Source,
 		&i.SessionSenderID,
+		&i.UserID,
 	)
 	return i, err
 }

@@ -47,8 +47,11 @@ func (p *Policy) StoreTelegramAlbum(ctx context.Context, peer, source string, ms
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Both receipts are global, including after a credential move.
-	if id, err := session.SubmissionSourceIn(ctx, q, source); err != nil || id != "" {
+	bot, err := q.GetBot(ctx, p.botID)
+	if err != nil {
+		return err
+	}
+	if id, err := session.SubmissionSourceIn(ctx, q, bot.OwnerID, source); err != nil || id != "" {
 		return err
 	}
 	if _, err := q.GetTelegramAlbumMember(ctx, source); err == nil {
@@ -205,6 +208,10 @@ func (p *Policy) CleanupTelegramAlbums(ctx context.Context, store *upload.Store)
 	if err := p.q.DiscardUnauthorizedTelegramAlbums(ctx, p.botID); err != nil {
 		return err
 	}
+	bot, err := p.q.GetBot(ctx, p.botID)
+	if err != nil {
+		return err
+	}
 	members, err := p.q.ListDiscardedTelegramAlbumMembers(ctx, p.botID)
 	if err != nil {
 		return err
@@ -212,7 +219,7 @@ func (p *Policy) CleanupTelegramAlbums(ctx context.Context, store *upload.Store)
 	for _, member := range members {
 		var id string
 		if member.BatchSource != "" {
-			id, err = session.SubmissionSourceIn(ctx, p.q, member.BatchSource)
+			id, err = session.SubmissionSourceIn(ctx, p.q, bot.OwnerID, member.BatchSource)
 			if err != nil {
 				return err
 			}
