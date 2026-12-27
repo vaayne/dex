@@ -25,32 +25,41 @@ func accountBot(b sqlc.Bot, user string) api.Bot {
 	if b.OwnerID == user {
 		out.Instructions, out.MainInstructions, out.WorkInstructions = b.Instructions, b.MainInstructions, b.WorkInstructions
 		out.Provider, out.ModelID = b.ModelProvider, b.ModelID
+		out.FallbackProvider, out.FallbackModelID = b.FallbackProvider, b.FallbackModelID
 	}
 	return out
 }
 
 func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequestObject) (api.CreateBotResponseObject, error) {
 	b := req.Body
-	if b == nil || strings.TrimSpace(b.Name) == "" || deref(b.FallbackProvider) != "" || deref(b.FallbackModelId) != "" || deref(b.Avatar) != "" || b.ThinkingLevel != nil && *b.ThinkingLevel != "" {
+	if b == nil || strings.TrimSpace(b.Name) == "" || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || deref(b.Avatar) != "" || b.ThinkingLevel != nil && *b.ThinkingLevel != "" {
 		return nil, errInvalid
 	}
 	user := accountID(ctx)
-	row, err := sqlc.New(h.AccountDB).AddAccountBot(ctx, sqlc.AddAccountBotParams{ID: uuid.NewV7().String(), OwnerID: user, Name: strings.TrimSpace(b.Name), ModelProvider: deref(b.Provider), ModelID: deref(b.ModelId), Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions), CreatedAt: time.Now().UnixMilli()})
+	fallbackProvider, fallbackModel := nullableText(b.FallbackProvider), nullableText(b.FallbackModelId)
+	if (fallbackProvider.Valid || fallbackModel.Valid) && fallbackModel.String == "" {
+		fallbackProvider, fallbackModel = sql.NullString{Valid: true}, sql.NullString{Valid: true}
+	}
+	row, err := sqlc.New(h.AccountDB).AddAccountBot(ctx, sqlc.AddAccountBotParams{ID: uuid.NewV7().String(), OwnerID: user, Name: strings.TrimSpace(b.Name), ModelProvider: deref(b.Provider), ModelID: deref(b.ModelId), Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions), CreatedAt: time.Now().UnixMilli(), FallbackProvider: fallbackProvider, FallbackModelID: fallbackModel})
 	if err != nil {
 		return nil, err
 	}
 	return api.CreateBot201JSONResponse(accountBot(row, user)), nil
 }
 
+func invalidAccountFallback(provider, model *string) bool {
+	return (deref(provider) == "") != (deref(model) == "")
+}
+
 func nullableText(v *string) sql.NullString { return sql.NullString{String: deref(v), Valid: v != nil} }
 
 func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject) (api.UpdateBotResponseObject, error) {
 	b := req.Body
-	if b == nil || strings.TrimSpace(b.Name) == "" || deref(b.FallbackProvider) != "" || deref(b.FallbackModelId) != "" || deref(b.Avatar) != "" || b.Workdir != nil || len(b.ContextWindow) > 0 || b.ThinkingLevel != nil && *b.ThinkingLevel != "" {
+	if b == nil || strings.TrimSpace(b.Name) == "" || invalidAccountFallback(b.FallbackProvider, b.FallbackModelId) || deref(b.Avatar) != "" || b.Workdir != nil || len(b.ContextWindow) > 0 || b.ThinkingLevel != nil && *b.ThinkingLevel != "" {
 		return nil, errInvalid
 	}
 	user := accountID(ctx)
-	row, err := sqlc.New(h.AccountDB).EditAccountBot(ctx, sqlc.EditAccountBotParams{ID: req.BotId, UserID: user, Name: strings.TrimSpace(b.Name), Provider: b.Provider, Model: b.ModelId, Instructions: nullableText(b.Instructions), MainInstructions: nullableText(b.MainInstructions), WorkInstructions: nullableText(b.WorkInstructions)})
+	row, err := sqlc.New(h.AccountDB).EditAccountBot(ctx, sqlc.EditAccountBotParams{ID: req.BotId, UserID: user, Name: strings.TrimSpace(b.Name), Provider: b.Provider, Model: b.ModelId, Instructions: nullableText(b.Instructions), MainInstructions: nullableText(b.MainInstructions), WorkInstructions: nullableText(b.WorkInstructions), FallbackProvider: deref(b.FallbackProvider), FallbackModelID: deref(b.FallbackModelId)})
 	if err != nil {
 		return nil, err
 	}

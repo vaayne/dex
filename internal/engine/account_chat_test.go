@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"testing"
@@ -8,9 +9,13 @@ import (
 
 func TestUserChatsWithoutHostCapabilities(t *testing.T) {
 	t.Parallel()
-	bots := coreEngine(t, Config{ChatClient: func(string, string) *http.Client { return http.DefaultClient }})
+	bots := coreEngine(t, Config{ChatClient: func(context.Context, string, ModelRef, string) *http.Client { return http.DefaultClient }})
 	ref := coreCreate(t, bots, "member", coreOptions("echo"))
-	result := coreWait(t, coreSubmit(t, bots, ref, "1", "private", "echo"))
+	submitted, err := bots.Submit(t.Context(), ref, Input{Options: coreOptions("echo"), RequestID: "1", Kind: "message", Origin: "web", Content: "private", ChatGrant: "test-grant"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := coreWait(t, submitted)
 	if result.Answer != "echo: private" {
 		t.Fatalf("chat: %+v", result)
 	}

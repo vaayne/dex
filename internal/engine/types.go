@@ -63,6 +63,8 @@ type Attachment struct {
 }
 
 type Input struct {
+	// ChatGrant binds an account input to the grants checked at admission.
+	ChatGrant string
 	// BeforeAdmission checks receipt state after environment preparation, before a new native commit.
 	BeforeAdmission func(context.Context) error
 	// ValidateAdmission checks the input before a new native commit.
@@ -100,6 +102,7 @@ type Input struct {
 }
 type inputMetadata struct {
 	RequestID string `json:"requestId"`
+	ChatGrant string `json:"chatGrant,omitempty"`
 	Content   string `json:"content"`
 	// The field name is part of saved PiG transcripts.
 	HasTask     bool         `json:"hasTask,omitzero"`
@@ -130,9 +133,11 @@ func (o Outcome) Equal(other Outcome) bool {
 }
 
 type Config struct {
-	// ChatClient restricts execution to HTTP chat without host tools or fallback.
-	ChatClient func(runtimeID, provider string) *http.Client
-	MCPServers *MCPStore
+	// ChatClient supplies the HTTP transport authorized by the stored input grant.
+	ChatClient func(ctx context.Context, runtimeID string, model ModelRef, grant string) *http.Client
+	// ChatFallback returns only the backup model selected when the input was admitted.
+	ChatFallback func(grant string) ModelRef
+	MCPServers   *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)
 	// Vault is the shared secret store on control.sqlite.

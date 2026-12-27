@@ -56,8 +56,14 @@ func (q *Queries) AccountRunners(ctx context.Context, userID string) ([]AccountR
 }
 
 const addAccountBot = `-- name: AddAccountBot :one
-INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at)
-VALUES(?,?,?,?,?,?,?,?,?) RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
+INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at,
+    fallback_provider,fallback_model_id)
+VALUES(?1,?2,?3,?4,?5,?6,
+    ?7,?8,?9,
+    coalesce(?10,(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    coalesce(?11,(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=?8 AND b.owner_id=u.id AND b.deleted_at IS NULL),'')) RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
 `
 
 type AddAccountBotParams struct {
@@ -70,6 +76,8 @@ type AddAccountBotParams struct {
 	WorkInstructions string `json:"work_instructions"`
 	OwnerID          string `json:"owner_id"`
 	CreatedAt        int64  `json:"created_at"`
+	FallbackProvider any    `json:"fallback_provider"`
+	FallbackModelID  any    `json:"fallback_model_id"`
 }
 
 func (q *Queries) AddAccountBot(ctx context.Context, arg AddAccountBotParams) (Bot, error) {
@@ -83,6 +91,8 @@ func (q *Queries) AddAccountBot(ctx context.Context, arg AddAccountBotParams) (B
 		arg.WorkInstructions,
 		arg.OwnerID,
 		arg.CreatedAt,
+		arg.FallbackProvider,
+		arg.FallbackModelID,
 	)
 	var i Bot
 	err := row.Scan(
@@ -228,6 +238,31 @@ func (q *Queries) ChangeUserAccess(ctx context.Context, arg ChangeUserAccessPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const chatBackupModel = `-- name: ChatBackupModel :one
+SELECT own.fallback_provider, own.fallback_model_id
+FROM users u JOIN bots selected ON selected.id=?1
+JOIN bots own ON own.id=CASE WHEN selected.owner_id=u.id THEN selected.id ELSE u.default_bot_id END
+AND own.owner_id=u.id AND own.deleted_at IS NULL
+WHERE u.id=?2
+`
+
+type ChatBackupModelParams struct {
+	BotID  string `json:"bot_id"`
+	UserID string `json:"user_id"`
+}
+
+type ChatBackupModelRow struct {
+	FallbackProvider string `json:"fallback_provider"`
+	FallbackModelID  string `json:"fallback_model_id"`
+}
+
+func (q *Queries) ChatBackupModel(ctx context.Context, arg ChatBackupModelParams) (ChatBackupModelRow, error) {
+	row := q.db.QueryRowContext(ctx, chatBackupModel, arg.BotID, arg.UserID)
+	var i ChatBackupModelRow
+	err := row.Scan(&i.FallbackProvider, &i.FallbackModelID)
+	return i, err
 }
 
 const chatProviders = `-- name: ChatProviders :many
@@ -461,16 +496,19 @@ func (q *Queries) DirectoryUsers(ctx context.Context) ([]DirectoryUsersRow, erro
 
 const editAccountBot = `-- name: EditAccountBot :one
 UPDATE bots SET name=?1, model_provider=?2, model_id=?3,
-    instructions=coalesce(?4,instructions),
-    main_instructions=coalesce(?5,main_instructions),
-    work_instructions=coalesce(?6,work_instructions)
-WHERE id=?7 AND owner_id=?8 AND deleted_at IS NULL RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
+    fallback_provider=?4, fallback_model_id=?5,
+    instructions=coalesce(?6,instructions),
+    main_instructions=coalesce(?7,main_instructions),
+    work_instructions=coalesce(?8,work_instructions)
+WHERE id=?9 AND owner_id=?10 AND deleted_at IS NULL RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
 `
 
 type EditAccountBotParams struct {
 	Name             string         `json:"name"`
 	Provider         string         `json:"provider"`
 	Model            string         `json:"model"`
+	FallbackProvider string         `json:"fallback_provider"`
+	FallbackModelID  string         `json:"fallback_model_id"`
 	Instructions     sql.NullString `json:"instructions"`
 	MainInstructions sql.NullString `json:"main_instructions"`
 	WorkInstructions sql.NullString `json:"work_instructions"`
@@ -483,6 +521,8 @@ func (q *Queries) EditAccountBot(ctx context.Context, arg EditAccountBotParams) 
 		arg.Name,
 		arg.Provider,
 		arg.Model,
+		arg.FallbackProvider,
+		arg.FallbackModelID,
 		arg.Instructions,
 		arg.MainInstructions,
 		arg.WorkInstructions,
@@ -689,14 +729,19 @@ func (q *Queries) GrantResource(ctx context.Context, arg GrantResourceParams) (i
 }
 
 const hTTPAccount = `-- name: HTTPAccount :one
-SELECT p.id,p.api,p.base_url,p.api_key FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
+SELECT p.id,p.api,p.base_url,p.api_key,p.models,
+    CAST(json_array(p.id,p.created_at,b.created_at,u.auth_epoch,bu.auth_epoch,pu.auth_epoch,coalesce(bg.id,0),coalesce(pg.id,0)) AS TEXT) AS grant_version
+FROM providers p
+JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
 JOIN bot_workspaces w ON w.user_id=u.id AND w.runtime_id=?2
 JOIN bots b ON b.id=w.bot_id AND b.deleted_at IS NULL
-WHERE (b.owner_id=u.id OR (b.shareable=1 AND EXISTS (
-    SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
+JOIN users bu ON bu.id=b.owner_id AND bu.disabled_at IS NULL
+JOIN users pu ON pu.id=p.owner_id AND pu.disabled_at IS NULL
+LEFT JOIN resource_grants bg ON bg.kind='bot' AND bg.resource_id=b.id AND bg.user_id=u.id AND bg.revoked_at IS NULL
+LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND pg.user_id=u.id AND pg.revoked_at IS NULL
+WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
 AND p.id=?3 AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
-AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
-    SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
+AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL)
 `
 
 type HTTPAccountParams struct {
@@ -706,10 +751,12 @@ type HTTPAccountParams struct {
 }
 
 type HTTPAccountRow struct {
-	ID      string `json:"id"`
-	Api     string `json:"api"`
-	BaseUrl string `json:"base_url"`
-	ApiKey  string `json:"api_key"`
+	ID           string `json:"id"`
+	Api          string `json:"api"`
+	BaseUrl      string `json:"base_url"`
+	ApiKey       string `json:"api_key"`
+	Models       string `json:"models"`
+	GrantVersion string `json:"grant_version"`
 }
 
 func (q *Queries) HTTPAccount(ctx context.Context, arg HTTPAccountParams) (HTTPAccountRow, error) {
@@ -720,6 +767,8 @@ func (q *Queries) HTTPAccount(ctx context.Context, arg HTTPAccountParams) (HTTPA
 		&i.Api,
 		&i.BaseUrl,
 		&i.ApiKey,
+		&i.Models,
+		&i.GrantVersion,
 	)
 	return i, err
 }

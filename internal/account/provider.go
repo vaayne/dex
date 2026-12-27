@@ -1,14 +1,18 @@
 package account
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/publichttp"
 )
 
@@ -18,16 +22,19 @@ var providerHTTP = &http.Transport{
 	IdleConnTimeout:     90 * time.Second,
 }
 
-// providerClient supplies PiG's Fetch client. Each retry goes through RoundTrip.
-func providerClient(q *sqlc.Queries, user, runtimeID, provider string, base http.RoundTripper) *http.Client {
-	return &http.Client{Transport: providerTransport{q: q, user: user, runtimeID: runtimeID, provider: provider, base: base},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+type providerTransport struct {
+	q                      *sqlc.Queries
+	user, runtimeID, grant string
+	model                  engine.ModelRef
+	base                   http.RoundTripper
+	primary                *providerTransport
 }
 
-type providerTransport struct {
-	q                         *sqlc.Queries
-	user, runtimeID, provider string
-	base                      http.RoundTripper
+// Each provider retry goes through the captured grant in RoundTrip.
+func (t providerTransport) client() *http.Client {
+	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 }
 
 func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -37,10 +44,7 @@ func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			_ = req.Body.Close()
 		}
 	}()
-	p, err := t.q.HTTPAccount(req.Context(), sqlc.HTTPAccountParams{UserID: t.user, RuntimeID: t.runtimeID, ProviderID: t.provider})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrDenied
-	}
+	p, err := t.authorize(req.Context())
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +68,42 @@ func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	res, err := t.base.RoundTrip(out)
 	if res != nil {
 		res.Request = req
+		if res.Body != nil {
+			res.Body = providerBody{ReadCloser: res.Body, ctx: req.Context(), transport: t}
+		}
 	}
 	return res, err
+}
+
+func (t providerTransport) authorize(ctx context.Context) (sqlc.HTTPAccountRow, error) {
+	if t.primary != nil {
+		if _, err := t.primary.authorize(ctx); err != nil {
+			return sqlc.HTTPAccountRow{}, err
+		}
+	}
+	p, err := t.q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: t.user, RuntimeID: t.runtimeID, ProviderID: t.model.Provider})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (p.GrantVersion+"/"+t.model.ModelID != t.grant ||
+		!slices.Contains(strings.Split(p.Models, ","), t.model.ModelID)) {
+		return sqlc.HTTPAccountRow{}, ErrDenied
+	}
+	return p, err
+}
+
+type providerBody struct {
+	io.ReadCloser
+	ctx       context.Context
+	transport providerTransport
+}
+
+func (b providerBody) Read(buf []byte) (int, error) {
+	if _, err := b.transport.authorize(b.ctx); err != nil {
+		return 0, err
+	}
+	n, err := b.ReadCloser.Read(buf)
+	if n > 0 {
+		if _, denied := b.transport.authorize(b.ctx); denied != nil {
+			return 0, denied
+		}
+	}
+	return n, err
 }

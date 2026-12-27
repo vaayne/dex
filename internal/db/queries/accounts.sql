@@ -54,15 +54,27 @@ LEFT JOIN resource_grants g ON g.kind='runner' AND g.resource_id=r.id AND g.revo
 WHERE r.id=@runner_id AND r.cleanup_required=0 AND
 ((g.id IS NULL AND r.owner_id=u.id) OR (r.kind='runner' AND g.user_id=u.id AND r.shareable=1));
 
+-- name: ChatBackupModel :one
+SELECT own.fallback_provider, own.fallback_model_id
+FROM users u JOIN bots selected ON selected.id=@bot_id
+JOIN bots own ON own.id=CASE WHEN selected.owner_id=u.id THEN selected.id ELSE u.default_bot_id END
+AND own.owner_id=u.id AND own.deleted_at IS NULL
+WHERE u.id=@user_id;
+
 -- name: HTTPAccount :one
-SELECT p.id,p.api,p.base_url,p.api_key FROM providers p JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
+SELECT p.id,p.api,p.base_url,p.api_key,p.models,
+    CAST(json_array(p.id,p.created_at,b.created_at,u.auth_epoch,bu.auth_epoch,pu.auth_epoch,coalesce(bg.id,0),coalesce(pg.id,0)) AS TEXT) AS grant_version
+FROM providers p
+JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
 JOIN bot_workspaces w ON w.user_id=u.id AND w.runtime_id=@runtime_id
 JOIN bots b ON b.id=w.bot_id AND b.deleted_at IS NULL
-WHERE (b.owner_id=u.id OR (b.shareable=1 AND EXISTS (
-    SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
+JOIN users bu ON bu.id=b.owner_id AND bu.disabled_at IS NULL
+JOIN users pu ON pu.id=p.owner_id AND pu.disabled_at IS NULL
+LEFT JOIN resource_grants bg ON bg.kind='bot' AND bg.resource_id=b.id AND bg.user_id=u.id AND bg.revoked_at IS NULL
+LEFT JOIN resource_grants pg ON pg.kind='provider' AND pg.resource_id=p.id AND pg.user_id=u.id AND pg.revoked_at IS NULL
+WHERE (b.owner_id=u.id OR b.shareable=1 AND bg.id IS NOT NULL)
 AND p.id=@provider_id AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
-AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
-    SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
+AND (p.owner_id=u.id OR p.shareable=1 AND pg.id IS NOT NULL);
 
 -- name: CreateAccount :execrows
 INSERT INTO users(id,name,role,default_bot_id,created_at)
@@ -149,11 +161,18 @@ AND EXISTS (SELECT 1 FROM bots b WHERE b.id=@bot_id AND b.deleted_at IS NULL
         SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=@user_id AND g.revoked_at IS NULL))));
 
 -- name: AddAccountBot :one
-INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at)
-VALUES(?,?,?,?,?,?,?,?,?) RETURNING *;
+INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at,
+    fallback_provider,fallback_model_id)
+VALUES(sqlc.arg(id),sqlc.arg(name),sqlc.arg(model_provider),sqlc.arg(model_id),sqlc.arg(instructions),sqlc.arg(main_instructions),
+    sqlc.arg(work_instructions),sqlc.arg(owner_id),sqlc.arg(created_at),
+    coalesce(sqlc.narg(fallback_provider),(SELECT b.fallback_provider FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),''),
+    coalesce(sqlc.narg(fallback_model_id),(SELECT b.fallback_model_id FROM users u JOIN bots b ON b.id=u.default_bot_id
+        WHERE u.id=sqlc.arg(owner_id) AND b.owner_id=u.id AND b.deleted_at IS NULL),'')) RETURNING *;
 
 -- name: EditAccountBot :one
 UPDATE bots SET name=@name, model_provider=@provider, model_id=@model,
+    fallback_provider=@fallback_provider, fallback_model_id=@fallback_model_id,
     instructions=coalesce(sqlc.narg(instructions),instructions),
     main_instructions=coalesce(sqlc.narg(main_instructions),main_instructions),
     work_instructions=coalesce(sqlc.narg(work_instructions),work_instructions)

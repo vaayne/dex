@@ -79,10 +79,17 @@ func Recover(ctx context.Context, conn *sql.DB, code string) (token, replacement
 }
 
 func saveRecoveryCode(ctx context.Context, q *sqlc.Queries, id string, now time.Time) (string, error) {
-	code := rand.Text() + rand.Text()
+	code := newRecoveryCode()
+	return code, storeRecoveryCode(ctx, q, id, code, now)
+}
+
+func newRecoveryCode() string {
+	return rand.Text() + rand.Text()
+}
+
+func storeRecoveryCode(ctx context.Context, q *sqlc.Queries, id, code string, now time.Time) error {
 	digest := sha256.Sum256([]byte(code))
-	err := q.SaveRecoveryCode(ctx, sqlc.SaveRecoveryCodeParams{
+	return q.SaveRecoveryCode(ctx, sqlc.SaveRecoveryCodeParams{
 		UserID: id, Digest: digest[:], ExpiresAt: now.AddDate(1, 0, 0).UnixMilli(),
 	})
-	return code, err
 }

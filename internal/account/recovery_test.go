@@ -13,7 +13,7 @@ import (
 func TestUserRecoversOnceAfterRestart(t *testing.T) {
 	t.Parallel()
 	ctx, dir := t.Context(), t.TempDir()
-	token, err := Initialize(ctx, dir)
+	token, err := Initialize(ctx, dir, func(string) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

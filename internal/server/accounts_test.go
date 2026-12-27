@@ -23,7 +23,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
-	admin, err := account.Initialize(ctx, root)
+	admin, err := account.Initialize(ctx, root, confirmTestRecovery)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +101,14 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	const provider = "/api/settings/providers/saved"
 	const payload = `{"api":"openai-completions","baseUrl":"https://example.com","models":["one"],"name":"Same"}`
 	call(created.Token, http.MethodPut, provider, payload, http.StatusOK, nil)
+	ownBot := "/api/bots/" + member.DefaultBotID
+	call(created.Token, http.MethodPut, ownBot, `{"name":"Member","provider":"saved","modelId":"one","fallbackProvider":"saved","fallbackModelId":"one"}`, http.StatusOK, nil)
+	var inherited api.Bot
+	call(created.Token, http.MethodPost, "/api/bots", `{"name":"Personal backup"}`, http.StatusCreated, &inherited)
+	if inherited.FallbackProvider != "saved" || inherited.FallbackModelID != "one" {
+		t.Fatalf("new personal Bot lost the default backup: %+v", inherited)
+	}
+	call(created.Token, http.MethodPost, "/api/bots/"+inherited.ID+"/archive", "", http.StatusNoContent, nil)
 	call(admin, http.MethodPut, provider, payload, http.StatusNotFound, nil)
 	call(admin, http.MethodPut, "/api/settings/providers/another", payload, http.StatusOK, nil)
 	var owned api.Settings
@@ -243,7 +251,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 func TestUserSigningOutOnlyRevokesCurrentDevice(t *testing.T) {
 	t.Parallel()
 	ctx, dir := t.Context(), t.TempDir()
-	token, err := account.Initialize(ctx, dir)
+	token, err := account.Initialize(ctx, dir, confirmTestRecovery)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,3 +315,6 @@ func TestUserSigningOutOnlyRevokesCurrentDevice(t *testing.T) {
 		t.Fatalf("replayed signed-out credential: %d", res.StatusCode)
 	}
 }
+
+// The isolated tests discard the enrollment code unless they test recovery.
+func confirmTestRecovery(string) error { return nil }

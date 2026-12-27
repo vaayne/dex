@@ -150,9 +150,12 @@ func Update(ctx context.Context, conn *sql.DB, actor, user, role string, disable
 	return tx.Commit()
 }
 
-// Initialize assigns the first account token to the original owner. Only the
-// offline setup process can call it. The server has no enrollment endpoint.
-func Initialize(ctx context.Context, dir string) (_ string, err error) {
+// Initialize asks the original owner to save a recovery code before it
+// enables accounts. The offline caller confirms through a private channel.
+func Initialize(ctx context.Context, dir string, confirm func(string) error) (_ string, err error) {
+	if confirm == nil {
+		return "", ErrDenied
+	}
 	lock, err := workspacelock.Acquire(dir)
 	if err != nil {
 		return "", err
@@ -163,10 +166,29 @@ func Initialize(ctx context.Context, dir string) (_ string, err error) {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	return initialize(ctx, conn)
+	q := sqlc.New(conn)
+	if err := enrollmentAllowed(ctx, q); err != nil {
+		return "", err
+	}
+	code := newRecoveryCode()
+	if err := confirm(code); err != nil {
+		return "", err
+	}
+	return initialize(ctx, conn, code)
 }
 
-func initialize(ctx context.Context, conn *sql.DB) (string, error) {
+func enrollmentAllowed(ctx context.Context, q *sqlc.Queries) error {
+	legacy, err := q.LegacyAccessAllowed(ctx)
+	if err != nil {
+		return err
+	}
+	if !legacy.Valid || !legacy.Bool {
+		return ErrDenied
+	}
+	return nil
+}
+
+func initialize(ctx context.Context, conn *sql.DB, code string) (string, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -176,22 +198,21 @@ func initialize(ctx context.Context, conn *sql.DB) (string, error) {
 	if err = q.LockOperations(ctx); err != nil {
 		return "", err
 	}
-	legacy, err := q.LegacyAccessAllowed(ctx)
+	if err = enrollmentAllowed(ctx, q); err != nil {
+		return "", err
+	}
+	now := time.Now()
+	if err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "default", Name: "Dex", CreatedAt: now.UnixMilli()}); err != nil {
+		return "", err
+	}
+	if err = storeRecoveryCode(ctx, q, "owner", code, now); err != nil {
+		return "", err
+	}
+	token, err := issueToken(ctx, q, "owner", now.UnixMilli())
 	if err != nil {
 		return "", err
 	}
-	if !legacy.Valid || !legacy.Bool {
-		return "", ErrDenied
-	}
-	now := time.Now().UnixMilli()
-	if err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "default", Name: "Dex", CreatedAt: now}); err != nil {
-		return "", err
-	}
-	token, err := issueToken(ctx, q, "owner", now)
-	if err != nil {
-		return "", err
-	}
-	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: "owner", UserID: "owner", Action: "initialize", Kind: "user", ResourceID: "owner", CreatedAt: now}); err != nil {
+	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: "owner", UserID: "owner", Action: "initialize", Kind: "user", ResourceID: "owner", CreatedAt: now.UnixMilli()}); err != nil {
 		return "", err
 	}
 	if err = tx.Commit(); err != nil {

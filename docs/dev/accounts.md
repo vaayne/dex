@@ -36,6 +36,11 @@ members cannot sign in again with the exposed tokens.
 
 ## Personal recovery
 
+Offline enrollment confirms that the owner saved a recovery code before
+it issues the first personal token. The directory lock covers confirmation
+and the enrollment transaction. Canceling confirmation leaves the legacy
+account eligible for enrollment.
+
 A signed-in holder can open **Settings → General → Account** and create
 a one-time recovery code. The page uses `POST /api/session/recovery-code`.
 The server stores only the digest. The code expires after one year. An
@@ -128,20 +133,27 @@ reader for uploaded files. The Web client uses the same Bot ID for all
 users. The server resolves each runtime ID from the signed-in user.
 
 The server checks Bot and HTTP Provider access before admission and on
-each outbound request. The transport sets the credential only for the
-configured API endpoint. It rejects redirects.
+each outbound request. Each admitted input records the grant versions
+and the selected model. Revoking and restoring a grant requires a new
+input. The transport discards response bytes read after a grant changes.
+It sets the credential only for the configured API endpoint and rejects redirects.
 The [Provider migration](../../internal/db/migrations/20261227042504_pin_shared_provider.sql)
 blocks changes to the base URL or API protocol while any grant is active.
 To change either field, revoke all grants or stop sharing first. The owner
 can then save the new destination. An administrator must grant access again
 before a member can use it. Shared Bot users select
-their own authorized model. The account service has no fallback model,
-host execution, Vault lookup or MCP connection.
+their own authorized model. A temporary failure can use a backup selected
+from the user's Bot settings. For a shared Bot, the user's default Bot
+provides these settings. Both grants must still be valid before a backup
+request. The account service restricts host execution, Vault lookup and
+MCP connections.
 
 The [record migration](../../internal/db/migrations/20261227031151_account_records.sql)
 adds `user_id` to Tasks, Prompts, Automations, Dreams and Operations. It
 assigns existing rows to the original administrator. Prompt names are
-unique per user. Monitors belong to their Session through a foreign key.
+unique per user. The [Prompt ownership migration](../../internal/db/migrations/20261227091014_prompt_owner_required.sql)
+requires a user on every write and preserves existing owners. Monitors
+belong to their Session through a foreign key.
 Task entries belong to their Task. Users can create ready Tasks and read
 their own Tasks. The service checks access to the Bot inside the write
 transaction. It rejects automatic delivery and Task updates.

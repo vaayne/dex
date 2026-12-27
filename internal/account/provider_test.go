@@ -11,6 +11,7 @@ import (
 
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func TestUserRetriesWithCurrentGrants(t *testing.T) {
@@ -40,9 +41,9 @@ func TestUserRetriesWithCurrentGrants(t *testing.T) {
 	defer replacement.Close()
 	_, err = conn.ExecContext(ctx, `INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('a','A','user','private',1);
  INSERT INTO bots(id,name,model_provider,model_id,owner_id,created_at) VALUES('private','Private','','','a',1);
- INSERT INTO providers(id,name,api,base_url,api_key,created_at,shareable,owner_id) VALUES
- ('p','same','openai-completions',?1,'shared-test',1,1,'owner'),
- ('q','same','openai-completions',?1,'private-test',1,0,'a')`, upstream.URL)
+ INSERT INTO providers(id,name,api,base_url,api_key,models,created_at,shareable,owner_id) VALUES
+ ('p','same','openai-completions',?1,'shared-test','model',1,1,'owner'),
+ ('q','same','openai-completions',?1,'private-test','model',1,0,'a')`, upstream.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,14 @@ func TestUserRetriesWithCurrentGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := sqlc.New(conn)
-	client := providerClient(q, "a", "private", "p", upstream.Client().Transport)
+	model := engine.ModelRef{Provider: "p", ModelID: "model"}
+	grantVersion, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: "a", RuntimeID: "private", ProviderID: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := providerTransport{q: q, user: "a", runtimeID: "private", model: model,
+		grant: grantVersion.GrantVersion + "/" + model.ModelID, base: upstream.Client().Transport}
+	client := transport.client()
 	send := func(url string) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/chat/completions", strings.NewReader("{}"))
 		if err != nil {
@@ -70,7 +78,7 @@ func TestUserRetriesWithCurrentGrants(t *testing.T) {
 	if err = send(upstream.URL); err != nil {
 		t.Fatal(err)
 	}
-	edit := sqlc.SaveAccountProviderParams{ID: "p", OwnerID: "owner", Name: "same", Api: "openai-completions", BaseUrl: replacement.URL, ApiKey: "replacement-test"}
+	edit := sqlc.SaveAccountProviderParams{ID: "p", OwnerID: "owner", Name: "same", Api: "openai-completions", BaseUrl: replacement.URL, ApiKey: "replacement-test", Models: "model"}
 	if _, err = q.SaveAccountProvider(ctx, edit); err == nil {
 		t.Error("active grant allowed change to the second endpoint")
 	}
@@ -94,6 +102,15 @@ func TestUserRetriesWithCurrentGrants(t *testing.T) {
 	if err = send(upstream.URL); !errors.Is(err, ErrDenied) || calls.Load() != 2 {
 		t.Fatalf("retry: %v calls %d", err, calls.Load())
 	}
+	if err = grant.Set(ctx, conn, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = send(upstream.URL); !errors.Is(err, ErrDenied) || calls.Load() != 2 {
+		t.Fatalf("same endpoint revived the stale retry: %v, calls %d", err, calls.Load())
+	}
+	if err = grant.Set(ctx, conn, false); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = q.SaveAccountProvider(ctx, edit); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +123,13 @@ func TestUserRetriesWithCurrentGrants(t *testing.T) {
 	if err = send(upstream.URL); !errors.Is(err, ErrDenied) || calls.Load() != 2 {
 		t.Fatalf("stale retry after regrant: %v, calls %d", err, calls.Load())
 	}
+	newGrant, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: "a", RuntimeID: "private", ProviderID: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport.grant = newGrant.GrantVersion + "/" + model.ModelID
+	transport.base = replacement.Client().Transport
+	client = transport.client()
 	if err = send(replacement.URL); err != nil || redirected.Load() != 1 {
 		t.Fatalf("new destination after regrant: %v, calls %d", err, redirected.Load())
 	}

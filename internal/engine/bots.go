@@ -448,15 +448,15 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	}
 	if a.config.ChatClient != nil {
 		registry := harness.CreateRegistry()
-		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir)}
-		for _, ext := range extensions {
-			if err := registry.Install(ext); err != nil {
-				return nil, err
-			}
-		}
 		store, err := storage.OpenNodeSqliteStorage(filepath.Join(dir, "state.sqlite"), storage.NodeSqliteStorageOptions{})
 		if err != nil {
 			return nil, err
+		}
+		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir), a.accountChatGrant(botID, store)}
+		for _, ext := range extensions {
+			if err := registry.Install(ext); err != nil {
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
+			}
 		}
 		h, err := harness.OpenHarness(ctx, store, harness.HarnessOptions{
 			Models: a.modelsFor(botID, store), Registry: registry,

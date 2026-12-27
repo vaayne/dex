@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -39,8 +40,31 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Ch
 	}
 	q := sqlc.New(conn)
 	bots, err := engine.New(engine.Config{DataDir: dir, Home: filepath.Join(dir, "home"), BaseEnv: map[string]string{},
-		ChatClient: func(runtime, provider string) *http.Client {
-			return providerClient(q, user, runtime, provider, transport)
+		ChatClient: func(ctx context.Context, runtime string, model engine.ModelRef, grant string) *http.Client {
+			var auth chatAuthorization
+			if err := json.Unmarshal([]byte(grant), &auth); err != nil {
+				return nil
+			}
+			primary := providerTransport{q: q, user: user, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version, base: transport}
+			switch model {
+			case auth.Primary.Model:
+				if _, err := primary.authorize(ctx); err == nil {
+					return primary.client()
+				}
+			case auth.Fallback.Model:
+				backup := providerTransport{q: q, user: user, runtimeID: runtime, model: model, grant: auth.Fallback.Version, base: transport, primary: &primary}
+				if _, err := backup.authorize(ctx); err == nil {
+					return backup.client()
+				}
+			}
+			return nil
+		},
+		ChatFallback: func(grant string) engine.ModelRef {
+			var auth chatAuthorization
+			if err := json.Unmarshal([]byte(grant), &auth); err != nil {
+				return engine.ModelRef{}
+			}
+			return auth.Fallback.Model
 		},
 	})
 	if err != nil {
@@ -64,6 +88,17 @@ func (c *Chat) History(ctx context.Context, bot string, before int64, limit int)
 		return engine.History{}, err
 	}
 	return c.bots.History(ctx, engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, before, limit)
+}
+
+// The durable receipt contains authorization versions only. It never contains an API key.
+type chatModelGrant struct {
+	Model   engine.ModelRef
+	Version string
+}
+
+type chatAuthorization struct {
+	Primary  chatModelGrant
+	Fallback chatModelGrant
 }
 
 func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engine.ModelRef, attachments ...engine.Attachment) (*engine.Submission, error) {
@@ -98,6 +133,30 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 	if !allowed || model.ModelID == "" {
 		return nil, ErrDenied
 	}
+	params := sqlc.HTTPAccountParams{UserID: c.user, RuntimeID: runtime, ProviderID: model.Provider}
+	grant, err := c.q.HTTPAccount(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	auth := chatAuthorization{Primary: chatModelGrant{Model: model, Version: grant.GrantVersion + "/" + model.ModelID}}
+	fallback, err := c.q.ChatBackupModel(ctx, sqlc.ChatBackupModelParams{UserID: c.user, BotID: b.ID})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	backup := engine.ModelRef{Provider: fallback.FallbackProvider, ModelID: fallback.FallbackModelID}
+	if backup != model && backup.ModelID != "" {
+		version, err := c.q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: c.user, RuntimeID: runtime, ProviderID: backup.Provider})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil && slices.Contains(strings.Split(version.Models, ","), backup.ModelID) {
+			auth.Fallback = chatModelGrant{Model: backup, Version: version.GrantVersion + "/" + backup.ModelID}
+		}
+	}
+	receipt, err := json.Marshal(auth)
+	if err != nil {
+		return nil, err
+	}
 	if _, err = c.bots.Catalog.ConfigureAsync(ctx, providers); err != nil {
 		return nil, err
 	}
@@ -110,7 +169,7 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 	if err != nil {
 		return nil, err
 	}
-	return c.bots.Submit(ctx, ref, engine.Input{Options: opts, RequestID: requestID, Content: text, Attachments: attachments, Kind: "message", Origin: "web", Source: "dex:" + runtime + "/main",
+	return c.bots.Submit(ctx, ref, engine.Input{Options: opts, RequestID: requestID, Content: text, Attachments: attachments, Kind: "message", Origin: "web", Source: "dex:" + runtime + "/main", ChatGrant: string(receipt),
 		BeforeAdmission: func(ctx context.Context) error {
 			current, err := c.q.ExecutionWorkspace(ctx, scope)
 			if err != nil {
@@ -119,8 +178,14 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 			if current != runtime {
 				return ErrDenied
 			}
-			_, err = c.q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: c.user, RuntimeID: runtime, ProviderID: model.Provider})
-			return err
+			version, err := c.q.HTTPAccount(ctx, params)
+			if err != nil {
+				return err
+			}
+			if version.GrantVersion != grant.GrantVersion || !slices.Contains(strings.Split(version.Models, ","), model.ModelID) {
+				return ErrDenied
+			}
+			return nil
 		}})
 }
 

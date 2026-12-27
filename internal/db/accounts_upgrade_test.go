@@ -52,6 +52,9 @@ func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
 	if saved, err := q.GetPrompt(ctx, sqlc.GetPromptParams{ID: "saved", UserID: "owner"}); err != nil || saved.Body != "private" {
 		t.Fatalf("original prompt: %v", err)
 	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO prompts(id,name,body) VALUES ('missing-owner','missing-owner','private')`); err == nil {
+		t.Fatal("Prompt without an owner was accepted")
+	}
 	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || !allowed.Bool {
 		t.Fatalf("owner access: %v %v", allowed, err)
 	}
@@ -112,6 +115,8 @@ func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
 		INSERT INTO sessions(id,bot_id,user_id,channel_key,created_at)
 		VALUES(50,'claimed-bot','claimed','main',4);
 		INSERT INTO user_tokens(digest,user_id,created_at) VALUES(randomblob(32),'claimed',3);
+		INSERT INTO prompts(id,name,body,user_id) VALUES('member-prompt','same','member-only','claimed');
+		INSERT INTO prompts(id,name,body,user_id) VALUES('owner-prompt','same','owner-only','owner');
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +145,12 @@ func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
 	params.UserID = "owner"
 	if _, err = q.PersonalSession(ctx, params); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("member Session moved to owner: %v", err)
+	}
+	for user, want := range map[string]string{"owner": "owner-only", "claimed": "member-only"} {
+		var got string
+		if err := conn.QueryRowContext(ctx, `SELECT body FROM prompts WHERE user_id=? AND name='same'`, user).Scan(&got); err != nil || got != want {
+			t.Fatalf("Prompt ownership after upgrade for %s: %q, %v", user, got, err)
+		}
 	}
 }
 

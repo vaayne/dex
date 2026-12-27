@@ -23,11 +23,11 @@ import (
 func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 	t.Parallel()
 	ctx, root := t.Context(), t.TempDir()
-	token, err := account.Initialize(ctx, root)
+	token, err := account.Initialize(ctx, root, confirmTestRecovery)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = account.Initialize(ctx, root); !errors.Is(err, account.ErrDenied) {
+	if _, err = account.Initialize(ctx, root, confirmTestRecovery); !errors.Is(err, account.ErrDenied) {
 		t.Fatalf("second enrollment: %v", err)
 	}
 	cfg := app.Config{DataDir: root, Home: t.TempDir(), Token: "legacy", ToolEnv: map[string]string{}}
@@ -98,13 +98,13 @@ func TestUserEnrollmentBlocksLegacyStartupAndBackup(t *testing.T) {
 	if token, err := service.StoredToken(ctx, root); err != nil || token == "" {
 		t.Fatalf("missing original token: %v", err)
 	}
-	if _, err = account.Initialize(ctx, root); err != nil {
+	if _, err = account.Initialize(ctx, root, confirmTestRecovery); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = conn.ExecContext(ctx, "DELETE FROM user_tokens"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = account.Initialize(ctx, root); !errors.Is(err, account.ErrDenied) {
+	if _, err = account.Initialize(ctx, root, confirmTestRecovery); !errors.Is(err, account.ErrDenied) {
 		t.Fatalf("enrollment reopened after token records were removed: %v", err)
 	}
 	backup, err := sysops.BackupDatabase(ctx, conn, root, "test", time.Now())
@@ -149,7 +149,7 @@ func TestUserCannotEnrollWhileDexOwnsDataDirectory(t *testing.T) {
 			_ = instance.Close()
 		}
 	})
-	if _, err = account.Initialize(ctx, root); !errors.Is(err, syscall.EWOULDBLOCK) {
+	if _, err = account.Initialize(ctx, root, confirmTestRecovery); !errors.Is(err, syscall.EWOULDBLOCK) {
 		t.Fatalf("enrollment while Dex owns the directory: %v", err)
 	}
 	if err = instance.Close(); err != nil {
@@ -159,7 +159,7 @@ func TestUserCannotEnrollWhileDexOwnsDataDirectory(t *testing.T) {
 	results := make(chan error, 2)
 	for range 2 {
 		go func() {
-			_, err := account.Initialize(ctx, root)
+			_, err := account.Initialize(ctx, root, confirmTestRecovery)
 			results <- err
 		}()
 	}
@@ -168,3 +168,6 @@ func TestUserCannotEnrollWhileDexOwnsDataDirectory(t *testing.T) {
 		t.Fatalf("expected one successful enrollment, got %v and %v", first, second)
 	}
 }
+
+// The isolated tests discard the enrollment code unless they test recovery.
+func confirmTestRecovery(string) error { return nil }

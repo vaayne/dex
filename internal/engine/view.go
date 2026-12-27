@@ -155,7 +155,7 @@ func metadata(value any) inputMetadata {
 		return inputMetadata{}
 	}
 	text := func(key string) string { v, _ := obj.Get(key); s, _ := v.(string); return s }
-	m := inputMetadata{RequestID: text("requestId"), Content: text("content"), Kind: text("kind"), Origin: text("origin"), Source: text("source"), Title: text("taskTitle")}
+	m := inputMetadata{RequestID: text("requestId"), ChatGrant: text("chatGrant"), Content: text("content"), Kind: text("kind"), Origin: text("origin"), Source: text("source"), Title: text("taskTitle")}
 	flag, _ := obj.Get("hasTask")
 	m.HasTask, _ = flag.(bool)
 	suffixFlag, _ := obj.Get("hasSuffix")

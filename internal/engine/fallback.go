@@ -12,11 +12,12 @@ import (
 
 func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
 	return &botModels{
-		Models:     a.Catalog.Models,
-		runtimeID:  botID,
-		chatClient: a.config.ChatClient,
-		store:      store,
-		catalog:    a.Catalog,
+		Models:       a.Catalog.Models,
+		runtimeID:    botID,
+		chatClient:   a.config.ChatClient,
+		chatFallback: a.config.ChatFallback,
+		store:        store,
+		catalog:      a.Catalog,
 		cli: func(ctx context.Context, model *ai.Model, ticket *cliTicket) *ai.AssistantMessageEventStream {
 			return a.streamCLI(ctx, botID, model, ticket)
 		},
@@ -41,7 +42,8 @@ func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
 type botModels struct {
 	*ai.Models
 	runtimeID     string
-	chatClient    func(string, string) *http.Client
+	chatClient    func(context.Context, string, ModelRef, string) *http.Client
+	chatFallback  func(string) ModelRef
 	store         durable.Storage
 	catalog       *Catalog
 	cli           func(context.Context, *ai.Model, *cliTicket) *ai.AssistantMessageEventStream
@@ -114,16 +116,7 @@ func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
 	if m.chatClient != nil && model != nil {
-		var opts ai.StreamOptions
-		if len(options) > 0 {
-			opts = options[0]
-		}
-		opts.Fetch = m.chatClient(m.runtimeID, model.ProviderID())
-		if opts.Fetch == nil || isCLIModel(model) {
-			return rejectCLIRequest(model)
-		}
-		request.Messages = apiHistory(request.Messages)
-		return m.Models.StreamSimple(ctx, model, request, opts)
+		return m.streamChat(ctx, model, request, options)
 	}
 	if len(request.Messages) == 1 {
 		if ticket, ok := request.Messages[0].(*cliTicket); ok {
@@ -147,14 +140,63 @@ func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request a
 		return m.Models.StreamSimple(ctx, model, request, options...)
 	}
 
+	return m.startFallback(ctx, model, fbModel, request, options, m.Models.StreamSimple)
+}
+
+func (m *botModels) streamChat(ctx context.Context, model *ai.Model, request ai.Context, options []ai.StreamOptions) *ai.AssistantMessageEventStream {
+	if len(request.Messages) == 0 || isCLIModel(model) {
+		return rejectChatRequest(model)
+	}
+	ticket, ok := request.Messages[0].(*chatTicket)
+	if !ok {
+		return rejectChatRequest(model)
+	}
+	request.Messages = apiHistory(request.Messages[1:])
+	primary := ModelRef{Provider: model.ProviderID(), ModelID: model.ID}
+	client := m.chatClient(ctx, m.runtimeID, primary, ticket.grant)
+	if client == nil {
+		return rejectChatRequest(model)
+	}
+	var opts ai.StreamOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	opts.Fetch = client
+	if m.chatFallback == nil {
+		return m.Models.StreamSimple(ctx, model, request, opts)
+	}
+	fallback := m.chatFallback(ticket.grant)
+	if fallback.ModelID == "" || primary == fallback {
+		return m.Models.StreamSimple(ctx, model, request, opts)
+	}
+	backup := m.Models.GetModel(fallback.Provider, fallback.ModelID)
+	if backup == nil || isCLIModel(backup) {
+		return m.Models.StreamSimple(ctx, model, request, opts)
+	}
+	return m.startFallback(ctx, model, backup, request, []ai.StreamOptions{opts},
+		func(ctx context.Context, target *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
+			if target.ProviderID() == fallback.Provider && target.ID == fallback.ModelID {
+				client := m.chatClient(ctx, m.runtimeID, fallback, ticket.grant)
+				if client == nil {
+					return rejectChatRequest(target)
+				}
+				options[0].Fetch = client
+			}
+			return m.Models.StreamSimple(ctx, target, request, options...)
+		})
+}
+
+func (m *botModels) startFallback(ctx context.Context, model, fbModel *ai.Model, request ai.Context, options []ai.StreamOptions,
+	stream func(context.Context, *ai.Model, ai.Context, ...ai.StreamOptions) *ai.AssistantMessageEventStream,
+) *ai.AssistantMessageEventStream {
 	m.catalog.mu.Lock()
 	if m.catalog.closed {
 		m.catalog.mu.Unlock()
-		return m.Models.StreamSimple(ctx, model, request, options...)
+		return stream(ctx, model, request, options...)
 	}
 	out := ai.NewAssistantMessageEventStream()
 	m.catalog.work.Go(func() {
-		m.streamWithFallback(ctx, out, model, fbModel, request, options)
+		m.streamWithFallback(ctx, out, model, fbModel, request, options, stream)
 	})
 	m.catalog.mu.Unlock()
 	return out
@@ -225,8 +267,9 @@ func (m *botModels) streamWithFallback(
 	primaryModel, fallbackModel *ai.Model,
 	request ai.Context,
 	options []ai.StreamOptions,
+	stream func(context.Context, *ai.Model, ai.Context, ...ai.StreamOptions) *ai.AssistantMessageEventStream,
 ) {
-	primary := m.Models.StreamSimple(ctx, primaryModel, request, options...)
+	primary := stream(ctx, primaryModel, request, options...)
 	// An empty start is held back so a failover can replace the whole response.
 	var pendingStart *ai.StartEvent
 	flush := func() {
@@ -271,7 +314,7 @@ func (m *botModels) streamWithFallback(
 	if failover {
 		// The original request was already prepared for the primary model.
 		fallbackModel = m.limitContextWindow(ctx, fallbackModel)
-		forward(ctx, out, m.Models.StreamSimple(ctx, fallbackModel, request, fallbackStreamOptions(options)...), fallbackModel)
+		forward(ctx, out, stream(ctx, fallbackModel, request, fallbackStreamOptions(options)...), fallbackModel)
 		return
 	}
 	flush()

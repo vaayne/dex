@@ -120,8 +120,16 @@ func TestUserLosesOpenTranscriptWhenIdentityExpires(t *testing.T) {
 			if n, err := expired.Read(make([]byte, 1024)); n != 0 || !errors.Is(err, ErrDenied) {
 				t.Errorf("snapshot after %s: %d bytes, %v", change, n, err)
 			}
-			if result, err := submission.Wait(ctx); err != nil || result.Answer != "private reply" {
-				t.Fatalf("missing upstream reply: %v", err)
+			result, err := submission.Wait(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "disable" {
+				if result.Status != "unanswered" || result.Reason != "model_error" || result.Answer != "" || result.AnswerID != 0 {
+					t.Fatalf("disabled account completed its old input: %+v", result)
+				}
+			} else if result.Status != "done" || result.Answer != "private reply" {
+				t.Fatalf("device revocation stopped an already admitted input: %+v", result)
 			}
 		})
 	}
