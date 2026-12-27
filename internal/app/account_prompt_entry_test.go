@@ -281,8 +281,11 @@ func TestUserManagesPrivatePromptThroughAccountChat(t *testing.T) {
 	})
 	request(memberToken, http.MethodGet, "/api/settings/prompts", nil, http.StatusOK, &memberPrompts)
 	fresh := slices.IndexFunc(memberPrompts.Prompts, func(p api.PromptSummary) bool { return p.Name == "fresh" })
-	if fresh < 0 {
-		t.Fatalf("new tool did not save its Prompt: %+v", memberPrompts)
+	hasOriginal := slices.ContainsFunc(memberPrompts.Prompts, func(p api.PromptSummary) bool {
+		return p.Id == memberPrompt.Id && p.Name == memberPrompt.Name
+	})
+	if len(memberPrompts.Prompts) != 2 || fresh < 0 || !hasOriginal {
+		t.Fatalf("expected the member's original and new Prompts: %+v", memberPrompts)
 	}
 	freshPath := "/api/settings/prompts/" + memberPrompts.Prompts[fresh].Id
 	var freshPrompt api.Prompt
@@ -291,6 +294,11 @@ func TestUserManagesPrivatePromptThroughAccountChat(t *testing.T) {
 		t.Fatalf("new tool saved an unexpected Prompt: %+v", freshPrompt)
 	}
 	request(ownerToken, http.MethodGet, freshPath, nil, http.StatusNotFound, nil)
+	var ownerPrompts api.PromptList
+	request(ownerToken, http.MethodGet, "/api/settings/prompts", nil, http.StatusOK, &ownerPrompts)
+	if len(ownerPrompts.Prompts) != 1 || ownerPrompts.Prompts[0].Id != ownerPrompt.Id {
+		t.Fatalf("expected only the owner's original Prompt: %+v", ownerPrompts)
+	}
 	var original api.Prompt
 	request(ownerToken, http.MethodGet, "/api/settings/prompts/"+ownerPrompt.Id, nil, http.StatusOK, &original)
 	if original != ownerPrompt {
