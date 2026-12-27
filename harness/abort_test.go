@@ -14,27 +14,6 @@ import (
 	"github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
 
-func makeTestModels(t *testing.T, steps []aitest.ResponseStep) *ai.Models {
-	t.Helper()
-	models := ai.CreateModels()
-	t.Cleanup(models.Close)
-	faux := aitest.NewProvider(aitest.Config{
-		ProviderID: "faux",
-		Models:     []aitest.ModelDefinition{{ID: "m", ContextWindow: 128000}},
-	})
-	faux.SetResponses(steps)
-	models.SetProvider(faux.Provider())
-	return models
-}
-
-func testToolCallMsg(tool string) ai.AssistantMessage {
-	return aitest.AssistantMessage(aitest.ToolCall(tool, ai.JSONObject{}, nil), aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)})
-}
-
-func testDoneMsg() ai.AssistantMessage {
-	return aitest.AssistantMessage("done", aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonStop)})
-}
-
 func openAbortTestHarness(t *testing.T, reg Registry, models durable.Models) Harness {
 	t.Helper()
 	store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.sqlite"), sqlite.Options{})
@@ -89,7 +68,7 @@ func TestConversationAbortDirectWithdrawsAndWaitsForIdle(t *testing.T) {
 
 	started := make(chan struct{})
 	reg := makeBlockingRegistry(t, map[string]chan struct{}{"block": started})
-	models := makeTestModels(t, []aitest.ResponseStep{testToolCallMsg("block"), testDoneMsg()})
+	models := makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("block"), parkDoneMsg()})
 	h := openAbortTestHarness(t, reg, models)
 
 	change := AgentChange{Model: SetTo(durable.ModelRef{Provider: "faux", ModelID: "m"})}
@@ -154,49 +133,28 @@ func TestConversationAbortOwnershipChildAndBackgroundBoundary(t *testing.T) {
 		"wait_fg": fgStarted,
 		"wait_bg": bgStarted,
 	})
-	models := makeTestModels(t, []aitest.ResponseStep{
-		testToolCallMsg("wait_fg"),
-		testToolCallMsg("wait_bg"),
-		testDoneMsg(),
+	models := makeParkModels(t, []aitest.ResponseStep{
+		parkToolCallMsg("wait_fg"),
+		parkToolCallMsg("wait_bg"),
+		parkDoneMsg(),
 	})
-	// Install a blocking compaction hook so both owner tasks stay running until aborted.
-	if err := reg.Install(&durable.Extension{
-		Name: "block-owner-compaction",
-		Hooks: []durable.HookRegistration{Hook(CompactionTask, &CompactionHooks{
-			BeforeCompact: func(ctx context.Context, _ CompactionRequest, _ HookAPI) (*CompactionDecision, error) {
-				<-ctx.Done()
-				return nil, ctx.Err()
-			},
-		})},
-	}); err != nil {
-		t.Fatal(err)
-	}
 	h := openAbortTestHarness(t, reg, models)
 
 	change := AgentChange{Model: SetTo(durable.ModelRef{Provider: "faux", ModelID: "m"})}
-	rootChange := AgentChange{
-		Model:      SetTo(durable.ModelRef{Provider: "faux", ModelID: "m"}),
-		Compaction: SetTo(durable.CompactionSettings{KeepRecentTokens: new(1)}),
-	}
 	root, err := h.CreateConversation(ctx, ConversationCreateOptions{
 		Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless},
-		Agent:     &rootChange,
+		Agent:     &change,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Create a running foreground owner task and a running background owner task under root.
+	// Create a sleeping foreground owner task and a sleeping background owner task under root.
 	rootID := root.ID()
+	wakeLater := now() + 600_000
 	var fgOwnerID, bgOwnerID durable.TaskID
 	_, err = root.Commit(ctx, func(tx durable.Tx) (any, error) {
 		var err error
-		if _, err := tx.AppendEntry(rootID, durable.EntryDraft{Kind: "pi.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("one")}}}); err != nil {
-			return nil, err
-		}
-		if _, err := tx.AppendEntry(rootID, durable.EntryDraft{Kind: "pi.user", Model: []ai.Message{ai.UserMessage{Content: ai.UserText("two")}}}); err != nil {
-			return nil, err
-		}
 		fgOwnerID, err = tx.CreateTask(CompactionTask, durable.JSONObject{"reason": "manual"}, durable.TaskOptions{
 			Ownership:      durable.TaskOwnership{Kind: durable.TaskOwnedByConversation},
 			ConversationID: &rootID,
@@ -204,12 +162,29 @@ func TestConversationAbortOwnershipChildAndBackgroundBoundary(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
+		if err := tx.SaveTask(durable.RawTask{
+			ID: fgOwnerID, ConversationID: rootID, Kind: CompactionTask.Kind(), Version: CompactionTask.Version(),
+			Input: durable.JSONObject{"reason": "manual"},
+			State: durable.TaskState[durable.JSONValue, durable.JSONValue]{Status: durable.TaskSleeping, Until: &wakeLater},
+		}); err != nil {
+			return nil, err
+		}
 		bgOwnerID, err = tx.CreateTask(CompactionTask, durable.JSONObject{"reason": "manual"}, durable.TaskOptions{
 			Ownership:      durable.TaskOwnership{Kind: durable.TaskOwnedByConversation},
 			ConversationID: &rootID,
 			Background:     true,
 		})
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.SaveTask(durable.RawTask{
+			ID: bgOwnerID, ConversationID: rootID, Kind: CompactionTask.Kind(), Version: CompactionTask.Version(),
+			Input: durable.JSONObject{"reason": "manual"}, Background: true,
+			State: durable.TaskState[durable.JSONValue, durable.JSONValue]{Status: durable.TaskSleeping, Until: &wakeLater},
+		}); err != nil {
+			return nil, err
+		}
+		return nil, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +274,7 @@ func TestConversationAbortConcurrentEnqueue(t *testing.T) {
 
 	started := make(chan struct{})
 	reg := makeBlockingRegistry(t, map[string]chan struct{}{"block": started})
-	models := makeTestModels(t, []aitest.ResponseStep{testToolCallMsg("block"), testDoneMsg()})
+	models := makeParkModels(t, []aitest.ResponseStep{parkToolCallMsg("block"), parkDoneMsg()})
 	h := openAbortTestHarness(t, reg, models)
 
 	change := AgentChange{Model: SetTo(durable.ModelRef{Provider: "faux", ModelID: "m"})}
@@ -369,10 +344,10 @@ func TestConversationAbortClearsRestartReasonAndRestarts(t *testing.T) {
 		"block1": started1,
 		"block2": started2,
 	})
-	models := makeTestModels(t, []aitest.ResponseStep{
-		testToolCallMsg("block1"),
-		testToolCallMsg("block2"),
-		testDoneMsg(),
+	models := makeParkModels(t, []aitest.ResponseStep{
+		parkToolCallMsg("block1"),
+		parkToolCallMsg("block2"),
+		parkDoneMsg(),
 	})
 	h, err := OpenHarness(ctx, store, Options{
 		Registry: reg,

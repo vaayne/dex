@@ -65,8 +65,10 @@ type ExtensionChange struct {
 	List []*durable.Extension
 	Edit *ExtensionEdit
 }
+type ToolEdit struct{ Add, Remove []*durable.ToolRegistration }
 type ToolChange struct {
 	List []*durable.ToolRegistration
+	Edit *ToolEdit
 }
 type AgentChange struct {
 	Model         Change[durable.ModelRef]
@@ -89,9 +91,12 @@ func Configure(tx durable.Tx, id durable.ConversationID, change AgentChange) err
 		return fmt.Errorf("maxTurns must be positive")
 	}
 	if change.Compaction.value != nil {
-		for _, count := range []*int{change.Compaction.value.ReserveTokens, change.Compaction.value.KeepRecentTokens} {
-			if count != nil && *count < 0 {
-				return fmt.Errorf("compaction token counts must be nonnegative")
+		if err := validateCompaction(*change.Compaction.value); err != nil {
+			return err
+		}
+		for _, override := range change.Compaction.value.ModelOverrides {
+			if err := validateCompaction(override); err != nil {
+				return err
 			}
 		}
 	}
@@ -106,6 +111,15 @@ func Configure(tx durable.Tx, id durable.ConversationID, change AgentChange) err
 		field("extensions", extensions), field("tools", mapChange(change.Tools, toolSelection)),
 		field("modelTools", mapChange(change.ModelTools, toolSelection)), field("instructions", change.Instructions),
 		field("cwd", change.Cwd), field("maxTurns", change.MaxTurns), field("compaction", change.Compaction))
+}
+
+func validateCompaction(settings durable.CompactionSettings) error {
+	for _, count := range []*int{settings.ReserveTokens, settings.KeepRecentTokens, settings.BackgroundTokens} {
+		if count != nil && *count < 0 {
+			return fmt.Errorf("compaction token counts must be nonnegative")
+		}
+	}
+	return nil
 }
 
 func mapChange[A, B any](change Change[A], f func(A) B) Change[B] {
@@ -163,6 +177,9 @@ func toolKeys(items []*durable.ToolRegistration) []string {
 	return result
 }
 func toolSelection(value ToolChange) Selection {
+	if value.Edit != nil {
+		return Selection{Add: toolKeys(value.Edit.Add), Remove: toolKeys(value.Edit.Remove)}
+	}
 	return Selection{Names: toolKeys(value.List)}
 }
 
@@ -202,8 +219,15 @@ func resolveAgent(state AgentState, registry durable.RegistrySnapshot, defaults 
 	}
 	for _, extension := range agent.Extensions {
 		for _, wrap := range extension.Wraps {
-			if tool, ok := tools.Get(wrap.Tool); ok {
-				tools.Set(wrap.Tool, wrap.Wrap(tool))
+			switch wrap := wrap.(type) {
+			case durable.ToolWrap:
+				if tool, ok := tools.Get(wrap.Tool); ok {
+					tools.Set(wrap.Tool, wrapCompositeTool(tool, wrap.Wrap))
+				}
+			case durable.SectionWrap:
+				if section, ok := sections.Get(wrap.Section); ok {
+					sections.Set(wrap.Section, wrap.Wrap(section))
+				}
 			}
 		}
 	}

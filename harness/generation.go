@@ -90,7 +90,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if live == nil || live.Run == nil || live.Run.TaskID != task.ID {
 			return h.settleTask(ctx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeOrphaned})
 		}
-		agent, err := h.agent(ctx, c.id)
+		agent, _, err := h.agent(ctx, c.id)
 		if err != nil {
 			return err
 		}

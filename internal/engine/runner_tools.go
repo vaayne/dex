@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -187,6 +188,7 @@ func executeRunnerToolForCLI(ctx context.Context, args map[string]any, envs *env
 			result.Output = []ai.ToolResultMessageContent{ai.TextContent{Text: text}}
 		}
 	}
+	result.Diagnostics = append(api.allDiagnostics(), result.Diagnostics...)
 	return result, nil
 }
 
@@ -231,10 +233,11 @@ func (e *environments) describeRunner(ctx context.Context, ref string) (name, id
 
 type runnerToolAPI struct {
 	durable.ToolExecutionAPI
-	env    durableenv.ExecutionEnv
-	window *durableenv.ShellOutputWindow
-	mu     sync.Mutex
-	output *output.Buffer
+	env         durableenv.ExecutionEnv
+	window      *durableenv.ShellOutputWindow
+	mu          sync.Mutex
+	output      *output.Buffer
+	diagnostics []durable.ToolDiagnostic
 }
 
 func newRunnerToolAPI(env durableenv.ExecutionEnv, base *durable.ToolRegistration) *runnerToolAPI {
@@ -278,6 +281,18 @@ func (a *runnerToolAPI) RetainedOutput() (string, bool) {
 	defer a.mu.Unlock()
 	snapshot := a.output.Snapshot()
 	return snapshot.Text, snapshot.DroppedBytes > 0
+}
+
+func (a *runnerToolAPI) Diagnostic(d durable.ToolDiagnostic) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.diagnostics = append(a.diagnostics, d)
+}
+
+func (a *runnerToolAPI) allDiagnostics() []durable.ToolDiagnostic {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.diagnostics)
 }
 
 func runnerToolSchema(base map[string]any) map[string]any {

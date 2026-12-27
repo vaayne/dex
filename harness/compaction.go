@@ -43,7 +43,7 @@ func (h *harness) compact(ctx context.Context, task durable.RawTask) error {
 	if err != nil {
 		return err
 	}
-	agent, err := h.agent(ctx, task.ConversationID)
+	agent, _, err := h.agent(ctx, task.ConversationID)
 	if err != nil {
 		return err
 	}

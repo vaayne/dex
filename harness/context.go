@@ -10,6 +10,12 @@ import (
 // deriveContext consumes the visible range from the active head through the
 // requested tail. A compaction marker can follow some of the retained entries.
 func deriveContext(head *durable.EntryRecord, entries []durable.EntryRecord) durable.ContextView {
+	edits := make(map[durable.EntryID]durable.ContextEdit)
+	for _, entry := range entries {
+		for _, edit := range entry.Edits {
+			edits[edit.Target] = edit
+		}
+	}
 	active := entries
 	if head != nil {
 		active = []durable.EntryRecord{*head}
@@ -28,7 +34,7 @@ func deriveContext(head *durable.EntryRecord, entries []durable.EntryRecord) dur
 			baseline = new(entry.ID)
 			break
 		}
-		if head == nil && slices.ContainsFunc(entry.Model, isSystem) {
+		if head == nil && carriesSystemMessage(entry) {
 			break
 		}
 	}
@@ -40,7 +46,15 @@ func deriveContext(head *durable.EntryRecord, entries []durable.EntryRecord) dur
 	foundSystem, firstSystemIsBaseline := false, false
 	for _, entry := range active {
 		contribution := make([]ai.Message, 0, len(entry.Model))
-		for _, message := range entry.Model {
+		source := entry.Model
+		edit, edited := edits[entry.ID]
+		if edited {
+			source = edit.Messages
+			if edit.Action == durable.ContextOmit {
+				source = nil
+			}
+		}
+		for _, message := range source {
 			if assistant, ok := message.(ai.AssistantMessage); ok {
 				if assistant.StopReason == ai.StopReasonAborted || assistant.StopReason == ai.StopReasonError || assistant.StopReason == "deferred" {
 					continue
@@ -48,7 +62,7 @@ func deriveContext(head *durable.EntryRecord, entries []durable.EntryRecord) dur
 			}
 			if !foundSystem && message.MessageRole() == "system" {
 				foundSystem = true
-				firstSystemIsBaseline = baseline != nil && *baseline == entry.ID
+				firstSystemIsBaseline = baseline != nil && *baseline == entry.ID && !edited
 			}
 			contribution = append(contribution, message)
 		}
@@ -67,6 +81,15 @@ func deriveContext(head *durable.EntryRecord, entries []durable.EntryRecord) dur
 
 func isSystem(message ai.Message) bool { return message.MessageRole() == "system" }
 func nonUser(message ai.Message) bool  { return message.MessageRole() != "user" }
+
+func carriesSystemMessage(entry durable.EntryRecord) bool {
+	if slices.ContainsFunc(entry.Model, isSystem) {
+		return true
+	}
+	return slices.ContainsFunc(entry.Edits, func(edit durable.ContextEdit) bool {
+		return edit.Action == durable.ContextReplace && slices.ContainsFunc(edit.Messages, isSystem)
+	})
+}
 
 // OrderToolResults moves each result directly behind its assistant and orders
 // results by call. A result cannot be taken from a subsequent assistant turn.

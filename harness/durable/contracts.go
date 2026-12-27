@@ -44,3 +44,13 @@ type AnyTask interface {
 	Version() int
 	Initial(JSONValue) (JSONValue, error)
 }
+
+type AnySignalSource interface {
+	Kind() string
+	Validate(JSONValue) error
+}
+
+type ErasedSignalState struct {
+	Expired bool
+	Value   JSONValue
+}
