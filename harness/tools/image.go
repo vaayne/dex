@@ -39,11 +39,12 @@ func prepareImage(data []byte, mime string) (durable.ToolExecutionResult, error)
 	}
 	edge := max(cfg.Width, cfg.Height)
 	if edge <= imageEdge && base64.StdEncoding.EncodedLen(len(data)) <= imageBytes && orientation == 1 {
-		return imageResult(data, mime), nil
+		return imageReadResult(data, mime, mime, cfg, orientation, image.Pt(cfg.Width, cfg.Height)), nil
 	}
 	if mime == "image/gif" || mime == "image/png" && bytes.Contains(data, []byte("acTL")) {
 		return empty, fmt.Errorf("cannot resize GIF or animated PNG without losing frames")
 	}
+	source := mime
 	for size := min(edge, imageEdge); size > 0; size = size * 3 / 4 {
 		w, h := max(1, (cfg.Width*size+edge/2)/edge), max(1, (cfg.Height*size+edge/2)/edge)
 		scaled := image.NewNRGBA(image.Rect(0, 0, w, h))
@@ -60,10 +61,38 @@ func prepareImage(data []byte, mime string) (durable.ToolExecutionResult, error)
 			return empty, err
 		}
 		if base64.StdEncoding.EncodedLen(buf.Len()) <= imageBytes {
-			return imageResult(buf.Bytes(), mime), nil
+			return imageReadResult(buf.Bytes(), source, mime, cfg, orientation, scaled.Bounds().Size()), nil
 		}
 	}
 	return empty, fmt.Errorf("cannot fit image within the model limit")
+}
+
+// Report coordinates in the same orientation as the pixels sent to the model.
+func imageReadResult(data []byte, source, mime string, cfg image.Config, orientation int, size image.Point) durable.ToolExecutionResult {
+	result := imageResult(data, mime)
+	note := fmt.Sprintf("Read image file [%s].", mime)
+	if source != mime {
+		note += fmt.Sprintf(" Converted from %s to %s.", source, mime)
+	}
+	from := image.Pt(cfg.Width, cfg.Height)
+	target := "the original"
+	if orientation != 1 {
+		if orientation >= 5 {
+			from.X, from.Y = from.Y, from.X
+		}
+		note += fmt.Sprintf(" Applied EXIF orientation %d to the stored %dx%d image.", orientation, cfg.Width, cfg.Height)
+		target = "the full-size image after EXIF orientation"
+	}
+	if from != size {
+		note += fmt.Sprintf(" Resized from %dx%d to %dx%d.", from.X, from.Y, size.X, size.Y)
+		if from.X*size.Y == from.Y*size.X {
+			note += fmt.Sprintf(" Multiply coordinates by %.2f to map them to %s.", float64(from.X)/float64(size.X), target)
+		} else {
+			note += fmt.Sprintf(" Multiply x by %d/%d and y by %d/%d to map coordinates to %s.", from.X, size.X, from.Y, size.Y, target)
+		}
+	}
+	result.Diagnostics = []durable.ToolDiagnostic{{Severity: durable.DiagnosticInfo, Code: "image", Message: note}}
+	return result
 }
 
 // Read only the orientation SHORT in the first EXIF directory. Never follow nested offsets.
