@@ -105,7 +105,7 @@ func (s *ToolService) operation(ctx context.Context, q *sqlc.Queries, c engine.T
 	if err != nil {
 		return conv, false, err
 	}
-	prior, err := q.GetOperation(ctx, c.Key)
+	prior, err := q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: c.Key})
 	if err == nil {
 		if prior.BotID != c.BotID || prior.SessionID != conv.ID || prior.SourceRequestID != source.ID || prior.Action != action {
 			return conv, false, invalid("tool key belongs to another operation")
@@ -152,7 +152,7 @@ func (s *ToolService) mutate(ctx context.Context, c engine.TaskContext, action s
 	if err != nil {
 		return err
 	}
-	if _, err = q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: c.SourceRequestID, Action: action, Result: string(data)}); err != nil {
+	if _, err = q.CreateOperation(ctx, sqlc.CreateOperationParams{UserID: conv.UserID, Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: c.SourceRequestID, Action: action, Result: string(data)}); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

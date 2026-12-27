@@ -22,7 +22,7 @@ func TestUserSeesOnlyCurrentTaskWorkWithoutDuplicateCounts(t *testing.T) {
 	if err := tasksvc.BindInput(ctx, q, "queued"); err != nil {
 		t.Fatal(err)
 	}
-	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES ('old', ?, ?)`, row.ID, row.Generation-1)
+	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation, user_id) VALUES ('old', ?, ?, 'owner')`, row.ID, row.Generation-1)
 	for _, source := range []string{initial.ID, "queued", "old"} {
 		boardExec(t, conn, `INSERT INTO monitors
 			(id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt,
@@ -44,7 +44,7 @@ func TestUserSeesOnlyCurrentTaskWorkWithoutDuplicateCounts(t *testing.T) {
 	boardExec(t, conn, "UPDATE monitors SET state='cancelled' WHERE kind='command'")
 	boardExec(t, conn, "UPDATE submissions SET status='done' WHERE id=?", initial.ID)
 	boardExec(t, conn, `INSERT INTO submissions (id, session_id, content, status, created_at,admitted_at) VALUES ('worker',3,'','pending',10,10)`)
-	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id,generation) VALUES ('worker',?,?)`, row.ID, row.Generation)
+	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation, user_id) VALUES ('worker', ?, ?, 'owner')`, row.ID, row.Generation)
 	card, err = svc.Detail(ctx, row.ID)
 	if err != nil || card.Workers != 1 || card.State(card.Task) != "working" {
 		t.Fatalf("wait hid child: %+v, %v", card.Work, err)

@@ -78,7 +78,6 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 		return err
 	}
 	ledger := NewLedger(q)
-	ledger.user = s.user
 	if err := change(ledger, time.Now().UnixMilli()); err != nil {
 		return err
 	}
@@ -95,11 +94,8 @@ func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p 
 			if p.Status != "" && p.Status != StatusReady {
 				return ErrForbidden
 			}
-			if _, err := l.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: s.user, BotID: p.AssigneeBotID}); err != nil {
-				return err
-			}
 		}
-		task, err = l.CreateTask(ctx, actor, source, p, now)
+		task, err = l.CreateTask(ctx, s.user, actor, source, p, now)
 		return err
 	})
 	return task, err
@@ -121,12 +117,9 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	task, err := Lookup(ctx, q, key)
+	task, err := Lookup(ctx, q, s.user, key)
 	if err != nil {
 		return Detail{}, err
-	}
-	if task.UserID != s.user {
-		return Detail{}, sql.ErrNoRows
 	}
 	entries, err := q.ListTaskEntries(ctx, task.ID)
 	if err != nil {
@@ -162,13 +155,13 @@ func ModelTitle(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (string, e
 
 // Assignee returns the Bot whose upload store the Owner can use for a Timeline entry.
 func (s *Service) Assignee(ctx context.Context, key string) (string, error) {
-	task, err := Lookup(ctx, s.q, key)
+	task, err := Lookup(ctx, s.q, s.user, key)
 	return task.AssigneeBotID, err
 }
 
 func (s *Service) PostEntry(ctx context.Context, actor Actor, source string, key string, p PostEntryParams, revision *int64) (entry sqlc.TaskEntry, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
-		task, err := Lookup(ctx, l.q, key)
+		task, err := Lookup(ctx, l.q, s.user, key)
 		if err != nil {
 			return err
 		}

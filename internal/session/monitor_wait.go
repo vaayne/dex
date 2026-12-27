@@ -92,7 +92,7 @@ func (s *Service) CreateOwnerMonitor(ctx context.Context, bot string, id int64, 
 		return MonitorInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	t, err := tasksvc.Lookup(ctx, q, a.TaskID)
+	t, err := tasksvc.Lookup(ctx, q, "owner", a.TaskID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MonitorInfo{}, ErrNotFound
 	}

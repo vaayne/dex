@@ -103,7 +103,7 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 		return ErrNothingToCompact
 	}
 	if requestID != "" {
-		receipt, err := s.q.GetOperation(ctx, requestID)
+		receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID})
 		if err == nil {
 			var prior compactResult
 			if receipt.Action != "compact" || receipt.SessionID != sessionID ||
@@ -155,13 +155,13 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 			return err
 		}
 		s.writeMu.Lock()
-		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
+		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{UserID: conv.UserID, Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
 		s.writeMu.Unlock()
 		if err != nil {
 			return err
 		}
 		if created == 0 {
-			receipt, err := s.q.GetOperation(ctx, requestID)
+			receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID})
 			if err != nil {
 				return err
 			}
@@ -341,12 +341,12 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 		if err != nil {
 			return err
 		}
-		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
+		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{UserID: conv.UserID, Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
 		if err != nil {
 			return err
 		}
 		if created == 0 {
-			receipt, err := s.q.GetOperation(ctx, requestID)
+			receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID})
 			if err != nil {
 				return err
 			}

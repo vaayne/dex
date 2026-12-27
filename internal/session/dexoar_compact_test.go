@@ -224,7 +224,7 @@ rl.on("close", () => process.exit(0));
 	if err := r.service.Compact(t.Context(), "bot", main.ID, "different", "req-ok"); !errors.Is(err, ErrOperationID) {
 		t.Fatalf("conflicting replay err = %v, want ErrOperationID", err)
 	}
-	receipt, err := r.q.GetOperation(t.Context(), "req-ok")
+	receipt, err := r.q.GetOperation(t.Context(), sqlc.GetOperationParams{UserID: "owner", Key: "req-ok"})
 	if err != nil || receipt.Action != actionCompact || receipt.SessionID != main.ID {
 		t.Fatalf("operation receipt = (%+v, %v)", receipt, err)
 	}

@@ -11,11 +11,16 @@ import (
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.number = ?
+WHERE t.user_id = ?1 AND t.number = ?2
 `
 
-func (q *Queries) GetTaskByNumber(ctx context.Context, number int64) (Task, error) {
-	row := q.db.QueryRowContext(ctx, getTaskByNumber, number)
+type GetTaskByNumberParams struct {
+	UserID string `json:"user_id"`
+	Number int64  `json:"number"`
+}
+
+func (q *Queries) GetTaskByNumber(ctx context.Context, arg GetTaskByNumberParams) (Task, error) {
+	row := q.db.QueryRowContext(ctx, getTaskByNumber, arg.UserID, arg.Number)
 	var i Task
 	err := row.Scan(
 		&i.ID,
@@ -59,7 +64,8 @@ func (q *Queries) HasTaskTitleEntry(ctx context.Context, arg HasTaskTitleEntryPa
 }
 
 const linkTaskSession = `-- name: LinkTaskSession :execrows
-INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?1, ?2, ?3)
+INSERT INTO task_sessions (task_id, session_id, linked_at, user_id)
+VALUES (?1, ?2, ?3, (SELECT user_id FROM tasks WHERE id=?1))
 ON CONFLICT DO NOTHING
 `
 
@@ -225,19 +231,20 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 
 const listToolTasks = `-- name: ListToolTasks :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE (CAST(?1 AS TEXT) = '' OR t.assignee_bot_id = ?1)
-AND (CAST(?2 AS TEXT) = 'all' OR t.status = ?2
-  OR (?2 = 'open' AND t.status NOT IN ('done', 'cancelled')))
+WHERE t.user_id = ?1 AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
+AND (CAST(?3 AS TEXT) = 'all' OR t.status = ?3
+  OR (?3 = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50
 `
 
 type ListToolTasksParams struct {
+	UserID       string `json:"user_id"`
 	BotID        string `json:"bot_id"`
 	StatusFilter string `json:"status_filter"`
 }
 
 func (q *Queries) ListToolTasks(ctx context.Context, arg ListToolTasksParams) ([]Task, error) {
-	rows, err := q.db.QueryContext(ctx, listToolTasks, arg.BotID, arg.StatusFilter)
+	rows, err := q.db.QueryContext(ctx, listToolTasks, arg.UserID, arg.BotID, arg.StatusFilter)
 	if err != nil {
 		return nil, err
 	}

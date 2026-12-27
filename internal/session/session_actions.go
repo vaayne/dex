@@ -39,7 +39,7 @@ func (s *Service) ToolSessionStop(ctx context.Context, r engine.TaskContext, a S
 	if selfTarget(caller, a.Session) {
 		return ActionRef{}, errActionSelf
 	}
-	if prior, err := s.q.GetOperation(ctx, r.Key); err == nil {
+	if prior, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: caller.UserID, Key: r.Key}); err == nil {
 		return s.stoppedRef(ctx, r, a.Session, prior)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return ActionRef{}, err
@@ -49,9 +49,12 @@ func (s *Service) ToolSessionStop(ctx context.Context, r engine.TaskContext, a S
 		return ActionRef{}, err
 	}
 	conv := target.session
+	if conv.UserID != caller.UserID {
+		return ActionRef{}, ErrNotFound
+	}
 	if err := s.cancelAuthorizedSession(ctx, conv.BotID, conv.ID, nil, func(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, now int64) error {
 		created, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{
-			Key: r.Key, BotID: r.BotID, SessionID: conv.ID, Action: "stop", SourceRequestID: r.SourceRequestID,
+			UserID: caller.UserID, Key: r.Key, BotID: r.BotID, SessionID: conv.ID, Action: "stop", SourceRequestID: r.SourceRequestID,
 		})
 		if err != nil {
 			return err
@@ -70,7 +73,7 @@ func (s *Service) ToolSessionStop(ctx context.Context, r engine.TaskContext, a S
 	}); err != nil && !errors.Is(err, errStopReplay) {
 		return ActionRef{}, err
 	}
-	prior, err := s.q.GetOperation(ctx, r.Key)
+	prior, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: caller.UserID, Key: r.Key})
 	if err != nil {
 		return ActionRef{}, err
 	}

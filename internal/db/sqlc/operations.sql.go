@@ -10,12 +10,13 @@ import (
 )
 
 const createOperation = `-- name: CreateOperation :execrows
-INSERT INTO operations (key, bot_id, session_id, source_request_id, action, result)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+INSERT INTO operations (user_id, key, bot_id, session_id, source_request_id, action, result)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
 ON CONFLICT DO NOTHING
 `
 
 type CreateOperationParams struct {
+	UserID          string `json:"user_id"`
 	Key             string `json:"key"`
 	BotID           string `json:"bot_id"`
 	SessionID       int64  `json:"session_id"`
@@ -28,6 +29,7 @@ type CreateOperationParams struct {
 // its own retry, so a conflict returns zero rows instead of an error.
 func (q *Queries) CreateOperation(ctx context.Context, arg CreateOperationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createOperation,
+		arg.UserID,
 		arg.Key,
 		arg.BotID,
 		arg.SessionID,
@@ -42,11 +44,16 @@ func (q *Queries) CreateOperation(ctx context.Context, arg CreateOperationParams
 }
 
 const getOperation = `-- name: GetOperation :one
-SELECT "key", bot_id, session_id, source_request_id, "action", result, user_id FROM operations WHERE key = ?
+SELECT "key", bot_id, session_id, source_request_id, "action", result, user_id FROM operations WHERE user_id = ?1 AND key = ?2
 `
 
-func (q *Queries) GetOperation(ctx context.Context, key string) (Operation, error) {
-	row := q.db.QueryRowContext(ctx, getOperation, key)
+type GetOperationParams struct {
+	UserID string `json:"user_id"`
+	Key    string `json:"key"`
+}
+
+func (q *Queries) GetOperation(ctx context.Context, arg GetOperationParams) (Operation, error) {
+	row := q.db.QueryRowContext(ctx, getOperation, arg.UserID, arg.Key)
 	var i Operation
 	err := row.Scan(
 		&i.Key,

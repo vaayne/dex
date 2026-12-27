@@ -45,7 +45,7 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	resolvedRunnerID, resolveErr := checkRunner(ctx, s.q, runnerID)
 	target := cmp.Or(resolvedRunnerID, conv.RunnerID)
 	if requestID != "" {
-		if receipt, err := s.q.GetOperation(ctx, requestID); err == nil {
+		if receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID}); err == nil {
 			// If the Runner was removed after the first call, a retry with its ID still matches.
 			if resolveErr != nil {
 				target = cmp.Or(runnerID, conv.RunnerID)
@@ -66,7 +66,7 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 			if err != nil {
 				return err
 			}
-			created, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: fork.BotID, SessionID: sessionID, Action: "fork", Result: string(result)})
+			created, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{UserID: conv.UserID, Key: requestID, BotID: fork.BotID, SessionID: sessionID, Action: "fork", Result: string(result)})
 			if err == nil && created == 0 {
 				return errRepeatedFork
 			}
@@ -75,7 +75,7 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	}
 	fork, err := s.fork(ctx, conv, entryID, before, target, store)
 	if errors.Is(err, errRepeatedFork) {
-		receipt, err := s.q.GetOperation(ctx, requestID)
+		receipt, err := s.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: requestID})
 		if err != nil {
 			return Session{}, err
 		}

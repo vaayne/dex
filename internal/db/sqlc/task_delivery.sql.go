@@ -51,8 +51,8 @@ func (q *Queries) ActiveTaskInput(ctx context.Context, arg ActiveTaskInputParams
 }
 
 const bindManagedForkInput = `-- name: BindManagedForkInput :execrows
-INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT CAST(?1 AS TEXT), t.id, t.generation FROM tasks t
+INSERT INTO task_inputs (submission_id, task_id, generation, user_id)
+SELECT CAST(?1 AS TEXT), t.id, t.generation, t.user_id FROM tasks t
 WHERE t.id = ?2 AND t.generation = ?3 AND t.status IN ('in_progress', 'in_review')
 `
 
@@ -72,8 +72,8 @@ func (q *Queries) BindManagedForkInput(ctx context.Context, arg BindManagedForkI
 }
 
 const bindTaskInput = `-- name: BindTaskInput :execrows
-INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT CAST(?1 AS TEXT), t.id, t.generation FROM tasks t
+INSERT INTO task_inputs (submission_id, task_id, generation, user_id)
+SELECT CAST(?1 AS TEXT), t.id, t.generation, t.user_id FROM tasks t
 WHERE t.id = ?2 AND t.generation = ?3 AND t.status = 'in_progress'
 `
 
@@ -616,7 +616,8 @@ func (q *Queries) StopSupersededTaskInputs(ctx context.Context, arg StopSupersed
 
 const taskCreationSource = `-- name: TaskCreationSource :one
 SELECT source_request_id FROM operations
-WHERE action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = ?1
+WHERE user_id = (SELECT t.user_id FROM tasks t WHERE t.id = ?1)
+  AND action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = ?1
 LIMIT 1
 `
 
@@ -703,11 +704,12 @@ func (q *Queries) TaskForScopedReceipt(ctx context.Context, id string) (Task, er
 
 const taskGrantSelection = `-- name: TaskGrantSelection :one
 SELECT c.runner_id, c.cwd FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.id = ?1 AND c.bot_id = ?2
+WHERE s.id = ?1 AND c.user_id = ?2 AND c.bot_id = ?3
 `
 
 type TaskGrantSelectionParams struct {
 	SourceID string `json:"source_id"`
+	UserID   string `json:"user_id"`
 	BotID    string `json:"bot_id"`
 }
 
@@ -717,7 +719,7 @@ type TaskGrantSelectionRow struct {
 }
 
 func (q *Queries) TaskGrantSelection(ctx context.Context, arg TaskGrantSelectionParams) (TaskGrantSelectionRow, error) {
-	row := q.db.QueryRowContext(ctx, taskGrantSelection, arg.SourceID, arg.BotID)
+	row := q.db.QueryRowContext(ctx, taskGrantSelection, arg.SourceID, arg.UserID, arg.BotID)
 	var i TaskGrantSelectionRow
 	err := row.Scan(&i.RunnerID, &i.Cwd)
 	return i, err

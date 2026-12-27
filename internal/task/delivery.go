@@ -106,7 +106,7 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 			}
 		}
 		if sourceID != "" {
-			prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
+			prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, UserID: conv.UserID, BotID: conv.BotID})
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return t, err
 			}

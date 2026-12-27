@@ -80,12 +80,12 @@ func (s *Service) listTasks(ctx context.Context, f Filter, board bool) ([]Summar
 	return out, tx.Commit()
 }
 
-// Lookup reads an active Bot's Task by key or UUID.
-func Lookup(ctx context.Context, q *sqlc.Queries, key string) (sqlc.Task, error) {
+// Lookup reads the user's Task by key or UUID.
+func Lookup(ctx context.Context, q *sqlc.Queries, userID, key string) (sqlc.Task, error) {
 	if n, ok := ParseKey(key); ok {
-		return q.GetTaskByNumber(ctx, n)
+		return q.GetTaskByNumber(ctx, sqlc.GetTaskByNumberParams{UserID: userID, Number: n})
 	}
-	return q.GetTask(ctx, key)
+	return q.GetUserTask(ctx, sqlc.GetUserTaskParams{UserID: userID, ID: key})
 }
 
 // ReadTaskSummary loads the shared facts. The Owner views add the notice state;
@@ -125,7 +125,7 @@ type UpdateParams struct {
 
 func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (out Summary, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
-		task, err := Lookup(ctx, l.q, key)
+		task, err := Lookup(ctx, l.q, s.user, key)
 		if err != nil {
 			return err
 		}
@@ -205,7 +205,7 @@ func (l *Ledger) changeAssignee(ctx context.Context, actor Actor, task sqlc.Task
 	if assignee == task.AssigneeBotID {
 		return task, false, nil
 	}
-	if _, err := l.q.GetActiveTaskAssignee(ctx, assignee); err != nil {
+	if _, err := l.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: task.UserID, BotID: assignee}); err != nil {
 		return sqlc.Task{}, false, err
 	}
 	meta, err := json.Marshal(struct {

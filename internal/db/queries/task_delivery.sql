@@ -5,12 +5,13 @@ WHERE id = @id RETURNING *;
 
 -- name: TaskCreationSource :one
 SELECT source_request_id FROM operations
-WHERE action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = @task_id
+WHERE user_id = (SELECT t.user_id FROM tasks t WHERE t.id = @task_id)
+  AND action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = @task_id
 LIMIT 1;
 
 -- name: TaskGrantSelection :one
 SELECT c.runner_id, c.cwd FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.id = @source_id AND c.bot_id = @bot_id;
+WHERE s.id = @source_id AND c.user_id = @user_id AND c.bot_id = @bot_id;
 
 -- name: SetTaskResponsibility :one
 UPDATE tasks SET responsible_session_id = @session_id, attention_reason = '',
@@ -68,14 +69,14 @@ WHERE status = 'pending' AND EXISTS (
 );
 
 -- name: BindTaskInput :execrows
-INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT CAST(@id AS TEXT), t.id, t.generation FROM tasks t
+INSERT INTO task_inputs (submission_id, task_id, generation, user_id)
+SELECT CAST(@id AS TEXT), t.id, t.generation, t.user_id FROM tasks t
 WHERE t.id = @task_id AND t.generation = @generation AND t.status = 'in_progress';
 
 -- name: BindManagedForkInput :execrows
 -- The first input of a managed fork is fenced with the source Task.
-INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT CAST(@id AS TEXT), t.id, t.generation FROM tasks t
+INSERT INTO task_inputs (submission_id, task_id, generation, user_id)
+SELECT CAST(@id AS TEXT), t.id, t.generation, t.user_id FROM tasks t
 WHERE t.id = @task_id AND t.generation = @generation AND t.status IN ('in_progress', 'in_review');
 
 -- name: ActiveTaskInput :one

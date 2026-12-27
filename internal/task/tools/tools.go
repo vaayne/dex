@@ -67,12 +67,15 @@ func caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Se
 	if dreaming, err := session.InDream(ctx, q, conv); err != nil || dreaming {
 		return conv, source, cmp.Or(err, invalid("Tasks cannot run in dream sessions"))
 	}
+	if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: conv.UserID, BotID: conv.BotID}); err != nil {
+		return conv, source, errors.Join(tasksvc.ErrForbidden, err)
+	}
 	return conv, source, nil
 }
 
 // lookupTask resolves a Task by UUID or Board key.
-func lookupTask(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Task, error) {
-	task, err := tasksvc.Lookup(ctx, q, id)
+func lookupTask(ctx context.Context, q *sqlc.Queries, userID, id string) (sqlc.Task, error) {
+	task, err := tasksvc.Lookup(ctx, q, userID, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = invalid("no Task has this ID or key; call task_list")
 	}
@@ -80,7 +83,7 @@ func lookupTask(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Task, err
 }
 
 // mutate commits the change, its wake pointers, and its replay result together.
-func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, change func(*sqlc.Queries, *tasksvc.Ledger, tasksvc.Actor, string, int64) (R, error)) (R, error) {
+func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, change func(*sqlc.Queries, *tasksvc.Ledger, sqlc.Session, tasksvc.Actor, string, int64) (R, error)) (R, error) {
 	var zero R
 	if c.Key == "" || !strings.HasPrefix(c.Key, c.BotID+"/") {
 		return zero, invalid("a durable tool key is required")
@@ -98,7 +101,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err != nil {
 		return zero, err
 	}
-	prior, err := q.GetOperation(ctx, c.Key)
+	prior, err := q.GetOperation(ctx, sqlc.GetOperationParams{UserID: conv.UserID, Key: c.Key})
 	if err == nil {
 		if prior.BotID != c.BotID || prior.SessionID != conv.ID || prior.SourceRequestID != source.ID || prior.Action != action {
 			return zero, invalid("the tool key belongs to another operation")
@@ -121,7 +124,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 		return zero, err
 	}
 	ledger := tasksvc.NewLedger(q)
-	result, err := change(q, ledger, actor, session.ToolInput(source, s.channelUserOrigin), s.now().UnixMilli())
+	result, err := change(q, ledger, conv, actor, session.ToolInput(source, s.channelUserOrigin), s.now().UnixMilli())
 	if err != nil {
 		return zero, err
 	}
@@ -129,7 +132,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err != nil {
 		return zero, err
 	}
-	if _, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data)}); err != nil {
+	if _, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{UserID: conv.UserID, Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data)}); err != nil {
 		return zero, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -140,12 +143,12 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 }
 
 func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) (TaskInfo, error) {
-	assignee := c.BotID
-	if a.AssigneeBotID != nil {
-		assignee = *a.AssigneeBotID
-	}
-	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
-		task, err := l.CreateTask(ctx, actor, source, tasksvc.CreateTaskParams{
+	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, conv sqlc.Session, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+		assignee := conv.BotID
+		if a.AssigneeBotID != nil {
+			assignee = *a.AssigneeBotID
+		}
+		task, err := l.CreateTask(ctx, conv.UserID, actor, source, tasksvc.CreateTaskParams{
 			AssigneeBotID: assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -158,8 +161,8 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 }
 
 func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs) (TaskEntryInfo, error) {
-	return mutate(ctx, s, c, "post", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskEntryInfo, error) {
-		task, err := lookupTask(ctx, q, a.ID)
+	return mutate(ctx, s, c, "post", func(q *sqlc.Queries, l *tasksvc.Ledger, conv sqlc.Session, actor tasksvc.Actor, source string, now int64) (TaskEntryInfo, error) {
+		task, err := lookupTask(ctx, q, conv.UserID, a.ID)
 		if err != nil {
 			return TaskEntryInfo{}, err
 		}
@@ -183,8 +186,8 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 	if p.Title == nil && p.Status == nil && p.AssigneeBotID == nil {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
-	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
-		task, err := lookupTask(ctx, q, a.ID)
+	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, conv sqlc.Session, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+		task, err := lookupTask(ctx, q, conv.UserID, a.ID)
 		if err != nil {
 			return TaskInfo{}, err
 		}

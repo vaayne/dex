@@ -19,13 +19,12 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
-	user         string
 	q            *sqlc.Queries
 	lastEntryID  int64
 	wakeSessions []int64
 }
 
-func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q, user: "owner"} }
+func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
 
 func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status, title string, entry sqlc.InsertTaskEntryParams) (sqlc.Task, sqlc.TaskEntry, error) {
 	updated, err := l.q.AdvanceTask(ctx, sqlc.AdvanceTaskParams{
@@ -73,14 +72,10 @@ type CreateTaskParams struct {
 	Status             string
 }
 
-func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
+func (l *Ledger) CreateTask(ctx context.Context, userID string, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
 	if !actor.canWriteTask(source) {
 		return sqlc.Task{}, ErrForbidden
 	}
-	return l.createTask(ctx, actor, p, now)
-}
-
-func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams, now int64) (sqlc.Task, error) {
 	var err error
 	if p.Title, err = Title(p.Title); err != nil {
 		return sqlc.Task{}, err
@@ -99,7 +94,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
 		ID: uuid.NewV7().String(), BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
-		CreatorKind: actor.kind, CreatorID: actor.botID,
+		CreatorKind: actor.kind, CreatorID: actor.botID, UserID: userID,
 	})
 	if err != nil {
 		return sqlc.Task{}, err
@@ -134,14 +129,13 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 
 func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) (sqlc.Task, error) {
 	// Check the Assignee before allocating a Task number.
-	if _, err := l.q.GetActiveTaskAssignee(ctx, p.BotID); err != nil {
+	if _, err := l.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: p.UserID, BotID: p.BotID}); err != nil {
 		return sqlc.Task{}, err
 	}
 	n, err := l.q.AllocateTaskNumber(ctx)
 	if err != nil {
 		return sqlc.Task{}, err
 	}
-	p.UserID = l.user
 	p.Number = n
 	return l.q.CreateTask(ctx, p)
 }

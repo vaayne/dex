@@ -40,7 +40,7 @@ func TestUserChoosesEarliestTopLevelLinkedSessionForTaskBot(t *testing.T) {
 		{tieSecond, 5},
 		{earlierID, 10},
 	} {
-		boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, ?, ?)`, task.ID, link.id, link.linked)
+		boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at, user_id) VALUES (?, ?, ?, 'owner')`, task.ID, link.id, link.linked)
 	}
 	before, err := q.ListTaskSessions(ctx, task.ID)
 	if err != nil {
@@ -79,7 +79,7 @@ func TestUserChoosesEarliestTopLevelLinkedSessionForTaskBot(t *testing.T) {
 
 	// With no matching top-level Session, Start creates one and links it beside the history.
 	ready := createBoardTestTask(t, svc, "Create when no match", tasksvc.StatusReady)
-	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, 3, 1), (?, 8, 2)`, ready.ID, ready.ID)
+	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at, user_id) VALUES (?, 3, 1, 'owner'), (?, 8, 2, 'owner')`, ready.ID, ready.ID)
 	if _, err := svc.UpdateTask(ctx, ready.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)}); err != nil {
 		t.Fatal(err)
 	}
@@ -242,8 +242,8 @@ func TestUserTaskSourceDefaultsApplyOnlyWhenCreatingSession(t *testing.T) {
 	}
 	linkSource := func(taskID string, key string) {
 		t.Helper()
-		boardExec(t, conn, `INSERT INTO operations (key, bot_id, session_id, source_request_id, action, result)
-			VALUES (?, 'assignee', ?, 'source-grant', 'new', json_object('id', ?))`, key, source.ID, taskID)
+		boardExec(t, conn, `INSERT INTO operations (key, bot_id, session_id, source_request_id, action, result, user_id)
+			VALUES (?, 'assignee', ?, 'source-grant', 'new', json_object('id', ?), 'owner')`, key, source.ID, taskID)
 	}
 
 	// Reusing an existing historical Session must not overwrite its runner, cwd, or other settings.
@@ -254,7 +254,7 @@ func TestUserTaskSourceDefaultsApplyOnlyWhenCreatingSession(t *testing.T) {
 	boardExec(t, conn, `UPDATE sessions SET runner_id = 'local', cwd = '/existing/work',
 		model_provider = 'faux', model_id = 'custom', thinking_level = 'high' WHERE id = ?`, existing.ID)
 	ready := createBoardTestTask(t, svc, "Reuse existing settings", tasksvc.StatusReady)
-	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, ?, 3)`, ready.ID, existing.ID)
+	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at, user_id) VALUES (?, ?, 3, 'owner')`, ready.ID, existing.ID)
 	linkSource(ready.ID, "source-reuse")
 	if _, err := svc.UpdateTask(ctx, ready.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)}); err != nil {
 		t.Fatal(err)
@@ -270,7 +270,7 @@ func TestUserTaskSourceDefaultsApplyOnlyWhenCreatingSession(t *testing.T) {
 
 	// Creating a new Session for that Task applies the Source request runner and cwd defaults.
 	fresh := createBoardTestTask(t, svc, "Create with source defaults", tasksvc.StatusReady)
-	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, 3, 1), (?, 8, 2)`, fresh.ID, fresh.ID)
+	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at, user_id) VALUES (?, 3, 1, 'owner'), (?, 8, 2, 'owner')`, fresh.ID, fresh.ID)
 	linkSource(fresh.ID, "source-create")
 	if _, err := svc.UpdateTask(ctx, fresh.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)}); err != nil {
 		t.Fatal(err)

@@ -122,7 +122,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if a.Wait {
 		var t sqlc.Task
 		if a.TaskID != "" {
-			t, err = tasksvc.Lookup(ctx, q, a.TaskID)
+			t, err = tasksvc.Lookup(ctx, q, conv.UserID, a.TaskID)
 		} else {
 			t, err = q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
 		}

@@ -663,6 +663,7 @@ type TaskInput struct {
 	SubmissionID string `json:"submission_id"`
 	TaskID       string `json:"task_id"`
 	Generation   int64  `json:"generation"`
+	UserID       string `json:"user_id"`
 }
 
 type TaskNumber struct {
@@ -680,6 +681,7 @@ type TaskSession struct {
 	TaskID    string `json:"task_id"`
 	SessionID int64  `json:"session_id"`
 	LinkedAt  int64  `json:"linked_at"`
+	UserID    string `json:"user_id"`
 }
 
 type TelegramAlbumMember struct {

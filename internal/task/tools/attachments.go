@@ -26,7 +26,7 @@ func (s *Service) readAttachment(ctx context.Context, c engine.TaskContext, key 
 	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
 		return TaskDetail{}, err
 	}
-	task, err := tasksvc.Lookup(ctx, q, key)
+	task, err := tasksvc.Lookup(ctx, q, conv.UserID, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TaskDetail{}, invalid("copying an attachment requires the current Delivery Session of this Task")
 	}

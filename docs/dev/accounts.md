@@ -128,9 +128,17 @@ Each user has one Engine with a separate catalog and Memory repository.
 The original account uses the original data directory and Bot IDs.
 Other accounts use `users/<user-id>` below that directory. The Engine
 opens `agents/<runtime-id>/state.sqlite` and `agents/<runtime-id>/workspace/uploads`
-relative to the account directory. It installs only Memory tools and a
-reader for uploaded files. The Web client uses the same Bot ID for all
+relative to the account directory. It installs Memory and Prompt tools and
+a reader for uploaded files. Prompt tools and the HTTP Prompt library use
+the same settings service. The Web client uses the same Bot ID for all
 users. The server resolves each runtime ID from the signed-in user.
+
+The shared Task service scopes list and lookup by user before it reads
+entries or changes a Task. Task tools use the initiating Session's user.
+The database requires Tasks, linked Sessions and input receipts to have
+the same user. The operation key is unique per user, so a replay cannot
+return another user's result. The preview API still limits Task creation
+to ready records. Full account Task delivery is pending.
 
 The server checks Bot and HTTP Provider access before admission and on
 each outbound request. Each admitted input records the grant versions

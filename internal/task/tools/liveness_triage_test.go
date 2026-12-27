@@ -155,7 +155,7 @@ func TestUserDeliverySessionCannotSetDoneEvenOnUserTurn(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, origin, source) VALUES ('delivery-user-turn', ?, 'close it', 'pending', 10, 'web', 'user')`, sid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES ('delivery-user-turn', ?, ?)`, row.ID, row.Generation); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO task_inputs (submission_id, task_id, generation, user_id) VALUES ('delivery-user-turn', ?, ?, 'owner')`, row.ID, row.Generation); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(ctx, toolCall("assignee", execID, "delivery-user-turn", "user-close-in-delivery"), TaskUpdateArgs{

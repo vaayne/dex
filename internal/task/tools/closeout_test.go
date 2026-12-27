@@ -51,7 +51,7 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 		t.Helper()
 		var chat, execution int64
 		var request string
-		row, err := tasksvc.Lookup(ctx, q, key)
+		row, err := tasksvc.Lookup(ctx, q, "owner", key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,10 +157,15 @@ func TestUserCannotSubmitReviewFromMismatchedOrStaleTaskInput(t *testing.T) {
 	}
 	bindToolWorker(t, conn, "child-user")
 
-	// When a different delivery receipt refers to the target, the session guard still applies.
-	if _, err := conn.ExecContext(ctx, `UPDATE task_inputs SET task_id = ?, generation = ? WHERE submission_id = ?`,
-		target.ID, target.Generation, other.SourceRequestID); err != nil {
+	// When a receipt in a different delivery Session refers to the target, the Session guard still applies.
+	const mismatched = "mismatched-review"
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, admitted_at, origin, source)
+		SELECT ?, session_id, content, status, created_at, created_at, origin, source FROM submissions WHERE id = ?`,
+		mismatched, other.SourceRequestID); err != nil {
 		t.Fatal(err)
+	}
+	if n, err := q.BindTaskInput(ctx, sqlc.BindTaskInputParams{ID: mismatched, TaskID: target.ID, Generation: target.Generation}); err != nil || n != 1 {
+		t.Fatalf("bind mismatched receipt: rows=%d, err=%v", n, err)
 	}
 	review := TaskUpdateArgs{ID: target.ID, Status: tasksvc.StatusInReview, Result: "Verified"}
 	if got, err := s.Update(ctx, toolCall("assignee", 4, "child-user", "child-review"), review); !errors.Is(err, tasksvc.ErrForbidden) {
@@ -176,7 +181,7 @@ func TestUserCannotSubmitReviewFromMismatchedOrStaleTaskInput(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'done' WHERE id = 'child-user'`); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Update(ctx, other, review); !errors.Is(err, tasksvc.ErrForbidden) {
+	if got, err := s.Update(ctx, toolCall(other.BotID, other.ConversationID, mismatched, "mismatched-review"), review); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Errorf("mismatched delivery review: status=%q err=%v, want ErrForbidden", got.Status, err)
 	}
 }

@@ -155,17 +155,6 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 	return i, err
 }
 
-const getActiveTaskAssignee = `-- name: GetActiveTaskAssignee :one
-SELECT id FROM bots WHERE id = ?
-`
-
-func (q *Queries) GetActiveTaskAssignee(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getActiveTaskAssignee, id)
-	var id_2 string
-	err := row.Scan(&id_2)
-	return id_2, err
-}
-
 const getAssignedTask = `-- name: GetAssignedTask :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?1 AND t.assignee_bot_id = ?2
@@ -307,6 +296,43 @@ func (q *Queries) GetTaskGoal(ctx context.Context, taskID string) (string, error
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const getUserTask = `-- name: GetUserTask :one
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+WHERE t.user_id = ?1 AND t.id = ?2
+`
+
+type GetUserTaskParams struct {
+	UserID string `json:"user_id"`
+	ID     string `json:"id"`
+}
+
+func (q *Queries) GetUserTask(ctx context.Context, arg GetUserTaskParams) (Task, error) {
+	row := q.db.QueryRowContext(ctx, getUserTask, arg.UserID, arg.ID)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.AssigneeBotID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.Status,
+		&i.CreatorKind,
+		&i.CreatorID,
+		&i.NextEntrySeq,
+		&i.Revision,
+		&i.ResponsibleSessionID,
+		&i.Generation,
+		&i.AcceptanceCriteria,
+		&i.LastMilestoneAt,
+		&i.NextCheckAt,
+		&i.AttentionReason,
+		&i.AcceptanceResult,
+		&i.UserID,
+	)
+	return i, err
 }
 
 const insertTaskEntry = `-- name: InsertTaskEntry :one
