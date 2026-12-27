@@ -12,7 +12,7 @@ import (
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
-	envnode "github.com/vaayne/dex/harness/durable/env/node"
+	envnode "github.com/vaayne/dex/harness/env/node"
 	"github.com/vaayne/dex/internal/mcptest"
 )
 

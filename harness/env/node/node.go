@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"uuid"
 
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 type ExecutionEnvOptions struct {

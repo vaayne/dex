@@ -5,7 +5,7 @@ import (
 	"encoding/json/jsontext"
 
 	"github.com/vaayne/dex/harness/ai"
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 type ModelRef struct {

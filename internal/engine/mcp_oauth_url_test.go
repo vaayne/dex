@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/vaayne/dex/internal/mcp/oauth"
+	"github.com/vaayne/dex/harness/mcp/oauth"
 )
 
 func TestUserRequestsOfflineGoogleMCPAccess(t *testing.T) {

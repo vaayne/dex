@@ -5,12 +5,11 @@ import (
 	"strings"
 
 	"github.com/vaayne/dex/harness/ai"
-	cm "github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
 )
 
 type catalogTool struct {
-	cm.Declaration
+	Declaration
 	Schema ai.JSONObject `json:"inputSchema"`
 }
 
@@ -29,7 +28,7 @@ func catalogOf(agent durable.Agent) catalog {
 		}
 		seen[tool.Name] = true
 		result.Tools = append(result.Tools, catalogTool{
-			Name: tool.Name, JSName: cm.ToCodemodeIdentifier(tool.Name),
+			Name: tool.Name, JSName: ToCodemodeIdentifier(tool.Name),
 			Description: tool.Description, Structured: tool.StructuredOutputSchema != nil,
 			Schema: tool.Parameters,
 		})

@@ -40,7 +40,9 @@ The root Go package `harness` owns scheduling, recovery, and tool execution.
 `harness/durable` defines the session and transaction contracts.
 `harness/durable/storage/sqlite` implements these contracts for existing bot databases.
 `harness/ai` handles protocol streams. The engine supplies model IDs and credentials.
-`harness/durable/codemode` connects durable tool calls to the sandbox.
+`harness/codemode` runs scripts and connects durable tool calls to the sandbox.
+`harness/env` defines file and process access. `harness/tools` provides built-in tools.
+`harness/mcp` owns the MCP client and OAuth protocol. Dex provides credentials and checks access.
 
 Drain active Code Mode scripts before an upgrade that changes the module version
 or the sandbox fingerprint, including its memory limit. Recovery rejects a changed

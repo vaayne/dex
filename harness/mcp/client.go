@@ -1,4 +1,4 @@
-// Package mcp adapts the Go MCP SDK to the tool catalog used by Dex.
+// Package mcp adapts the Go MCP SDK to tool discovery and execution.
 package mcp
 
 import (

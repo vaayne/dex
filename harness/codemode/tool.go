@@ -6,14 +6,13 @@ import (
 	"errors"
 
 	"github.com/vaayne/dex/harness/ai"
-	cm "github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
 )
 
 const ToolName = "codemode"
 
 type ToolOptions struct {
-	Sandbox *cm.Sandbox
+	Sandbox *Sandbox
 }
 
 type ToolInput struct {

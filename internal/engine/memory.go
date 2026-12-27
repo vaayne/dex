@@ -16,9 +16,9 @@ import (
 	"unicode/utf16"
 
 	"github.com/vaayne/dex/harness/durable"
-	durableenv "github.com/vaayne/dex/harness/durable/env"
-	envnode "github.com/vaayne/dex/harness/durable/env/node"
-	"github.com/vaayne/dex/harness/durable/tools"
+	durableenv "github.com/vaayne/dex/harness/env"
+	envnode "github.com/vaayne/dex/harness/env/node"
+	"github.com/vaayne/dex/harness/tools"
 	"github.com/vaayne/dex/internal/privatepath"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"

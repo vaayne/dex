@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vaayne/dex/harness/mcp"
+	"github.com/vaayne/dex/harness/mcp/oauth"
 	"github.com/vaayne/dex/internal/db"
-	"github.com/vaayne/dex/internal/mcp"
-	"github.com/vaayne/dex/internal/mcp/oauth"
 	"github.com/vaayne/dex/internal/vault"
 )
 

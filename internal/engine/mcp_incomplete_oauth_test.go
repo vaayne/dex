@@ -10,8 +10,8 @@ import (
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/mcp/oauth"
 	"github.com/vaayne/dex/internal/db/sqlc"
-	"github.com/vaayne/dex/internal/mcp/oauth"
 	"github.com/vaayne/dex/internal/mcptest"
 )
 

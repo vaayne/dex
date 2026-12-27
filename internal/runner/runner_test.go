@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	durableenv "github.com/vaayne/dex/harness/durable/env"
-	"github.com/vaayne/dex/harness/durable/env/node"
+	durableenv "github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/harness/env/node"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/preview"

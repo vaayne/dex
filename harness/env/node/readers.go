@@ -8,7 +8,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 func (e *ExecutionEnv) OpenBinaryReader(ctx context.Context, p string, o *env.OpenBinaryReaderOptions) (env.BinaryReader, error) {

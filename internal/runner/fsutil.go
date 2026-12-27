@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	durableenv "github.com/vaayne/dex/harness/durable/env"
+	durableenv "github.com/vaayne/dex/harness/env"
 )
 
 const (

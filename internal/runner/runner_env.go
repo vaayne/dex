@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	env "github.com/vaayne/dex/harness/durable/env"
+	env "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 

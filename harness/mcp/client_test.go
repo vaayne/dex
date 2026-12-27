@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/vaayne/dex/internal/mcp"
+	"github.com/vaayne/dex/harness/mcp"
 )
 
 func TestUserMCPListsAndCallsAuthorizedTool(t *testing.T) {

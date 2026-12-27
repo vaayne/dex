@@ -3,7 +3,7 @@ package env_test
 import (
 	"testing"
 
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 func TestUserLineScanPreservesOffsetsAcrossChunks(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 func (e *ExecutionEnv) shell() (string, error) {

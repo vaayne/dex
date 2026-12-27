@@ -3,7 +3,6 @@ package codemode
 import (
 	"encoding/json"
 
-	cm "github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
 )
 
@@ -15,8 +14,8 @@ type startState struct {
 	Seed            uint32                     `json:"seed"`
 	Fingerprint     string                     `json:"fingerprint,omitempty"`
 	Deadline        *float64                   `json:"deadline,omitempty"`
-	Tools           []cm.Declaration           `json:"tools"`
-	Globals         []cm.Global                `json:"globals"`
+	Tools           []Declaration              `json:"tools"`
+	Globals         []Global                   `json:"globals"`
 	MaxOutputTokens int64                      `json:"maxOutputTokens"`
 	Store           map[string]json.RawMessage `json:"store"`
 	Catalog         catalog                    `json:"catalog"`
@@ -40,7 +39,7 @@ type issuedCall struct {
 }
 
 type storedResult struct {
-	Result cm.Result    `json:"result"`
+	Result Result       `json:"result"`
 	Calls  []callDetail `json:"calls,omitempty"`
 }
 
@@ -48,7 +47,7 @@ type journalEntry struct {
 	ID          int         `json:"id"`
 	At          float64     `json:"at"`
 	IssuedAfter *int        `json:"issuedAfter,omitempty"`
-	Outcome     *cm.Outcome `json:"outcome,omitempty"`
+	Outcome     *Outcome    `json:"outcome,omitempty"`
 	Detail      *callDetail `json:"detail,omitempty"`
 }
 

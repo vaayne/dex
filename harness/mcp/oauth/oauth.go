@@ -1,4 +1,4 @@
-// Package oauth implements the MCP authorization flows used by Dex.
+// Package oauth implements the MCP authorization flows.
 package oauth
 
 import (
@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/vaayne/dex/internal/mcp"
+	"github.com/vaayne/dex/harness/mcp"
 	"golang.org/x/oauth2"
 )
 

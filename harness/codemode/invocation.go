@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/harness/ai"
-	cm "github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/durable/delta"
 )
@@ -39,12 +38,12 @@ type callDetail struct {
 
 type completion struct {
 	entry   journalEntry
-	outcome cm.Outcome
+	outcome Outcome
 	err     error
 }
 
 func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.ToolExecutionResult, error) {
-	parsed, err := cm.ParseCodemodeSource(input.Code)
+	parsed, err := ParseCodemodeSource(input.Code)
 	if err != nil {
 		return durable.ToolExecutionResult{IsError: new(true), Output: []ai.ToolResultMessageContent{ai.TextContent{Text: err.Error()}}}, nil
 	}
@@ -89,7 +88,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		i.start = startState{
 			Version: ModuleVersion, StartedAt: i.api.Now(), Seed: binary.LittleEndian.Uint32(seed[:]),
 			Fingerprint: i.options.Sandbox.Fingerprint(), MaxOutputTokens: 10_000, Store: state.Values, Catalog: catalogOf(agent),
-			Globals: []cm.Global{{Name: "api", Spread: true}, {Name: "searchTools", Spread: true}, {Name: "describeTool", Spread: true}},
+			Globals: []Global{{Name: "api", Spread: true}, {Name: "searchTools", Spread: true}, {Name: "describeTool", Spread: true}},
 		}
 		if parsed.Options.MaxOutputTokens != nil {
 			i.start.MaxOutputTokens = *parsed.Options.MaxOutputTokens
@@ -112,7 +111,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		return durable.ToolExecutionResult{}, errors.New("code mode sandbox changed since the script began")
 	}
 
-	opts := cm.RunOptions{
+	opts := RunOptions{
 		StartedAt: int64(i.start.StartedAt), Seed: i.start.Seed, Store: i.start.Store,
 		Tools: i.start.Tools, Globals: i.start.Globals, Deterministic: true,
 	}
@@ -165,9 +164,9 @@ func (i *invocation) abortUnfinishedNested(ctx context.Context) error {
 }
 
 func (i *invocation) saveTimeout(ctx context.Context) (*storedResult, error) {
-	return i.saveResult(ctx, cm.Result{
+	return i.saveResult(ctx, Result{
 		OK:    false,
-		Error: &cm.ScriptError{Kind: cm.ErrorTimeout, Message: context.DeadlineExceeded.Error()},
+		Error: &ScriptError{Kind: ErrorTimeout, Message: context.DeadlineExceeded.Error()},
 	})
 }
 
@@ -190,7 +189,7 @@ func (i *invocation) changeJournal(ctx context.Context, change func(*delta.Objec
 	return err
 }
 
-func sameCall(actual cm.Call, expected issuedCall) bool {
+func sameCall(actual Call, expected issuedCall) bool {
 	if actual.Name != expected.Name || actual.Global != expected.Global {
 		return false
 	}
@@ -206,7 +205,7 @@ func sameCall(actual cm.Call, expected issuedCall) bool {
 	return err1 == nil && err2 == nil && bytes.Equal(first, second)
 }
 
-func (i *invocation) replay(ctx context.Context, run *cm.Run) error {
+func (i *invocation) replay(ctx context.Context, run *Run) error {
 	if count := i.journal.FirstIssued; count != nil && len(run.Calls()) != *count {
 		return fmt.Errorf("code mode replay initially issued %d calls, expected %d", len(run.Calls()), *count)
 	}
@@ -223,7 +222,7 @@ func (i *invocation) replay(ctx context.Context, run *cm.Run) error {
 		if entry.ID <= len(i.journal.Issued) && !sameCall(call, i.journal.Issued[entry.ID-1]) {
 			return fmt.Errorf("code mode replay call %d changed", entry.ID)
 		}
-		var outcome cm.Outcome
+		var outcome Outcome
 		switch {
 		case entry.Outcome != nil:
 			outcome = *entry.Outcome
@@ -250,7 +249,7 @@ func (i *invocation) replay(ctx context.Context, run *cm.Run) error {
 	return nil
 }
 
-func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context.CancelFunc, run *cm.Run) (*storedResult, error) {
+func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context.CancelFunc, run *Run) (*storedResult, error) {
 	done := make(chan completion)
 	launched := make(map[int]bool)
 	for _, entry := range i.journal.Entries {
@@ -353,7 +352,7 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 	}
 }
 
-func (i *invocation) deliver(ctx context.Context, run *cm.Run, got completion) error {
+func (i *invocation) deliver(ctx context.Context, run *Run, got completion) error {
 	entry := got.entry
 	if err := i.changeJournal(ctx, func(doc *delta.Object) error {
 		raw, err := durable.ToJSONValue(entry)
@@ -380,7 +379,7 @@ func (i *invocation) deliver(ctx context.Context, run *cm.Run, got completion) e
 	})
 }
 
-func (i *invocation) call(ctx context.Context, call cm.Call) completion {
+func (i *invocation) call(ctx context.Context, call Call) completion {
 	entry := journalEntry{ID: call.ID}
 	if call.Global {
 		outcome, err := i.discover(call)
@@ -400,14 +399,14 @@ func (i *invocation) call(ctx context.Context, call cm.Call) completion {
 	return completion{entry: entry, outcome: outcome, err: err}
 }
 
-func (i *invocation) discover(call cm.Call) (cm.Outcome, error) {
+func (i *invocation) discover(call Call) (Outcome, error) {
 	if call.Name != "api" && call.Name != "searchTools" && call.Name != "describeTool" {
-		return cm.Outcome{Message: new("unknown code mode global " + call.Name)}, nil
+		return Outcome{Message: new("unknown code mode global " + call.Name)}, nil
 	}
 	var args []string
 	if len(call.Args) > 0 {
 		if err := jsonv2.Unmarshal(call.Args, &args); err != nil {
-			return cm.Outcome{Message: new(err.Error())}, nil //nolint:nilerr // script argument error is delivered to JS, not a host error
+			return Outcome{Message: new(err.Error())}, nil //nolint:nilerr // script argument error is delivered to JS, not a host error
 		}
 	}
 	query := ""
@@ -415,36 +414,36 @@ func (i *invocation) discover(call cm.Call) (cm.Outcome, error) {
 		query = args[0]
 	}
 	raw, err := jsonv2.Marshal(i.start.Catalog.discover(call.Name, query))
-	return cm.Outcome{Value: raw}, err
+	return Outcome{Value: raw}, err
 }
 
-func (i *invocation) nested(ctx context.Context, call cm.Call) (cm.Outcome, durable.NestedToolExecutionResult, error) {
+func (i *invocation) nested(ctx context.Context, call Call) (Outcome, durable.NestedToolExecutionResult, error) {
 	var result durable.NestedToolExecutionResult
 	args := map[string]any{}
 	if len(call.Args) > 0 {
 		if err := jsonv2.Unmarshal(call.Args, &args); err != nil || args == nil {
-			return cm.Outcome{Message: new("tool parameters must be an object")}, result, nil //nolint:nilerr // script argument error is delivered to JS, not a host error
+			return Outcome{Message: new("tool parameters must be an object")}, result, nil //nolint:nilerr // script argument error is delivered to JS, not a host error
 		}
 	}
-	if !slices.ContainsFunc(i.start.Tools, func(d cm.Declaration) bool { return d.Name == call.Name }) {
-		return cm.Outcome{Message: new("tool is outside the script catalog: " + call.Name)}, result, nil
+	if !slices.ContainsFunc(i.start.Tools, func(d Declaration) bool { return d.Name == call.Name }) {
+		return Outcome{Message: new("tool is outside the script catalog: " + call.Name)}, result, nil
 	}
 	opts := durable.NestedCallOptions{Key: new(fmt.Sprintf("c%d", call.ID)), ArgumentsJSON: call.Args}
 	nested, err := i.api.ExecuteToolNoWait(ctx, call.Name, args, opts)
 	if err != nil {
-		return cm.Outcome{}, result, err
+		return Outcome{}, result, err
 	}
 	result, err = nested.Result(ctx)
 	if err != nil {
-		return cm.Outcome{}, result, err
+		return Outcome{}, result, err
 	}
 	if result.IsError && !result.HasStructuredOutput {
 		for _, diagnostic := range result.Diagnostics {
 			if diagnostic.Severity == durable.DiagnosticError {
-				return cm.Outcome{Message: new(diagnostic.Message)}, result, nil
+				return Outcome{Message: new(diagnostic.Message)}, result, nil
 			}
 		}
-		return cm.Outcome{Message: new(cmp.Or(ai.ContentText(result.Output), "tool returned an error"))}, result, nil
+		return Outcome{Message: new(cmp.Or(ai.ContentText(result.Output), "tool returned an error"))}, result, nil
 	}
 	var value any = ai.ContentText(result.Output)
 	if result.HasStructuredOutput {
@@ -455,7 +454,7 @@ func (i *invocation) nested(ctx context.Context, call cm.Call) (cm.Outcome, dura
 		}
 	}
 	raw, err := jsonv2.Marshal(value)
-	return cm.Outcome{Value: raw}, result, err
+	return Outcome{Value: raw}, result, err
 }
 
 func cut(text string, limit int) string {
@@ -467,7 +466,7 @@ func cut(text string, limit int) string {
 	return text
 }
 
-func (i *invocation) saveResult(ctx context.Context, result cm.Result) (*storedResult, error) {
+func (i *invocation) saveResult(ctx context.Context, result Result) (*storedResult, error) {
 	final := &storedResult{Result: result}
 	for _, row := range i.details {
 		final.Calls = append(final.Calls, row)
@@ -533,7 +532,7 @@ func (i *invocation) result(stored storedResult) durable.ToolExecutionResult {
 		}
 	}
 	for _, item := range raw.Output {
-		if item.Type == cm.OutputItemImage {
+		if item.Type == OutputItemImage {
 			body = append(body, ai.ImageContent{Data: item.Data, MimeType: item.MimeType})
 		} else {
 			addText(item.Text)

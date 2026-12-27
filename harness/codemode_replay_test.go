@@ -14,7 +14,6 @@ import (
 	"github.com/vaayne/dex/harness/ai/aitest"
 	cm "github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/harness/durable"
-	dcm "github.com/vaayne/dex/harness/durable/codemode"
 	"github.com/vaayne/dex/harness/durable/storage/sqlite"
 )
 
@@ -40,7 +39,7 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 				}
 				t.Cleanup(func() { sandbox.Close() })
 				reg := CreateRegistry()
-				if err := reg.Install(dcm.CreateExtension(dcm.ToolOptions{Sandbox: sandbox})); err != nil {
+				if err := reg.Install(cm.CreateExtension(cm.ToolOptions{Sandbox: sandbox})); err != nil {
 					t.Fatal(err)
 				}
 				if err := reg.Install(&durable.Extension{Name: "actions", Tools: []*durable.ToolRegistration{
@@ -119,7 +118,7 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 				}
 				defer db.Close()
 				// Change only the module version in the in-flight start record.
-				res, err := db.ExecContext(ctx, `UPDATE document_revisions SET content=replace(content,?,?) WHERE document_id IN (SELECT id FROM documents WHERE kind='pi.codemode.run') AND instr(content,'"fingerprint"')>0`, fmt.Sprintf(`"version":%d`, dcm.ModuleVersion), fmt.Sprintf(`"version":%d`, dcm.ModuleVersion-1))
+				res, err := db.ExecContext(ctx, `UPDATE document_revisions SET content=replace(content,?,?) WHERE document_id IN (SELECT id FROM documents WHERE kind='pi.codemode.run') AND instr(content,'"fingerprint"')>0`, fmt.Sprintf(`"version":%d`, cm.ModuleVersion), fmt.Sprintf(`"version":%d`, cm.ModuleVersion-1))
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 func TestUserGetsNotSupportedForE2BDirectoryFlush(t *testing.T) {

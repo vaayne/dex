@@ -12,7 +12,7 @@ import (
 	"github.com/vaayne/dex/harness"
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
-	durableenv "github.com/vaayne/dex/harness/durable/env"
+	durableenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/harness/output"
 	"github.com/vaayne/dex/internal/runner"
 )

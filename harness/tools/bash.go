@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/vaayne/dex/harness/durable"
-	"github.com/vaayne/dex/harness/durable/env"
+	"github.com/vaayne/dex/harness/env"
 )
 
 type BashExecution struct {

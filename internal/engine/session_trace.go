@@ -9,7 +9,7 @@ import (
 
 	"github.com/vaayne/dex/harness"
 	"github.com/vaayne/dex/harness/durable"
-	durableenv "github.com/vaayne/dex/harness/durable/env"
+	durableenv "github.com/vaayne/dex/harness/env"
 )
 
 func sessionTraceExtension(bot string) *durable.Extension {
