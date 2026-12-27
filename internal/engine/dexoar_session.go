@@ -574,6 +574,11 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, outbound.ErrUnknown) {
 		return outcome, errors.Join(ErrSteerUnknown, err)
 	}
+	if err == nil && outcome.Kind == "accepted" {
+		if err := a.recordCLISteer(ctx, ref, input); err != nil {
+			slog.WarnContext(ctx, "record CLI steer", "execution", ref.ID, "reason", err.Error())
+		}
+	}
 	return outcome, err
 }
 
@@ -599,9 +604,7 @@ func (a *Bots) recordCLIEntry(ctx context.Context, ref Ref, requestID, kind stri
 	return err
 }
 
-// RecordCLISteer appends a display-only entry for an accepted mid-turn CLI steer so
-// the transcript preserves the user input immediately without queuing a second turn.
-func (a *Bots) RecordCLISteer(ctx context.Context, ref Ref, input Input) error {
+func (a *Bots) recordCLISteer(ctx context.Context, ref Ref, input Input) error {
 	return a.recordCLIEntry(ctx, ref, input.RequestID, cliSteerKind, inputMetadata{
 		RequestID:   input.RequestID,
 		Content:     input.Content,

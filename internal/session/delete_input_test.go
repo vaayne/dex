@@ -64,11 +64,11 @@ func TestUserDeletedBotRejectsSchedulerSnapshot(t *testing.T) {
 	}
 }
 
-// Input first orders the deletion after it: the bot is busy. The deletion then fails.
+// Accept the input without a running reconciler so it stays pending during deletion.
 func TestUserInputBeforeDeleteMakesTheBotBusy(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	if err := r.service.SubmitMessage(t.Context(), "bot", "telegram:42", "first", Message{Content: "hello"}); err != nil {
+	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:42", "first", Message{Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); !errors.Is(err, db.ErrBotBusy) {
