@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vaayne/dex/harness/env/remote"
 )
 
 type Target struct {
@@ -191,6 +193,18 @@ func (s *sshStream) Close() error {
 }
 
 func Launch[T interface{ Close() }](ctx context.Context, target Target, binary string, connect func(context.Context, io.ReadWriteCloser) (T, error)) (T, error) {
+	return launch(ctx, target, binary, "", connect, func(v T) { v.Close() })
+}
+
+// OpenDaemon uploads the selected pi-env executable over a verified SSH connection.
+// The remote shell removes the temporary executable after the daemon exits.
+func OpenDaemon(ctx context.Context, target Target, binary string) (*remote.Connection, error) {
+	return remote.Connect(ctx, func(ctx context.Context, token string) (io.ReadWriteCloser, error) {
+		return launch(ctx, target, binary, " serve --token "+token, func(_ context.Context, s io.ReadWriteCloser) (io.ReadWriteCloser, error) { return s, nil }, func(s io.ReadWriteCloser) { _ = s.Close() })
+	})
+}
+
+func launch[T any](ctx context.Context, target Target, binary, suffix string, connect func(context.Context, io.ReadWriteCloser) (T, error), closeClient func(T)) (T, error) {
 	var zero T
 	file, err := os.Open(binary) //nolint:gosec // opens locally built pi-ssh-env binary
 	if err != nil {
@@ -203,7 +217,7 @@ func Launch[T interface{ Close() }](ctx context.Context, target Target, binary s
 	}
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	prefix := `umask 077; f=$(mktemp "${TMPDIR:-/tmp}/pi-ssh-env.XXXXXXXX") || exit; trap 'rm -f -- "$f"' EXIT; `
-	script := prefix + "head -c " + strconv.FormatInt(info.Size(), 10) + ` > "$f" && chmod 700 "$f" && "$f"`
+	script := prefix + "head -c " + strconv.FormatInt(info.Size(), 10) + ` > "$f" && chmod 700 "$f" && "$f"` + suffix
 	cmd, err := sshCommand(lifetime, target, "yes", script)
 	if err != nil {
 		cancel()
@@ -261,7 +275,7 @@ func Launch[T interface{ Close() }](ctx context.Context, target Target, binary s
 		return zero, transportFailure(err, stderr.String())
 	}
 	if !stopUpload() && ctx.Err() != nil {
-		client.Close()
+		closeClient(client)
 		return zero, ctx.Err()
 	}
 	return client, nil
