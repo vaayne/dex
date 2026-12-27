@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -32,55 +31,13 @@ type toolInput struct {
 	Key          string          `json:"key,omitempty"`
 	Call         *ai.ToolCall    `json:"call,omitempty"`
 	Progress     *bool           `json:"progress,omitempty"`
-	Namespace    string          `json:"namespace,omitempty"`
 }
 
 type toolCheckpoint struct {
-	Phase         string              `json:"phase"`
-	Arguments     durable.JSONObject  `json:"arguments,omitempty"`
-	Replay        durable.ToolReplay  `json:"replay,omitempty"`
-	Wake          *durable.WakeReason `json:"wake,omitempty"`
-	Checkpoint    durable.JSONValue   `json:"checkpoint,omitempty"`
-	HasCheckpoint bool                `json:"-"`
-	Tool          string              `json:"tool,omitempty"`
-}
-
-func readToolCheckpoint(raw *durable.JSONValue) (toolCheckpoint, error) {
-	cp := toolCheckpoint{Phase: "call"}
-	if raw == nil {
-		return cp, nil
-	}
-	cp, err := durable.FromJSONValue[toolCheckpoint](*raw)
-	if err != nil {
-		return cp, err
-	}
-	if obj, ok := (*raw).(durable.JSONObject); ok {
-		if val, exists := obj["checkpoint"]; exists {
-			cp.Checkpoint = val
-			cp.HasCheckpoint = true
-		}
-	}
-	return cp, nil
-}
-
-func (cp toolCheckpoint) toJSONObject() durable.JSONObject {
-	obj := durable.JSONObject{"phase": cp.Phase}
-	if cp.Arguments != nil {
-		obj["arguments"] = cp.Arguments
-	}
-	if cp.Replay != "" {
-		obj["replay"] = cp.Replay
-	}
-	if cp.Wake != nil {
-		obj["wake"] = cp.Wake
-	}
-	if cp.HasCheckpoint {
-		obj["checkpoint"] = cp.Checkpoint
-	}
-	if cp.Tool != "" {
-		obj["tool"] = cp.Tool
-	}
-	return obj
+	Phase     string             `json:"phase"`
+	Arguments durable.JSONObject `json:"arguments,omitempty"`
+	Replay    durable.ToolReplay `json:"replay,omitempty"`
+	Tool      string             `json:"tool,omitempty"`
 }
 
 func createToolTask(tx durable.Tx, conversation durable.ConversationID, parent durable.TaskID, input toolInput) (durable.TaskID, error) {
@@ -119,35 +76,17 @@ func (h *harness) readCall(ctx context.Context, task durable.RawTask) (toolInput
 	return input, ToolHookCall{}, fmt.Errorf("tool call %q is missing in entry %d", input.CallID, input.Assistant)
 }
 
-func resolveToolFromAgent(agent durable.Agent, registry durable.RegistrySnapshot, input toolInput, name string) *durable.ToolRegistration {
+func resolveToolFromAgent(agent durable.Agent, input toolInput, name string) *durable.ToolRegistration {
 	candidates := agent.Tools
 	if input.Kind == "nested" {
 		candidates = agent.Callable
 	}
 	for _, candidate := range candidates {
-		if candidate.Name == name && (input.Namespace == "" || toolInNamespace(registry, candidate, input.Namespace)) {
+		if candidate.Name == name {
 			return candidate
 		}
 	}
 	return nil
-}
-
-func (h *harness) readSlotProgress(ctx context.Context, conversationID durable.ConversationID, taskID durable.TaskID) (durable.JSONValue, bool, []durable.ToolDiagnostic) {
-	live, err := durable.Snapshot(ctx, h, LiveDoc, conversationID)
-	if err != nil || live == nil {
-		return nil, false, nil
-	}
-	for _, slot := range live.Tools {
-		if slot.TaskID != nil && *slot.TaskID == taskID {
-			return slot.Details, slot.Details != nil, slices.Clone(slot.Diagnostics)
-		}
-	}
-	for _, slot := range live.NestedTools {
-		if slot.TaskID == taskID {
-			return slot.Details, slot.Details != nil, slices.Clone(slot.Diagnostics)
-		}
-	}
-	return nil, false, nil
 }
 
 func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed bool) error {
@@ -155,7 +94,7 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 	if err != nil {
 		return err
 	}
-	agent, registry, err := h.agent(ctx, task.ConversationID)
+	agent, err := h.agent(ctx, task.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -179,9 +118,13 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 	end := func(result durable.ToolExecutionResult) error {
 		return endWithStatus(result, durable.OutcomeCompleted)
 	}
-	checkpoint, err := readToolCheckpoint(task.State.Checkpoint)
-	if err != nil {
-		return err
+
+	checkpoint := toolCheckpoint{Phase: "call"}
+	if task.State.Checkpoint != nil {
+		checkpoint, err = durable.FromJSONValue[toolCheckpoint](*task.State.Checkpoint)
+		if err != nil {
+			return err
+		}
 	}
 	name := call.Name
 	if checkpoint.Tool != "" {
@@ -189,56 +132,17 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 	}
 
 	var args durable.JSONObject
-	var wake *durable.WakeReason
-	var parkedCP durable.JSONValue
-	var hasParkedCP bool
 	var tool *durable.ToolRegistration
 
 	switch checkpoint.Phase {
-	case "parked":
-		wake = task.State.Wake
-		parkedCP = checkpoint.Checkpoint
-		hasParkedCP = checkpoint.HasCheckpoint
-		args = checkpoint.Arguments
-		if args == nil {
-			args = durable.JSONObject{}
-		}
-		tool = resolveToolFromAgent(agent, registry, input, name)
-		if tool == nil {
-			msg := fmt.Sprintf("Tool %s is not available", name)
-			if h.options.OnReport != nil {
-				h.options.OnReport(durable.Report{Kind: "tool", Error: fmt.Errorf("%s: its parked call %s cannot run again", msg, call.ID)})
-			}
-			details, hasDetails, diags := h.readSlotProgress(ctx, task.ConversationID, task.ID)
-			errRes := Error("tool_unavailable", msg)
-			errRes.Diagnostics = append(diags, errRes.Diagnostics...)
-			if hasDetails {
-				errRes.Details = details
-				errRes.HasDetails = true
-			}
-			return endWithStatus(errRes, durable.OutcomeFailed)
-		}
 	case "execute":
 		args = checkpoint.Arguments
 		if args == nil {
 			args = durable.JSONObject{}
 		}
-		wake = checkpoint.Wake
-		parkedCP = checkpoint.Checkpoint
-		hasParkedCP = checkpoint.HasCheckpoint
-		tool = resolveToolFromAgent(agent, registry, input, name)
+		tool = resolveToolFromAgent(agent, input, name)
 		if resumed && (checkpoint.Replay != durable.ReplaySafe || tool == nil || tool.Replay != durable.ReplaySafe) {
-			if wake != nil && tool != nil && tool.Cancel != nil {
-				h.cancelTool(ctx, task, input, call, agent, registry, tool, args, parkedCP, hasParkedCP)
-			}
-			details, hasDetails, diags := h.readSlotProgress(ctx, task.ConversationID, task.ID)
-			errRes := Error("interrupted", fmt.Sprintf("Tool %s was interrupted and may have partially run", name))
-			errRes.Diagnostics = append(diags, errRes.Diagnostics...)
-			if hasDetails {
-				errRes.Details = details
-				errRes.HasDetails = true
-			}
-			return endWithStatus(errRes, durable.OutcomeFailed)
+			return endWithStatus(Error("interrupted", fmt.Sprintf("Tool %s was interrupted and may have partially run", name)), durable.OutcomeFailed)
 		}
 		if tool == nil {
 			return end(Error("tool_unavailable", fmt.Sprintf("Tool %s is not available", name)))
@@ -247,7 +151,7 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 		if input.Unoffered {
 			return end(Error("tool_unavailable", fmt.Sprintf("Tool %s is not available", call.Name)))
 		}
-		tool = resolveToolFromAgent(agent, registry, input, name)
+		tool = resolveToolFromAgent(agent, input, name)
 		if tool == nil {
 			return end(Error("tool_unavailable", fmt.Sprintf("Tool %s is not available", name)))
 		}
@@ -279,7 +183,7 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 		return endWithStatus(Error("interrupted", "Tool execution was interrupted and its result is unknown."), durable.OutcomeFailed)
 	}
 
-	validator, err := schema.Compile(tool.Parameters, schema.CompileOptions{})
+	validator, err := schema.Compile(tool.Parameters)
 	if err != nil {
 		return end(Error("invalid_arguments", err.Error()))
 	}
@@ -304,29 +208,15 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 	if tool.Replay == durable.ReplaySafe {
 		replay = durable.ReplaySafe
 	}
-	intent := toolCheckpoint{
-		Phase:         "execute",
-		Arguments:     args,
-		Replay:        replay,
-		Wake:          wake,
-		Checkpoint:    parkedCP,
-		HasCheckpoint: hasParkedCP,
-		Tool:          name,
-	}
-	if err := h.recordToolIntent(ctx, task, intent, wake != nil); err != nil {
+	intent := toolCheckpoint{Phase: "execute", Arguments: args, Replay: replay, Tool: name}
+	if err := h.recordToolIntent(ctx, task, intent); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var initDetails durable.JSONValue
-	var hasInitDetails bool
-	var initDiags []durable.ToolDiagnostic
 	streams := input.Kind == "model" || input.Progress == nil || *input.Progress
-	if wake != nil && streams {
-		initDetails, hasInitDetails, initDiags = h.readSlotProgress(ctx, task.ConversationID, task.ID)
-	}
-	api := newToolAPI(h, task, call.ID, registry, executionEnv, tool, wake, parkedCP, hasParkedCP, initDetails, hasInitDetails, initDiags, false, streams)
+	api := newToolAPI(h, task, call.ID, executionEnv, tool, streams)
 	result, err := tool.Execute(ctx, prepared, api)
 	api.stopOutputFlush()
 	if ctx.Err() != nil {
@@ -339,197 +229,37 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 	if err != nil {
 		result = Error("execution_error", err.Error())
 		outcomeStatus = durable.OutcomeFailed
-	} else if result.Park != nil {
-		invalidReason, parkErr := h.parkTool(ctx, task, input, call, agent, registry, tool, args, replay, result, api)
-		if parkErr != nil {
-			return parkErr
-		}
-		if invalidReason == "" {
-			return nil
-		}
-		result = Error("invalid_park", fmt.Sprintf("Tool %s returned an invalid park: %s", call.Name, invalidReason))
-		outcomeStatus = durable.OutcomeFailed
 	}
 	if result.HasStructuredOutput && tool.StructuredOutputSchema != nil {
-		validator, err := schema.Compile(tool.StructuredOutputSchema, schema.CompileOptions{})
+		validator, err := schema.Compile(tool.StructuredOutputSchema)
 		if err != nil {
 			result = Error("invalid_result", err.Error())
 		} else if valid, err := validator.Check(result.StructuredOutput); err != nil || !valid {
 			result = Error("invalid_result", "The tool result does not match its schema.")
 		}
 	}
-	if !result.HasDetails && api.hasDetails {
-		result.Details = api.details
-		result.HasDetails = true
-	}
-	result.Diagnostics = append(api.diagnostics, result.Diagnostics...)
 	return endWithStatus(result, outcomeStatus)
 }
 
-var errParkAborted = errors.New("tool park aborted")
-
-func (h *harness) parkTool(
-	ctx context.Context,
-	task durable.RawTask,
-	input toolInput,
-	call ToolHookCall,
-	agent durable.Agent,
-	registry durable.RegistrySnapshot,
-	tool *durable.ToolRegistration,
-	args durable.JSONObject,
-	replay durable.ToolReplay,
-	result durable.ToolExecutionResult,
-	api *toolAPI,
-) (string, error) {
-	if reason := parkError(tool, result, api); reason != "" {
-		return reason, nil
-	}
-	park := result.Park
-	if park.Kind == durable.ToolParkWait {
-		if len(park.On) == 0 {
-			return "wait requires at least one task", nil
-		}
-		switch park.Policy {
-		case durable.JoinAny, durable.JoinAllSettled, durable.JoinFailFast:
-		default:
-			return fmt.Sprintf("invalid wait policy %q", park.Policy), nil
-		}
-		for _, id := range park.On {
-			child, err := h.GetTask(ctx, id)
-			if err != nil {
-				return "", err
-			}
-			if child == nil || child.Owner == nil || *child.Owner != task.ID {
-				return fmt.Sprintf("task %d is not owned by the call", id), nil
-			}
-		}
-	}
-	parked := toolCheckpoint{
-		Phase:         "parked",
-		Arguments:     args,
-		Replay:        replay,
-		Checkpoint:    park.Checkpoint,
-		HasCheckpoint: park.HasCheckpoint,
-		Tool:          tool.Name,
-	}
-	streams := input.Kind == "model" || input.Progress == nil || *input.Progress
-	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
-		current, err := tx.Task(task.ID)
-		if err != nil || current == nil {
-			return nil, err
-		}
-		if current.AbortRequested {
-			return nil, errParkAborted
-		}
-		cpVal, err := durable.ToJSONValue(parked.toJSONObject())
-		if err != nil {
-			return nil, err
-		}
-		nextState := durable.TaskState[durable.JSONValue, durable.JSONValue]{
-			Checkpoint: &cpVal,
-		}
-		var slotStatus ToolSlotStatus
-		if park.Kind == durable.ToolParkSleep {
-			nextState.Status = durable.TaskSleeping
-			nextState.Until = park.Until
-			nextState.Signals = slices.Clone(park.Signals)
-			if err := durable.CheckSleep(nextState, current.Memos, current.ID); err != nil {
-				return nil, err
-			}
-			slotStatus = ToolSlotSleeping
-		} else {
-			nextState.Status = durable.TaskWaiting
-			nextState.On = slices.Clone(park.On)
-			nextState.Policy = park.Policy
-			slotStatus = ToolSlotWaiting
-		}
-		live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
-		if err != nil {
-			return nil, err
-		}
-		if err := updateSlotForPark(live, task.ID, slotStatus, streams, api.details, api.hasDetails, api.diagnostics); err != nil {
-			return nil, err
-		}
-		current.State = nextState
-		return nil, tx.SaveTask(*current)
-	})
-	if err == nil {
-		return "", nil
-	}
-	if errors.Is(err, errParkAborted) || ctx.Err() != nil || h.ctx.Err() != nil {
-		cleanupCtx := context.WithoutCancel(ctx)
-		if current, readErr := h.GetTask(cleanupCtx, task.ID); readErr == nil && current != nil && current.AbortRequested {
-			h.cancelTool(cleanupCtx, task, input, call, agent, registry, tool, args, park.Checkpoint, park.HasCheckpoint)
-		}
-		if errors.Is(err, errParkAborted) {
-			return "", context.Canceled
-		}
-		return "", err
-	}
-	return err.Error(), nil
-}
-
-func (h *harness) cancelTool(
-	ctx context.Context,
-	task durable.RawTask,
-	_ toolInput,
-	call ToolHookCall,
-	agent durable.Agent,
-	registry durable.RegistrySnapshot,
-	tool *durable.ToolRegistration,
-	args durable.JSONObject,
-	checkpoint durable.JSONValue,
-	hasCheckpoint bool,
-) {
-	if tool == nil || tool.Cancel == nil {
-		return
-	}
-	var executionEnv env.ExecutionEnv
-	if h.options.Env != nil {
-		var err error
-		executionEnv, err = h.options.Env(ctx, EnvTarget{ConversationID: task.ConversationID, Cwd: agent.Cwd, Read: h})
-		if err != nil {
-			if h.options.OnReport != nil {
-				h.options.OnReport(durable.Report{Kind: "extension", Error: err})
-			}
-			return
-		}
-	}
-	var prepared any = args
-	if tool.PrepareArguments != nil {
-		var err error
-		prepared, err = tool.PrepareArguments(args)
-		if err != nil {
-			if h.options.OnReport != nil {
-				h.options.OnReport(durable.Report{Kind: "extension", Error: err})
-			}
-			return
-		}
-	}
-	api := newToolAPI(h, task, call.ID, registry, executionEnv, tool, nil, checkpoint, hasCheckpoint, nil, false, nil, true, false)
-	if err := tool.Cancel(ctx, prepared, api); err != nil && ctx.Err() == nil && h.options.OnReport != nil {
-		h.options.OnReport(durable.Report{Kind: "extension", Error: err})
-	}
-}
-
-func toolInNamespace(registry durable.RegistrySnapshot, tool *durable.ToolRegistration, name string) bool {
-	if tool.Namespace != nil {
-		return tool.Namespace.Name == name
-	}
-	for _, entry := range registry.Tools() {
-		if entry.Tool.Name == tool.Name && entry.Extension.Namespace != nil && entry.Extension.Namespace.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
-// HarnessError returns the tool error result for a harness diagnostic.
+// Error returns the tool error result for a harness diagnostic.
 func Error(code, message string) durable.ToolExecutionResult {
 	return durable.ToolExecutionResult{IsError: new(true), Diagnostics: []durable.ToolDiagnostic{{Severity: durable.DiagnosticError, Code: code, Message: message}}}
 }
 
-func (h *harness) recordToolIntent(ctx context.Context, task durable.RawTask, checkpoint toolCheckpoint, keepProgress bool) error {
+func findToolSlot(live *delta.Object, id durable.TaskID) *delta.Object {
+	for _, key := range []string{"tools", "nestedTools"} {
+		slots := live.Array(key)
+		for index := range slots.Len() {
+			slot := slots.Object(index)
+			if slot.Get("taskId") == float64(id) {
+				return slot
+			}
+		}
+	}
+	return nil
+}
+
+func (h *harness) recordToolIntent(ctx context.Context, task durable.RawTask, checkpoint toolCheckpoint) error {
 	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
 		current, err := tx.Task(task.ID)
 		if err != nil {
@@ -542,10 +272,17 @@ func (h *harness) recordToolIntent(ctx context.Context, task durable.RawTask, ch
 		if err != nil {
 			return nil, err
 		}
-		if err := updateSlotForRun(live, task.ID, keepProgress); err != nil {
-			return nil, err
+		if slot := findToolSlot(live, task.ID); slot != nil {
+			if err := slot.Set("status", string(ToolSlotRunning)); err != nil {
+				return nil, err
+			}
+			if err := slot.Delete("output"); err != nil {
+				return nil, err
+			}
+			_ = slot.Delete("details")
+			_ = slot.Delete("diagnostics")
 		}
-		return nil, saveCheckpoint(tx, current, checkpoint.toJSONObject())
+		return nil, saveCheckpoint(tx, current, checkpoint)
 	})
 	return err
 }
@@ -554,29 +291,6 @@ func (h *harness) abortTool(task durable.RawTask) error {
 	input, call, err := h.readCall(h.ctx, task)
 	if err != nil {
 		return err
-	}
-	checkpoint, err := readToolCheckpoint(task.State.Checkpoint)
-	if err != nil {
-		return err
-	}
-	name := call.Name
-	if checkpoint.Tool != "" {
-		name = checkpoint.Tool
-	}
-	if checkpoint.Phase == "parked" || (checkpoint.Phase == "execute" && checkpoint.Wake != nil) {
-		agent, registry, agentErr := h.agent(h.ctx, task.ConversationID)
-		var tool *durable.ToolRegistration
-		if agentErr == nil && !input.Unoffered {
-			tool = resolveToolFromAgent(agent, registry, input, name)
-		}
-		if tool != nil {
-			h.cancelTool(h.ctx, task, input, call, agent, registry, tool, checkpoint.Arguments, checkpoint.Checkpoint, checkpoint.HasCheckpoint)
-		} else if h.options.OnReport != nil {
-			h.options.OnReport(durable.Report{
-				Kind:  "tool",
-				Error: fmt.Errorf("tool %s is not available: its parked call %s was not cancelled", name, call.ID),
-			})
-		}
 	}
 	var errRes durable.ToolExecutionResult
 	if input.Unoffered {
@@ -610,77 +324,6 @@ func (h *harness) readSlotOutput(ctx context.Context, conversation durable.Conve
 		}
 	}
 	return ""
-}
-
-func updateSlotForRun(live *delta.Object, id durable.TaskID, keepProgress bool) error {
-	for _, key := range []string{"tools", "nestedTools"} {
-		slots := live.Array(key)
-		for index := range slots.Len() {
-			slot := slots.Object(index)
-			if slot.Get("taskId") != float64(id) {
-				continue
-			}
-			if err := slot.Set("status", string(ToolSlotRunning)); err != nil {
-				return err
-			}
-			if err := slot.Delete("output"); err != nil {
-				return err
-			}
-			if !keepProgress {
-				_ = slot.Delete("details")
-				_ = slot.Delete("diagnostics")
-			}
-			return nil
-		}
-	}
-	return nil
-}
-
-func updateSlotForPark(live *delta.Object, id durable.TaskID, status ToolSlotStatus, streams bool, details durable.JSONValue, hasDetails bool, diagnostics []durable.ToolDiagnostic) error {
-	for _, key := range []string{"tools", "nestedTools"} {
-		slots := live.Array(key)
-		for index := range slots.Len() {
-			slot := slots.Object(index)
-			if slot.Get("taskId") != float64(id) {
-				continue
-			}
-			if streams && hasDetails {
-				if err := setObject(slot, "details", details); err != nil {
-					return err
-				}
-			}
-			if streams && len(diagnostics) > 0 {
-				if err := setObject(slot, "diagnostics", diagnostics); err != nil {
-					return err
-				}
-			}
-			if err := slot.Delete("output"); err != nil {
-				return err
-			}
-			return slot.Set("status", string(status))
-		}
-	}
-	return nil
-}
-
-func updateSlot(live *delta.Object, id durable.TaskID, status ToolSlotStatus, entry *durable.EntryID) error {
-	for _, key := range []string{"tools", "nestedTools"} {
-		slots := live.Array(key)
-		for index := range slots.Len() {
-			slot := slots.Object(index)
-			if slot.Get("taskId") != float64(id) {
-				continue
-			}
-			if err := slot.Set("status", string(status)); err != nil {
-				return err
-			}
-			if entry != nil {
-				return slot.Set("entry", int64(*entry))
-			}
-			return nil
-		}
-	}
-	return nil
 }
 
 func (h *harness) finishTool(ctx context.Context, task durable.RawTask, input toolInput, call ai.ToolCall, result durable.ToolExecutionResult, status durable.TaskOutcomeStatus) error {
@@ -740,10 +383,14 @@ func (h *harness) finishTool(ctx context.Context, task durable.RawTask, input to
 				text.WriteString("</harness>")
 				content = append(content, ai.TextContent{Text: text.String()})
 			}
-			message := ai.ToolResultMessage{ToolCallID: call.ID, ToolName: call.Name, Content: content, Details: result.Details,
-				Usage: result.Usage, IsError: isError, Timestamp: int64(h.now()), DurationMs: duration}
-			entry, err := tx.AppendEntry(task.ConversationID, durable.EntryDraft{Kind: durable.ToolResultEntry.Kind,
-				Model: []ai.Message{message}, Data: durable.JSONObject{"diagnostics": result.Diagnostics}, ByTaskID: &task.ID})
+			message := ai.ToolResultMessage{
+				ToolCallID: call.ID, ToolName: call.Name, Content: content, Details: result.Details,
+				Usage: result.Usage, IsError: isError, Timestamp: int64(h.now()), DurationMs: duration,
+			}
+			entry, err := tx.AppendEntry(task.ConversationID, durable.EntryDraft{
+				Kind: durable.ToolResultEntry.Kind, Model: []ai.Message{message},
+				Data: durable.JSONObject{"diagnostics": result.Diagnostics}, ByTaskID: &task.ID,
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -753,8 +400,15 @@ func (h *harness) finishTool(ctx context.Context, task durable.RawTask, input to
 				outcome["control"] = result.Control
 			}
 		}
-		if err := updateSlot(live, task.ID, ToolSlotDone, entryID); err != nil {
-			return nil, err
+		if slot := findToolSlot(live, task.ID); slot != nil {
+			if err := slot.Set("status", string(ToolSlotDone)); err != nil {
+				return nil, err
+			}
+			if entryID != nil {
+				if err := slot.Set("entry", int64(*entryID)); err != nil {
+					return nil, err
+				}
+			}
 		}
 		return nil, finishTask(tx, current, durable.TaskOutcome[durable.JSONValue]{Status: status, Result: new(durable.JSONValue(outcome))})
 	})

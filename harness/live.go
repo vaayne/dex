@@ -10,11 +10,9 @@ import (
 type ToolSlotStatus string
 
 const (
-	ToolSlotPending  ToolSlotStatus = "pending"
-	ToolSlotRunning  ToolSlotStatus = "running"
-	ToolSlotSleeping ToolSlotStatus = "sleeping"
-	ToolSlotWaiting  ToolSlotStatus = "waiting"
-	ToolSlotDone     ToolSlotStatus = "done"
+	ToolSlotPending ToolSlotStatus = "pending"
+	ToolSlotRunning ToolSlotStatus = "running"
+	ToolSlotDone    ToolSlotStatus = "done"
 )
 
 type SlotProgress struct {
@@ -41,14 +39,6 @@ type NestedToolSlot struct {
 	ParentTaskID durable.TaskID     `json:"parentTaskId"`
 	TaskID       durable.TaskID     `json:"taskId"`
 	Arguments    durable.JSONObject `json:"arguments"`
-	Summary      *NestedToolSummary `json:"summary,omitempty"`
-}
-
-type NestedToolSummary struct {
-	IsError    bool      `json:"isError"`
-	DurationMs *int64    `json:"durationMs,omitempty"`
-	Usage      *ai.Usage `json:"usage,omitempty"`
-	Error      string    `json:"error,omitempty"`
 }
 
 type RetryStatus struct {
@@ -57,15 +47,10 @@ type RetryStatus struct {
 	Error string  `json:"error"`
 }
 
-type DeferredStatus struct {
-	PollAt float64 `json:"pollAt"`
-}
-
 type LiveGeneration struct {
-	Attempt  int                  `json:"attempt"`
-	Message  *ai.AssistantMessage `json:"message,omitempty"`
-	Retry    *RetryStatus         `json:"retry,omitempty"`
-	Deferred *DeferredStatus      `json:"deferred,omitempty"`
+	Attempt int                  `json:"attempt"`
+	Message *ai.AssistantMessage `json:"message,omitempty"`
+	Retry   *RetryStatus         `json:"retry,omitempty"`
 }
 
 type CompactionStatus struct {
@@ -74,12 +59,6 @@ type CompactionStatus struct {
 	Blocking bool                     `json:"blocking"`
 	Attempt  int                      `json:"attempt"`
 	Retry    *RetryStatus             `json:"retry,omitempty"`
-}
-
-type CompactionFailure struct {
-	TaskID  durable.TaskID           `json:"taskId"`
-	Trigger durable.CompactionReason `json:"trigger"`
-	Error   string                   `json:"error"`
 }
 
 type RunFailureReason string
@@ -105,49 +84,30 @@ type RunFailure struct {
 	First  *durable.EntryID       `json:"first,omitempty"`
 }
 
-type RunSummary struct {
-	Reason string          `json:"reason"`
-	First  durable.EntryID `json:"first"`
-	Answer durable.EntryID `json:"answer"`
-	Last   durable.EntryID `json:"last"`
-}
-
-type LiveRunYield struct {
-	Answer durable.EntryID  `json:"answer"`
-	Tasks  []durable.TaskID `json:"tasks"`
-}
-
-type LiveRunAfterRun struct {
-	Tasks   []durable.TaskID `json:"tasks,omitempty"`
-	Summary *RunSummary      `json:"summary,omitempty"`
-}
-
 type LiveRun struct {
-	TaskID   durable.TaskID         `json:"taskId"`
-	Inputs   []durable.SubmissionID `json:"inputs"`
-	Turns    int                    `json:"turns"`
-	First    *durable.EntryID       `json:"first,omitempty"`
-	AfterRun *LiveRunAfterRun       `json:"afterRun,omitempty"`
-	Yield    *LiveRunYield          `json:"yield,omitempty"`
+	TaskID durable.TaskID         `json:"taskId"`
+	Inputs []durable.SubmissionID `json:"inputs"`
+	Turns  int                    `json:"turns"`
+	First  *durable.EntryID       `json:"first,omitempty"`
 }
 
 type LiveState struct {
-	Run               *LiveRun           `json:"run,omitempty"`
-	Generation        *LiveGeneration    `json:"generation,omitempty"`
-	Tools             []ToolSlot         `json:"tools,omitempty"`
-	NestedTools       []NestedToolSlot   `json:"nestedTools,omitempty"`
-	Compactions       []CompactionStatus `json:"compactions,omitempty"`
-	CompactionFailure *CompactionFailure `json:"compactionFailure,omitempty"`
-	RunFailure        *RunFailure        `json:"runFailure,omitempty"`
+	Run         *LiveRun           `json:"run,omitempty"`
+	Generation  *LiveGeneration    `json:"generation,omitempty"`
+	Tools       []ToolSlot         `json:"tools,omitempty"`
+	NestedTools []NestedToolSlot   `json:"nestedTools,omitempty"`
+	Compactions []CompactionStatus `json:"compactions,omitempty"`
+	RunFailure  *RunFailure        `json:"runFailure,omitempty"`
 }
 
 var LiveDoc = durable.DefineDoc(durable.DocDefinition[LiveState]{
-	Kind:              "pi.live",
-	Version:           4,
-	DocumentSemantics: durable.NewLatestConversationSemantics(durable.ForkInitial).DocumentSemantics,
-	Initial:           func() LiveState { return LiveState{} },
-	Migrate:           migrateLive,
-	CheckpointWhenRaw: func(value durable.JSONObject, _ []durable.Op, _ durable.CheckpointInfo) bool {
+	Kind:    "pi.live",
+	Version: 4,
+	History: durable.HistoryLatest,
+	Fork:    durable.ForkInitial,
+	Initial: func() LiveState { return LiveState{} },
+	Migrate: migrateLive,
+	CheckpointWhen: func(value durable.JSONObject, _ []durable.Op, _ durable.CheckpointInfo) bool {
 		_, generating := value["generation"]
 		return !generating && !runningSlot(value["tools"]) && !runningSlot(value["nestedTools"])
 	},
@@ -173,22 +133,15 @@ func migrateLive(value durable.JSONObject, _ int) (LiveState, error) {
 	if statuses, ok := value["compactions"].([]any); ok {
 		for _, raw := range statuses {
 			if status, ok := raw.(durable.JSONObject); ok {
-				renameCompactionReason(status)
+				if reason, ok := status["reason"]; ok {
+					status["trigger"] = reason
+					delete(status, "reason")
+				}
 				restoreRetryStart(status)
 			}
 		}
 	}
-	if failure, ok := value["compactionFailure"].(durable.JSONObject); ok {
-		renameCompactionReason(failure)
-	}
 	return durable.FromJSONValue[LiveState](value)
-}
-
-func renameCompactionReason(status durable.JSONObject) {
-	if reason, ok := status["reason"]; ok {
-		status["trigger"] = reason
-		delete(status, "reason")
-	}
 }
 
 func restoreRetryStart(status durable.JSONObject) {

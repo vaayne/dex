@@ -318,7 +318,10 @@ func (s *shellCapture) emit(ctx context.Context, text string, stream env.ShellSt
 	}
 	defer func() {
 		if value := recover(); value != nil {
-			cause := env.ToError(value)
+			cause, ok := value.(error)
+			if !ok {
+				cause = fmt.Errorf("%v", value)
+			}
 			s.err = env.NewExecutionError(env.ExecutionErrorCallbackError, cause.Error(), cause)
 		}
 	}()

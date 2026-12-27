@@ -41,8 +41,7 @@ func (s *Storage) commit(ctx context.Context, batches [][]durable.StorageWrite) 
 	defer func() { _ = tx.Rollback() }()
 	var first durable.Seq
 	var persistedID int64
-	meta := s.table("durable_metadata")
-	if err := tx.QueryRowContext(ctx, "SELECT next_id, next_seq FROM "+meta+" WHERE singleton=1").Scan(&persistedID, &first); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT next_id, next_seq FROM durable_metadata WHERE singleton=1").Scan(&persistedID, &first); err != nil {
 		return result, 0, err
 	}
 	nextID := max(s.nextID, persistedID)
@@ -69,8 +68,7 @@ func (s *Storage) commit(ctx context.Context, batches [][]durable.StorageWrite) 
 		result.Stored++
 	}
 	if result.Stored > 0 {
-		q := s.stmt("UPDATE ", "durable_metadata", " SET next_id = ?, next_seq = ? WHERE singleton = 1")
-		_, err = tx.ExecContext(ctx, q,
+		_, err = tx.ExecContext(ctx, "UPDATE durable_metadata SET next_id = ?, next_seq = ? WHERE singleton = 1",
 			strconv.FormatInt(nextID, 10), first+durable.Seq(result.Stored))
 		if err != nil {
 			return durable.CommitResult{}, 0, err
@@ -88,8 +86,7 @@ func (s *Storage) claim(ctx context.Context, tx *sql.Tx, id int64, kind string, 
 		return refuse("invalid %s ID: %d", kind, id)
 	}
 	var existing string
-	ids := s.table("record_ids")
-	err := tx.QueryRowContext(ctx, "SELECT record_type FROM "+ids+" WHERE id = ?", id).Scan(&existing)
+	err := tx.QueryRowContext(ctx, "SELECT record_type FROM record_ids WHERE id = ?", id).Scan(&existing)
 	switch {
 	case err == nil:
 		if mutable && existing == kind {
@@ -97,8 +94,7 @@ func (s *Storage) claim(ctx context.Context, tx *sql.Tx, id int64, kind string, 
 		}
 		return refuse("ID %d already belongs to %s", id, existing)
 	case errors.Is(err, sql.ErrNoRows):
-		q := s.stmt("INSERT INTO ", "record_ids", " (id, record_type) VALUES (?, ?)")
-		_, err = tx.ExecContext(ctx, q, id, kind)
+		_, err = tx.ExecContext(ctx, "INSERT INTO record_ids (id, record_type) VALUES (?, ?)", id, kind)
 	}
 	return err
 }
@@ -107,7 +103,6 @@ type documentAction struct {
 	create  *durable.DocumentCreate
 	copy    *durable.DocumentCopySource
 	content *durable.DocumentContent
-	retire  bool
 }
 
 func documentActions(writes []durable.StorageWrite) (map[durable.DocumentID]documentAction, error) {
@@ -122,25 +117,13 @@ func documentActions(writes []durable.StorageWrite) (map[durable.DocumentID]docu
 			id, action.create, action.copy = v.Record.ID, &v.Record, &v.Source
 		case durable.DocumentChangeWrite:
 			id, action.content = v.ID, &v.Content
-		case durable.DocumentRetireWrite:
-			id, action.retire = v.ID, true
 		default:
 			continue
 		}
-		previous := actions[id]
-		switch {
-		case action.retire:
-			if previous.retire {
-				return nil, refuse("document %d is retired more than once", id)
-			}
-			previous.retire = true
-			actions[id] = previous
-		case previous.content != nil || previous.copy != nil:
+		if _, dup := actions[id]; dup {
 			return nil, refuse("document %d has more than one content command", id)
-		default:
-			action.retire = previous.retire
-			actions[id] = action
 		}
+		actions[id] = action
 	}
 	return actions, nil
 }
@@ -166,18 +149,18 @@ func (s *Storage) writeBatch(ctx context.Context, tx *sql.Tx, seq durable.Seq, w
 				conversation, task = &owner.ConversationID, &owner.TaskID
 			}
 			params = []any{id, conversation, task}
-			statement = "INSERT INTO " + s.table("conversations") + " (id, owner_conversation_id, owner_task_id, record) VALUES (?, ?, ?, ?)"
+			statement = "INSERT INTO conversations (id, owner_conversation_id, owner_task_id, record) VALUES (?, ?, ?, ?)"
 		case durable.EntryWrite:
 			id, kind, record = int64(v.Value.ID), "entry", v.Value
 			params = []any{id, v.Value.ConversationID, v.Value.Head, seq}
-			statement = "INSERT INTO " + s.table("entries") + " (id, conversation_id, head, commit_seq, record) VALUES (?, ?, ?, ?, ?)"
+			statement = "INSERT INTO entries (id, conversation_id, head, commit_seq, record) VALUES (?, ?, ?, ?, ?)"
 		case durable.TaskWrite:
 			id, kind, record, mutable = int64(v.Value.ID), "task", v.Value, true
 			if err := durable.CheckIdentity("Task kind", v.Value.Kind); err != nil {
 				return 0, refuse("%v", err)
 			}
 			params = []any{id, v.Value.ConversationID, v.Value.Kind, v.Value.State.Status, v.Value.AbortRequested, v.Value.Background}
-			statement = "INSERT INTO " + s.table("tasks") + " (id, conversation_id, kind, status, abort_requested, background, record) VALUES (?, ?, ?, ?, ?, ?, ?)" +
+			statement = "INSERT INTO tasks (id, conversation_id, kind, status, abort_requested, background, record) VALUES (?, ?, ?, ?, ?, ?, ?)" +
 				" ON CONFLICT(id) DO UPDATE SET conversation_id=excluded.conversation_id, kind=excluded.kind, status=excluded.status," +
 				" abort_requested=excluded.abort_requested, background=excluded.background, record=excluded.record"
 		case durable.SubmissionWrite:
@@ -188,9 +171,9 @@ func (s *Storage) writeBatch(ctx context.Context, tx *sql.Tx, seq durable.Seq, w
 				}
 			}
 			params = []any{id, v.Value.ConversationID, v.Value.RequestID, v.Value.Status}
-			statement = "INSERT INTO " + s.table("submissions") + " (id, conversation_id, request_id, status, record) VALUES (?, ?, ?, ?, ?)" +
+			statement = "INSERT INTO submissions (id, conversation_id, request_id, status, record) VALUES (?, ?, ?, ?, ?)" +
 				" ON CONFLICT(id) DO UPDATE SET conversation_id=excluded.conversation_id, request_id=excluded.request_id, status=excluded.status, record=excluded.record"
-		case durable.DocumentCreateWrite, durable.DocumentCopyWrite, durable.DocumentChangeWrite, durable.DocumentRetireWrite:
+		case durable.DocumentCreateWrite, durable.DocumentCopyWrite, durable.DocumentChangeWrite:
 			continue
 		default:
 			return 0, refuse("unknown storage write %T", write)
@@ -220,19 +203,12 @@ func (s *Storage) writeBatch(ctx context.Context, tx *sql.Tx, seq durable.Seq, w
 			actions[id] = action
 		}
 	}
-	// Retire existing incarnations before creating successors at the same address.
 	for _, id := range slices.Sorted(maps.Keys(actions)) {
-		if action := actions[id]; action.create == nil {
-			if err := s.writeDocument(ctx, tx, seq, id, action); err != nil {
-				return 0, err
-			}
+		action := actions[id]
+		if err := s.writeDocument(ctx, tx, seq, id, action); err != nil {
+			return 0, err
 		}
-	}
-	for _, id := range slices.Sorted(maps.Keys(actions)) {
-		if action := actions[id]; action.create != nil {
-			if err := s.writeDocument(ctx, tx, seq, id, action); err != nil {
-				return 0, err
-			}
+		if action.create != nil {
 			nextID = max(nextID, int64(id)+1)
 		}
 	}
@@ -257,8 +233,6 @@ func writeJSON(ctx context.Context, tx *sql.Tx, query string, args []any, value 
 }
 
 func (s *Storage) writeDocument(ctx context.Context, tx *sql.Tx, seq durable.Seq, id durable.DocumentID, action documentAction) error {
-	documents := s.table("documents")
-	revisions := s.table("document_revisions")
 	var record *durable.DocumentRecord
 	if action.create != nil {
 		if err := s.claim(ctx, tx, int64(id), "document", false); err != nil {
@@ -275,21 +249,15 @@ func (s *Storage) writeDocument(ctx context.Context, tx *sql.Tx, seq durable.Seq
 				return refuse("%v", err)
 			}
 		}
-		if !action.retire {
-			current, err := s.findDocument(ctx, tx, durable.DocumentAddress{Kind: record.Kind, Scope: record.Scope, Key: record.Key}, durable.CurrentDocumentPoint)
-			if err != nil {
-				return err
-			}
-			if current != nil {
-				return refuse("document address already has a current incarnation")
-			}
+		current, err := s.findDocument(ctx, tx, durable.DocumentAddress{Kind: record.Kind, Scope: record.Scope, Key: record.Key}, durable.CurrentDocumentPoint)
+		if err != nil {
+			return err
 		}
-		if action.retire {
-			record.RetiredAt = &seq
+		if current != nil {
+			return refuse("document address already has a current incarnation")
 		}
-		if err := writeJSON(ctx, tx, "INSERT INTO "+documents+
-			" (id, kind, family, key_value, scope_kind, owner_id, created_at, retired_at, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			[]any{id, record.Kind, family, key, record.Scope.Kind, scopeOwner(record.Scope), seq, record.RetiredAt}, record); err != nil {
+		if err := writeJSON(ctx, tx, "INSERT INTO documents (id, kind, family, key_value, scope_kind, owner_id, created_at, retired_at, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			[]any{id, record.Kind, family, key, record.Scope.Kind, scopeOwner(record.Scope), seq, nil}, record); err != nil {
 			return err
 		}
 	} else {
@@ -304,19 +272,15 @@ func (s *Storage) writeDocument(ctx context.Context, tx *sql.Tx, seq durable.Seq
 		if record.RetiredAt != nil {
 			return refuse("document %d is retired", id)
 		}
-		if action.retire {
-			record.RetiredAt = &seq
-			if err := writeJSON(ctx, tx, "UPDATE "+documents+" SET retired_at = ?, record = ? WHERE id = "+strconv.FormatInt(int64(id), 10),
-				[]any{seq}, record); err != nil {
-				return err
-			}
-		}
 	}
 
 	content := action.content
-	if content != nil && content.Kind == durable.ContentDelta {
+	if content == nil {
+		return nil
+	}
+	if content.Kind == durable.ContentDelta {
 		var version int
-		err := tx.QueryRowContext(ctx, "SELECT version FROM "+revisions+" WHERE document_id = ? ORDER BY seq DESC LIMIT 1", id).Scan(&version)
+		err := tx.QueryRowContext(ctx, "SELECT version FROM document_revisions WHERE document_id = ? ORDER BY seq DESC LIMIT 1", id).Scan(&version)
 		if errors.Is(err, sql.ErrNoRows) {
 			return refuse("document %d delta has no base", id)
 		}
@@ -327,22 +291,15 @@ func (s *Storage) writeDocument(ctx context.Context, tx *sql.Tx, seq durable.Seq
 			return refuse("document %d version transition requires a base", id)
 		}
 	}
-	if currentOnly(*record) && (action.retire || content != nil && content.Kind == durable.ContentBase) {
-		q := s.stmt("DELETE FROM ", "document_revisions", " WHERE document_id = ?")
-		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+	if currentOnly(*record) && content.Kind == durable.ContentBase {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM document_revisions WHERE document_id = ?", id); err != nil {
 			return err
 		}
-		if action.retire {
-			return nil
-		}
-	}
-	if content == nil {
-		return nil
 	}
 	var payload any = content.Value
 	if content.Kind == durable.ContentDelta {
 		payload = content.Ops
 	}
-	return writeJSON(ctx, tx, "INSERT INTO "+revisions+" (document_id, seq, kind, version, content) VALUES (?, ?, ?, ?, ?)",
+	return writeJSON(ctx, tx, "INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (?, ?, ?, ?, ?)",
 		[]any{id, seq, content.Kind, content.Version}, payload)
 }

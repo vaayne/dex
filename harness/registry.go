@@ -46,13 +46,6 @@ func (r *registry) Install(extension *durable.Extension) error {
 	if registrySnapshot(r.installed).Extension(extension.Name) != nil {
 		return fmt.Errorf("extension %q is already installed", extension.Name)
 	}
-	for _, existing := range registrySnapshot(r.installed).Tasks() {
-		for _, task := range extension.Tasks {
-			if existing.Kind() == task.Kind() {
-				return fmt.Errorf("task %q is already installed", task.Kind())
-			}
-		}
-	}
 	r.installed = append(r.installed, extension)
 	return nil
 }
@@ -70,41 +63,6 @@ func (r registrySnapshot) Extension(name string) *durable.Extension {
 	for _, extension := range r {
 		if extension.Name == name {
 			return extension
-		}
-	}
-	return nil
-}
-func (r registrySnapshot) Tools() []durable.RegistryTool {
-	var all []durable.RegistryTool
-	for _, extension := range r {
-		for _, tool := range extension.Tools {
-			all = append(all, durable.RegistryTool{Extension: extension, Tool: tool})
-		}
-	}
-	return all
-}
-func (r registrySnapshot) Sections() []durable.RegistrySection {
-	var all []durable.RegistrySection
-	for _, extension := range r {
-		for _, section := range extension.Sections {
-			all = append(all, durable.RegistrySection{Extension: extension, Section: section})
-		}
-	}
-	return all
-}
-func (r registrySnapshot) Tasks() []durable.AnyTask {
-	var all []durable.AnyTask
-	for _, extension := range r {
-		all = append(all, extension.Tasks...)
-	}
-	return all
-}
-func (r registrySnapshot) Task(kind string) durable.AnyTask {
-	for _, extension := range r {
-		for _, task := range extension.Tasks {
-			if task.Kind() == kind {
-				return task
-			}
 		}
 	}
 	return nil

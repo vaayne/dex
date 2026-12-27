@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"sync"
 	"time"
@@ -42,35 +41,30 @@ type SessionCommit struct {
 type Session struct {
 	storage  Storage
 	mu       sync.Mutex
-	readOnly bool
 	closed   bool
 	failure  error
 	live     map[documentIdentity]StoredDocument
 	pending  []sessionBatch
 	timer    *time.Timer
-	deadline time.Time
 	observer func(SessionCommit)
 	changed  func()
-	watchers map[documentIdentity]map[*sessionWatch]struct{}
 }
 
 type SessionOptions struct {
-	ReadOnly bool
-	// ObserveCommit runs in commit order once storage confirms a batch. It
-	// must return before the session can publish the next batch. It cannot
-	// call methods on this session.
 	ObserveCommit func(SessionCommit)
-	// OnChange signals a newly visible batch. It cannot call the session.
-	OnChange func()
+	OnChange      func()
 }
 
 func OpenSession(ctx context.Context, storage Storage, options SessionOptions) (*Session, error) {
-	s := &Session{storage: storage, readOnly: options.ReadOnly, observer: options.ObserveCommit, changed: options.OnChange,
-		live: make(map[documentIdentity]StoredDocument), watchers: make(map[documentIdentity]map[*sessionWatch]struct{})}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s, nil
+	return &Session{
+		storage:  storage,
+		observer: options.ObserveCommit,
+		changed:  options.OnChange,
+		live:     make(map[documentIdentity]StoredDocument),
+	}, nil
 }
 
 func (s *Session) ready() error {
@@ -89,14 +83,14 @@ func (s *Session) Commit(ctx context.Context, update func(Tx) error, options Com
 	if err := s.ready(); err != nil {
 		return err
 	}
-	if s.readOnly {
-		return &ReadOnlySessionError{}
-	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	tx := &transaction{session: s, ctx: ctx, submissions: make(map[SubmissionID]SubmissionRecord),
-		conversations: make(map[ConversationID]ConversationRecord)}
+	tx := &transaction{
+		session: s, ctx: ctx,
+		submissions:   make(map[SubmissionID]SubmissionRecord),
+		conversations: make(map[ConversationID]ConversationRecord),
+	}
 	err := func() error {
 		defer func() { tx.closed = true }()
 		return update(tx)
@@ -112,17 +106,11 @@ func (s *Session) Commit(ctx context.Context, update func(Tx) error, options Com
 		return err
 	}
 	if options.Persistence == PersistDeferred && deferEligible(batch) {
-		within := 1000.0
-		if options.WithinMs != nil {
-			within = *options.WithinMs
-		}
-		if within > 0 {
-			batch.adopted = true
-			s.pending = append(s.pending, batch)
-			s.adopt(batch, 0)
-			s.ensureDeadline(ctx, within)
-			return nil
-		}
+		batch.adopted = true
+		s.pending = append(s.pending, batch)
+		s.adopt(batch, 0)
+		s.ensureDeadline(ctx)
+		return nil
 	}
 	if len(batch.writes) == 0 && len(tx.documents) == 0 {
 		return nil
@@ -146,24 +134,15 @@ func deferEligible(batch sessionBatch) bool {
 	return true
 }
 
-func (s *Session) ensureDeadline(ctx context.Context, within float64) {
-	if math.IsInf(within, 1) {
-		return
-	}
-	delay := time.Duration(min(within*float64(time.Millisecond), float64(math.MaxInt64/2)))
-	deadline := time.Now().Add(delay)
-	if s.timer != nil && !deadline.Before(s.deadline) {
-		return
-	}
+func (s *Session) ensureDeadline(ctx context.Context) {
 	if s.timer != nil {
-		s.timer.Stop()
+		return
 	}
 	flushCtx := context.WithoutCancel(ctx)
-	s.deadline = deadline
-	s.timer = time.AfterFunc(delay, func() {
+	s.timer = time.AfterFunc(time.Second, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.ready() == nil && s.deadline.Equal(deadline) {
+		if s.ready() == nil {
 			_ = s.flush(flushCtx, s.takePending())
 		}
 	})
@@ -174,7 +153,6 @@ func (s *Session) takePending() []sessionBatch {
 		s.timer.Stop()
 		s.timer = nil
 	}
-	s.deadline = time.Time{}
 	batches := s.pending
 	s.pending = nil
 	return batches
@@ -209,35 +187,24 @@ func (s *Session) flush(ctx context.Context, batches []sessionBatch) error {
 			s.observer(SessionCommit{Seq: seq, Writes: slices.Clone(writes[i])})
 		}
 	}
-	for key := range s.live {
-		if len(s.watchers[key]) == 0 {
-			delete(s.live, key)
-		}
-	}
-
+	clear(s.live)
 	if err != nil {
 		s.failure = err
-		s.stopWatches()
 	}
 	return err
 }
 
 func (s *Session) adopt(batch sessionBatch, seq Seq) {
-	defer func() {
-		if s.changed != nil {
-			s.changed()
-		}
-	}()
-	for key, stored := range batch.docs {
-		if stored.Record.CreatedAt == 0 && seq != 0 {
-			stored.Record.CreatedAt = seq
-		}
-		if s.watchers[key] != nil || batch.adopted {
+	if batch.adopted {
+		for key, stored := range batch.docs {
+			if stored.Record.CreatedAt == 0 && seq != 0 {
+				stored.Record.CreatedAt = seq
+			}
 			s.live[key] = stored
 		}
-		for watcher := range s.watchers[key] {
-			watcher.send(cloneDocument(stored))
-		}
+	}
+	if s.changed != nil {
+		s.changed()
 	}
 }
 
@@ -270,45 +237,6 @@ func (s *Session) snapshot(ctx context.Context, address DocumentAddress, at Docu
 	return s.storage.Document(ctx, record.ID, at)
 }
 
-func (s *Session) WatchDocument(ctx context.Context, address DocumentAddress) (DocumentWatch, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	current, err := s.snapshot(ctx, address, CurrentDocumentPoint)
-	if err != nil || current == nil {
-		return nil, err
-	}
-	key := addressIdentity(address)
-	if s.watchers[key] == nil {
-		s.watchers[key] = make(map[*sessionWatch]struct{})
-	}
-	watch := newSessionWatch(*current, func(w *sessionWatch) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		w.stopContext()
-		delete(s.watchers[key], w)
-		if len(s.watchers[key]) == 0 {
-			delete(s.watchers, key)
-			if len(s.pending) == 0 {
-				delete(s.live, key)
-			}
-		}
-	})
-	watch.stopContext = context.AfterFunc(ctx, watch.Close)
-	s.watchers[key][watch] = struct{}{}
-	return watch, nil
-}
-
-func (s *Session) stopWatches() {
-	for _, watchers := range s.watchers {
-		for watcher := range watchers {
-			watcher.stopContext()
-			watcher.stop()
-		}
-	}
-	clear(s.watchers)
-	clear(s.live)
-}
-
 func (s *Session) Close(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -320,7 +248,7 @@ func (s *Session) Close(ctx context.Context) error {
 		err = s.flush(context.WithoutCancel(ctx), s.takePending())
 	}
 	s.closed = true
-	s.stopWatches()
+	clear(s.live)
 	return errors.Join(err, s.storage.Close(ctx))
 }
 

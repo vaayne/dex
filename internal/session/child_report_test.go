@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"testing"
@@ -41,7 +42,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 				return aitest.AssistantMessage(value, aitest.AssistantMessageOptions{})
 			}
 			step := func(run func(ai.TranscriptContext) ai.AssistantMessage) aitest.ResponseStep {
-				return aitest.ResponseFactory(func(req ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
+				return aitest.ResponseFactory(func(_ context.Context, req ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 					return run(req), nil
 				})
 			}

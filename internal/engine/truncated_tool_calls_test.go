@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -68,8 +69,8 @@ func TestTruncatedToolCallAcrossTurns(t *testing.T) {
 	call := aitest.ToolCall("bash", map[string]any{"command": "echo hello"}, &aitest.ToolCallOptions{ID: "c1"})
 	provider.SetResponses([]aitest.ResponseStep{
 		aitest.AssistantMessage(call, aitest.AssistantMessageOptions{StopReason: string(ai.StopReasonLength)}),
-		aitest.ResponseFactory(func(ctx ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
-			request <- ctx.Messages()
+		aitest.ResponseFactory(func(_ context.Context, tc ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
+			request <- tc.Messages()
 			return fakeText("continued"), nil
 		}),
 	})

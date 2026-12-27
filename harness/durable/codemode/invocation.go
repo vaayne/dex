@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -74,12 +73,8 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		if err != nil {
 			return nil, err
 		}
-		i.journal, err = durable.DecodeDoc[journalState](journal.Snapshot())
-		if err != nil {
+		if i.journal, err = durable.DecodeDoc[journalState](journal.Snapshot()); err != nil || r.Start != nil {
 			return nil, err
-		}
-		if r.Start != nil {
-			return nil, nil
 		}
 		store, err := durable.TxDoc(tx, StoreDoc, i.api.ConversationID())
 		if err != nil {
@@ -94,28 +89,16 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		i.start = startState{
 			Version: ModuleVersion, StartedAt: i.api.Now(), Seed: binary.LittleEndian.Uint32(seed[:]),
 			Fingerprint: i.options.Sandbox.Fingerprint(), MaxOutputTokens: 10_000, Store: state.Values, Catalog: catalogOf(agent),
+			Globals: []cm.Global{{Name: "api", Spread: true}, {Name: "searchTools", Spread: true}, {Name: "describeTool", Spread: true}},
 		}
-		if tokens := parsed.Options.MaxOutputTokens; tokens != nil {
-			i.start.MaxOutputTokens = *tokens
+		if parsed.Options.MaxOutputTokens != nil {
+			i.start.MaxOutputTokens = *parsed.Options.MaxOutputTokens
 		}
-		if limit := parsed.Options.TimeoutMs; limit != nil {
-			i.start.Deadline = new(i.start.StartedAt + float64(*limit))
+		if parsed.Options.TimeoutMs != nil {
+			i.start.Deadline = new(i.start.StartedAt + float64(*parsed.Options.TimeoutMs))
 		}
 		for _, tool := range i.start.Catalog.Tools {
 			i.start.Tools = append(i.start.Tools, tool.Declaration)
-		}
-		for _, ns := range i.start.Catalog.Namespaces {
-			if ns.Pending {
-				i.start.PendingNamespaces = append(i.start.PendingNamespaces, ns.Name)
-			}
-		}
-		for _, name := range []string{"api", "searchTools", "describeTool"} {
-			i.start.Globals = append(i.start.Globals, cm.Global{Name: name, Spread: true})
-		}
-		for _, global := range i.options.Globals {
-			if !isDiscovery(global.Name) {
-				i.start.Globals = append(i.start.Globals, cm.Global{Name: global.Name, Spread: global.Spread})
-			}
 		}
 		return nil, setDoc(runDoc, "start", i.start)
 	})
@@ -129,8 +112,10 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		return durable.ToolExecutionResult{}, errors.New("code mode sandbox changed since the script began")
 	}
 
-	opts := cm.RunOptions{StartedAt: int64(i.start.StartedAt), Seed: i.start.Seed, Store: i.start.Store,
-		Tools: i.start.Tools, Globals: i.start.Globals, PendingNamespaces: i.start.PendingNamespaces, Deterministic: true}
+	opts := cm.RunOptions{
+		StartedAt: int64(i.start.StartedAt), Seed: i.start.Seed, Store: i.start.Store,
+		Tools: i.start.Tools, Globals: i.start.Globals, Deterministic: true,
+	}
 	var runCtx context.Context
 	var cancelRun context.CancelFunc
 	if i.start.Deadline != nil {
@@ -141,6 +126,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		runCtx, cancelRun = context.WithCancel(ctx)
 	}
 	defer cancelRun()
+
 	run, err := i.options.Sandbox.Start(runCtx, parsed.Code, opts)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
@@ -149,7 +135,15 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	i.details = make(map[int]callDetail)
 	if err := i.replay(runCtx, run); err != nil {
 		if runCtx.Err() != nil && ctx.Err() == nil {
-			return i.finishTimeout(ctx, run)
+			run.Close()
+			if err := i.abortUnfinishedNested(ctx); err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			stored, err := i.saveTimeout(ctx)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			return i.result(*stored), nil
 		}
 		if ctx.Err() == nil {
 			_ = i.abortUnfinishedNested(ctx)
@@ -163,27 +157,18 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 	return i.result(*result), nil
 }
 
-func (i *invocation) abortUnfinishedNested(parentCtx context.Context) error {
+func (i *invocation) abortUnfinishedNested(ctx context.Context) error {
 	if aborter, ok := i.api.(interface{ AbortOwnedTasks(context.Context) error }); ok {
-		return aborter.AbortOwnedTasks(parentCtx)
+		return aborter.AbortOwnedTasks(ctx)
 	}
 	return nil
 }
 
-func (i *invocation) finishTimeout(parentCtx context.Context, run *cm.Run) (durable.ToolExecutionResult, error) {
-	run.Close()
-	if err := i.abortUnfinishedNested(parentCtx); err != nil {
-		return durable.ToolExecutionResult{}, err
-	}
-	timeoutResult := cm.Result{
+func (i *invocation) saveTimeout(ctx context.Context) (*storedResult, error) {
+	return i.saveResult(ctx, cm.Result{
 		OK:    false,
 		Error: &cm.ScriptError{Kind: cm.ErrorTimeout, Message: context.DeadlineExceeded.Error()},
-	}
-	stored, err := i.saveResult(parentCtx, timeoutResult)
-	if err != nil {
-		return durable.ToolExecutionResult{}, err
-	}
-	return i.result(*stored), nil
+	})
 }
 
 func setDoc(doc *delta.Object, key string, value any) error {
@@ -205,28 +190,20 @@ func (i *invocation) changeJournal(ctx context.Context, change func(*delta.Objec
 	return err
 }
 
-func identity(call cm.Call) issuedCall {
-	return issuedCall{Name: call.Name, Args: call.Args, Global: call.Global}
-}
-
 func sameCall(actual cm.Call, expected issuedCall) bool {
-	return actual.Name == expected.Name && actual.Global == expected.Global && sameArgs(actual.Args, expected.Args)
-}
-
-func sameArgs(a, b json.RawMessage) bool {
-	if bytes.Equal(a, b) {
+	if actual.Name != expected.Name || actual.Global != expected.Global {
+		return false
+	}
+	if bytes.Equal(actual.Args, expected.Args) {
 		return true
 	}
 	var left, right any
-	if jsonv2.Unmarshal(a, &left) != nil || jsonv2.Unmarshal(b, &right) != nil {
+	if jsonv2.Unmarshal(actual.Args, &left) != nil || jsonv2.Unmarshal(expected.Args, &right) != nil {
 		return false
 	}
-	first, err := jsonv2.Marshal(left, jsonv2.Deterministic(true))
-	if err != nil {
-		return false
-	}
-	second, err := jsonv2.Marshal(right, jsonv2.Deterministic(true))
-	return err == nil && bytes.Equal(first, second)
+	first, err1 := jsonv2.Marshal(left, jsonv2.Deterministic(true))
+	second, err2 := jsonv2.Marshal(right, jsonv2.Deterministic(true))
+	return err1 == nil && err2 == nil && bytes.Equal(first, second)
 }
 
 func (i *invocation) replay(ctx context.Context, run *cm.Run) error {
@@ -248,16 +225,9 @@ func (i *invocation) replay(ctx context.Context, run *cm.Run) error {
 		}
 		var outcome cm.Outcome
 		switch {
-		case entry.Global != nil:
-			g := entry.Global
-			if !sameCall(call, issuedCall{Name: g.Name, Args: g.Args, Global: true}) {
-				return fmt.Errorf("code mode replay global %d changed", entry.ID)
-			}
-			outcome = g.Outcome.restore()
-		case entry.Outcome != nil && !call.Global:
-			outcome = entry.Outcome.restore()
+		case entry.Outcome != nil:
+			outcome = *entry.Outcome
 		case !call.Global:
-			// Earlier journals keep nested results on their keyed task.
 			got := i.call(ctx, call)
 			if got.err != nil {
 				return got.err
@@ -287,54 +257,53 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 		launched[entry.ID] = true
 	}
 	var callWG sync.WaitGroup
-	cleanupPending := func() error {
+	cleanup := func(abortNested bool) error {
 		cancelRun()
 		run.Close()
 		callWG.Wait()
 		if parentCtx.Err() != nil {
 			return parentCtx.Err()
 		}
-		return i.abortUnfinishedNested(parentCtx)
-	}
-	handleTimeout := func() (*storedResult, error) {
-		if err := cleanupPending(); err != nil {
-			return nil, err
+		if abortNested {
+			return i.abortUnfinishedNested(parentCtx)
 		}
-		return i.saveResult(parentCtx, cm.Result{
-			OK:    false,
-			Error: &cm.ScriptError{Kind: cm.ErrorTimeout, Message: context.DeadlineExceeded.Error()},
-		})
+		return nil
 	}
+	onErr := func(err error) (*storedResult, error) {
+		if runCtx.Err() != nil && parentCtx.Err() == nil {
+			if cerr := cleanup(true); cerr != nil {
+				return nil, cerr
+			}
+			return i.saveTimeout(parentCtx)
+		}
+		_ = cleanup(parentCtx.Err() == nil)
+		return nil, err
+	}
+
 	for {
-		result, ended := run.Result()
-		if ended {
+		if result, ended := run.Result(); ended {
 			if len(run.Calls()) < len(i.journal.Issued) {
-				_ = cleanupPending()
+				_ = cleanup(true)
 				return nil, errors.New("code mode ended before replaying all recorded calls")
 			}
-			if err := cleanupPending(); err != nil {
+			if err := cleanup(true); err != nil {
 				return nil, err
 			}
 			return i.saveResult(parentCtx, result)
 		}
 		if runCtx.Err() != nil {
-			if parentCtx.Err() != nil {
-				cancelRun()
-				callWG.Wait()
-				return nil, parentCtx.Err()
-			}
-			return handleTimeout()
+			return onErr(parentCtx.Err())
 		}
 		calls := run.Calls()
 		prior := len(i.journal.Issued)
 		if len(calls) < prior {
-			_ = cleanupPending()
+			_ = cleanup(true)
 			return nil, errors.New("code mode replay did not reach all recorded calls")
 		}
 		if len(calls) > prior || i.journal.FirstIssued == nil {
 			next := slices.Clone(i.journal.Issued)
 			for _, call := range calls[prior:] {
-				next = append(next, identity(call))
+				next = append(next, issuedCall{Name: call.Name, Args: call.Args, Global: call.Global})
 			}
 			if err := i.changeJournal(parentCtx, func(doc *delta.Object) error {
 				if i.journal.FirstIssued == nil {
@@ -344,7 +313,7 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 				}
 				return setDoc(doc, "issued", next)
 			}); err != nil {
-				_ = cleanupPending()
+				_ = cleanup(true)
 				return nil, err
 			}
 			i.journal.Issued = next
@@ -357,55 +326,28 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 				continue
 			}
 			if call.ID <= prior && !sameCall(call, i.journal.Issued[call.ID-1]) {
-				_ = cleanupPending()
+				_ = cleanup(true)
 				return nil, fmt.Errorf("code mode replay call %d changed", call.ID)
-			}
-			if call.ID <= prior && call.Global && !isDiscovery(call.Name) {
-				_ = cleanupPending()
-				return nil, fmt.Errorf("code mode global %q has an unknown outcome after interruption", call.Name)
 			}
 			launched[call.ID] = true
 			c := call
 			callWG.Go(func() {
-				result := i.call(runCtx, c)
+				res := i.call(runCtx, c)
 				select {
-				case done <- result:
+				case done <- res:
 				case <-runCtx.Done():
 				}
 			})
 		}
 		select {
 		case <-runCtx.Done():
-			if parentCtx.Err() != nil {
-				cancelRun()
-				callWG.Wait()
-				return nil, parentCtx.Err()
-			}
-			return handleTimeout()
+			return onErr(parentCtx.Err())
 		case got := <-done:
 			if got.err != nil {
-				if runCtx.Err() != nil && parentCtx.Err() == nil {
-					return handleTimeout()
-				}
-				if parentCtx.Err() == nil {
-					_ = cleanupPending()
-				} else {
-					cancelRun()
-					callWG.Wait()
-				}
-				return nil, got.err
+				return onErr(got.err)
 			}
 			if err := i.deliver(parentCtx, run, got); err != nil {
-				if runCtx.Err() != nil && parentCtx.Err() == nil {
-					return handleTimeout()
-				}
-				if parentCtx.Err() == nil {
-					_ = cleanupPending()
-				} else {
-					cancelRun()
-					callWG.Wait()
-				}
-				return nil, err
+				return onErr(err)
 			}
 		}
 	}
@@ -438,16 +380,12 @@ func (i *invocation) deliver(ctx context.Context, run *cm.Run, got completion) e
 	})
 }
 
-func isDiscovery(name string) bool {
-	return name == "api" || name == "searchTools" || name == "describeTool"
-}
-
 func (i *invocation) call(ctx context.Context, call cm.Call) completion {
 	entry := journalEntry{ID: call.ID}
 	if call.Global {
-		outcome, err := i.global(ctx, call)
+		outcome, err := i.discover(call)
 		entry.At = i.api.Now()
-		entry.Global = &journalGlobal{Name: call.Name, Args: call.Args, Outcome: saveOutcome(outcome)}
+		entry.Outcome = &outcome
 		return completion{entry: entry, outcome: outcome, err: err}
 	}
 	row := callDetail{ID: call.ID, Name: call.Name, Args: cut(string(call.Args), 200), Status: "ok"}
@@ -457,83 +395,41 @@ func (i *invocation) call(ctx context.Context, call cm.Call) completion {
 		row.Status, row.Error = "error", cut(*outcome.Message, 500)
 	}
 	row.DurationMs = result.DurationMs
-	entry.Outcome = new(saveOutcome(outcome))
+	entry.Outcome = &outcome
 	entry.Detail = &row
 	return completion{entry: entry, outcome: outcome, err: err}
 }
 
-func unmarshalDiscoveryArgs(raw json.RawMessage) ([]string, string) {
-	if len(raw) == 0 {
-		return nil, ""
+func (i *invocation) discover(call cm.Call) (cm.Outcome, error) {
+	if call.Name != "api" && call.Name != "searchTools" && call.Name != "describeTool" {
+		return cm.Outcome{Message: new("unknown code mode global " + call.Name)}, nil
 	}
 	var args []string
-	if err := jsonv2.Unmarshal(raw, &args); err != nil {
-		return nil, err.Error()
-	}
-	return args, ""
-}
-
-func unmarshalToolArgs(raw json.RawMessage) (map[string]any, bool) {
-	args := map[string]any{}
-	if len(raw) == 0 {
-		return args, true
-	}
-	if err := jsonv2.Unmarshal(raw, &args); err != nil || args == nil {
-		return nil, false
-	}
-	return args, true
-}
-
-func (i *invocation) global(ctx context.Context, call cm.Call) (cm.Outcome, error) {
-	if isDiscovery(call.Name) {
-		args, errMsg := unmarshalDiscoveryArgs(call.Args)
-		if errMsg != "" {
-			return cm.Outcome{Message: &errMsg}, nil
+	if len(call.Args) > 0 {
+		if err := jsonv2.Unmarshal(call.Args, &args); err != nil {
+			return cm.Outcome{Message: new(err.Error())}, nil //nolint:nilerr // script argument error is delivered to JS, not a host error
 		}
-		query := ""
-		if len(args) > 0 {
-			query = args[0]
-		}
-		raw, err := jsonv2.Marshal(i.start.Catalog.discover(call.Name, query))
-		return cm.Outcome{Value: raw}, err
 	}
-	for _, global := range i.options.Globals {
-		if global.Name != call.Name || global.Execute == nil {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return cm.Outcome{}, err
-		}
-		raw, err := global.Execute(ctx, call.Args, i.api)
-		if err != nil {
-			if ctx.Err() != nil {
-				return cm.Outcome{}, ctx.Err()
-			}
-			msg := err.Error()
-			return cm.Outcome{Message: &msg}, nil
-		}
-		return cm.Outcome{Value: raw}, nil
+	query := ""
+	if len(args) > 0 {
+		query = args[0]
 	}
-	return cm.Outcome{Message: new("unknown code mode global " + call.Name)}, nil
+	raw, err := jsonv2.Marshal(i.start.Catalog.discover(call.Name, query))
+	return cm.Outcome{Value: raw}, err
 }
 
 func (i *invocation) nested(ctx context.Context, call cm.Call) (cm.Outcome, durable.NestedToolExecutionResult, error) {
 	var result durable.NestedToolExecutionResult
-	args, ok := unmarshalToolArgs(call.Args)
-	if !ok {
-		return cm.Outcome{Message: new("tool parameters must be an object")}, result, nil
+	args := map[string]any{}
+	if len(call.Args) > 0 {
+		if err := jsonv2.Unmarshal(call.Args, &args); err != nil || args == nil {
+			return cm.Outcome{Message: new("tool parameters must be an object")}, result, nil //nolint:nilerr // script argument error is delivered to JS, not a host error
+		}
+	}
+	if !slices.ContainsFunc(i.start.Tools, func(d cm.Declaration) bool { return d.Name == call.Name }) {
+		return cm.Outcome{Message: new("tool is outside the script catalog: " + call.Name)}, result, nil
 	}
 	opts := durable.NestedCallOptions{Key: new(fmt.Sprintf("c%d", call.ID)), ArgumentsJSON: call.Args}
-	if !slices.ContainsFunc(i.start.Tools, func(d cm.Declaration) bool { return d.Name == call.Name }) {
-		for _, ns := range i.start.PendingNamespaces {
-			if strings.HasPrefix(call.Name, ns+"__") && len(ns) > len(opts.Namespace) {
-				opts.Namespace = ns
-			}
-		}
-		if opts.Namespace == "" {
-			return cm.Outcome{Message: new("tool is outside the script catalog: " + call.Name)}, result, nil
-		}
-	}
 	nested, err := i.api.ExecuteToolNoWait(ctx, call.Name, args, opts)
 	if err != nil {
 		return cm.Outcome{}, result, err
@@ -553,8 +449,7 @@ func (i *invocation) nested(ctx context.Context, call cm.Call) (cm.Outcome, dura
 	var value any = ai.ContentText(result.Output)
 	if result.HasStructuredOutput {
 		value = result.StructuredOutput
-	}
-	if len(result.Output) == 1 && !result.HasStructuredOutput {
+	} else if len(result.Output) == 1 {
 		if image, ok := result.Output[0].(ai.ImageContent); ok {
 			value = image
 		}

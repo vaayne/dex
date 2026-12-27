@@ -3,11 +3,9 @@ package sqlite_test
 import (
 	"context"
 	"errors"
-	"math"
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/durable/storage/sqlite"
@@ -106,8 +104,10 @@ func TestUserDeferredProgressIsVisibleBeforeStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	var receipts []durable.Seq
+	changes := 0
 	session, err := durable.OpenSession(ctx, store, durable.SessionOptions{
 		ObserveCommit: func(event durable.SessionCommit) { receipts = append(receipts, event.Seq) },
+		OnChange:      func() { changes++ },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -116,8 +116,8 @@ func TestUserDeferredProgressIsVisibleBeforeStorage(t *testing.T) {
 	root := durable.RootConversationID
 	doc := durable.DefineDoc(durable.DocDefinition[durable.JSONObject]{
 		Kind: "progress", Version: 1,
-		DocumentSemantics: durable.NewLatestConversationSemantics(durable.ForkInitial).DocumentSemantics,
-		Initial:           func() durable.JSONObject { return durable.JSONObject{"output": ""} },
+		History: durable.HistoryLatest, Fork: durable.ForkInitial,
+		Initial: func() durable.JSONObject { return durable.JSONObject{"output": ""} },
 	})
 	address := durable.DocumentAddress{Kind: "progress", Scope: durable.DocumentRecordScope{Kind: durable.ScopeConversation, ConversationID: root}}
 	if err := session.Commit(ctx, func(tx durable.Tx) error {
@@ -126,28 +126,18 @@ func TestUserDeferredProgressIsVisibleBeforeStorage(t *testing.T) {
 	}, durable.CommitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	watch, err := session.WatchDocument(ctx, address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watch.Close()
-
+	beforeChanges := changes
 	if err := session.Commit(ctx, func(tx durable.Tx) error {
 		value, err := durable.TxDoc(tx, doc, root)
 		if err != nil {
 			return err
 		}
 		return value.Set("output", "partial")
-	}, durable.CommitOptions{Persistence: durable.PersistDeferred, WithinMs: new(math.Inf(1))}); err != nil {
+	}, durable.CommitOptions{Persistence: durable.PersistDeferred}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case event := <-watch.Changes():
-		if event.Value["output"] != "partial" {
-			t.Fatalf("watch output = %v", event.Value["output"])
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("watch did not receive deferred progress")
+	if changes <= beforeChanges {
+		t.Fatal("deferred progress did not publish change notification")
 	}
 	live, err := session.Snapshot(ctx, address, durable.CurrentDocumentPoint)
 	if err != nil || live == nil || live.Value["output"] != "partial" {
@@ -170,10 +160,5 @@ func TestUserDeferredProgressIsVisibleBeforeStorage(t *testing.T) {
 	onDisk, err = store.Document(ctx, live.Record.ID, durable.CurrentDocumentPoint)
 	if err != nil || onDisk == nil || onDisk.Value["output"] != "partial" || !slices.Equal(receipts, []durable.Seq{2, 3, 4}) {
 		t.Fatalf("stored document = %+v, %v; receipts = %v", onDisk, err, receipts)
-	}
-	select {
-	case event := <-watch.Changes():
-		t.Fatalf("watch delivered progress again: %+v", event)
-	default:
 	}
 }

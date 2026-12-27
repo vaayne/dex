@@ -58,7 +58,7 @@ func AssistantMessage(content any, options AssistantMessageOptions) ai.Assistant
 	return message
 }
 
-type ResponseFactory func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error)
+type ResponseFactory func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error)
 type ResponseStep = any
 
 type Provider struct {
@@ -121,7 +121,7 @@ func (p *Provider) stream(ctx context.Context, model *ai.Model, t ai.TranscriptC
 		case ai.AssistantMessage:
 			response = step
 		case ResponseFactory:
-			response, err = step(t, o, model)
+			response, err = step(ctx, t, o, model)
 		default:
 			err = fmt.Errorf("faux provider has no scripted response")
 		}
@@ -158,7 +158,7 @@ func (p *Provider) stream(ctx context.Context, model *ai.Model, t ai.TranscriptC
 		}
 		partial := response
 		partial.StopReason = ai.StopReasonPending
-		_ = out.Push(ai.StartEvent{Partial: &partial})
+		_ = out.Push(ai.StreamEvent{Type: ai.EventStart, Message: &partial})
 		for _, block := range content {
 			if p.config.TokensPerSecond > 0 {
 				delay := time.NewTimer(time.Duration(float64(time.Second) / p.config.TokensPerSecond))
@@ -174,11 +174,11 @@ func (p *Provider) stream(ctx context.Context, model *ai.Model, t ai.TranscriptC
 			partial = response
 			partial.Content = slices.Clone(response.Content)
 			partial.StopReason = ai.StopReasonPending
-			if text, ok := block.(ai.TextContent); ok {
-				_ = out.Push(ai.TextDeltaEvent{ContentIndex: len(response.Content) - 1, Delta: text.Text, Partial: new(partial)})
+			if _, ok := block.(ai.TextContent); ok {
+				_ = out.Push(ai.StreamEvent{Type: ai.EventTextDelta, Message: &partial})
 			}
 		}
-		_ = out.Push(ai.DoneEvent{Reason: response.StopReason, Message: &response})
+		_ = out.Push(ai.StreamEvent{Type: ai.EventDone, Reason: response.StopReason, Message: &response})
 	}()
 	return out, nil
 }

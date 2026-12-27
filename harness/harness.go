@@ -36,7 +36,6 @@ type Harness interface {
 	GetTask(context.Context, durable.TaskID) (*durable.RawTask, error)
 	WaitForTask(context.Context, durable.TaskID) (durable.SettledTask[durable.JSONValue], error)
 	AbortTask(context.Context, durable.TaskID) (string, error)
-	Signal(context.Context, durable.TaskID, durable.AnySignalSource, string, durable.JSONValue) (durable.SignalResult, error)
 	Submission(context.Context, durable.SubmissionID) (durable.Submission, error)
 	AbortSubmission(context.Context, durable.SubmissionID, ...*durable.ConversationID) (durable.SubmissionAbortResult, error)
 	Resume()
@@ -293,27 +292,6 @@ func (h *harness) AbortTask(ctx context.Context, id durable.TaskID) (string, err
 	return status, nil
 }
 
-func (h *harness) Signal(ctx context.Context, id durable.TaskID, source durable.AnySignalSource, key string, value durable.JSONValue) (durable.SignalResult, error) {
-	result, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
-		task, err := tx.Task(id)
-		if err != nil {
-			return durable.SignalNotFound, err
-		}
-		outcome, updated := durable.DeliverSignal(task, source, key, value, h.now())
-		if updated != nil {
-			if err := tx.SaveTask(*updated); err != nil {
-				return outcome, err
-			}
-		}
-		return outcome, nil
-	})
-	if err != nil {
-		return "", err
-	}
-	sig, _ := result.(durable.SignalResult)
-	return sig, nil
-}
-
 func (h *harness) Submission(ctx context.Context, id durable.SubmissionID) (durable.Submission, error) {
 	record, err := h.store.Submission(ctx, id)
 	if err != nil || record == nil {
@@ -373,9 +351,6 @@ func (s submissionHandle) Wait(ctx context.Context) (durable.SettledSubmissionRe
 var liveTaskStatuses = []durable.TaskStatus{
 	durable.TaskPending,
 	durable.TaskRunning,
-	durable.TaskWaiting,
-	durable.TaskSleeping,
-	durable.TaskCompleting,
 }
 
 func (h *harness) scanLiveTasks(ctx context.Context) ([]durable.RawTask, error) {

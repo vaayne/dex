@@ -32,11 +32,12 @@ type InboxState struct {
 type WithdrawnInput = durable.WithdrawnInput
 
 var InboxDoc = durable.DefineDoc(durable.DocDefinition[InboxState]{
-	Kind:              "pi.inbox",
-	Version:           1,
-	DocumentSemantics: durable.NewLatestConversationSemantics(durable.ForkInitial).DocumentSemantics,
-	Initial:           func() InboxState { return InboxState{Items: []InboxItem{}} },
-	CheckpointWhenRaw: func(value durable.JSONObject, _ []durable.Op, _ durable.CheckpointInfo) bool {
+	Kind:    "pi.inbox",
+	Version: 1,
+	History: durable.HistoryLatest,
+	Fork:    durable.ForkInitial,
+	Initial: func() InboxState { return InboxState{Items: []InboxItem{}} },
+	CheckpointWhen: func(value durable.JSONObject, _ []durable.Op, _ durable.CheckpointInfo) bool {
 		items, _ := value["items"].([]any)
 		return len(items) == 0
 	},
@@ -87,7 +88,7 @@ func hasReset(items []InboxItem) bool {
 }
 
 func displayOnly(entry durable.EntryDraft) bool {
-	return entry.Model == nil && entry.Head == nil && !entry.HeadSelf && entry.Edits == nil
+	return entry.Model == nil && entry.Head == nil && !entry.HeadSelf
 }
 
 func appendInput(tx durable.Tx, id durable.ConversationID, content durable.UserInput, input *durable.InputEntry, now float64) (durable.EntryRecord, error) {

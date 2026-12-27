@@ -359,7 +359,7 @@ func TestUserQueuedInputContinuesAfterModelFailure(t *testing.T) {
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 	provider := aitest.NewProvider(aitest.Config{ProviderID: "failure-boundary", Models: []aitest.ModelDefinition{{ID: "model"}}, TokensPerSecond: 10000})
 	provider.SetResponses([]aitest.ResponseStep{
-		aitest.ResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
+		aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 			close(entered)
 			<-release
 			return aitest.AssistantMessage("", aitest.AssistantMessageOptions{StopReason: "error", ErrorMessage: "Invalid request"}), nil

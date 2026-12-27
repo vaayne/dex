@@ -203,7 +203,7 @@ func (t *transaction) AppendEntry(id ConversationID, draft EntryDraft) (EntryRec
 	}
 	entry := EntryRecord{
 		ID: EntryID(minted), ConversationID: id, Kind: draft.Kind,
-		Model: draft.Model, Data: draft.Data, Head: draft.Head, Edits: draft.Edits, ByTaskID: draft.ByTaskID,
+		Model: draft.Model, Data: draft.Data, Head: draft.Head, ByTaskID: draft.ByTaskID,
 	}
 	if draft.HeadSelf {
 		entry.Head = new(entry.ID)
@@ -371,11 +371,7 @@ func (t *transaction) CreateTask(task AnyTask, input JSONValue, options TaskOpti
 	record := RawTask{
 		ID: TaskID(id), Kind: task.Kind(), Version: task.Version(), Input: input,
 		ConversationID: conversation, Owner: ownerID, Background: options.Background,
-		AbandonOnRestart: options.AbandonOnRestart != nil && *options.AbandonOnRestart, Links: options.Links,
 		State: TaskState[JSONValue, JSONValue]{Status: TaskPending, Checkpoint: &checkpoint},
-	}
-	if options.Trace != nil && !options.Trace.Root {
-		record.Trace = options.Trace.Carrier
 	}
 	record, err = FromJSONValue[RawTask](record)
 	if err != nil {

@@ -217,7 +217,7 @@ func (a *relayOutput) tool(index int, id, name, delta string) {
 	}
 	if delta != "" {
 		a.args[pos] += delta
-		a.emit(ToolCallDeltaEvent{ContentIndex: pos, Delta: delta, Partial: a.snapshot()})
+		a.emit(EventToolCallDelta)
 	}
 }
 func (a *relayOutput) end(ctx context.Context, u *dto.Usage) error {
@@ -244,11 +244,11 @@ func (a *relayOutput) end(ctx context.Context, u *dto.Usage) error {
 		return fmt.Errorf("provider ended with finish reason %q", a.message.RawStopReason)
 	}
 	for i, b := range a.message.Content {
-		switch block := b.(type) {
+		switch b.(type) {
 		case TextContent:
-			a.emit(TextEndEvent{ContentIndex: i, Content: block.Text, Partial: a.snapshot()})
+			a.emit(EventTextEnd)
 		case ThinkingContent:
-			a.emit(ThinkingEndEvent{ContentIndex: i, Content: block.Thinking, Partial: a.snapshot()})
+			a.emit(EventThinkingEnd)
 		case ToolCall:
 			if err := a.streamWriter.args(i, a.args[i]); err != nil {
 				return err

@@ -19,9 +19,7 @@ import (
 	"github.com/aws/smithy-go/eventstream"
 )
 
-func BedrockConverseStreamAPI() ModelsStreamFunction {
-	return streamBedrock
-}
+func BedrockConverseStreamAPI() ModelsStreamFunction { return streamBedrock }
 
 func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o StreamOptions) (*AssistantMessageEventStream, error) {
 	payload := JSONObject{}
@@ -43,59 +41,7 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 	}
 	maxTokens := cmp.Or(o.MaxTokens, model.Capabilities.MaxOutputTokens, 4096)
 	if model.ProviderMeta.Reasoning {
-		lowerID := strings.ToLower(model.ID)
-		isClaude := strings.Contains(lowerID, "claude")
-		isGPT := strings.Contains(lowerID, "gpt-")
-		switch {
-		case !isClaude && !isGPT:
-			// Other model families (e.g. Kimi K3, GLM, Nova, Grok): only forward a flat
-			// reasoning_effort when explicitly defined in ThinkingLevelMap (including "off").
-			level := ModelThinkingLevel(o.Thinking)
-			if level == "" {
-				level = ThinkingOff
-			}
-			if mapped, defined := model.ThinkingLevelMap[level]; defined && mapped != nil && *mapped != "" {
-				payload["additionalModelRequestFields"] = JSONObject{
-					"reasoning_effort": *mapped,
-				}
-			}
-		case o.Thinking == "" || o.Thinking == ThinkingLevel(ThinkingOff):
-			// Claude and OpenAI GPT / GPT-OSS omit additionalModelRequestFields when thinking is off/unset.
-		case isClaude:
-			if mapped, ok := resolveMappedThinking(model, o.Thinking); ok {
-				budget, adjustedMax := anthropicThinkingBudget(ThinkingLevel(mapped), maxTokens)
-				if budget > 0 {
-					if o.MaxTokens > 0 || adjustedMax != maxTokens {
-						config["maxTokens"] = adjustedMax
-					}
-					payload["additionalModelRequestFields"] = JSONObject{
-						"thinking": JSONObject{"type": "enabled", "budget_tokens": budget},
-					}
-				}
-			}
-		case strings.Contains(lowerID, "gpt-oss"):
-			if effort := bedrockGPTOssEffort(o.Thinking); effort != "" {
-				payload["additionalModelRequestFields"] = JSONObject{
-					"reasoning_effort": effort,
-				}
-			}
-		default:
-			// OpenAI GPT models (GPT-5.x, GPT-6): prefer explicit ThinkingLevelMap entry,
-			// otherwise convert via bedrockOpenAIEffort (e.g. minimal -> low).
-			var effort string
-			if mapped, defined := model.ThinkingLevelMap[ModelThinkingLevel(o.Thinking)]; defined {
-				if mapped != nil {
-					effort = *mapped
-				}
-			} else {
-				effort = bedrockOpenAIEffort(o.Thinking)
-			}
-			if effort != "" {
-				payload["additionalModelRequestFields"] = JSONObject{
-					"reasoning": JSONObject{"effort": effort},
-				}
-			}
-		}
+		applyBedrockReasoning(payload, config, model, o, maxTokens)
 	}
 	if len(config) > 0 {
 		payload["inferenceConfig"] = config
@@ -139,8 +85,7 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 	base := "https://bedrock-runtime." + region + ".amazonaws.com"
 	if strings.TrimSpace(model.ProviderMeta.BaseURL) != "" {
 		var err error
-		base, err = resolveEndpointBaseURL(model, o, "", "")
-		if err != nil {
+		if base, err = resolveEndpointBaseURL(model, o, "", ""); err != nil {
 			return nil, err
 		}
 	}
@@ -149,8 +94,7 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 		return nil, err
 	}
 	headers := map[string]string{}
-	bearer := cmp.Or(o.BearerToken, o.APIKey, o.Env["AWS_BEARER_TOKEN_BEDROCK"])
-	if bearer != "" && bearer != "none" {
+	if bearer := cmp.Or(o.BearerToken, o.APIKey, o.Env["AWS_BEARER_TOKEN_BEDROCK"]); bearer != "" && bearer != "none" {
 		headers["Authorization"] = "Bearer " + bearer
 	}
 	request, err := providerRequest(ctx, model, o, endpoint, "application/vnd.amazon.eventstream", payload, headers)
@@ -175,7 +119,45 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 	return consumeProvider(ctx, model, o, request, readBedrock), nil
 }
 
-func bedrockOpenAIEffort(level ThinkingLevel) string {
+func applyBedrockReasoning(payload, config JSONObject, model *Model, o StreamOptions, maxTokens int) {
+	lowerID := strings.ToLower(model.ID)
+	isClaude, isGPT := strings.Contains(lowerID, "claude"), strings.Contains(lowerID, "gpt-")
+	switch {
+	case !isClaude && !isGPT:
+		level := cmp.Or(ModelThinkingLevel(o.Thinking), ThinkingOff)
+		if mapped, defined := model.ThinkingLevelMap[level]; defined && mapped != nil && *mapped != "" {
+			payload["additionalModelRequestFields"] = JSONObject{"reasoning_effort": *mapped}
+		}
+	case o.Thinking == "" || o.Thinking == ThinkingLevel(ThinkingOff):
+	case isClaude:
+		if mapped, ok := resolveMappedThinking(model, o.Thinking); ok {
+			if budget, adjustedMax := anthropicThinkingBudget(ThinkingLevel(mapped), maxTokens); budget > 0 {
+				if o.MaxTokens > 0 || adjustedMax != maxTokens {
+					config["maxTokens"] = adjustedMax
+				}
+				payload["additionalModelRequestFields"] = JSONObject{"thinking": JSONObject{"type": "enabled", "budget_tokens": budget}}
+			}
+		}
+	case strings.Contains(lowerID, "gpt-oss"):
+		if effort := bedrockEffort(o.Thinking, true); effort != "" {
+			payload["additionalModelRequestFields"] = JSONObject{"reasoning_effort": effort}
+		}
+	default:
+		var effort string
+		if mapped, defined := model.ThinkingLevelMap[ModelThinkingLevel(o.Thinking)]; defined {
+			if mapped != nil {
+				effort = *mapped
+			}
+		} else {
+			effort = bedrockEffort(o.Thinking, false)
+		}
+		if effort != "" {
+			payload["additionalModelRequestFields"] = JSONObject{"reasoning": JSONObject{"effort": effort}}
+		}
+	}
+}
+
+func bedrockEffort(level ThinkingLevel, capHigh bool) string {
 	switch level {
 	case ThinkingLevelMinimal, ThinkingLevelLow:
 		return "low"
@@ -183,23 +165,11 @@ func bedrockOpenAIEffort(level ThinkingLevel) string {
 		return "medium"
 	case ThinkingLevelHigh:
 		return "high"
-	case ThinkingLevelXHigh:
-		return "xhigh"
-	case ThinkingLevelMax:
-		return "max"
-	default:
-		return ""
-	}
-}
-
-func bedrockGPTOssEffort(level ThinkingLevel) string {
-	switch level {
-	case ThinkingLevelMinimal, ThinkingLevelLow:
-		return "low"
-	case ThinkingLevelMedium:
-		return "medium"
-	case ThinkingLevelHigh, ThinkingLevelXHigh, ThinkingLevelMax:
-		return "high"
+	case ThinkingLevelXHigh, ThinkingLevelMax:
+		if capHigh {
+			return "high"
+		}
+		return string(level)
 	default:
 		return ""
 	}
@@ -296,9 +266,9 @@ func readBedrock(reader io.Reader, w *streamWriter) error {
 				if err := w.thinking(item.index, delta.Reasoning.Text); err != nil {
 					return err
 				}
-				if block, ok := w.message.Content[item.index].(ThinkingContent); ok {
-					block.ThinkingSignature += delta.Reasoning.Signature
-					w.message.Content[item.index] = block
+				if b, ok := w.message.Content[item.index].(ThinkingContent); ok {
+					b.ThinkingSignature += delta.Reasoning.Signature
+					w.message.Content[item.index] = b
 				}
 			case delta.ToolUse != nil:
 				if !found || !item.tool {
@@ -306,7 +276,7 @@ func readBedrock(reader io.Reader, w *streamWriter) error {
 				}
 				item.args += delta.ToolUse.Input
 				blocks[id] = item
-				w.emit(ToolCallDeltaEvent{ContentIndex: item.index, Delta: delta.ToolUse.Input, Partial: w.snapshot()})
+				w.emit(EventToolCallDelta)
 			}
 		case eventstream.StringValue("contentBlockStop"):
 			if item, ok := blocks[id]; ok && item.tool {
@@ -325,8 +295,8 @@ func readBedrock(reader io.Reader, w *streamWriter) error {
 				w.finish(StopReasonStop)
 			}
 		case eventstream.StringValue("metadata"):
-			usage := payload.Usage
-			w.message.Usage = Usage{Input: usage.Input, Output: usage.Output, TotalTokens: usage.Total, CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite}
+			u := payload.Usage
+			w.message.Usage = Usage{Input: u.Input, Output: u.Output, TotalTokens: u.Total, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
 		}
 	}
 }

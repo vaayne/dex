@@ -43,7 +43,7 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 	busyRelease, dreamRelease := make(chan struct{}), make(chan struct{})
 	var dreams atomic.Int64
 	faux := aitest.NewProvider(aitest.Config{ProviderID: "dream-fixture", Models: []aitest.ModelDefinition{{ID: "echo"}}})
-	step := aitest.ResponseFactory(func(request ai.TranscriptContext, options ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
+	step := aitest.ResponseFactory(func(ctx context.Context, request ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 		var text string
 		for _, message := range request.Messages() {
 			if user, ok := message.(ai.UserMessage); ok {
@@ -62,8 +62,8 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 		if gate != nil {
 			select {
 			case <-gate:
-			case <-options.Signal.Done():
-				return ai.AssistantMessage{}, context.Cause(options.Signal)
+			case <-ctx.Done():
+				return ai.AssistantMessage{}, context.Cause(ctx)
 			}
 		}
 		return aitest.AssistantMessage("consolidated", aitest.AssistantMessageOptions{}), nil

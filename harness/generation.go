@@ -90,7 +90,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if live == nil || live.Run == nil || live.Run.TaskID != task.ID {
 			return h.settleTask(ctx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeOrphaned})
 		}
-		agent, _, err := h.agent(ctx, c.id)
+		agent, err := h.agent(ctx, c.id)
 		if err != nil {
 			return err
 		}
@@ -199,7 +199,7 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 		if message == nil {
 			return fmt.Errorf("model returned no result")
 		}
-		if message.StopReason == ai.StopReasonError || message.StopReason == ai.StopReasonAborted || message.StopReason == ai.StopReasonDeferred {
+		if message.StopReason == ai.StopReasonError || message.StopReason == ai.StopReasonAborted {
 			if message.StopReason == ai.StopReasonError {
 				policy := h.settings().Retry
 				if policy.Enabled && checkpoint.Attempt <= policy.MaxRetries && isRetryableModelError(message) {
@@ -355,12 +355,8 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(*timeout)*time.Millisecond)
 		defer cancel()
 	}
-	headers := make(ai.ProviderHeaders, len(settings.Stream.Headers))
-	for key, value := range settings.Stream.Headers {
-		headers[key] = new(value)
-	}
 	stream := h.options.Models.StreamSimple(ctx, model, request, ai.StreamOptions{
-		Thinking: ai.ThinkingLevel(agent.ThinkingLevel), Headers: headers,
+		Thinking: ai.ThinkingLevel(agent.ThinkingLevel), Headers: settings.Stream.Headers,
 	})
 	last := time.Now()
 	interval := time.Duration(max(100, settings.Progress.PartialIntervalMs)) * time.Millisecond
@@ -385,7 +381,7 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 		}
 	}()
 	events := stream.Events(ctx)
-	nextEvent := make(chan ai.AssistantMessageEvent, 1)
+	nextEvent := make(chan ai.StreamEvent, 1)
 	go func() {
 		defer close(nextEvent)
 		for event := range events {
@@ -406,36 +402,12 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 				}
 				return stream.ResultContext(ctx)
 			}
-			var message *ai.AssistantMessage
-			immediate := false
-			switch event := event.(type) {
-			case ai.StartEvent:
-				message = event.Partial
-			case ai.TextStartEvent:
-				message = event.Partial
-			case ai.TextDeltaEvent:
-				message = event.Partial
-			case ai.TextEndEvent:
-				message = event.Partial
-			case ai.ThinkingStartEvent:
-				message = event.Partial
-			case ai.ThinkingDeltaEvent:
-				message = event.Partial
-			case ai.ThinkingEndEvent:
-				message = event.Partial
-			case ai.ToolCallStartEvent:
-				message, immediate = event.Partial, true
-			case ai.ToolCallDeltaEvent:
-				message = event.Partial
-			case ai.ToolCallEndEvent:
-				message, immediate = event.Partial, true
-			case ai.DoneEvent:
-				result = event.Message
-				pending = nil
-			case ai.ErrorEvent:
-				result = event.Error
-				pending = nil
+			if event.Type == ai.EventDone || event.Type == ai.EventError {
+				result, pending = event.Message, nil
+				continue
 			}
+			message := event.Message
+			immediate := event.Type == ai.EventToolCallStart || event.Type == ai.EventToolCallEnd
 			if message != nil && len(message.Content) > 0 {
 				if immediate || time.Since(last) >= interval {
 					if timer != nil {
@@ -533,14 +505,7 @@ func validateToolCallIDs(message *ai.AssistantMessage) error {
 	return nil
 }
 
-func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, agent durable.Agent, message *ai.AssistantMessage, tools []ai.ToolSchema) (bool, generationCheckpoint, error) {
-	if message.StopReason == ai.StopReasonToolUse {
-		if err := validateToolCallIDs(message); err != nil {
-			return true, generationCheckpoint{}, h.endGeneration(ctx, task, 0, RunModelError, err.Error())
-		}
-	}
-	var nextCheckpoint generationCheckpoint
-	settled := true
+func (h *harness) commitLiveRun(ctx context.Context, task durable.RawTask, fn func(durable.Tx, *durable.RawTask, *delta.Object, LiveState) error) error {
 	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
 		current, err := tx.Task(task.ID)
 		if err != nil {
@@ -548,10 +513,6 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 		}
 		if current.AbortRequested {
 			return nil, context.Canceled
-		}
-		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
-		if err != nil {
-			return nil, err
 		}
 		live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
 		if err != nil {
@@ -564,11 +525,29 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 		if state.Run == nil || state.Run.TaskID != task.ID {
 			return nil, fmt.Errorf("generation %d no longer owns its conversation", task.ID)
 		}
+		return nil, fn(tx, current, live, state)
+	})
+	return err
+}
+
+func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, agent durable.Agent, message *ai.AssistantMessage, tools []ai.ToolSchema) (bool, generationCheckpoint, error) {
+	if message.StopReason == ai.StopReasonToolUse {
+		if err := validateToolCallIDs(message); err != nil {
+			return true, generationCheckpoint{}, h.endGeneration(ctx, task, 0, RunModelError, err.Error())
+		}
+	}
+	var nextCheckpoint generationCheckpoint
+	settled := true
+	err := h.commitLiveRun(ctx, task, func(tx durable.Tx, current *durable.RawTask, live *delta.Object, state LiveState) error {
+		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
+		if err != nil {
+			return err
+		}
 		entry, err := tx.AppendEntry(task.ConversationID, durable.EntryDraft{
 			Kind: durable.AssistantEntry.Kind, Model: []ai.Message{*message}, ByTaskID: &task.ID,
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		var calls []ai.ToolCall
 		if message.StopReason == ai.StopReasonToolUse {
@@ -579,7 +558,7 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 			}
 		}
 		if len(calls) == 0 {
-			return nil, h.settleGeneration(tx, current, live, next, state, entry.ID, "", "")
+			return h.settleGeneration(tx, current, live, next, state, entry.ID, "", "")
 		}
 		sequential := h.settings().ToolExecution == durable.ToolSequential
 		if !sequential {
@@ -601,77 +580,49 @@ func (h *harness) commitAssistant(ctx context.Context, task durable.RawTask, age
 		for idx, call := range calls {
 			offered := slices.ContainsFunc(tools, func(tool ai.ToolSchema) bool { return tool.Name == call.Name })
 			if sequential && idx > 0 {
-				pending = append(pending, pendingToolCall{
-					Assistant: entry.ID,
-					CallID:    call.ID,
-					Name:      call.Name,
-					Unoffered: !offered,
-				})
+				pending = append(pending, pendingToolCall{Assistant: entry.ID, CallID: call.ID, Name: call.Name, Unoffered: !offered})
 				slots = append(slots, ToolSlot{CallID: call.ID, Name: call.Name, Status: ToolSlotPending, Unoffered: !offered})
 				continue
 			}
-			input := toolInput{Kind: "model", Assistant: entry.ID, CallID: call.ID, Unoffered: !offered}
-			id, err := createToolTask(tx, task.ConversationID, task.ID, input)
+			id, err := createToolTask(tx, task.ConversationID, task.ID, toolInput{Kind: "model", Assistant: entry.ID, CallID: call.ID, Unoffered: !offered})
 			if err != nil {
-				return nil, err
+				return err
 			}
 			round = append(round, id)
-			slots = append(slots, ToolSlot{CallID: call.ID, Name: call.Name, Status: ToolSlotPending,
-				TaskID: new(id), Unoffered: !offered})
+			slots = append(slots, ToolSlot{CallID: call.ID, Name: call.Name, Status: ToolSlotPending, TaskID: new(id), Unoffered: !offered})
 		}
 		settled = false
 		state.Run.Turns++
 		if err := setObject(live, "run", state.Run); err != nil {
-			return nil, err
+			return err
 		}
 		if err := setObject(live, "tools", slots); err != nil {
-			return nil, err
+			return err
 		}
 		if err := live.Delete("generation"); err != nil {
-			return nil, err
+			return err
 		}
 		nextCheckpoint = generationCheckpoint{Phase: "tools", Round: round, Pending: pending, Attempt: 1}
-		return nil, saveCheckpoint(tx, current, nextCheckpoint)
+		return saveCheckpoint(tx, current, nextCheckpoint)
 	})
 	return settled, nextCheckpoint, err
 }
 
 func (h *harness) releaseNextPendingTool(ctx context.Context, task durable.RawTask, checkpoint generationCheckpoint, addedTools []string) (generationCheckpoint, error) {
 	var nextCheckpoint generationCheckpoint
-	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
-		current, err := tx.Task(task.ID)
-		if err != nil {
-			return nil, err
-		}
-		if current.AbortRequested {
-			return nil, context.Canceled
-		}
+	err := h.commitLiveRun(ctx, task, func(tx durable.Tx, current *durable.RawTask, live *delta.Object, state LiveState) error {
 		if len(addedTools) > 0 {
 			if err := addModelTools(tx, task.ConversationID, addedTools); err != nil {
-				return nil, err
+				return err
 			}
-		}
-		live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
-		if err != nil {
-			return nil, err
-		}
-		state, err := durable.DecodeDoc[LiveState](live.Snapshot())
-		if err != nil {
-			return nil, err
-		}
-		if state.Run == nil || state.Run.TaskID != task.ID {
-			return nil, fmt.Errorf("generation %d no longer owns its conversation", task.ID)
 		}
 		nextCall := checkpoint.Pending[0]
 		rest := append([]pendingToolCall(nil), checkpoint.Pending[1:]...)
 		id, err := createToolTask(tx, task.ConversationID, task.ID, toolInput{
-			Kind:      "model",
-			Assistant: nextCall.Assistant,
-			CallID:    nextCall.CallID,
-			Unoffered: nextCall.Unoffered,
+			Kind: "model", Assistant: nextCall.Assistant, CallID: nextCall.CallID, Unoffered: nextCall.Unoffered,
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for i := range state.Tools {
 			if state.Tools[i].CallID == nextCall.CallID && state.Tools[i].TaskID == nil {
@@ -680,67 +631,43 @@ func (h *harness) releaseNextPendingTool(ctx context.Context, task durable.RawTa
 			}
 		}
 		if err := setObject(live, "tools", state.Tools); err != nil {
-			return nil, err
+			return err
 		}
-		nextCheckpoint = generationCheckpoint{
-			Phase:   "tools",
-			Round:   []durable.TaskID{id},
-			Pending: rest,
-			Attempt: 1,
-		}
-		return nil, saveCheckpoint(tx, current, nextCheckpoint)
+		nextCheckpoint = generationCheckpoint{Phase: "tools", Round: []durable.TaskID{id}, Pending: rest, Attempt: 1}
+		return saveCheckpoint(tx, current, nextCheckpoint)
 	})
 	return nextCheckpoint, err
 }
 
 func (h *harness) advanceGeneration(ctx context.Context, task durable.RawTask, boundaryInputs bool, addedTools []string) error {
-	_, err := h.commit(ctx, func(tx durable.Tx) (any, error) {
-		current, err := tx.Task(task.ID)
-		if err != nil {
-			return nil, err
-		}
-		if current.AbortRequested {
-			return nil, context.Canceled
-		}
+	return h.commitLiveRun(ctx, task, func(tx durable.Tx, current *durable.RawTask, live *delta.Object, state LiveState) error {
 		if len(addedTools) > 0 {
 			if err := addModelTools(tx, task.ConversationID, addedTools); err != nil {
-				return nil, err
+				return err
 			}
 		}
 		next, err := prepareBoundary(tx, task.ConversationID, h.queueModes())
 		if err != nil {
-			return nil, err
-		}
-		live, err := durable.TxDoc(tx, LiveDoc, task.ConversationID)
-		if err != nil {
-			return nil, err
-		}
-		state, err := durable.DecodeDoc[LiveState](live.Snapshot())
-		if err != nil {
-			return nil, err
-		}
-		if state.Run == nil || state.Run.TaskID != task.ID {
-			return nil, fmt.Errorf("generation %d no longer owns its conversation", task.ID)
+			return err
 		}
 		if boundaryInputs {
 			if hasResetItems(next) {
-				return nil, h.settleGeneration(tx, current, live, next, state, 0, RunReset, "")
+				return h.settleGeneration(tx, current, live, next, state, 0, RunReset, "")
 			}
 			placed, err := next.apply(tx, false, now())
 			if err != nil {
-				return nil, err
+				return err
 			}
 			state.Run.Inputs = append(state.Run.Inputs, placed.inputs...)
 			if err := setObject(live, "run", state.Run); err != nil {
-				return nil, err
+				return err
 			}
 		}
 		if err := live.Delete("tools"); err != nil {
-			return nil, err
+			return err
 		}
-		return nil, saveCheckpoint(tx, current, generationCheckpoint{Phase: "prepare", Attempt: 1})
+		return saveCheckpoint(tx, current, generationCheckpoint{Phase: "prepare", Attempt: 1})
 	})
-	return err
 }
 
 func hasResetItems(next boundary) bool {

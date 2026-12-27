@@ -61,8 +61,7 @@ type ProviderMetadata struct {
 	API        API
 	BaseURL    string
 	Headers    map[string]string
-
-	Reasoning bool
+	Reasoning  bool
 }
 type ModelCapabilities struct {
 	ContextWindow   int
@@ -81,6 +80,7 @@ type Model struct {
 }
 
 func (m *Model) ProviderID() string { return m.ProviderMeta.ProviderID }
+
 func GetSupportedThinkingLevels(m *Model) []ModelThinkingLevel {
 	if m == nil || !m.ProviderMeta.Reasoning {
 		return []ModelThinkingLevel{ThinkingOff}
@@ -99,22 +99,7 @@ func GetSupportedThinkingLevels(m *Model) []ModelThinkingLevel {
 	}
 	return out
 }
-func ClampThinkingLevel(m *Model, level ModelThinkingLevel) ModelThinkingLevel {
-	levels := GetSupportedThinkingLevels(m)
-	all := []ModelThinkingLevel{ThinkingOff, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax}
-	wanted := slices.Index(all, level)
-	for _, candidate := range slices.Backward(levels) {
-		if slices.Index(all, candidate) <= wanted {
-			return candidate
-		}
-	}
-	if len(levels) > 0 {
-		return levels[0]
-	}
-	return ThinkingOff
-}
 
-type ProviderHeaders = map[string]*string
 type ProviderResponse struct {
 	Status  int               `json:"status"`
 	Headers map[string]string `json:"headers"`
@@ -122,8 +107,7 @@ type ProviderResponse struct {
 type StreamOptions struct {
 	complete    bool
 	APIKey      string
-	Signal      context.Context
-	Headers     ProviderHeaders
+	Headers     map[string]string
 	Env         map[string]string
 	Fetch       *http.Client
 	Thinking    ThinkingLevel
@@ -133,6 +117,7 @@ type StreamOptions struct {
 	OnResponse  func(context.Context, ProviderResponse, *Model) error
 }
 type ModelsStreamFunction func(context.Context, *Model, TranscriptContext, StreamOptions) (*AssistantMessageEventStream, error)
+
 type ModelsProvider struct {
 	ID, Name, BaseURL string
 	Auth              func() *AuthResult
@@ -166,8 +151,8 @@ func (p *ModelsProvider) SetModels(models []*Model) {
 		prepared = append(prepared, &model)
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.models = prepared
+	p.mu.Unlock()
 }
 
 func (p *ModelsProvider) GetModels() []*Model {
@@ -187,23 +172,27 @@ type Models struct {
 }
 
 func CreateModels() *Models { return &Models{providers: make(map[string]*ModelsProvider)} }
+
 func (m *Models) SetProvider(p *ModelsProvider) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if !m.closed {
 		m.providers[p.ID] = p
 	}
+	m.mu.Unlock()
 }
+
 func (m *Models) DeleteProvider(id string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	delete(m.providers, id)
+	m.mu.Unlock()
 }
+
 func (m *Models) GetProvider(id string) *ModelsProvider {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.providers[id]
 }
+
 func (m *Models) GetProviders() []*ModelsProvider {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -211,6 +200,7 @@ func (m *Models) GetProviders() []*ModelsProvider {
 	slices.SortFunc(out, func(a, b *ModelsProvider) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
+
 func (m *Models) GetModel(provider, id string) *Model {
 	p := m.GetProvider(provider)
 	if p == nil {
@@ -225,6 +215,7 @@ func (m *Models) GetModel(provider, id string) *Model {
 	}
 	return nil
 }
+
 func (m *Models) GetAvailable(ctx context.Context) ([]*Model, error) {
 	var models []*Model
 	for _, p := range m.GetProviders() {
@@ -237,34 +228,33 @@ func (m *Models) GetAvailable(ctx context.Context) ([]*Model, error) {
 	}
 	return models, nil
 }
+
 func (m *Models) Close() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.closed = true
+	m.mu.Unlock()
 }
-func resultWithContext(ctx context.Context, model *Model, stream *AssistantMessageEventStream) *AssistantMessage {
-	msg, err := stream.ResultContext(ctx)
+
+func (m *Models) CompleteSimple(ctx context.Context, model *Model, request Context, options ...StreamOptions) *AssistantMessage {
+	msg, err := m.stream(ctx, model, request, true, options).ResultContext(ctx)
 	if err != nil {
-		m := ResponseMessage(model)
-		m.StopReason = StopReasonAborted
-		m.ErrorMessage = err.Error()
-		return m
+		aborted := ResponseMessage(model)
+		aborted.StopReason, aborted.ErrorMessage = StopReasonAborted, err.Error()
+		return aborted
 	}
 	return msg
 }
-func (m *Models) CompleteSimple(ctx context.Context, model *Model, request Context, options ...StreamOptions) *AssistantMessage {
-	return resultWithContext(ctx, model, m.stream(ctx, model, request, true, options))
-}
+
 func (m *Models) StreamSimple(ctx context.Context, model *Model, request Context, options ...StreamOptions) *AssistantMessageEventStream {
 	return m.stream(ctx, model, request, false, options)
 }
+
 func (m *Models) stream(ctx context.Context, model *Model, request Context, complete bool, options []StreamOptions) *AssistantMessageEventStream {
 	var o StreamOptions
 	if len(options) > 0 {
 		o = options[0]
 	}
 	o.complete = complete
-	o.Signal = ctx
 	if err := ctx.Err(); err != nil {
 		return failedStream(ctx, model, err)
 	}
@@ -287,16 +277,16 @@ func (m *Models) stream(ctx context.Context, model *Model, request Context, comp
 			o.Env = env
 		}
 	}
-	stream := p.StreamSimple
-	if stream == nil {
+	if p.StreamSimple == nil {
 		return failedStream(ctx, model, fmt.Errorf("unsupported API %q", model.ProviderMeta.API))
 	}
-	result, err := stream(ctx, model, NormalizeContext(request), o)
+	result, err := p.StreamSimple(ctx, model, NormalizeContext(request), o)
 	if err != nil {
 		return failedStream(ctx, model, err)
 	}
 	return result
 }
+
 func ResponseMessage(model *Model) *AssistantMessage {
 	m := &AssistantMessage{Content: []AssistantContentBlock{}, StopReason: StopReasonPending, Timestamp: time.Now().UnixMilli()}
 	if model != nil {
@@ -304,27 +294,19 @@ func ResponseMessage(model *Model) *AssistantMessage {
 	}
 	return m
 }
+
 func failedStream(ctx context.Context, model *Model, err error) *AssistantMessageEventStream {
 	out := NewAssistantMessageEventStream()
 	FailResponse(ctx, out, ResponseMessage(model), err)
 	return out
 }
+
 func FailResponse(ctx context.Context, out *AssistantMessageEventStream, m *AssistantMessage, err error) {
 	m.StopReason, m.ErrorMessage = StopReasonError, err.Error()
 	if ctx.Err() != nil {
 		m.StopReason, m.ErrorMessage = StopReasonAborted, "Request was aborted"
 	}
-	_ = out.Push(ErrorEvent{Reason: m.StopReason, Error: m})
-}
-
-func (m *Models) FetchDeferred(ctx context.Context, model *Model, handle DeferredHandle, _ ...DeferredFetchOptions) *AssistantMessage {
-	return resultWithContext(ctx, model, failedStream(ctx, model, fmt.Errorf("provider %q has no deferred fetch for %q", handle.Provider, handle.ID)))
-}
-func (m *Models) CancelDeferred(ctx context.Context, _ *Model, handle DeferredHandle, _ ...DeferredCancelOptions) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return fmt.Errorf("provider %q has no deferred cancellation for %q", handle.Provider, handle.ID)
+	_ = out.Push(StreamEvent{Type: EventError, Reason: m.StopReason, Message: m})
 }
 
 func IsContextOverflow(message AssistantMessage, contextWindow int) bool {

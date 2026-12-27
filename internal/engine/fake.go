@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"html"
@@ -23,7 +24,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 		aitest.ModelDefinition{ID: "window"},
 		aitest.ModelDefinition{ID: "window-small", ContextWindow: 36000},
 	)
-	reply := aitest.ResponseFactory(func(t ai.TranscriptContext, o ai.StreamOptions, m *ai.Model) (ai.AssistantMessage, error) {
+	reply := aitest.ResponseFactory(func(_ context.Context, t ai.TranscriptContext, o ai.StreamOptions, m *ai.Model) (ai.AssistantMessage, error) {
 		text := trimInputSuffixes(lastUserText(t), inputSuffixes)
 		var last ai.Message
 		for _, message := range t.Messages() {

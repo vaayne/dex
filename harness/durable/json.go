@@ -17,6 +17,7 @@ func ToJSONValue(value any) (JSONValue, error) {
 	err = json.Unmarshal(data, &result)
 	return result, err
 }
+
 func FromJSONValue[T any](value JSONValue) (T, error) {
 	var result T
 	data, err := json.Marshal(value)
@@ -24,57 +25,6 @@ func FromJSONValue[T any](value JSONValue) (T, error) {
 		err = json.Unmarshal(data, &result)
 	}
 	return result, err
-}
-
-func (record *EntryRecord) UnmarshalJSON(data []byte) error {
-	type plain EntryRecord
-	var wire struct {
-		plain
-		Model []jsontext.Value `json:"model"`
-	}
-	if err := json.Unmarshal(data, &wire); err != nil {
-		return err
-	}
-	messages, err := decodeMessages(wire.Model)
-	if err != nil {
-		return err
-	}
-	*record = EntryRecord(wire.plain)
-	record.Model = messages
-	return nil
-}
-
-func (edit *ContextEdit) UnmarshalJSON(data []byte) error {
-	type plain ContextEdit
-	var wire struct {
-		plain
-		Messages []jsontext.Value `json:"messages"`
-	}
-	if err := json.Unmarshal(data, &wire); err != nil {
-		return err
-	}
-	messages, err := decodeMessages(wire.Messages)
-	if err != nil {
-		return err
-	}
-	*edit = ContextEdit(wire.plain)
-	edit.Messages = messages
-	return nil
-}
-
-func decodeMessages(raw []jsontext.Value) ([]ai.Message, error) {
-	if raw == nil {
-		return nil, nil
-	}
-	result := make([]ai.Message, 0, len(raw))
-	for _, data := range raw {
-		message, err := ai.DecodeMessage(data)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, message)
-	}
-	return result, nil
 }
 
 func ToJSONObject(value any) (JSONObject, error) {
@@ -95,6 +45,39 @@ func DecodeUserContent(value JSONValue) (UserInput, error) {
 		return nil, err
 	}
 	return ai.DecodeUserContent(data)
+}
+
+func decodeMessages(raw []jsontext.Value) ([]ai.Message, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	result := make([]ai.Message, 0, len(raw))
+	for _, data := range raw {
+		message, err := ai.DecodeMessage(data)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, message)
+	}
+	return result, nil
+}
+
+func (record *EntryRecord) UnmarshalJSON(data []byte) error {
+	type plain EntryRecord
+	var wire struct {
+		plain
+		Model []jsontext.Value `json:"model"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	messages, err := decodeMessages(wire.Model)
+	if err != nil {
+		return err
+	}
+	*record = EntryRecord(wire.plain)
+	record.Model = messages
+	return nil
 }
 
 func (draft *EntryDraft) UnmarshalJSON(data []byte) error {

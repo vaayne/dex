@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"iter"
 	"maps"
@@ -11,11 +10,33 @@ import (
 )
 
 type AssistantEventType string
-type AssistantMessageEvent interface{ EventType() AssistantEventType }
+
+const (
+	EventStart         AssistantEventType = "start"
+	EventTextStart     AssistantEventType = "text_start"
+	EventTextDelta     AssistantEventType = "text_delta"
+	EventTextEnd       AssistantEventType = "text_end"
+	EventThinkingStart AssistantEventType = "thinking_start"
+	EventThinkingDelta AssistantEventType = "thinking_delta"
+	EventThinkingEnd   AssistantEventType = "thinking_end"
+	EventToolCallStart AssistantEventType = "toolcall_start"
+	EventToolCallDelta AssistantEventType = "toolcall_delta"
+	EventToolCallEnd   AssistantEventType = "toolcall_end"
+	EventDone          AssistantEventType = "done"
+	EventError         AssistantEventType = "error"
+)
+
+type StreamEvent struct {
+	Type    AssistantEventType
+	Reason  StopReason
+	Message *AssistantMessage
+}
+
+func (e StreamEvent) EventType() AssistantEventType { return e.Type }
 
 type AssistantMessageEventStream struct {
 	mu      sync.Mutex
-	queue   []AssistantMessageEvent
+	queue   []StreamEvent
 	changed chan struct{}
 	started time.Time
 	ended   bool
@@ -25,62 +46,25 @@ type AssistantMessageEventStream struct {
 func NewAssistantMessageEventStream() *AssistantMessageEventStream {
 	return &AssistantMessageEventStream{changed: make(chan struct{})}
 }
-func (s *AssistantMessageEventStream) Push(event AssistantMessageEvent) error {
+
+func (s *AssistantMessageEventStream) Push(event StreamEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended {
 		return fmt.Errorf("assistant stream has ended")
 	}
-	if s.started.IsZero() {
-		switch event.(type) {
-		case StartEvent, ErrorEvent:
-		default:
-			return fmt.Errorf("assistant stream has not started")
-		}
+	if s.started.IsZero() && event.Type != EventStart && event.Type != EventError {
+		return fmt.Errorf("assistant stream has not started")
 	}
-	switch e := event.(type) {
-	case StartEvent:
+	if event.Type == EventStart {
 		if !s.started.IsZero() {
 			return fmt.Errorf("assistant stream already started")
 		}
 		s.started = time.Now()
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case TextStartEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case TextDeltaEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case TextEndEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case ThinkingStartEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case ThinkingDeltaEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case ThinkingEndEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case ToolCallStartEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case ToolCallDeltaEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case ToolCallEndEvent:
-		e.Partial = cloneAssistantMessage(e.Partial)
-		event = e
-	case ErrorEvent:
-		e.Error = cloneAssistantMessage(e.Error)
-		s.finish(e.Error)
-		event = e
-	case DoneEvent:
-		e.Message = cloneAssistantMessage(e.Message)
-		s.finish(e.Message)
-		event = e
+	}
+	event.Message = cloneAssistantMessage(event.Message)
+	if event.Type == EventDone || event.Type == EventError {
+		s.finish(event.Message)
 	}
 	s.queue = append(s.queue, event)
 	s.notify()
@@ -93,33 +77,33 @@ func cloneAssistantMessage(msg *AssistantMessage) *AssistantMessage {
 	}
 	cp := *msg
 	if msg.DurationMs != nil {
-		d := *msg.DurationMs
-		cp.DurationMs = &d
+		cp.DurationMs = new(*msg.DurationMs)
 	}
 	if len(msg.Content) > 0 {
 		cp.Content = make([]AssistantContentBlock, len(msg.Content))
 		for i, block := range msg.Content {
-			switch b := block.(type) {
-			case ToolCall:
-				b.Arguments = maps.Clone(b.Arguments)
-				cp.Content[i] = b
-			default:
-				cp.Content[i] = block
+			if call, ok := block.(ToolCall); ok {
+				call.Arguments = maps.Clone(call.Arguments)
+				block = call
 			}
+			cp.Content[i] = block
 		}
 	}
 	return &cp
 }
+
 func (s *AssistantMessageEventStream) finish(result *AssistantMessage) {
 	if result != nil && !s.started.IsZero() && result.DurationMs == nil {
 		result.DurationMs = new(time.Since(s.started).Milliseconds())
 	}
 	s.result, s.ended = result, true
 }
+
 func (s *AssistantMessageEventStream) notify() {
 	close(s.changed)
 	s.changed = make(chan struct{})
 }
+
 func (s *AssistantMessageEventStream) End(result ...*AssistantMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -133,13 +117,14 @@ func (s *AssistantMessageEventStream) End(result ...*AssistantMessage) {
 	s.finish(message)
 	s.notify()
 }
-func (s *AssistantMessageEventStream) Events(ctx context.Context) iter.Seq[AssistantMessageEvent] {
-	return func(yield func(AssistantMessageEvent) bool) {
+
+func (s *AssistantMessageEventStream) Events(ctx context.Context) iter.Seq[StreamEvent] {
+	return func(yield func(StreamEvent) bool) {
 		for ctx.Err() == nil {
 			s.mu.Lock()
 			if len(s.queue) > 0 {
 				event := s.queue[0]
-				s.queue[0] = nil
+				s.queue[0] = StreamEvent{}
 				s.queue = s.queue[1:]
 				s.mu.Unlock()
 				if !yield(event) {
@@ -160,10 +145,12 @@ func (s *AssistantMessageEventStream) Events(ctx context.Context) iter.Seq[Assis
 		}
 	}
 }
+
 func (s *AssistantMessageEventStream) Result() *AssistantMessage {
 	result, _ := s.ResultContext(context.Background())
 	return result
 }
+
 func (s *AssistantMessageEventStream) ResultContext(ctx context.Context) (*AssistantMessage, error) {
 	for {
 		s.mu.Lock()
@@ -178,204 +165,4 @@ func (s *AssistantMessageEventStream) ResultContext(ctx context.Context) (*Assis
 			return nil, context.Cause(ctx)
 		}
 	}
-}
-
-const EventStart AssistantEventType = "start"
-
-type StartEvent struct {
-	Partial *AssistantMessage `json:"partial"`
-}
-
-func (StartEvent) EventType() AssistantEventType { return EventStart }
-func (v StartEvent) MarshalJSON() ([]byte, error) {
-	type wire StartEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventTextStart AssistantEventType = "text_start"
-
-type TextStartEvent struct {
-	ContentIndex int `json:"contentIndex"`
-
-	Partial *AssistantMessage `json:"partial"`
-}
-
-func (TextStartEvent) EventType() AssistantEventType { return EventTextStart }
-func (v TextStartEvent) MarshalJSON() ([]byte, error) {
-	type wire TextStartEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventTextDelta AssistantEventType = "text_delta"
-
-type TextDeltaEvent struct {
-	ContentIndex int               `json:"contentIndex"`
-	Delta        string            `json:"delta"`
-	Partial      *AssistantMessage `json:"partial"`
-}
-
-func (TextDeltaEvent) EventType() AssistantEventType { return EventTextDelta }
-func (v TextDeltaEvent) MarshalJSON() ([]byte, error) {
-	type wire TextDeltaEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventTextEnd AssistantEventType = "text_end"
-
-type TextEndEvent struct {
-	ContentIndex int               `json:"contentIndex"`
-	Content      string            `json:"content"`
-	Partial      *AssistantMessage `json:"partial"`
-}
-
-func (TextEndEvent) EventType() AssistantEventType { return EventTextEnd }
-func (v TextEndEvent) MarshalJSON() ([]byte, error) {
-	type wire TextEndEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventThinkingStart AssistantEventType = "thinking_start"
-
-type ThinkingStartEvent struct {
-	ContentIndex int `json:"contentIndex"`
-
-	Partial *AssistantMessage `json:"partial"`
-}
-
-func (ThinkingStartEvent) EventType() AssistantEventType { return EventThinkingStart }
-func (v ThinkingStartEvent) MarshalJSON() ([]byte, error) {
-	type wire ThinkingStartEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventThinkingDelta AssistantEventType = "thinking_delta"
-
-type ThinkingDeltaEvent struct {
-	ContentIndex int               `json:"contentIndex"`
-	Delta        string            `json:"delta"`
-	Partial      *AssistantMessage `json:"partial"`
-}
-
-func (ThinkingDeltaEvent) EventType() AssistantEventType { return EventThinkingDelta }
-func (v ThinkingDeltaEvent) MarshalJSON() ([]byte, error) {
-	type wire ThinkingDeltaEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventThinkingEnd AssistantEventType = "thinking_end"
-
-type ThinkingEndEvent struct {
-	ContentIndex int               `json:"contentIndex"`
-	Content      string            `json:"content"`
-	Partial      *AssistantMessage `json:"partial"`
-}
-
-func (ThinkingEndEvent) EventType() AssistantEventType { return EventThinkingEnd }
-func (v ThinkingEndEvent) MarshalJSON() ([]byte, error) {
-	type wire ThinkingEndEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventToolCallStart AssistantEventType = "toolcall_start"
-
-type ToolCallStartEvent struct {
-	ContentIndex int `json:"contentIndex"`
-
-	Partial *AssistantMessage `json:"partial"`
-}
-
-func (ToolCallStartEvent) EventType() AssistantEventType { return EventToolCallStart }
-func (v ToolCallStartEvent) MarshalJSON() ([]byte, error) {
-	type wire ToolCallStartEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventToolCallDelta AssistantEventType = "toolcall_delta"
-
-type ToolCallDeltaEvent struct {
-	ContentIndex int               `json:"contentIndex"`
-	Delta        string            `json:"delta"`
-	Partial      *AssistantMessage `json:"partial"`
-}
-
-func (ToolCallDeltaEvent) EventType() AssistantEventType { return EventToolCallDelta }
-func (v ToolCallDeltaEvent) MarshalJSON() ([]byte, error) {
-	type wire ToolCallDeltaEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventToolCallEnd AssistantEventType = "toolcall_end"
-
-type ToolCallEndEvent struct {
-	ContentIndex int               `json:"contentIndex"`
-	ToolCall     ToolCall          `json:"toolCall"`
-	Partial      *AssistantMessage `json:"partial"`
-}
-
-func (ToolCallEndEvent) EventType() AssistantEventType { return EventToolCallEnd }
-func (v ToolCallEndEvent) MarshalJSON() ([]byte, error) {
-	type wire ToolCallEndEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventDone AssistantEventType = "done"
-
-type DoneEvent struct {
-	Reason  StopReason        `json:"reason"`
-	Message *AssistantMessage `json:"message"`
-}
-
-func (DoneEvent) EventType() AssistantEventType { return EventDone }
-func (v DoneEvent) MarshalJSON() ([]byte, error) {
-	type wire DoneEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
-}
-
-const EventError AssistantEventType = "error"
-
-type ErrorEvent struct {
-	Reason StopReason        `json:"reason"`
-	Error  *AssistantMessage `json:"error"`
-}
-
-func (ErrorEvent) EventType() AssistantEventType { return EventError }
-func (v ErrorEvent) MarshalJSON() ([]byte, error) {
-	type wire ErrorEvent
-	return json.Marshal(struct {
-		Type AssistantEventType `json:"type"`
-		wire `json:",inline"`
-	}{v.EventType(), wire(v)})
 }

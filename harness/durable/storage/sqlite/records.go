@@ -29,15 +29,15 @@ func readRecord[T any](row *sql.Row) (*T, error) {
 }
 
 func (s *Storage) Conversation(ctx context.Context, id durable.ConversationID) (*durable.ConversationRecord, error) {
-	return readRecord[durable.ConversationRecord](s.db.QueryRowContext(ctx, "SELECT record FROM "+s.table("conversations")+" WHERE id = ?", id))
+	return readRecord[durable.ConversationRecord](s.db.QueryRowContext(ctx, "SELECT record FROM conversations WHERE id = ?", id))
 }
 
 func (s *Storage) Task(ctx context.Context, id durable.TaskID) (*durable.RawTask, error) {
-	return readRecord[durable.RawTask](s.db.QueryRowContext(ctx, "SELECT record FROM "+s.table("tasks")+" WHERE id = ?", id))
+	return readRecord[durable.RawTask](s.db.QueryRowContext(ctx, "SELECT record FROM tasks WHERE id = ?", id))
 }
 
 func (s *Storage) Submission(ctx context.Context, id durable.SubmissionID) (*durable.SubmissionRecord, error) {
-	return readRecord[durable.SubmissionRecord](s.db.QueryRowContext(ctx, "SELECT record FROM "+s.table("submissions")+" WHERE id = ?", id))
+	return readRecord[durable.SubmissionRecord](s.db.QueryRowContext(ctx, "SELECT record FROM submissions WHERE id = ?", id))
 }
 
 func (s *Storage) SubmissionByRequest(ctx context.Context, conversation durable.ConversationID, request string) (*durable.SubmissionRecord, error) {
@@ -45,11 +45,11 @@ func (s *Storage) SubmissionByRequest(ctx context.Context, conversation durable.
 		return nil, err
 	}
 	return readRecord[durable.SubmissionRecord](s.db.QueryRowContext(ctx,
-		"SELECT record FROM "+s.table("submissions")+" WHERE conversation_id = ? AND request_id = ? ORDER BY id LIMIT 1", conversation, request))
+		"SELECT record FROM submissions WHERE conversation_id = ? AND request_id = ? ORDER BY id LIMIT 1", conversation, request))
 }
 
 func (s *Storage) Entry(ctx context.Context, id durable.EntryID) (*durable.EntryAt, error) {
-	return readEntry(s.db.QueryRowContext(ctx, "SELECT record, commit_seq FROM "+s.table("entries")+" WHERE id = ?", id))
+	return readEntry(s.db.QueryRowContext(ctx, "SELECT record, commit_seq FROM entries WHERE id = ?", id))
 }
 
 func readEntry(row *sql.Row) (*durable.EntryAt, error) {
@@ -65,24 +65,21 @@ func readEntry(row *sql.Row) (*durable.EntryAt, error) {
 }
 
 // Each ancestor contributes entries only through the earliest fork point on the path.
-func (s *Storage) lineage() string {
-	return fmt.Sprintf(`WITH RECURSIVE visible(conversation_id, max_entry) AS (
-		SELECT id, ? FROM %[1]s WHERE id = ?
-		UNION
-		SELECT json_extract(c.record, '$.parent.conversationId'),
-			min(v.max_entry, json_extract(c.record, '$.parent.at'))
-		FROM visible v JOIN %[1]s c ON c.id = v.conversation_id
-		WHERE json_type(c.record, '$.parent') = 'object'
-	) `, s.table("conversations"))
-}
+const lineageCTE = `WITH RECURSIVE visible(conversation_id, max_entry) AS (
+	SELECT id, ? FROM conversations WHERE id = ?
+	UNION
+	SELECT json_extract(c.record, '$.parent.conversationId'),
+		min(v.max_entry, json_extract(c.record, '$.parent.at'))
+	FROM visible v JOIN conversations c ON c.id = v.conversation_id
+	WHERE json_type(c.record, '$.parent') = 'object'
+) `
 
 func (s *Storage) readLineage(ctx context.Context, id durable.ConversationID) (*sql.Tx, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	record, err := readRecord[durable.ConversationRecord](tx.QueryRowContext(ctx,
-		"SELECT record FROM "+s.table("conversations")+" WHERE id = ?", id))
+	record, err := readRecord[durable.ConversationRecord](tx.QueryRowContext(ctx, "SELECT record FROM conversations WHERE id = ?", id))
 	if err == nil && record == nil {
 		err = &durable.StorageRequestError{Message: fmt.Sprintf("unknown conversation: %d", id)}
 	}
@@ -99,8 +96,9 @@ func (s *Storage) VisibleEntry(ctx context.Context, conversation durable.Convers
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return readEntry(tx.QueryRowContext(ctx, s.lineage()+"SELECT e.record, e.commit_seq FROM "+s.table("entries")+
-		" e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry WHERE e.id = ?", durable.MaxID, conversation, id))
+	return readEntry(tx.QueryRowContext(ctx, lineageCTE+
+		"SELECT e.record, e.commit_seq FROM entries e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry WHERE e.id = ?",
+		durable.MaxID, conversation, id))
 }
 
 func (s *Storage) FindLatestHeadMarker(ctx context.Context, conversation durable.ConversationID, upper *durable.EntryID) (*durable.EntryRecord, error) {
@@ -113,8 +111,9 @@ func (s *Storage) FindLatestHeadMarker(ctx context.Context, conversation durable
 	if upper != nil {
 		maxID = *upper
 	}
-	return readRecord[durable.EntryRecord](tx.QueryRowContext(ctx, s.lineage()+"SELECT e.record FROM "+s.table("entries")+
-		" e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry WHERE e.head IS NOT NULL ORDER BY e.id DESC LIMIT 1", maxID, conversation))
+	return readRecord[durable.EntryRecord](tx.QueryRowContext(ctx, lineageCTE+
+		"SELECT e.record FROM entries e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry WHERE e.head IS NOT NULL ORDER BY e.id DESC LIMIT 1",
+		maxID, conversation))
 }
 
 type scan struct {
@@ -127,10 +126,7 @@ func (s *scan) add(clause string, args ...any) {
 	s.args = append(s.args, args...)
 }
 
-func (s *scan) filter(column string, option any) {
-	// database/sql accepts pointer arguments and dereferences non-nil values.
-	s.add(column+" = ?", option)
-}
+func (s *scan) filter(column string, option any) { s.add(column+" = ?", option) }
 
 func cursorID(value any) (int64, bool) {
 	switch n := value.(type) {
@@ -150,16 +146,16 @@ func scanRecords[T any](ctx context.Context, db querier, from, idColumn string, 
 	requested *durable.ScanOrder, order durable.ScanOrder) (durable.Page[T, durable.Cursor], error) {
 	var page durable.Page[T, durable.Cursor]
 	if limit < 1 || int64(limit) >= durable.MaxID {
-		return page, &durable.StorageRequestError{Message: "invalid storage scan limit"}
+		return page, refuse("invalid storage scan limit")
 	}
 	valid := func(o durable.ScanOrder) bool { return o == durable.ScanAscending || o == durable.ScanDescending }
 	if requested != nil && !valid(*requested) {
-		return page, &durable.StorageRequestError{Message: "invalid storage scan order"}
+		return page, refuse("invalid storage scan order")
 	}
 	if cursor != nil {
 		after, ok := cursorID(cursor["after"])
 		if !ok {
-			return page, &durable.StorageRequestError{Message: "invalid storage cursor"}
+			return page, refuse("invalid storage cursor")
 		}
 		if raw, present := cursor["order"]; present {
 			switch raw := raw.(type) {
@@ -168,14 +164,14 @@ func scanRecords[T any](ctx context.Context, db querier, from, idColumn string, 
 			case durable.ScanOrder:
 				order = raw
 			default:
-				return page, &durable.StorageRequestError{Message: "invalid storage cursor order"}
+				return page, refuse("invalid storage cursor order")
 			}
 			if !valid(order) {
-				return page, &durable.StorageRequestError{Message: "invalid storage cursor order"}
+				return page, refuse("invalid storage cursor order")
 			}
 		}
 		if requested != nil && *requested != order {
-			return page, &durable.StorageRequestError{Message: "storage cursor order differs from query order"}
+			return page, refuse("storage cursor order differs from query order")
 		}
 		op := " > ?"
 		if order == durable.ScanDescending {
@@ -225,7 +221,7 @@ func (s *Storage) ScanConversations(ctx context.Context, q durable.ConversationQ
 	if q.OwnerTaskID != nil {
 		query.filter("owner_task_id", q.OwnerTaskID)
 	}
-	return scanRecords[durable.ConversationRecord](ctx, s.db, "SELECT id, record FROM "+s.table("conversations"), "id", query, limit, cursor, q.Order, durable.ScanAscending)
+	return scanRecords[durable.ConversationRecord](ctx, s.db, "SELECT id, record FROM conversations", "id", query, limit, cursor, q.Order, durable.ScanAscending)
 }
 
 func (s *Storage) ScanTasks(ctx context.Context, q durable.TaskQuery, limit int, cursor durable.Cursor) (durable.Page[durable.RawTask, durable.Cursor], error) {
@@ -245,7 +241,7 @@ func (s *Storage) ScanTasks(ctx context.Context, q durable.TaskQuery, limit int,
 	if q.Background != nil {
 		query.filter("background", q.Background)
 	}
-	return scanRecords[durable.RawTask](ctx, s.db, "SELECT id, record FROM "+s.table("tasks"), "id", query, limit, cursor, q.Order, durable.ScanAscending)
+	return scanRecords[durable.RawTask](ctx, s.db, "SELECT id, record FROM tasks", "id", query, limit, cursor, q.Order, durable.ScanAscending)
 }
 
 func (s *Storage) ScanSubmissions(ctx context.Context, q durable.SubmissionQuery, limit int, cursor durable.Cursor) (durable.Page[durable.SubmissionRecord, durable.Cursor], error) {
@@ -256,7 +252,7 @@ func (s *Storage) ScanSubmissions(ctx context.Context, q durable.SubmissionQuery
 	if q.Status != nil {
 		query.filter("status", q.Status)
 	}
-	return scanRecords[durable.SubmissionRecord](ctx, s.db, "SELECT id, record FROM "+s.table("submissions"), "id", query, limit, cursor, q.Order, durable.ScanAscending)
+	return scanRecords[durable.SubmissionRecord](ctx, s.db, "SELECT id, record FROM submissions", "id", query, limit, cursor, q.Order, durable.ScanAscending)
 }
 
 func (s *Storage) ScanEntries(ctx context.Context, q durable.EntryQuery, limit int, cursor durable.Cursor) (durable.Page[durable.EntryRecord, durable.Cursor], error) {
@@ -273,7 +269,6 @@ func (s *Storage) ScanEntries(ctx context.Context, q durable.EntryQuery, limit i
 	if q.MinEntryID != nil {
 		query.add("e.id >= ?", *q.MinEntryID)
 	}
-	from := s.lineage() + "SELECT e.id, e.record FROM " + s.table("entries") +
-		" e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry"
+	from := lineageCTE + "SELECT e.id, e.record FROM entries e JOIN visible v ON e.conversation_id = v.conversation_id AND e.id <= v.max_entry"
 	return scanRecords[durable.EntryRecord](ctx, tx, from, "e.id", query, limit, cursor, q.Order, durable.ScanDescending)
 }

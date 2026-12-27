@@ -3,7 +3,6 @@ package delta
 import (
 	"fmt"
 	"slices"
-	"unicode/utf16"
 )
 
 type Op = []any
@@ -40,10 +39,6 @@ func Clone(value any) any {
 func Apply(value any, ops []Op) (any, error) {
 	value = Clone(value)
 	for _, op := range ops {
-		if len(op) == 2 && op[0] == "r" {
-			value = Clone(op[1])
-			continue
-		}
 		if len(op) < 2 {
 			return nil, fmt.Errorf("invalid delta operation: %v", op)
 		}
@@ -101,42 +96,8 @@ func apply(value any, path []any, op Op) (any, error) {
 		}
 		return nil, fmt.Errorf("invalid delta path component: %v", key)
 	}
-	if len(op) == 3 {
-		switch op[0] {
-		case "s":
-			return Clone(op[2]), nil
-		case "a":
-			s, ok := value.(string)
-			tail, valid := op[2].(string)
-			if ok && valid {
-				return s + tail, nil
-			}
-		case "t":
-			s, ok := value.(string)
-			n, valid := index(op[2])
-			if ok && valid {
-				units := utf16.Encode([]rune(s))
-				if n <= len(units) {
-					return string(utf16.Decode(units[:n])), nil
-				}
-			}
-		case "m":
-			list, ok := value.([]any)
-			permutation, valid := op[2].([]any)
-			if ok && valid && len(list) == len(permutation) {
-				reordered := make([]any, len(list))
-				seen := make([]bool, len(list))
-				for j, item := range permutation {
-					i, ok := index(item)
-					if !ok || i >= len(list) || seen[i] {
-						return nil, fmt.Errorf("invalid delta permutation: %v", permutation)
-					}
-					seen[i] = true
-					reordered[j] = list[i]
-				}
-				return reordered, nil
-			}
-		}
+	if len(op) == 3 && op[0] == "s" {
+		return Clone(op[2]), nil
 	}
 	if len(op) == 5 && op[0] == "p" {
 		list, ok := value.([]any)

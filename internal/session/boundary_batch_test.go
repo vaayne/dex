@@ -28,7 +28,7 @@ func TestUserFinalBoundaryBatch(t *testing.T) {
 			t.Cleanup(releaseRun)
 			provider := aitest.NewProvider(aitest.Config{ProviderID: "review-boundary", Models: []aitest.ModelDefinition{{ID: "model"}}, TokensPerSecond: 10000})
 			provider.SetResponses([]aitest.ResponseStep{
-				aitest.ResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
+				aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 					close(entered)
 					<-release
 					return aitest.AssistantMessage("root answer", aitest.AssistantMessageOptions{}), nil
@@ -204,13 +204,13 @@ func TestUserFollowUpQueueAllBatchesSameOriginWakes(t *testing.T) {
 		TokensPerSecond: 10000,
 	})
 	provider.SetResponses([]aitest.ResponseStep{
-		aitest.ResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
+		aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 			calls++
 			close(entered)
 			<-release
 			return aitest.AssistantMessage("first done", aitest.AssistantMessageOptions{}), nil
 		}),
-		aitest.ResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
+		aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 			calls++
 			return aitest.AssistantMessage("batched followup", aitest.AssistantMessageOptions{}), nil
 		}),

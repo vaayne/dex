@@ -204,7 +204,7 @@ func (a CLITools) compile() error {
 		if tool.native != nil {
 			continue // The upstream server validates third-party schemas.
 		}
-		validator, err := schema.Compile(tool.tool.schema, schema.CompileOptions{UnresolvedRefs: schema.UnresolvedRefsReject})
+		validator, err := schema.Compile(tool.tool.schema)
 		if err != nil {
 			return fmt.Errorf("compile CLI tool %s schema: %w", registration.Name, err)
 		}

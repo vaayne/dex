@@ -65,7 +65,7 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			service = session.New(conn, bots, time.Now, nil, nil)
 
 			oldModel := aitest.NewProvider(aitest.Config{ProviderID: "upgrade", Models: []aitest.ModelDefinition{{ID: "script"}}, TokensPerSecond: 10000})
-			oldModel.SetResponses([]aitest.ResponseStep{aitest.ResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
+			oldModel.SetResponses([]aitest.ResponseStep{aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 				return aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("session_report", map[string]any{"content": content}, nil)}, aitest.AssistantMessageOptions{StopReason: "toolUse"}), nil
 			})})
 			bots.Catalog.Models.SetProvider(oldModel.Provider())
@@ -140,7 +140,7 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			}
 
 			// When Dex reopens the same execution and attaches to the saved input.
-			oldModel.SetResponses([]aitest.ResponseStep{aitest.ResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
+			oldModel.SetResponses([]aitest.ResponseStep{aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 				t.Error("a replayed final report must end without another model call")
 				return aitest.AssistantMessage("Child turn completed.", aitest.AssistantMessageOptions{}), nil
 			})})

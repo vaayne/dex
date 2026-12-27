@@ -560,7 +560,7 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 		out = append(out, Item{Kind: "error", ID: key + ":error", Reason: "Stopped.", Aborted: true})
 	case ai.StopReasonLength:
 		out = append(out, Item{Kind: "error", ID: key + ":error", Reason: truncatedNotice(m)})
-	case ai.StopReasonPending, ai.StopReasonStop, ai.StopReasonToolUse, ai.StopReasonDeferred:
+	case ai.StopReasonPending, ai.StopReasonStop, ai.StopReasonToolUse:
 	}
 	return out
 }

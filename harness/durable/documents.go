@@ -12,27 +12,16 @@ type DocumentSemantics struct {
 	Fork    DocumentFork
 }
 
-type ConversationSemantics struct{ DocumentSemantics }
-
-func NewLatestConversationSemantics(fork DocumentFork) ConversationSemantics {
-	return ConversationSemantics{DocumentSemantics{History: HistoryLatest, Fork: fork}}
-}
-
-func NewRewindableConversationSemantics(fork DocumentFork) ConversationSemantics {
-	return ConversationSemantics{DocumentSemantics{History: HistoryRewindable, Fork: fork}}
-}
-
 type CheckpointInfo struct{ DeltasSinceBase int }
 
 type DocDefinition[T any] struct {
 	DocumentSemantics
-	Scope             DocumentScope
-	Kind              string
-	Version           int
-	Initial           func() T
-	Migrate           func(JSONObject, int) (T, error)
-	CheckpointWhen    func(T, []Op, CheckpointInfo) bool
-	CheckpointWhenRaw func(JSONObject, []Op, CheckpointInfo) bool
+	Scope          DocumentScope
+	Kind           string
+	Version        int
+	Initial        func() T
+	Migrate        func(JSONObject, int) (T, error)
+	CheckpointWhen func(JSONObject, []Op, CheckpointInfo) bool
 }
 
 type DocToken[T any] struct{ definition DocDefinition[T] }
@@ -56,30 +45,37 @@ type DocumentDefinition struct {
 	CheckpointWhen func(JSONObject, []Op, CheckpointInfo) (bool, error)
 }
 
-func TxDoc[T any](tx Tx, token DocToken[T], owner any) (*delta.Object, error) {
-	d := token.definition
-	scope := DocumentRecordScope{Kind: d.Scope}
-	switch d.Scope {
+func resolveScope(kind string, scope DocumentScope, owner any) (DocumentRecordScope, error) {
+	out := DocumentRecordScope{Kind: scope}
+	switch scope {
 	case ScopeSession:
 		if owner != nil {
-			return nil, fmt.Errorf("document %q belongs to the session", d.Kind)
+			return out, fmt.Errorf("document %q belongs to the session", kind)
 		}
 	case ScopeConversation:
 		id, ok := owner.(ConversationID)
 		if !ok || id < 1 || id > MaxID {
-			return nil, fmt.Errorf("document %q requires a conversation ID", d.Kind)
+			return out, fmt.Errorf("document %q requires a conversation ID", kind)
 		}
-		scope.ConversationID = id
+		out.ConversationID = id
 	case ScopeTask:
 		id, ok := owner.(TaskID)
 		if !ok || id < 1 || id > MaxID {
-			return nil, fmt.Errorf("document %q requires a task ID", d.Kind)
+			return out, fmt.Errorf("document %q requires a task ID", kind)
 		}
-		scope.TaskID = id
+		out.TaskID = id
 	default:
-		return nil, fmt.Errorf("unknown document scope %q", d.Scope)
+		return out, fmt.Errorf("unknown document scope %q", scope)
 	}
+	return out, nil
+}
 
+func TxDoc[T any](tx Tx, token DocToken[T], owner any) (*delta.Object, error) {
+	d := token.definition
+	scope, err := resolveScope(d.Kind, d.Scope, owner)
+	if err != nil {
+		return nil, err
+	}
 	e := DocumentDefinition{Kind: d.Kind, Version: d.Version, DocumentSemantics: d.DocumentSemantics}
 	if d.Initial != nil {
 		e.Initial = func() (JSONObject, error) { return ToJSONObject(d.Initial()) }
@@ -93,61 +89,34 @@ func TxDoc[T any](tx Tx, token DocToken[T], owner any) (*delta.Object, error) {
 			return ToJSONObject(next)
 		}
 	}
-	e.CheckpointWhen = func(value JSONObject, ops []Op, info CheckpointInfo) (bool, error) {
-		if d.CheckpointWhenRaw != nil {
-			return d.CheckpointWhenRaw(value, ops, info), nil
+	if d.CheckpointWhen != nil {
+		e.CheckpointWhen = func(value JSONObject, ops []Op, info CheckpointInfo) (bool, error) {
+			return d.CheckpointWhen(value, ops, info), nil
 		}
-		if d.CheckpointWhen != nil {
-			typed, err := DecodeDoc[T](value)
-			if err != nil {
-				return false, err
-			}
-			return d.CheckpointWhen(typed, ops, info), nil
-		}
-		return false, nil
 	}
 	return tx.Document(DocumentAddress{Kind: d.Kind, Scope: scope}, e)
 }
 
-func DecodeDoc[T any](value JSONObject) (T, error) {
-	return FromJSONValue[T](value)
-}
+func DecodeDoc[T any](value JSONObject) (T, error) { return FromJSONValue[T](value) }
 
 func Snapshot[T any](ctx context.Context, reader DocumentReader, token DocToken[T], owner any) (*T, error) {
-	definition := token.definition
-	scope := DocumentRecordScope{Kind: definition.Scope}
-	switch definition.Scope {
-	case ScopeSession:
-		if owner != nil {
-			return nil, fmt.Errorf("document %q belongs to the session", definition.Kind)
-		}
-	case ScopeConversation:
-		id, ok := owner.(ConversationID)
-		if !ok || id < 1 || id > MaxID {
-			return nil, fmt.Errorf("document %q requires a conversation ID", definition.Kind)
-		}
-		scope.ConversationID = id
-	case ScopeTask:
-		id, ok := owner.(TaskID)
-		if !ok || id < 1 || id > MaxID {
-			return nil, fmt.Errorf("document %q requires a task ID", definition.Kind)
-		}
-		scope.TaskID = id
-	default:
-		return nil, fmt.Errorf("unknown document scope %q", definition.Scope)
+	d := token.definition
+	scope, err := resolveScope(d.Kind, d.Scope, owner)
+	if err != nil {
+		return nil, err
 	}
-	stored, err := reader.Snapshot(ctx, DocumentAddress{Kind: definition.Kind, Scope: scope}, CurrentDocumentPoint)
+	stored, err := reader.Snapshot(ctx, DocumentAddress{Kind: d.Kind, Scope: scope}, CurrentDocumentPoint)
 	if err != nil || stored == nil {
 		return nil, err
 	}
 	var value T
 	switch {
-	case stored.Version == definition.Version:
+	case stored.Version == d.Version:
 		value, err = DecodeDoc[T](stored.Value)
-	case stored.Version < definition.Version && definition.Migrate != nil:
-		value, err = definition.Migrate(stored.Value, stored.Version)
+	case stored.Version < d.Version && d.Migrate != nil:
+		value, err = d.Migrate(stored.Value, stored.Version)
 	default:
-		return nil, fmt.Errorf("unsupported version %d for document %q", stored.Version, definition.Kind)
+		return nil, fmt.Errorf("unsupported version %d for document %q", stored.Version, d.Kind)
 	}
 	if err != nil {
 		return nil, err

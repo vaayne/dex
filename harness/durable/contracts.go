@@ -28,16 +28,6 @@ type DocumentReader interface {
 	Snapshot(context.Context, DocumentAddress, DocumentPoint) (*StoredDocument, error)
 }
 
-type DocumentObserver interface {
-	WatchDocument(context.Context, DocumentAddress) (DocumentWatch, error)
-}
-
-type DocumentWatch interface {
-	Snapshot() StoredDocument
-	Changes() <-chan StoredDocument
-	Close()
-}
-
 type CommitPersistence string
 
 const (
@@ -47,21 +37,10 @@ const (
 
 type CommitOptions struct {
 	Persistence CommitPersistence
-	WithinMs    *float64
 }
 
 type AnyTask interface {
 	Kind() string
 	Version() int
 	Initial(JSONValue) (JSONValue, error)
-}
-
-type AnySignalSource interface {
-	Kind() string
-	Validate(JSONValue) error
-}
-
-type ErasedSignalState struct {
-	Expired bool
-	Value   JSONValue
 }

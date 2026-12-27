@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"time"
 
 	"github.com/vaayne/dex/harness/durable"
@@ -36,93 +35,14 @@ func (h *harness) schedule() {
 			}
 			return
 		}
-		currentNow := h.now()
-		var nextWake *float64
 		for _, item := range state.Tasks {
-			task := item.Record
-			switch task.State.Status {
-			case durable.TaskPending, durable.TaskRunning:
-				h.launch(task.ID)
-			case durable.TaskSleeping:
-				if task.AbortRequested || durable.SleepDue(task.State, task.Memos, currentNow) {
-					h.launch(task.ID)
-				} else if task.State.Until != nil && (nextWake == nil || *task.State.Until < *nextWake) {
-					until := *task.State.Until
-					nextWake = &until
-				}
-			case durable.TaskWaiting:
-				if task.AbortRequested {
-					h.launch(task.ID)
-				} else if _, ready, err := h.waitReadyStore(h.ctx, task); err == nil && ready {
-					h.launch(task.ID)
-				}
-			case durable.TaskCompleting:
-				if task.AbortRequested {
-					h.launch(task.ID)
-				}
-			case durable.TaskTerminal:
+			if status := item.Record.State.Status; status == durable.TaskPending || status == durable.TaskRunning {
+				h.launch(item.Record.ID)
 			}
-		}
-		if nextWake != nil {
-			delay := time.Duration(*nextWake-h.now()) * time.Millisecond
-			if delay <= 0 {
-				continue
-			}
-			timer := time.NewTimer(delay)
-			select {
-			case <-h.ctx.Done():
-				timer.Stop()
-				return
-			case <-changed:
-				timer.Stop()
-			case <-timer.C:
-			}
-			continue
 		}
 		if err := h.wait(h.ctx, changed); err != nil {
 			return
 		}
-	}
-}
-
-func (h *harness) waitReadyStore(ctx context.Context, task durable.RawTask) ([]durable.TaskID, bool, error) {
-	return checkWaitReady(task, func(id durable.TaskID) (*durable.RawTask, error) {
-		return h.store.Task(ctx, id)
-	})
-}
-
-func (h *harness) waitReadyTx(tx durable.Tx, task durable.RawTask) ([]durable.TaskID, bool, error) {
-	return checkWaitReady(task, tx.Task)
-}
-
-func checkWaitReady(task durable.RawTask, load func(durable.TaskID) (*durable.RawTask, error)) ([]durable.TaskID, bool, error) {
-	if len(task.State.On) == 0 {
-		return nil, false, nil
-	}
-	var ended []durable.TaskID
-	anyFailed := false
-	for _, id := range task.State.On {
-		child, err := load(id)
-		if err != nil {
-			return nil, false, err
-		}
-		if child == nil || child.State.Status != durable.TaskTerminal {
-			continue
-		}
-		ended = append(ended, id)
-		if child.State.Outcome == nil || child.State.Outcome.Status != durable.OutcomeCompleted {
-			anyFailed = true
-		}
-	}
-	switch task.State.Policy {
-	case durable.JoinAny:
-		return ended, len(ended) > 0, nil
-	case durable.JoinAllSettled:
-		return ended, len(ended) == len(task.State.On), nil
-	case durable.JoinFailFast:
-		return ended, anyFailed || len(ended) == len(task.State.On), nil
-	default:
-		return nil, false, nil
 	}
 }
 
@@ -158,43 +78,6 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 			return (*durable.RawTask)(nil), err
 		}
 		previous = task.State.Status
-		switch previous {
-		case durable.TaskCompleting:
-			if !task.AbortRequested {
-				return (*durable.RawTask)(nil), nil
-			}
-		case durable.TaskSleeping:
-			if !task.AbortRequested {
-				wake, memos, ok := durable.SleepWake(task.State, task.Memos, h.now())
-				if !ok {
-					return (*durable.RawTask)(nil), nil
-				}
-				if len(memos) > 0 {
-					if task.Memos == nil {
-						task.Memos = make(durable.JSONObject, len(memos))
-					}
-					maps.Copy(task.Memos, memos)
-				}
-				task.State.Status = durable.TaskRunning
-				task.State.Wake = wake
-				task.State.Until = nil
-				task.State.Signals = nil
-				return task, tx.SaveTask(*task)
-			}
-		case durable.TaskWaiting:
-			if !task.AbortRequested {
-				ended, ready, err := h.waitReadyTx(tx, *task)
-				if err != nil || !ready {
-					return (*durable.RawTask)(nil), err
-				}
-				task.State.Status = durable.TaskRunning
-				task.State.Wake = &durable.WakeReason{Reason: durable.WakeTasks, Ended: ended}
-				task.State.On = nil
-				task.State.Policy = ""
-				return task, tx.SaveTask(*task)
-			}
-		case durable.TaskPending, durable.TaskRunning, durable.TaskTerminal:
-		}
 		task.State.Status = durable.TaskRunning
 		if task.StartedAt == nil {
 			task.StartedAt = new(h.now())
@@ -212,9 +95,6 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 	}
 	if task.AbortRequested {
 		return h.abortTask(*task)
-	}
-	if previous == durable.TaskRunning && task.AbandonOnRestart {
-		return h.settleTask(commitCtx, task.ID, durable.TaskOutcome[durable.JSONValue]{Status: durable.OutcomeAborted, Reason: new("restart")})
 	}
 	switch task.Kind {
 	case GenerationTask.Kind():
@@ -247,18 +127,18 @@ func (h *harness) abortOwnedChildren(task durable.RawTask) error {
 	if err != nil {
 		return err
 	}
+	var owned []durable.TaskID
 	for _, child := range children {
 		if child.Owner != nil && *child.Owner == task.ID && child.State.Status != durable.TaskTerminal {
+			owned = append(owned, child.ID)
 			if _, err := h.AbortTask(h.ctx, child.ID); err != nil {
 				return err
 			}
 		}
 	}
-	for _, child := range children {
-		if child.Owner != nil && *child.Owner == task.ID && child.State.Status != durable.TaskTerminal {
-			if _, err := h.WaitForTask(h.ctx, child.ID); err != nil {
-				return err
-			}
+	for _, id := range owned {
+		if _, err := h.WaitForTask(h.ctx, id); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -293,6 +173,6 @@ func (h *harness) settleTask(ctx context.Context, id durable.TaskID, outcome dur
 
 func finishTask(tx durable.Tx, task *durable.RawTask, outcome durable.TaskOutcome[durable.JSONValue]) error {
 	task.State = durable.TaskState[durable.JSONValue, durable.JSONValue]{Status: durable.TaskTerminal, Outcome: &outcome}
-	task.EndedAt = new(now())
+	task.EndedAt = new(float64(time.Now().UnixMilli()))
 	return tx.SaveTask(*task)
 }

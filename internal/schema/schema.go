@@ -12,33 +12,31 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
-type UnresolvedRefs uint8
-
-const UnresolvedRefsReject UnresolvedRefs = 0
-
-type CompileOptions struct {
-	UnresolvedRefs UnresolvedRefs
-}
-
 type Validator struct {
 	schema *jsonschema.Schema
 }
 
 func Validate(document map[string]any) error {
-	_, err := Compile(document, CompileOptions{})
+	_, err := Compile(document)
 	return err
 }
 
-func Compile(document map[string]any, _ CompileOptions) (*Validator, error) {
-	if document == nil {
-		return &Validator{}, nil
-	}
-	data, err := json.Marshal(document)
+func normalizeJSON(value any) (any, error) {
+	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
 	}
 	var normalized any
-	if err := json.Unmarshal(data, &normalized); err != nil {
+	err = json.Unmarshal(data, &normalized)
+	return normalized, err
+}
+
+func Compile(document map[string]any) (*Validator, error) {
+	if document == nil {
+		return &Validator{}, nil
+	}
+	normalized, err := normalizeJSON(document)
+	if err != nil {
 		return nil, err
 	}
 	const location = "https://dex.invalid/schema"
@@ -58,23 +56,31 @@ func Compile(document map[string]any, _ CompileOptions) (*Validator, error) {
 	return &Validator{schema: compiled}, nil
 }
 
-func (v *Validator) Validate(value any) error {
+func (v *Validator) validateRaw(value any) error {
 	if v.schema == nil {
 		return nil
 	}
-	data, err := json.Marshal(value)
+	normalized, err := normalizeJSON(value)
 	if err != nil {
 		return err
 	}
-	var normalized any
-	if err := json.Unmarshal(data, &normalized); err != nil {
-		return err
-	}
-	err = v.schema.Validate(normalized)
+	return v.schema.Validate(normalized)
+}
+
+func (v *Validator) Validate(value any) error {
+	err := v.validateRaw(value)
 	if invalid, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
 		return errors.New(formatValidationError(invalid))
 	}
 	return err
+}
+
+func (v *Validator) Check(value any) (bool, error) {
+	err := v.validateRaw(value)
+	if _, invalid := errors.AsType[*jsonschema.ValidationError](err); invalid {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func formatValidationError(err *jsonschema.ValidationError) string {
@@ -114,30 +120,9 @@ func formatValidationError(err *jsonschema.ValidationError) string {
 	return strings.Join(parts, "; ")
 }
 
-func (v *Validator) Check(value any) (bool, error) {
-	if v.schema == nil {
-		return true, nil
-	}
-	data, err := json.Marshal(value)
-	if err != nil {
-		return false, err
-	}
-	var normalized any
-	if err := json.Unmarshal(data, &normalized); err != nil {
-		return false, err
-	}
-	err = v.schema.Validate(normalized)
-	if _, invalid := errors.AsType[*jsonschema.ValidationError](err); invalid {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 type schemaLoader func(string) (any, error)
 
-func (load schemaLoader) Load(url string) (any, error) {
-	return load(url)
-}
+func (load schemaLoader) Load(url string) (any, error) { return load(url) }
 
 type compiledRegexp struct{ *regexp.Regexp }
 
@@ -147,32 +132,25 @@ func (r compiledRegexp) String() string            { return r.Regexp.String() }
 // ecmaRegexp rejects Go-only inline flag groups such as (?i) that ECMA-262
 // regular expression engines reject.
 func ecmaRegexp(pattern string) (jsonschema.Regexp, error) {
-	escaped := false
-	inClass := false
-	for i := 0; i < len(pattern); i++ {
+	escaped, inClass := false, false
+	for i := range len(pattern) {
 		c := pattern[i]
 		if escaped {
 			escaped = false
 			continue
 		}
-		if c == '\\' {
+		switch c {
+		case '\\':
 			escaped = true
-			continue
-		}
-		if inClass {
-			if c == ']' {
-				inClass = false
-			}
-			continue
-		}
-		if c == '[' {
+		case '[':
 			inClass = true
-			continue
-		}
-		if c == '(' && i+2 < len(pattern) && pattern[i+1] == '?' {
-			next := pattern[i+2]
-			if next != ':' && next != '=' && next != '!' && next != '<' {
-				return nil, fmt.Errorf("invalid ECMA-262 regular expression group (?%c", next)
+		case ']':
+			inClass = false
+		case '(':
+			if !inClass && i+2 < len(pattern) && pattern[i+1] == '?' {
+				if next := pattern[i+2]; next != ':' && next != '=' && next != '!' && next != '<' {
+					return nil, fmt.Errorf("invalid ECMA-262 regular expression group (?%c", next)
+				}
 			}
 		}
 	}

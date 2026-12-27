@@ -36,7 +36,7 @@ func admitSubmission(tx durable.Tx, conversation durable.ConversationID, draft d
 		}
 	}
 	create := durable.SubmissionCreate{
-		ConversationID: conversation, Type: draft.Type, RequestID: draft.RequestID, Notify: draft.Notify,
+		ConversationID: conversation, Type: draft.Type, RequestID: draft.RequestID,
 	}
 	inbox, err := durable.TxDoc(tx, InboxDoc, conversation)
 	if err != nil {

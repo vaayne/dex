@@ -131,7 +131,6 @@ type DocumentChangeWrite struct {
 	ID      DocumentID
 	Content DocumentContent
 }
-type DocumentRetireWrite struct{ ID DocumentID }
 
 func (ConversationWrite) storageWrite()   {}
 func (EntryWrite) storageWrite()          {}
@@ -140,7 +139,6 @@ func (SubmissionWrite) storageWrite()     {}
 func (DocumentCreateWrite) storageWrite() {}
 func (DocumentCopyWrite) storageWrite()   {}
 func (DocumentChangeWrite) storageWrite() {}
-func (DocumentRetireWrite) storageWrite() {}
 
 type CommitResultKind string
 

@@ -107,14 +107,22 @@ func (e *e2bExecEnv) JoinPath(ctx context.Context, parts []string) (string, erro
 	return path.Join(parts...), nil
 }
 
-func (e *e2bExecEnv) CanonicalPath(ctx context.Context, targetPath string) (string, error) {
+func (e *e2bExecEnv) resolveEnvd(ctx context.Context, targetPath string) (string, *envdClient, error) {
 	resolved := e.resolve(targetPath)
 	if err := checkE2BAborted(ctx, resolved); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	envd, _, err := e.acquire(ctx)
 	if err != nil {
-		return "", durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
+		return "", nil, durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
+	}
+	return resolved, envd, nil
+}
+
+func (e *e2bExecEnv) CanonicalPath(ctx context.Context, targetPath string) (string, error) {
+	resolved, envd, err := e.resolveEnvd(ctx, targetPath)
+	if err != nil {
+		return "", err
 	}
 	entry, err := envd.stat(ctx, resolved)
 	if err != nil {
@@ -148,13 +156,9 @@ func (e *e2bExecEnv) Exists(ctx context.Context, targetPath string) (bool, error
 }
 
 func (e *e2bExecEnv) FileInfo(ctx context.Context, targetPath string) (durableenv.FileInfo, error) {
-	resolved := e.resolve(targetPath)
-	if err := checkE2BAborted(ctx, resolved); err != nil {
-		return durableenv.FileInfo{}, err
-	}
-	envd, _, err := e.acquire(ctx)
+	resolved, envd, err := e.resolveEnvd(ctx, targetPath)
 	if err != nil {
-		return durableenv.FileInfo{}, durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
+		return durableenv.FileInfo{}, err
 	}
 	entry, err := envd.stat(ctx, resolved)
 	if err != nil {
@@ -164,13 +168,9 @@ func (e *e2bExecEnv) FileInfo(ctx context.Context, targetPath string) (durableen
 }
 
 func (e *e2bExecEnv) ListDir(ctx context.Context, targetPath string) ([]durableenv.FileInfo, error) {
-	resolved := e.resolve(targetPath)
-	if err := checkE2BAborted(ctx, resolved); err != nil {
-		return nil, err
-	}
-	envd, _, err := e.acquire(ctx)
+	resolved, envd, err := e.resolveEnvd(ctx, targetPath)
 	if err != nil {
-		return nil, durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
+		return nil, err
 	}
 	entries, err := envd.listDir(ctx, resolved)
 	if err != nil {
@@ -178,10 +178,7 @@ func (e *e2bExecEnv) ListDir(ctx context.Context, targetPath string) ([]durablee
 	}
 	out := make([]durableenv.FileInfo, 0, len(entries))
 	for _, entry := range entries {
-		entryPath := entry.Path
-		if entryPath == "" {
-			entryPath = path.Join(resolved, entry.Name)
-		}
+		entryPath := cmp.Or(entry.Path, path.Join(resolved, entry.Name))
 		if path.Clean(entryPath) == resolved {
 			continue
 		}
@@ -191,13 +188,9 @@ func (e *e2bExecEnv) ListDir(ctx context.Context, targetPath string) ([]durablee
 }
 
 func (e *e2bExecEnv) ReadBinaryFile(ctx context.Context, targetPath string) ([]byte, error) {
-	resolved := e.resolve(targetPath)
-	if err := checkE2BAborted(ctx, resolved); err != nil {
-		return nil, err
-	}
-	envd, _, err := e.acquire(ctx)
+	resolved, envd, err := e.resolveEnvd(ctx, targetPath)
 	if err != nil {
-		return nil, durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
+		return nil, err
 	}
 	data, err := envd.downloadFile(ctx, resolved)
 	if err != nil {
@@ -215,13 +208,9 @@ func (e *e2bExecEnv) ReadTextFile(ctx context.Context, targetPath string) (strin
 }
 
 func (e *e2bExecEnv) OpenBinaryReader(ctx context.Context, targetPath string, options *durableenv.OpenBinaryReaderOptions) (durableenv.BinaryReader, error) {
-	resolved := e.resolve(targetPath)
-	if err := checkE2BAborted(ctx, resolved); err != nil {
-		return nil, err
-	}
-	envd, _, err := e.acquire(ctx)
+	resolved, envd, err := e.resolveEnvd(ctx, targetPath)
 	if err != nil {
-		return nil, durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
+		return nil, err
 	}
 	entry, err := envd.stat(ctx, resolved)
 	if err != nil {
@@ -251,16 +240,12 @@ func (e *e2bExecEnv) OpenBinaryReader(ctx context.Context, targetPath string, op
 	if entry.Type != "FILE_TYPE_FILE" {
 		return nil, durableenv.NewFileError(durableenv.FileErrorInvalid, "Not a regular file", resolved, nil)
 	}
-	return &e2bBinaryReader{
-		env:  e,
-		path: resolved,
-		info: toE2BFileInfo(resolved, *entry, false),
-	}, nil
+	return &e2bBinaryReader{env: e, path: resolved, info: toE2BFileInfo(resolved, *entry, false)}, nil
 }
 
 func (e *e2bExecEnv) WriteFile(ctx context.Context, targetPath string, content any) error {
-	resolved := e.resolve(targetPath)
-	if err := checkE2BAborted(ctx, resolved); err != nil {
+	resolved, envd, err := e.resolveEnvd(ctx, targetPath)
+	if err != nil {
 		return err
 	}
 	var data []byte
@@ -271,10 +256,6 @@ func (e *e2bExecEnv) WriteFile(ctx context.Context, targetPath string, content a
 		data = typed
 	default:
 		return durableenv.NewFileError(durableenv.FileErrorInvalid, fmt.Sprintf("unsupported content %T", content), resolved, nil)
-	}
-	envd, _, err := e.acquire(ctx)
-	if err != nil {
-		return durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
 	}
 	if parent := path.Dir(resolved); parent != "/" && parent != "." {
 		if err := makeEnvdDirAll(ctx, envd, parent); err != nil {
@@ -288,13 +269,9 @@ func (e *e2bExecEnv) WriteFile(ctx context.Context, targetPath string, content a
 }
 
 func (e *e2bExecEnv) CreateDir(ctx context.Context, targetPath string, options *durableenv.CreateDirOptions) error {
-	resolved := e.resolve(targetPath)
-	if err := checkE2BAborted(ctx, resolved); err != nil {
-		return err
-	}
-	envd, _, err := e.acquire(ctx)
+	resolved, envd, err := e.resolveEnvd(ctx, targetPath)
 	if err != nil {
-		return durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
+		return err
 	}
 	if options != nil && options.Recursive != nil && *options.Recursive {
 		if err := makeEnvdDirAll(ctx, envd, resolved); err != nil {
@@ -309,13 +286,9 @@ func (e *e2bExecEnv) CreateDir(ctx context.Context, targetPath string, options *
 }
 
 func (e *e2bExecEnv) Remove(ctx context.Context, targetPath string, options *durableenv.RemoveOptions) error {
-	resolved := e.resolve(targetPath)
-	if err := checkE2BAborted(ctx, resolved); err != nil {
-		return err
-	}
-	envd, _, err := e.acquire(ctx)
+	resolved, envd, err := e.resolveEnvd(ctx, targetPath)
 	if err != nil {
-		return durableenv.NewFileError(durableenv.FileErrorUnknown, err.Error(), resolved, err)
+		return err
 	}
 	if err := envd.remove(ctx, resolved); err != nil {
 		fe := mapE2BFileError(err, resolved)

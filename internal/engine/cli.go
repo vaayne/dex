@@ -187,7 +187,7 @@ func (a *Bots) streamCLI(ctx context.Context, botID string, model *ai.Model, tic
 	}
 	// Catalog.Close joins this work so process cleanup and the final receipt can still use storage.
 	a.Catalog.work.Go(func() {
-		_ = response.stream.Push(ai.StartEvent{Partial: &response.msg})
+		_ = response.stream.Push(ai.StreamEvent{Type: ai.EventStart, Message: &response.msg})
 		answer, failure := a.config.CLITurn(ctx, ticket.request, CLIStream{
 			OnProvider: func(id string) { response.msg.Provider = id },
 			OnText:     func(delta string) { response.chunk(delta, false) },
@@ -282,20 +282,20 @@ func (r *cliResponse) chunk(delta string, thinking bool) {
 		r.open, r.thinking = len(r.msg.Content), thinking
 		if thinking {
 			r.msg.Content = append(r.msg.Content, ai.ThinkingContent{})
-			_ = r.stream.Push(ai.ThinkingStartEvent{ContentIndex: r.open, Partial: &r.msg})
+			_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingStart, Message: &r.msg})
 		} else {
 			r.msg.Content = append(r.msg.Content, ai.TextContent{})
-			_ = r.stream.Push(ai.TextStartEvent{ContentIndex: r.open, Partial: &r.msg})
+			_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextStart, Message: &r.msg})
 		}
 	}
 	r.text.WriteString(delta)
 	if thinking {
 		r.msg.Content[r.open] = ai.ThinkingContent{Thinking: r.text.String()}
-		_ = r.stream.Push(ai.ThinkingDeltaEvent{ContentIndex: r.open, Delta: delta, Partial: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingDelta, Message: &r.msg})
 	} else {
 		r.hasText = true
 		r.msg.Content[r.open] = ai.TextContent{Text: r.text.String()}
-		_ = r.stream.Push(ai.TextDeltaEvent{ContentIndex: r.open, Delta: delta, Partial: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextDelta, Message: &r.msg})
 	}
 }
 
@@ -304,9 +304,9 @@ func (r *cliResponse) endBlock() {
 		return
 	}
 	if r.thinking {
-		_ = r.stream.Push(ai.ThinkingEndEvent{ContentIndex: r.open, Content: r.text.String(), Partial: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventThinkingEnd, Message: &r.msg})
 	} else {
-		_ = r.stream.Push(ai.TextEndEvent{ContentIndex: r.open, Content: r.text.String(), Partial: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventTextEnd, Message: &r.msg})
 	}
 	r.open = -1
 	r.text.Reset()
@@ -351,7 +351,7 @@ func (r *cliResponse) tool(taskID durable.TaskID, update CLIToolUpdate) {
 	r.msg.Content[index] = call
 	// CLI sends whole tool fields, not JSON argument deltas. PiG assigns the
 	// complete block from ToolCallEndEvent, including on subsequent updates.
-	_ = r.stream.Push(ai.ToolCallEndEvent{ContentIndex: index, ToolCall: call, Partial: &r.msg})
+	_ = r.stream.Push(ai.StreamEvent{Type: ai.EventToolCallEnd, Message: &r.msg})
 }
 
 func (r *cliResponse) finish(failure string) {
@@ -360,10 +360,10 @@ func (r *cliResponse) finish(failure string) {
 	// records of calls owned by the CLI, never requests for Dex to run them.
 	if failure != "" {
 		r.msg.StopReason, r.msg.ErrorMessage = ai.StopReasonError, failure
-		_ = r.stream.Push(ai.ErrorEvent{Reason: r.msg.StopReason, Error: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventError, Reason: r.msg.StopReason, Message: &r.msg})
 	} else {
 		r.msg.StopReason = ai.StopReasonStop
-		_ = r.stream.Push(ai.DoneEvent{Reason: r.msg.StopReason, Message: &r.msg})
+		_ = r.stream.Push(ai.StreamEvent{Type: ai.EventDone, Reason: r.msg.StopReason, Message: &r.msg})
 	}
 	r.stream.End(&r.msg)
 }

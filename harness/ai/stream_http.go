@@ -86,17 +86,9 @@ func providerRequest(ctx context.Context, model *Model, options StreamOptions, e
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", accept)
-	for k, v := range headers {
-		request.Header.Set(k, v)
-	}
-	for k, v := range model.ProviderMeta.Headers {
-		request.Header.Set(k, v)
-	}
-	for k, v := range options.Headers {
-		if v == nil {
-			request.Header.Del(k)
-		} else {
-			request.Header.Set(k, *v)
+	for _, group := range []map[string]string{headers, model.ProviderMeta.Headers, options.Headers} {
+		for k, v := range group {
+			request.Header.Set(k, v)
 		}
 	}
 	return request, nil
@@ -107,7 +99,7 @@ type streamConsumer func(io.Reader, *streamWriter) error
 func consumeProvider(ctx context.Context, model *Model, options StreamOptions, request *http.Request, consumer streamConsumer) *AssistantMessageEventStream {
 	out := NewAssistantMessageEventStream()
 	go func() {
-		writer := &streamWriter{ctx: ctx, out: out, message: ResponseMessage(model)}
+		writer := &streamWriter{out: out, message: ResponseMessage(model)}
 		response, err := cmp.Or(options.Fetch, http.DefaultClient).Do(request)
 		if err != nil {
 			FailResponse(ctx, out, writer.message, err)
@@ -137,7 +129,7 @@ func consumeProvider(ctx context.Context, model *Model, options StreamOptions, r
 			return
 		}
 		writer.contentType = response.Header.Get("Content-Type")
-		writer.emit(StartEvent{Partial: writer.snapshot()})
+		writer.emit(EventStart)
 		if err := consumer(response.Body, writer); err != nil {
 			FailResponse(ctx, out, writer.message, err)
 			return
@@ -146,68 +138,59 @@ func consumeProvider(ctx context.Context, model *Model, options StreamOptions, r
 			FailResponse(ctx, out, writer.message, fmt.Errorf("provider ended the stream before its terminal event"))
 			return
 		}
-		_ = out.Push(DoneEvent{Reason: writer.message.StopReason, Message: writer.message})
+		_ = out.Push(StreamEvent{Type: EventDone, Reason: writer.message.StopReason, Message: writer.message})
 	}()
 	return out
 }
 
 type streamWriter struct {
 	contentType string
-	ctx         context.Context
 	out         *AssistantMessageEventStream
 	message     *AssistantMessage
 }
 
-func (w *streamWriter) snapshot() *AssistantMessage {
-	cloned := *w.message
-	cloned.Content = slices.Clone(cloned.Content)
-	return &cloned
+func (w *streamWriter) emit(kind AssistantEventType) {
+	_ = w.out.Push(StreamEvent{Type: kind, Message: w.message})
 }
-func (w *streamWriter) emit(event AssistantMessageEvent) { _ = w.out.Push(event) }
+
 func (w *streamWriter) append(block AssistantContentBlock) int {
 	index := len(w.message.Content)
 	w.message.Content = append(w.message.Content, block)
 	switch block.(type) {
 	case TextContent:
-		w.emit(TextStartEvent{ContentIndex: index, Partial: w.snapshot()})
+		w.emit(EventTextStart)
 	case ThinkingContent:
-		w.emit(ThinkingStartEvent{ContentIndex: index, Partial: w.snapshot()})
+		w.emit(EventThinkingStart)
 	case ToolCall:
-		w.emit(ToolCallStartEvent{ContentIndex: index, Partial: w.snapshot()})
+		w.emit(EventToolCallStart)
 	}
 	return index
 }
+
 func (w *streamWriter) text(index int, delta string) error {
-	if index < 0 || index >= len(w.message.Content) {
-		return fmt.Errorf("unknown text block %d", index)
-	}
-	item, ok := w.message.Content[index].(TextContent)
+	item, ok := w.block(index).(TextContent)
 	if !ok {
 		return fmt.Errorf("provider emitted a text fragment for a different block type")
 	}
 	item.Text += delta
 	w.message.Content[index] = item
-	w.emit(TextDeltaEvent{ContentIndex: index, Delta: delta, Partial: w.snapshot()})
+	w.emit(EventTextDelta)
 	return nil
 }
+
 func (w *streamWriter) thinking(index int, delta string) error {
-	if index < 0 || index >= len(w.message.Content) {
-		return fmt.Errorf("unknown thinking block %d", index)
-	}
-	item, ok := w.message.Content[index].(ThinkingContent)
+	item, ok := w.block(index).(ThinkingContent)
 	if !ok {
 		return fmt.Errorf("provider emitted a thinking fragment for a different block type")
 	}
 	item.Thinking += delta
 	w.message.Content[index] = item
-	w.emit(ThinkingDeltaEvent{ContentIndex: index, Delta: delta, Partial: w.snapshot()})
+	w.emit(EventThinkingDelta)
 	return nil
 }
+
 func (w *streamWriter) args(index int, raw string) error {
-	if index < 0 || index >= len(w.message.Content) {
-		return fmt.Errorf("unknown tool block %d", index)
-	}
-	call, ok := w.message.Content[index].(ToolCall)
+	call, ok := w.block(index).(ToolCall)
 	if !ok {
 		return fmt.Errorf("provider emitted tool arguments for a different block type")
 	}
@@ -219,17 +202,23 @@ func (w *streamWriter) args(index int, raw string) error {
 		call.ArgumentsError = "Provider returned invalid tool arguments."
 	}
 	w.message.Content[index] = call
-	w.emit(ToolCallEndEvent{ContentIndex: index, ToolCall: call, Partial: w.snapshot()})
+	w.emit(EventToolCallEnd)
 	return nil
 }
+
+func (w *streamWriter) block(index int) AssistantContentBlock {
+	if index < 0 || index >= len(w.message.Content) {
+		return nil
+	}
+	return w.message.Content[index]
+}
+
 func (w *streamWriter) finish(reason StopReason) {
-	if reason == StopReasonStop {
-		for _, block := range w.message.Content {
-			if _, ok := block.(ToolCall); ok {
-				reason = StopReasonToolUse
-				break
-			}
-		}
+	if reason == StopReasonStop && slices.ContainsFunc(w.message.Content, func(b AssistantContentBlock) bool {
+		_, ok := b.(ToolCall)
+		return ok
+	}) {
+		reason = StopReasonToolUse
 	}
 	w.message.StopReason = reason
 }

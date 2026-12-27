@@ -39,7 +39,6 @@ type SubmissionDraft struct {
 	OnAbort    OnAbort
 	Entry      *EntryDraft
 	InputEntry *InputEntry
-	Notify     *SubmissionNotify
 }
 type SettledSubmissionRecord = SubmissionRecord
 type SubmissionAbortResult string
@@ -65,7 +64,6 @@ type WithdrawnInput struct {
 	OnAbort        OnAbort        `json:"onAbort,omitempty"`
 	ConversationID ConversationID `json:"conversationId"`
 }
-
 type ConversationAbortOptions struct{ Background bool }
 type ConversationAbortResult struct {
 	Withdrawn []WithdrawnInput `json:"withdrawn"`
@@ -81,16 +79,14 @@ type Models interface {
 	GetModel(provider, id string) *ai.Model
 	StreamSimple(context.Context, *ai.Model, ai.Context, ...ai.StreamOptions) *ai.AssistantMessageEventStream
 	CompleteSimple(context.Context, *ai.Model, ai.Context, ...ai.StreamOptions) *ai.AssistantMessage
-	FetchDeferred(context.Context, *ai.Model, ai.DeferredHandle, ...ai.DeferredFetchOptions) *ai.AssistantMessage
-	CancelDeferred(context.Context, *ai.Model, ai.DeferredHandle, ...ai.DeferredCancelOptions) error
 }
+
 type ToolExecutionMode string
 type QueueMode string
 type ToolReplay string
 type ToolCaller string
 type ToolOutputRetain string
 type ToolDiagnosticSeverity string
-type ToolParkKind string
 
 const (
 	ToolParallel      ToolExecutionMode      = "parallel"
@@ -103,8 +99,6 @@ const (
 	CallerTools       ToolCaller             = "tools"
 	RetainHead        ToolOutputRetain       = "head"
 	RetainTail        ToolOutputRetain       = "tail"
-	ToolParkSleep     ToolParkKind           = "sleep"
-	ToolParkWait      ToolParkKind           = "wait"
 	DiagnosticInfo    ToolDiagnosticSeverity = "info"
 	DiagnosticWarning ToolDiagnosticSeverity = "warning"
 	DiagnosticError   ToolDiagnosticSeverity = "error"
@@ -113,7 +107,6 @@ const (
 type ToolControl struct {
 	AddTools  []string `json:"addTools,omitempty"`
 	Terminate bool     `json:"terminate,omitzero"`
-	Handoff   *string  `json:"handoff,omitempty"`
 }
 type ToolDiagnostic struct {
 	Severity ToolDiagnosticSeverity `json:"severity"`
@@ -130,25 +123,10 @@ type ToolExecutionResult struct {
 	Diagnostics         []ToolDiagnostic
 	Usage               *ai.Usage
 	Control             *ToolControl
-	Park                *ToolPark
-}
-type ToolPark struct {
-	Kind          ToolParkKind
-	Checkpoint    JSONValue
-	HasCheckpoint bool
-	Until         *float64
-	Signals       []SignalKey
-	On            []TaskID
-	Policy        JoinPolicy
-}
-type ToolTaskOptions struct {
-	TaskOptions
-	Key *string
 }
 type NestedCallOptions struct {
 	Key           *string
 	Progress      *bool
-	Namespace     string
 	ArgumentsJSON jsontext.Value
 }
 type NestedToolExecutionResult struct {
@@ -172,31 +150,17 @@ type SettledTask[R any] = TaskRecord[JSONValue, JSONValue, R]
 
 type ToolExecutionAPI interface {
 	DocumentReader
-	DocumentObserver
 	TaskID() TaskID
 	ConversationID() ConversationID
-	CallID() string
-	Wake() *WakeReason
-	Checkpoint() (JSONValue, bool)
-	Registry() RegistrySnapshot
 	Agent(context.Context) (Agent, error)
-	Models() Models
 	Env() env.ExecutionEnv
 	Now() float64
 	Output(any, ...env.ShellOutputSkip)
 	OutputWindow() *env.ShellOutputWindow
 	RetainedOutput() (string, bool)
-	Diagnostic(ToolDiagnostic)
-	Details(context.Context, JSONValue) error
 	Commit(context.Context, func(Tx) (any, error), ...CommitOptions) (any, error)
 	Memo(context.Context, string) (JSONValue, bool, error)
 	MemoCandidate(context.Context, string, JSONValue) (JSONValue, error)
-	ReadSignalErased(context.Context, AnySignalSource, string) (*ErasedSignalState, error)
-	CreateTaskErased(context.Context, AnyTask, JSONValue, ToolTaskOptions) (TaskID, error)
-	GetTask(context.Context, TaskID) (*RawTask, error)
-	WaitForTask(context.Context, TaskID) (SettledTask[JSONValue], error)
-	Conversation(context.Context, ConversationID) (ConversationHandle, error)
-	ExecuteTool(context.Context, string, map[string]any, ...NestedCallOptions) (NestedToolExecutionResult, error)
 	ExecuteToolNoWait(context.Context, string, map[string]any, ...NestedCallOptions) (NestedToolCall, error)
 }
 
@@ -207,7 +171,6 @@ type ToolOutputLimits struct {
 }
 type ToolRegistration struct {
 	ai.ToolSchema
-	Namespace              *ToolNamespace
 	Replay                 ToolReplay
 	ExecutionMode          ToolExecutionMode
 	PrepareArguments       func(any) (any, error)
@@ -215,15 +178,12 @@ type ToolRegistration struct {
 	StructuredOutputSchema map[string]any
 	Callers                []ToolCaller
 	Deferred               bool
-	Composite              bool `json:"-"`
 	Execute                func(context.Context, any, ToolExecutionAPI) (ToolExecutionResult, error)
-	Cancel                 func(context.Context, any, ToolExecutionAPI) error
 }
 type PromptInput struct {
 	ConversationID ConversationID
 	Agent          Agent
 	Env            env.ExecutionEnv
-	Shown          map[string]string
 	Read           DocumentReader
 }
 type PromptSection struct {
@@ -235,52 +195,21 @@ type HookRegistration struct {
 	Task     string
 	Handlers any
 }
-type Wrap interface{ extensionWrap() }
 type ToolWrap struct {
 	Tool string
 	Wrap func(*ToolRegistration) *ToolRegistration
 }
 
-func (ToolWrap) extensionWrap() {}
-
-type SectionWrap struct {
-	Section string
-	Wrap    func(*PromptSection) *PromptSection
-}
-
-func (SectionWrap) extensionWrap() {}
-
-type ToolNamespace struct {
-	Name         string
-	Description  string
-	Instructions string
-	Pending      bool
-}
 type Extension struct {
-	Name       string
-	Namespace  *ToolNamespace
-	Namespaces []*ToolNamespace
-	Tools      []*ToolRegistration
-	Sections   []*PromptSection
-	Hooks      []HookRegistration
-	Wraps      []Wrap
-	Tasks      []AnyTask
-}
-type RegistryTool struct {
-	Extension *Extension
-	Tool      *ToolRegistration
-}
-type RegistrySection struct {
-	Extension *Extension
-	Section   *PromptSection
+	Name     string
+	Tools    []*ToolRegistration
+	Sections []*PromptSection
+	Hooks    []HookRegistration
+	Wraps    []ToolWrap
 }
 type RegistrySnapshot interface {
 	Installed() []*Extension
 	Extension(string) *Extension
-	Tools() []RegistryTool
-	Sections() []RegistrySection
-	Tasks() []AnyTask
-	Task(string) AnyTask
 }
 type Agent struct {
 	Model         *ModelRef
@@ -296,43 +225,26 @@ type Agent struct {
 	Compaction    *CompactionSettings
 }
 type ConversationStreamOptions struct {
-	Transport                 ai.Transport
-	TimeoutMs                 *int
-	WebsocketConnectTimeoutMs *int
-	ThinkingBudgets           *ai.ThinkingBudgets
-	MaxRetries                *int
-	MaxRetryDelayMs           *int
-	Headers                   map[string]string
-	Metadata                  map[string]any
-	CacheRetention            ai.CacheRetention
-	Deferred                  *ai.DeferredOption
+	TimeoutMs *int
+	Headers   map[string]string
 }
 type ConversationRetryPolicy struct {
-	Enabled         bool
-	MaxRetries      int
-	BaseDelayMs     int
-	MaxAgentDelayMs *int
+	Enabled     bool
+	MaxRetries  int
+	BaseDelayMs int
 }
 type CompactionPolicy struct {
 	Enabled          bool
 	ReserveTokens    int
 	KeepRecentTokens int
-	BackgroundTokens int
-	ModelOverrides   CompactionOverrides
 }
-type CompactionOverrides map[string]CompactionPolicyOverride
-type CompactionPolicyOverride = CompactionSettings
 type CompactionSettings struct {
 	Enabled          *bool
 	ReserveTokens    *int
 	KeepRecentTokens *int
-	BackgroundTokens *int
-	ModelOverrides   CompactionOverrides
 }
 type ProgressPolicy struct {
 	PartialIntervalMs float64
-	OutputIntervalMs  float64
-	PersistWithinMs   float64
 }
 type AfterFailedRun string
 
@@ -351,18 +263,15 @@ const (
 )
 
 type Settings struct {
-	Extensions          []*Extension
-	Stream              ConversationStreamOptions
-	Retry               ConversationRetryPolicy
-	Compaction          CompactionPolicy
-	Progress            ProgressPolicy
-	ToolExecution       ToolExecutionMode
-	SteeringMode        QueueMode
-	FollowUpMode        QueueMode
-	ContextRetentionMs  float64
-	DocumentRetentionMs float64
-	AfterFailedRun      AfterFailedRun
-	RestartLimit        float64
+	Extensions     []*Extension
+	Stream         ConversationStreamOptions
+	Retry          ConversationRetryPolicy
+	Compaction     CompactionPolicy
+	Progress       ProgressPolicy
+	ToolExecution  ToolExecutionMode
+	SteeringMode   QueueMode
+	FollowUpMode   QueueMode
+	AfterFailedRun AfterFailedRun
 }
 type ContextOptions struct{ At *EntryID }
 type ContextView struct {

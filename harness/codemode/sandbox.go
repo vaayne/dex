@@ -85,14 +85,13 @@ type Global struct {
 }
 
 type RunOptions struct {
-	StartedAt         int64
-	Seed              uint32
-	Tools             []Declaration
-	Globals           []Global
-	Store             map[string]json.RawMessage
-	PendingNamespaces []string
-	DeadlineMs        *int64
-	Deterministic     bool
+	StartedAt     int64
+	Seed          uint32
+	Tools         []Declaration
+	Globals       []Global
+	Store         map[string]json.RawMessage
+	DeadlineMs    *int64
+	Deterministic bool
 }
 
 type Call struct {
@@ -253,7 +252,7 @@ func (r *Run) initialize(code string, options RunOptions) error {
 		store[key] = string(value)
 	}
 	args := []moejs.Value{r.vm.Function("bridge", 4, r.bridge)}
-	for _, value := range []any{options.Tools, options.Globals, store, options.PendingNamespaces} {
+	for _, value := range []any{options.Tools, options.Globals, store, []string{}} {
 		raw, err := jsonv2.Marshal(value)
 		if err != nil {
 			return err

@@ -91,14 +91,14 @@ func hooksFor[T any](agent durable.Agent, kind string) []T {
 	return hooks
 }
 
-func (h *harness) agent(ctx context.Context, id durable.ConversationID) (durable.Agent, durable.RegistrySnapshot, error) {
+func (h *harness) agent(ctx context.Context, id durable.ConversationID) (durable.Agent, error) {
 	registry := h.options.Registry.Snapshot()
 	state, err := durable.Snapshot(ctx, h, AgentDoc, id)
 	if err != nil {
-		return durable.Agent{}, registry, err
+		return durable.Agent{}, err
 	}
 	if state == nil {
 		state = &AgentState{}
 	}
-	return resolveAgent(*state, registry, h.settings().Extensions), registry, nil
+	return resolveAgent(*state, registry, h.settings().Extensions), nil
 }

@@ -1,25 +1,7 @@
 // Package env defines the filesystem and shell contracts of pi-durable.
 package env
 
-import (
-	"context"
-	"encoding/json/v2"
-	"errors"
-	"fmt"
-)
-
-func ToError(value any) error {
-	switch v := value.(type) {
-	case error:
-		return v
-	case string:
-		return errors.New(v)
-	}
-	if b, err := json.Marshal(value); err == nil {
-		return errors.New(string(b))
-	}
-	return errors.New(fmt.Sprint(value))
-}
+import "context"
 
 type FileKind string
 
@@ -51,7 +33,6 @@ type FileError struct {
 func NewFileError(code FileErrorCode, message, path string, cause error) *FileError {
 	return &FileError{Code: code, Message: message, Path: path, Cause: cause}
 }
-func (*FileError) Name() string    { return "FileError" }
 func (e *FileError) Error() string { return e.Message }
 func (e *FileError) Unwrap() error { return e.Cause }
 
@@ -80,7 +61,6 @@ type ExecutionError struct {
 func NewExecutionError(code ExecutionErrorCode, message string, cause error) *ExecutionError {
 	return &ExecutionError{Code: code, Message: message, Cause: cause}
 }
-func (*ExecutionError) Name() string    { return "ExecutionError" }
 func (e *ExecutionError) Error() string { return e.Message }
 func (e *ExecutionError) Unwrap() error { return e.Cause }
 

@@ -21,8 +21,7 @@ type UserContentBlock interface {
 type ToolResultMessageContent = UserContentBlock
 
 type TextContent struct {
-	Text          string `json:"text"`
-	TextSignature string `json:"textSignature,omitempty"`
+	Text string `json:"text"`
 }
 type ThinkingContent struct {
 	Thinking          string `json:"thinking"`
@@ -55,13 +54,6 @@ type UserContentBlocks []UserContentBlock
 func (UserText) userContent()          {}
 func (UserContentBlocks) userContent() {}
 
-type SystemContent interface{ systemContent() }
-type SystemText string
-type SystemTextBlocks []TextContent
-
-func (SystemText) systemContent()       {}
-func (SystemTextBlocks) systemContent() {}
-
 type Section struct {
 	Name  string
 	Value *string
@@ -82,6 +74,7 @@ func (sections OrderedSections) MarshalJSONTo(enc *jsontext.Encoder) error {
 	}
 	return enc.WriteToken(jsontext.EndObject)
 }
+
 func (sections *OrderedSections) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if token, err := dec.ReadToken(); err != nil || token.Kind() != '{' {
 		return fmt.Errorf("invalid sections object")
@@ -107,10 +100,9 @@ func (sections *OrderedSections) UnmarshalJSONFrom(dec *jsontext.Decoder) error 
 }
 
 type ToolSchema struct {
-	Name                string     `json:"name"`
-	Description         string     `json:"description"`
-	Parameters          JSONObject `json:"parameters"`
-	ConstrainedSampling any        `json:"constrainedSampling,omitempty"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Parameters  JSONObject `json:"parameters"`
 }
 type ToolReference struct {
 	Name string `json:"name"`
@@ -121,7 +113,7 @@ type Context struct {
 	Tools        []ToolSchema `json:"tools,omitempty"`
 }
 type SystemMessage struct {
-	Content      SystemContent   `json:"content"`
+	Content      string          `json:"content"`
 	Sections     OrderedSections `json:"sections,omitempty"`
 	ToolsAdded   []ToolSchema    `json:"toolsAdded,omitempty"`
 	ToolsRemoved []ToolReference `json:"toolsRemoved,omitempty"`
@@ -131,85 +123,52 @@ type UserMessage struct {
 	Content   UserContent `json:"content"`
 	Timestamp int64       `json:"timestamp"`
 }
-type DeferredHandle struct {
-	Provider string     `json:"provider"`
-	ID       string     `json:"id"`
-	Data     JSONObject `json:"data,omitempty"`
-}
-type UsageCost struct {
-	Input             float64 `json:"input"`
-	Output            float64 `json:"output"`
-	CacheRead         float64 `json:"cacheRead"`
-	CacheWrite        float64 `json:"cacheWrite"`
-	Total             float64 `json:"total"`
-	TotalFromProvider bool    `json:"totalFromProvider,omitzero"`
-}
 type Usage struct {
-	Input        int       `json:"input"`
-	Output       int       `json:"output"`
-	CacheRead    int       `json:"cacheRead"`
-	CacheWrite   int       `json:"cacheWrite"`
-	CacheWrite1h int       `json:"cacheWrite1h,omitzero"`
-	Reasoning    *int      `json:"reasoning,omitempty"`
-	ImageOutput  *int      `json:"imageOutput,omitempty"`
-	TotalTokens  int       `json:"totalTokens"`
-	Cost         UsageCost `json:"cost"`
+	Input        int  `json:"input"`
+	Output       int  `json:"output"`
+	CacheRead    int  `json:"cacheRead"`
+	CacheWrite   int  `json:"cacheWrite"`
+	CacheWrite1h int  `json:"cacheWrite1h,omitzero"`
+	Reasoning    *int `json:"reasoning,omitempty"`
+	TotalTokens  int  `json:"totalTokens"`
 }
 type StopReason string
 
 const (
-	StopReasonPending  StopReason = "pending"
-	StopReasonStop     StopReason = "stop"
-	StopReasonLength   StopReason = "length"
-	StopReasonToolUse  StopReason = "toolUse"
-	StopReasonError    StopReason = "error"
-	StopReasonAborted  StopReason = "aborted"
-	StopReasonDeferred StopReason = "deferred"
+	StopReasonPending StopReason = "pending"
+	StopReasonStop    StopReason = "stop"
+	StopReasonLength  StopReason = "length"
+	StopReasonToolUse StopReason = "toolUse"
+	StopReasonError   StopReason = "error"
+	StopReasonAborted StopReason = "aborted"
 )
 
 type AssistantMessage struct {
-	Content               []AssistantContentBlock `json:"content"`
-	API                   API                     `json:"api"`
-	Provider              string                  `json:"provider"`
-	Model                 string                  `json:"model"`
-	ResponseModel         string                  `json:"responseModel,omitempty"`
-	ResponseID            string                  `json:"responseId,omitempty"`
-	ProviderThinkingLevel string                  `json:"providerThinkingLevel,omitempty"`
-	ThinkingLevel         ModelThinkingLevel      `json:"thinkingLevel,omitempty"`
-	Diagnostics           []JSONObject            `json:"diagnostics,omitempty"`
-	Usage                 Usage                   `json:"usage"`
-	StopReason            StopReason              `json:"stopReason"`
-	Deferred              *DeferredHandle         `json:"deferred,omitempty"`
-	ErrorMessage          string                  `json:"errorMessage,omitempty"`
-	RawStopReason         string                  `json:"rawStopReason,omitempty"`
-	EndTurn               *bool                   `json:"endTurn,omitempty"`
-	Timestamp             int64                   `json:"timestamp"`
-	DurationMs            *int64                  `json:"durationMs,omitempty"`
-	FailureResponse       *ProviderResponse       `json:"-"`
-}
-type NestedToolCallRecord struct {
-	ID             string     `json:"id"`
-	Name           string     `json:"name"`
-	Arguments      JSONObject `json:"arguments,omitempty"`
-	ArgumentsBytes int        `json:"argumentsBytes,omitzero"`
-	Status         string     `json:"status"`
-	DurationMs     *int64     `json:"durationMs,omitempty"`
-	Error          string     `json:"error,omitempty"`
-}
-type NestedToolCalls struct {
-	Calls    []NestedToolCallRecord `json:"calls"`
-	Complete bool                   `json:"complete"`
+	Content         []AssistantContentBlock `json:"content"`
+	API             API                     `json:"api"`
+	Provider        string                  `json:"provider"`
+	Model           string                  `json:"model"`
+	ResponseModel   string                  `json:"responseModel,omitempty"`
+	ResponseID      string                  `json:"responseId,omitempty"`
+	ThinkingLevel   ModelThinkingLevel      `json:"thinkingLevel,omitempty"`
+	Diagnostics     []JSONObject            `json:"diagnostics,omitempty"`
+	Usage           Usage                   `json:"usage"`
+	StopReason      StopReason              `json:"stopReason"`
+	ErrorMessage    string                  `json:"errorMessage,omitempty"`
+	RawStopReason   string                  `json:"rawStopReason,omitempty"`
+	Timestamp       int64                   `json:"timestamp"`
+	DurationMs      *int64                  `json:"durationMs,omitempty"`
+	FailureResponse *ProviderResponse       `json:"-"`
 }
 type ToolResultMessage struct {
-	ToolCallID  string                     `json:"toolCallId"`
-	ToolName    string                     `json:"toolName"`
-	Content     []ToolResultMessageContent `json:"content"`
-	Details     any                        `json:"details,omitempty"`
-	Usage       *Usage                     `json:"usage,omitempty"`
-	NestedCalls *NestedToolCalls           `json:"nestedCalls,omitempty"`
-	IsError     bool                       `json:"isError"`
-	Timestamp   int64                      `json:"timestamp"`
-	DurationMs  *int64                     `json:"durationMs,omitempty"`
+	ToolCallID string                     `json:"toolCallId"`
+	ToolName   string                     `json:"toolName"`
+	Content    []ToolResultMessageContent `json:"content"`
+	Details    any                        `json:"details,omitempty"`
+	Usage      *Usage                     `json:"usage,omitempty"`
+	IsError    bool                       `json:"isError"`
+	Timestamp  int64                      `json:"timestamp"`
+	DurationMs *int64                     `json:"durationMs,omitempty"`
 }
 
 func ContentText[B ContentBlock](blocks []B, separator ...string) string {
@@ -225,67 +184,56 @@ func ContentText[B ContentBlock](blocks []B, separator ...string) string {
 	}
 	return strings.Join(parts, sep)
 }
+
+func marshalTagged(key, tag string, value any) ([]byte, error) {
+	raw, err := json.Marshal(value)
+	if err != nil || len(raw) < 2 || raw[0] != '{' {
+		return raw, err
+	}
+	prefix := fmt.Sprintf("{%q:%q", key, tag)
+	if len(raw) == 2 {
+		return []byte(prefix + "}"), nil
+	}
+	return append([]byte(prefix+","), raw[1:]...), nil
+}
+
 func (TextContent) ContentType() string { return "text" }
 func (v TextContent) MarshalJSON() ([]byte, error) {
 	type wire TextContent
-	return json.Marshal(struct {
-		Tag  string `json:"type"`
-		wire `json:",inline"`
-	}{v.ContentType(), wire(v)})
+	return marshalTagged("type", "text", wire(v))
 }
 func (ThinkingContent) ContentType() string { return "thinking" }
 func (v ThinkingContent) MarshalJSON() ([]byte, error) {
 	type wire ThinkingContent
-	return json.Marshal(struct {
-		Tag  string `json:"type"`
-		wire `json:",inline"`
-	}{v.ContentType(), wire(v)})
+	return marshalTagged("type", "thinking", wire(v))
 }
 func (ToolCall) ContentType() string { return "toolCall" }
 func (v ToolCall) MarshalJSON() ([]byte, error) {
 	type wire ToolCall
-	return json.Marshal(struct {
-		Tag  string `json:"type"`
-		wire `json:",inline"`
-	}{v.ContentType(), wire(v)})
+	return marshalTagged("type", "toolCall", wire(v))
 }
 func (ImageContent) ContentType() string { return "image" }
 func (v ImageContent) MarshalJSON() ([]byte, error) {
 	type wire ImageContent
-	return json.Marshal(struct {
-		Tag  string `json:"type"`
-		wire `json:",inline"`
-	}{v.ContentType(), wire(v)})
+	return marshalTagged("type", "image", wire(v))
 }
 func (AssistantMessage) MessageRole() string { return "assistant" }
 func (v AssistantMessage) MarshalJSON() ([]byte, error) {
 	type wire AssistantMessage
-	return json.Marshal(struct {
-		Tag  string `json:"role"`
-		wire `json:",inline"`
-	}{v.MessageRole(), wire(v)})
+	return marshalTagged("role", "assistant", wire(v))
 }
 func (UserMessage) MessageRole() string { return "user" }
 func (v UserMessage) MarshalJSON() ([]byte, error) {
 	type wire UserMessage
-	return json.Marshal(struct {
-		Tag  string `json:"role"`
-		wire `json:",inline"`
-	}{v.MessageRole(), wire(v)})
+	return marshalTagged("role", "user", wire(v))
 }
 func (SystemMessage) MessageRole() string { return "system" }
 func (v SystemMessage) MarshalJSON() ([]byte, error) {
 	type wire SystemMessage
-	return json.Marshal(struct {
-		Tag  string `json:"role"`
-		wire `json:",inline"`
-	}{v.MessageRole(), wire(v)})
+	return marshalTagged("role", "system", wire(v))
 }
 func (ToolResultMessage) MessageRole() string { return "toolResult" }
 func (v ToolResultMessage) MarshalJSON() ([]byte, error) {
 	type wire ToolResultMessage
-	return json.Marshal(struct {
-		Tag  string `json:"role"`
-		wire `json:",inline"`
-	}{v.MessageRole(), wire(v)})
+	return marshalTagged("role", "toolResult", wire(v))
 }
