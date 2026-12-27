@@ -452,7 +452,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err != nil {
 			return nil, err
 		}
-		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir), a.accountChatGrant(botID, store), automationReportPrompt(store)}
+		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir), a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID)}
 		if a.config.AccountTools != nil {
 			extensions = append(extensions, a.config.AccountTools(botID)...)
 		}
@@ -1557,6 +1557,15 @@ func (a *Bots) Extensions(ctx context.Context, botID string) (ExtensionInfo, err
 	resource := a.resources[botID]
 	pending := a.dirty[botID] != "" || a.opening[botID] != nil
 	a.mu.Unlock()
+	if a.config.ChatClient != nil {
+		if err := a.CheckAccountSkillDirs(botID); err != nil {
+			return ExtensionInfo{}, err
+		}
+		files := a.files(botID, nil)
+		skills, warnings := files.managedSkills()
+		return ExtensionInfo{Levels: files.levels, Skills: skills, Warnings: warnings,
+			Servers: []McpServerInfo{}, Errors: []string{}, ReloadPending: pending}, nil
+	}
 	var info ExtensionInfo
 	var err, stampErr error
 	var currentExec string
@@ -1654,10 +1663,17 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	defer a.end(botID)
 	slow.Stop()
 	slow = warnSlow(ref, "reload_preflight")
-	files := a.files(botID, nil)
-	execStamp, _ := a.config.ExecEnv.Stamp(openCtx, botID, "")
-	stamp := files.stamp(openCtx) + "|" + execStamp
-	if automatic && refused == stamp {
+	var files *botExtensions
+	var stamp string
+	if a.config.ChatClient == nil {
+		files = a.files(botID, nil)
+		execStamp, _ := a.config.ExecEnv.Stamp(openCtx, botID, "")
+		stamp = files.stamp(openCtx) + "|" + execStamp
+	} else if err := a.CheckAccountSkillDirs(botID); err != nil {
+		a.finishOpening(botID, opening)
+		return err
+	}
+	if automatic && files != nil && refused == stamp {
 		a.finishOpening(botID, opening)
 		return nil
 	}
@@ -1686,9 +1702,11 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 		}
 	}()
 	// Preflight errors leave the loaded target intact.
-	if err := files.Validate(openCtx); err != nil {
-		a.finishOpening(botID, opening)
-		return a.closedDuring(ctx, err)
+	if files != nil {
+		if err := files.Validate(openCtx); err != nil {
+			a.finishOpening(botID, opening)
+			return a.closedDuring(ctx, err)
+		}
 	}
 	a.mu.Lock()
 	old := a.resources[botID]

@@ -259,3 +259,22 @@ because the host CLI connection does not have per-account credentials.
 A Bot owner can upload an avatar to the database. A user with an active
 Bot grant can read the image. When the grant ends, the image request
 returns 404. The image route reads no workspace files.
+
+## Skills and Vault
+
+An account shares its personal Skills among its own Bot workspaces. Bot
+Skills live under the caller's runtime ID. Each user of a shared Bot edits
+and reads their own files. The Bot-level Skill can override a personal
+Skill with the same name. The account runtime uses read-only Skill tools
+with the same grants as the initiating input.
+
+Each Bot workspace has a different Vault key. The control Vault encrypts
+these keys. A workspace key encrypts that workspace's values in
+`control.sqlite`. The Vault API and the runtime metadata tool return names
+and timestamps. They never return values. The account Vault does not
+inherit the host Vault or the shared Bot creator's Vault.
+
+Reload targets only the caller's active Bot workspace. An in-use workspace
+can return a conflict. The Skills and MCP catalogs are public discovery
+services. Account Integrations does not start catalog entries, declared
+MCP servers or host plugins.

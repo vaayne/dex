@@ -138,8 +138,9 @@ type Config struct {
 	// ChatFallback returns only the backup model selected when the input was admitted.
 	ChatFallback func(grant string) ModelRef
 	// AccountTools provides only the tools authorized for the account chat engine.
-	AccountTools func(runtimeID string) []*Extension
-	MCPServers   *MCPStore
+	AccountTools         func(runtimeID string) []*Extension
+	AccountVaultMetadata func(ctx context.Context, runtimeID string) ([]vault.Metadata, error)
+	MCPServers           *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)
 	// Vault is the shared secret store on control.sqlite.

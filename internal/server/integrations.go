@@ -6,10 +6,11 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 func (h *handler) integrationView(ctx context.Context) (api.BotIntegrations, error) {
-	info, err := h.Engine.Extensions(ctx, botID(ctx))
+	info, err := h.integrationEngine(ctx).Extensions(ctx, botID(ctx))
 	if err != nil {
 		return api.BotIntegrations{}, err
 	}
@@ -143,7 +144,7 @@ func (h *handler) DeleteBotMcpServer(ctx context.Context, req api.DeleteBotMcpSe
 }
 
 func (h *handler) GetSharedIntegrations(ctx context.Context, _ api.GetSharedIntegrationsRequestObject) (api.GetSharedIntegrationsResponseObject, error) {
-	out, err := h.Engine.SharedIntegrations(ctx)
+	out, err := h.integrationEngine(ctx).SharedIntegrations(ctx)
 	return api.GetSharedIntegrations200JSONResponse(out), err
 }
 
@@ -198,7 +199,7 @@ func (h *handler) CreateSharedSkill(ctx context.Context, req api.CreateSharedSki
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	detail, err := h.Engine.CreateSharedSkill(ctx, req.Body.Name, req.Body.Content)
+	detail, err := h.integrationEngine(ctx).CreateSharedSkill(ctx, req.Body.Name, req.Body.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +207,7 @@ func (h *handler) CreateSharedSkill(ctx context.Context, req api.CreateSharedSki
 }
 
 func (h *handler) GetSharedSkill(ctx context.Context, req api.GetSharedSkillRequestObject) (api.GetSharedSkillResponseObject, error) {
-	detail, err := h.Engine.GetSharedSkill(ctx, req.Name, deref(req.Params.File))
+	detail, err := h.integrationEngine(ctx).GetSharedSkill(ctx, req.Name, deref(req.Params.File))
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +218,7 @@ func (h *handler) UpdateSharedSkill(ctx context.Context, req api.UpdateSharedSki
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	detail, err := h.Engine.UpdateSharedSkill(ctx, req.Name, req.Body.Content)
+	detail, err := h.integrationEngine(ctx).UpdateSharedSkill(ctx, req.Name, req.Body.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +226,7 @@ func (h *handler) UpdateSharedSkill(ctx context.Context, req api.UpdateSharedSki
 }
 
 func (h *handler) DeleteSharedSkill(ctx context.Context, req api.DeleteSharedSkillRequestObject) (api.DeleteSharedSkillResponseObject, error) {
-	if err := h.Engine.DeleteSharedSkill(ctx, req.Name); err != nil {
+	if err := h.integrationEngine(ctx).DeleteSharedSkill(ctx, req.Name); err != nil {
 		return nil, err
 	}
 	return api.DeleteSharedSkill200JSONResponse(ok), nil
@@ -235,7 +236,7 @@ func (h *handler) CreateBotSkill(ctx context.Context, req api.CreateBotSkillRequ
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	detail, err := h.Engine.CreateBotSkill(ctx, botID(ctx), req.Body.Name, req.Body.Content)
+	detail, err := h.integrationEngine(ctx).CreateBotSkill(ctx, botID(ctx), req.Body.Name, req.Body.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +248,7 @@ func (h *handler) GetBotSkill(ctx context.Context, req api.GetBotSkillRequestObj
 	if req.Params.Scope != nil {
 		scope = string(*req.Params.Scope)
 	}
-	detail, err := h.Engine.GetBotSkill(ctx, botID(ctx), req.Name, scope, deref(req.Params.File))
+	detail, err := h.integrationEngine(ctx).GetBotSkill(ctx, botID(ctx), req.Name, scope, deref(req.Params.File))
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +259,7 @@ func (h *handler) UpdateBotSkill(ctx context.Context, req api.UpdateBotSkillRequ
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	detail, err := h.Engine.UpdateBotSkill(ctx, botID(ctx), req.Name, req.Body.Content)
+	detail, err := h.integrationEngine(ctx).UpdateBotSkill(ctx, botID(ctx), req.Name, req.Body.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +267,7 @@ func (h *handler) UpdateBotSkill(ctx context.Context, req api.UpdateBotSkillRequ
 }
 
 func (h *handler) DeleteBotSkill(ctx context.Context, req api.DeleteBotSkillRequestObject) (api.DeleteBotSkillResponseObject, error) {
-	if err := h.Engine.DeleteBotSkill(ctx, botID(ctx), req.Name); err != nil {
+	if err := h.integrationEngine(ctx).DeleteBotSkill(ctx, botID(ctx), req.Name); err != nil {
 		return nil, err
 	}
 	return api.DeleteBotSkill200JSONResponse(ok), nil
@@ -277,11 +278,15 @@ func (h *handler) ListVault(ctx context.Context, _ api.ListVaultRequestObject) (
 	if err != nil {
 		return nil, err
 	}
+	return vaultMetadataResponse(list), nil
+}
+
+func vaultMetadataResponse(list []vault.Metadata) api.ListVault200JSONResponse {
 	out := make(api.ListVault200JSONResponse, 0, len(list))
 	for _, entry := range list {
 		out = append(out, api.VaultEntry{Name: entry.Name, Scope: api.IntegrationScope(entry.Scope), UpdatedAt: entry.UpdatedAt})
 	}
-	return out, nil
+	return out
 }
 
 func (h *handler) PutVault(ctx context.Context, req api.PutVaultRequestObject) (api.PutVaultResponseObject, error) {
@@ -298,7 +303,13 @@ func (h *handler) DeleteVault(ctx context.Context, req api.DeleteVaultRequestObj
 }
 
 func (h *handler) ReloadBotIntegrations(ctx context.Context, _ api.ReloadBotIntegrationsRequestObject) (api.ReloadBotIntegrationsResponseObject, error) {
-	if err := h.Sessions.ReloadExtensions(ctx, botID(ctx)); err != nil {
+	var err error
+	if scoped, ok := ctx.Value(integrationEngineKey{}).(*engine.Bots); ok {
+		err = scoped.Reload(ctx, botID(ctx))
+	} else {
+		err = h.Sessions.ReloadExtensions(ctx, botID(ctx))
+	}
+	if err != nil {
 		return nil, err
 	}
 	out, err := h.integrationView(ctx)

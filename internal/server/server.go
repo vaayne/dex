@@ -34,6 +34,7 @@ import (
 	"github.com/vaayne/dex/internal/settings"
 	tasksvc "github.com/vaayne/dex/internal/task"
 	"github.com/vaayne/dex/internal/upload"
+	"github.com/vaayne/dex/internal/vault"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
 
@@ -42,6 +43,7 @@ type Config struct {
 	AccountChat              func(string) (*account.Chat, error)
 	AccountDB                *sql.DB
 	AccountProviderTransport http.RoundTripper
+	AccountVault             *vault.Store
 	Sessions                 *session.Service
 	Automations              *automation.Service
 	Events                   *event.Service
@@ -117,10 +119,12 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		cfg.BindMCPFlowCancellation(h.mcpOAuth.cancelBot)
 	}
 	var endpoints api.StrictServerInterface = h
+	var strictMiddleware []api.StrictMiddlewareFunc
 	if cfg.AccountDB != nil {
 		endpoints = &accountHandler{handler: h}
+		strictMiddleware = append(strictMiddleware, h.withAccountIntegrations)
 	}
-	strict := api.NewStrictHandlerWithOptions(endpoints, nil, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(endpoints, strictMiddleware, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
 				return

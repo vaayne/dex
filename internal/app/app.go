@@ -251,14 +251,16 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			cancel()
 			return nil, errors.Join(err, conn.Close())
 		}
+		chats.SetIntegrationVault(secrets)
 		eventHost, err := pluginhost.NewAccountEvents(ctx, conn, events, secrets, cfg.DataDir, eventAuthorization)
 		if err != nil {
 			cancel()
 			return nil, errors.Join(err, conn.Close())
 		}
 		apiHandler := server.NewWithContext(runCtx, server.Config{
-			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, Settings: prefs, Tasks: tasks, Sessions: sessions,
+			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, AccountVault: secrets, Settings: prefs, Tasks: tasks, Sessions: sessions,
 			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
+			SkillCatalogURL: cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
 		})
 		mux := http.NewServeMux()
 		mux.Handle("/api/", apiHandler)

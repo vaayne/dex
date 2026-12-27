@@ -139,58 +139,62 @@ func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
 // AccountNative binds a tool to the original input's persisted account grant.
 func (t ContextJSONTool) AccountNative(botID string) *durable.ToolRegistration {
 	return t.native(func(ctx context.Context, api durable.ToolExecutionApi) (TaskContext, error) {
-		resolve := sourceContext
-		if t.withRunInputs {
-			resolve = toolCall
-		}
-		call, err := resolve(ctx, api, botID)
-		if err != nil {
-			return TaskContext{}, err
-		}
-		_, err = api.Commit(ctx, func(tx durable.Tx) (any, error) {
-			sub, err := tx.SubmissionByRequest(api.ConversationId(), call.SourceRequestID)
-			if err != nil {
-				return nil, err
-			}
-			if sub == nil || sub.ConversationId != api.ConversationId() {
-				return nil, errChatGrant
-			}
-			m, err := accountToolGrant(tx, sub, call.SourceRequestID)
-			if err != nil {
-				return nil, err
-			}
-			task, err := tx.Task(api.TaskId())
-			if err != nil {
-				return nil, err
-			}
-			if task == nil || task.ConversationId != api.ConversationId() || task.AbortRequested {
-				return nil, errChatGrant
-			}
-			input, err := durable.FromJsonValue[harness.ToolTaskInput](task.Input)
-			if err != nil || input.Kind != harness.ToolTaskModel || input.CallId != api.CallId() {
-				return nil, errChatGrant
-			}
-			answer, err := tx.Entry(input.Assistant)
-			if err != nil {
-				return nil, err
-			}
-			if answer == nil || answer.ConversationId != api.ConversationId() || len(answer.Model) != 1 {
-				return nil, errChatGrant
-			}
-			model, ok := answer.Model[0].(ai.AssistantMessage)
-			if !ok {
-				return nil, errChatGrant
-			}
-			call.AccountGrant = m.ChatGrant
-			call.AccountModel = ModelRef{Provider: model.Provider, ModelID: model.Model}
-			call.AccountOrigin, call.AccountSource = m.Origin, m.Source
-			return nil, nil
-		})
-		if err != nil {
-			return TaskContext{}, err
-		}
-		return call, nil
+		return accountToolContext(ctx, api, botID, t.withRunInputs)
 	})
+}
+
+func accountToolContext(ctx context.Context, api durable.ToolExecutionApi, botID string, withRunInputs bool) (TaskContext, error) {
+	resolve := sourceContext
+	if withRunInputs {
+		resolve = toolCall
+	}
+	call, err := resolve(ctx, api, botID)
+	if err != nil {
+		return TaskContext{}, err
+	}
+	_, err = api.Commit(ctx, func(tx durable.Tx) (any, error) {
+		sub, err := tx.SubmissionByRequest(api.ConversationId(), call.SourceRequestID)
+		if err != nil {
+			return nil, err
+		}
+		if sub == nil || sub.ConversationId != api.ConversationId() {
+			return nil, errChatGrant
+		}
+		m, err := accountToolGrant(tx, sub, call.SourceRequestID)
+		if err != nil {
+			return nil, err
+		}
+		task, err := tx.Task(api.TaskId())
+		if err != nil {
+			return nil, err
+		}
+		if task == nil || task.ConversationId != api.ConversationId() || task.AbortRequested {
+			return nil, errChatGrant
+		}
+		input, err := durable.FromJsonValue[harness.ToolTaskInput](task.Input)
+		if err != nil || input.Kind != harness.ToolTaskModel || input.CallId != api.CallId() {
+			return nil, errChatGrant
+		}
+		answer, err := tx.Entry(input.Assistant)
+		if err != nil {
+			return nil, err
+		}
+		if answer == nil || answer.ConversationId != api.ConversationId() || len(answer.Model) != 1 {
+			return nil, errChatGrant
+		}
+		model, ok := answer.Model[0].(ai.AssistantMessage)
+		if !ok {
+			return nil, errChatGrant
+		}
+		call.AccountGrant = m.ChatGrant
+		call.AccountModel = ModelRef{Provider: model.Provider, ModelID: model.Model}
+		call.AccountOrigin, call.AccountSource = m.Origin, m.Source
+		return nil, nil
+	})
+	if err != nil {
+		return TaskContext{}, err
+	}
+	return call, nil
 }
 
 func accountToolGrant(tx durable.Tx, sub *durable.SubmissionRecord, request string) (inputMetadata, error) {

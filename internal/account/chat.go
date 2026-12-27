@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,33 +17,45 @@ import (
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/privatepath"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/settings"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/upload"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 // Chat owns a single user's catalog, memory root and open Harnesses.
 type Chat struct {
-	mu        sync.Mutex
-	user      string
-	dir       string
-	db        *sql.DB
-	q         *sqlc.Queries
-	bots      *engine.Bots
-	artifacts *artifact.Service
+	mu            sync.Mutex
+	integrationMu sync.Mutex
+	user          string
+	dir           string
+	db            *sql.DB
+	q             *sqlc.Queries
+	bots          *engine.Bots
+	artifacts     *artifact.Service
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
-	return openChat(conn, root, user, providerHTTP, nil, nil, nil)
+	return openChat(conn, root, user, providerHTTP, nil, nil, nil, nil)
 }
 
-func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service) (*Chat, error) {
+func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service, integrationVault *vault.Store) (*Chat, error) {
 	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
 		return nil, ErrDenied
 	}
 	dir := root
 	if user != "owner" {
+		base, err := os.OpenRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		err = privatepath.CheckDir(base, "users", user)
+		_ = base.Close()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, errors.Join(ErrDenied, err)
+		}
 		dir = filepath.Join(root, "users", user)
 	}
 	q := sqlc.New(conn)
@@ -55,7 +68,7 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 	if err := c.artifacts.Start(); err != nil {
 		return nil, errors.Join(err, c.artifacts.Close())
 	}
-	bots, err := engine.New(engine.Config{DataDir: dir, Home: filepath.Join(dir, "home"), BaseEnv: map[string]string{},
+	cfg := engine.Config{DataDir: dir, Home: filepath.Join(dir, "home"), BaseEnv: map[string]string{},
 		ChatClient: func(ctx context.Context, runtime string, model engine.ModelRef, grant string) *http.Client {
 			var auth chatAuthorization
 			if err := json.Unmarshal([]byte(grant), &auth); err != nil {
@@ -102,7 +115,11 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			}
 			return auth.Fallback.Model
 		},
-	})
+	}
+	if integrationVault != nil {
+		cfg.AccountVaultMetadata = integrationVault.ListWorkspace
+	}
+	bots, err := engine.New(cfg)
 	if err != nil {
 		return nil, errors.Join(err, c.artifacts.Close())
 	}
@@ -312,15 +329,16 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 
 // Chats holds exactly one engine per account for the lifetime of the server.
 type Chats struct {
-	mu        sync.Mutex
-	db        *sql.DB
-	root      string
-	active    map[string]*Chat
-	transport http.RoundTripper
-	prefs     *settings.Service
-	tasks     *tasktools.Service
-	events    *session.Service
-	changes   *change.Broker
+	mu               sync.Mutex
+	db               *sql.DB
+	root             string
+	active           map[string]*Chat
+	transport        http.RoundTripper
+	prefs            *settings.Service
+	tasks            *tasktools.Service
+	events           *session.Service
+	changes          *change.Broker
+	integrationVault *vault.Store
 }
 
 func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
@@ -335,6 +353,9 @@ func (c *Chats) SetTaskTools(tasks *tasktools.Service) { c.tasks = tasks }
 
 func (c *Chats) SetEventTools(events *session.Service) { c.events = events }
 
+// SetIntegrationVault supplies the control Vault before any account runtime opens.
+func (c *Chats) SetIntegrationVault(store *vault.Store) { c.integrationVault = store }
+
 // SetArtifactChanges supplies account Artifact notifications before the first engine opens.
 func (c *Chats) SetArtifactChanges(changes *change.Broker) { c.changes = changes }
 
@@ -347,7 +368,7 @@ func (c *Chats) For(user string) (*Chat, error) {
 	if chat := c.active[user]; chat != nil {
 		return chat, nil
 	}
-	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events)
+	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events, c.integrationVault)
 	if err != nil {
 		return nil, err
 	}

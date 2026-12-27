@@ -292,8 +292,12 @@ func (s *Store) encrypt(value string) ([]byte, error) {
 	if s.identity == nil {
 		return nil, s.errIdentityMissing()
 	}
+	return encryptFor(s.identity.Recipient(), value)
+}
+
+func encryptFor(recipient age.Recipient, value string) ([]byte, error) {
 	var buf bytes.Buffer
-	out, err := age.Encrypt(&buf, s.identity.Recipient())
+	out, err := age.Encrypt(&buf, recipient)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +314,11 @@ func (s *Store) decrypt(ciphertext []byte) (string, error) {
 	if s.identity == nil {
 		return "", s.errIdentityMissing()
 	}
-	plain, err := age.Decrypt(bytes.NewReader(ciphertext), s.identity)
+	return decryptWith(s.identity, ciphertext)
+}
+
+func decryptWith(identity age.Identity, ciphertext []byte) (string, error) {
+	plain, err := age.Decrypt(bytes.NewReader(ciphertext), identity)
 	if err != nil {
 		return "", fmt.Errorf("decrypt vault: %w", err)
 	}

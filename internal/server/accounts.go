@@ -23,6 +23,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 	small := http.MaxBytesHandler(mux, 256<<10)
 	uploads := http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
 	avatars := http.MaxBytesHandler(mux, bot.AvatarMaxSize+64<<10)
+	integrationRequests := http.MaxBytesHandler(mux, 2<<20)
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path != path.Clean(r.URL.Path) || r.URL.RawPath != "" {
@@ -96,6 +97,23 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			"GET /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", "PATCH /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", "DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}":
 			if h.Sessions == nil || h.AccountChat == nil {
 				writeError(w, http.StatusForbidden, "sessions unavailable")
+				return
+			}
+		case "GET /api/integrations/catalog/skills", "GET /api/integrations/catalog/mcp":
+		case "GET /api/integrations", "GET /api/bots/{botId}/integrations",
+			"POST /api/integrations/skills", "GET /api/integrations/skills/{name}",
+			"PUT /api/integrations/skills/{name}", "DELETE /api/integrations/skills/{name}",
+			"POST /api/bots/{botId}/integrations/skills", "GET /api/bots/{botId}/integrations/skills/{name}",
+			"PUT /api/bots/{botId}/integrations/skills/{name}", "DELETE /api/bots/{botId}/integrations/skills/{name}",
+			"POST /api/bots/{botId}/integrations/reload":
+			if h.AccountChat == nil {
+				writeError(w, http.StatusForbidden, "integrations unavailable")
+				return
+			}
+			limited = integrationRequests
+		case "GET /api/bots/{botId}/vault", "PUT /api/bots/{botId}/vault", "DELETE /api/bots/{botId}/vault":
+			if h.AccountChat == nil || h.AccountVault == nil {
+				writeError(w, http.StatusForbidden, "Vault unavailable")
 				return
 			}
 		case "PUT /api/bots/{botId}/avatar-image":
