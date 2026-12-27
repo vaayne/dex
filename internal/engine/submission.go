@@ -244,7 +244,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string, error) {
 	if a.config.ChatClient != nil {
-		if input.CLI || input.RunnerID != "" || input.Cwd != "" || len(input.Attachments) > 0 || input.Kind != "message" || input.Origin != "web" {
+		if input.CLI || input.RunnerID != "" || input.Cwd != "" || input.Kind != "message" || input.Origin != "web" {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {
@@ -512,12 +512,15 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 				}
 			}
 		}
-		if a.config.ChatClient != nil || eventExtension(input.Origin) != "" {
+		if eventExtension(input.Origin) != "" {
 			return
 		}
 		// A failed or aborted execution may have changed host files too.
 		if _, err := a.memory.Commit(settlementCtx, "Update memory from "+input.Source); err != nil {
 			slog.Error("commit bot memory", "agent", ref.BotID, "error", err)
+		}
+		if a.config.ChatClient != nil {
+			return
 		}
 		if err := a.commitSkills(settlementCtx, ref.BotID, input.Source); err != nil {
 			slog.Error("commit bot skills", "agent", ref.BotID, "error", err)

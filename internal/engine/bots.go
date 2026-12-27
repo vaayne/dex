@@ -443,24 +443,31 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
+	if err := a.memory.Open(ctx); err != nil {
+		return nil, err
+	}
 	if a.config.ChatClient != nil {
+		registry := harness.CreateRegistry()
+		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir)}
+		for _, ext := range extensions {
+			if err := registry.Install(ext); err != nil {
+				return nil, err
+			}
+		}
 		store, err := storage.OpenNodeSqliteStorage(filepath.Join(dir, "state.sqlite"), storage.NodeSqliteStorageOptions{})
 		if err != nil {
 			return nil, err
 		}
 		h, err := harness.OpenHarness(ctx, store, harness.HarnessOptions{
-			Models: a.modelsFor(botID, store), Registry: harness.CreateRegistry(),
+			Models: a.modelsFor(botID, store), Registry: registry,
 			Settings: func() *harness.HarnessSettings {
-				return &harness.HarnessSettings{AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
+				return &harness.HarnessSettings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 			},
 		})
 		if err != nil {
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
 		}
 		return &botResources{harness: h, store: store}, nil
-	}
-	if err := a.memory.Open(ctx); err != nil {
-		return nil, err
 	}
 	var execHandle runner.Handle
 	var ownErr error

@@ -1,0 +1,73 @@
+# Accounts
+
+The CLI starts the single-user service. It refuses to start that service
+if the database has another user. Tests can set `app.Config.AccountMode` on
+an isolated instance that has additional users. This mode starts before
+the host Vault, Plugins, Channels and background services. It exposes
+only the routes in [accountRoutes](../../internal/server/accounts.go).
+All API requests except sign-in need a user token, even on loopback.
+
+## Ownership
+
+The [account migration](../../internal/db/migrations/20261227015852_accounts.sql)
+creates five tables in `control.sqlite`.
+
+- `users` stores a unique name, a role, the default Bot and an optional
+  disable time. The roles are `admin` and `user`. Triggers keep the user IDs
+  and prevent removal of the last active administrator.
+- `user_tokens` stores a SHA-256 digest and a revocation time for each token.
+  The server returns the initial token once.
+- `bot_workspaces` maps a user and a Bot to one unique runtime ID.
+- `resource_grants` records access to a Bot, Provider or Runner. Partial
+  unique indexes enforce one active grant per resource and user, and one
+  active assignment per Runner.
+- `audit_events` records the actor, subject, action, resource and time.
+  It excludes messages and credentials.
+
+The migration adds `owner_id` and `shareable` to `bots`, `providers` and
+`runners`. It adds `bots.deleted_at`, `providers.builtin_id` and
+`runners.cleanup_required`. Existing resources belong to `owner`.
+The migration keeps their IDs. The initial account is an administrator.
+The default Bot for that account is `default`.
+
+The [Session migration](../../internal/db/migrations/20261227021012_session_accounts.sql)
+adds `sessions.user_id`. It preserves Session IDs, parent links and the ID
+watermark. Channel keys and native execution IDs are unique within a user
+and Bot. Event source keys are unique per user. Old Sessions belong to
+`owner`. The migrations remove no application columns or files.
+
+## Access and execution
+
+An owner can use a resource without a grant. The owner must first permit
+sharing. An administrator can then grant use to a specific user. An
+administrator cannot read another user's Main or uploads through this role.
+The user keeps read access to their own history after revocation or Bot
+archive. The server checks execution access separately. An assigned Runner
+is unavailable to its owner. Revocation places the Runner in quarantine.
+The account server has no Runner execution or cleanup route.
+
+Each user has one Engine with a separate catalog and Memory repository.
+The original account uses the original data directory and Bot IDs.
+Other accounts use `users/<user-id>` below that directory. The Engine
+opens `agents/<runtime-id>/state.sqlite` and `agents/<runtime-id>/workspace/uploads`
+relative to the account directory. It installs only Memory tools and a
+reader for uploaded files. The Web client uses the same Bot ID for all
+users. The server resolves each runtime ID from the signed-in user.
+
+The server checks Bot and HTTP Provider access before admission and on
+each outbound request. The transport sets the credential only for the
+configured API endpoint. It rejects redirects. Shared Bot users select
+their own authorized model. The account service has no fallback model,
+host execution, Vault lookup or MCP connection.
+
+Tasks, Automations, Prompts, Monitors, Dreams, Operations and Artifacts
+remain in the single-user service. Account mode denies these routes.
+It does not start their workers.
+
+## Recovery
+
+Before migration, stop the service and back up the complete data directory.
+To roll back, restore the complete pre-upgrade backup to a separate directory.
+Never point an older binary at a multi-user data directory. The migration
+guards reject a downgrade after additional users exist. A restored backup
+does not include subsequent changes. Keep the upgraded directory for recovery.

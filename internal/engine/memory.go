@@ -246,6 +246,22 @@ func (m *memoryRepo) tools(botID string, cliTools CLITools) []*durable.ToolRegis
 }
 
 func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, botID string, allowCreate bool, replay durable.ToolReplay) *durable.ToolRegistration {
+	return confinedFileTool(base, name, desc, m.Dir, replay, func(raw string) (string, error) { return m.confineFile(botID, raw, allowCreate) })
+}
+
+// The account Harness has no host file tools. Accept only a stored upload path.
+func accountUploads(dir string) *Extension {
+	root := filepath.Join(dir, "workspace")
+	read := confinedFileTool(tools.CreateReadTool(nil), "read", "Read an uploaded file by its uploads/<id>/<name> path.", root, durable.ReplaySafe, func(raw string) (string, error) {
+		if !fs.ValidPath(raw) || !strings.HasPrefix(raw, "uploads/") || strings.Count(raw, "/") != 2 || strings.Contains(raw, "\\") || !filepath.IsLocal(raw) {
+			return "", ErrInvalidInput
+		}
+		return confineRegularFile(root, raw, "uploads", false)
+	})
+	return &Extension{Name: "uploads", Tools: []*durable.ToolRegistration{read}}
+}
+
+func confinedFileTool(base *durable.ToolRegistration, name, desc, dir string, replay durable.ToolReplay, resolve func(string) (string, error)) *durable.ToolRegistration {
 	schema := base.ToolSchema
 	schema.Name = name
 	schema.Description = desc
@@ -258,14 +274,14 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 				return durable.ToolExecutionResult{}, err
 			}
 			rawPath, _ := args["path"].(string)
-			rel, err := m.confineFile(botID, rawPath, allowCreate)
+			rel, err := resolve(rawPath)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			cloned := maps.Clone(args)
 			cloned["path"] = rel
-			env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: m.Dir})
-			absolute := filepath.Join(m.Dir, filepath.FromSlash(rel))
+			env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: dir})
+			absolute := filepath.Join(dir, filepath.FromSlash(rel))
 			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionApi: api, env: confinedFileEnv{env, absolute}})
 		},
 	}

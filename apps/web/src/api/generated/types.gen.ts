@@ -581,6 +581,7 @@ export type Health = {
     dataDir: string;
     runtimeReady: boolean;
     manageUsers?: boolean;
+    defaultBotId?: string;
 };
 
 export type SystemUpdateChannel = 'stable' | 'prerelease';

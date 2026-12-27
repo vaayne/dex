@@ -411,3 +411,43 @@ func (h *Hub) History(ctx context.Context, botID string, sessionID, before int64
 	}
 	return h.bots.History(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, before, limit)
 }
+
+// OpenTranscript streams only the native conversation. An empty archived Main
+// has no execution and must not start one to show an empty snapshot.
+func OpenTranscript(ctx context.Context, watch *engine.Watch, verify func(context.Context) error) io.ReadCloser {
+	ctx, cancel := context.WithCancel(ctx)
+	reader, writer := io.Pipe()
+	stop := context.AfterFunc(ctx, func() { _ = writer.CloseWithError(ctx.Err()) })
+	go func() {
+		defer cancel()
+		defer stop()
+		snapshot := engine.Event{Type: "snapshot", Items: []engine.Item{}}
+		var events <-chan engine.Event
+		if watch != nil {
+			defer watch.Close()
+			snapshot = watch.Snapshot
+			events = watch.Events
+		}
+		tick := time.NewTicker(heartbeat)
+		defer tick.Stop()
+		err := writeEvent(writer, snapshot)
+		for err == nil {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+			case event, ok := <-events:
+				if !ok {
+					err = io.EOF
+					break
+				}
+				err = writeEvent(writer, event)
+			case <-tick.C:
+				if err = verify(ctx); err == nil {
+					_, err = io.WriteString(writer, ": ping\n\n")
+				}
+			}
+		}
+		_ = writer.CloseWithError(err)
+	}()
+	return &streamReader{PipeReader: reader, cancel: cancel}
+}

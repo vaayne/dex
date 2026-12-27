@@ -192,7 +192,7 @@ func (h *handler) GetSystemLogs(_ context.Context, req api.GetSystemLogsRequestO
 
 func (h *handler) GetHealth(ctx context.Context, _ api.GetHealthRequestObject) (api.GetHealthResponseObject, error) {
 	if user, ok := ctx.Value(accountKey{}).(sqlc.AuthenticateUserRow); ok {
-		return api.GetHealth200JSONResponse{Status: api.HealthStatusOk, Version: h.Version, ManageUsers: new(user.Role == "admin")}, nil
+		return api.GetHealth200JSONResponse{Status: api.HealthStatusOk, Version: h.Version, ManageUsers: new(user.Role == "admin"), DefaultBotId: &user.DefaultBotID}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()

@@ -4727,6 +4727,7 @@ components:
         dataDir: { type: string }
         runtimeReady: { type: boolean }
         manageUsers: { type: boolean }
+        defaultBotId: { type: string }
 
     SystemUpdateChannel:
       type: string

@@ -10,13 +10,16 @@ import (
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 type accountKey struct{}
+type streamCheckKey struct{}
 
 // Only explicitly scoped routes can reach the API in account mode.
 func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
-	limited := http.MaxBytesHandler(mux, 256<<10)
+	small := http.MaxBytesHandler(mux, 256<<10)
+	uploads := http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path != path.Clean(r.URL.Path) || r.URL.RawPath != "" {
@@ -24,6 +27,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			return
 		}
 		_, pattern := mux.Handler(r)
+		limited := small
 		admin := false
 		switch pattern {
 		case "POST /api/session":
@@ -32,9 +36,12 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
 		case "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
 			admin = true
-		case "GET /api/settings", "GET /api/settings/runners", "POST /api/settings/runners", "PUT /api/settings/runners/{runnerId}", "PUT /api/settings/providers/{providerId}", "POST /api/bots", "PUT /api/bots/{botId}", "GET /api/bots", "GET /api/models", "GET /api/bots/{botId}", "GET /api/bots/{botId}/sessions/main",
+		case "POST /api/bots/{botId}/uploads", "GET /api/bots/{botId}/uploads/{uploadId}", "POST /api/bots/{botId}/sessions/{sessionId}/abort", "GET /api/settings", "GET /api/settings/runners", "POST /api/settings/runners", "PUT /api/settings/runners/{runnerId}", "PUT /api/settings/providers/{providerId}", "POST /api/bots", "PUT /api/bots/{botId}", "GET /api/bots", "GET /api/models", "GET /api/bots/{botId}", "GET /api/bots/{botId}/sessions/main",
 			"GET /api/bots/{botId}/sessions/{sessionId}", "GET /api/bots/{botId}/sessions/{sessionId}/history",
-			"PUT /api/bots/{botId}/sessions/{sessionId}/settings", "POST /api/bots/{botId}/sessions/{sessionId}/messages":
+			"GET /api/bots/{botId}/sessions/{sessionId}/events", "PATCH /api/bots/{botId}/sessions/{sessionId}/settings", "PUT /api/bots/{botId}/sessions/{sessionId}/settings", "POST /api/bots/{botId}/sessions/{sessionId}/messages":
+			if pattern == "POST /api/bots/{botId}/uploads" {
+				limited = uploads
+			}
 			if h.AccountChat == nil {
 				writeError(w, http.StatusForbidden, "chat unavailable")
 				return
@@ -64,7 +71,14 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			writeError(w, http.StatusForbidden, "admin required")
 			return
 		}
-		limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r.WithContext(context.WithValue(r.Context(), accountKey{}, user)))
+		ctx := context.WithValue(r.Context(), accountKey{}, user)
+		if pattern == "GET /api/bots/{botId}/sessions/{sessionId}/events" {
+			ctx = context.WithValue(ctx, streamCheckKey{}, func(ctx context.Context) error {
+				_, err := account.Authenticate(ctx, sqlc.New(h.AccountDB), token)
+				return err
+			})
+		}
+		limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r.WithContext(ctx))
 	}))
 }
 

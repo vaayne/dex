@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/live"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -105,31 +107,39 @@ func (h *accountHandler) GetSession(ctx context.Context, req api.GetSessionReque
 }
 
 func (h *accountHandler) SetSessionSettings(ctx context.Context, req api.SetSessionSettingsRequestObject) (api.SetSessionSettingsResponseObject, error) {
-	if req.Body == nil || req.Body.ThinkingLevel != "" {
-		return nil, errInvalid
-	}
-	q := sqlc.New(h.AccountDB)
-	user := accountID(ctx)
-	runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: req.BotId})
-	if err != nil {
-		return nil, err
-	}
-	if _, err = q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: user, RuntimeID: runtime, ProviderID: req.Body.Provider}); err != nil {
-		return nil, err
-	}
-	n, err := q.SaveMainModel(ctx, sqlc.SaveMainModelParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId, Provider: req.Body.Provider, Model: req.Body.ModelID})
-	if err != nil {
-		return nil, err
-	}
-	if n != 1 {
-		return nil, account.ErrDenied
-	}
-	view, err := h.main(ctx, req.BotId, req.SessionId)
+	view, err := h.saveModel(ctx, req)
 	return api.SetSessionSettings200JSONResponse(view), err
 }
 
+func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettingsRequestObject) (api.Session, error) {
+	if req.Body == nil || req.Body.ThinkingLevel != "" {
+		return api.Session{}, errInvalid
+	}
+	q := sqlc.New(h.AccountDB)
+	user := accountID(ctx)
+	if req.Body.ModelID != "" || req.Body.Provider != "" {
+		models, err := q.ChatProviders(ctx, user)
+		if err != nil {
+			return api.Session{}, err
+		}
+		if req.Body.ModelID == "" || !slices.ContainsFunc(models, func(p sqlc.ChatProvidersRow) bool {
+			return p.ID == req.Body.Provider && slices.Contains(strings.Split(p.Models, ","), req.Body.ModelID)
+		}) {
+			return api.Session{}, errInvalid
+		}
+	}
+	n, err := q.SaveMainModel(ctx, sqlc.SaveMainModelParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId, Provider: req.Body.Provider, Model: req.Body.ModelID})
+	if err != nil {
+		return api.Session{}, err
+	}
+	if n != 1 {
+		return api.Session{}, account.ErrDenied
+	}
+	return h.main(ctx, req.BotId, req.SessionId)
+}
+
 func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageRequestObject) (api.SendMessageResponseObject, error) {
-	if req.Body == nil || len(derefSlice(req.Body.Attachments)) != 0 || req.Body.AnswersQuestionId != nil || req.Body.Mode != nil && *req.Body.Mode != "followUp" {
+	if req.Body == nil || req.Body.AnswersQuestionId != nil || req.Body.Mode != nil && *req.Body.Mode != "followUp" {
 		return nil, errInvalid
 	}
 	s, err := h.main(ctx, req.BotId, req.SessionId)
@@ -139,15 +149,19 @@ func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageReq
 	if *s.ReadOnly {
 		return nil, account.ErrDenied
 	}
-	msg, err := h.message(context.WithValue(ctx, botKey{}, req.BotId), *req.Body)
-	if err != nil {
-		return nil, err
-	}
 	chat, err := h.AccountChat(accountID(ctx))
 	if err != nil {
 		return nil, err
 	}
-	_, err = chat.Send(ctx, req.BotId, msg.ID, msg.Content, engine.ModelRef{Provider: s.Settings.Provider, ModelID: s.Settings.ModelID})
+	store, err := chat.Uploads(ctx, req.BotId, true)
+	if err != nil {
+		return nil, err
+	}
+	msg, err := parseMessage(store, *req.Body)
+	if err != nil {
+		return nil, err
+	}
+	_, err = chat.Send(ctx, req.BotId, msg.ID, msg.Content, engine.ModelRef{Provider: s.Settings.Provider, ModelID: s.Settings.ModelID}, msg.Attachments...)
 	if err != nil {
 		return nil, err
 	}
@@ -185,4 +199,53 @@ func (h *accountHandler) GetSessionHistory(ctx context.Context, req api.GetSessi
 		return nil, err
 	}
 	return out, nil
+}
+
+func (h *accountHandler) WatchSession(ctx context.Context, req api.WatchSessionRequestObject) (api.WatchSessionResponseObject, error) {
+	if _, err := h.main(ctx, req.BotId, req.SessionId); err != nil {
+		return nil, err
+	}
+	chat, err := h.AccountChat(accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	verify, ok := ctx.Value(streamCheckKey{}).(func(context.Context) error)
+	if !ok {
+		return nil, account.ErrDenied
+	}
+	watch, err := chat.Watch(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return api.WatchSession200TexteventStreamResponse{Body: live.OpenTranscript(ctx, watch, verify)}, nil
+}
+
+func (h *accountHandler) PatchSessionSettings(ctx context.Context, req api.PatchSessionSettingsRequestObject) (api.PatchSessionSettingsResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	s, err := h.main(ctx, req.BotId, req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	next := req.Body.Apply(s.Settings)
+	view, err := h.saveModel(ctx, api.SetSessionSettingsRequestObject{BotId: req.BotId, SessionId: req.SessionId, Body: &next})
+	return api.PatchSessionSettings200JSONResponse(view), err
+}
+
+func (h *accountHandler) AbortSession(ctx context.Context, req api.AbortSessionRequestObject) (api.AbortSessionResponseObject, error) {
+	if req.Params.RunTarget == nil {
+		return nil, errInvalid
+	}
+	if _, err := h.main(ctx, req.BotId, req.SessionId); err != nil {
+		return nil, err
+	}
+	chat, err := h.AccountChat(accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if err = chat.Stop(ctx, req.BotId, *req.Params.RunTarget); err != nil {
+		return nil, err
+	}
+	return api.AbortSession200JSONResponse{Status: api.OkStatusOk}, nil
 }

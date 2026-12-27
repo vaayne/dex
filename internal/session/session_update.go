@@ -63,7 +63,7 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		return UpdateResult{}, eventScopeError()
 	}
 	previous := sessionSettings(target)
-	config := a.apply(previous)
+	config := a.Apply(previous)
 	if config != previous {
 		config, err = s.resolveModelSettings(ctx, config)
 		if err != nil {

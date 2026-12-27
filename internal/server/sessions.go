@@ -12,6 +12,7 @@ import (
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 // The longest message in characters, as in the contract.
@@ -107,7 +108,7 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 
 // message validates a message from the client. The text can be empty when the message has an
 // attachment.
-func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Message, error) {
+func parseMessage(store *upload.Store, in api.MessageInput) (session.Message, error) {
 	id, err := uuid.Parse(in.Id)
 	if err != nil {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message ID must be a UUID"))
@@ -126,7 +127,7 @@ func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Mes
 	if (m.Content == "" && len(ids) == 0) || utf8.RuneCountInString(m.Content) > maxMessage {
 		return session.Message{}, errors.Join(errInvalid, errors.New("the message must have 1 to 32000 characters"))
 	}
-	m.Attachments, err = resolveAttachments(h.uploads(ctx), ids)
+	m.Attachments, err = resolveAttachments(store, ids)
 	return m, err
 }
 
@@ -142,7 +143,7 @@ func (h *handler) SendMessage(ctx context.Context, req api.SendMessageRequestObj
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	m, err := h.message(ctx, *req.Body)
+	m, err := parseMessage(h.uploads(ctx), *req.Body)
 	if err != nil {
 		return nil, err
 	}

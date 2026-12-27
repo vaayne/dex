@@ -132,7 +132,14 @@ export function MainTimeline({ settings, visible = true }: { settings: Settings;
       <Failure title="Could not open the timeline" error={main.error} retry={() => void main.refetch()} />
     </MainPane>
   ) : (
-    <Session key={main.data.id} sessionId={main.data.id} settings={settings} main visible={visible} />
+    <Session
+      key={main.data.id}
+      sessionId={main.data.id}
+      settings={settings}
+      main
+      visible={visible}
+      readOnly={main.data.readOnly}
+    />
   );
 }
 

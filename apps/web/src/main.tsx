@@ -13,6 +13,7 @@ import {
   notFound,
   Link,
 } from "@tanstack/react-router";
+import { getHealthOptions } from "./api/generated/@tanstack/react-query.gen";
 import { errorText, queryClient } from "./lib/queries";
 import type { IntegrationsSearch } from "./routes/integrations";
 import { Shell } from "./components/shell";
@@ -544,7 +545,13 @@ const legacyArtifacts = createRoute({
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  beforeLoad: () => {
+  beforeLoad: async () => {
+    const health = await queryClient.ensureQueryData(getHealthOptions());
+
+    if (health.defaultBotId) {
+      throw redirect({ to: "/b/$botId", params: { botId: health.defaultBotId }, replace: true });
+    }
+
     if (isNativeMobileThinShell()) {
       const phone = window.matchMedia("(width < 40rem)").matches;
       const { origin, href, protocol, host } = window.location;

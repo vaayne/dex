@@ -32,11 +32,11 @@ can write to it at any time. The engine owns its transcript and execution record
 Business services do not query execution SQLite. There is no user goal lifecycle
 or automatic retry chain.
 
-Each bot has one Main session with channel key `main`. The unique
-bot/key constraint makes `GET /api/bots/{botId}/sessions/main` safe to repeat.
+Each user has one Main session per Bot with channel key `main`. The unique
+user, Bot and channel key constraint makes `GET /api/bots/{botId}/sessions/main` safe to repeat.
 It creates the control record on demand. Messages use
-`POST /api/bots/{botId}/sessions/{sessionId}/messages`. Main defaults to the Bot's model and
-thinking settings.
+`POST /api/bots/{botId}/sessions/{sessionId}/messages`. In single-user mode, Main defaults to the Bot's model and
+thinking settings. In [account mode](accounts.md), a user must select a model for a shared Bot.
 `POST /api/bots/{botId}/sessions` takes no body and returns a
 session (`201`).
 Its stored channel key starts with `chat:`. One SQLite write reuses the newest Web session

@@ -1,8 +1,10 @@
 package server_test
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -104,9 +106,44 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call(created.Token, http.MethodPut, path+"/grants", body, http.StatusForbidden, nil)
 	call(admin, http.MethodPut, path+"/grants", body, http.StatusNoContent, nil)
 	call(admin, http.MethodGet, base+"main", "", http.StatusOK, &shared)
+	var file bytes.Buffer
+	writer := multipart.NewWriter(&file)
+	part, err := writer.CreateFormFile("file", "private.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = part.Write([]byte("member attachment")); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	uploads := "/api/bots/" + member.DefaultBotID + "/uploads"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+uploads, &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+created.Token)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var attachment struct {
+		ID string `json:"id"`
+	}
+	if err = json.UnmarshalRead(res.Body, &attachment); err != nil || res.StatusCode != http.StatusCreated || attachment.ID == "" {
+		t.Fatalf("upload: %v %d", err, res.StatusCode)
+	}
+	call(created.Token, http.MethodGet, uploads+"/"+attachment.ID, "", http.StatusOK, nil)
+	call(admin, http.MethodGet, uploads+"/"+attachment.ID, "", http.StatusNotFound, nil)
 	if shared.Id == personal.Id || shared.Id == 0 || personal.Id == 0 {
 		t.Fatal("shared Main was not isolated")
 	}
+	call(admin, http.MethodGet, fmt.Sprintf("%s%d/events", base, personal.Id), "", http.StatusNotFound, nil)
+	call(admin, http.MethodGet, fmt.Sprintf("%s%d/events", base, shared.Id), "", http.StatusOK, nil)
+	call(admin, http.MethodPatch, fmt.Sprintf("%s%d/settings", base, shared.Id), `{"provider":"another","modelId":"one"}`, http.StatusOK, nil)
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/history?before=100", base, personal.Id), "", http.StatusNotFound, nil)
 	call(admin, http.MethodPut, path+"/grants", strings.Replace(body, "true", "false", 1), http.StatusNoContent, nil)
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/history?before=100", base, shared.Id), "", http.StatusOK, nil)

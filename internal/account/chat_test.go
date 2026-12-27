@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,9 +28,28 @@ func TestUserSharesBotWithoutSharingConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	for _, dir := range []string{root, filepath.Join(root, "users", "member")} {
+		memory := filepath.Join(dir, "memory")
+		if err := os.MkdirAll(memory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		marker := "private-" + filepath.Base(dir)
+		if err := os.WriteFile(filepath.Join(memory, "MEMORY.md"), []byte(marker), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer sample" {
 			t.Error("wrong account")
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		prompt := string(body)
+		member := strings.Contains(prompt, `"content":"member"`)
+		if !strings.Contains(prompt, "memory_read") || strings.Contains(prompt, "private-member") != member || strings.Contains(prompt, "private-"+filepath.Base(root)) == member {
+			t.Error("incorrect private memory or tool scope")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(w, "data: {\"id\":\"test\",\"object\":\"chat.completion.chunk\",\"model\":\"test-api\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"API reply\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")

@@ -13,12 +13,14 @@ import (
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 // Chat owns a single user's catalog, memory root and open Harnesses.
 type Chat struct {
 	mu   sync.Mutex
 	user string
+	dir  string
 	q    *sqlc.Queries
 	bots *engine.Bots
 }
@@ -26,6 +28,7 @@ type Chat struct {
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
 	return openChat(conn, root, user, providerHTTP)
 }
+
 func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Chat, error) {
 	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
 		return nil, ErrDenied
@@ -43,7 +46,7 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Ch
 	if err != nil {
 		return nil, err
 	}
-	return &Chat{user: user, q: q, bots: bots}, nil
+	return &Chat{user: user, dir: dir, q: q, bots: bots}, nil
 }
 
 func (c *Chat) Close(ctx context.Context) error { return c.bots.Close(ctx) }
@@ -63,7 +66,7 @@ func (c *Chat) History(ctx context.Context, bot string, before int64, limit int)
 	return c.bots.History(ctx, engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, before, limit)
 }
 
-func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engine.ModelRef) (*engine.Submission, error) {
+func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engine.ModelRef, attachments ...engine.Attachment) (*engine.Submission, error) {
 	// Serialize first conversation creation and catalog changes within one account.
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -71,6 +74,13 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 	runtime, err := c.q.ExecutionWorkspace(ctx, scope)
 	if err != nil {
 		return nil, err
+	}
+	b, err := c.q.GetBot(ctx, bot)
+	if err != nil {
+		return nil, err
+	}
+	if b.OwnerID == c.user && model.ModelID == "" && model.Provider == "" {
+		model = engine.ModelRef{Provider: b.ModelProvider, ModelID: b.ModelID}
 	}
 	resources, err := c.q.ChatProviders(ctx, c.user)
 	if err != nil {
@@ -91,26 +101,16 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 	if _, err = c.bots.Catalog.ConfigureAsync(ctx, providers); err != nil {
 		return nil, err
 	}
-	b, err := c.q.GetBot(ctx, bot)
-	if err != nil {
-		return nil, err
-	}
 	opts := engine.Options{Model: model, Instructions: strings.TrimSpace(b.Instructions + "\n" + b.MainInstructions)}
 	s, err := c.q.EnsurePersonalMain(ctx, sqlc.EnsurePersonalMainParams{UserID: c.user, BotID: bot, CreatedAt: time.Now().UnixMilli()})
 	if err != nil {
 		return nil, err
 	}
-	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
-	if !s.ExecutionID.Valid {
-		ref, err = c.bots.Create(ctx, runtime, opts)
-		if err != nil {
-			return nil, err
-		}
-		if err = c.q.SetExecution(ctx, sqlc.SetExecutionParams{ID: s.ID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}}); err != nil {
-			return nil, err
-		}
+	ref, err := c.conversation(ctx, runtime, s)
+	if err != nil {
+		return nil, err
 	}
-	return c.bots.Submit(ctx, ref, engine.Input{Options: opts, RequestID: requestID, Content: text, Kind: "message", Origin: "web", Source: "dex:" + runtime + "/main",
+	return c.bots.Submit(ctx, ref, engine.Input{Options: opts, RequestID: requestID, Content: text, Attachments: attachments, Kind: "message", Origin: "web", Source: "dex:" + runtime + "/main",
 		BeforeAdmission: func(ctx context.Context) error {
 			current, err := c.q.ExecutionWorkspace(ctx, scope)
 			if err != nil {
@@ -163,4 +163,74 @@ func (c *Chats) Close(ctx context.Context) error {
 		errs = append(errs, chat.Close(ctx))
 	}
 	return errors.Join(errs...)
+}
+
+// The caller holds mu and has checked access to this workspace.
+func (c *Chat) conversation(ctx context.Context, runtime string, s sqlc.Session) (engine.Ref, error) {
+	var err error
+	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
+	if !s.ExecutionID.Valid {
+		ref, err = c.bots.Create(ctx, runtime, engine.Options{})
+		if err != nil {
+			return engine.Ref{}, err
+		}
+		if err = c.q.SetExecution(ctx, sqlc.SetExecutionParams{ID: s.ID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}}); err != nil {
+			return engine.Ref{}, err
+		}
+	}
+	return ref, nil
+}
+
+func (c *Chat) Watch(ctx context.Context, bot string) (*engine.Watch, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
+	if err != nil {
+		return nil, err
+	}
+	s, err := c.q.PersonalSession(ctx, sqlc.PersonalSessionParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	if err != nil {
+		return nil, err
+	}
+	if !s.ExecutionID.Valid {
+		if _, err = c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot}); errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	ref, err := c.conversation(ctx, runtime, s)
+	if err != nil {
+		return nil, err
+	}
+	return c.bots.Watch(ctx, ref)
+}
+
+func (c *Chat) Stop(ctx context.Context, bot, target string) error {
+	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
+	if err != nil {
+		return err
+	}
+	s, err := c.q.PersonalSession(ctx, sqlc.PersonalSessionParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	if err != nil {
+		return err
+	}
+	if !s.ExecutionID.Valid {
+		return engine.ErrStaleRunTarget
+	}
+	return c.bots.StopTask(ctx, engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, target)
+}
+
+func (c *Chat) Uploads(ctx context.Context, bot string, write bool) (*upload.Store, error) {
+	var runtime string
+	var err error
+	if write {
+		runtime, err = c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot})
+	} else {
+		runtime, err = c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
+	}
+	if err != nil {
+		return nil, err
+	}
+	return upload.New(filepath.Join(c.dir, "agents", runtime)), nil
 }

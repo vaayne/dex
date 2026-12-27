@@ -2416,6 +2416,7 @@ type FeishuWebhookInput = feishu.WebhookConfig
 // Health defines model for Health.
 type Health struct {
 	DataDir      string       `json:"dataDir"`
+	DefaultBotId *string      `json:"defaultBotId,omitempty"`
 	ManageUsers  *bool        `json:"manageUsers,omitempty"`
 	RuntimeReady bool         `json:"runtimeReady"`
 	StartedAt    int64        `json:"startedAt"`
