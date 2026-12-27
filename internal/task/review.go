@@ -78,6 +78,12 @@ func (s *Summary) loadReview(ctx context.Context, q *sqlc.Queries) error {
 		return err
 	}
 	if r != nil && (r.Type == "plan") == (t.Status == StatusInProgress) {
+		if r.Type == "plan" {
+			closed, err := q.PlanQuestionClosed(ctx, sqlc.PlanQuestionClosedParams{TaskID: t.ID, EntryID: id})
+			if err != nil || closed {
+				return err
+			}
+		}
 		s.ReviewEntryID, s.Review = id, r
 	}
 	return nil
@@ -134,21 +140,22 @@ func (l *Ledger) reviewMeta(ctx context.Context, t sqlc.Task, r *Review, plan bo
 	if err != nil {
 		return "", err
 	}
-	if r.PreviousEntryID != 0 && r.PreviousEntryID != id {
+	var previousID, planID int64
+	if prior != nil {
+		if prior.Type == r.Type {
+			previousID = id
+		}
+		if !plan {
+			planID = prior.PlanEntryID
+			if prior.Type == "plan" {
+				planID = id
+			}
+		}
+	}
+	if r.PreviousEntryID != 0 && r.PreviousEntryID != previousID || r.PlanEntryID != 0 && r.PlanEntryID != planID {
 		return "", ErrRevision
 	}
-	r.PreviousEntryID = id
-	if prior != nil {
-		planID := prior.PlanEntryID
-		if prior.Type == "plan" {
-			planID = id
-		}
-		if r.PlanEntryID != 0 && r.PlanEntryID != planID {
-			return "", ErrRevision
-		}
-	} else if r.PlanEntryID != 0 {
-		return "", ErrInvalid
-	}
+	r.PreviousEntryID, r.PlanEntryID = previousID, planID
 	if plan {
 		// An open question belongs to the previous snapshot. Resolve it before replacement.
 		_, err := l.q.GetCurrentQuestion(ctx, t.ResponsibleSessionID.Int64)
@@ -209,4 +216,21 @@ func (l *Ledger) feedback(ctx context.Context, t sqlc.Task, p PostEntryParams) (
 	}
 	data, err := json.Marshal(ReviewMeta{ReviewEntryID: p.ReviewEntryID, Items: p.Items})
 	return b.String(), string(data), err
+}
+
+// BindPlanQuestion records the link in the question transaction. The original decision stays immutable.
+func (l *Ledger) BindPlanQuestion(ctx context.Context, t sqlc.Task, entryID int64, questionID string, now int64) error {
+	s := Summary{Task: t}
+	if err := s.loadReview(ctx, l.q); err != nil {
+		return err
+	}
+	if s.Review == nil || s.Review.Type != "plan" || s.ReviewEntryID != entryID {
+		return ErrRevision
+	}
+	data, err := json.Marshal(map[string]any{"planEntryId": entryID, "questionId": questionID})
+	if err != nil {
+		return err
+	}
+	_, err = l.record(ctx, System, t, sqlc.InsertTaskEntryParams{Kind: KindUpdate, Content: fmt.Sprintf("Requested a decision on plan #%d", entryID), MetaJson: string(data), CreatedAt: now})
+	return err
 }

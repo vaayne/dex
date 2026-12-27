@@ -47,6 +47,10 @@ export function ReviewSummary({ task }: { task: TaskSummary }) {
       <span className="block whitespace-pre-wrap">{task.acceptanceResult}</span>
     ) : null;
 
+  return <ReviewText review={r} />;
+}
+
+function ReviewText({ review: r }: { review: TaskReview }) {
   return (
     <span className="block space-y-1 text-sm wrap-anywhere">
       <span className="block font-medium">
@@ -140,10 +144,10 @@ export function ReviewPanel({
   });
 
   if (!r || !entry) return null;
-  const previous = entries.find((x) => x.id === r.previousEntryId)?.review;
+  const previous = entries.find((x) => x.id === r.previousEntryId && x.review?.type === r.type)?.review;
 
   const comments = entries
-    .filter((x) => r.previousEntryId && x.reviewEntryId === r.previousEntryId)
+    .filter((x) => previous && x.reviewEntryId === r.previousEntryId)
     .flatMap((x) => (x.items ?? []).map((item) => ({ ...item, entryId: x.id })))
     .filter((x) => x.action !== "agree");
 
@@ -166,7 +170,12 @@ export function ReviewPanel({
 
   return (
     <section aria-label="Review" className="min-w-0 space-y-3 text-sm wrap-anywhere">
-      <ReviewSummary task={task} />
+      {stale && (
+        <p role="alert" className="font-medium text-orange">
+          Previous draft · review #{entry}. The task changed. This draft is read-only.
+        </p>
+      )}
+      {draft ? <ReviewText review={r} /> : <ReviewSummary task={task} />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
           {r.type === "plan" ? "Answer the plan question separately." : "Acceptance only closes this task."}{" "}
@@ -202,8 +211,9 @@ export function ReviewPanel({
             const prior = previous?.items.find((x) => x.number === i.number);
             const other = items.filter((x) => x.number !== i.number);
             const set = (change: TaskFeedbackItem) => edit([...other, change]);
-            const before = i.before ?? prior?.after;
-            const beforeUrl = i.beforeUrl ?? prior?.afterUrl;
+            const explicit = i.before !== undefined || i.beforeUrl !== undefined;
+            const before = explicit ? i.before : prior?.after;
+            const beforeUrl = explicit ? i.beforeUrl : prior?.afterUrl;
 
             return (
               <details
@@ -212,6 +222,9 @@ export function ReviewPanel({
                 open={
                   !prior ||
                   prior.change !== i.change ||
+                  prior.sample !== i.sample ||
+                  prior.before !== i.before ||
+                  prior.beforeUrl !== i.beforeUrl ||
                   prior.after !== i.after ||
                   prior.afterUrl !== i.afterUrl ||
                   comments.some((x) => x.number === i.number)
@@ -284,7 +297,7 @@ export function ReviewPanel({
               <p className="whitespace-pre-wrap">{r.details}</p>
             </details>
           ) : null}
-          {stale || send.isError ? (
+          {!stale && send.isError ? (
             <p role="alert">Check the latest timeline before retrying. Your draft is still here.</p>
           ) : null}
           {checking &&

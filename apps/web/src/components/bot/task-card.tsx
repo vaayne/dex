@@ -244,11 +244,11 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   // Expanded state fetches detail + timeline strictly on demand.
   const detailQuery = useQuery({
     ...getTaskOptions({ path: { taskKey: taskRef.key } }),
-    enabled: expanded,
+    enabled: expanded || dirty,
   });
 
   const listTask = listQuery.data?.tasks.find((item) => item.key === taskRef.key);
-  const detail = expanded ? detailQuery.data : undefined;
+  const detail = expanded || dirty ? detailQuery.data : undefined;
   const detailTask = detail?.task;
 
   const liveTask: TaskSummary | undefined =

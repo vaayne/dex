@@ -84,10 +84,10 @@ Read before using the Task Timeline for instructions, decisions or results.
   Resolve the question before replacing the plan. Do not add a second wait.
 - For `task_update` to `in_review`, use `delivery` or `diagnostic`.
   Distinguish a diagnosis from the original goal. Cite the applicable
-  `planEntryId`. On revision, cite `previousEntryId`, address each comment,
-  and recheck evidence against the current head. New evidence needs a new
-  submission. For deferred work, record a wait only when the dependency
-  blocks all remaining work.
+  `planEntryId`. For the same review type, cite `previousEntryId` on revision.
+  Address each comment and recheck evidence against the current head.
+  New evidence needs a new submission. For deferred work, record a wait
+  only when the dependency blocks all remaining work.
 - Main must inspect the actual end state. A link or view count proves
   nothing about it. Flag inaccessible evidence and unresolved requirements.
   Plan answers only set direction. Acceptance only closes the Task. Feedback

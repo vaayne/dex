@@ -181,12 +181,11 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 		if err != nil || action != nil || t.ResponsibleSessionID.Int64 != conv.ID {
 			return QuestionInfo{}, 0, ErrQuestionInvalid
 		}
-		summary, err := tasksvc.ReadTaskSummary(ctx, q, t, false)
-		if err != nil {
+		if err := tasksvc.NewLedger(q).BindPlanQuestion(ctx, t, planID, id, s.now().UnixMilli()); err != nil {
+			if errors.Is(err, tasksvc.ErrRevision) {
+				return QuestionInfo{}, 0, ErrQuestionInvalid
+			}
 			return QuestionInfo{}, 0, err
-		}
-		if summary.Review == nil || summary.Review.Type != "plan" || summary.ReviewEntryID != planID {
-			return QuestionInfo{}, 0, ErrQuestionInvalid
 		}
 		text = fmt.Sprintf("[Plan #%d] %s", planID, text)
 	}

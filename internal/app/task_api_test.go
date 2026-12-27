@@ -292,3 +292,62 @@ func TestUserCannotSendAnOldPlanDraft(t *testing.T) {
 		t.Fatal("stop left an active plan")
 	}
 }
+
+func TestUserReviewsResultsWithoutReusingPlanEvidence(t *testing.T) {
+	t.Parallel()
+	// Given a plan with one proposed outcome and a bound question.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	var row api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Build", "assigneeBotId": "default", "status": "in_progress"}, &row, http.StatusCreated)
+	waitQuiet(t, conn)
+	path := "/api/tasks/" + row.Key
+	sid := *row.ResponsibleSessionId
+	review := map[string]any{"type": "plan", "summary": "Plan", "gap": "Unverified", "next": "Review", "items": []map[string]any{{"number": 1, "change": "Save", "sample": "Design", "after": "Expected"}}}
+	var plan tasktools.TaskEntryInfo
+	taskToolJSON(t, d, sid, "task_post", map[string]any{"id": row.Key, "content": "Plan", "review": review}, &plan)
+	d.send(t, sid, "ask_user "+taskJSON(t, map[string]any{"planEntryId": plan.ID, "question": "Proceed?", "options": []string{"Yes", "No"}}))
+	var question string
+	eventually(t, "plan question", func() (bool, any) {
+		var current api.TaskDetail
+		d.must(t, http.MethodGet, path, nil, &current)
+		if len(current.Questions) == 1 {
+			question = current.Questions[0].Id
+		}
+		return question != "", current.Questions
+	})
+	// When the Owner answers, a fresh revision cannot reopen the plan.
+	d.setModel(t, "echo")
+	d.must(t, http.MethodPost, path+"/entries", map[string]string{"answersQuestionId": question, "content": "Yes"}, nil, http.StatusCreated)
+	waitQuiet(t, conn)
+	var current api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &current)
+	if current.Task.Review != nil || current.Task.Status != "in_progress" {
+		t.Error("answered plan still active")
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+path+"/entries", strings.NewReader(fmt.Sprintf(`{"reviewEntryId":%d,"items":[{"number":1,"action":"comment","text":"old draft"}]}`, plan.ID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", strconv.FormatInt(current.Task.Revision, 10))
+	res, err := d.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusPreconditionFailed {
+		t.Errorf("answered plan feedback status %d", res.StatusCode)
+	}
+	waitQuiet(t, conn)
+	// Then item 1 refers to the plan without treating the design as an earlier result.
+	review["type"] = "delivery"
+	review["items"] = []map[string]any{{"number": 1, "change": "Save", "sample": "Browser", "after": "Saved"}}
+	taskToolJSON(t, d, sid, "task_update", map[string]any{"id": row.Key, "result": "Saved", "status": "in_review", "review": review}, new(tasktools.TaskInfo))
+	var result api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &result)
+	if r := result.Task.Review; r == nil || r.PlanEntryID != plan.ID || r.PreviousEntryID != 0 {
+		t.Fatalf("incorrect result references: %+v", r)
+	}
+}

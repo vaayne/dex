@@ -98,7 +98,13 @@ Task details retain earlier snapshots after a revision or a change of assignee.
 
 An ordinary question can name the active plan entry. Dex checks the delivery
 input and entry in the question transaction. The Session cannot replace the
-plan while the question is open. An answer only resolves that question.
+plan while the question is open. A system entry links the question ID to
+the plan. An answer ends feedback on that plan and leaves the Task open.
+
+Only reviews of the same type share a previous snapshot. A delivery can
+refer to a plan without using its expected outcome as a baseline. An
+explicit baseline replaces both the text and the image from the previous
+result. A stale draft keeps its original summary and evidence read-only.
 
 The Owner can send item feedback with `reviewEntryId`, `items` and the
 original `If-Match` revision on the entries endpoint. The writer checks the

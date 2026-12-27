@@ -38,3 +38,12 @@ WHERE e.task_id = @task_id AND e.kind = 'decision' AND e.actor_kind = 'bot'
   AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
     AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
 ORDER BY e.seq DESC LIMIT 1;
+
+-- name: PlanQuestionClosed :one
+SELECT EXISTS (
+  SELECT 1 FROM task_entries e
+  JOIN questions q ON q.id = json_extract(e.meta_json, '$.questionId')
+  WHERE e.task_id = @task_id AND e.kind = 'update' AND e.actor_kind = 'system'
+    AND json_extract(e.meta_json, '$.planEntryId') = CAST(@entry_id AS INTEGER)
+    AND q.status <> 'open'
+);

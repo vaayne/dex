@@ -172,6 +172,28 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 	return items, nil
 }
 
+const planQuestionClosed = `-- name: PlanQuestionClosed :one
+SELECT EXISTS (
+  SELECT 1 FROM task_entries e
+  JOIN questions q ON q.id = json_extract(e.meta_json, '$.questionId')
+  WHERE e.task_id = ?1 AND e.kind = 'update' AND e.actor_kind = 'system'
+    AND json_extract(e.meta_json, '$.planEntryId') = CAST(?2 AS INTEGER)
+    AND q.status <> 'open'
+)
+`
+
+type PlanQuestionClosedParams struct {
+	TaskID  string `json:"task_id"`
+	EntryID int64  `json:"entry_id"`
+}
+
+func (q *Queries) PlanQuestionClosed(ctx context.Context, arg PlanQuestionClosedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, planQuestionClosed, arg.TaskID, arg.EntryID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const updateTaskRoles = `-- name: UpdateTaskRoles :one
 UPDATE tasks SET assignee_bot_id = ?1
 WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
