@@ -923,6 +923,7 @@ function QuotaMeter({
   return (
     <span
       role="meter"
+      aria-hidden={compact || undefined}
       aria-label={name + " " + w.label}
       aria-valuemin={0}
       aria-valuemax={100}

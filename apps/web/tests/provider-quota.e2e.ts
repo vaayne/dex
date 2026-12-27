@@ -259,3 +259,45 @@ test("the owner compares usage and resets before opening a connection", async ({
     await deleteProvider({ client, path });
   }
 });
+
+test("the owner can distinguish connections with the same accessible name", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given two connections with the same name on the same Runner.
+  await app.open("/settings/providers");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const paths = [{ providerId: "work" }, { providerId: "work-team" }];
+
+  try {
+    await Promise.all(
+      paths.map((path, index) =>
+        setProvider({
+          client,
+          path,
+          body: { api: "oar", name: "Work", args: index ? "codex" : "antigravity" },
+          throwOnError: true,
+        }),
+      ),
+    );
+    // When both quotas load, the edit buttons keep their original names.
+    await app.open("/settings/providers");
+    await expect(screen.getByRole("button", "Edit Work", { exact: true })).toHaveCount(2);
+    // Then each description identifies its own connection and quota.
+    await expect
+      .poll(() =>
+        browser.evaluate(() =>
+          Array.from(document.querySelectorAll('button[aria-label="Edit Work"]'), (button) =>
+            Array.from(button.ariaDescribedByElements ?? [], (element) => element.textContent).join(" "),
+          ).sort(),
+        ),
+      )
+      .toEqual([
+        expect.stringMatching(/CLI · Local · work .*100% used.*Resets in/),
+        expect.stringMatching(/CLI · Local · work-team .*Rate limited/),
+      ]);
+  } finally {
+    await Promise.all(paths.map((path) => deleteProvider({ client, path })));
+  }
+});

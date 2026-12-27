@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight, Plus } from "lucide-react";
 import type { Bot, Provider } from "../api/generated/types.gen";
@@ -140,6 +140,8 @@ function ProviderRow({
   onEdit: () => void;
 }) {
   const { notify } = useApp();
+  const descriptionId = useId();
+  const statusId = `${descriptionId}-status`;
   const isCli = p.api === "oar";
   const count = p.modelCount ?? 0;
 
@@ -165,6 +167,7 @@ function ProviderRow({
         variant="ghost"
         className="grid h-auto min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 rounded-none px-3 py-3 text-left sm:px-4 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]"
         aria-label={`Edit ${p.name}`}
+        aria-describedby={isCli || p.error ? `${descriptionId} ${statusId}` : descriptionId}
         aria-haspopup="dialog"
         onClick={onEdit}
       >
@@ -174,14 +177,17 @@ function ProviderRow({
           </span>
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium">{p.name}</span>
-            <span className="truncate text-xs font-normal text-muted-foreground">
+            <span id={descriptionId} className="truncate text-xs font-normal text-muted-foreground">
               {subtitle}
-              {p.id !== p.name.toLowerCase() && ` · ${p.id}`}
+              <span className={p.id === p.name.toLowerCase() ? "sr-only" : undefined}>{` · ${p.id}`}</span>
             </span>
           </span>
         </span>
         {isCli && !p.error ? (
-          <span className="col-span-full row-start-2 min-w-0 pl-8 @lg:col-span-1 @lg:row-start-1 @lg:col-start-2 @lg:pl-0">
+          <span
+            id={statusId}
+            className="col-span-full row-start-2 min-w-0 pl-8 @lg:col-span-1 @lg:row-start-1 @lg:col-start-2 @lg:pl-0"
+          >
             <ProviderQuota providerId={p.id} compact />
           </span>
         ) : null}
@@ -192,7 +198,7 @@ function ProviderRow({
       </Button>
       {p.error ? (
         <div className="mx-3 mb-2 flex flex-wrap items-center gap-1 rounded-md bg-red-tint px-2 sm:mx-4">
-          <p className="mr-auto text-xs font-medium text-red" title={p.error}>
+          <p id={statusId} className="mr-auto text-xs font-medium text-red" title={p.error}>
             Listing failed
           </p>
           <Button
