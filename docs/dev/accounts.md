@@ -139,6 +139,13 @@ verify the current credential. Machine CLI tools require account-scoped
 CLI execution and return 403 for a valid personal machine until it is
 available. Legacy Tailcat configurations remain outside this path.
 
+The Bot Runner list shows only the signed-in user's personal Outbound
+Machines. Directory and recent project reads require an explicit personal
+Runner ID with a current connection. The project list uses the user's own
+Sessions for that Bot and Runner. These routes never use a host default
+Runner. Session location changes and CLI execution still require an
+account-scoped runtime.
+
 Administrators can read the control process version, start time and
 status. They cannot read host paths, logs or backup names. Host
 maintenance, update, backup, OAR setup and Preview settings return 403.

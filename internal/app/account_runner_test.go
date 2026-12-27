@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	runnerenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
 	"github.com/vaayne/dex/internal/account"
@@ -115,6 +116,42 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		call(token, "POST", runners, map[string]string{"id": ids[i], "name": ids[i], "kind": "runner"}, 201)
 	}
 	member, other := tokens[1], tokens[2]
+	memberRow, err := account.Authenticate(ctx, q, member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	botPath := "/api/bots/" + memberRow.DefaultBotID
+	botRunners := call(member, "GET", botPath+"/runners", nil, 200)
+	var options api.BotRunners
+	if err := json.Unmarshal(botRunners, &options); err != nil || len(options.Runners) != 1 {
+		t.Fatal("expected one personal Runner")
+	}
+	if got := options.Runners[0]; got.ID != "personal" || got.Kind != "runner" || got.Status != "offline" {
+		t.Fatal("Runner choice does not describe the caller's offline machine")
+	}
+	for _, token := range []string{owner, other} {
+		call(token, "GET", botPath+"/runners", nil, 404)
+	}
+	call(member, "PUT", "/api/settings/sharing", map[string]any{"kind": "bot", "id": memberRow.DefaultBotID, "shareable": true}, 204)
+	shareBot := func(user string, allow bool) {
+		t.Helper()
+		call(owner, "PUT", "/api/settings/users/grants", map[string]any{"kind": "bot", "resourceId": memberRow.DefaultBotID, "userId": user, "allow": allow}, 204)
+	}
+	for _, i := range []int{0, 2} {
+		shareBot(users[i], true)
+		body := call(tokens[i], "GET", botPath+"/runners", nil, 200)
+		var got api.BotRunners
+		if err := json.Unmarshal(body, &got); err != nil || len(got.Runners) != 1 || got.Runners[0].ID != ids[i] {
+			t.Fatal("shared Bot exposed another user's Runner")
+		}
+	}
+	const directories = "/api/directories"
+	browse := directories + "?botId=" + memberRow.DefaultBotID + "&runnerId="
+	call(member, "GET", directories, nil, 403)
+	call(member, "GET", browse+"local&path=/", nil, 403)
+	call(member, "GET", browse+"other-runner", nil, 404)
+	call(member, "GET", browse+"personal", nil, 503)
+	const project = "/fixture/private/runner/project"
 	const machine = "/machine/personal"
 	const ownRunner = runners + "/personal"
 	foreignActions := []string{
@@ -193,6 +230,14 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 				return api.RunnerResources{SampledAt: 1, OS: "linux", Arch: "amd64", Cores: 2}, nil
 			case outbound.MethodDesktopStatus:
 				return outbound.Desktop{Supported: true, Hostname: "personal-fixture"}, nil
+			case outbound.MethodStat:
+				var p outbound.PathParams
+				if err := json.Unmarshal(*req.Params, &p); err != nil {
+					return nil, err
+				}
+				return runnerenv.FileInfo{Path: p.Path, Kind: runnerenv.FileKindDirectory}, nil
+			case outbound.MethodList:
+				return []runnerenv.FileInfo{{Name: "project", Path: project, Kind: runnerenv.FileKindDirectory}}, nil
 			default:
 				return nil, nil
 			}
@@ -211,6 +256,59 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		return rpc
 	}
 	rpc := connect(token)
+	browsed := call(member, "GET", browse+"personal", nil, 200)
+	var listing api.ListDirectories200JSONResponse
+	if err := json.Unmarshal(browsed, &listing); err != nil || len(listing.Entries) != 1 || listing.Entries[0].Path != project {
+		t.Fatal("directory browse did not return the outbound fixture path")
+	}
+	projectsPath := botPath + "/projects?runnerId="
+	call(member, "GET", projectsPath+"local", nil, 403)
+	for _, foreign := range []string{owner, other} {
+		call(foreign, "GET", browse+"personal", nil, 404)
+		call(foreign, "GET", projectsPath+"personal", nil, 404)
+	}
+	// Historical locations are scoped by account, Bot and Runner.
+	var sessionPath string
+	for i, user := range users {
+		location := project
+		if i != 1 {
+			location += "/foreign"
+		}
+		row, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+			UserID: user, BotID: memberRow.DefaultBotID, ChannelKey: "chat:runner-history", CreatedAt: time.Now().UnixMilli(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			sessionPath = fmt.Sprintf("%s/sessions/%d", botPath, row.ID)
+		}
+		if _, err := conn.ExecContext(ctx, "UPDATE sessions SET runner_id = 'personal', cwd = ? WHERE id = ?", location, row.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := call(member, "GET", projectsPath+"personal", nil, 200)
+	var projects api.ListRecentProjects200JSONResponse
+	if err := json.Unmarshal(body, &projects); err != nil || len(projects.Projects) != 1 || projects.Projects[0] != project {
+		t.Fatal("recent projects did not return only the caller's outbound project")
+	}
+	var runtime api.CLIRuntime
+	state := call(member, "GET", sessionPath+"/cli-runtime", nil, 200)
+	if err := json.Unmarshal(state, &runtime); err != nil || runtime.Active || runtime.Running {
+		t.Fatal("an idle AccountMode Session must report no active CLI runtime")
+	}
+	for _, foreign := range []string{owner, other} {
+		call(foreign, "GET", sessionPath+"/cli-runtime", nil, 404)
+	}
+	for _, credential := range tokens {
+		call(credential, "PUT", sessionPath+"/runner", map[string]string{"runnerId": "local", "cwd": "/"}, 403)
+		call(credential, "PUT", sessionPath+"/project", map[string]string{"cwd": "/"}, 403)
+		call(credential, "POST", botPath+"/runner/reset", nil, 403)
+		call(credential, "POST", sessionPath+"/cli-tasks/unknown/stop", nil, 403)
+		call(credential, "POST", "/api/cli/mcp", nil, 403)
+	}
+	shareBot(users[2], false)
+	call(other, "GET", botPath+"/runners", nil, 404)
 	if body := call(member, "GET", ownRunner+"/resources", nil, 200); !bytes.Contains(body, []byte(`"cores":2`)) {
 		t.Fatal("member did not receive current Runner sample")
 	}
@@ -243,6 +341,8 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	}
 	call(member, "DELETE", ownRunner+"/pairing", nil, 200)
 	waitClosed(rpc)
+	call(member, "GET", browse+"personal", nil, 503)
+	call(member, "GET", projectsPath+"personal", nil, 503)
 	assertStale(token)
 	fresh := pair(issue())
 	assertStale(token)

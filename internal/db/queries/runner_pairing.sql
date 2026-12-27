@@ -36,3 +36,23 @@ LEFT JOIN runner_pairing p ON p.runner_id = r.id
 WHERE r.id = @runner_id AND r.kind = 'runner' AND (r.owner_id = @owner_id OR @owner_id = '')
   AND NOT EXISTS (SELECT 1 FROM resource_grants g
                   WHERE g.kind = 'runner' AND g.resource_id = r.id AND g.revoked_at IS NULL);
+
+-- name: ListPersonalRunnerChoices :many
+SELECT r.id, r.name, r.description
+FROM runners r JOIN users u ON u.id = r.owner_id AND u.disabled_at IS NULL
+WHERE r.owner_id = @user_id AND r.kind = 'runner' AND r.cleanup_required = 0
+AND NOT EXISTS (SELECT 1 FROM resource_grants g
+                WHERE g.kind = 'runner' AND g.resource_id = r.id AND g.revoked_at IS NULL)
+ORDER BY r.name, r.id;
+
+-- name: ListAccountRecentProjects :many
+WITH activity AS (
+    SELECT c.cwd, c.id, max(c.created_at, coalesce(max(s.created_at), 0), coalesce(max(s.settled_at), 0)) AS updated_at
+    FROM sessions c LEFT JOIN submissions s ON s.session_id = c.id
+    WHERE c.user_id = @user_id AND c.bot_id = @bot_id AND c.runner_id = @runner_id AND c.cwd <> ''
+    AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
+    GROUP BY c.id
+)
+SELECT cwd FROM activity
+GROUP BY cwd
+ORDER BY max(updated_at) DESC, max(id) DESC;

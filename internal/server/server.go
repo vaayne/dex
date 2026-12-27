@@ -155,7 +155,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 				status = http.StatusBadRequest
 			case errors.Is(err, pluginhost.ErrConflict), errors.Is(err, runner.ErrRunnerQuarantined), errors.Is(err, runner.ErrRunnerInUse), errors.Is(err, runner.ErrRunnerConflict):
 				status = http.StatusConflict
-			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull):
+			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull), cfg.AccountDB != nil && errors.Is(err, runner.ErrUnavailable):
 				status = http.StatusServiceUnavailable
 			case errors.Is(err, session.ErrProcessStateUnknown), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
 				status = http.StatusConflict

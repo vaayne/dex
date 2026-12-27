@@ -48,7 +48,7 @@ WHERE w.user_id=? AND w.bot_id=? AND u.disabled_at IS NULL AND b.deleted_at IS N
 AND (b.owner_id=u.id OR (b.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
 
--- name: AccountMCPAccess :one
+-- name: AccountBotAccess :one
 SELECT CAST(json_array(u.auth_epoch, owner.auth_epoch, b.created_at, coalesce(g.id, 0)) AS TEXT)
 FROM bot_workspaces w JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
 JOIN bots b ON b.id=w.bot_id AND b.deleted_at IS NULL

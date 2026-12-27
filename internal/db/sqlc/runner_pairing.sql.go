@@ -120,6 +120,86 @@ func (q *Queries) IssueRunnerCode(ctx context.Context, arg IssueRunnerCodeParams
 	return result.RowsAffected()
 }
 
+const listAccountRecentProjects = `-- name: ListAccountRecentProjects :many
+WITH activity AS (
+    SELECT c.cwd, c.id, max(c.created_at, coalesce(max(s.created_at), 0), coalesce(max(s.settled_at), 0)) AS updated_at
+    FROM sessions c LEFT JOIN submissions s ON s.session_id = c.id
+    WHERE c.user_id = ?1 AND c.bot_id = ?2 AND c.runner_id = ?3 AND c.cwd <> ''
+    AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
+    GROUP BY c.id
+)
+SELECT cwd FROM activity
+GROUP BY cwd
+ORDER BY max(updated_at) DESC, max(id) DESC
+`
+
+type ListAccountRecentProjectsParams struct {
+	UserID   string `json:"user_id"`
+	BotID    string `json:"bot_id"`
+	RunnerID string `json:"runner_id"`
+}
+
+func (q *Queries) ListAccountRecentProjects(ctx context.Context, arg ListAccountRecentProjectsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountRecentProjects, arg.UserID, arg.BotID, arg.RunnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var cwd string
+		if err := rows.Scan(&cwd); err != nil {
+			return nil, err
+		}
+		items = append(items, cwd)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonalRunnerChoices = `-- name: ListPersonalRunnerChoices :many
+SELECT r.id, r.name, r.description
+FROM runners r JOIN users u ON u.id = r.owner_id AND u.disabled_at IS NULL
+WHERE r.owner_id = ?1 AND r.kind = 'runner' AND r.cleanup_required = 0
+AND NOT EXISTS (SELECT 1 FROM resource_grants g
+                WHERE g.kind = 'runner' AND g.resource_id = r.id AND g.revoked_at IS NULL)
+ORDER BY r.name, r.id
+`
+
+type ListPersonalRunnerChoicesRow struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+func (q *Queries) ListPersonalRunnerChoices(ctx context.Context, userID string) ([]ListPersonalRunnerChoicesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPersonalRunnerChoices, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonalRunnerChoicesRow{}
+	for rows.Next() {
+		var i ListPersonalRunnerChoicesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const redeemRunnerCode = `-- name: RedeemRunnerCode :execrows
 UPDATE runner_pairing SET code_digest = '', expires_at = 0, credential_digest = ?1, pairing_changed_at = ?2
 WHERE runner_id = ?3 AND code_digest = ?4 AND expires_at > ?2 AND credential_digest = ''

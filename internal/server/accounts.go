@@ -56,6 +56,11 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			return
 		case "GET /api/system/status":
 			admin = true
+		case "GET /api/bots/{botId}/runners", "GET /api/directories", "GET /api/bots/{botId}/projects":
+			if h.Runners == nil {
+				writeError(w, http.StatusServiceUnavailable, "personal runners unavailable")
+				return
+			}
 		case "POST /api/maintenance", "DELETE /api/maintenance",
 			"PUT /api/system/settings", "POST /api/system/check-update", "POST /api/system/upgrade",
 			"POST /api/system/restart", "POST /api/system/cancel", "POST /api/system/backup", "GET /api/system/logs",
@@ -167,6 +172,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "PATCH /api/settings/users/{userId}", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
 			admin = true
 		case "POST /api/bots/{botId}/uploads", "GET /api/bots/{botId}/uploads/{uploadId}", "POST /api/bots/{botId}/sessions/{sessionId}/abort", "GET /api/settings", "GET /api/settings/runners", "POST /api/settings/runners", "PUT /api/settings/runners/{runnerId}", "PUT /api/settings/providers/{providerId}", "POST /api/bots", "PUT /api/bots/{botId}", "GET /api/bots", "GET /api/models", "GET /api/bots/{botId}", "GET /api/bots/{botId}/sessions/main",
+			"GET /api/bots/{botId}/sessions/{sessionId}/cli-runtime",
 			"GET /api/bots/{botId}/sessions/{sessionId}", "GET /api/bots/{botId}/sessions/{sessionId}/history",
 			"GET /api/bots/{botId}/sessions/{sessionId}/events", "PATCH /api/bots/{botId}/sessions/{sessionId}/settings", "PUT /api/bots/{botId}/sessions/{sessionId}/settings", "POST /api/bots/{botId}/sessions/{sessionId}/messages":
 			if pattern == "POST /api/bots/{botId}/uploads" {

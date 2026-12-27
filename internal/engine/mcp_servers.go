@@ -58,7 +58,7 @@ func (s *MCPStore) access(ctx context.Context, q *sqlc.Queries, runtime string) 
 		epoch, err := q.PersonalMCPAccess(ctx, s.account)
 		return fmt.Sprint(epoch), err
 	}
-	return q.AccountMCPAccess(ctx, sqlc.AccountMCPAccessParams{UserID: s.account, RuntimeID: runtime})
+	return q.AccountBotAccess(ctx, sqlc.AccountBotAccessParams{UserID: s.account, RuntimeID: runtime})
 }
 
 func (s *MCPStore) AccountAccess(ctx context.Context, runtime string) (string, error) {

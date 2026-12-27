@@ -10,7 +10,7 @@ import (
 	"database/sql"
 )
 
-const accountMCPAccess = `-- name: AccountMCPAccess :one
+const accountBotAccess = `-- name: AccountBotAccess :one
 SELECT CAST(json_array(u.auth_epoch, owner.auth_epoch, b.created_at, coalesce(g.id, 0)) AS TEXT)
 FROM bot_workspaces w JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
 JOIN bots b ON b.id=w.bot_id AND b.deleted_at IS NULL
@@ -20,13 +20,13 @@ WHERE w.user_id=? AND w.runtime_id=?
 AND (b.owner_id=u.id OR b.shareable=1 AND g.id IS NOT NULL)
 `
 
-type AccountMCPAccessParams struct {
+type AccountBotAccessParams struct {
 	UserID    string `json:"user_id"`
 	RuntimeID string `json:"runtime_id"`
 }
 
-func (q *Queries) AccountMCPAccess(ctx context.Context, arg AccountMCPAccessParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, accountMCPAccess, arg.UserID, arg.RuntimeID)
+func (q *Queries) AccountBotAccess(ctx context.Context, arg AccountBotAccessParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, accountBotAccess, arg.UserID, arg.RuntimeID)
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err

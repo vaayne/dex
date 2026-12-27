@@ -70,6 +70,59 @@ func (rt *Runners) PersonalConnection(ctx context.Context, owner, id string) (*o
 	return rt.sessionLocked(id, personalDigest(row))
 }
 
+// withPersonalWorkspace uses only the current personal outbound enrollment.
+// In particular, it does not resolve a default Runner or open a local workspace.
+func (rt *Runners) withPersonalWorkspace(ctx context.Context, owner, id string, use func(Handle) error) error {
+	rt.mu.Lock()
+	row, err := personalRunner(ctx, rt.q, owner, id)
+	var client *outbound.Client
+	digest := personalDigest(row)
+	if err == nil {
+		client, err = rt.sessionLocked(id, digest)
+	}
+	rt.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	info := client.Info()
+	handle := &runnerHandle{runners: rt, id: id, digest: digest, ready: info, workspace: info.Workspace}
+	err = use(stampedHandle{lease: handle})
+	if checkErr := rt.CheckPersonalSession(ctx, owner, id, client); checkErr != nil {
+		return checkErr
+	}
+	return err
+}
+
+func (rt *Runners) PersonalDirectories(ctx context.Context, owner, id string, path *string) (DirectoryListing, error) {
+	var listing DirectoryListing
+	err := rt.withPersonalWorkspace(ctx, owner, id, func(handle Handle) error {
+		var err error
+		listing, err = ListDirectories(ctx, handle, path)
+		return err
+	})
+	return listing, err
+}
+
+func (rt *Runners) PersonalRecentProjects(ctx context.Context, owner, bot, id string) ([]string, error) {
+	projects := []string{}
+	err := rt.withPersonalWorkspace(ctx, owner, id, func(handle Handle) error {
+		paths, err := rt.q.ListAccountRecentProjects(ctx, sqlc.ListAccountRecentProjectsParams{UserID: owner, BotID: bot, RunnerID: id})
+		if err != nil {
+			return err
+		}
+		for _, path := range paths {
+			if dir, err := ResolveProjectPath(ctx, handle, path); err == nil {
+				projects = append(projects, dir)
+				if len(projects) == 8 {
+					break
+				}
+			}
+		}
+		return ctx.Err()
+	})
+	return projects, err
+}
+
 func (rt *Runners) changePersonal(ctx context.Context, owner, id string, run func(*sqlc.Queries, sqlc.GetPersonalRunnerRow) error) error {
 	tx, err := rt.accountDB.BeginTx(ctx, nil)
 	if err != nil {

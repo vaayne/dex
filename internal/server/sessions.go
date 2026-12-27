@@ -301,7 +301,17 @@ func (h *handler) AbortSession(ctx context.Context, req api.AbortSessionRequestO
 }
 
 func (h *handler) GetSessionCliRuntime(ctx context.Context, req api.GetSessionCliRuntimeRequestObject) (api.GetSessionCliRuntimeResponseObject, error) {
-	info, err := h.Sessions.CLIRuntime(ctx, botID(ctx), req.SessionId)
+	var info engine.CLIRuntimeInfo
+	var err error
+	if user := accountID(ctx); user != "" {
+		chat, chatErr := h.AccountChat(user)
+		if chatErr != nil {
+			return nil, chatErr
+		}
+		info, err = chat.SessionCLIRuntime(ctx, req.BotId, req.SessionId)
+	} else {
+		info, err = h.Sessions.CLIRuntime(ctx, botID(ctx), req.SessionId)
+	}
 	if err != nil {
 		return nil, err
 	}

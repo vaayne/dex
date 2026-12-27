@@ -43,6 +43,31 @@ func (c *Chat) SessionContext(ctx context.Context, bot string, id int64) (engine
 	return c.bots.SessionContext(ctx, ref, opts, nil)
 }
 
+// SessionCLIRuntime inspects an existing CLI handle in the user's own Harness.
+func (c *Chat) SessionCLIRuntime(ctx context.Context, bot string, id int64) (engine.CLIRuntimeInfo, error) {
+	_, ref, err := c.sessionRef(ctx, bot, id)
+	if err != nil {
+		return engine.CLIRuntimeInfo{}, err
+	}
+	scope := sqlc.AccountBotAccessParams{UserID: c.user, RuntimeID: ref.BotID}
+	access, err := c.q.AccountBotAccess(ctx, scope)
+	if err != nil {
+		return engine.CLIRuntimeInfo{}, err
+	}
+	info, err := c.bots.InspectDexOAR(ctx, ref)
+	if err != nil {
+		return engine.CLIRuntimeInfo{}, err
+	}
+	current, err := c.q.AccountBotAccess(ctx, scope)
+	if err != nil {
+		return engine.CLIRuntimeInfo{}, err
+	}
+	if current != access {
+		return engine.CLIRuntimeInfo{}, ErrDenied
+	}
+	return info, nil
+}
+
 func (c *Chat) CreateSession(ctx context.Context, bot string) (sqlc.Session, error) {
 	var created sqlc.Session
 	err := c.writeControl(ctx, func(q *sqlc.Queries) error {
