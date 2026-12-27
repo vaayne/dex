@@ -37,6 +37,7 @@ import (
 
 // Config holds what the handler serves.
 type Config struct {
+	AccountDB               *sql.DB
 	Sessions                *session.Service
 	Automations             *automation.Service
 	Events                  *event.Service
@@ -157,6 +158,9 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		},
 	})
 	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
+	if cfg.AccountDB != nil {
+		return h.accountRoutes(mux)
+	}
 	if cfg.CLIMCP != nil {
 		mux.Handle(engine.CLIMCPPath, cfg.CLIMCP)
 	}

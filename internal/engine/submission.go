@@ -243,6 +243,15 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 }
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string, error) {
+	if a.config.ChatClient != nil {
+		if input.CLI || input.RunnerID != "" || input.Cwd != "" || len(input.Attachments) > 0 || input.Kind != "message" || input.Origin != "web" {
+			return "", ErrInvalidInput
+		}
+		if input.Model.ModelID == "" {
+			return "", ErrNoModel
+		}
+		return "", a.Catalog.ModelReady(input.Model.Provider)
+	}
 	if eventExtension(input.Origin) != "" {
 		if len(input.Attachments) != 0 {
 			return "", fmt.Errorf("%w: event inputs do not accept workspace attachments", ErrInvalidInput)
@@ -503,7 +512,7 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 				}
 			}
 		}
-		if eventExtension(input.Origin) != "" {
+		if a.config.ChatClient != nil || eventExtension(input.Origin) != "" {
 			return
 		}
 		// A failed or aborted execution may have changed host files too.

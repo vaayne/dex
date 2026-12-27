@@ -35,6 +35,7 @@ export type SettingsPagePath =
   | "/settings/providers"
   | "/settings/runners"
   | "/settings/prompts"
+  | "/settings/users"
   | "/settings/about";
 
 const connectionSchema = z.object({

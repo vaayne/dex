@@ -18,6 +18,64 @@ security:
   - bearer: []
   - session: []
 paths:
+  /api/settings/users:
+    get:
+      operationId: listUsers
+      summary: List accounts and resource grants for administrators
+      responses:
+        "200":
+          description: Account directory without private content
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserDirectory" }
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createUser
+      summary: Create a user with a personal Bot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, role]
+              properties:
+                name: { type: string }
+                role: { type: string, enum: [admin, user] }
+      responses:
+        "201":
+          description: Initial access token shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string }
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/settings/users/grants:
+    put:
+      operationId: setUserGrant
+      summary: Grant or revoke access to a resource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, kind, resourceId, allow]
+              properties:
+                userId: { type: string }
+                kind: { type: string, enum: [bot, provider, runner] }
+                resourceId: { type: string }
+                allow: { type: boolean }
+      responses:
+        "204":
+          description: Access updated
+        "403":
+          $ref: "#/components/responses/Error"
   /api/settings/prompts:
     get:
       operationId: listPrompts
@@ -3794,6 +3852,35 @@ components:
           schema: { type: string, format: binary }
 
   schemas:
+    UserDirectory:
+      type: object
+      required: [users, resources]
+      properties:
+        users:
+          type: array
+          items: { $ref: "#/components/schemas/AccountUser" }
+        resources:
+          type: array
+          items: { $ref: "#/components/schemas/SharedResource" }
+    AccountUser:
+      type: object
+      required: [id, name, role, disabled]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        role: { type: string }
+        disabled: { type: boolean }
+    SharedResource:
+      type: object
+      required: [kind, id, name, ownerId, users]
+      properties:
+        kind: { type: string }
+        id: { type: string }
+        name: { type: string }
+        ownerId: { type: string }
+        users:
+          type: array
+          items: { type: string }
     TaskLink:
       type: object
       description: >
@@ -4583,6 +4670,7 @@ components:
         startedAt: { type: integer, format: int64 }
         dataDir: { type: string }
         runtimeReady: { type: boolean }
+        manageUsers: { type: boolean }
 
     SystemUpdateChannel:
       type: string

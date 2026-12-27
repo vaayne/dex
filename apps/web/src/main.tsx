@@ -39,6 +39,7 @@ import {
   loadGeneralSettingsPage,
   loadIntegrationsPage,
   loadPromptsPage,
+  loadUsersPage,
   loadProvidersPage,
   loadRunnersPage,
   loadSessionsPage,
@@ -61,6 +62,7 @@ const BotPage = lazyRouteComponent(loadBotPage, "BotPage");
 const GeneralSettingsPage = lazyRouteComponent(loadGeneralSettingsPage, "GeneralSettingsPage");
 
 const PromptsPage = lazyRouteComponent(loadPromptsPage, "PromptsPage");
+const UsersPage = lazyRouteComponent(loadUsersPage, "UsersPage");
 const SettingsIndexPage = lazyRouteComponent(loadSettingsIndexPage, "SettingsIndexPage");
 const ProvidersPage = lazyRouteComponent(loadProvidersPage, "ProvidersPage");
 const ChannelPage = lazyRouteComponent(loadChannelPage, "ChannelPage");
@@ -318,6 +320,7 @@ function TaskDetailRoute() {
 }
 
 const prompts = page("/settings/prompts", PromptsPage);
+const users = page("/settings/users", UsersPage);
 const generalSettings = page("/settings/general", GeneralSettingsPage);
 const providers = page("/settings/providers", ProvidersPage);
 
@@ -603,6 +606,7 @@ const router = createRouter({
     taskDetail,
     generalSettings,
     prompts,
+    users,
     providers,
     runners,
     sharedSecrets,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"slices"
 	"time"
 
@@ -129,6 +130,8 @@ func (o Outcome) Equal(other Outcome) bool {
 }
 
 type Config struct {
+	// ChatClient restricts execution to HTTP chat without host tools or fallback.
+	ChatClient func(runtimeID, provider string) *http.Client
 	MCPServers *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)

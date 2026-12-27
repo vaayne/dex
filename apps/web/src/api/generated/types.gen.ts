@@ -4,6 +4,26 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type UserDirectory = {
+    users: Array<AccountUser>;
+    resources: Array<SharedResource>;
+};
+
+export type AccountUser = {
+    id: string;
+    name: string;
+    role: string;
+    disabled: boolean;
+};
+
+export type SharedResource = {
+    kind: string;
+    id: string;
+    name: string;
+    ownerId: string;
+    users: Array<string>;
+};
+
 /**
  * An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
  *
@@ -553,6 +573,7 @@ export type Health = {
     startedAt: number;
     dataDir: string;
     runtimeReady: boolean;
+    manageUsers?: boolean;
 };
 
 export type SystemUpdateChannel = 'stable' | 'prerelease';
@@ -2863,6 +2884,91 @@ export type AutomationId = string;
 export type SessionId = number;
 
 export type RunnerId = string;
+
+export type ListUsersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/users';
+};
+
+export type ListUsersErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type ListUsersError = ListUsersErrors[keyof ListUsersErrors];
+
+export type ListUsersResponses = {
+    /**
+     * Account directory without private content
+     */
+    200: UserDirectory;
+};
+
+export type ListUsersResponse = ListUsersResponses[keyof ListUsersResponses];
+
+export type CreateUserData = {
+    body: {
+        name: string;
+        role: 'admin' | 'user';
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/users';
+};
+
+export type CreateUserErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type CreateUserError = CreateUserErrors[keyof CreateUserErrors];
+
+export type CreateUserResponses = {
+    /**
+     * Initial access token shown once
+     */
+    201: {
+        token: string;
+    };
+};
+
+export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
+
+export type SetUserGrantData = {
+    body: {
+        userId: string;
+        kind: 'bot' | 'provider' | 'runner';
+        resourceId: string;
+        allow: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/users/grants';
+};
+
+export type SetUserGrantErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type SetUserGrantError = SetUserGrantErrors[keyof SetUserGrantErrors];
+
+export type SetUserGrantResponses = {
+    /**
+     * Access updated
+     */
+    204: void;
+};
+
+export type SetUserGrantResponse = SetUserGrantResponses[keyof SetUserGrantResponses];
 
 export type ListPromptsData = {
     body?: never;

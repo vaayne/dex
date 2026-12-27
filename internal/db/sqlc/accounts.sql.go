@@ -35,6 +35,50 @@ func (q *Queries) AuthenticateUser(ctx context.Context, digest []byte) (Authenti
 	return i, err
 }
 
+const chatProviders = `-- name: ChatProviders :many
+SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
+WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
+    SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
+`
+
+type ChatProvidersRow struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Api     string `json:"api"`
+	BaseUrl string `json:"base_url"`
+	Models  string `json:"models"`
+}
+
+func (q *Queries) ChatProviders(ctx context.Context, userID string) ([]ChatProvidersRow, error) {
+	rows, err := q.db.QueryContext(ctx, chatProviders, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChatProvidersRow{}
+	for rows.Next() {
+		var i ChatProvidersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Api,
+			&i.BaseUrl,
+			&i.Models,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createAccount = `-- name: CreateAccount :execrows
 INSERT INTO users(id,name,role,default_bot_id,created_at)
 SELECT ?1,?2,?3,?4,?5
@@ -85,6 +129,131 @@ func (q *Queries) CreatePersonalBot(ctx context.Context, arg CreatePersonalBotPa
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const directoryResources = `-- name: DirectoryResources :many
+WITH resources AS (
+    SELECT 'bot' AS kind,id,name,owner_id FROM bots WHERE shareable=1 AND deleted_at IS NULL
+    UNION ALL SELECT 'provider',id,name,owner_id FROM providers WHERE shareable=1
+        AND api IN ('openai-completions','openai-responses','anthropic-messages')
+    UNION ALL SELECT 'runner',id,name,owner_id FROM runners WHERE shareable=1 AND kind='runner' AND cleanup_required=0
+)
+SELECT r.kind,r.id,r.name,r.owner_id,g.user_id FROM resources r
+LEFT JOIN resource_grants g ON g.kind=r.kind AND g.resource_id=r.id AND g.revoked_at IS NULL
+ORDER BY r.kind,r.name,r.id
+`
+
+type DirectoryResourcesRow struct {
+	Kind    string         `json:"kind"`
+	ID      string         `json:"id"`
+	Name    string         `json:"name"`
+	OwnerID string         `json:"owner_id"`
+	UserID  sql.NullString `json:"user_id"`
+}
+
+func (q *Queries) DirectoryResources(ctx context.Context) ([]DirectoryResourcesRow, error) {
+	rows, err := q.db.QueryContext(ctx, directoryResources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DirectoryResourcesRow{}
+	for rows.Next() {
+		var i DirectoryResourcesRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.ID,
+			&i.Name,
+			&i.OwnerID,
+			&i.UserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const directoryUsers = `-- name: DirectoryUsers :many
+SELECT id,name,role,disabled_at FROM users ORDER BY name
+`
+
+type DirectoryUsersRow struct {
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	Role       string        `json:"role"`
+	DisabledAt sql.NullInt64 `json:"disabled_at"`
+}
+
+func (q *Queries) DirectoryUsers(ctx context.Context) ([]DirectoryUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, directoryUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DirectoryUsersRow{}
+	for rows.Next() {
+		var i DirectoryUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Role,
+			&i.DisabledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ensurePersonalMain = `-- name: EnsurePersonalMain :one
+INSERT INTO sessions(id,user_id,bot_id,channel_key,created_at)
+VALUES ((SELECT last_id+1 FROM session_id_watermark WHERE id=1),?,?,'main',?)
+ON CONFLICT(user_id,bot_id,channel_key) DO UPDATE SET bot_id=excluded.bot_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id
+`
+
+type EnsurePersonalMainParams struct {
+	UserID    string `json:"user_id"`
+	BotID     string `json:"bot_id"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func (q *Queries) EnsurePersonalMain(ctx context.Context, arg EnsurePersonalMainParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, ensurePersonalMain, arg.UserID, arg.BotID, arg.CreatedAt)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.SeenAt,
+		&i.UserID,
+	)
+	return i, err
 }
 
 const ensureWorkspace = `-- name: EnsureWorkspace :exec
@@ -181,13 +350,18 @@ func (q *Queries) GrantResource(ctx context.Context, arg GrantResourceParams) (i
 
 const hTTPAccount = `-- name: HTTPAccount :one
 SELECT p.id,p.api,p.base_url,p.api_key FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
-WHERE p.id=?2 AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+JOIN bot_workspaces w ON w.user_id=u.id AND w.runtime_id=?2
+JOIN bots b ON b.id=w.bot_id AND b.deleted_at IS NULL
+WHERE (b.owner_id=u.id OR (b.shareable=1 AND EXISTS (
+    SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
+AND p.id=?3 AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
 `
 
 type HTTPAccountParams struct {
 	UserID     string `json:"user_id"`
+	RuntimeID  string `json:"runtime_id"`
 	ProviderID string `json:"provider_id"`
 }
 
@@ -199,7 +373,7 @@ type HTTPAccountRow struct {
 }
 
 func (q *Queries) HTTPAccount(ctx context.Context, arg HTTPAccountParams) (HTTPAccountRow, error) {
-	row := q.db.QueryRowContext(ctx, hTTPAccount, arg.UserID, arg.ProviderID)
+	row := q.db.QueryRowContext(ctx, hTTPAccount, arg.UserID, arg.RuntimeID, arg.ProviderID)
 	var i HTTPAccountRow
 	err := row.Scan(
 		&i.ID,

@@ -8,6 +8,7 @@ export const loadAutomationsPage = () => import("../routes/automations");
 export const loadBotPage = () => import("../routes/bot");
 export const loadGeneralSettingsPage = () => import("../routes/general-settings");
 export const loadPromptsPage = () => import("../routes/prompts");
+export const loadUsersPage = () => import("../routes/users");
 export const loadSettingsIndexPage = () => import("../routes/settings-index");
 export const loadProvidersPage = () => import("../routes/providers");
 export const loadChannelPage = () => import("../routes/channels");

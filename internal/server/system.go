@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/host/sysops"
 )
 
@@ -190,6 +191,9 @@ func (h *handler) GetSystemLogs(_ context.Context, req api.GetSystemLogsRequestO
 }
 
 func (h *handler) GetHealth(ctx context.Context, _ api.GetHealthRequestObject) (api.GetHealthResponseObject, error) {
+	if user, ok := ctx.Value(accountKey{}).(sqlc.AuthenticateUserRow); ok {
+		return api.GetHealth200JSONResponse{Status: api.HealthStatusOk, Version: h.Version, ManageUsers: new(user.Role == "admin")}, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	ready := h.Engine != nil && h.Engine.Health(ctx) == nil

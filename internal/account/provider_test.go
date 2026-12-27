@@ -31,6 +31,7 @@ func TestUserRetriesWithCurrentGrants(t *testing.T) {
 	}))
 	defer upstream.Close()
 	_, err = conn.ExecContext(ctx, `INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('a','A','user','private',1);
+ INSERT INTO bots(id,name,model_provider,model_id,owner_id,created_at) VALUES('private','Private','','','a',1);
  INSERT INTO providers(id,name,api,base_url,api_key,created_at,shareable,owner_id) VALUES
  ('p','same','openai-completions',?1,'shared-test',1,1,'owner'),
  ('q','same','openai-completions',?1,'private-test',1,0,'a')`, upstream.URL)
@@ -41,7 +42,7 @@ func TestUserRetriesWithCurrentGrants(t *testing.T) {
 	if err = grant.Set(ctx, conn, true); err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{Transport: providerTransport{q: sqlc.New(conn), user: "a", provider: "p", base: upstream.Client().Transport}}
+	client := &http.Client{Transport: providerTransport{q: sqlc.New(conn), user: "a", runtimeID: "private", provider: "p", base: upstream.Client().Transport}}
 	send := func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstream.URL+"/chat/completions", strings.NewReader("{}"))
 		if err != nil {

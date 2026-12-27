@@ -56,7 +56,11 @@ WHERE r.id=@runner_id AND r.cleanup_required=0 AND
 
 -- name: HTTPAccount :one
 SELECT p.id,p.api,p.base_url,p.api_key FROM providers p JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
-WHERE p.id=@provider_id AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+JOIN bot_workspaces w ON w.user_id=u.id AND w.runtime_id=@runtime_id
+JOIN bots b ON b.id=w.bot_id AND b.deleted_at IS NULL
+WHERE (b.owner_id=u.id OR (b.shareable=1 AND EXISTS (
+    SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=u.id AND g.revoked_at IS NULL)))
+AND p.id=@provider_id AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
 AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
 
@@ -78,3 +82,29 @@ SELECT * FROM sessions WHERE user_id=? AND bot_id=? AND channel_key=?;
 -- name: RuntimeSession :one
 SELECT s.* FROM sessions s JOIN bot_workspaces w ON w.user_id=s.user_id AND w.bot_id=s.bot_id
 WHERE w.runtime_id=? AND s.execution_id=?;
+
+-- name: DirectoryUsers :many
+SELECT id,name,role,disabled_at FROM users ORDER BY name;
+
+-- name: DirectoryResources :many
+WITH resources AS (
+    SELECT 'bot' AS kind,id,name,owner_id FROM bots WHERE shareable=1 AND deleted_at IS NULL
+    UNION ALL SELECT 'provider',id,name,owner_id FROM providers WHERE shareable=1
+        AND api IN ('openai-completions','openai-responses','anthropic-messages')
+    UNION ALL SELECT 'runner',id,name,owner_id FROM runners WHERE shareable=1 AND kind='runner' AND cleanup_required=0
+)
+SELECT r.kind,r.id,r.name,r.owner_id,g.user_id FROM resources r
+LEFT JOIN resource_grants g ON g.kind=r.kind AND g.resource_id=r.id AND g.revoked_at IS NULL
+ORDER BY r.kind,r.name,r.id;
+
+-- name: ChatProviders :many
+SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=@user_id AND u.disabled_at IS NULL
+WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
+AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
+    SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
+
+-- name: EnsurePersonalMain :one
+INSERT INTO sessions(id,user_id,bot_id,channel_key,created_at)
+VALUES ((SELECT last_id+1 FROM session_id_watermark WHERE id=1),?,?,'main',?)
+ON CONFLICT(user_id,bot_id,channel_key) DO UPDATE SET bot_id=excluded.bot_id
+RETURNING *;

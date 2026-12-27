@@ -3,11 +3,14 @@ package server
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 )
 
@@ -50,16 +53,27 @@ func authorized(r *http.Request, token string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 }
 
-func (h *handler) CreateSession(_ context.Context, req api.CreateSessionRequestObject) (api.CreateSessionResponseObject, error) {
-	if h.Token == "" {
+func (h *handler) CreateSession(ctx context.Context, req api.CreateSessionRequestObject) (api.CreateSessionResponseObject, error) {
+	token := h.Token
+	switch {
+	case h.AccountDB != nil:
+		if req.Body == nil {
+			return api.CreateSession401JSONResponse{Error: "the token is not correct"}, nil
+		}
+		token = req.Body.Token
+		if _, err := account.Authenticate(ctx, sqlc.New(h.AccountDB), token); errors.Is(err, account.ErrDenied) {
+			return api.CreateSession401JSONResponse{Error: "the token is not correct"}, nil
+		} else if err != nil {
+			return nil, err
+		}
+	case token == "":
 		return api.CreateSession204Response{}, nil
-	}
-	if subtle.ConstantTimeCompare([]byte(req.Body.Token), []byte(h.Token)) != 1 {
+	case req.Body == nil || subtle.ConstantTimeCompare([]byte(req.Body.Token), []byte(token)) != 1:
 		return api.CreateSession401JSONResponse{Error: "the token is not correct"}, nil
 	}
 	// No Domain: the browser sends the cookie only to this host. The cookie expires when the token
 	// changes.
 	//nolint:gosec // G124: no Secure flag, because dex serves plain HTTP; a Secure cookie would never return.
-	cookie := (&http.Cookie{Name: sessionCookie, Value: h.Token, Path: "/", MaxAge: 400 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteStrictMode}).String()
+	cookie := (&http.Cookie{Name: sessionCookie, Value: token, Path: "/", MaxAge: 400 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteStrictMode}).String()
 	return api.CreateSession204Response{Headers: api.CreateSession204ResponseHeaders{SetCookie: &cookie}}, nil
 }

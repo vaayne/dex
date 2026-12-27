@@ -18,16 +18,16 @@ var providerHTTP = &http.Transport{
 	IdleConnTimeout:     90 * time.Second,
 }
 
-// ProviderClient supplies PiG's Fetch client. Each retry goes through RoundTrip.
-func ProviderClient(q *sqlc.Queries, user, provider string) *http.Client {
-	return &http.Client{Transport: providerTransport{q: q, user: user, provider: provider, base: providerHTTP},
+// providerClient supplies PiG's Fetch client. Each retry goes through RoundTrip.
+func providerClient(q *sqlc.Queries, user, runtimeID, provider string, base http.RoundTripper) *http.Client {
+	return &http.Client{Transport: providerTransport{q: q, user: user, runtimeID: runtimeID, provider: provider, base: base},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 type providerTransport struct {
-	q              *sqlc.Queries
-	user, provider string
-	base           http.RoundTripper
+	q                         *sqlc.Queries
+	user, runtimeID, provider string
+	base                      http.RoundTripper
 }
 
 func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -37,7 +37,7 @@ func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			_ = req.Body.Close()
 		}
 	}()
-	p, err := t.q.HTTPAccount(req.Context(), sqlc.HTTPAccountParams{UserID: t.user, ProviderID: t.provider})
+	p, err := t.q.HTTPAccount(req.Context(), sqlc.HTTPAccountParams{UserID: t.user, RuntimeID: t.runtimeID, ProviderID: t.provider})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrDenied
 	}

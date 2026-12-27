@@ -125,7 +125,7 @@ func New(config Config) (*Bots, error) {
 			return nil, err
 		}
 	}
-	if config.Vault == nil {
+	if config.Vault == nil && config.ChatClient == nil {
 		return nil, fmt.Errorf("%w: vault is required", ErrInvalidInput)
 	}
 	config.BaseEnv = maps.Clone(config.BaseEnv)
@@ -443,6 +443,22 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
+	if a.config.ChatClient != nil {
+		store, err := storage.OpenNodeSqliteStorage(filepath.Join(dir, "state.sqlite"), storage.NodeSqliteStorageOptions{})
+		if err != nil {
+			return nil, err
+		}
+		h, err := harness.OpenHarness(ctx, store, harness.HarnessOptions{
+			Models: a.modelsFor(botID, store), Registry: harness.CreateRegistry(),
+			Settings: func() *harness.HarnessSettings {
+				return &harness.HarnessSettings{AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
+			},
+		})
+		if err != nil {
+			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
+		}
+		return &botResources{harness: h, store: store}, nil
+	}
 	if err := a.memory.Open(ctx); err != nil {
 		return nil, err
 	}
@@ -650,7 +666,7 @@ func botChange(options Options) harness.AgentChange {
 // botChange adds the project AGENTS.md from the session's execution environment.
 // It reads the file at each admission so an edit applies on the next input.
 func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.AgentChange {
-	if options.CLI {
+	if options.CLI || a.config.ChatClient != nil {
 		return botChange(options)
 	}
 	files := a.files(ref.BotID, nil)

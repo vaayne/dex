@@ -1,0 +1,126 @@
+package account
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"math"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+)
+
+// Chat owns a single user's catalog, memory root and open Harnesses.
+type Chat struct {
+	mu   sync.Mutex
+	user string
+	q    *sqlc.Queries
+	bots *engine.Bots
+}
+
+func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
+	return openChat(conn, root, user, providerHTTP)
+}
+func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Chat, error) {
+	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
+		return nil, ErrDenied
+	}
+	dir := root
+	if user != "owner" {
+		dir = filepath.Join(root, "users", user)
+	}
+	q := sqlc.New(conn)
+	bots, err := engine.New(engine.Config{DataDir: dir, Home: filepath.Join(dir, "home"), BaseEnv: map[string]string{},
+		ChatClient: func(runtime, provider string) *http.Client {
+			return providerClient(q, user, runtime, provider, transport)
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Chat{user: user, q: q, bots: bots}, nil
+}
+
+func (c *Chat) Close(ctx context.Context) error { return c.bots.Close(ctx) }
+
+func (c *Chat) History(ctx context.Context, bot string) (engine.History, error) {
+	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
+	if err != nil {
+		return engine.History{}, err
+	}
+	s, err := c.q.PersonalSession(ctx, sqlc.PersonalSessionParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !s.ExecutionID.Valid {
+		return engine.History{Items: []engine.Item{}}, nil
+	}
+	if err != nil {
+		return engine.History{}, err
+	}
+	return c.bots.History(ctx, engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, math.MaxInt64, 100)
+}
+
+func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engine.ModelRef) (*engine.Submission, error) {
+	// Serialize first conversation creation and catalog changes within one account.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	scope := sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot}
+	runtime, err := c.q.ExecutionWorkspace(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	resources, err := c.q.ChatProviders(ctx, c.user)
+	if err != nil {
+		return nil, err
+	}
+	var providers []engine.ProviderSettings
+	allowed := false
+	for _, p := range resources {
+		models := strings.Split(p.Models, ",")
+		if p.ID == model.Provider && slices.Contains(models, model.ModelID) {
+			allowed = true
+		}
+		providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: models})
+	}
+	if !allowed || model.ModelID == "" {
+		return nil, ErrDenied
+	}
+	if _, err = c.bots.Catalog.ConfigureAsync(ctx, providers); err != nil {
+		return nil, err
+	}
+	b, err := c.q.GetBot(ctx, bot)
+	if err != nil {
+		return nil, err
+	}
+	opts := engine.Options{Model: model, Instructions: strings.TrimSpace(b.Instructions + "\n" + b.MainInstructions)}
+	s, err := c.q.EnsurePersonalMain(ctx, sqlc.EnsurePersonalMainParams{UserID: c.user, BotID: bot, CreatedAt: time.Now().UnixMilli()})
+	if err != nil {
+		return nil, err
+	}
+	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
+	if !s.ExecutionID.Valid {
+		ref, err = c.bots.Create(ctx, runtime, opts)
+		if err != nil {
+			return nil, err
+		}
+		if err = c.q.SetExecution(ctx, sqlc.SetExecutionParams{ID: s.ID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}}); err != nil {
+			return nil, err
+		}
+	}
+	return c.bots.Submit(ctx, ref, engine.Input{Options: opts, RequestID: requestID, Content: text, Kind: "message", Origin: "web", Source: "dex:" + runtime + "/main",
+		BeforeAdmission: func(ctx context.Context) error {
+			current, err := c.q.ExecutionWorkspace(ctx, scope)
+			if err != nil {
+				return err
+			}
+			if current != runtime {
+				return ErrDenied
+			}
+			_, err = c.q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: c.user, RuntimeID: runtime, ProviderID: model.Provider})
+			return err
+		}})
+}

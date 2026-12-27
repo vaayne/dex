@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"time"
 
@@ -11,9 +12,11 @@ import (
 
 func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
 	return &botModels{
-		Models:  a.Catalog.Models,
-		store:   store,
-		catalog: a.Catalog,
+		Models:     a.Catalog.Models,
+		runtimeID:  botID,
+		chatClient: a.config.ChatClient,
+		store:      store,
+		catalog:    a.Catalog,
 		cli: func(ctx context.Context, model *ai.Model, ticket *cliTicket) *ai.AssistantMessageEventStream {
 			return a.streamCLI(ctx, botID, model, ticket)
 		},
@@ -24,7 +27,7 @@ func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
 			return a.config.ContextWindow(ctx, botID)
 		},
 		fallback: func(ctx context.Context) ModelRef {
-			if a.config.FallbackModel == nil {
+			if a.config.ChatClient != nil || a.config.FallbackModel == nil {
 				return ModelRef{}
 			}
 			return a.config.FallbackModel(ctx, botID)
@@ -37,6 +40,8 @@ func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
 // preserves optional PiG interfaces (ModelsLister, ModelsCatalog).
 type botModels struct {
 	*ai.Models
+	runtimeID     string
+	chatClient    func(string, string) *http.Client
 	store         durable.Storage
 	catalog       *Catalog
 	cli           func(context.Context, *ai.Model, *cliTicket) *ai.AssistantMessageEventStream
@@ -108,6 +113,18 @@ func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request
 }
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
+	if m.chatClient != nil && model != nil {
+		var opts ai.StreamOptions
+		if len(options) > 0 {
+			opts = options[0]
+		}
+		opts.Fetch = m.chatClient(m.runtimeID, model.ProviderID())
+		if opts.Fetch == nil || isCLIModel(model) {
+			return rejectCLIRequest(model)
+		}
+		request.Messages = apiHistory(request.Messages)
+		return m.Models.StreamSimple(ctx, model, request, opts)
+	}
 	if len(request.Messages) == 1 {
 		if ticket, ok := request.Messages[0].(*cliTicket); ok {
 			// Even a model replaced mid-request must not see a CLI ticket.
