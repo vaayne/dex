@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ModelConfig, Provider, Settings } from "../api/generated/types.gen";
 import {
@@ -12,10 +12,10 @@ import { useApp } from "../lib/app-state";
 import { Button } from "./ui/button";
 import { SettingsDrawer } from "./dialog";
 import { Failure, Spinner } from "./feedback";
-import { Field, Input, SavedSecret, Select } from "./form";
-import { cliPresetProviderId, cliSetupHint, ProviderModels } from "./provider-models";
+import { Field, Input, RadioSegments, SavedSecret, Select } from "./form";
+import { cliPresetProviderId, cliSetupHint, ProviderModels, uniqueProviderId } from "./provider-models";
 import { CliProviderPicker } from "./cli-provider-picker";
-import { ProviderLibrary, type ProviderChoice } from "./provider-discovery";
+import { ApiChoices, type ProviderChoice } from "./provider-discovery";
 import { ProviderQuota } from "./provider-quota";
 
 // The same rule as customID in internal/settings.
@@ -32,13 +32,6 @@ const notes = new Map([
   ["openai-responses", "OpenAI Responses API."],
   ["anthropic-messages", "Anthropic Messages API."],
 ]);
-
-const presets = [
-  ["Ollama", "openai-completions", "http://127.0.0.1:11434/v1"],
-  ["LM Studio", "openai-completions", "http://127.0.0.1:1234/v1"],
-  ["OpenAI", "openai-responses", "https://api.openai.com/v1"],
-  ["Anthropic", "anthropic-messages", "https://api.anthropic.com/v1"],
-] as const;
 
 function slug(name: string) {
   return name
@@ -66,15 +59,11 @@ function urlError(raw: string) {
 export function ProviderDialog({
   settings,
   existing: initial,
-  choice: firstChoice,
-  discovered,
   onRemove,
   onClose,
 }: {
   settings: Settings;
   existing?: Provider;
-  choice?: ProviderChoice;
-  discovered: ProviderChoice[];
   onRemove: (provider: Provider) => void;
   onClose: () => void;
 }) {
@@ -85,28 +74,26 @@ export function ProviderDialog({
   const [saved, setSaved] = useState(initial);
   const existing = settings.providers.find((p) => p.id === saved?.id) ?? saved;
 
-  const [choice, setChoice] = useState<ProviderChoice | "browse-cli" | null>(firstChoice ?? null);
+  const [choice, setChoice] = useState<ProviderChoice | "browse-cli" | null>(null);
   const picked = choice && choice !== "browse-cli" ? choice : null;
   const kind = initial ? (initial.api === "oar" ? "oar" : initial.api ? "custom" : "builtin") : picked?.kind;
   const builtin = initial?.id ?? (picked?.kind === "builtin" ? picked.id : "");
-  const cli = firstChoice?.kind === "oar" ? firstChoice : null;
-  const [name, setName] = useState(initial?.name ?? cli?.name ?? "");
-
-  const [id, setId] = useState(
-    initial?.id ?? (cli ? cliPresetProviderId(cli.runtime, cli.runnerName, reserved) : ""),
-  );
-
-  const [idEdited, setIdEdited] = useState(!!initial || !!cli);
-
+  const [name, setName] = useState(initial?.name ?? "");
+  const [id, setId] = useState(initial?.id ?? "");
+  const [idEdited, setIdEdited] = useState(false);
+  const [nameEdited, setNameEdited] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const defaultApi = apis.includes("openai-completions") ? "openai-completions" : (apis[0] ?? "");
   const [api, setApi] = useState(initial?.api && initial.api !== "oar" ? initial.api : defaultApi);
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
-  const [args, setArgs] = useState(initial?.args ?? cli?.runtime ?? "");
+  const [args, setArgs] = useState(initial?.args ?? "");
 
-  const [runnerId, setRunnerId] = useState(
-    (initial?.runnerId ?? cli?.runnerId) === "local" ? "" : (initial?.runnerId ?? cli?.runnerId ?? ""),
-  );
+  const [runnerId, setRunnerId] = useState(initial?.runnerId === "local" ? "" : (initial?.runnerId ?? ""));
 
+  const endpointChanged =
+    existing?.api && existing.api !== "oar" && (existing.api !== api || existing.baseUrl !== url.trim());
+
+  const savedKey = existing?.keySet && !endpointChanged;
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
   const [builtinIDs, setBuiltinIDs] = useState(initial?.models.join(", ") ?? "");
@@ -133,6 +120,8 @@ export function ProviderDialog({
       setKey("");
       setReplace(false);
       setSaved(result);
+
+      if (result.error) setAdvanced(true);
       await refreshSettings();
 
       if (!result.error) {
@@ -160,7 +149,7 @@ export function ProviderDialog({
   const errors: Partial<Record<"id" | "name" | "url" | "key" | "args" | "models", string>> = {};
 
   if (kind === "builtin") {
-    if (!existing?.keySet && !key.trim()) errors.key = "A built-in provider needs an API key.";
+    if (!existing?.keySet && !key.trim()) errors.key = "Enter an API key.";
   } else if (kind) {
     if (!existing) {
       if (!providerId.test(id))
@@ -219,11 +208,18 @@ export function ProviderDialog({
 
     return urlError(url.trim())
       ? null
-      : { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined };
-  }, [kind, existing?.id, api, url, key, invalidRuntime, args, runnerId]);
+      : {
+          providerId: endpointChanged ? undefined : existing?.id,
+          api,
+          baseUrl: url.trim(),
+          apiKey: key.trim() || undefined,
+        };
+  }, [kind, endpointChanged, existing?.id, api, url, key, invalidRuntime, args, runnerId]);
 
-  function choose(next: ProviderChoice) {
-    const runtime = next.kind === "oar" ? next : null;
+  function choose(next: ProviderChoice | "browse-cli" | null) {
+    setAdvanced(false);
+    setNameEdited(false);
+    const runtime = next && next !== "browse-cli" && next.kind === "oar" ? next : null;
     setName(runtime?.name ?? "");
     setId(runtime?.runtime ? cliPresetProviderId(runtime.runtime, runtime.runnerName, reserved) : "");
     setIdEdited(!!runtime?.runtime);
@@ -243,6 +239,8 @@ export function ProviderDialog({
 
   function submit() {
     setTried(true);
+
+    if (errors.id || errors.name || errors.models) setAdvanced(true);
 
     if (!kind || !valid || save.isPending) return;
 
@@ -319,17 +317,24 @@ export function ProviderDialog({
         ) : null
       }
     >
-      {!existing && choice ? (
-        <Button
-          className="self-start"
-          variant="ghost"
-          size="sm"
-          disabled={save.isPending}
-          onClick={() => setChoice(null)}
-        >
-          <ArrowLeft aria-hidden /> All providers
-        </Button>
-      ) : null}
+      {!existing ? (
+        <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-4">
+          <RadioSegments
+            label="Provider type"
+            options={[
+              { value: "api", label: "API" },
+              { value: "cli", label: "CLI" },
+            ]}
+            value={browseCli || isCli ? "cli" : "api"}
+            onChange={(type) => choose(type === "api" ? null : "browse-cli")}
+          />
+          {!browseCli && !isCli ? (
+            <ApiChoices settings={settings} selected={picked?.name} onChoose={choose} />
+          ) : null}
+        </fieldset>
+      ) : (
+        <p className="text-sm text-muted-foreground">{isCli ? "CLI" : "API"}</p>
+      )}
       {browseCli ? (
         <CliProviderPicker
           settings={settings}
@@ -337,14 +342,7 @@ export function ProviderDialog({
             choose({ kind: "oar", runnerId: runner, runtime, name: label, runnerName })
           }
         />
-      ) : !showForm ? (
-        <ProviderLibrary
-          settings={settings}
-          discovered={discovered}
-          onChoose={choose}
-          onBrowseCli={() => setChoice("browse-cli")}
-        />
-      ) : (
+      ) : showForm ? (
         <>
           {existing && isCli ? <ProviderQuota providerId={existing.id} /> : null}
           {listingFailure ? (
@@ -378,161 +376,36 @@ export function ProviderDialog({
             }}
           >
             <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-4">
-              {!existing && kind === "custom" ? (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Endpoint presets">
-                  {presets.map(([label, protocol, endpoint]) =>
-                    apis.includes(protocol) ? (
-                      <Button
-                        key={label}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setApi(protocol);
-                          setUrl(endpoint);
-                        }}
-                      >
-                        {label}
-                      </Button>
-                    ) : null,
-                  )}
-                </div>
-              ) : null}
-
-              {isCli ? (
-                <Field
-                  label="Runner"
-                  hint={
-                    existing
-                      ? "Add a new provider to use another Runner."
-                      : "Dex lists models and runs the CLI here."
-                  }
-                >
-                  {({ id: field, describedBy }) => (
-                    <Select
+              {kind === "custom" ? (
+                <Field label="API Base" error={show("url")}>
+                  {({ id: field, describedBy, invalid }) => (
+                    <Input
                       id={field}
+                      type="url"
                       aria-describedby={describedBy}
-                      value={runnerId}
-                      disabled={!!existing || save.isPending}
+                      aria-invalid={invalid}
+                      className="font-mono"
+                      placeholder={examples.get(api)}
+                      value={url}
                       onChange={(e) => {
-                        setRunnerId(e.target.value);
+                        const value = e.target.value;
+                        setUrl(value);
+                        setKey("");
+
+                        if (!existing && !nameEdited) {
+                          const host = URL.parse(value)?.hostname ?? "";
+                          setName(host);
+
+                          if (!idEdited) setId(uniqueProviderId(slug(host) || "api", reserved));
+                        }
                       }}
-                    >
-                      <option value="">Local</option>
-                      {machines.map((machine) => (
-                        <option key={machine.id} value={machine.id}>
-                          {machine.name}
-                          {machine.runner ? (machine.runner.online ? " (Online)" : " (Offline)") : ""}
-                        </option>
-                      ))}
-                    </Select>
+                    />
                   )}
                 </Field>
               ) : null}
-
-              {kind !== "builtin" ? (
-                <>
-                  <div className={existing ? "flex flex-col" : "grid gap-4 sm:grid-cols-2"}>
-                    <Field label="Name" error={show("name")}>
-                      {({ id: field, describedBy, invalid }) => (
-                        <Input
-                          id={field}
-                          aria-describedby={describedBy}
-                          aria-invalid={invalid}
-                          value={name}
-                          placeholder={isCli ? "Work" : "LM Studio"}
-                          onChange={(e) => {
-                            setName(e.target.value);
-
-                            if (!idEdited) setId(slug(e.target.value));
-                          }}
-                        />
-                      )}
-                    </Field>
-                    {existing ? null : (
-                      <Field
-                        label="Provider ID"
-                        hint="The model prefix. Fixed after save."
-                        error={show("id")}
-                      >
-                        {({ id: field, describedBy, invalid }) => (
-                          <Input
-                            id={field}
-                            aria-describedby={describedBy}
-                            aria-invalid={invalid}
-                            className="font-mono"
-                            value={id}
-                            maxLength={40}
-                            onChange={(e) => {
-                              setIdEdited(true);
-                              setId(e.target.value);
-                            }}
-                          />
-                        )}
-                      </Field>
-                    )}
-                  </div>
-                  {isCli ? (
-                    <Field
-                      label="Runtime"
-                      error={show("args")}
-                      hint={
-                        "Enter one runtime ID, such as claude, codex or antigravity. Uses the built-in dex-oar runtime (requires Node.js 24+). Native tools have Full access without confirmation."
-                      }
-                    >
-                      {({ id: field, describedBy, invalid }) => (
-                        <Input
-                          aria-invalid={invalid}
-                          id={field}
-                          aria-describedby={describedBy}
-                          className="font-mono"
-                          spellCheck={false}
-                          value={args}
-                          disabled={kind === "oar" && !!existing}
-                          onChange={(e) => setArgs(e.target.value)}
-                        />
-                      )}
-                    </Field>
-                  ) : (
-                    <>
-                      <Field label="API" hint={existing ? undefined : notes.get(api)}>
-                        {({ id: field, describedBy }) => (
-                          <Select
-                            id={field}
-                            aria-describedby={describedBy}
-                            value={api}
-                            onChange={(e) => setApi(e.target.value)}
-                          >
-                            {apis.map((value) => (
-                              <option key={value} value={value}>
-                                {settings.apis[value]}
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-                      </Field>
-                      <Field label="Base URL" error={show("url")}>
-                        {({ id: field, describedBy, invalid }) => (
-                          <Input
-                            id={field}
-                            type="url"
-                            aria-describedby={describedBy}
-                            aria-invalid={invalid}
-                            className="font-mono"
-                            placeholder={examples.get(api)}
-                            value={url}
-                            onChange={(e) => setUrl(e.target.value)}
-                          />
-                        )}
-                      </Field>
-                    </>
-                  )}
-                </>
-              ) : null}
-
-              {isCli ? null : existing?.keySet && !replace ? (
+              {isCli ? null : savedKey && !replace ? (
                 <SavedSecret
-                  label="API key"
+                  label="API Key"
                   text="Saved key ••••"
                   hint="Dex never shows a saved key."
                   action="Replace key"
@@ -540,8 +413,14 @@ export function ProviderDialog({
                 />
               ) : (
                 <Field
-                  label="API key"
-                  hint={"Dex stores this key and never displays it."}
+                  label="API Key"
+                  hint={
+                    endpointChanged && existing.keySet
+                      ? "This endpoint needs a new key. Leave blank to save without a key."
+                      : kind === "custom"
+                        ? "Optional for local servers."
+                        : "Dex never displays a saved key."
+                  }
                   error={show("key")}
                 >
                   {({ id: field, describedBy, invalid }) => (
@@ -554,11 +433,7 @@ export function ProviderDialog({
                       aria-invalid={invalid}
                       className="font-mono"
                       placeholder={
-                        existing?.keySet
-                          ? "Empty keeps the saved key"
-                          : kind === "custom"
-                            ? "Optional"
-                            : undefined
+                        savedKey ? "Empty keeps the saved key" : kind === "custom" ? "Optional" : undefined
                       }
                       value={key}
                       onChange={(e) => setKey(e.target.value)}
@@ -567,38 +442,174 @@ export function ProviderDialog({
                 </Field>
               )}
 
-              {kind === "builtin" ? (
-                <Field
-                  label="Model IDs"
-                  hint="Leave blank to use models.dev, or enter IDs separated by commas. Check access with your provider."
-                  error={show("models")}
+              {!isCli ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="self-start"
+                  aria-expanded={advanced}
+                  onClick={() => setAdvanced(!advanced)}
                 >
-                  {({ id: field, describedBy, invalid }) => (
-                    <Input
-                      id={field}
-                      spellCheck={false}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid}
-                      className="font-mono"
-                      value={builtinIDs}
-                      onChange={(e) => setBuiltinIDs(e.target.value)}
+                  Advanced <ChevronDown aria-hidden className={advanced ? "rotate-180" : ""} />
+                </Button>
+              ) : null}
+              {isCli || advanced ? (
+                <div className="flex min-w-0 flex-col gap-4">
+                  {isCli ? (
+                    <Field
+                      label="Runner"
+                      hint={
+                        existing
+                          ? "Add a new provider to use another Runner."
+                          : "Dex lists models and runs the CLI here."
+                      }
+                    >
+                      {({ id: field, describedBy }) => (
+                        <Select
+                          id={field}
+                          aria-describedby={describedBy}
+                          value={runnerId}
+                          disabled={!!existing || save.isPending}
+                          onChange={(e) => {
+                            setRunnerId(e.target.value);
+                          }}
+                        >
+                          <option value="">Local</option>
+                          {machines.map((machine) => (
+                            <option key={machine.id} value={machine.id}>
+                              {machine.name}
+                              {machine.runner ? (machine.runner.online ? " (Online)" : " (Offline)") : ""}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                  ) : null}
+
+                  {kind !== "builtin" ? (
+                    <>
+                      <div className={existing ? "flex flex-col" : "grid gap-4 sm:grid-cols-2"}>
+                        <Field label="Name" error={show("name")}>
+                          {({ id: field, describedBy, invalid }) => (
+                            <Input
+                              id={field}
+                              aria-describedby={describedBy}
+                              aria-invalid={invalid}
+                              value={name}
+                              placeholder={isCli ? "Work" : "LM Studio"}
+                              onChange={(e) => {
+                                setNameEdited(true);
+                                setName(e.target.value);
+
+                                if (!idEdited)
+                                  setId(uniqueProviderId(slug(e.target.value) || "api", reserved));
+                              }}
+                            />
+                          )}
+                        </Field>
+                        {existing ? null : (
+                          <Field
+                            label="Provider ID"
+                            hint="The model prefix. Fixed after save."
+                            error={show("id")}
+                          >
+                            {({ id: field, describedBy, invalid }) => (
+                              <Input
+                                id={field}
+                                aria-describedby={describedBy}
+                                aria-invalid={invalid}
+                                className="font-mono"
+                                value={id}
+                                maxLength={40}
+                                onChange={(e) => {
+                                  setIdEdited(true);
+                                  setId(e.target.value);
+                                }}
+                              />
+                            )}
+                          </Field>
+                        )}
+                      </div>
+                      {isCli ? (
+                        <Field
+                          label="Runtime"
+                          error={show("args")}
+                          hint={
+                            "Enter one runtime ID, such as claude, codex or antigravity. Uses the built-in dex-oar runtime (requires Node.js 24+). Native tools have Full access without confirmation."
+                          }
+                        >
+                          {({ id: field, describedBy, invalid }) => (
+                            <Input
+                              aria-invalid={invalid}
+                              id={field}
+                              aria-describedby={describedBy}
+                              className="font-mono"
+                              spellCheck={false}
+                              value={args}
+                              disabled={kind === "oar" && !!existing}
+                              onChange={(e) => setArgs(e.target.value)}
+                            />
+                          )}
+                        </Field>
+                      ) : (
+                        <Field label="Protocol" hint={existing ? undefined : notes.get(api)}>
+                          {({ id: field, describedBy }) => (
+                            <Select
+                              id={field}
+                              aria-describedby={describedBy}
+                              value={api}
+                              onChange={(e) => {
+                                setApi(e.target.value);
+                                setKey("");
+                              }}
+                            >
+                              {apis.map((value) => (
+                                <option key={value} value={value}>
+                                  {settings.apis[value]}
+                                </option>
+                              ))}
+                            </Select>
+                          )}
+                        </Field>
+                      )}
+                    </>
+                  ) : null}
+
+                  {kind === "builtin" ? (
+                    <Field
+                      label="Model IDs"
+                      hint="Leave blank to use models.dev, or enter IDs separated by commas. Check access with your provider."
+                      error={show("models")}
+                    >
+                      {({ id: field, describedBy, invalid }) => (
+                        <Input
+                          id={field}
+                          spellCheck={false}
+                          aria-describedby={describedBy}
+                          aria-invalid={invalid}
+                          className="font-mono"
+                          value={builtinIDs}
+                          onChange={(e) => setBuiltinIDs(e.target.value)}
+                        />
+                      )}
+                    </Field>
+                  ) : (
+                    <ProviderModels
+                      input={listInput}
+                      autoList={!!existing}
+                      isCli={isCli}
+                      all={allModels}
+                      onAllChange={setAllModels}
+                      selected={models}
+                      onSelectedChange={setModels}
+                      configs={modelConfigs}
+                      onConfigsChange={kind === "custom" ? setModelConfigs : undefined}
+                      error={show("models")}
                     />
                   )}
-                </Field>
-              ) : (
-                <ProviderModels
-                  input={listInput}
-                  autoList={!!existing}
-                  isCli={isCli}
-                  all={allModels}
-                  onAllChange={setAllModels}
-                  selected={models}
-                  onSelectedChange={setModels}
-                  configs={modelConfigs}
-                  onConfigsChange={kind === "custom" ? setModelConfigs : undefined}
-                  error={show("models")}
-                />
-              )}
+                </div>
+              ) : null}
               <button type="submit" hidden />
             </fieldset>
           </form>
@@ -613,7 +624,7 @@ export function ProviderDialog({
             </Button>
           ) : null}
         </>
-      )}
+      ) : null}
     </SettingsDrawer>
   );
 }

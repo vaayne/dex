@@ -15,11 +15,6 @@ import { findModelChoice, saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { BotAvatarStack } from "../components/bot-avatar";
 import { ProviderDialog } from "../components/provider-dialog";
-import {
-  QuickProviderConnect,
-  useDiscoveredProviders,
-  type ProviderChoice,
-} from "../components/provider-discovery";
 import { ProviderLogo, providerKind } from "../components/provider-logo";
 import { ProviderGroups } from "../components/provider-groups";
 import { ProviderQuota } from "../components/provider-quota";
@@ -52,13 +47,12 @@ function usersOf(bots: Bot[]): Users {
 }
 
 export function ProvidersPage() {
-  const [dialog, setDialog] = useState<{ existing?: Provider; choice?: ProviderChoice } | null>(null);
+  const [dialog, setDialog] = useState<{ existing?: Provider } | null>(null);
   const [remove, setRemove] = useState<Provider | null>(null);
   const settings = useQuery(getSettingsOptions());
   const bots = useQuery(listBotsOptions());
   const runners = useQuery(listRunnersOptions());
   const machines = runners.data?.runners ?? [];
-  const discovered = useDiscoveredProviders(settings.data, machines);
   const failed = settings.error ?? bots.error;
   const users = usersOf(bots.data?.bots ?? []);
   const providers = settings.data?.providers ?? [];
@@ -102,17 +96,10 @@ export function ProvidersPage() {
             providers={providers}
             saved={settings.data.providerGroups}
           />
-          <QuickProviderConnect
-            settings={settings.data}
-            discovered={discovered}
-            onChoose={(choice) => setDialog({ choice })}
-          />
           {dialog ? (
             <ProviderDialog
               settings={settings.data}
               existing={dialog.existing}
-              choice={dialog.choice}
-              discovered={discovered}
               onRemove={setRemove}
               onClose={() => setDialog(null)}
             />

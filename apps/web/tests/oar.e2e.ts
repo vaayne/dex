@@ -15,7 +15,7 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   await screen.getByRole("link", "Providers", { exact: true }).tap();
   await screen.getByRole("button", "Add provider", { exact: true }).tap();
   const dialog = screen.getByRole("dialog", "Add provider");
-  await dialog.getByRole("button", "Browse CLI runtimes", { exact: true }).tap();
+  await dialog.getByRole("button", "CLI", { exact: true }).tap();
   const presets = screen.getByRole("dialog", "Add CLI provider");
   await presets.getByRole("button", "Manual setup", { exact: true }).tap();
   const form = screen.getByRole("dialog", "Connect a CLI");
@@ -23,8 +23,8 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   await expect(form.getByLabel("CLI command", { exact: true })).toHaveCount(0);
   await form.getByLabel("Name", { exact: true }).fill(name);
   await form.getByLabel("Provider ID", { exact: true }).fill(providerId);
-  await expect(form.getByLabel("Base URL", { exact: true })).toHaveCount(0);
-  await expect(form.getByLabel("API key", { exact: true })).toHaveCount(0);
+  await expect(form.getByLabel("API Base", { exact: true })).toHaveCount(0);
+  await expect(form.getByLabel("API Key", { exact: true })).toHaveCount(0);
   await runtime.fill("-bad");
   const save = form.getByRole("button", "Save provider");
   await save.tap();

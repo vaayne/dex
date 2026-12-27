@@ -63,7 +63,7 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   );
   await pages.getByRole("link", "Providers", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/providers");
-  await expect(screen.getByText("Quick Connect", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Add provider", { exact: true })).toBeVisible();
 
   await pages.getByRole("link", "Runners", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/runners");

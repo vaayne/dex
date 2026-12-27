@@ -985,3 +985,33 @@ func TestCrossSiteWriteIsRefused(t *testing.T) {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
 }
+
+func TestUserChangesProviderEndpointWithoutSendingSavedKey(t *testing.T) {
+	t.Parallel()
+	// Given a saved key for the first gateway.
+	const models = `{"data":[{"id":"local"}]}`
+	first := fakeModelsEndpoint(t, "/models", "Authorization", "Bearer k1", models)
+	second := fakeModelsEndpoint(t, "/models", "Authorization", "", models)
+	d := startDex(t, t.TempDir(), "")
+	const path = "/api/settings/providers/gw"
+	d.must(t, http.MethodPut, path, map[string]string{
+		"api": "openai-completions", "baseUrl": first, "apiKey": "k1",
+	}, nil)
+
+	// When the user previews and saves a different gateway without a key.
+	status, _ := d.call(t, http.MethodPost, "/api/settings/provider-models", map[string]string{
+		"providerId": "gw", "api": "openai-completions", "baseUrl": second,
+	})
+	var saved struct {
+		KeySet bool   `json:"keySet"`
+		Error  string `json:"error"`
+	}
+	d.must(t, http.MethodPut, path, map[string]string{
+		"api": "openai-completions", "baseUrl": second,
+	}, &saved)
+
+	// Then both requests work without credentials.
+	if status != http.StatusOK || saved.KeySet || saved.Error != "" {
+		t.Fatalf("preview status %d, saved key %t, listing error %q", status, saved.KeySet, saved.Error)
+	}
+}

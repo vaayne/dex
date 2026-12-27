@@ -1321,7 +1321,7 @@ paths:
       operationId: listProviderModels
       description: >
         Lists the models of a custom provider endpoint and saves nothing. An
-        empty apiKey uses the saved key of the custom provider providerId.
+        empty apiKey uses the saved key only if providerId, api and baseUrl match.
         400 when the endpoint does not give a model list.
       requestBody:
         required: true
@@ -1346,7 +1346,8 @@ paths:
     put:
       operationId: setProvider
       description: >
-        Adds or changes a provider. An empty apiKey keeps the saved key. When
+        Adds or changes a provider. An empty apiKey keeps the saved key
+        only if api and baseUrl stay the same. When
         the model list of a custom provider fails, the provider is saved and
         the response has the reason in `error`.
       requestBody:
@@ -6567,7 +6568,7 @@ components:
         }
         apiKey:
           type: string
-          description: Write-only. Empty keeps the saved key.
+          description: Write-only. Empty keeps the saved key only if api and baseUrl stay the same.
         models:
           type: array
           description: >
@@ -6585,7 +6586,7 @@ components:
       properties:
         providerId:
           type: string
-          description: A saved custom provider whose key to use when apiKey is empty.
+          description: Use the saved key only if apiKey is empty and api and baseUrl match.
         api: { type: string }
         baseUrl: { type: string, description: Required for HTTP providers. }
         command: {

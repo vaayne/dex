@@ -3050,7 +3050,7 @@ type ProviderInfo struct {
 type ProviderInput struct {
 	Api string `json:"api"`
 
-	// ApiKey Write-only. Empty keeps the saved key.
+	// ApiKey Write-only. Empty keeps the saved key only if api and baseUrl stay the same.
 	ApiKey *string `json:"apiKey,omitempty"`
 
 	// Args OAR runtime ID.
@@ -3105,7 +3105,7 @@ type ProviderModelsInput struct {
 	// Command Executable for an OAR provider.
 	Command *string `json:"command,omitempty"`
 
-	// ProviderId A saved custom provider whose key to use when apiKey is empty.
+	// ProviderId Use the saved key only if apiKey is empty and api and baseUrl match.
 	ProviderId *string `json:"providerId,omitempty"`
 
 	// RunnerId Runner for an OAR probe. Empty selects Local.

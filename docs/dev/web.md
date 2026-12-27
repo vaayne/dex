@@ -37,7 +37,9 @@ opens General at these widths.
 
 The Providers and Runners pages use `SettingsDrawer` for setup and edits.
 If Dex saves a Provider but cannot list its models, keep the form open.
-Retry with the saved key.
+Reuse the saved key only for the same API and base URL.
+Add provider offers API and CLI. Generic API connections use the host name
+for the initial name and derive an available ID from it.
 
 Add Runner contains Quick Connect. It opens the form for the selected connection.
 Issues shows only Local and Machines that need attention. All restores SSH and
