@@ -140,7 +140,7 @@ AND (p.owner_id=u.id OR (p.shareable=1 AND EXISTS (
     SELECT 1 FROM resource_grants g WHERE g.kind='provider' AND g.resource_id=p.id AND g.user_id=u.id AND g.revoked_at IS NULL)));
 
 -- name: VisibleBots :many
-SELECT b.id,b.name FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
+SELECT b.id,b.name,b.avatar FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
 JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
 WHERE w.user_id=? ORDER BY b.id<>u.default_bot_id,b.name,b.id;
 
@@ -180,7 +180,9 @@ ORDER BY name,id;
 
 -- name: SaveAccountProvider :one
 INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at)
-VALUES (?,?,?,?,?,?,?,?)
+SELECT sqlc.arg(id), u.id, sqlc.arg(name), sqlc.arg(api), sqlc.arg(base_url), sqlc.arg(api_key), sqlc.arg(models),
+    max(CAST(sqlc.arg(created_at) AS INTEGER), coalesce((SELECT last_created_at + 1 FROM account_deleted_providers WHERE provider_id = sqlc.arg(id)), 0))
+FROM users u WHERE u.id = sqlc.arg(owner_id) AND u.disabled_at IS NULL
 ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
     api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END, models=excluded.models
 WHERE providers.owner_id=excluded.owner_id
@@ -261,3 +263,57 @@ SELECT EXISTS (
       AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = s.id)
       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.responsible_session_id = s.id)
 ) AS writable;
+
+-- name: GetAccountPreferences :one
+SELECT * FROM account_preferences WHERE user_id = ?;
+
+-- name: SetAccountContextWindow :execrows
+INSERT INTO account_preferences(user_id, context_window)
+SELECT id, sqlc.arg(context_window) FROM users WHERE id = sqlc.arg(user_id) AND disabled_at IS NULL
+ON CONFLICT(user_id) DO UPDATE SET context_window = excluded.context_window;
+
+-- name: SetAccountQuietHours :execrows
+INSERT INTO account_preferences(user_id, quiet_hours_start, quiet_hours_end, quiet_hours_timezone)
+SELECT id, sqlc.arg(quiet_hours_start), sqlc.arg(quiet_hours_end), sqlc.arg(quiet_hours_timezone)
+FROM users WHERE id = sqlc.arg(user_id) AND disabled_at IS NULL
+ON CONFLICT(user_id) DO UPDATE SET quiet_hours_start = excluded.quiet_hours_start,
+  quiet_hours_end = excluded.quiet_hours_end, quiet_hours_timezone = excluded.quiet_hours_timezone;
+
+-- name: SetAccountProviderGroups :execrows
+INSERT INTO account_preferences(user_id, provider_groups)
+SELECT id, sqlc.arg(provider_groups) FROM users WHERE id = sqlc.arg(user_id) AND disabled_at IS NULL
+ON CONFLICT(user_id) DO UPDATE SET provider_groups = excluded.provider_groups;
+
+-- name: GetOwnedAccountProvider :one
+SELECT p.* FROM providers p JOIN users u ON u.id = p.owner_id
+WHERE p.id = sqlc.arg(id) AND u.id = sqlc.arg(user_id) AND u.disabled_at IS NULL;
+
+-- name: DeleteOwnedHTTPAccountProvider :one
+DELETE FROM providers WHERE providers.id = sqlc.arg(id) AND owner_id = sqlc.arg(user_id)
+  AND api IN ('openai-completions','openai-responses','anthropic-messages')
+  AND EXISTS (SELECT 1 FROM users WHERE users.id = sqlc.arg(user_id) AND disabled_at IS NULL)
+RETURNING created_at;
+
+-- name: RememberDeletedAccountProvider :exec
+INSERT INTO account_deleted_providers(provider_id, last_created_at) VALUES (?, ?)
+ON CONFLICT(provider_id) DO UPDATE SET last_created_at = max(last_created_at, excluded.last_created_at);
+
+-- name: ActivateAccountBotAvatar :one
+UPDATE bots SET avatar = 'upload'
+WHERE bots.id = sqlc.arg(id) AND owner_id = sqlc.arg(user_id) AND deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM users WHERE users.id = sqlc.arg(user_id) AND disabled_at IS NULL)
+RETURNING *;
+
+-- name: GetAccountBotAvatar :one
+SELECT i.content_type, i.data FROM bot_avatars i JOIN bots b ON b.id = i.bot_id
+JOIN users owner ON owner.id = b.owner_id AND owner.disabled_at IS NULL
+JOIN users caller ON caller.id = sqlc.arg(user_id) AND caller.disabled_at IS NULL
+WHERE i.bot_id = sqlc.arg(bot_id) AND b.deleted_at IS NULL AND (b.owner_id = caller.id OR
+    b.shareable = 1 AND EXISTS (SELECT 1 FROM resource_grants g WHERE g.kind = 'bot'
+    AND g.resource_id = b.id AND g.user_id = caller.id AND g.revoked_at IS NULL));
+
+-- name: SeedOwnerAccountPreferences :exec
+INSERT INTO account_preferences(user_id, provider_groups, context_window, quiet_hours_start, quiet_hours_end, quiet_hours_timezone)
+SELECT 'owner', s.provider_groups, s.context_window, n.quiet_hours_start, n.quiet_hours_end, n.quiet_hours_timezone
+FROM system_settings s CROSS JOIN notification_settings n WHERE s.id = 1 AND n.id = 1
+ON CONFLICT(user_id) DO NOTHING;

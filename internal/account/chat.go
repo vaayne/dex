@@ -75,6 +75,13 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			}
 			return nil
 		},
+		ContextWindow: func(ctx context.Context, _ string) int {
+			prefs, err := q.GetAccountPreferences(ctx, user)
+			if err != nil {
+				return 0
+			}
+			return int(prefs.ContextWindow.Int64)
+		},
 		AccountTools: func(runtime string) []*engine.Extension {
 			ext := []*engine.Extension{prefs.AccountPromptTools(runtime, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)

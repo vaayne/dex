@@ -22,8 +22,22 @@ type AccountClaim struct {
 	AuthEpoch int64  `json:"auth_epoch"`
 }
 
+type AccountDeletedProvider struct {
+	ProviderID    string `json:"provider_id"`
+	LastCreatedAt int64  `json:"last_created_at"`
+}
+
 type AccountEnrollment struct {
 	ID int64 `json:"id"`
+}
+
+type AccountPreference struct {
+	UserID             string        `json:"user_id"`
+	ProviderGroups     string        `json:"provider_groups"`
+	ContextWindow      sql.NullInt64 `json:"context_window"`
+	QuietHoursStart    string        `json:"quiet_hours_start"`
+	QuietHoursEnd      string        `json:"quiet_hours_end"`
+	QuietHoursTimezone string        `json:"quiet_hours_timezone"`
 }
 
 type AccountRecovery struct {

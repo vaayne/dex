@@ -498,7 +498,16 @@ func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([
 		}
 		return out, nil
 	}
-	models, matched, err := c.fetchHTTPModels(ctx, p)
+	return c.listHTTPModels(ctx, http.DefaultClient, p)
+}
+
+// ListAccountProviderModels discovers models through the account HTTP client.
+func ListAccountProviderModels(ctx context.Context, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
+	return (*Catalog)(nil).listHTTPModels(ctx, client, p)
+}
+
+func (c *Catalog) listHTTPModels(ctx context.Context, client *http.Client, p ProviderSettings) ([]ListedModel, error) {
+	models, matched, err := c.fetchHTTPModels(ctx, client, p)
 	if err != nil {
 		return nil, err
 	}
@@ -532,11 +541,11 @@ func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings, registrat
 	if IsCLIAPI(p.API) {
 		return c.fetchOARModels(ctx, p, registration)
 	}
-	models, _, err := c.fetchHTTPModels(ctx, p)
+	models, _, err := c.fetchHTTPModels(ctx, http.DefaultClient, p)
 	return models, err
 }
 
-func (c *Catalog) fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []bool, error) {
+func (c *Catalog) fetchHTTPModels(ctx context.Context, client *http.Client, p ProviderSettings) ([]*ai.Model, []bool, error) {
 	// Bound each network request independently of the application lifetime.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -556,7 +565,7 @@ func (c *Catalog) fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*a
 			req.Header.Set("Authorization", "Bearer "+p.APIKey)
 		}
 	}
-	response, err := http.DefaultClient.Do(req)
+	response, err := client.Do(req)
 	if err != nil {
 		return nil, nil, &privateError{message: "model discovery request failed", cause: err}
 	}

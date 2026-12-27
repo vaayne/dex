@@ -237,3 +237,25 @@ trigger rejects that insert even if the Bot already exists. The guard also
 applies to snapshots from `VACUUM INTO`. This check depends on the startup
 sequence of that version. Keep older binaries and direct database readers
 away from account data.
+
+## Personal settings and Bot avatars
+
+Model templates use the public built-in catalog. HTTP model discovery can
+use a saved key only for a Provider that the caller owns. The submitted
+endpoint and protocol must match the saved values exactly. Discovery does
+not follow redirects. An account with a Provider grant can run its
+authorized models. Only the owner can query quota status or delete the
+Provider. HTTP Providers have no quota interface. Deletion revokes active
+grants in the same transaction. Creating a Provider with the same ID does
+not restore the old grant or credential.
+
+Each account has a separate context limit, Quiet Hours schedule and Provider
+group configuration. The limit applies to the account's API models. Provider
+groups can reference only owned OAR Providers and do not start an OAR runtime.
+Quiet Hours are available for readback. Account channel delivery still
+requires isolated channel bindings. Both 1Password operations return 403
+because the host CLI connection does not have per-account credentials.
+
+A Bot owner can upload an avatar to the database. A user with an active
+Bot grant can read the image. When the grant ends, the image request
+returns 404. The image route reads no workspace files.

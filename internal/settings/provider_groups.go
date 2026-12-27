@@ -23,6 +23,22 @@ func (s *Service) SetProviderGroups(ctx context.Context, groups []db.ProviderGro
 			runtimeOf[p.ID] = p.Args
 		}
 	}
+	if err := ValidateProviderGroups(groups, runtimeOf); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(groups)
+	if err != nil {
+		return err
+	}
+	if err := s.q.SetProviderGroups(ctx, string(raw)); err != nil {
+		return err
+	}
+	s.Changes.Publish(change.TopicSettings)
+	return nil
+}
+
+// ValidateProviderGroups checks membership against the caller's OAR providers.
+func ValidateProviderGroups(groups []db.ProviderGroup, runtimeOf map[string]string) error {
 	runtimes, members := map[string]bool{}, map[string]bool{}
 	for i := range groups {
 		group := &groups[i]
@@ -40,14 +56,6 @@ func (s *Service) SetProviderGroups(ctx context.Context, groups []db.ProviderGro
 			members[id] = true
 		}
 	}
-	raw, err := json.Marshal(groups)
-	if err != nil {
-		return err
-	}
-	if err := s.q.SetProviderGroups(ctx, string(raw)); err != nil {
-		return err
-	}
-	s.Changes.Publish(change.TopicSettings)
 	return nil
 }
 

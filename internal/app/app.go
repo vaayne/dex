@@ -257,7 +257,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return nil, errors.Join(err, conn.Close())
 		}
 		apiHandler := server.NewWithContext(runCtx, server.Config{
-			AccountDB: conn, AccountChat: chats.For, Settings: prefs, Tasks: tasks, Sessions: sessions,
+			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, Settings: prefs, Tasks: tasks, Sessions: sessions,
 			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
 		})
 		mux := http.NewServeMux()

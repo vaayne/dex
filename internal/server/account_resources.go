@@ -4,15 +4,15 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"uuid"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/settings"
@@ -21,7 +21,7 @@ import (
 )
 
 func accountBot(b sqlc.Bot, user string) api.Bot {
-	out := api.Bot{ID: b.ID, Name: b.Name}
+	out := api.Bot{ID: b.ID, Name: b.Name, Avatar: b.Avatar}
 	if b.OwnerID == user {
 		out.Instructions, out.MainInstructions, out.WorkInstructions = b.Instructions, b.MainInstructions, b.WorkInstructions
 		out.Provider, out.ModelID = b.ModelProvider, b.ModelID
@@ -67,7 +67,9 @@ func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequest
 }
 
 func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObject) (api.GetSettingsResponseObject, error) {
-	rows, err := sqlc.New(h.AccountDB).OwnHTTPProviders(ctx, accountID(ctx))
+	q := sqlc.New(h.AccountDB)
+	user := accountID(ctx)
+	rows, err := q.OwnHTTPProviders(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +86,20 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 		}
 		out.Providers = append(out.Providers, providerView(settings.Provider{ID: p.ID, API: p.Api, Name: p.Name, BaseURL: p.BaseUrl, Models: models, ModelCount: len(models), KeySet: p.HasKey != 0}))
 	}
+	prefs, err := q.GetAccountPreferences(ctx, user)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(prefs.ProviderGroups), &out.ProviderGroups); err != nil {
+		return nil, err
+	}
+	if prefs.ContextWindow.Valid {
+		out.ContextWindow = new(int(prefs.ContextWindow.Int64))
+	}
+	out.QuietHours = api.QuietHours{Start: prefs.QuietHoursStart, End: prefs.QuietHoursEnd, Timezone: prefs.QuietHoursTimezone}
 	return out, nil
 }
 
@@ -91,12 +107,11 @@ var resourceSlug = regexp.MustCompile("^[a-z0-9-]{1,40}$")
 
 func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {
 	p := req.Body
-	if p == nil || !resourceSlug.MatchString(req.ProviderId) || !slices.Contains([]string{"openai-completions", "openai-responses", "anthropic-messages"}, p.Api) || len(derefSlice(p.Models)) == 0 || p.ModelConfigs != nil || deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
+	if p == nil || !resourceSlug.MatchString(req.ProviderId) || len(derefSlice(p.Models)) == 0 || p.ModelConfigs != nil || deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
 		return nil, errInvalid
 	}
 	raw := strings.TrimSpace(deref(p.BaseUrl))
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if !account.ValidHTTPProvider(p.Api, raw) {
 		return nil, errInvalid
 	}
 	for _, model := range *p.Models {

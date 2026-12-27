@@ -8,6 +8,7 @@ import (
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/pluginhost"
@@ -21,6 +22,7 @@ type accountTokenKey struct{}
 func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 	small := http.MaxBytesHandler(mux, 256<<10)
 	uploads := http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
+	avatars := http.MaxBytesHandler(mux, bot.AvatarMaxSize+64<<10)
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path != path.Clean(r.URL.Path) || r.URL.RawPath != "" {
@@ -96,6 +98,14 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusForbidden, "sessions unavailable")
 				return
 			}
+		case "PUT /api/bots/{botId}/avatar-image":
+			limited = avatars
+		case "GET /api/bots/{botId}/avatar-image", "GET /api/settings/model-templates", "POST /api/settings/provider-models",
+			"DELETE /api/settings/providers/{providerId}", "GET /api/settings/providers/{providerId}/quota",
+			"PUT /api/settings/provider-groups", "PUT /api/settings/context-window", "PUT /api/settings/quiet-hours":
+		case "GET /api/settings/onepassword", "PUT /api/settings/onepassword":
+			writeError(w, http.StatusForbidden, "1Password requires an isolated account runtime")
+			return
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
 		case "PATCH /api/settings/users/{userId}", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
 			admin = true

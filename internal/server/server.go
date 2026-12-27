@@ -39,25 +39,26 @@ import (
 
 // Config holds what the handler serves.
 type Config struct {
-	AccountChat             func(string) (*account.Chat, error)
-	AccountDB               *sql.DB
-	Sessions                *session.Service
-	Automations             *automation.Service
-	Events                  *event.Service
-	Tasks                   *tasksvc.Service
-	Changes                 *change.Broker
-	Settings                *settings.Service
-	Bots                    *bot.Service
-	Pairing                 *pairing.Service
-	BindMCPFlowCancellation func(func(string))
-	Telegram                *telegram.SetupService
-	Feishu                  *feishu.SetupService
-	Wechat                  *wechat.SetupService
-	Artifacts               *artifact.Service
-	Live                    *live.Hub
-	DataDir                 string
-	Version                 string
-	ReleaseBase             string
+	AccountChat              func(string) (*account.Chat, error)
+	AccountDB                *sql.DB
+	AccountProviderTransport http.RoundTripper
+	Sessions                 *session.Service
+	Automations              *automation.Service
+	Events                   *event.Service
+	Tasks                    *tasksvc.Service
+	Changes                  *change.Broker
+	Settings                 *settings.Service
+	Bots                     *bot.Service
+	Pairing                  *pairing.Service
+	BindMCPFlowCancellation  func(func(string))
+	Telegram                 *telegram.SetupService
+	Feishu                   *feishu.SetupService
+	Wechat                   *wechat.SetupService
+	Artifacts                *artifact.Service
+	Live                     *live.Hub
+	DataDir                  string
+	Version                  string
+	ReleaseBase              string
 
 	// Catalog origin overrides for local upstreams in tests.
 	SkillCatalogURL string

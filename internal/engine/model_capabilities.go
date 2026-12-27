@@ -618,7 +618,7 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 	for _, s := range getBuiltinIndex().entries {
 		consider(s, "builtin")
 	}
-	if c.modelsDev != nil {
+	if c != nil && c.modelsDev != nil {
 		if snap := c.modelsDev.snap.Load(); snap != nil {
 			for _, s := range snap.index.entries {
 				consider(s, "models.dev")

@@ -205,6 +205,9 @@ func initialize(ctx context.Context, conn *sql.DB, code string) (string, error) 
 	if err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "default", Name: "Dex", CreatedAt: now.UnixMilli()}); err != nil {
 		return "", err
 	}
+	if err = q.SeedOwnerAccountPreferences(ctx); err != nil {
+		return "", err
+	}
 	if err = storeRecoveryCode(ctx, q, "owner", code, now); err != nil {
 		return "", err
 	}

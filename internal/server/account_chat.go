@@ -35,7 +35,7 @@ func (h *accountHandler) ListBots(ctx context.Context, _ api.ListBotsRequestObje
 	}
 	out := api.ListBots200JSONResponse{Bots: []api.Bot{}}
 	for _, b := range rows {
-		out.Bots = append(out.Bots, api.Bot{ID: b.ID, Name: b.Name})
+		out.Bots = append(out.Bots, api.Bot{ID: b.ID, Name: b.Name, Avatar: b.Avatar})
 	}
 	return out, nil
 }
