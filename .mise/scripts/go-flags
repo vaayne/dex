@@ -1,0 +1,11 @@
+# A mise shim can load this file again before Go is installed.
+case "$(command -v go)" in
+  ""|*/shims/go) return 0 ;;
+esac
+
+# Share builds across worktrees. Keep explicit settings, including -trimpath=false.
+GOFLAGS=$(go env GOFLAGS) || return 1
+case " $GOFLAGS " in
+  *" -trimpath "*|*" -trimpath="*) ;;
+  *) export GOFLAGS="-trimpath${GOFLAGS:+ $GOFLAGS}" ;;
+esac
