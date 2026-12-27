@@ -14,11 +14,13 @@ type catalogTool struct {
 }
 
 type catalog struct {
-	Tools []catalogTool `json:"tools"`
+	Namespaces []durable.ToolNamespace `json:"namespaces,omitempty"`
+	Tools      []catalogTool           `json:"tools"`
 }
 
 func catalogOf(agent durable.Agent) catalog {
 	var result catalog
+	result.Namespaces = agent.DeclaredNamespaces()
 	seen := map[string]bool{}
 	for _, tool := range agent.Callable {
 		if tool == nil || tool.Name == ToolName || seen[tool.Name] ||
@@ -38,6 +40,14 @@ func catalogOf(agent durable.Agent) catalog {
 
 func (c catalog) discover(name, query string) any {
 	query = strings.ToLower(strings.TrimSpace(query))
+	if name == "describeNamespace" {
+		for _, ns := range c.Namespaces {
+			if strings.EqualFold(ns.Name, query) {
+				return ns
+			}
+		}
+		return nil
+	}
 	var matches []catalogTool
 	for _, tool := range c.Tools {
 		if name == "describeTool" {
@@ -51,4 +61,14 @@ func (c catalog) discover(name, query string) any {
 		}
 	}
 	return matches
+}
+
+func (c catalog) pending() []string {
+	var names []string
+	for _, ns := range c.Namespaces {
+		if ns.Pending {
+			names = append(names, ns.Name)
+		}
+	}
+	return names
 }

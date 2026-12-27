@@ -1,9 +1,12 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -131,12 +134,19 @@ func read(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	if size > limit {
+		if last := bytes.LastIndexByte(data, '\n'); last >= 0 {
+			data = data[:last+1]
+		} else {
+			return textResult(fmt.Sprintf("[Line %d exceeds 50 KiB. Read a smaller byte range with a shell command.]", start+1)), nil
+		}
+	}
 	text := strings.ToValidUTF8(string(data), "\uFFFD")
 	if start == 0 {
 		text = strings.TrimPrefix(text, "\uFEFF")
 	}
 	if size > limit {
-		text += "\n[Output truncated at 50 KiB.]"
+		text += fmt.Sprintf("\n[Output truncated at 50 KiB. Use offset %d to continue.]", start+int64(bytes.Count(data, []byte("\n")))+1)
 	} else if end <= section.Newlines {
 		text += fmt.Sprintf("\n[Use offset %d to continue.]", end+1)
 	}
@@ -187,6 +197,40 @@ type editInput struct {
 	Edits []editReplacement `json:"edits"`
 }
 
+// Normalize common model encodings before schema validation. Keep the original call for history.
+func prepareEdit(raw any) (any, error) {
+	input, ok := raw.(map[string]any)
+	if !ok {
+		return raw, nil
+	}
+	args := maps.Clone(input)
+	value, provided := args["edits"]
+	if text, ok := value.(string); ok {
+		value = nil
+		if err := json.Unmarshal([]byte(text), &value); err != nil {
+			return nil, fmt.Errorf("parse edits: %w", err)
+		}
+	}
+	if edit, ok := value.(map[string]any); ok {
+		value = []any{edit}
+	}
+	if provided {
+		args["edits"] = value
+	}
+	old, hasOld := args["oldText"].(string)
+	next, hasNew := args["newText"].(string)
+	if hasOld && hasNew {
+		edits, ok := value.([]any)
+		if provided && !ok {
+			return nil, fmt.Errorf("expected an edit or list of edits")
+		}
+		args["edits"] = append(slices.Clone(edits), map[string]any{"oldText": old, "newText": next})
+		delete(args, "oldText")
+		delete(args, "newText")
+	}
+	return args, nil
+}
+
 func CreateEditTool() *durable.ToolRegistration {
 	tool := register("edit", "Replace exact, unique text in a file. Edits must not overlap.", map[string]any{
 		"path": textProperty("File path."),
@@ -195,6 +239,7 @@ func CreateEditTool() *durable.ToolRegistration {
 			"properties": map[string]any{"oldText": map[string]any{"type": "string", "minLength": 1}, "newText": textProperty("Replacement text.")},
 		}},
 	}, []string{"path", "edits"}, durable.ReplayUnsafe, edit)
+	tool.PrepareArguments = prepareEdit
 	tool.ExecutionMode = durable.ToolSequential
 	return tool
 }

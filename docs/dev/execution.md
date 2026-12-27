@@ -62,6 +62,9 @@ when the alarm fires. Without this callback, the scheduler uses `SetTimer` or Go
 `harness/ai` handles protocol streams. The engine supplies model IDs and credentials.
 `harness/codemode` runs scripts and connects durable tool calls to the sandbox.
 `harness/env` defines file and process access. `harness/tools` provides built-in tools.
+Tool argument repair runs before hooks and schema validation. Recovery uses the saved arguments.
+Code Mode can wait up to one minute for tools in a pending namespace. A namespace
+declaration grants no access. The current agent must allow the nested call.
 `harness/mcp` owns the MCP client and OAuth protocol. Dex provides credentials and checks access.
 
 Local processes and paged reads use `harness/env/node`. The host supplies the SSH

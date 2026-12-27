@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,7 +90,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		i.start = startState{
 			Version: ModuleVersion, StartedAt: i.api.Now(), Seed: binary.LittleEndian.Uint32(seed[:]),
 			Fingerprint: i.options.Sandbox.Fingerprint(), MaxOutputTokens: 10_000, Store: state.Values, Catalog: catalogOf(agent),
-			Globals: []Global{{Name: "api", Spread: true}, {Name: "searchTools", Spread: true}, {Name: "describeTool", Spread: true}},
+			Globals: []Global{{Name: "api", Spread: true}, {Name: "searchTools", Spread: true}, {Name: "describeTool", Spread: true}, {Name: "describeNamespace", Spread: true}},
 		}
 		i.declareGlobals(agent)
 		if parsed.Options.MaxOutputTokens != nil {
@@ -115,7 +116,8 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 
 	opts := RunOptions{
 		StartedAt: int64(i.start.StartedAt), Seed: i.start.Seed, Store: i.start.Store,
-		Tools: i.start.Tools, Globals: i.start.Globals, Deterministic: true,
+		PendingNamespaces: i.start.Catalog.pending(),
+		Tools:             i.start.Tools, Globals: i.start.Globals, Deterministic: true,
 	}
 	var runCtx context.Context
 	var cancelRun context.CancelFunc
@@ -407,7 +409,7 @@ func (i *invocation) call(ctx context.Context, call Call) completion {
 }
 
 func (i *invocation) discover(call Call) (Outcome, error) {
-	if call.Name != "api" && call.Name != "searchTools" && call.Name != "describeTool" {
+	if call.Name != "api" && call.Name != "searchTools" && call.Name != "describeTool" && call.Name != "describeNamespace" {
 		return Outcome{Message: new("unknown code mode global " + call.Name)}, nil
 	}
 	var args []string
@@ -433,13 +435,22 @@ func (i *invocation) nested(ctx context.Context, call Call) (Outcome, durable.Ne
 		}
 	}
 	allowed := slices.ContainsFunc(i.start.Tools, func(d Declaration) bool { return d.Name == call.Name })
+	namespace := ""
+	if !allowed && !call.Global && !strings.HasPrefix(call.Name, "__codemode_") {
+		for _, ns := range i.start.Catalog.pending() {
+			if strings.HasPrefix(call.Name, ns+"__") && len(ns) > len(namespace) {
+				namespace = ns
+			}
+		}
+		allowed = namespace != ""
+	}
 	if call.Global {
 		allowed = slices.ContainsFunc(i.start.Globals, func(g Global) bool { return "__codemode_"+g.Name == call.Name })
 	}
 	if !allowed {
 		return Outcome{Message: new("tool is outside the script catalog: " + call.Name)}, result, nil
 	}
-	opts := durable.NestedCallOptions{Key: new(fmt.Sprintf("c%d", call.ID)), ArgumentsJSON: call.Args}
+	opts := durable.NestedCallOptions{Namespace: namespace, Key: new(fmt.Sprintf("c%d", call.ID)), ArgumentsJSON: call.Args}
 	nested, err := i.api.ExecuteToolNoWait(ctx, call.Name, args, opts)
 	if err != nil {
 		return Outcome{}, result, err

@@ -513,6 +513,13 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 			// The review page has validated data. Model-supplied settings arguments can contain secrets.
 			if p.hideToolArguments == nil || !p.hideToolArguments(b.Name) {
 				item.Args = b.Arguments
+				if b.Name == "edit" && (item.Args["oldText"] != nil || item.Args["newText"] != nil) {
+					result := results[b.ID]
+					details, _ := result.Details.(map[string]any)
+					if !result.IsError && details["patch"] == "" && details["firstChangedLine"] != nil {
+						item.Args = ai.JSONObject{"path": item.Args["path"]}
+					}
+				}
 			}
 			item.Status = "error"
 			slot, hasSlot := tools[b.ID]

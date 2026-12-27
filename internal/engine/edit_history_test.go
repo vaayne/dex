@@ -9,6 +9,29 @@ import (
 	"github.com/vaayne/dex/harness/ai"
 )
 
+func TestUserEditShorthandHistory(t *testing.T) {
+	t.Parallel()
+	a := coreEngine(t, Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	ref := coreCreate(t, a, "alpha", coreOptions("tool"))
+	run := func(id, s string) { coreWait(t, coreSubmit(t, a, ref, id, s, "tool")) }
+	run("write", `write {"path":"note","content":"last"}`)
+	run("big", `edit {"path":"note","oldText":"last","newText":"`+strings.Repeat("x", 100000)+`"}`)
+	h, err := a.History(t.Context(), ref, math.MaxInt64, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range h.Items {
+		if item.Name == "edit" && strings.Contains(item.Output, "diff omitted") {
+			raw, err := json.Marshal(item)
+			if err != nil || len(raw) > 32<<10 || item.Args["path"] != "note" {
+				t.Fatalf("history bytes=%d error=%v", len(raw), err)
+			}
+			return
+		}
+	}
+	t.Fatal("no size warning")
+}
+
 func TestUserEditHistoryPatch(t *testing.T) {
 	t.Parallel()
 	// Given a real workspace with a CRLF file.

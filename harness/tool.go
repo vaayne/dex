@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/harness/durable"
@@ -155,7 +156,7 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 	if err != nil {
 		return err
 	}
-	agent, registry, err := h.agent(ctx, task.ConversationID)
+	agent, registry, err := h.toolAgent(ctx, task, input, call.Name)
 	if err != nil {
 		return err
 	}
@@ -261,6 +262,17 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 		if call.ArgumentsError != "" {
 			return end(Error("invalid_arguments", call.ArgumentsError))
 		}
+		if tool.PrepareArguments != nil {
+			repaired, err := tool.PrepareArguments(args)
+			if err != nil {
+				return end(Error("invalid_arguments", err.Error()))
+			}
+			args, err = durable.ToJSONObject(repaired)
+			if err != nil {
+				return end(Error("invalid_arguments", err.Error()))
+			}
+		}
+		call.Arguments = args
 		for _, hook := range hooks {
 			if hook.BeforeTool == nil {
 				continue
@@ -275,6 +287,7 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 				}
 				if updated.Arguments != nil {
 					args = updated.Arguments
+					call.Arguments = args
 				}
 			}
 		}
@@ -282,6 +295,7 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 		return endWithStatus(Error("interrupted", "Tool execution was interrupted and its result is unknown."), durable.OutcomeFailed)
 	}
 
+	call.Arguments = args
 	validator, err := schema.Compile(tool.Parameters)
 	if err != nil {
 		return end(Error("invalid_arguments", err.Error()))
@@ -294,13 +308,6 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 		executionEnv, err = h.options.Env(ctx, EnvTarget{ConversationID: task.ConversationID, Cwd: agent.Cwd, Read: h})
 		if err != nil {
 			return end(Error("environment", err.Error()))
-		}
-	}
-	var prepared any = args
-	if tool.PrepareArguments != nil {
-		prepared, err = tool.PrepareArguments(args)
-		if err != nil {
-			return end(Error("invalid_arguments", err.Error()))
 		}
 	}
 	replay := durable.ReplayUnsafe
@@ -330,7 +337,7 @@ func (h *harness) runTool(ctx context.Context, task durable.RawTask, resumed boo
 		initDetails, hasInitDetails, initDiags = h.readSlotProgress(ctx, task.ConversationID, task.ID)
 	}
 	api := newToolAPI(h, task, call.ID, registry, executionEnv, tool, wake, parkedCP, hasParkedCP, initDetails, hasInitDetails, initDiags, false, streams)
-	result, err := tool.Execute(ctx, prepared, api)
+	result, err := tool.Execute(ctx, args, api)
 	api.stopOutputFlush()
 	if ctx.Err() != nil {
 		if text, _ := api.RetainedOutput(); text != "" {
@@ -498,19 +505,8 @@ func (h *harness) cancelTool(
 			return
 		}
 	}
-	var prepared any = args
-	if tool.PrepareArguments != nil {
-		var err error
-		prepared, err = tool.PrepareArguments(args)
-		if err != nil {
-			if h.options.OnReport != nil {
-				h.options.OnReport(durable.Report{Kind: "extension", Error: err})
-			}
-			return
-		}
-	}
 	api := newToolAPI(h, task, call.ID, registry, executionEnv, tool, nil, checkpoint, hasCheckpoint, nil, false, nil, true, false)
-	if err := tool.Cancel(ctx, prepared, api); err != nil && ctx.Err() == nil && h.options.OnReport != nil {
+	if err := tool.Cancel(ctx, args, api); err != nil && ctx.Err() == nil && h.options.OnReport != nil {
 		h.options.OnReport(durable.Report{Kind: "extension", Error: err})
 	}
 }
@@ -772,4 +768,42 @@ func nestedOutput(content []ai.ToolResultMessageContent) any {
 		return content[0]
 	}
 	return content
+}
+
+// A pending namespace is a discovery hint. Resolve again against the current agent before dispatch.
+func (h *harness) toolAgent(ctx context.Context, t durable.RawTask, input toolInput, name string) (durable.Agent, durable.RegistrySnapshot, error) {
+	var deadline <-chan struct{}
+	var stop func()
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+	}()
+	for {
+		changed := h.change()
+		agent, registry, err := h.agent(ctx, t.ConversationID)
+		if err != nil || input.Namespace == "" || input.Kind != "nested" || resolveToolFromAgent(agent, registry, input, name) != nil {
+			return agent, registry, err
+		}
+		if !slices.ContainsFunc(agent.DeclaredNamespaces(), func(ns durable.ToolNamespace) bool { return ns.Name == input.Namespace && ns.Pending }) {
+			return agent, registry, nil
+		}
+		if deadline == nil {
+			delay := time.Minute
+			if t.StartedAt != nil {
+				delay -= time.Duration(h.now()-*t.StartedAt) * time.Millisecond
+			}
+			if delay <= 0 {
+				return agent, registry, nil
+			}
+			deadline, stop = h.timer(delay)
+		}
+		select {
+		case <-ctx.Done():
+			return agent, registry, ctx.Err()
+		case <-changed:
+		case <-deadline:
+			return agent, registry, nil
+		}
+	}
 }
