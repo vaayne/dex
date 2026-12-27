@@ -1,7 +1,8 @@
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
 import { KeyboardHelp } from "./keyboard-help";
 import { buttonVariants } from "./ui/button";
-import { QuotaScope } from "./provider-quota";
+import { BotCreateDialog } from "./bot-create-dialog";
+import { QuotaScope, useOpenQuota } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
 import { useChangeStream } from "../lib/change-stream";
 import { scheduleWorkspaceWarmup } from "../lib/prefetch";
@@ -28,7 +29,9 @@ import {
   listenToThinShell,
   isNativeMobile,
   postNativeHost,
+  requestNativeSidebarToggle,
   sessionRoute,
+  useNativeNav,
   useNativeOverlayCount,
   useNativeKeyboardHeight,
   useNativeBackOverlay,
@@ -252,11 +255,14 @@ function useSoftKeyboardOpen(phone: boolean) {
 
 function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostControls: boolean }) {
   useSystemTheme(thinShell);
+  const nativeNav = useNativeNav();
+  const openQuota = useOpenQuota();
   const { model, attention: attentionCount, errors } = useNavigation();
   const attention = attentionCount > 0;
   const statuses = new Map(model.bots.map((bot) => [bot.id, bot.status]));
 
   const [menu, setMenu] = useState(false);
+  const [creatingBot, setCreatingBot] = useState(false);
   const [search, setSearch] = useState<{ botId?: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const searchOpener = useRef<HTMLElement | null>(null);
@@ -384,6 +390,11 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
         changeSearch(true, routeBot);
         break;
       case "toggle-sidebar":
+        if (nativeNav.active) {
+          requestNativeSidebarToggle();
+          break;
+        }
+
         if (desktop) toggleSidebar();
         else if (padTouch && padPortrait) togglePad();
         else if (!phone && !padTouch) setMenu((open) => !open);
@@ -399,6 +410,12 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
         break;
       case "new-session":
         if (!create.isPending) create.mutate(routeBot ?? lastBot ?? "default");
+        break;
+      case "new-bot":
+        setCreatingBot(true);
+        break;
+      case "quota":
+        openQuota();
         break;
     }
   });
@@ -500,6 +517,18 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
 
   const resendBadge = useEffectEvent(() => postNativeHost({ op: "badge", count: attentionCount }));
 
+  const reportRouteState = useEffectEvent(() => {
+    if (thinShell && nativeNav.active) {
+      postNativeHost({
+        op: "routeState",
+        path,
+        tabRoot,
+        overlays,
+        providerErrors: errors,
+      });
+    }
+  });
+
   useEffect(() => {
     if (thinShell)
       return listenToThinShell((href) => void router.navigate({ href, replace: true }), {
@@ -509,9 +538,22 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
         onReady: () => {
           resendBadge();
           reportCanGoBack();
+          reportRouteState();
         },
       });
   }, [router, thinShell]);
+
+  useEffect(() => {
+    if (thinShell && nativeNav.active) {
+      postNativeHost({
+        op: "routeState",
+        path,
+        tabRoot,
+        overlays,
+        providerErrors: errors,
+      });
+    }
+  }, [thinShell, nativeNav.active, path, tabRoot, overlays, errors]);
 
   useEffect(() => {
     if (thinShell) postNativeHost({ op: "badge", count: attentionCount });
@@ -528,8 +570,14 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
       openSwitcher: () => changeSearch(true, routeBot),
       switcherOpen: !!search,
       sidebar: {
-        open: desktop ? sidebarOpen : padTouch,
-        toggle: desktop ? toggleSidebar : padTouch ? togglePad : () => setMenu((open) => !open),
+        open: nativeNav.active ? nativeNav.sidebarOpen : desktop ? sidebarOpen : padTouch,
+        toggle: nativeNav.active
+          ? requestNativeSidebarToggle
+          : desktop
+            ? toggleSidebar
+            : padTouch
+              ? togglePad
+              : () => setMenu((open) => !open),
         attention,
       },
       registerSessionRail,
@@ -538,6 +586,8 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
     attention,
     changeSearch,
     desktop,
+    nativeNav.active,
+    nativeNav.sidebarOpen,
     padTouch,
     path,
     phone,
@@ -606,8 +656,9 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
     <ShellContext.Provider value={shell}>
       <div
         className="dex-shell relative flex h-dvh bg-sidebar text-foreground"
-        data-pad-sidebar={padTouch}
-        data-sidebar-open={desktop && sidebarOpen}
+        data-native-nav={nativeNav.active ? "true" : undefined}
+        data-pad-sidebar={!nativeNav.active && padTouch}
+        data-sidebar-open={nativeNav.active ? nativeNav.sidebarOpen : desktop && sidebarOpen}
       >
         <a
           href="#main"
@@ -619,7 +670,7 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
         >
           Skip to content
         </a>
-        {padTouch && !(padPortrait && padCollapsed) ? (
+        {!nativeNav.active && padTouch && !(padPortrait && padCollapsed) ? (
           <Sidebar
             path={path}
             openBot={routeBot}
@@ -642,7 +693,7 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
               ) : null
             }
           />
-        ) : padTouch ? (
+        ) : !nativeNav.active && padTouch ? (
           <Sidebar
             path={path}
             openBot={routeBot}
@@ -666,7 +717,7 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
             }
           />
         ) : null}
-        {sidebarOpen ? (
+        {!nativeNav.active && sidebarOpen ? (
           <Sidebar
             path={path}
             openBot={routeBot}
@@ -699,12 +750,12 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
               <Outlet />
             </BotContext.Provider>
           </main>
-          {phone && tabRoot && overlays === 0 && !keyboardOpen ? (
+          {!nativeNav.active && phone && tabRoot && overlays === 0 && !keyboardOpen ? (
             <MobileTabBar attention={attentionCount} providerErrors={errors} />
           ) : null}
         </div>
       </div>
-      <Dialog open={menu && !phone && !padTouch} onOpenChange={setMenu}>
+      <Dialog open={!nativeNav.active && menu && !phone && !padTouch} onOpenChange={setMenu}>
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"
@@ -732,6 +783,7 @@ function FullShell({ thinShell, hostControls }: { thinShell: boolean; hostContro
         </DialogContent>
       </Dialog>
       {helpOpen ? <KeyboardHelp onClose={() => setHelpOpen(false)} /> : null}
+      {nativeNav.active && creatingBot ? <BotCreateDialog onClose={() => setCreatingBot(false)} /> : null}
       <SearchDialog
         open={!!search}
         botId={search?.botId}

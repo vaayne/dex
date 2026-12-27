@@ -90,3 +90,16 @@ attachChooseFiles: Choose Files
 menuNewSession: New Session
 menuSessions: Sessions…
 incompatibleServer: Update the server to use this version of Dex.
+navBots: Bots
+navBoard: Board
+navArtifacts: Artifacts
+navIntegrations: Integrations
+navSettings: Settings
+navQuota: Quota
+navSearch: Search
+navNavigation: Primary navigation
+navNewBot: Create bot
+navNeedsYou: Needs you
+menuLaunchAtLogin: Launch at Login
+sidebarHide: Hide sidebar
+sidebarShow: Show sidebar

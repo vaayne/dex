@@ -11,6 +11,8 @@ const nativeCommandSchema = z.enum([
   "settings",
   "board",
   "new-session",
+  "new-bot",
+  "quota",
 ]);
 
 export type NativeCommand = z.infer<typeof nativeCommandSchema>;
@@ -18,7 +20,9 @@ export type NativeCommand = z.infer<typeof nativeCommandSchema>;
 type HostMessage =
   | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
   | { op: "tailRemoteExternal"; url: string }
-  | { op: "ready"; embedded: false }
+  | { op: "ready"; embedded: false; nativeNav?: boolean }
+  | { op: "routeState"; path: string; tabRoot: boolean; overlays: number; providerErrors: number }
+  | { op: "toggleSidebar" }
   | { op: "canGoBack"; canGoBack: boolean }
   | { op: "authRequired" }
   | { op: "unready" }
@@ -166,6 +170,10 @@ export function isNativeThinShell(userAgent?: string): boolean {
   const tokens = agentTokens(userAgent);
 
   return tokens.includes("DexWorkspace/1") && tokens.includes("DexShell/2");
+}
+
+export function supportsNativeNav(userAgent?: string): boolean {
+  return isNativeThinShell(userAgent) && agentTokens(userAgent).includes("DexNativeNav/1");
 }
 
 export function hasNativeBridge(userAgent?: string): boolean {
@@ -419,16 +427,46 @@ type HostFeatures = z.infer<typeof features>;
 
 type NativeCapabilities = z.infer<typeof hostCapabilitiesSchema>;
 
+const navGeometrySchema = z.object({
+  nativeNav: z.boolean().optional().catch(undefined),
+  sidebarOpen: z.boolean().optional().catch(undefined),
+});
+
 export type HostCapabilities = Omit<NativeCapabilities, "shell"> & {
   shell: NativeCapabilities["shell"] | "web";
   safeArea: { top: number; right: number; bottom: number; left: number };
   keyboardHeight: number;
+  nativeNav?: boolean;
+  sidebarOpen?: boolean;
 };
 
 let injected: HostCapabilities | undefined;
 const readCapabilities = () => injected;
 let nativeKeyboardHeight = 0;
 const readKeyboardHeight = () => nativeKeyboardHeight;
+
+export type NativeNavSnapshot = { active: boolean; sidebarOpen: boolean };
+
+let nativeNavSnapshot: NativeNavSnapshot = { active: false, sidebarOpen: true };
+
+function computeNativeNavSnapshot() {
+  const active = injected?.nativeNav ?? supportsNativeNav();
+  const sidebarOpen = injected?.sidebarOpen ?? !isNativeMobile();
+
+  if (nativeNavSnapshot.active !== active || nativeNavSnapshot.sidebarOpen !== sidebarOpen) {
+    nativeNavSnapshot = { active, sidebarOpen };
+  }
+
+  return nativeNavSnapshot;
+}
+
+export function useNativeNav() {
+  return useSyncExternalStore(subscribeToHost, computeNativeNavSnapshot, computeNativeNavSnapshot);
+}
+
+export function requestNativeSidebarToggle() {
+  postNativeHost({ op: "toggleSidebar" });
+}
 
 export function useNativeKeyboardHeight() {
   return useSyncExternalStore(subscribeToHost, readKeyboardHeight, readKeyboardHeight);
@@ -505,9 +543,21 @@ function geometry(event: Event) {
   const keyboardChanged = nativeKeyboardHeight !== keyboard;
   nativeKeyboardHeight = keyboard;
   const next = hostCapabilitiesSchema.safeParse(event.detail);
+  const nav = navGeometrySchema.safeParse(event.detail);
 
-  if (next.success)
-    injected = { ...next.data, safeArea: { top, right, bottom, left }, keyboardHeight: keyboard };
+  if (next.success) {
+    const updated: HostCapabilities = {
+      ...next.data,
+      safeArea: { top, right, bottom, left },
+      keyboardHeight: keyboard,
+    };
+
+    if (nav.success && nav.data.nativeNav !== undefined) updated.nativeNav = nav.data.nativeNav;
+
+    if (nav.success && nav.data.sidebarOpen !== undefined) updated.sidebarOpen = nav.data.sidebarOpen;
+
+    injected = updated;
+  }
 
   if (next.success || keyboardChanged) notifyHostListeners();
 }
@@ -604,7 +654,11 @@ export function listenToThinShell(navigate: (href: string) => void, handlers: Th
 
   function ready() {
     clearGeometry();
-    postNativeHost({ op: "ready", embedded: false });
+    postNativeHost(
+      supportsNativeNav()
+        ? { op: "ready", embedded: false, nativeNav: true }
+        : { op: "ready", embedded: false },
+    );
     handlers.onReady?.();
   }
 

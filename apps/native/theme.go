@@ -36,6 +36,7 @@ func dexTheme() *core.Theme {
 func applyThemeTokens(p *core.Palette, c tokens.Colors) {
 	p.Background = core.RGB(c.Background)
 	p.SetColor("sidebar", core.RGB(c.Sidebar))
+	p.SetColor("sidebarAccent", core.RGB(c.SidebarAccent))
 	p.Surface = core.RGB(c.Card)
 	p.Border = core.RGB(c.Border)
 	p.Text, p.TextMuted = core.RGB(c.Foreground), core.RGB(c.MutedForeground)
