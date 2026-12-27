@@ -95,13 +95,14 @@ func (a hookAPI) AbortOwned(ctx context.Context, id durable.TaskID) error {
 	_, err = a.AbortTask(ctx, id)
 	return err
 }
-func (h *harness) blocked(task durable.RawTask) string {
-	return h.blockedBy(task, h.options.Registry.Snapshot().Task(task.Kind))
-}
 func (h *harness) blockedBy(task durable.RawTask, def durable.AnyTask) string {
 	if task.AbortRequested || task.State.Status == durable.TaskCompleting {
 		return ""
 	}
+	return h.definitionBlock(task, def)
+}
+
+func (h *harness) definitionBlock(task durable.RawTask, def durable.AnyTask) string {
 	if def == nil {
 		return "missing_task"
 	}

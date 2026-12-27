@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -199,5 +200,137 @@ func TestCustomTaskOwnsChild(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Change the live registry while the first node's owned conversations are read.
+type graphStore struct {
+	durable.Storage
+	onScan func()
+}
+
+func (s graphStore) ScanConversations(ctx context.Context, q durable.ConversationQuery, limit int, cursor durable.Cursor) (durable.Page[durable.ConversationRecord, durable.Cursor], error) {
+	if q.OwnerTaskID != nil {
+		s.onScan()
+	}
+	return s.Storage.ScanConversations(ctx, q, limit, cursor)
+}
+
+func TestTaskGraphRegistryChanges(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "graph.db")
+	reg := harness.CreateRegistry()
+	job := &harness.TaskDefinition{Name: "job", Revision: 2, Start: func(any) (durable.JSONObject, error) { return durable.JSONObject{"phase": "run"}, nil }, Phases: map[string]harness.TaskPhase{
+		"run": func(context.Context, durable.RawTask, harness.TaskRuntime) (harness.TaskChange, error) {
+			return complete("unexpected"), nil
+		},
+	}}
+	h := taskDatabase(ctx, t, path, reg)
+	ids := []durable.TaskID{startCustom(ctx, t, h, job), startCustom(ctx, t, h, job)}
+	if err := h.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	older := *job
+	older.Revision = 1
+	ext := &durable.Extension{Name: "older", Tasks: []durable.AnyTask{&older}}
+	if err := reg.Install(ext); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err = harness.OpenHarness(ctx, graphStore{db, sync.OnceFunc(func() { reg.Uninstall(ext) })}, harness.Options{Registry: reg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close(context.WithoutCancel(ctx))
+	subctx, stop := context.WithCancel(ctx)
+	defer stop()
+	watch, err := h.WatchTaskGraph(subctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	check := func(g harness.TaskGraph, want string) {
+		t.Helper()
+		for _, id := range ids {
+			if n, ok := g.Tasks[id]; !ok || n.Blocked != want {
+				t.Fatalf("want %s for both jobs, got %+v", want, g.Tasks)
+			}
+		}
+	}
+	check(watch.Snapshot, "task_too_old")
+	next := func() harness.TaskGraph {
+		t.Helper()
+		select {
+		case g, ok := <-watch.Changes:
+			if !ok {
+				t.Fatal("watch closed")
+			}
+			return g
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		return harness.TaskGraph{}
+	}
+	check(next(), "missing_task")
+	// Leave the reader idle while the registry publishes several revisions.
+	newer := *job
+	newer.Revision = 3
+	newer.Migrate = func(any, durable.JSONObject, int) (any, durable.JSONObject, error) {
+		return nil, nil, errors.New("unsupported checkpoint")
+	}
+	for range 8 {
+		if err := reg.Install(ext); err != nil {
+			t.Fatal(err)
+		}
+		reg.Uninstall(ext)
+	}
+	if err := reg.Install(&durable.Extension{Name: "newer", Tasks: []durable.AnyTask{&newer}}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		g := next()
+		reason := g.Tasks[ids[0]].Blocked
+		check(g, reason)
+		if reason == "" {
+			break
+		}
+	}
+	h.Resume()
+	// Migration failures change the graph even though the transaction rolls back.
+	for {
+		g := next()
+		if g.Tasks[ids[0]].Blocked == "migration_failed" && g.Tasks[ids[1]].Blocked == "migration_failed" {
+			break
+		}
+	}
+	for _, id := range ids {
+		if _, err := h.AbortTask(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.WaitForTask(ctx, id)
+		if err != nil || res.State.Outcome.Status != durable.OutcomeOrphaned || res.State.Outcome.Reason == nil || *res.State.Outcome.Reason != "migration_failed" {
+			t.Fatalf("abort: %+v %v", res.State.Outcome, err)
+		}
+	}
+	for g := next(); len(g.Tasks) > 0; g = next() {
+		for _, node := range g.Tasks {
+			if node.State.Status == durable.TaskTerminal {
+				t.Fatal("terminal task remained visible")
+			}
+		}
+	}
+	stop()
+	select {
+	case _, ok := <-watch.Changes:
+		if ok {
+			t.Fatal("watch still open after cancellation")
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }

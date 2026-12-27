@@ -426,8 +426,9 @@ func (h *harness) Inspect(ctx context.Context) (Inspection, error) {
 		if err != nil {
 			return err
 		}
+		registry := h.options.Registry.Snapshot()
 		for _, task := range tasks {
-			state.Tasks = append(state.Tasks, InspectionTask{Record: task, Blocked: h.blocked(task)})
+			state.Tasks = append(state.Tasks, InspectionTask{Record: task, Blocked: h.blockedBy(task, registry.Task(task.Kind))})
 		}
 		for _, status := range []durable.SubmissionStatus{durable.SubmissionQueued, durable.SubmissionPlaced} {
 			submissions, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.SubmissionRecord, durable.Cursor], error) {

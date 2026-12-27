@@ -123,7 +123,8 @@ func (h *harness) launch(id durable.TaskID) {
 		h.mu.Lock()
 		delete(h.running, id)
 		h.mu.Unlock()
-		if err == nil {
+		// A failed migration changes the graph without a storage commit.
+		if _, failed := h.failedMigration.Load(id); err == nil || failed {
 			h.publish()
 		}
 		if err != nil && h.ctx.Err() == nil && h.options.OnReport != nil {
@@ -150,7 +151,7 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 			return (*durable.RawTask)(nil), nil
 		}
 		custom, _ = definition.(*TaskDefinition)
-		if custom != nil && task.Version < custom.Revision && !task.AbortRequested {
+		if custom != nil && task.Version < custom.Revision && h.definitionBlock(*task, custom) == "" {
 			if err := migrateTask(custom, task); err != nil {
 				h.failedMigration.Store(id, custom)
 				return nil, err
@@ -306,7 +307,12 @@ func (h *harness) abortTask(task durable.RawTask) error {
 	}
 	def := h.options.Registry.Snapshot().Task(task.Kind)
 	if def == nil || def.Version() != task.Version {
-		return h.settleTask(h.ctx, task.ID, durable.TaskOutcome[any]{Status: durable.OutcomeOrphaned, Reason: new("unavailable task definition")})
+		reason := h.definitionBlock(task, def)
+		if reason == "" {
+			reason = "unavailable task definition"
+		}
+		h.failedMigration.Delete(task.ID)
+		return h.settleTask(h.ctx, task.ID, durable.TaskOutcome[any]{Status: durable.OutcomeOrphaned, Reason: &reason})
 	}
 	if d, ok := def.(*TaskDefinition); ok && d.Abort != nil {
 		if err := h.abortCustom(task, d); err != nil {
