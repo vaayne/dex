@@ -10,6 +10,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/pluginhost"
 	"github.com/vaayne/dex/internal/upload"
 )
 
@@ -47,6 +48,20 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			return
 		case "POST /api/session/recovery-code", "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}", "PATCH /api/tasks/{taskKey}", "POST /api/tasks/{taskKey}/entries":
 		case "GET /api/settings/prompts", "POST /api/settings/prompts", "GET /api/settings/prompts/{promptId}", "PUT /api/settings/prompts/{promptId}", "DELETE /api/settings/prompts/{promptId}":
+		case "POST /hooks/events/{id}":
+			mux.ServeHTTP(w, r)
+			return
+		case "GET /api/events/held", "POST /api/events/held/{eventId}/attach", "POST /api/events/held/{eventId}/dismiss",
+			"GET /api/settings/events", "POST /api/settings/events", "GET /api/settings/events/{subscriptionId}",
+			"PUT /api/settings/events/{subscriptionId}", "DELETE /api/settings/events/{subscriptionId}",
+			"POST /api/settings/events/{subscriptionId}/archive", "PUT /api/settings/events/{subscriptionId}/secrets/{secret}",
+			"POST /api/settings/events/{subscriptionId}/preview", "GET /api/settings/events/{subscriptionId}/deliveries",
+			"GET /api/settings/events/{subscriptionId}/session", "GET /api/settings/events/{subscriptionId}/preferences",
+			"PUT /api/settings/events/{subscriptionId}/preferences", "POST /api/settings/events/{subscriptionId}/retry":
+			if h.Events == nil || h.PluginHost == nil || h.Sessions == nil {
+				writeError(w, http.StatusForbidden, "events unavailable")
+				return
+			}
 		case "GET /api/board/attention", "GET /api/events/stream":
 			if h.Sessions == nil || h.Automations == nil || h.Changes == nil {
 				writeError(w, http.StatusForbidden, "board unavailable")
@@ -113,7 +128,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			return
 		}
 		identity := requestIdentity{id: user.ID, role: user.Role, defaultBotID: user.DefaultBotID, enrolled: true}
-		ctx := context.WithValue(r.Context(), identityKey{}, identity)
+		ctx := pluginhost.WithEventUser(context.WithValue(r.Context(), identityKey{}, identity), user.ID)
 		if pattern == "POST /api/session/recovery-code" {
 			ctx = context.WithValue(ctx, accountTokenKey{}, token)
 		}

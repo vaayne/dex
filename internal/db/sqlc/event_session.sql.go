@@ -56,10 +56,10 @@ func (q *Queries) FinishSortingBatch(ctx context.Context, arg FinishSortingBatch
 }
 
 const getEventSessionEventSubscription = `-- name: GetEventSessionEventSubscription :one
-SELECT s.id, s.name, s.enabled, s.mode, s.generation, s.interval_seconds, s.consumed_seq,
+SELECT s.id, s.name, s.enabled, s.mode, s.user_id, s.account_grant, s.plugin_name, s.generation, s.interval_seconds, s.consumed_seq,
     s.bot_id AS owner_id, CAST(coalesce(s.notify_bot_id,s.bot_id) AS TEXT) AS bot_id,
     CAST(CASE WHEN s.notify_bot_id IS NULL THEN s.preferences ELSE '' END AS TEXT) AS preferences,
-    p.enabled AS module_enabled
+    CAST(CASE WHEN s.plugin_name = 'webhook' AND s.account_grant <> '' THEN 1 ELSE p.enabled END AS INTEGER) AS module_enabled
 FROM event_subscriptions s JOIN plugins p ON p.name = s.plugin_name
 WHERE s.id = ?
 `
@@ -69,6 +69,9 @@ type GetEventSessionEventSubscriptionRow struct {
 	Name            string `json:"name"`
 	Enabled         int64  `json:"enabled"`
 	Mode            string `json:"mode"`
+	UserID          string `json:"user_id"`
+	AccountGrant    string `json:"account_grant"`
+	PluginName      string `json:"plugin_name"`
 	Generation      int64  `json:"generation"`
 	IntervalSeconds int64  `json:"interval_seconds"`
 	ConsumedSeq     int64  `json:"consumed_seq"`
@@ -86,6 +89,9 @@ func (q *Queries) GetEventSessionEventSubscription(ctx context.Context, id strin
 		&i.Name,
 		&i.Enabled,
 		&i.Mode,
+		&i.UserID,
+		&i.AccountGrant,
+		&i.PluginName,
 		&i.Generation,
 		&i.IntervalSeconds,
 		&i.ConsumedSeq,
@@ -235,7 +241,7 @@ func (q *Queries) ListIsolatedEventSessions(ctx context.Context) ([]int64, error
 
 const listSortingEventSubscriptions = `-- name: ListSortingEventSubscriptions :many
 SELECT s.id FROM event_subscriptions s JOIN plugins p ON p.name = s.plugin_name
-WHERE s.enabled = 1 AND p.enabled = 1 AND s.mode <> 'collect'
+WHERE s.enabled = 1 AND (p.enabled = 1 OR (s.plugin_name = 'webhook' AND s.account_grant <> '')) AND s.mode <> 'collect'
 ORDER BY s.id
 `
 

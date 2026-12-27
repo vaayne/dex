@@ -82,6 +82,7 @@ type settlement struct {
 	outboxPeer        string
 	automation        bool
 	eventBatch        bool
+	eventUser         string
 	automationUser    string
 }
 
@@ -159,7 +160,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			}
 		}
 	}
-	if !result.automation || s.accountAutomation == nil {
+	if (!result.automation || s.accountAutomation == nil) && (sub.Source != db.SourceEvent || s.accountEvents == nil) {
 		if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
 			return settlement{}, err
 		}
@@ -167,7 +168,10 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 	switch {
 	case sub.Source == db.SourceEvent:
 		result.eventBatch = true
-		result.parent, err = settleEventBatch(ctx, q, conv, sub, event, now)
+		if s.accountEvents != nil {
+			result.eventUser = conv.UserID
+		}
+		result.parent, err = s.settleEventBatch(ctx, q, conv, sub, event, now)
 		if err != nil {
 			return settlement{}, err
 		}

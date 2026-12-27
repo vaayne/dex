@@ -95,6 +95,12 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		s.failHook(w, r, state, "Cannot load subscription", err)
 		return
 	}
+	if s.accountEvents != nil {
+		if !s.isBuiltin(state, "webhook") || s.accountEvents.Check(ctx, s.q, state.Subscription.UserID, state.Subscription.BotID, state.Subscription.AccountGrant) != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
 	manifest := state.pkg.view.Manifest
 	if manifest.Events == nil || manifest.Events.Webhook == nil {
 		http.NotFound(w, r)
@@ -160,9 +166,30 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.RLock()
 		_, err = s.events.AcceptBatch(ctx, entries, func(ctx context.Context, q *sqlc.Queries) error {
+			if s.accountEvents != nil {
+				if err := q.LockTaskWriter(ctx); err != nil {
+					return err
+				}
+				row := state.Subscription
+				if err := s.accountEvents.Check(ctx, q, row.UserID, row.BotID, row.AccountGrant); err != nil {
+					return err
+				}
+				n, err := q.FinishAccountWebhookDelivery(ctx, sqlc.FinishAccountWebhookDeliveryParams{
+					ID: row.ID, SubscriptionGeneration: row.Generation,
+					LastRun: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true},
+				})
+				if err == nil && n == 0 {
+					return errStale
+				}
+				return err
+			}
 			return s.finishDelivery(ctx, q, state, "")
 		})
 		s.mu.RUnlock()
+		if s.accountEvents != nil && errors.Is(err, s.accountEvents.Denied) {
+			http.NotFound(w, r)
+			return
+		}
 		if errors.Is(err, errStale) {
 			s.staleHook(w, r, id)
 			return
@@ -307,7 +334,7 @@ func (e triggerEvent) normalize(subscription sqlc.EventSubscription, deliveryKey
 	}
 	digest := sha256.Sum256([]byte(key))
 	return event.Event{
-		SubscriptionID: subscription.ID, BotID: subscription.BotID, ReceiptKey: hex.EncodeToString(digest[:]),
+		SubscriptionID: subscription.ID, BotID: subscription.BotID, UserID: subscription.UserID, AccountGrant: subscription.AccountGrant, ReceiptKey: hex.EncodeToString(digest[:]),
 		ChangeKey: e.ChangeKey, Type: e.Type, Objects: e.Objects, Revision: e.Revision,
 		Title: title, Summary: summary, URL: e.URL, OccurredAt: at.UnixMilli(),
 		AuthorLogin: login, AuthorAssociation: association,
@@ -369,6 +396,10 @@ func (s *Service) finishDelivery(ctx context.Context, q *sqlc.Queries, state sub
 }
 
 func (s *Service) failHook(w http.ResponseWriter, r *http.Request, state subscriptionState, message string, cause error) {
+	if s.accountEvents != nil {
+		http.Error(w, "webhook failed", http.StatusInternalServerError)
+		return
+	}
 	if cause != nil {
 		slog.ErrorContext(r.Context(), "plugin host", "subscriptionId", state.Subscription.ID, "error", cause)
 	}

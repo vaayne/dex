@@ -34,10 +34,10 @@ type Chat struct {
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
-	return openChat(conn, root, user, providerHTTP, nil, nil)
+	return openChat(conn, root, user, providerHTTP, nil, nil, nil)
 }
 
-func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service) (*Chat, error) {
+func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service) (*Chat, error) {
 	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
 		return nil, ErrDenied
 	}
@@ -82,6 +82,9 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			ext = append(ext, session.AccountArtifactExtension(runtime, c.artifactTools()), session.AccountCheckExtension(runtime, c.reportAutomation))
 			if tasks != nil {
 				ext = append(ext, tasktools.AccountTaskExtension(runtime, tasks.Handlers()))
+			}
+			if events != nil {
+				ext = append(ext, events.AccountEventExtension(runtime))
 			}
 			return ext
 		},
@@ -309,6 +312,7 @@ type Chats struct {
 	transport http.RoundTripper
 	prefs     *settings.Service
 	tasks     *tasktools.Service
+	events    *session.Service
 	changes   *change.Broker
 }
 
@@ -322,6 +326,8 @@ func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *setti
 // SetTaskTools supplies Task tools before the first account engine opens.
 func (c *Chats) SetTaskTools(tasks *tasktools.Service) { c.tasks = tasks }
 
+func (c *Chats) SetEventTools(events *session.Service) { c.events = events }
+
 // SetArtifactChanges supplies account Artifact notifications before the first engine opens.
 func (c *Chats) SetArtifactChanges(changes *change.Broker) { c.changes = changes }
 
@@ -334,7 +340,7 @@ func (c *Chats) For(user string) (*Chat, error) {
 	if chat := c.active[user]; chat != nil {
 		return chat, nil
 	}
-	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs, c.tasks)
+	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events)
 	if err != nil {
 		return nil, err
 	}

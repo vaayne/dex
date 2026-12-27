@@ -249,7 +249,8 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			input.ChatGrant != "" && input.BeforeAdmission != nil && input.RefreshContent != nil
 		automation := input.Kind == "message" && input.Origin == "automation" &&
 			input.ChatGrant != "" && input.BeforeAdmission != nil
-		if input.CLI || input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !automation) {
+		event := input.Kind == "message" && input.Origin == "event" && input.ChatGrant != "" && input.BeforeAdmission != nil
+		if input.CLI || input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !automation && !event) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {
@@ -423,7 +424,11 @@ func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationId, inpu
 		report := eventReportTools()
 		change.Extensions, change.Tools = report.Extensions, report.Tools
 	case EventToolsExtension, EventResearchToolsExtension:
-		change.Extensions = harness.SetTo(harness.ExtensionChange{List: extensionNames([]string{"local-compaction", role})})
+		builtins := []string{"local-compaction", role}
+		if a.config.ChatClient != nil {
+			builtins = []string{"account-chat-grant", role}
+		}
+		change.Extensions = harness.SetTo(harness.ExtensionChange{List: extensionNames(builtins)})
 	default:
 		if previousRole != "" || wasCLI || len(edit.Add) > 0 || len(edit.Remove) > 0 {
 			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})

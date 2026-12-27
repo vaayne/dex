@@ -54,7 +54,8 @@ func AccountAutomationTarget(ctx context.Context, q *sqlc.Queries, a sqlc.Automa
 }
 
 func (s *Service) acceptsAccountInput(source string) bool {
-	return source == db.SourceTask || source == db.SourceAutomation && s.accountAutomation != nil
+	return source == db.SourceTask || source == db.SourceAutomation && s.accountAutomation != nil ||
+		source == db.SourceEvent && s.accountEvents != nil
 }
 
 func (s *Service) admitAccountAutomation(parent context.Context, p sqlc.ListPendingSubmissionsRow) error {

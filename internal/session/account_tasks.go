@@ -133,6 +133,8 @@ func (s *Service) authorizeAccountOutcome(ctx context.Context, q *sqlc.Queries, 
 	check := s.accountTasks.Check
 	if current.Source == db.SourceAutomation && s.accountAutomation != nil {
 		check = s.accountAutomation.Check
+	} else if current.Source == db.SourceEvent && s.accountEvents != nil {
+		check = s.accountEventGrant
 	}
 	if _, err := check(ctx, q, conv, id); errors.Is(err, s.accountTasks.Denied) {
 		return engine.Outcome{Status: "unanswered", Reason: s.accountTasks.Denied.Error()}, nil

@@ -212,7 +212,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				if err != nil {
 					return nil, err
 				}
-				return chat.SubmitAutomation(ctx, conv, input, grant)
+				return chat.SubmitBackground(ctx, conv, input, grant)
 			},
 		}
 		sessions.ConfigureAccountAutomations(automationExecution)
@@ -221,12 +221,48 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		taskTools.ConfigureTasks(tasks)
 		taskTools.ConfigureSource(account.TaskToolSource)
 		chats.SetTaskTools(taskTools)
+		eventAuthorization := &event.AccountAuthorization{
+			Pin: func(ctx context.Context, q *sqlc.Queries, user, bot string) (string, error) {
+				return account.PinTaskDelivery(ctx, q, sqlc.Session{UserID: user, BotID: bot})
+			},
+			Check: account.CheckEventGrant, Denied: account.ErrDenied,
+		}
+		events := event.New(conn, tasks)
+		events.Account, events.Changes = eventAuthorization, changes
+		sessions.ConfigureAccountEvents(&session.AccountEventExecution{
+			Authorization: eventAuthorization,
+			Submit: func(ctx context.Context, conv sqlc.Session, input engine.Input, grant string) (*engine.Submission, error) {
+				chat, err := chats.For(conv.UserID)
+				if err != nil {
+					return nil, err
+				}
+				return chat.SubmitBackground(ctx, conv, input, grant)
+			},
+		})
+		chats.SetEventTools(sessions)
+		events.OnEventSubscription = func(ctx context.Context, id string) {
+			if err := sessions.WakeEventSubscription(ctx, id); err != nil && ctx.Err() == nil {
+				slog.Error("queue account Event batch", "err", err)
+			}
+		}
+
+		secrets, err := vault.Open(ctx, conn, cfg.DataDir)
+		if err != nil {
+			cancel()
+			return nil, errors.Join(err, conn.Close())
+		}
+		eventHost, err := pluginhost.NewAccountEvents(ctx, conn, events, secrets, cfg.DataDir, eventAuthorization)
+		if err != nil {
+			cancel()
+			return nil, errors.Join(err, conn.Close())
+		}
 		apiHandler := server.NewWithContext(runCtx, server.Config{
 			AccountDB: conn, AccountChat: chats.For, Settings: prefs, Tasks: tasks, Sessions: sessions,
-			Automations: automations, Changes: changes, Version: cfg.Version,
+			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
 		})
 		mux := http.NewServeMux()
 		mux.Handle("/api/", apiHandler)
+		mux.Handle("/hooks/", apiHandler)
 		if cfg.WebHandler != nil {
 			mux.Handle("GET /assets/", cfg.WebHandler)
 			mux.Handle("GET /{$}", cfg.WebHandler)
@@ -247,9 +283,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}); err != nil {
 			cancel()
 			jobs.Close()
-			return nil, errors.Join(err, conn.Close())
+			return nil, errors.Join(err, eventHost.Close(), conn.Close())
 		}
-		app := &App{dataLock: lock, db: conn, chats: chats, jobs: jobs, cancel: cancel, handler: mux}
+		if err := jobs.Every("event-sorting", time.Second, func(ctx context.Context) {
+			if err := sessions.FireDueEventSessions(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("dispatch account Event batches", "err", err)
+			}
+		}); err != nil {
+			cancel()
+			jobs.Close()
+			return nil, errors.Join(err, eventHost.Close(), conn.Close())
+		}
+		app := &App{dataLock: lock, db: conn, chats: chats, pluginHost: eventHost, jobs: jobs, cancel: cancel, handler: mux}
 		app.wg.Go(func() { sessions.Run(runCtx) })
 		jobs.Start(runCtx)
 		return app, nil
@@ -815,7 +860,7 @@ func (a *App) Close() error {
 		a.Cancel()
 		a.jobs.Close()
 		a.wg.Wait()
-		return errors.Join(a.chats.Close(context.Background()), a.db.Close(), workspacelock.Release(a.dataLock))
+		return errors.Join(a.chats.Close(context.Background()), a.pluginHost.Close(), a.db.Close(), workspacelock.Release(a.dataLock))
 	}
 	a.deletionMu.Lock()
 	a.deletionClosed = true

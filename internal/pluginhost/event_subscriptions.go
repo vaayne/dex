@@ -23,7 +23,7 @@ func (s *Service) ListEventSubscriptions(ctx context.Context, _ api.ListEventSub
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, err := s.q.ListEventSubscriptions(ctx)
+	rows, err := s.q.ListEventSubscriptions(ctx, eventUser(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func (s *Service) EventSubscription(ctx context.Context, id string) (api.EventSu
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	row, err := s.q.GetEventSubscription(ctx, id)
+	row, err := s.userSubscription(ctx, s.q, id)
 	if err != nil {
 		return api.EventSubscription{}, err
 	}
@@ -79,7 +79,7 @@ func (s *Service) subscriptionView(ctx context.Context, row sqlc.EventSubscripti
 		view.LastRun = new(row.LastRun.Int64)
 	}
 	view.LastError = optionalText(row.LastError)
-	conv, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: row.BotID, ChannelKey: "event:" + row.ID})
+	conv, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: row.UserID, BotID: row.BotID, ChannelKey: "event:" + row.ID})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return view, err
 	}
@@ -113,7 +113,7 @@ func (s *Service) subscriptionView(ctx context.Context, row sqlc.EventSubscripti
 		return view, err
 	}
 	switch {
-	case row.Mode != "collect" && (row.Enabled == 0 || plugin.Enabled == 0):
+	case row.Mode != "collect" && (row.Enabled == 0 || s.accountEvents == nil && plugin.Enabled == 0):
 		view.ProcessingStatus = new(api.EventSubscriptionProcessingStatus("paused"))
 	case batch.LastError != "":
 		view.ProcessingStatus = new(api.EventSubscriptionProcessingStatus("failed"))
@@ -133,6 +133,9 @@ func (s *Service) CreateEventSubscription(ctx context.Context, req api.CreateEve
 		return nil, invalid("Event subscription settings are required")
 	}
 	body := req.Body
+	if s.accountEvents != nil && body.Plugin != "webhook" {
+		return nil, s.accountEvents.Denied
+	}
 	input := api.EventSubscriptionSettings{Name: body.Name, Enabled: body.Enabled, Config: body.Config, Processing: body.Processing}
 	var items []feedEntry
 	if body.Plugin == "rss" && s.builtins["rss"] != nil && input.Name == "" {
@@ -193,14 +196,21 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	var out api.EventSubscription
 	var previous sqlc.EventSubscription
 	enableBuiltin := activateBuiltin && settings.Enabled
+	if s.accountEvents != nil {
+		activateBuiltin = id == ""
+		enableBuiltin = false
+	}
 	if id != "" {
-		row, err := s.q.GetEventSubscription(ctx, id)
+		row, err := s.userSubscription(ctx, s.q, id)
 		if err != nil {
 			return out, err
 		}
 		previous = row
 		plugin, botID = row.PluginName, row.BotID
-		enableBuiltin = row.Enabled == 0 && settings.Enabled && s.builtins[plugin] != nil
+		enableBuiltin = s.accountEvents == nil && row.Enabled == 0 && settings.Enabled && s.builtins[plugin] != nil
+	}
+	if s.accountEvents != nil && plugin != "webhook" {
+		return out, s.accountEvents.Denied
 	}
 	if activateBuiltin {
 		if s.builtins[plugin] == nil {
@@ -277,6 +287,30 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	user := eventUser(ctx)
+	var grant string
+	if s.accountEvents != nil {
+		if target.Valid {
+			return out, s.accountEvents.Denied
+		}
+		if err := q.LockTaskWriter(ctx); err != nil {
+			return out, err
+		}
+		grant, err = s.accountEvents.Pin(ctx, q, user, botID)
+		if err != nil {
+			return out, err
+		}
+		if id != "" && grant != previous.AccountGrant {
+			if err := q.RetireNotificationBatch(ctx, sqlc.RetireNotificationBatchParams{
+				SubscriptionID: id, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true},
+			}); err != nil {
+				return out, err
+			}
+			if err := q.SkipPriorAccountEventIntake(ctx, sql.NullString{String: id, Valid: true}); err != nil {
+				return out, err
+			}
+		}
+	}
 	if target.Valid {
 		if err := q.LockBotWriter(ctx); err != nil {
 			return out, err
@@ -320,6 +354,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		subscription, err = q.CreateEventSubscription(ctx, sqlc.CreateEventSubscriptionParams{
 			ID: id, PluginName: plugin, Name: settings.Name, Enabled: flag(settings.Enabled),
 			Config: string(config), BotID: botID, Mode: mode, IntervalSeconds: interval, NotifyBotID: target,
+			UserID: user, AccountGrant: grant,
 		})
 		if err != nil {
 			return out, err
@@ -345,7 +380,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 			}
 		}
 		if _, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-			UserID: "owner",
+			UserID: user,
 			BotID:  botID, ChannelKey: "event:" + id, Title: settings.Name, CreatedAt: s.now().UnixMilli(),
 		}); err != nil {
 			return out, err
@@ -362,7 +397,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		}
 		subscription, err = q.UpdateEventSubscription(ctx, sqlc.UpdateEventSubscriptionParams{
 			ID: id, BotID: botID, Name: settings.Name, Enabled: flag(settings.Enabled), Config: string(config),
-			Mode: mode, IntervalSeconds: interval, NotifyBotID: target,
+			Mode: mode, IntervalSeconds: interval, NotifyBotID: target, UserID: user, AccountGrant: grant,
 		})
 		if err != nil {
 			return out, err
@@ -395,6 +430,9 @@ func (s *Service) DeleteEventSubscription(ctx context.Context, req api.DeleteEve
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := s.commitWithCredentials(ctx, map[string]*string{credentialName(req.SubscriptionId): nil}, func(q *sqlc.Queries) error {
+		if err := s.checkSubscriptionWrite(ctx, q, req.SubscriptionId); err != nil {
+			return err
+		}
 		return affected(q.DeleteEventSubscription(ctx, req.SubscriptionId))
 	})
 	return api.DeleteEventSubscription204Response{}, err
@@ -406,7 +444,7 @@ func (s *Service) SetEventSubscriptionSecret(ctx context.Context, req api.SetEve
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.q.GetEventSubscription(ctx, req.SubscriptionId)
+	row, err := s.userSubscription(ctx, s.q, req.SubscriptionId)
 	if err != nil {
 		return nil, err
 	}
@@ -416,6 +454,9 @@ func (s *Service) SetEventSubscriptionSecret(ctx context.Context, req api.SetEve
 	}
 	m := pkg.view.Manifest
 	err = s.setCredential(ctx, credentialName(row.ID), m.Events.Config.Secrets, req.Secret, req.Body, func(q *sqlc.Queries) error {
+		if err := s.checkSubscriptionWrite(ctx, q, row.ID); err != nil {
+			return err
+		}
 		return q.BumpPluginEventSubscription(ctx, row.ID)
 	})
 	return api.SetEventSubscriptionSecret204Response{}, err
@@ -425,7 +466,7 @@ func (s *Service) GetEventSubscriptionPreferences(ctx context.Context, req api.G
 	if s == nil {
 		return nil, sql.ErrNoRows
 	}
-	row, err := s.q.GetEventSubscription(ctx, req.SubscriptionId)
+	row, err := s.userSubscription(ctx, s.q, req.SubscriptionId)
 	return api.GetEventSubscriptionPreferences200JSONResponse{Text: row.Preferences}, err
 }
 
@@ -436,7 +477,12 @@ func (s *Service) SetEventSubscriptionPreferences(ctx context.Context, req api.S
 	if req.Body == nil || utf8.RuneCountInString(req.Body.Text) > 8000 || strings.ContainsRune(req.Body.Text, 0) {
 		return nil, invalid("preferences must contain at most 8000 characters")
 	}
-	err := affected(s.q.SetEventSubscriptionPreferences(ctx, sqlc.SetEventSubscriptionPreferencesParams{ID: req.SubscriptionId, Preferences: req.Body.Text}))
+	err := s.commitWithCredentials(ctx, nil, func(q *sqlc.Queries) error {
+		if err := s.checkSubscriptionWrite(ctx, q, req.SubscriptionId); err != nil {
+			return err
+		}
+		return affected(q.SetEventSubscriptionPreferences(ctx, sqlc.SetEventSubscriptionPreferencesParams{ID: req.SubscriptionId, Preferences: req.Body.Text}))
+	})
 	return api.SetEventSubscriptionPreferences200JSONResponse(*req.Body), err
 }
 
@@ -519,6 +565,9 @@ func (s *Service) PreviewEventSubscription(ctx context.Context, req api.PreviewE
 	if err := s.require(); err != nil {
 		return nil, err
 	}
+	if _, err := s.userSubscription(ctx, s.q, req.SubscriptionId); err != nil {
+		return nil, err
+	}
 	row, err := s.readSubscriptionState(ctx, req.SubscriptionId)
 	if err != nil {
 		return nil, err
@@ -550,18 +599,18 @@ func (s *Service) EventSubscriptionSession(ctx context.Context, id string) (api.
 	if _, err := uuid.Parse(id); err != nil {
 		return api.EventSubscriptionSession{}, sql.ErrNoRows
 	}
-	row, err := s.q.GetEventSubscription(ctx, id)
+	row, err := s.userSubscription(ctx, s.q, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return api.EventSubscriptionSession{}, err
 	}
 	if row.NotifyBotID.Valid {
 		conv, err := s.deliverySession(ctx, row)
-		return api.EventSubscriptionSession{BotId: conv.BotID, SessionId: conv.ID}, err
+		return api.EventSubscriptionSession{BotId: conv.BotID, SessionId: conv.ID, ReadOnly: s.accountEvents != nil}, err
 	}
-	conv, err := s.q.GetEventSubscriptionEventSession(ctx, id)
-	return api.EventSubscriptionSession{BotId: conv.BotID, SessionId: conv.ID, ReadOnly: row.ID == ""}, err
+	conv, err := s.q.GetUserEventSubscriptionSession(ctx, sqlc.GetUserEventSubscriptionSessionParams{SubscriptionID: id, UserID: eventUser(ctx)})
+	return api.EventSubscriptionSession{BotId: conv.BotID, SessionId: conv.ID, ReadOnly: row.ID == "" || s.accountEvents != nil}, err
 }
 
 func (s *Service) deliverySession(ctx context.Context, row sqlc.EventSubscription) (sqlc.Session, error) {
-	return s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: "owner", BotID: row.NotifyBotID.String, ChannelKey: db.EventChannel(row.ID, row.BotID, row.NotifyBotID.String)})
+	return s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: row.UserID, BotID: row.NotifyBotID.String, ChannelKey: db.EventChannel(row.ID, row.BotID, row.NotifyBotID.String)})
 }

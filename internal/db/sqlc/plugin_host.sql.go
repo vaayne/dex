@@ -98,8 +98,8 @@ func (q *Queries) ClearSharedPluginTools(ctx context.Context, pluginName string)
 }
 
 const createEventSubscription = `-- name: CreateEventSubscription :one
-INSERT INTO event_subscriptions (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds, notify_bot_id)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id
+INSERT INTO event_subscriptions (id, plugin_name, name, enabled, config, bot_id, mode, interval_seconds, notify_bot_id, user_id, account_grant)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, coalesce(nullif(CAST(?10 AS TEXT), ''), 'owner'), ?11) RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id, user_id, account_grant
 `
 
 type CreateEventSubscriptionParams struct {
@@ -112,6 +112,8 @@ type CreateEventSubscriptionParams struct {
 	Mode            string         `json:"mode"`
 	IntervalSeconds int64          `json:"interval_seconds"`
 	NotifyBotID     sql.NullString `json:"notify_bot_id"`
+	UserID          string         `json:"user_id"`
+	AccountGrant    string         `json:"account_grant"`
 }
 
 func (q *Queries) CreateEventSubscription(ctx context.Context, arg CreateEventSubscriptionParams) (EventSubscription, error) {
@@ -125,6 +127,8 @@ func (q *Queries) CreateEventSubscription(ctx context.Context, arg CreateEventSu
 		arg.Mode,
 		arg.IntervalSeconds,
 		arg.NotifyBotID,
+		arg.UserID,
+		arg.AccountGrant,
 	)
 	var i EventSubscription
 	err := row.Scan(
@@ -144,6 +148,8 @@ func (q *Queries) CreateEventSubscription(ctx context.Context, arg CreateEventSu
 		&i.PollCursor,
 		&i.PolledAt,
 		&i.NotifyBotID,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
@@ -196,6 +202,25 @@ INSERT INTO plugins (name, enabled) VALUES (?, 1) ON CONFLICT (name) DO NOTHING
 
 func (q *Queries) EnsureInstalledPlugin(ctx context.Context, name string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, ensureInstalledPlugin, name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const finishAccountWebhookDelivery = `-- name: FinishAccountWebhookDelivery :execrows
+UPDATE event_subscriptions SET last_run = ?1, last_error = ''
+WHERE id = ?2 AND generation = ?3 AND enabled = 1 AND plugin_name = 'webhook'
+`
+
+type FinishAccountWebhookDeliveryParams struct {
+	LastRun                sql.NullInt64 `json:"last_run"`
+	ID                     string        `json:"id"`
+	SubscriptionGeneration int64         `json:"subscription_generation"`
+}
+
+func (q *Queries) FinishAccountWebhookDelivery(ctx context.Context, arg FinishAccountWebhookDeliveryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finishAccountWebhookDelivery, arg.LastRun, arg.ID, arg.SubscriptionGeneration)
 	if err != nil {
 		return 0, err
 	}
@@ -256,8 +281,39 @@ func (q *Queries) FinishPluginPoll(ctx context.Context, arg FinishPluginPollPara
 	return result.RowsAffected()
 }
 
+const getAccountWebhookSubscriptionState = `-- name: GetAccountWebhookSubscriptionState :one
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id, user_id, account_grant FROM event_subscriptions
+WHERE id = ? AND plugin_name = 'webhook' AND enabled = 1 AND account_grant <> ''
+`
+
+func (q *Queries) GetAccountWebhookSubscriptionState(ctx context.Context, id string) (EventSubscription, error) {
+	row := q.db.QueryRowContext(ctx, getAccountWebhookSubscriptionState, id)
+	var i EventSubscription
+	err := row.Scan(
+		&i.ID,
+		&i.PluginName,
+		&i.Name,
+		&i.Enabled,
+		&i.Config,
+		&i.Generation,
+		&i.BotID,
+		&i.Mode,
+		&i.IntervalSeconds,
+		&i.Preferences,
+		&i.ConsumedSeq,
+		&i.LastRun,
+		&i.LastError,
+		&i.PollCursor,
+		&i.PolledAt,
+		&i.NotifyBotID,
+		&i.UserID,
+		&i.AccountGrant,
+	)
+	return i, err
+}
+
 const getEventSubscription = `-- name: GetEventSubscription :one
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id FROM event_subscriptions WHERE id = ?
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id, user_id, account_grant FROM event_subscriptions WHERE id = ?
 `
 
 func (q *Queries) GetEventSubscription(ctx context.Context, id string) (EventSubscription, error) {
@@ -280,16 +336,16 @@ func (q *Queries) GetEventSubscription(ctx context.Context, id string) (EventSub
 		&i.PollCursor,
 		&i.PolledAt,
 		&i.NotifyBotID,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
 
 const getEventSubscriptionEventSession = `-- name: GetEventSubscriptionEventSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id = 'owner' AND channel_key GLOB 'event:*'
-  AND channel_key = 'event:' || CAST(?1 AS TEXT)
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id = 'owner' AND channel_key = 'event:' || CAST(?1 AS TEXT)
 `
 
-// The stable channel key also locates the read-only Session after subscription deletion.
 func (q *Queries) GetEventSubscriptionEventSession(ctx context.Context, subscriptionID string) (Session, error) {
 	row := q.db.QueryRowContext(ctx, getEventSubscriptionEventSession, subscriptionID)
 	var i Session
@@ -315,7 +371,7 @@ func (q *Queries) GetEventSubscriptionEventSession(ctx context.Context, subscrip
 }
 
 const getEventSubscriptionState = `-- name: GetEventSubscriptionState :one
-SELECT event_subscriptions.id, event_subscriptions.plugin_name, event_subscriptions.name, event_subscriptions.enabled, event_subscriptions.config, event_subscriptions.generation, event_subscriptions.bot_id, event_subscriptions.mode, event_subscriptions.interval_seconds, event_subscriptions.preferences, event_subscriptions.consumed_seq, event_subscriptions.last_run, event_subscriptions.last_error, event_subscriptions.poll_cursor, event_subscriptions.polled_at, event_subscriptions.notify_bot_id
+SELECT event_subscriptions.id, event_subscriptions.plugin_name, event_subscriptions.name, event_subscriptions.enabled, event_subscriptions.config, event_subscriptions.generation, event_subscriptions.bot_id, event_subscriptions.mode, event_subscriptions.interval_seconds, event_subscriptions.preferences, event_subscriptions.consumed_seq, event_subscriptions.last_run, event_subscriptions.last_error, event_subscriptions.poll_cursor, event_subscriptions.polled_at, event_subscriptions.notify_bot_id, event_subscriptions.user_id, event_subscriptions.account_grant
 FROM event_subscriptions JOIN plugins ON plugins.name = event_subscriptions.plugin_name
 WHERE event_subscriptions.id = ? AND event_subscriptions.enabled = 1 AND plugins.enabled = 1
 `
@@ -340,6 +396,8 @@ func (q *Queries) GetEventSubscriptionState(ctx context.Context, id string) (Eve
 		&i.PollCursor,
 		&i.PolledAt,
 		&i.NotifyBotID,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
@@ -372,6 +430,75 @@ func (q *Queries) GetPluginToolState(ctx context.Context, arg GetPluginToolState
 	var tools_config string
 	err := row.Scan(&tools_config)
 	return tools_config, err
+}
+
+const getUserEventSubscription = `-- name: GetUserEventSubscription :one
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id, user_id, account_grant FROM event_subscriptions WHERE id = ?1 AND user_id = ?2
+`
+
+type GetUserEventSubscriptionParams struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) GetUserEventSubscription(ctx context.Context, arg GetUserEventSubscriptionParams) (EventSubscription, error) {
+	row := q.db.QueryRowContext(ctx, getUserEventSubscription, arg.ID, arg.UserID)
+	var i EventSubscription
+	err := row.Scan(
+		&i.ID,
+		&i.PluginName,
+		&i.Name,
+		&i.Enabled,
+		&i.Config,
+		&i.Generation,
+		&i.BotID,
+		&i.Mode,
+		&i.IntervalSeconds,
+		&i.Preferences,
+		&i.ConsumedSeq,
+		&i.LastRun,
+		&i.LastError,
+		&i.PollCursor,
+		&i.PolledAt,
+		&i.NotifyBotID,
+		&i.UserID,
+		&i.AccountGrant,
+	)
+	return i, err
+}
+
+const getUserEventSubscriptionSession = `-- name: GetUserEventSubscriptionSession :one
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id = ?1 AND channel_key = 'event:' || CAST(?2 AS TEXT)
+`
+
+type GetUserEventSubscriptionSessionParams struct {
+	UserID         string `json:"user_id"`
+	SubscriptionID string `json:"subscription_id"`
+}
+
+// The stable channel key also locates the read-only Session after subscription deletion.
+func (q *Queries) GetUserEventSubscriptionSession(ctx context.Context, arg GetUserEventSubscriptionSessionParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, getUserEventSubscriptionSession, arg.UserID, arg.SubscriptionID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.SeenAt,
+		&i.UserID,
+	)
+	return i, err
 }
 
 const listBotPluginTools = `-- name: ListBotPluginTools :many
@@ -441,11 +568,11 @@ func (q *Queries) ListBotToolPlugins(ctx context.Context, botID string) ([]ListB
 }
 
 const listEventSubscriptions = `-- name: ListEventSubscriptions :many
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id FROM event_subscriptions ORDER BY plugin_name, name, id
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id, user_id, account_grant FROM event_subscriptions WHERE user_id = ? ORDER BY plugin_name, name, id
 `
 
-func (q *Queries) ListEventSubscriptions(ctx context.Context) ([]EventSubscription, error) {
-	rows, err := q.db.QueryContext(ctx, listEventSubscriptions)
+func (q *Queries) ListEventSubscriptions(ctx context.Context, userID string) ([]EventSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, listEventSubscriptions, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -470,6 +597,8 @@ func (q *Queries) ListEventSubscriptions(ctx context.Context) ([]EventSubscripti
 			&i.PollCursor,
 			&i.PolledAt,
 			&i.NotifyBotID,
+			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -512,7 +641,7 @@ func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]Plugin, error) {
 }
 
 const listPluginEventSubscriptions = `-- name: ListPluginEventSubscriptions :many
-SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id FROM event_subscriptions WHERE plugin_name = ? ORDER BY name, id
+SELECT id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id, user_id, account_grant FROM event_subscriptions WHERE plugin_name = ? ORDER BY name, id
 `
 
 func (q *Queries) ListPluginEventSubscriptions(ctx context.Context, pluginName string) ([]EventSubscription, error) {
@@ -541,6 +670,8 @@ func (q *Queries) ListPluginEventSubscriptions(ctx context.Context, pluginName s
 			&i.PollCursor,
 			&i.PolledAt,
 			&i.NotifyBotID,
+			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -708,6 +839,17 @@ func (q *Queries) SharePluginTool(ctx context.Context, arg SharePluginToolParams
 	return err
 }
 
+const skipPriorAccountEventIntake = `-- name: SkipPriorAccountEventIntake :exec
+UPDATE event_subscriptions SET consumed_seq = max(consumed_seq, coalesce((
+  SELECT max(received_seq) FROM events WHERE subscription_id = ?1
+), 0)) WHERE id = ?1
+`
+
+func (q *Queries) SkipPriorAccountEventIntake(ctx context.Context, id sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, skipPriorAccountEventIntake, id)
+	return err
+}
+
 const unblockSharedPluginTool = `-- name: UnblockSharedPluginTool :execrows
 DELETE FROM blocked_plugin_tools WHERE bot_id = ? AND plugin_name = ? AND tool_name = ?
 `
@@ -742,8 +884,8 @@ func (q *Queries) UnsharePluginTool(ctx context.Context, arg UnsharePluginToolPa
 
 const updateEventSubscription = `-- name: UpdateEventSubscription :one
 UPDATE event_subscriptions SET name = ?1, enabled = ?2, config = ?3,
-    mode = ?4, interval_seconds = ?5, notify_bot_id = ?6, generation = generation + 1
-WHERE id = ?7 AND bot_id = ?8 RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id
+    mode = ?4, interval_seconds = ?5, notify_bot_id = ?6, account_grant = ?7, generation = generation + 1
+WHERE id = ?8 AND bot_id = ?9 AND user_id = coalesce(nullif(CAST(?10 AS TEXT), ''), 'owner') RETURNING id, plugin_name, name, enabled, config, generation, bot_id, mode, interval_seconds, preferences, consumed_seq, last_run, last_error, poll_cursor, polled_at, notify_bot_id, user_id, account_grant
 `
 
 type UpdateEventSubscriptionParams struct {
@@ -753,8 +895,10 @@ type UpdateEventSubscriptionParams struct {
 	Mode            string         `json:"mode"`
 	IntervalSeconds int64          `json:"interval_seconds"`
 	NotifyBotID     sql.NullString `json:"notify_bot_id"`
+	AccountGrant    string         `json:"account_grant"`
 	ID              string         `json:"id"`
 	BotID           string         `json:"bot_id"`
+	UserID          string         `json:"user_id"`
 }
 
 func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSubscriptionParams) (EventSubscription, error) {
@@ -765,8 +909,10 @@ func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSu
 		arg.Mode,
 		arg.IntervalSeconds,
 		arg.NotifyBotID,
+		arg.AccountGrant,
 		arg.ID,
 		arg.BotID,
+		arg.UserID,
 	)
 	var i EventSubscription
 	err := row.Scan(
@@ -786,6 +932,8 @@ func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSu
 		&i.PollCursor,
 		&i.PolledAt,
 		&i.NotifyBotID,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }

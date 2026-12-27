@@ -13,7 +13,7 @@ import (
 const accountTranscriptSession = `-- name: AccountTranscriptSession :one
 SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.user_id FROM sessions s
 WHERE s.id = ?1 AND s.user_id = ?2 AND s.bot_id = ?3
-  AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%')
+  AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%' OR s.channel_key LIKE 'event:%')
   AND NOT EXISTS (SELECT 1 FROM submissions x WHERE x.session_id = s.id AND x.source = 'dream')
 `
 

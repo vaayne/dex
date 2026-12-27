@@ -138,7 +138,9 @@ func (c *Chat) submitAccountInput(ctx context.Context, delivery sqlc.Session, in
 		return nil, err
 	}
 	input.Model = auth.Primary.Model
-	input.Instructions = strings.TrimSpace(bot.Instructions + "\n" + bot.WorkInstructions)
+	if input.Instructions == "" {
+		input.Instructions = strings.TrimSpace(bot.Instructions + "\n" + bot.WorkInstructions)
+	}
 	input.ChatGrant = grant
 	return c.bots.Submit(ctx, ref, input)
 }

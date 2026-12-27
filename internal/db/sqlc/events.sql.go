@@ -53,16 +53,24 @@ func (q *Queries) ClearExpiredEventBodies(ctx context.Context, cutoff int64) (in
 const decideEventHold = `-- name: DecideEventHold :execrows
 UPDATE event_holds SET decision = ?1, decided_at = ?2
 WHERE event_id = ?3 AND decision IS NULL
+  AND EXISTS (SELECT 1 FROM events e WHERE e.id = ?3
+    AND e.user_id = coalesce(nullif(CAST(?4 AS TEXT), ''), 'owner'))
 `
 
 type DecideEventHoldParams struct {
 	Decision  sql.NullString `json:"decision"`
 	DecidedAt sql.NullInt64  `json:"decided_at"`
 	EventID   string         `json:"event_id"`
+	UserID    string         `json:"user_id"`
 }
 
 func (q *Queries) DecideEventHold(ctx context.Context, arg DecideEventHoldParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, decideEventHold, arg.Decision, arg.DecidedAt, arg.EventID)
+	result, err := q.db.ExecContext(ctx, decideEventHold,
+		arg.Decision,
+		arg.DecidedAt,
+		arg.EventID,
+		arg.UserID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -70,7 +78,7 @@ func (q *Queries) DecideEventHold(ctx context.Context, arg DecideEventHoldParams
 }
 
 const getEvent = `-- name: GetEvent :one
-SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, subscription_id, received_seq, title, summary FROM events WHERE id = ?
+SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, subscription_id, received_seq, title, summary, user_id, account_grant FROM events WHERE id = ?
 `
 
 func (q *Queries) GetEvent(ctx context.Context, id string) (Event, error) {
@@ -96,12 +104,14 @@ func (q *Queries) GetEvent(ctx context.Context, id string) (Event, error) {
 		&i.ReceivedSeq,
 		&i.Title,
 		&i.Summary,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
 
 const getEventByChange = `-- name: GetEventByChange :one
-SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, subscription_id, received_seq, title, summary FROM events WHERE namespace = ? AND change_key = ?
+SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, subscription_id, received_seq, title, summary, user_id, account_grant FROM events WHERE namespace = ? AND change_key = ?
 `
 
 type GetEventByChangeParams struct {
@@ -132,12 +142,14 @@ func (q *Queries) GetEventByChange(ctx context.Context, arg GetEventByChangePara
 		&i.ReceivedSeq,
 		&i.Title,
 		&i.Summary,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
 
 const getEventByReceipt = `-- name: GetEventByReceipt :one
-SELECT e.id, e.namespace, e.change_key, e.event_type, e.objects, e.revision, e.content, e.source_url, e.occurred_at, e.received_at, e.task_id, e.disposition, e.author_login, e.author_association, e.trusted_bot_id, e.subscription_id, e.received_seq, e.title, e.summary FROM events e JOIN event_receipts r ON r.event_id = e.id
+SELECT e.id, e.namespace, e.change_key, e.event_type, e.objects, e.revision, e.content, e.source_url, e.occurred_at, e.received_at, e.task_id, e.disposition, e.author_login, e.author_association, e.trusted_bot_id, e.subscription_id, e.received_seq, e.title, e.summary, e.user_id, e.account_grant FROM events e JOIN event_receipts r ON r.event_id = e.id
 WHERE r.namespace = ? AND r.receipt_key = ?
 `
 
@@ -169,6 +181,8 @@ func (q *Queries) GetEventByReceipt(ctx context.Context, arg GetEventByReceiptPa
 		&i.ReceivedSeq,
 		&i.Title,
 		&i.Summary,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }
@@ -188,7 +202,7 @@ func (q *Queries) HoldEvent(ctx context.Context, arg HoldEventParams) error {
 }
 
 const listEventSubscriptionEventHistory = `-- name: ListEventSubscriptionEventHistory :many
-SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, subscription_id, received_seq, title, summary FROM events WHERE subscription_id = ?1 AND received_seq < coalesce(nullif(CAST(?2 AS INTEGER), 0), 9223372036854775807)
+SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, subscription_id, received_seq, title, summary, user_id, account_grant FROM events WHERE subscription_id = ?1 AND received_seq < coalesce(nullif(CAST(?2 AS INTEGER), 0), 9223372036854775807)
 ORDER BY received_seq DESC LIMIT ?3
 `
 
@@ -227,6 +241,8 @@ func (q *Queries) ListEventSubscriptionEventHistory(ctx context.Context, arg Lis
 			&i.ReceivedSeq,
 			&i.Title,
 			&i.Summary,
+			&i.UserID,
+			&i.AccountGrant,
 		); err != nil {
 			return nil, err
 		}
@@ -242,11 +258,11 @@ func (q *Queries) ListEventSubscriptionEventHistory(ctx context.Context, arg Lis
 }
 
 const listHeldEvents = `-- name: ListHeldEvents :many
-SELECT e.id, e.namespace, e.event_type, e.objects, e.content, e.source_url, e.occurred_at,
+SELECT e.id, e.namespace, e.event_type, e.objects, CAST(coalesce(nullif(e.content, ''), nullif(e.summary, ''), e.title) AS TEXT) AS content, e.source_url, e.occurred_at,
   e.disposition, e.author_login, e.author_association, h.held_at,
   CAST(count(*) OVER () AS INTEGER) AS total
 FROM event_holds h JOIN events e ON e.id = h.event_id
-WHERE h.decision IS NULL ORDER BY h.held_at DESC, e.id DESC LIMIT 100
+WHERE h.decision IS NULL AND e.user_id = ?1 ORDER BY h.held_at DESC, e.id DESC LIMIT 100
 `
 
 type ListHeldEventsRow struct {
@@ -264,8 +280,8 @@ type ListHeldEventsRow struct {
 	Total             int64  `json:"total"`
 }
 
-func (q *Queries) ListHeldEvents(ctx context.Context) ([]ListHeldEventsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listHeldEvents)
+func (q *Queries) ListHeldEvents(ctx context.Context, userID string) ([]ListHeldEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listHeldEvents, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -333,13 +349,14 @@ const storeEvent = `-- name: StoreEvent :one
 INSERT INTO events (
     id, subscription_id, namespace, change_key, event_type, objects, revision, content,
     source_url, occurred_at, received_at, disposition, author_login, author_association,
-    trusted_bot_id, title, summary, received_seq
+    trusted_bot_id, title, summary, received_seq, user_id, account_grant
 )
 VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6, ?7, '',
     ?8, ?9, ?10, 'unmatched', ?11, ?12,
-    ?13, ?14, ?15, (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL)
-) RETURNING id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, subscription_id, received_seq, title, summary
+    ?13, ?14, ?15, (SELECT coalesce(max(received_seq), 0) + 1 FROM events WHERE received_seq IS NOT NULL),
+    coalesce(nullif(CAST(?16 AS TEXT), ''), 'owner'), ?17
+) RETURNING id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, trusted_bot_id, subscription_id, received_seq, title, summary, user_id, account_grant
 `
 
 type StoreEventParams struct {
@@ -358,6 +375,8 @@ type StoreEventParams struct {
 	TrustedBotID      sql.NullString `json:"trusted_bot_id"`
 	Title             string         `json:"title"`
 	Summary           string         `json:"summary"`
+	UserID            string         `json:"user_id"`
+	AccountGrant      string         `json:"account_grant"`
 }
 
 // SQLite serializes writers. Event rows stay after their display fields expire.
@@ -378,6 +397,8 @@ func (q *Queries) StoreEvent(ctx context.Context, arg StoreEventParams) (Event, 
 		arg.TrustedBotID,
 		arg.Title,
 		arg.Summary,
+		arg.UserID,
+		arg.AccountGrant,
 	)
 	var i Event
 	err := row.Scan(
@@ -400,6 +421,8 @@ func (q *Queries) StoreEvent(ctx context.Context, arg StoreEventParams) (Event, 
 		&i.ReceivedSeq,
 		&i.Title,
 		&i.Summary,
+		&i.UserID,
+		&i.AccountGrant,
 	)
 	return i, err
 }

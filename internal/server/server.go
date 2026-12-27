@@ -176,6 +176,9 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	})
 	if cfg.AccountDB != nil {
 		api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux})
+		if cfg.PluginHost != nil {
+			mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
+		}
 		return h.accountRoutes(mux)
 	}
 	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})

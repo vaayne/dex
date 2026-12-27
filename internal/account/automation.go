@@ -53,8 +53,8 @@ func CheckAutomationRun(ctx context.Context, q *sqlc.Queries, conv sqlc.Session,
 	return grant, authorizeChatModel(ctx, q, conv.UserID, runtime, auth.Primary.Model, grant)
 }
 
-// SubmitAutomation opens a native input in this account's private Bot workspace.
-func (c *Chat) SubmitAutomation(ctx context.Context, conv sqlc.Session, input engine.Input, grant string) (*engine.Submission, error) {
+// SubmitBackground opens an authorized input in the account's private Bot workspace.
+func (c *Chat) SubmitBackground(ctx context.Context, conv sqlc.Session, input engine.Input, grant string) (*engine.Submission, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if conv.UserID != c.user {

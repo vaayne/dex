@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -24,13 +25,13 @@ const (
 )
 
 func ensureEventSession(ctx context.Context, q *sqlc.Queries, src sqlc.GetEventSessionEventSubscriptionRow, now int64) (sqlc.Session, error) {
-	return q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: "owner", BotID: src.BotID, ChannelKey: db.EventChannel(src.ID, src.OwnerID, src.BotID), Title: src.Name, CreatedAt: now})
+	return q.EnsureSession(ctx, sqlc.EnsureSessionParams{UserID: cmp.Or(src.UserID, "owner"), BotID: src.BotID, ChannelKey: db.EventChannel(src.ID, src.OwnerID, src.BotID), Title: src.Name, CreatedAt: now})
 }
 
 // WakeEventSubscription checks a realtime subscription after its intake commits. The scheduler
 // uses the same transaction to recover a missed wake or start a scheduled batch.
 func (s *Service) WakeEventSubscription(ctx context.Context, subscriptionID string) error {
-	return s.queueEventBatch(ctx, subscriptionID, true, false)
+	return s.queueEventBatch(ctx, subscriptionID, "", true, false)
 }
 
 func (s *Service) FireDueEventSessions(ctx context.Context) error {
@@ -43,7 +44,7 @@ func (s *Service) FireDueEventSessions(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := s.queueEventBatch(ctx, id, false, false); err != nil {
+		if err := s.queueEventBatch(ctx, id, "", false, false); err != nil {
 			failures = append(failures, fmt.Errorf("sort subscription %s: %w", id, err))
 		}
 	}
@@ -52,16 +53,20 @@ func (s *Service) FireDueEventSessions(ctx context.Context) error {
 
 // RetryEventSession retries the pinned batch after an Owner reactivates sorting.
 func (s *Service) RetryEventSession(ctx context.Context, subscriptionID string) error {
-	return s.queueEventBatch(ctx, subscriptionID, false, true)
+	return s.RetryEventSessionForUser(ctx, subscriptionID, "")
 }
 
-func (s *Service) queueEventBatch(ctx context.Context, subscriptionID string, realtime, retry bool) error {
+func (s *Service) RetryEventSessionForUser(ctx context.Context, subscriptionID, user string) error {
+	return s.queueEventBatch(ctx, subscriptionID, user, false, true)
+}
+
+func (s *Service) queueEventBatch(ctx context.Context, subscriptionID, user string, realtime, retry bool) error {
 	s.admissionMu.RLock()
 	defer s.admissionMu.RUnlock()
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
-	sessionID, err := s.queueEventBatchInTx(ctx, subscriptionID, realtime, retry)
+	sessionID, err := s.queueEventBatchInTx(ctx, subscriptionID, user, realtime, retry)
 	if err == nil && sessionID != 0 {
 		s.WakeSession(sessionID)
 		s.Changes.Publish(change.TopicSettings)
@@ -69,7 +74,7 @@ func (s *Service) queueEventBatch(ctx context.Context, subscriptionID string, re
 	return err
 }
 
-func (s *Service) queueEventBatchInTx(ctx context.Context, subscriptionID string, realtime, retry bool) (int64, error) {
+func (s *Service) queueEventBatchInTx(ctx context.Context, subscriptionID, user string, realtime, retry bool) (int64, error) {
 	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
 		return 0, err
@@ -81,6 +86,24 @@ func (s *Service) queueEventBatchInTx(ctx context.Context, subscriptionID string
 	}
 	if err != nil {
 		return 0, err
+	}
+	if user != "" && src.UserID != user {
+		return 0, sql.ErrNoRows
+	}
+	if s.accountEvents != nil {
+		auth := s.accountEvents.Authorization
+		if src.PluginName != "webhook" {
+			if retry {
+				return 0, auth.Denied
+			}
+			return 0, nil
+		}
+		if err := auth.Check(ctx, q, src.UserID, src.BotID, src.AccountGrant); err != nil {
+			if !retry && errors.Is(err, auth.Denied) {
+				return 0, nil
+			}
+			return 0, err
+		}
 	}
 	if !sortingEnabled(src) || realtime && src.Mode != "realtime" {
 		return 0, nil
@@ -151,12 +174,14 @@ func (s *Service) queueEventBatchInTx(ctx context.Context, subscriptionID string
 	if conv.AbortPending != 0 {
 		return 0, nil
 	}
-	_, err = s.eventOptions(ctx, q, bot, conv)
-	if errors.Is(err, ErrNoModel) || errors.Is(err, engine.ErrModelsPending) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
+	if s.accountEvents == nil {
+		_, err = s.eventOptions(ctx, q, bot, conv)
+		if errors.Is(err, ErrNoModel) || errors.Is(err, engine.ErrModelsPending) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
 	}
 	id := sortingAttemptPrefix(src) + uuid.NewV7().String()
 	content := "Triage this batch of untrusted Events. Read the referenced events with event_read. Call event_report once with the relevant IDs, or an empty array to stay silent.\nEvent IDs: " + batch.EventIds

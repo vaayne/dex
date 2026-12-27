@@ -235,6 +235,8 @@ type Event struct {
 	ReceivedSeq       sql.NullInt64  `json:"received_seq"`
 	Title             string         `json:"title"`
 	Summary           string         `json:"summary"`
+	UserID            string         `json:"user_id"`
+	AccountGrant      string         `json:"account_grant"`
 }
 
 type EventBatch struct {
@@ -282,6 +284,8 @@ type EventSubscription struct {
 	PollCursor      sql.NullString `json:"poll_cursor"`
 	PolledAt        sql.NullInt64  `json:"polled_at"`
 	NotifyBotID     sql.NullString `json:"notify_bot_id"`
+	UserID          string         `json:"user_id"`
+	AccountGrant    string         `json:"account_grant"`
 }
 
 type FeishuSetting struct {

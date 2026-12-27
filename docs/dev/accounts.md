@@ -203,6 +203,23 @@ and channel notification targets are blocked. Existing schedules keep their
 settings and history on upgrade. Save an existing Automation to authorize
 its future scheduled runs.
 
+Event subscriptions, deliveries, credentials, preferences and Held Events
+belong to the initiating account. The embedded webhook accepts signed
+deliveries for that account. Realtime and scheduled processing use the
+account's Event Session and authorized Bot model. A successful report adds
+the selected Events to that account's Held Events. Attaching an Event adds
+it to an open Task in the same account.
+
+The subscription records the Bot and Provider grants. A replacement grant
+does not authorize an old batch or Held Event decision. Save the settings
+again to accept new deliveries. The account can still read its existing
+deliveries and Event Session.
+
+Account mode loads only the embedded webhook package for Event execution.
+The original account can still read its stored RSS archive. Poll previews
+require a poll handler. Archive refresh and retry require an isolated poll
+runtime.
+
 Account mode denies Dream and Operation routes and keeps their workers off.
 
 ## Recovery

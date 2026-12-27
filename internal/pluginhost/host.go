@@ -56,6 +56,7 @@ type Service struct {
 	db                     *sql.DB
 	q                      *sqlc.Queries
 	events                 *event.Service
+	accountEvents          *event.AccountAuthorization
 	vault                  *vault.Store
 	sandbox                *codemode.Sandbox
 	inspectSandbox         *codemode.Sandbox
@@ -350,7 +351,11 @@ func (s *Service) readSubscriptionState(ctx context.Context, id string) (subscri
 }
 
 func (s *Service) subscriptionState(ctx context.Context, id string) (subscriptionState, error) {
-	row, err := s.q.GetEventSubscriptionState(ctx, id)
+	lookup := s.q.GetEventSubscriptionState
+	if s.accountEvents != nil {
+		lookup = s.q.GetAccountWebhookSubscriptionState
+	}
+	row, err := lookup(ctx, id)
 	if err != nil {
 		return subscriptionState{}, err
 	}

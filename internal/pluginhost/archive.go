@@ -136,12 +136,15 @@ func (s *Service) QueryEventArchive(ctx context.Context, req api.QueryEventArchi
 	if b == nil || b.Offset < 0 {
 		return nil, invalid("invalid archive request")
 	}
-	row, err := s.q.GetEventSubscription(ctx, req.SubscriptionId)
+	row, err := s.userSubscription(ctx, s.q, req.SubscriptionId)
 	if err != nil {
 		return nil, err
 	}
-	if row.PluginName != "rss" || s.builtins["rss"] == nil {
+	if row.PluginName != "rss" || s.accountEvents == nil && s.builtins["rss"] == nil {
 		return nil, invalid("archive unavailable")
+	}
+	if s.accountEvents != nil && b.Action != api.QueryEventArchiveJSONBodyActionList && b.Action != api.QueryEventArchiveJSONBodyActionRead {
+		return nil, s.accountEvents.Denied
 	}
 	out := api.QueryEventArchive200JSONResponse{}
 	switch b.Action {

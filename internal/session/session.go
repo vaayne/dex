@@ -166,6 +166,7 @@ type Service struct {
 	tasks             *tasksvc.Service
 	accountTasks      *AccountTaskExecution
 	accountAutomation *AccountAutomationExecution
+	accountEvents     *AccountEventExecution
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
@@ -918,6 +919,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		if p.Source == db.SourceAutomation && s.accountAutomation != nil {
 			return s.admitAccountAutomation(parent, p)
 		}
+		if p.Source == db.SourceEvent && s.accountEvents != nil {
+			return s.admitAccountEvent(parent, p)
+		}
 		return s.admitAccountTask(parent, p)
 	}
 	ctx, cancel := context.WithTimeout(parent, cmp.Or(s.admissionTimeout, 90*time.Second))
@@ -1393,7 +1397,7 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 		return err
 	}
 	if result.eventBatch {
-		s.Changes.Publish(change.TopicSettings)
+		s.Changes.PublishFor(result.eventUser, change.TopicSettings, change.TopicBoard)
 	}
 	if result.automation {
 		s.Changes.PublishFor(result.automationUser, change.TopicAutomations)

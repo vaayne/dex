@@ -36,7 +36,7 @@ SELECT runtime_id FROM bot_workspaces WHERE user_id = @user_id AND bot_id = @bot
 -- name: AccountTranscriptSession :one
 SELECT s.* FROM sessions s
 WHERE s.id = @session_id AND s.user_id = @user_id AND s.bot_id = @bot_id
-  AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%')
+  AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%' OR s.channel_key LIKE 'event:%')
   AND NOT EXISTS (SELECT 1 FROM submissions x WHERE x.session_id = s.id AND x.source = 'dream');
 
 -- name: ListAccountTaskStopPendingSessions :many
