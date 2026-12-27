@@ -137,6 +137,8 @@ type Config struct {
 	ChatClient func(ctx context.Context, runtimeID string, model ModelRef, grant string) *http.Client
 	// ChatFallback returns only the backup model selected when the input was admitted.
 	ChatFallback func(grant string) ModelRef
+	// AccountTools provides only the tools authorized for the account chat engine.
+	AccountTools func(runtimeID string) []*Extension
 	MCPServers   *MCPStore
 	// BotExists prevents a stale native reference from reopening deleted Bot state.
 	BotExists func(context.Context, string) (bool, error)

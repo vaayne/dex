@@ -171,6 +171,28 @@ type promptArgs struct {
 
 // PromptTools gives a Session access to its user's saved Prompts.
 func (s *Service) PromptTools(botID string, cli engine.CLITools) *engine.Extension {
+	return s.promptTools(func(tool engine.ContextJSONTool, readOnly bool) *durable.ToolRegistration {
+		return tool.CLINative(botID, cli, readOnly)
+	}, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
+		caller, source, err := session.ToolSource(ctx, q, call)
+		if err != nil {
+			return "", err
+		}
+		return caller.UserID, session.CheckToolWrite(ctx, q, caller, source)
+	})
+}
+
+// AccountPromptTools authorizes a native tool in the Prompt transaction.
+func (s *Service) AccountPromptTools(runtimeID string, authorize func(context.Context, *sqlc.Queries, engine.TaskContext) (string, error)) *engine.Extension {
+	return s.promptTools(func(tool engine.ContextJSONTool, _ bool) *durable.ToolRegistration {
+		return tool.AccountNative(runtimeID)
+	}, authorize)
+}
+
+func (s *Service) promptTools(
+	bind func(engine.ContextJSONTool, bool) *durable.ToolRegistration,
+	authorize func(context.Context, *sqlc.Queries, engine.TaskContext) (string, error),
+) *engine.Extension {
 	str := map[string]any{"type": "string", "minLength": 1}
 	add := func(action, description string, readOnly bool, required []string, fields map[string]any,
 		run func(context.Context, promptOwner, promptArgs) (any, error),
@@ -179,17 +201,14 @@ func (s *Service) PromptTools(botID string, cli engine.CLITools) *engine.Extensi
 		tool := engine.NewContextJSONTool("prompt_"+action, description, engine.ObjectSchema(required, fields), true,
 			func(ctx context.Context, call engine.TaskContext, args promptArgs) (any, error) {
 				return run(ctx, func(ctx context.Context, q *sqlc.Queries) (string, error) {
-					caller, source, err := session.ToolSource(ctx, q, call)
-					if err != nil {
-						return "", err
-					}
-					return caller.UserID, session.CheckToolWrite(ctx, q, caller, source)
+					return authorize(ctx, q, call)
 				}, args)
-			}).CLINative(botID, cli, readOnly)
+			})
+		registered := bind(tool, readOnly)
 		if !readOnly {
-			tool.Replay = durable.ReplayUnsafe
+			registered.Replay = durable.ReplayUnsafe
 		}
-		return tool
+		return registered
 	}
 	return &engine.Extension{Name: "prompts", Tools: []*durable.ToolRegistration{
 		add("list", "List saved Prompt IDs and command names.", true, nil, nil,

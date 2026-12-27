@@ -129,11 +129,12 @@ The original account uses the original data directory and Bot IDs.
 Other accounts use `users/<user-id>` below that directory. The Engine
 opens `agents/<runtime-id>/state.sqlite` and `agents/<runtime-id>/workspace/uploads`
 relative to the account directory. The account chat engine installs Memory
-tools and a reader for uploaded files. The account HTTP Prompt library
-uses the shared settings service. Prompt tools use that service when the
-standard engine installs them. AccountMode chat does not register Prompt
-or Task tools. The Web client uses the same Bot ID for all users. The
-server resolves each runtime ID from the signed-in user.
+tools, Prompt tools, and a reader for uploaded files. HTTP and chat access
+the same personal Prompt library through the settings service. The Prompt
+transaction checks the grants of the original input and the model that
+issued the call. Task tools still require an account-aware delivery worker.
+The Web client uses the same Bot ID for all users. The server resolves each
+runtime ID from the signed-in user.
 
 The shared Task service scopes list and lookup by user before it reads
 entries or changes a Task. When installed, Task tools use the initiating

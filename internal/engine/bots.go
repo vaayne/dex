@@ -453,6 +453,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return nil, err
 		}
 		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir), a.accountChatGrant(botID, store)}
+		if a.config.AccountTools != nil {
+			extensions = append(extensions, a.config.AccountTools(botID)...)
+		}
 		for _, ext := range extensions {
 			if err := registry.Install(ext); err != nil {
 				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))

@@ -97,7 +97,7 @@ INSERT INTO providers(id,name,api,models,base_url,created_at,shareable,owner_id)
 			t.Fatal(err)
 		}
 	}
-	chat, err := openChat(conn, root, "member", upstream.Client().Transport)
+	chat, err := openChat(conn, root, "member", upstream.Client().Transport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

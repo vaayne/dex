@@ -32,7 +32,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	sessions := account.NewChats(conn, root)
+	sessions := account.NewChats(conn, root, nil, nil)
 	defer sessions.Close(ctx)
 	srv := httptest.NewServer(server.New(server.Config{AccountDB: conn, AccountChat: sessions.For, Token: "legacy"}))
 	defer srv.Close()

@@ -14,6 +14,7 @@ import (
 
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/settings"
 	"github.com/vaayne/dex/internal/upload"
 )
 
@@ -27,10 +28,10 @@ type Chat struct {
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
-	return openChat(conn, root, user, providerHTTP)
+	return openChat(conn, root, user, providerHTTP, nil)
 }
 
-func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Chat, error) {
+func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service) (*Chat, error) {
 	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
 		return nil, ErrDenied
 	}
@@ -39,6 +40,9 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Ch
 		dir = filepath.Join(root, "users", user)
 	}
 	q := sqlc.New(conn)
+	if prefs == nil {
+		prefs = settings.New(conn, nil, nil, nil)
+	}
 	bots, err := engine.New(engine.Config{DataDir: dir, Home: filepath.Join(dir, "home"), BaseEnv: map[string]string{},
 		ChatClient: func(ctx context.Context, runtime string, model engine.ModelRef, grant string) *http.Client {
 			var auth chatAuthorization
@@ -58,6 +62,11 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Ch
 				}
 			}
 			return nil
+		},
+		AccountTools: func(runtime string) []*engine.Extension {
+			return []*engine.Extension{prefs.AccountPromptTools(runtime, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
+				return accountToolUser(ctx, q, user, call)
+			})}
 		},
 		ChatFallback: func(grant string) engine.ModelRef {
 			var auth chatAuthorization
@@ -99,6 +108,38 @@ type chatModelGrant struct {
 type chatAuthorization struct {
 	Primary  chatModelGrant
 	Fallback chatModelGrant
+}
+
+func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
+	s, err := q.RuntimeSession(ctx, sqlc.RuntimeSessionParams{
+		RuntimeID: call.BotID, ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
+	})
+	if err != nil {
+		return "", err
+	}
+	if s.UserID != user || s.ChannelKey != "main" || s.AbortPending != 0 {
+		return "", ErrDenied
+	}
+	var grant chatAuthorization
+	if err := json.Unmarshal([]byte(call.AccountGrant), &grant); err != nil {
+		return "", ErrDenied
+	}
+	primary := providerTransport{q: q, user: user, runtimeID: call.BotID, model: grant.Primary.Model, grant: grant.Primary.Version}
+	source := primary
+	switch call.AccountModel {
+	case grant.Primary.Model:
+	case grant.Fallback.Model:
+		if grant.Fallback.Version == "" {
+			return "", ErrDenied
+		}
+		source = providerTransport{q: q, user: user, runtimeID: call.BotID, model: grant.Fallback.Model, grant: grant.Fallback.Version, primary: &primary}
+	default:
+		return "", ErrDenied
+	}
+	if _, err := source.authorize(ctx); err != nil {
+		return "", err
+	}
+	return user, nil
 }
 
 func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engine.ModelRef, attachments ...engine.Attachment) (*engine.Submission, error) {
@@ -191,14 +232,19 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 
 // Chats holds exactly one engine per account for the lifetime of the server.
 type Chats struct {
-	mu     sync.Mutex
-	db     *sql.DB
-	root   string
-	active map[string]*Chat
+	mu        sync.Mutex
+	db        *sql.DB
+	root      string
+	active    map[string]*Chat
+	transport http.RoundTripper
+	prefs     *settings.Service
 }
 
-func NewChats(db *sql.DB, root string) *Chats {
-	return &Chats{db: db, root: root, active: make(map[string]*Chat)}
+func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
+	if transport == nil {
+		transport = providerHTTP
+	}
+	return &Chats{db: db, root: root, active: make(map[string]*Chat), transport: transport, prefs: prefs}
 }
 
 func (c *Chats) For(user string) (*Chat, error) {
@@ -210,7 +256,7 @@ func (c *Chats) For(user string) (*Chat, error) {
 	if chat := c.active[user]; chat != nil {
 		return chat, nil
 	}
-	chat, err := OpenChat(c.db, c.root, user)
+	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs)
 	if err != nil {
 		return nil, err
 	}

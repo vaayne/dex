@@ -17,6 +17,8 @@ type TaskContext struct {
 	BotID           string
 	ConversationID  int64
 	SourceRequestID string
+	AccountGrant    string
+	AccountModel    ModelRef
 	RunInputIDs     []string
 	Key             string
 }
@@ -129,6 +131,65 @@ func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
 			return toolCall(ctx, api, botID)
 		}
 		return sourceContext(ctx, api, botID)
+	})
+}
+
+// AccountNative binds a tool to the original input's persisted account grant.
+func (t ContextJSONTool) AccountNative(botID string) *durable.ToolRegistration {
+	return t.native(func(ctx context.Context, api durable.ToolExecutionApi) (TaskContext, error) {
+		call, err := sourceContext(ctx, api, botID)
+		if err != nil {
+			return TaskContext{}, err
+		}
+		_, err = api.Commit(ctx, func(tx durable.Tx) (any, error) {
+			sub, err := tx.SubmissionByRequest(api.ConversationId(), call.SourceRequestID)
+			if err != nil {
+				return nil, err
+			}
+			if sub == nil || sub.ConversationId != api.ConversationId() || sub.Entry == nil {
+				return nil, errChatGrant
+			}
+			entry, err := tx.Entry(*sub.Entry)
+			if err != nil {
+				return nil, err
+			}
+			if entry == nil || entry.ConversationId != api.ConversationId() || !isDexInputEntry(entry.Kind) {
+				return nil, errChatGrant
+			}
+			m := metadata(entry.Data)
+			if m.RequestID != call.SourceRequestID || m.ChatGrant == "" {
+				return nil, errChatGrant
+			}
+			task, err := tx.Task(api.TaskId())
+			if err != nil {
+				return nil, err
+			}
+			if task == nil || task.ConversationId != api.ConversationId() || task.AbortRequested {
+				return nil, errChatGrant
+			}
+			input, err := durable.FromJsonValue[harness.ToolTaskInput](task.Input)
+			if err != nil || input.Kind != harness.ToolTaskModel || input.CallId != api.CallId() {
+				return nil, errChatGrant
+			}
+			answer, err := tx.Entry(input.Assistant)
+			if err != nil {
+				return nil, err
+			}
+			if answer == nil || answer.ConversationId != api.ConversationId() || len(answer.Model) != 1 {
+				return nil, errChatGrant
+			}
+			model, ok := answer.Model[0].(ai.AssistantMessage)
+			if !ok {
+				return nil, errChatGrant
+			}
+			call.AccountGrant = m.ChatGrant
+			call.AccountModel = ModelRef{Provider: model.Provider, ModelID: model.Model}
+			return nil, nil
+		})
+		if err != nil {
+			return TaskContext{}, err
+		}
+		return call, nil
 	})
 }
 

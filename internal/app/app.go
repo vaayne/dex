@@ -56,10 +56,12 @@ const DefaultBotID = "default"
 type Config struct {
 	// AccountMode is internal until all execution paths are isolated.
 	AccountMode bool
-	ListenAddr  netip.AddrPort
-	DataDir     string
-	Home        string
-	ToolEnv     map[string]string
+	// AccountProviderTransport connects account tests to a local model endpoint.
+	AccountProviderTransport http.RoundTripper
+	ListenAddr               netip.AddrPort
+	DataDir                  string
+	Home                     string
+	ToolEnv                  map[string]string
 	// LoginEnv captures the login shell environment for tools, started from ToolEnv; nil keeps
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
@@ -168,9 +170,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 	if cfg.AccountMode && legacy.Valid && !legacy.Bool {
-		chats := account.NewChats(conn, cfg.DataDir)
+		prefs := settings.New(conn, nil, nil, nil)
+		chats := account.NewChats(conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		apiHandler := server.NewWithContext(runCtx, server.Config{AccountDB: conn, AccountChat: chats.For, Version: cfg.Version})
+		apiHandler := server.NewWithContext(runCtx, server.Config{AccountDB: conn, AccountChat: chats.For, Settings: prefs, Version: cfg.Version})
 		mux := http.NewServeMux()
 		mux.Handle("/api/", apiHandler)
 		if cfg.WebHandler != nil {

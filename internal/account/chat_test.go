@@ -90,7 +90,7 @@ func TestUserSharesBotWithoutSharingConversation(t *testing.T) {
 		for i, user := range users {
 			t.Run(user, func(t *testing.T) {
 				t.Parallel()
-				chat, err := openChat(conn, root, user, srv.Client().Transport)
+				chat, err := openChat(conn, root, user, srv.Client().Transport, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -125,7 +125,7 @@ func TestUserSharesBotWithoutSharingConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, user := range users {
-		chat, err := openChat(conn, root, user, srv.Client().Transport)
+		chat, err := openChat(conn, root, user, srv.Client().Transport, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

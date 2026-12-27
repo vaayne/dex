@@ -307,12 +307,20 @@ func (d *dex) watch(t *testing.T, sessionID int64) *watcher {
 
 func (d *dex) watchPath(t *testing.T, path string) *watcher {
 	t.Helper()
+	return watchSessionPath(t, d.srv, path, "")
+}
+
+func watchSessionPath(t *testing.T, srv *httptest.Server, path, token string) *watcher {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.srv.URL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := d.srv.Client().Do(req) //nolint:bodyclose // the reader goroutine closes it
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := srv.Client().Do(req) //nolint:bodyclose // the reader goroutine closes it
 	if err != nil {
 		t.Fatal(err)
 	}
