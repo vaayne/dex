@@ -546,7 +546,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			resultErr = errors.Join(resultErr, store.Close(context.WithoutCancel(ctx)))
 		}
 	}()
-	builtins = append(builtins, automationReportPrompt(store))
+	builtins = append(builtins, inputRequestPolicy(store))
 	app.Optional = append(slices.Clone(app.Optional), a.cliExtension(botID, store))
 	extensions, plugins, err := app.install(registry, builtins)
 	if err != nil {

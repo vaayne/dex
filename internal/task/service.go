@@ -31,7 +31,7 @@ func Content(content string) (string, error) {
 
 // Service stores Tasks in the control database.
 type Service struct {
-	ValidateSession func(context.Context, string, SessionSettings) (string, error)
+	ValidateSession func(context.Context, string, SessionSettings, bool) (string, error)
 	db              *sql.DB
 	q               *sqlc.Queries
 	wake            func(sessionID int64)

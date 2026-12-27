@@ -107,6 +107,13 @@ func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request
 	return m.StreamSimple(ctx, model, request, options...).Result()
 }
 
+// GetModel has no input context. Carry the required model from BeforeRequest
+// to the stream boundary only. Never send this marker to a provider.
+type requiredModel struct {
+	ai.UserMessage
+	model ModelRef
+}
+
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
 	if len(request.Messages) == 1 {
 		if ticket, ok := request.Messages[0].(*cliTicket); ok {
@@ -119,6 +126,20 @@ func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request a
 	}
 	if isCLIModel(model) {
 		return rejectCLIRequest(model)
+	}
+	if len(request.Messages) > 0 {
+		if required, ok := request.Messages[0].(*requiredModel); ok {
+			want := required.model
+			if model == nil || model.ProviderID() != want.Provider || model.ID != want.ModelID {
+				out := ai.NewAssistantMessageEventStream()
+				msg := &ai.AssistantMessage{Provider: want.Provider, Model: want.ModelID, StopReason: ai.StopReasonError, ErrorMessage: "Required Task model is unavailable", Timestamp: time.Now().UnixMilli()}
+				_ = out.Push(ai.ErrorEvent{Reason: ai.StopReasonError, Error: msg})
+				out.End(msg)
+				return out
+			}
+			request.Messages = apiHistory(request.Messages[1:])
+			return m.Models.StreamSimple(ctx, model, request, options...)
+		}
 	}
 	request.Messages = apiHistory(request.Messages)
 	fbRef := m.fallback(ctx)

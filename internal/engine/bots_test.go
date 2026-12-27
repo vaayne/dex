@@ -454,3 +454,17 @@ func TestUserMaintenanceBlocksTranscriptRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestUserRequiresMissingTaskModelAtAdmission(t *testing.T) {
+	t.Parallel()
+	bots := coreEngine(t, Config{FallbackModel: func(context.Context, string) ModelRef { return coreOptions("think").Model }})
+	ref := coreCreate(t, bots, "default", coreOptions("think"))
+	input := Input{Options: coreOptions("removed"), RequestID: "assigned", Content: "start", Kind: "task_wake", TaskDelivery: true, RequireModel: true}
+	input.ThinkingLevel = "high"
+	if _, err := bots.Submit(t.Context(), ref, input); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "removed") {
+		t.Fatalf("missing Task model: %v", err)
+	}
+	if got := coreWait(t, coreSubmit(t, bots, ref, "normal", "hello", "removed")); got.Answer != "think off: hello" {
+		t.Fatalf("ordinary fallback: %+v", got)
+	}
+}

@@ -486,9 +486,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
 	sessions.ConfigureSessions(prefs.ResolveSession)
-	tasks.ValidateSession = func(ctx context.Context, botID string, c tasksvc.SessionSettings) (string, error) {
-		if err := prefs.CheckDeliveryModel(ctx, c.Provider, c.ModelID, c.ThinkingLevel); err != nil {
-			return "", err
+	tasks.ValidateSession = func(ctx context.Context, botID string, c tasksvc.SessionSettings, configured bool) (string, error) {
+		// Existing Sessions can use effort levels outside the Task picker.
+		if configured {
+			if err := prefs.CheckDeliveryModel(ctx, c.Provider, c.ModelID, c.ThinkingLevel); err != nil {
+				return "", err
+			}
 		}
 		runners, err := prefs.SessionRunners(ctx, botID)
 		if err != nil {
@@ -496,6 +499,15 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 		for _, r := range runners {
 			if r.ID == c.RunnerID && r.Status == "available" {
+				if r.Kind == string(runner.KindSSH) && c.Cwd == "" {
+					probe, err := prefs.TestRunner(ctx, r.ID)
+					if err != nil {
+						return "", fmt.Errorf("check SSH Runner %q: %w", r.ID, err)
+					}
+					if !probe.OK {
+						return "", fmt.Errorf("cannot connect to SSH Runner %q", r.ID)
+					}
+				}
 				return native.ResolveProjectPath(ctx, botID, c.RunnerID, c.Cwd)
 			}
 		}

@@ -792,3 +792,42 @@ func TestUserCannotStartConfiguredTaskInHistorySession(t *testing.T) {
 		t.Fatal("the history Session changed or received an input")
 	}
 }
+
+func TestUserCannotStartTaskOnDisconnectedSSHWithoutDirectory(t *testing.T) {
+	t.Parallel()
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{"name": "Delivery", "kind": "ssh", "config": map[string]string{"host": "delivery.test", "user": "dev"}}, &remote, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/settings/runners/"+remote.ID+"/test", nil, nil)
+	var task api.TaskSummary
+	body := map[string]any{"title": "Requires SSH", "assigneeBotId": "default", "status": "ready", "sessionSettings": map[string]string{"runnerId": remote.ID}}
+	d.must(t, http.MethodPost, "/api/tasks", body, &task, http.StatusCreated)
+	if err := os.Remove(ssh.SSHProgram); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"status": "in_progress"}, nil, http.StatusBadRequest)
+	body["status"] = "in_progress"
+	d.must(t, http.MethodPost, "/api/tasks", body, nil, http.StatusBadRequest)
+	if count(t, conn, "SELECT count(*) FROM task_inputs") != 0 {
+		t.Fatal("offline SSH accepted a task input")
+	}
+}
+
+func TestUserRestartsLegacyTaskWithSessionSettings(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Legacy", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
+	id := *task.ResponsibleSessionId
+	waitOneCurrentAssignedWake(t, conn, task.Id, id)
+	path := "/api/tasks/" + task.Key
+	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": "faux", "modelId": "echo", "thinkingLevel": "high"}, nil)
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &task)
+	waitOneCurrentAssignedWake(t, conn, task.Id, id)
+}

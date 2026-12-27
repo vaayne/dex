@@ -1115,6 +1115,13 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		return err
 	}
 	if input.TaskDelivery {
+		if taskWake && !input.CLI && conv.ModelID != "" {
+			settings, err := s.q.GetTaskSessionSettings(ctx, delivery.ID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			input.RequireModel = settings.Provider != "" || settings.ModelID != ""
+		}
 		if t, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: p.ID, SessionID: conv.ID}); err == nil {
 			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t)
 			if err != nil {

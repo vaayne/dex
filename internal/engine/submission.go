@@ -208,6 +208,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				input.Content = content
 			}
 			metadata := inputMetadata{RequestID: input.RequestID, Content: input.Content, HasTask: input.TaskContext != "", HasSuffix: input.ModelSuffix != "", Kind: input.Kind, Origin: input.Origin, Source: input.Source, Attachments: input.Attachments, Title: input.Title}
+			if input.RequireModel {
+				metadata.RequiredModel = &input.Model
+			}
 			if input.CLI {
 				metadata.CLI = &CLITarget{
 					Model: input.Model, CliRunnerID: input.CLIRunnerID, RunnerID: input.RunnerID, Cwd: input.Cwd,
@@ -399,7 +402,13 @@ func (a *Bots) configureAdmission(tx durable.Tx, id durable.ConversationId, inpu
 	if input.CLI {
 		return harness.Configure(tx, id, cliChange(input.Model))
 	}
-	a.clearMissingThinking(&input)
+	if input.RequireModel {
+		if a.Catalog.Models.GetModel(input.Model.Provider, input.Model.ModelID) == nil {
+			return fmt.Errorf("%w: required Task model %s/%s is unavailable", ErrInvalidInput, input.Model.Provider, input.Model.ModelID)
+		}
+	} else {
+		a.clearMissingThinking(&input)
+	}
 	change := botChange(input.Options)
 	if previousRole == EventReportToolsExtension {
 		change.Tools = harness.Cleared[harness.ToolChange]()

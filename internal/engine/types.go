@@ -86,6 +86,7 @@ type Input struct {
 	OwnerInput bool
 	// TaskDelivery marks the current responsible Session of an active Task.
 	TaskDelivery bool
+	RequireModel bool
 	// Title overrides the transcript label for an input linked to a Task.
 	Title string
 	// TaskContext is model context. It is not part of the owner's message.
@@ -98,8 +99,9 @@ type Input struct {
 	WhenBusy string
 }
 type inputMetadata struct {
-	RequestID string `json:"requestId"`
-	Content   string `json:"content"`
+	RequiredModel *ModelRef `json:"requiredModel,omitempty"`
+	RequestID     string    `json:"requestId"`
+	Content       string    `json:"content"`
 	// The field name is part of saved PiG transcripts.
 	HasTask     bool         `json:"hasTask,omitzero"`
 	HasSuffix   bool         `json:"hasSuffix,omitzero"`

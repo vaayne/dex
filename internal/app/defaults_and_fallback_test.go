@@ -113,7 +113,47 @@ func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 	})
 }
 
-func checkFallback(t *testing.T, model, failed, missing string) {
+func TestUserRequiresTaskModelOnFirstRequest(t *testing.T) {
+	t.Parallel()
+	d := flakyPrimary(t, "think")
+	conn := sessionDB(t, d)
+	var task api.TaskSummary
+	body := map[string]any{"title": "Explicit model", "assigneeBotId": "default", "status": "in_progress", "sessionSettings": map[string]string{"provider": "flaky", "modelId": "broken-primary"}}
+	d.must(t, http.MethodPost, "/api/tasks", body, &task, http.StatusCreated)
+	check := func(id int64) {
+		t.Helper()
+		waitQuiet(t, conn)
+		var status, reason string
+		if err := conn.QueryRowContext(t.Context(), "SELECT status,coalesce(reason,'') FROM submissions WHERE session_id=? AND source='task'", id).Scan(&status, &reason); err != nil {
+			t.Fatal(err)
+		}
+		if status != "unanswered" || reason == "" {
+			t.Errorf("primary failed before output: status=%q reason=%q", status, reason)
+		}
+	}
+	check(*task.ResponsibleSessionId)
+	delete(body, "sessionSettings")
+	d.must(t, http.MethodPost, "/api/tasks", body, &task, http.StatusCreated)
+	waitOneCurrentAssignedWake(t, conn, task.Id, *task.ResponsibleSessionId)
+
+	// The source can use fallback to call task_new. Its snapshot must still
+	// select the configured primary for the new Task.
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "flaky", "modelId": "broken-primary", "thinkingLevel": "off", "fallbackProvider": "faux", "fallbackModelId": "tool"}, nil)
+	answer := taskTurn(t, d, d.newSession(t).ID, `task_new {"title":"Inherited model","status":"ready","inheritSession":true}`)
+	if !strings.HasPrefix(answer, "tool: ") {
+		t.Fatalf("inherit: %s", answer)
+	}
+	var key string
+	if err := conn.QueryRowContext(t.Context(), "SELECT id FROM tasks WHERE title='Inherited model'").Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "faux", "modelId": "echo", "fallbackProvider": "faux", "fallbackModelId": "think"}, nil)
+	d.must(t, http.MethodPatch, "/api/tasks/"+key, map[string]string{"status": "in_progress"}, &task)
+	check(*task.ResponsibleSessionId)
+}
+
+func flakyPrimary(t *testing.T, model string) *dex {
+	t.Helper()
 	// Given a custom provider endpoint whose models list succeeds but completions fail with 503.
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -147,6 +187,11 @@ func checkFallback(t *testing.T, model, failed, missing string) {
 		"fallbackModelId":  model,
 	}, nil)
 
+	return d
+}
+
+func checkFallback(t *testing.T, model, failed, missing string) {
+	d := flakyPrimary(t, model)
 	// An active automation counts fallback as usable on /api/board/attention.
 	d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
 		"name":     "Health check",

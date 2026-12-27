@@ -160,6 +160,10 @@ func metadata(value any) inputMetadata {
 	m.HasTask, _ = flag.(bool)
 	suffixFlag, _ := obj.Get("hasSuffix")
 	m.HasSuffix, _ = suffixFlag.(bool)
+	if raw, ok := obj.Get("requiredModel"); ok {
+		model, _ := durable.FromJsonValue[ModelRef](raw)
+		m.RequiredModel = &model
+	}
 	raw, ok := obj.Get("cli")
 	if !ok {
 		raw, ok = obj.Get("acp")

@@ -40,7 +40,11 @@ settings on a new Session before it queues the first input. A restart checks
 and keeps the current settings of the linked Session. If a Task has
 overrides, a linked Session must have delivered this Task before. A history
 link alone cannot start delivery in another conversation.
-Moving it to In Progress starts delivery.
+An Event report on Main can create a Task with the defaults. It cannot
+inherit or override Session settings. Dex checks the SSH connection even
+when you omit the directory. If you select or inherit a model, Task delivery
+reports a failure when that model is unavailable or fails before output.
+It does not switch to the Bot's fallback model.
 
 ## Monitor dependencies
 

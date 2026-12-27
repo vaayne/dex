@@ -131,9 +131,9 @@ func TaskDeliveryTools() *Extension {
 	return ext
 }
 
-// Keep automation_report registered while a follow-up enters the queue.
-// Hide its declaration based on the input that started the active generation.
-func automationReportPrompt(store durable.Storage) *Extension {
+// Apply the policy of the input that started this generation, even after recovery.
+// Keep the original extension name for saved Sessions.
+func inputRequestPolicy(store durable.Storage) *Extension {
 	return &Extension{Name: "automation-report-prompt", Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
 			BeforeRequest: func(ctx context.Context, req harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
@@ -147,8 +147,17 @@ func automationReportPrompt(store durable.Storage) *Extension {
 				}
 				if sub != nil && sub.Entry != nil {
 					entry, err := api.Entry(ctx, *sub.Entry)
-					if err != nil || (entry != nil && metadata(entry.Data).Origin == "automation") {
+					if err != nil {
 						return nil, err
+					}
+					if entry != nil {
+						input := metadata(entry.Data)
+						if input.Origin == "automation" {
+							return nil, nil
+						}
+						if input.RequiredModel != nil {
+							req.Messages = slices.Concat([]ai.Message{&requiredModel{model: *input.RequiredModel}}, req.Messages)
+						}
 					}
 				}
 				for i, message := range req.Messages {

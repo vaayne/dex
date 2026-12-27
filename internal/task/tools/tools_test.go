@@ -15,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
@@ -272,5 +273,30 @@ func bindToolWorker(t *testing.T, conn *sql.DB, submissionID string) {
 	}
 	if err := tasksvc.BindInput(ctx, q, submissionID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUserEventReportCannotSelectTaskEnvironment(t *testing.T) {
+	t.Parallel()
+	s, conn := openTools(t)
+	ctx := t.Context()
+	// This Bot can use its local Runner for ordinary Task creation.
+	s.tasks.ValidateSession = func(ctx context.Context, _ string, settings tasksvc.SessionSettings, _ bool) (string, error) {
+		_, err := runner.ResolveRunner(ctx, s.q, settings.RunnerID)
+		return settings.Cwd, err
+	}
+	if _, err := conn.ExecContext(ctx, "UPDATE submissions SET source=? WHERE id='user'", db.SourceEventReport); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.New(ctx, toolCall("assignee", 1, "user", "plain"), TaskNewArgs{Title: "Research"}); err != nil {
+		t.Fatal(err)
+	}
+	for key, args := range map[string]TaskNewArgs{
+		"inherit":  {Title: "Research", InheritSession: true},
+		"override": {Title: "Research", SessionSettings: &tasksvc.SessionSettings{RunnerID: runner.LocalID}},
+	} {
+		if _, err := s.New(ctx, toolCall("assignee", 1, "user", key), args); !errors.Is(err, tasksvc.ErrForbidden) {
+			t.Errorf("%s: %v", key, err)
+		}
 	}
 }

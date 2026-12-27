@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vaayne/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
@@ -159,6 +160,9 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 		assignee = *a.AssigneeBotID
 	}
 	return mutate(ctx, s, c, "new", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+		if source == db.SourceEventReport && (a.InheritSession || a.SessionSettings != nil) {
+			return TaskInfo{}, fmt.Errorf("%w: an Event report cannot select Task Session settings", tasksvc.ErrForbidden)
+		}
 		settings := a.SessionSettings
 		if a.InheritSession {
 			conv, _, err := session.ToolSource(ctx, q, c)
