@@ -69,6 +69,55 @@ END;
 -- +goose StatementEnd
 
 -- +goose Down
--- Restore the matching data directory backup instead of discarding login state.
+-- An enrolled directory can only roll back by restoring a matching backup.
 CREATE TEMP TABLE reject_account_downgrade (blocked INTEGER CHECK (blocked=0)) STRICT;
-INSERT INTO reject_account_downgrade VALUES(1);
+INSERT INTO reject_account_downgrade SELECT id FROM account_enrollment;
+DROP TABLE reject_account_downgrade;
+
+DROP TRIGGER invalidate_account_login;
+DROP TRIGGER retire_token;
+DROP TRIGGER retire_token_for_member;
+DROP TRIGGER reject_legacy_token;
+DROP TRIGGER reject_legacy_start;
+DROP TABLE account_enrollment;
+DROP TABLE account_recovery;
+ALTER TABLE account_claims DROP COLUMN auth_epoch;
+ALTER TABLE user_tokens DROP COLUMN expires_at;
+ALTER TABLE user_tokens DROP COLUMN auth_epoch;
+ALTER TABLE users DROP COLUMN auth_epoch;
+
+CREATE VIEW enrolled_accounts AS
+SELECT 1 AS active WHERE EXISTS (SELECT 1 FROM user_tokens)
+    OR EXISTS (SELECT 1 FROM users WHERE id<>'owner');
+
+-- The old CLI reads this table without starting the server or running migrations.
+DELETE FROM access_token WHERE EXISTS (SELECT 1 FROM enrolled_accounts);
+-- +goose StatementBegin
+CREATE TRIGGER retire_token AFTER INSERT ON user_tokens
+BEGIN
+    DELETE FROM access_token;
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER retire_token_for_member AFTER INSERT ON users WHEN NEW.id<>'owner'
+BEGIN
+    DELETE FROM access_token;
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER reject_legacy_token BEFORE INSERT ON access_token
+WHEN EXISTS (SELECT 1 FROM enrolled_accounts)
+BEGIN
+    SELECT RAISE(ABORT,'account database requires an account-aware server');
+END;
+-- +goose StatementEnd
+
+-- The legacy server always seeds the default Bot before it accepts requests.
+-- BEFORE INSERT runs even when ON CONFLICT DO NOTHING finds the existing Bot.
+-- +goose StatementBegin
+CREATE TRIGGER reject_legacy_start BEFORE INSERT ON bots
+WHEN NEW.id='default' AND EXISTS (SELECT 1 FROM enrolled_accounts)
+BEGIN
+    SELECT RAISE(ABORT,'account database requires an account-aware server');
+END;
+-- +goose StatementEnd

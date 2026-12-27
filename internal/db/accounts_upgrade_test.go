@@ -102,6 +102,23 @@ func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
 	if err = conn.QueryRowContext(ctx, "SELECT digest FROM user_tokens WHERE user_id='m'").Scan(&member); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = p.UpTo(ctx, 20261227042504); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.ExecContext(ctx, `
+		INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('claimed','Claimed','user','claimed-bot',3);
+		INSERT INTO bots(id,name,model_provider,model_id,owner_id,created_at)
+		VALUES('claimed-bot','Claimed Bot','','','claimed',3);
+		INSERT INTO sessions(id,bot_id,user_id,channel_key,created_at)
+		VALUES(50,'claimed-bot','claimed','main',4);
+		INSERT INTO user_tokens(digest,user_id,created_at) VALUES(randomblob(32),'claimed',3);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	var claimed []byte
+	if err = conn.QueryRowContext(ctx, "SELECT digest FROM user_tokens WHERE user_id='claimed'").Scan(&claimed); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = p.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -111,5 +128,17 @@ func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
 	}
 	if owner, err := q.AuthenticateUser(ctx, make([]byte, 32)); err != nil || owner.ID != "owner" {
 		t.Fatalf("offline owner lost access: %v", err)
+	}
+	holder, err := q.AuthenticateUser(ctx, claimed)
+	if err != nil || holder.ID != "claimed" || holder.DefaultBotID != "claimed-bot" {
+		t.Fatalf("claim holder lost access or default Bot: %v", err)
+	}
+	params := sqlc.PersonalSessionParams{UserID: holder.ID, BotID: holder.DefaultBotID, ChannelKey: "main"}
+	if session, err := q.PersonalSession(ctx, params); err != nil || session.ID != 50 {
+		t.Fatalf("claim holder lost original Session: %v", err)
+	}
+	params.UserID = "owner"
+	if _, err = q.PersonalSession(ctx, params); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("member Session moved to owner: %v", err)
 	}
 }
