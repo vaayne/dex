@@ -43,21 +43,31 @@ func (g *sampleGate) leave(id string) {
 }
 
 func (h *handler) GetRunnerResources(ctx context.Context, req api.GetRunnerResourcesRequestObject) (api.GetRunnerResourcesResponseObject, error) {
-	id := req.RunnerId
+	return h.runnerResources(ctx, req.RunnerId, "")
+}
+
+func (h *handler) runnerResources(ctx context.Context, id, owner string) (api.GetRunnerResourcesResponseObject, error) {
 	unavailable := api.GetRunnerResources503JSONResponse{Error: "No current sample available."}
 	var client *outbound.Client
-	if id != runner.LocalID {
-		env, ok, err := findRunner(ctx, h, id)
-		if err != nil {
-			return nil, err
-		}
-		if !ok || env.Kind != runner.KindRunner {
-			return api.GetRunnerResourcesdefaultJSONResponse{StatusCode: http.StatusNotFound, Body: api.Error{Error: "Only Local and Machines report resources."}}, nil
+	if id != runner.LocalID || owner != "" {
+		if owner == "" {
+			env, ok, err := findRunner(ctx, h, id)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || env.Kind != runner.KindRunner {
+				return api.GetRunnerResourcesdefaultJSONResponse{StatusCode: http.StatusNotFound, Body: api.Error{Error: "Only Local and Machines report resources."}}, nil
+			}
 		}
 		if h.Runners == nil {
 			return unavailable, nil
 		}
-		client, err = h.Runners.Connection(ctx, id)
+		var err error
+		if owner != "" {
+			client, err = h.Runners.PersonalConnection(ctx, owner, id)
+		} else {
+			client, err = h.Runners.Connection(ctx, id)
+		}
 		if errors.Is(err, runner.ErrUnavailable) {
 			return unavailable, nil
 		}
@@ -96,7 +106,11 @@ func (h *handler) GetRunnerResources(ctx context.Context, req api.GetRunnerResou
 		if !ok || sample.Validate() != nil || ctx.Err() != nil {
 			return unavailable, nil
 		}
-		if client != nil {
+		if owner != "" {
+			if err := h.Runners.CheckPersonalSession(ctx, owner, id, client); err != nil {
+				return unavailable, nil
+			}
+		} else if client != nil {
 			current, err := h.Runners.Connection(ctx, id)
 			if err != nil || current != client {
 				return unavailable, nil

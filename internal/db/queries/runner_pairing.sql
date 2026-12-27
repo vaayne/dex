@@ -27,3 +27,12 @@ SELECT EXISTS (
 -- Keep the revocation time for older inputs. New unpaired inputs use the normal tool checks.
 SELECT pairing_changed_at FROM runner_pairing
 WHERE runner_id = @runner_id AND (credential_digest <> '' OR pairing_changed_at > @created_at);
+
+-- name: GetPersonalRunner :one
+SELECT r.id, r.owner_id, r.created_at, r.config, r.cleanup_required, u.auth_epoch,
+       coalesce(p.credential_digest, '') AS credential_digest
+FROM runners r JOIN users u ON u.id = r.owner_id AND u.disabled_at IS NULL
+LEFT JOIN runner_pairing p ON p.runner_id = r.id
+WHERE r.id = @runner_id AND r.kind = 'runner' AND (r.owner_id = @owner_id OR @owner_id = '')
+  AND NOT EXISTS (SELECT 1 FROM resource_grants g
+                  WHERE g.kind = 'runner' AND g.resource_id = r.id AND g.revoked_at IS NULL);

@@ -153,10 +153,18 @@ func (h *handler) machineRunnerRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	cached, err := h.openRunnerRelease(r.Context(), tag, file)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("fetch runner release asset: %v", err))
+		message := "cannot fetch runner release asset"
+		if h.AccountDB == nil {
+			message = fmt.Sprintf("fetch runner release asset: %v", err)
+		}
+		writeError(w, http.StatusBadGateway, message)
 		return
 	}
 	defer cached.Close()
+	if h.AccountDB != nil && h.Runners.Verify(r.Context(), id, token) != nil {
+		writeError(w, http.StatusUnauthorized, "the machine token is not valid")
+		return
+	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	http.ServeContent(w, r, file, time.Time{}, cached)
 }
@@ -285,6 +293,14 @@ func (h *handler) machineRoutes(mux *http.ServeMux, tunnel bool) {
 				http.NotFound(w, r)
 				return
 			}
+			if h.AccountDB != nil {
+				if h.Runners.CheckPersonalRunner(r.Context(), "", r.PathValue("id")) != nil {
+					writeError(w, http.StatusUnauthorized, "invalid machine")
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
 			selected, err := h.Runners.UsesTailcat(r.Context(), r.PathValue("id"))
 			if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, runner.ErrRunnerCredential) {
 				writeError(w, http.StatusServiceUnavailable, "cannot check machine transport")
@@ -300,7 +316,16 @@ func (h *handler) machineRoutes(mux *http.ServeMux, tunnel bool) {
 	bind("POST /machine/{id}/pair", http.HandlerFunc(h.machinePair))
 	bind("GET /machine/{id}/connect", http.HandlerFunc(h.machineConnect))
 	bind("GET /machine/{id}/release/{file}", http.HandlerFunc(h.machineRunnerRelease))
-	if h.CLIMCP != nil {
+	if h.AccountDB != nil {
+		bind("POST /machine/{id}/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			token := machineBearer(r)
+			if token == "" || h.Runners.Verify(r.Context(), r.PathValue("id"), token) != nil {
+				writeError(w, http.StatusUnauthorized, "the machine token is not valid")
+				return
+			}
+			writeError(w, http.StatusForbidden, "machine CLI tools are unavailable in account mode")
+		}))
+	} else if h.CLIMCP != nil {
 		bind("POST /machine/{id}/mcp", h.CLIMCP)
 	}
 }

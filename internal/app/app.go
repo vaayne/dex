@@ -135,6 +135,7 @@ type App struct {
 	engine         *engine.Bots
 	pluginHost     *pluginhost.Service
 	envs           *runner.Manager
+	accountRunners *runner.Runners
 	sysops         *sysops.Manager
 	handler        http.Handler
 	bots           *channelRegistry
@@ -259,14 +260,17 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			cancel()
 			return nil, errors.Join(err, conn.Close())
 		}
+		machines := runner.NewAccountRunners(conn)
 		apiHandler := server.NewWithContext(runCtx, server.Config{
 			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, AccountVault: secrets, Settings: prefs, Tasks: tasks, Sessions: sessions,
 			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
+			Runners: machines, DataDir: cfg.DataDir, ReleaseBase: cfg.ReleaseBase,
 			SkillCatalogURL: cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
 		})
 		mux := http.NewServeMux()
 		mux.Handle("/api/", apiHandler)
 		mux.Handle("/hooks/", apiHandler)
+		mux.Handle("/machine/", apiHandler)
 		mux.Handle("GET /mcp/oauth/start", apiHandler)
 		mux.Handle("GET /mcp/oauth/callback", apiHandler)
 		if cfg.WebHandler != nil {
@@ -291,6 +295,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}); err != nil {
 			cancel()
 			jobs.Close()
+			machines.Close()
 			return nil, errors.Join(err, eventHost.Close(), conn.Close())
 		}
 		if err := jobs.Every("event-sorting", time.Second, func(ctx context.Context) {
@@ -300,9 +305,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}); err != nil {
 			cancel()
 			jobs.Close()
+			machines.Close()
 			return nil, errors.Join(err, eventHost.Close(), conn.Close())
 		}
-		app := &App{dataLock: lock, db: conn, chats: chats, pluginHost: eventHost, jobs: jobs, cancel: cancel, handler: mux}
+		app := &App{dataLock: lock, db: conn, chats: chats, accountRunners: machines, pluginHost: eventHost, jobs: jobs, cancel: cancel, handler: mux}
 		app.wg.Go(func() { sessions.Run(runCtx) })
 		jobs.Start(runCtx)
 		return app, nil
@@ -866,6 +872,7 @@ func (a *App) Cancel() { a.cancel() }
 func (a *App) Close() error {
 	if a.chats != nil {
 		a.Cancel()
+		a.accountRunners.Close()
 		a.jobs.Close()
 		a.wg.Wait()
 		return errors.Join(a.chats.Close(context.Background()), a.pluginHost.Close(), a.db.Close(), workspacelock.Release(a.dataLock))

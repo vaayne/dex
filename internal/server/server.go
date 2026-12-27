@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
@@ -114,7 +115,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		})
 	}
 	mux := http.NewServeMux()
-	h := &handler{Config: cfg, Service: cfg.PluginHost}
+	h := &handler{Config: cfg, Service: cfg.PluginHost, startedAt: time.Now().UnixMilli()}
 	if cfg.BindMCPFlowCancellation != nil {
 		cfg.BindMCPFlowCancellation(h.mcpOAuth.cancelBot)
 	}
@@ -148,11 +149,11 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 			status := http.StatusInternalServerError
 			switch {
 			case errors.Is(err, settings.ErrInvalid), errors.Is(err, bot.ErrInvalid), errors.Is(err, pairing.ErrNotificationTargetUnavailable), errors.Is(err, telegram.ErrInvalid), errors.Is(err, feishu.ErrInvalid), errors.Is(err, wechat.ErrInvalid), errors.Is(err, errInvalid), errors.Is(err, automation.ErrInvalid), errors.Is(err, sysops.ErrInvalid),
-				errors.Is(err, artifact.ErrInvalidName), errors.Is(err, upload.ErrInvalidName), errors.Is(err, session.ErrQuestionInvalid), errors.Is(err, engine.ErrInvalidInput), errors.Is(err, session.ErrRejected), errors.Is(err, session.ErrProjectInvalid), errors.Is(err, session.ErrRunnerInvalid), errors.Is(err, runner.ErrNotFound), errors.Is(err, runner.ErrAmbiguous):
+				errors.Is(err, artifact.ErrInvalidName), errors.Is(err, upload.ErrInvalidName), errors.Is(err, session.ErrQuestionInvalid), errors.Is(err, engine.ErrInvalidInput), errors.Is(err, runner.ErrInvalidConfig), errors.Is(err, session.ErrRejected), errors.Is(err, session.ErrProjectInvalid), errors.Is(err, session.ErrRunnerInvalid), errors.Is(err, runner.ErrNotFound), errors.Is(err, runner.ErrAmbiguous):
 				status = http.StatusBadRequest
 			case errors.Is(err, pluginhost.ErrInvalid):
 				status = http.StatusBadRequest
-			case errors.Is(err, pluginhost.ErrConflict):
+			case errors.Is(err, pluginhost.ErrConflict), errors.Is(err, runner.ErrRunnerQuarantined), errors.Is(err, runner.ErrRunnerInUse), errors.Is(err, runner.ErrRunnerConflict):
 				status = http.StatusConflict
 			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull):
 				status = http.StatusServiceUnavailable
@@ -166,7 +167,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 				status = http.StatusServiceUnavailable
 			case errors.Is(err, account.ErrDenied), errors.Is(err, session.ErrCLIAction), errors.Is(err, tasksvc.ErrForbidden):
 				status = http.StatusForbidden
-			case os.IsNotExist(err), errors.Is(err, os.ErrNotExist), errors.Is(err, sql.ErrNoRows), errors.Is(err, bot.ErrNotFound), errors.Is(err, settings.ErrNotFound), errors.Is(err, session.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, upload.ErrNotFound), errors.Is(err, artifact.ErrNotFound), errors.Is(err, db.ErrBotMissing), errors.Is(err, engine.ErrItemNotFound), errors.Is(err, engine.ErrNoCLIProvider):
+			case errors.Is(err, runner.ErrRunnerCredential), os.IsNotExist(err), errors.Is(err, os.ErrNotExist), errors.Is(err, sql.ErrNoRows), errors.Is(err, bot.ErrNotFound), errors.Is(err, settings.ErrNotFound), errors.Is(err, session.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, upload.ErrNotFound), errors.Is(err, artifact.ErrNotFound), errors.Is(err, db.ErrBotMissing), errors.Is(err, engine.ErrItemNotFound), errors.Is(err, engine.ErrNoCLIProvider):
 				status = http.StatusNotFound
 			case errors.Is(err, settings.ErrConflict), errors.Is(err, telegram.ErrCredentialInUse), errors.Is(err, feishu.ErrCredentialInUse), errors.Is(err, wechat.ErrCredentialInUse), errors.Is(err, session.ErrMessageID), errors.Is(err, session.ErrResetID), errors.Is(err, session.ErrOperationID), errors.Is(err, session.ErrNoModel), errors.Is(err, session.ErrMaintenanceBusy), errors.Is(err, session.ErrSessionBusy), errors.Is(err, session.ErrAlreadyStarted), errors.Is(err, session.ErrQuestionClosed), errors.Is(err, session.ErrTaskConflict), errors.Is(err, session.ErrRunnerLocked), errors.Is(err, engine.ErrSandboxLoss), errors.Is(err, bot.ErrRunnerBusy), errors.Is(err, session.ErrNothingToContinue), errors.Is(err, session.ErrNothingToCompact), errors.Is(err, session.ErrCLICompact), errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrRunnerResetting), errors.Is(err, engine.ErrMaintenance), errors.Is(err, engine.ErrStaleRunTarget), errors.Is(err, engine.ErrMCPServerExists), errors.Is(err, engine.ErrSkillExists), errors.Is(err, engine.ErrDexOARNoActiveSession), errors.Is(err, engine.ErrDexOARUnsupportedControl):
 				status = http.StatusConflict
@@ -186,6 +187,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		}
 		mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
 		mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
+		h.machineRoutes(mux, false)
 		return h.accountRoutes(mux)
 	}
 	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
@@ -299,6 +301,7 @@ func writeError(w http.ResponseWriter, status int, message string) {
 }
 
 type handler struct {
+	startedAt int64
 	Config
 	*pluginhost.Service
 	samples         sampleGate

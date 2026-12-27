@@ -9,6 +9,46 @@ import (
 	"context"
 )
 
+const getPersonalRunner = `-- name: GetPersonalRunner :one
+SELECT r.id, r.owner_id, r.created_at, r.config, r.cleanup_required, u.auth_epoch,
+       coalesce(p.credential_digest, '') AS credential_digest
+FROM runners r JOIN users u ON u.id = r.owner_id AND u.disabled_at IS NULL
+LEFT JOIN runner_pairing p ON p.runner_id = r.id
+WHERE r.id = ?1 AND r.kind = 'runner' AND (r.owner_id = ?2 OR ?2 = '')
+  AND NOT EXISTS (SELECT 1 FROM resource_grants g
+                  WHERE g.kind = 'runner' AND g.resource_id = r.id AND g.revoked_at IS NULL)
+`
+
+type GetPersonalRunnerParams struct {
+	RunnerID string `json:"runner_id"`
+	OwnerID  string `json:"owner_id"`
+}
+
+type GetPersonalRunnerRow struct {
+	ID               string `json:"id"`
+	OwnerID          string `json:"owner_id"`
+	CreatedAt        int64  `json:"created_at"`
+	Config           string `json:"config"`
+	CleanupRequired  int64  `json:"cleanup_required"`
+	AuthEpoch        int64  `json:"auth_epoch"`
+	CredentialDigest string `json:"credential_digest"`
+}
+
+func (q *Queries) GetPersonalRunner(ctx context.Context, arg GetPersonalRunnerParams) (GetPersonalRunnerRow, error) {
+	row := q.db.QueryRowContext(ctx, getPersonalRunner, arg.RunnerID, arg.OwnerID)
+	var i GetPersonalRunnerRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.CreatedAt,
+		&i.Config,
+		&i.CleanupRequired,
+		&i.AuthEpoch,
+		&i.CredentialDigest,
+	)
+	return i, err
+}
+
 const getRunnerCredential = `-- name: GetRunnerCredential :one
 SELECT credential_digest FROM runner_pairing WHERE runner_id = ?
 `

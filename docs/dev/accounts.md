@@ -125,6 +125,24 @@ machine credentials. It rejects new assignments while verified cleanup
 is unavailable. A release or connection close does not prove cleanup.
 A new Bot or Provider with a reused ID needs fresh grants.
 
+Personal Outbound Machines use the existing HTTPS connection protocol.
+Only the owner can issue a code, revoke enrollment, delete the Runner or
+read its connection, resources and desktop status. Account mode rejects
+host SSH config discovery and probing. Outbound Machines do not use SSH
+host keys.
+
+A machine code and token belong to the personal Runner and the owner's
+account epoch. Legacy enrollments require a new code. Deleting a Runner,
+revoking enrollment or invalidating the owner's account closes the old
+socket. A new enrollment uses a new credential. Machine release routes
+verify the current credential. Machine CLI tools require account-scoped
+CLI execution and return 403 for a valid personal machine until it is
+available. Legacy Tailcat configurations remain outside this path.
+
+Administrators can read the control process version, start time and
+status. They cannot read host paths, logs or backup names. Host
+maintenance, update, backup, OAR setup and Preview settings return 403.
+
 Each user has one Engine with a separate catalog and Memory repository.
 The original account uses the original data directory and Bot IDs.
 Other accounts use `users/<user-id>` below that directory. The Engine

@@ -51,6 +51,26 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			return
 		case "POST /api/session/recovery-code", "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}", "PATCH /api/tasks/{taskKey}", "POST /api/tasks/{taskKey}/entries":
 		case "GET /api/settings/prompts", "POST /api/settings/prompts", "GET /api/settings/prompts/{promptId}", "PUT /api/settings/prompts/{promptId}", "DELETE /api/settings/prompts/{promptId}":
+		case "POST /machine/{id}/pair", "GET /machine/{id}/connect", "GET /machine/{id}/release/{file}", "POST /machine/{id}/mcp":
+			mux.ServeHTTP(w, r)
+			return
+		case "GET /api/system/status":
+			admin = true
+		case "POST /api/maintenance", "DELETE /api/maintenance",
+			"PUT /api/system/settings", "POST /api/system/check-update", "POST /api/system/upgrade",
+			"POST /api/system/restart", "POST /api/system/cancel", "POST /api/system/backup", "GET /api/system/logs",
+			"POST /api/settings/oar-runtimes", "POST /api/settings/oar-setup", "GET /api/settings/preview", "PUT /api/settings/preview",
+			"GET /api/settings/runners/ssh-config", "POST /api/settings/runners/probe":
+			writeError(w, http.StatusForbidden, "host operations are unavailable in account mode")
+			return
+		case "DELETE /api/settings/runners/{runnerId}", "POST /api/settings/runners/{runnerId}/test",
+			"GET /api/settings/runners/{runnerId}/resources", "GET /api/settings/runners/{runnerId}/desktop",
+			"POST /api/settings/runners/{runnerId}/forget-host-key", "POST /api/settings/runners/{runnerId}/pairing",
+			"DELETE /api/settings/runners/{runnerId}/pairing":
+			if h.Runners == nil {
+				writeError(w, http.StatusServiceUnavailable, "personal runners unavailable")
+				return
+			}
 		case "POST /hooks/events/{id}":
 			mux.ServeHTTP(w, r)
 			return
@@ -284,6 +304,9 @@ func (h *handler) RecoverAccount(ctx context.Context, req api.RecoverAccountRequ
 	if err != nil {
 		return nil, err
 	}
+	if h.Runners != nil {
+		h.Runners.DisconnectInvalidPersonalSessions(context.WithoutCancel(ctx))
+	}
 	return api.RecoverAccount200JSONResponse{Token: token, RecoveryCode: next}, nil
 }
 
@@ -357,6 +380,9 @@ func (h *handler) UpdateAccount(ctx context.Context, req api.UpdateAccountReques
 	}
 	if err != nil {
 		return nil, err
+	}
+	if h.Runners != nil {
+		h.Runners.DisconnectInvalidPersonalSessions(context.WithoutCancel(ctx))
 	}
 	h.Changes.PublishFor(req.UserId, change.TopicSettings)
 	return api.UpdateAccount204Response{}, nil
