@@ -93,14 +93,18 @@ func read(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 	mime := http.DetectContentType(head)
 	switch mime {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		if info.Size > 8*1024*1024 {
-			return durable.ToolExecutionResult{}, fmt.Errorf("image exceeds 8 MiB")
+		if info.Size > 24*1024*1024 {
+			return durable.ToolExecutionResult{}, fmt.Errorf("image exceeds 24 MiB")
 		}
 		data, err := source.Read(ctx, 0, info.Size)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
-		return imageResult(data, mime), nil
+		return prepareImage(data, mime)
+	default:
+		if strings.HasPrefix(mime, "image/") {
+			return durable.ToolExecutionResult{}, fmt.Errorf("unsupported image format %s", mime)
+		}
 	}
 	start, end := int64(0), int64(0)
 	if input.Offset != nil {
