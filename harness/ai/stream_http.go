@@ -1,12 +1,14 @@
 package ai
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"regexp"
 	"slices"
@@ -143,6 +145,7 @@ func consumeProvider(ctx context.Context, model *Model, options StreamOptions, r
 			failResponse(ctx, out, writer.message, fmt.Errorf("%s HTTP %d: %s", model.ProviderMeta.API, response.StatusCode, cmp.Or(wire.Error.Message, wire.Message, wire.Error.Code, http.StatusText(response.StatusCode))))
 			return
 		}
+		writer.contentType = response.Header.Get("Content-Type")
 		writer.emit(StartEvent{Partial: writer.snapshot()})
 		if err := consumer(response.Body, writer); err != nil {
 			failResponse(ctx, out, writer.message, err)
@@ -158,9 +161,10 @@ func consumeProvider(ctx context.Context, model *Model, options StreamOptions, r
 }
 
 type streamWriter struct {
-	ctx     context.Context
-	out     *AssistantMessageEventStream
-	message *AssistantMessage
+	contentType string
+	ctx         context.Context
+	out         *AssistantMessageEventStream
+	message     *AssistantMessage
 }
 
 func (w *streamWriter) snapshot() *AssistantMessage {
@@ -237,4 +241,36 @@ func (w *streamWriter) finish(reason StopReason) {
 		}
 	}
 	w.message.StopReason = reason
+}
+
+func streamSSE(reader io.Reader) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		scanner := bufio.NewScanner(reader)
+		scanner.Buffer(make([]byte, 4096), 4<<20)
+		var data []byte
+		for scanner.Scan() {
+			line := scanner.Bytes()
+			switch {
+			case len(line) == 0:
+				if len(data) > 0 && !yield(data, nil) {
+					return
+				}
+				data = nil
+			case bytes.HasPrefix(line, []byte("data:")):
+				if len(data) > 0 {
+					data = append(data, '\n')
+				}
+				data = append(data, bytes.TrimPrefix(line[5:], []byte(" "))...)
+				if len(data) > 4<<20 {
+					yield(nil, fmt.Errorf("provider event exceeds 4 MiB"))
+					return
+				}
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			yield(nil, err)
+		} else if len(data) > 0 {
+			yield(data, nil)
+		}
+	}
 }

@@ -113,7 +113,7 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 			case UserContentBlocks:
 				content = bedrockUserBlocks(user)
 			}
-			messages = appendAnthropic(messages, "user", content)
+			messages = appendBedrock(messages, "user", content)
 		case AssistantMessage:
 			var content []any
 			for _, item := range message.Content {
@@ -124,13 +124,13 @@ func streamBedrock(ctx context.Context, model *Model, t TranscriptContext, o Str
 					content = append(content, JSONObject{"toolUse": JSONObject{"toolUseId": item.ID, "name": item.Name, "input": item.Arguments}})
 				}
 			}
-			messages = appendAnthropic(messages, "assistant", content)
+			messages = appendBedrock(messages, "assistant", content)
 		case ToolResultMessage:
 			status := "success"
 			if message.IsError {
 				status = "error"
 			}
-			messages = appendAnthropic(messages, "user", []any{JSONObject{"toolResult": JSONObject{"toolUseId": message.ToolCallID, "content": bedrockUserBlocks(message.Content), "status": status}}})
+			messages = appendBedrock(messages, "user", []any{JSONObject{"toolResult": JSONObject{"toolUseId": message.ToolCallID, "content": bedrockUserBlocks(message.Content), "status": status}}})
 		}
 	}
 	payload["messages"] = messages
@@ -343,4 +343,45 @@ func readBedrock(ctx context.Context, model *Model, o StreamOptions, reader io.R
 			w.message.Usage = Usage{Input: usage.Input, Output: usage.Output, TotalTokens: usage.Total, CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite}
 		}
 	}
+}
+
+func anthropicThinkingBudget(level ThinkingLevel, maxTokens int) (budget int, adjustedMax int) {
+	switch level {
+	case ThinkingLevelMinimal:
+		budget = 1024
+	case ThinkingLevelLow:
+		budget = 4096
+	case ThinkingLevelMedium:
+		budget = 10000
+	case ThinkingLevelHigh:
+		budget = 24000
+	case ThinkingLevelXHigh, ThinkingLevelMax:
+		budget = 32000
+	default:
+		return 0, maxTokens
+	}
+	adjustedMax = maxTokens
+	if adjustedMax <= budget {
+		if adjustedMax > 2048 {
+			budget = adjustedMax - 1024
+		} else {
+			adjustedMax = budget + 4096
+		}
+	}
+	return budget, adjustedMax
+}
+
+func appendBedrock(messages []any, role string, content []any) []any {
+	if len(content) == 0 {
+		return messages
+	}
+	if len(messages) > 0 {
+		if prior, ok := messages[len(messages)-1].(JSONObject); ok && prior["role"] == role {
+			if existing, ok := prior["content"].([]any); ok {
+				prior["content"] = append(existing, content...)
+				return messages
+			}
+		}
+	}
+	return append(messages, JSONObject{"role": role, "content": content})
 }

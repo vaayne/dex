@@ -48,6 +48,39 @@ starting the task scheduler, `Bots` withdraws pending inputs and marks
 isolated conversations aborted, and only then calls `Resume` so unisolated
 work can run.
 
+## Provider conversion
+
+The three HTTP APIs in `harness/ai` use RelayKit v0.3.9. The harness maps
+the transcript to a Responses request once. This input supports call IDs
+and image tool results. RelayKit selects Chat Completions, Responses, or
+Anthropic Messages with `ConvertRequest`. The harness supplies model limits,
+thinking budgets, and endpoint options. The media resolver accepts inline
+images only.
+
+`Complete` and `CompleteSimple` request JSON. `Stream` and `StreamSimple`
+request SSE. The response content type selects the decoder. RelayKit
+normalizes JSON with `ConvertResponse` and stream events with
+`ConvertStreamResponseChunk` and `FinalizeStreamResponse`. The harness
+maps Chat output to native events and usage. Same-format conversions
+pass through RelayKit without a second protocol hop. A stream must supply
+a finish reason before finalization. EOF alone cannot complete a tool call.
+
+The safe tool policy rejects unsafe request conversions. Check
+`AssistantMessage.Diagnostics` for reported losses, including unsupported
+hosted tools. Responses input cannot replay signed thinking or the separate
+tool error flag. Chat output cannot carry Claude thinking signatures.
+Do not rely on signed thinking across tool turns. The harness does not
+retry with a different converter. Bedrock retains its native Converse,
+SigV4, and EventStream path. Dex owns credentials, HTTP, cancellation,
+retries, model selection, and storage.
+
+The [RelayKit license notice](https://github.com/QuantumNous/new-api/blob/5456425f98d8c64a5caedfd6e1398339c7edbc46/relaykit/README.md#许可证)
+specifies AGPL-3.0. The [module](https://github.com/QuantumNous/new-api/blob/5456425f98d8c64a5caedfd6e1398339c7edbc46/relaykit/go.mod)
+requires Go 1.25.1. The Dex module now selects moego v0.1.0-alpha.5
+(previously alpha.3) and adds lo v1.53.0. Review license obligations
+before distribution or deployment. This change leaves the Dex license
+files intact.
+
 ## Tool registration
 
 Business packages define the tool schemas, prompt sections, and handlers.

@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	filippo.io/age v1.4.0
 	github.com/MoeForge/moejs v0.1.1
+	github.com/QuantumNous/new-api/relaykit v0.3.9
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/smithy-go v1.32.1
 	github.com/coder/websocket v1.8.17
@@ -37,7 +38,7 @@ require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
-	github.com/MoeForge/moego v0.1.0-alpha.3 // indirect
+	github.com/MoeForge/moego v0.1.0-alpha.5 // indirect
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/alexbrainman/sspi v0.0.0-20250919150558-7d374ff0d59e // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
@@ -91,6 +92,7 @@ require (
 	github.com/pkg/sftp v1.13.13 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/safchain/ethtool v0.7.0 // indirect
+	github.com/samber/lo v1.53.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/sergi/go-diff v1.4.5 // indirect

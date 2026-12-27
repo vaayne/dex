@@ -141,6 +141,7 @@ type ProviderResponse struct {
 	Headers map[string]string `json:"headers"`
 }
 type StreamOptions struct {
+	complete              bool
 	APIKey                string
 	Signal                context.Context
 	Headers               ProviderHeaders
@@ -398,22 +399,23 @@ func resultWithContext(ctx context.Context, model *Model, stream *AssistantMessa
 	return msg
 }
 func (m *Models) Complete(ctx context.Context, model *Model, request Context, options ...StreamOptions) *AssistantMessage {
-	return resultWithContext(ctx, model, m.Stream(ctx, model, request, options...))
+	return resultWithContext(ctx, model, m.stream(ctx, model, request, false, true, options))
 }
 func (m *Models) CompleteSimple(ctx context.Context, model *Model, request Context, options ...StreamOptions) *AssistantMessage {
-	return resultWithContext(ctx, model, m.StreamSimple(ctx, model, request, options...))
+	return resultWithContext(ctx, model, m.stream(ctx, model, request, true, true, options))
 }
 func (m *Models) Stream(ctx context.Context, model *Model, request Context, options ...StreamOptions) *AssistantMessageEventStream {
-	return m.stream(ctx, model, request, false, options)
+	return m.stream(ctx, model, request, false, false, options)
 }
 func (m *Models) StreamSimple(ctx context.Context, model *Model, request Context, options ...StreamOptions) *AssistantMessageEventStream {
-	return m.stream(ctx, model, request, true, options)
+	return m.stream(ctx, model, request, true, false, options)
 }
-func (m *Models) stream(ctx context.Context, model *Model, request Context, simple bool, options []StreamOptions) *AssistantMessageEventStream {
+func (m *Models) stream(ctx context.Context, model *Model, request Context, simple, complete bool, options []StreamOptions) *AssistantMessageEventStream {
 	var o StreamOptions
 	if len(options) > 0 {
 		o = options[0]
 	}
+	o.complete = complete
 	o.Signal = ctx
 	if err := ctx.Err(); err != nil {
 		return failedStream(ctx, model, err)

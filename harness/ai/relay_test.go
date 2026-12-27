@@ -1,0 +1,176 @@
+package ai_test
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/vaayne/dex/harness/ai"
+)
+
+func TestUserReceivesJSONProviderResults(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		api  ai.API
+		body string
+	}{
+		{ai.APIOpenAICompletions, `{"choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`},
+		{ai.APIOpenAIResponses, `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}`},
+		{ai.APIAnthropicMessages, `{"type":"message","role":"assistant","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":2}}`},
+	} {
+		t.Run(string(tc.api), func(t *testing.T) {
+			// Given a provider that returns a complete JSON response.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, err := io.ReadAll(r.Body)
+				var body map[string]any
+				if err != nil || json.Unmarshal(raw, &body) != nil || body["model"] != "test" || body["stream"] != false || r.Header.Get("Accept") != "application/json" {
+					t.Errorf("non-stream request: %s", raw)
+				}
+				for _, want := range []string{"call-123", "find", "image/png", "YWJj", "result-123"} {
+					if !strings.Contains(string(raw), want) {
+						t.Errorf("missing %s in %s", want, raw)
+					}
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			defer srv.Close()
+			models := relayModels(t, tc.api, srv.URL)
+			// When the caller asks for a completion.
+			got := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), ai.Context{
+				Tools: []ai.ToolSchema{{Name: "find", Parameters: ai.JSONObject{"type": "object"}}},
+				Messages: []ai.Message{
+					ai.UserMessage{Content: ai.UserContentBlocks{ai.TextContent{Text: "hi"}, ai.ImageContent{MimeType: "image/png", Data: "YWJj"}}},
+					ai.AssistantMessage{Content: []ai.AssistantContentBlock{ai.ToolCall{ID: "call-123", Name: "find", Arguments: ai.JSONObject{"x": "foo"}}}},
+					ai.ToolResultMessage{ToolCallID: "call-123", ToolName: "find", IsError: true, Content: []ai.ToolResultMessageContent{ai.TextContent{Text: "result-123"}}},
+				}})
+			// Then text and usage reach the caller. The tool error flag has no wire equivalent.
+			if len(got.Diagnostics) == 0 || got.Diagnostics[len(got.Diagnostics)-1]["path"] != "isError" {
+				t.Fatalf("missing tool error diagnostic: %+v", got)
+			}
+			if got.StopReason != ai.StopReasonStop || len(got.Content) != 1 || got.Content[0] != (ai.TextContent{Text: "hello"}) || got.Usage.Input != 3 || got.Usage.Output != 2 {
+				t.Fatalf("result = %+v", got)
+			}
+		})
+	}
+}
+
+func TestUserRelayReportsLossAndRejectsTruncatedStreams(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		api  ai.API
+		body string
+		loss bool
+	}{
+		{"truncated", ai.APIOpenAIResponses, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n", false},
+		{"provider error", ai.APIOpenAICompletions, "data: {\"error\":{\"message\":\"failed\"}}\n\n", false},
+		{"hosted tool", ai.APIAnthropicMessages, `data: {"type":"message_start","message":{"id":"msg","model":"test"}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","name":"web_search","id":"srv","input":{}}}
+
+data: {"type":"content_block_stop","index":0}
+
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
+
+data: {"type":"message_stop"}
+
+`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a provider with a partial or lossy response.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			defer srv.Close()
+			models := relayModels(t, tc.api, srv.URL)
+			// When the caller consumes the stream.
+			got := models.StreamSimple(t.Context(), models.GetModel("local", "test"), ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("hi")}}}).Result()
+			// Then missing terminal events fail and unsupported tools produce diagnostics.
+			if tc.loss {
+				if len(got.Diagnostics) == 0 || got.Diagnostics[0]["code"] != "hosted_tool_unrepresentable" {
+					t.Fatalf("lost diagnostics: %+v", got)
+				}
+			} else if got.StopReason != ai.StopReasonError {
+				t.Fatalf("unsafe completion: %+v", got)
+			}
+		})
+	}
+}
+
+func TestUserRelayPreservesThinkingAndCacheUsage(t *testing.T) {
+	t.Parallel()
+	// Given a Claude response with separate cached and uncached input.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, `data: {"type":"message_start","message":{"id":"msg","model":"claude","usage":{"input_tokens":4,"cache_read_input_tokens":8,"cache_creation_input_tokens":3}}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"check"}}
+
+data: {"type":"content_block_stop","index":0}
+
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}
+
+data: {"type":"message_stop"}
+
+`)
+	}))
+	defer srv.Close()
+	models := relayModels(t, ai.APIAnthropicMessages, srv.URL)
+	// When the stream completes, the assistant retains the thinking delta and usage.
+	got := models.StreamSimple(t.Context(), models.GetModel("local", "test"), ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("hi")}}}).Result()
+	if got.StopReason != ai.StopReasonStop || len(got.Content) != 1 || got.Content[0] != (ai.ThinkingContent{Thinking: "check"}) || got.Usage.Input != 4 || got.Usage.CacheRead != 8 || got.Usage.CacheWrite != 3 || got.Usage.Output != 7 || got.Usage.TotalTokens != 22 {
+		t.Fatalf("thinking and usage = %+v", got)
+	}
+}
+
+func TestUserReceivesJSONToolCalls(t *testing.T) {
+	t.Parallel()
+	for api, body := range map[ai.API]string{
+		ai.APIOpenAICompletions: `{"choices":[{"message":{"role":"assistant","tool_calls":[{"type":"function","id":"call_1","function":{"name":"find","arguments":"{\"q\":\"ok\"}"}}]},"finish_reason":"tool_calls"}]}`,
+		ai.APIOpenAIResponses:   `{"status":"completed","output":[{"type":"function_call","name":"find","call_id":"call_1","arguments":"{\"q\":\"ok\"}"}]}`,
+		ai.APIAnthropicMessages: `{"type":"message","role":"assistant","content":[{"type":"tool_use","name":"find","id":"call_1","input":{"q":"ok"}}],"stop_reason":"tool_use"}`,
+	} {
+		t.Run(string(api), func(t *testing.T) {
+			// Given one complete provider tool call.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, body)
+			}))
+			defer srv.Close()
+			models := relayModels(t, api, srv.URL)
+			// When the server sends JSON in response to a streaming request.
+			got := models.StreamSimple(t.Context(), models.GetModel("local", "test"), ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("find")}}}).Result()
+			// Then the native tool receives the same ID, name, and arguments.
+			if got.StopReason != ai.StopReasonToolUse || len(got.Content) != 1 {
+				t.Fatalf("tool result = %+v", got)
+			}
+			call, ok := got.Content[0].(ai.ToolCall)
+			if !ok || call.ID != "call_1" || call.Name != "find" || call.Arguments["q"] != "ok" {
+				t.Fatalf("tool = %+v", got.Content)
+			}
+		})
+	}
+}
+
+func relayModels(t *testing.T, api ai.API, baseURL string) *ai.Models {
+	t.Helper()
+	streams, err := ai.NewOptionalAPIProvider(api, ai.Model{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := ai.CreateModels()
+	t.Cleanup(func() { models.Close() })
+	models.SetProvider(ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "local", BaseURL: baseURL, API: streams,
+		Models: []*ai.Model{{ID: "test", ProviderMeta: ai.ProviderMetadata{API: api}}},
+	}))
+	return models
+}
