@@ -537,8 +537,12 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 				}
 				if b.Name == "edit" && !result.IsError {
 					details, _ := result.Details.(map[string]any)
-					if patch, _ := details["patch"].(string); patch != "" {
+					if patch, hasPatch := details["patch"].(string); patch != "" {
 						item.Output = patch
+					} else if hasPatch && details["firstChangedLine"] != nil {
+						// An empty preview marks an oversized patch. Keep the original arguments in the conversation only.
+						item.Args = maps.Clone(item.Args)
+						delete(item.Args, "edits")
 					}
 				}
 				item.DurationMs = result.DurationMs

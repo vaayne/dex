@@ -229,8 +229,18 @@ function nativeDiff(args: ToolItem["args"]): DiffLine[] | null {
   return rows;
 }
 
+// Older history can include the full replacement even when the preview was omitted.
+export function editPreviewOmitted(tool: ToolItem): boolean {
+  return (
+    tool.name === "edit" &&
+    tool.status === "done" &&
+    !tool.cliKind &&
+    /^Applied \d+ edits to .+\. Large diff omitted\.$/s.test(tool.output)
+  );
+}
+
 export function toolDiff(tool: ToolItem): DiffLine[] | null {
-  if (tool.status === "error" || !isEditTool(tool)) return null;
+  if (tool.status === "error" || !isEditTool(tool) || editPreviewOmitted(tool)) return null;
 
   const input = lines(tool.output);
 

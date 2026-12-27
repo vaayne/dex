@@ -310,6 +310,10 @@ The HTTP contract is [`api/openapi.yaml`](../../api/openapi.yaml): schemas
   first line. A failed call and a session call keep their output, because the
   web shows them without a click. `GET .../sessions/{sessionId}/items/{itemId}?entry=`
   returns the full item when the user opens the step.
+- An edit preview uses separate unified diff hunks for distant changes. The
+  preview limit is 32 KiB across all hunks. When the patch exceeds the limit,
+  history shows the omission notice and excludes the replacement arguments.
+  The conversation keeps the original tool call.
 - A text-only increase sends `append`. Other item changes send `item`.
   Removal, reordering, a committed partial ID change, or a new history boundary
   sends a replacement `snapshot`. Running, foreground task target, and retry

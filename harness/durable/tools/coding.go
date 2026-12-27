@@ -178,6 +178,10 @@ func CreateWriteTool() *durable.ToolRegistration {
 	})
 }
 
+type editAt struct {
+	start, end  int
+	replacement string
+}
 type editReplacement struct {
 	Old string `json:"oldText"`
 	New string `json:"newText"`
@@ -220,10 +224,6 @@ func edit(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 		return durable.ToolExecutionResult{}, fmt.Errorf("no edits")
 	}
 	crlf := strings.Contains(original, "\r\n") && !strings.Contains(strings.ReplaceAll(original, "\r\n", ""), "\n")
-	type editAt struct {
-		start, end  int
-		replacement string
-	}
 	changes := make([]editAt, 0, len(input.Edits))
 	for _, edit := range input.Edits {
 		if crlf {
@@ -267,7 +267,7 @@ func edit(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 	if err := files.WriteFile(ctx, target, next.String()); err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
-	patch, line := editPatch(input.Path, original, next.String())
+	patch, line := editPatch(input.Path, original, next.String(), changes)
 	summary := fmt.Sprintf("Applied %d edits to %s.", len(changes), input.Path)
 	if patch == "" {
 		summary += " Large diff omitted."
@@ -284,16 +284,51 @@ func imageResult(data []byte, mime string) durable.ToolExecutionResult {
 	}}}
 }
 
-// Keep one replacement hunk. Limit the stored preview even for a single very long line.
-func editPatch(path, before, after string) (string, int) {
-	line := 1
+const editPreviewLimit = 32 << 10
+
+// Split at complete unchanged lines between edits. Offsets refer to the original file.
+func editPatch(path, before, after string, changes []editAt) (string, int) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "--- a/%s\n+++ b/%s\n", path, path)
+	first, oldLine, newLine := 0, 1, 1
+	oldStart, newStart, delta := 0, 0, 0
+	for i, change := range changes {
+		delta += len(change.replacement) - (change.end - change.start)
+		end := len(before)
+		if i+1 < len(changes) {
+			gap := before[change.end:changes[i+1].start]
+			newline := strings.IndexByte(gap, '\n')
+			if newline < 0 || !strings.Contains(gap[newline+1:], "\n") {
+				continue
+			}
+			end = change.end + newline + 1
+		}
+		oldPart, newPart := before[oldStart:end], after[newStart:end+delta]
+		if oldPart != newPart {
+			line, ok := writeEditHunk(&b, oldPart, newPart, oldLine, newLine)
+			if first == 0 {
+				first = line
+			}
+			if !ok {
+				return "", first
+			}
+		}
+		oldLine += strings.Count(oldPart, "\n")
+		newLine += strings.Count(newPart, "\n")
+		oldStart, newStart = end, end+delta
+	}
+	return b.String(), first
+}
+
+func writeEditHunk(b *strings.Builder, before, after string, oldLine, newLine int) (int, bool) {
 	for len(before) > 0 && len(after) > 0 {
 		i, j := strings.IndexByte(before, '\n'), strings.IndexByte(after, '\n')
 		if i < 0 || i != j || before[:i] != after[:j] {
 			break
 		}
 		before, after = before[i+1:], after[j+1:]
-		line++
+		oldLine++
+		newLine++
 	}
 	for len(before) > 0 && len(after) > 0 {
 		i := strings.LastIndexByte(before[:len(before)-1], '\n') + 1
@@ -303,11 +338,10 @@ func editPatch(path, before, after string) (string, int) {
 		}
 		before, after = before[:i], after[:j]
 	}
-	const limit = 32 << 10
-	if len(before)+len(after)+2*len(path) > limit {
-		return "", line
+	if b.Len()+len(before)+len(after) > editPreviewLimit {
+		return oldLine, false
 	}
-	span := func(s string) string {
+	span := func(line int, s string) string {
 		n := strings.Count(s, "\n")
 		if s != "" && !strings.HasSuffix(s, "\n") {
 			n++
@@ -317,8 +351,7 @@ func editPatch(path, before, after string) (string, int) {
 		}
 		return fmt.Sprintf("%d,%d", line, n)
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "--- a/%s\n+++ b/%s\n@@ -%s +%s @@\n", path, path, span(before), span(after))
+	fmt.Fprintf(b, "@@ -%s +%s @@\n", span(oldLine, before), span(newLine, after))
 	write := func(sign byte, s string) {
 		for part := range strings.Lines(s) {
 			b.WriteByte(sign)
@@ -330,8 +363,5 @@ func editPatch(path, before, after string) (string, int) {
 	}
 	write('-', before)
 	write('+', after)
-	if b.Len() > limit {
-		return "", line
-	}
-	return b.String(), line
+	return oldLine, b.Len() <= editPreviewLimit
 }

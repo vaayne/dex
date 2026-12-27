@@ -1282,3 +1282,21 @@ test("a lost CLI result asks for inspection and never offers a retry", async () 
   expect(html).not.toContain(">Retry</button>");
   expect(html).not.toContain("provider:");
 });
+
+test("an omitted edit shows only its notice and path in the transcript", async () => {
+  const output = "Applied 1 edits to note. Large diff omitted.";
+
+  const step = {
+    ...tool("edit", "done", output),
+    name: "edit",
+    args: { path: "note", edits: [{ oldText: "last", newText: "x".repeat(100_000) }] },
+  };
+
+  const details = renderToStaticMarkup(createElement(ToolDetails, { tool: step }));
+  const row = await render(createElement(Steps, { steps: [step] }));
+
+  expect(details.length).toBeLessThan(1024);
+  expect(details).toContain(output);
+  expect(details).not.toMatch(/aria-label="Diff"|newText|oldText/);
+  expect(row).not.toMatch(/>\+1<|>-1</);
+});

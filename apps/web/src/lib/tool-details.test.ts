@@ -234,3 +234,13 @@ test("a single CLI file edit shows the target and replacement as a diff", () => 
     { kind: "add", text: "+let after = 1;" },
   ]);
 });
+
+test("an omitted edit preview cannot be rebuilt from the stored arguments", () => {
+  const args = { path: "note", edits: [{ oldText: "last", newText: "x".repeat(100_000) }] };
+  const output = "Applied 1 edits to note. Large diff omitted.";
+
+  expect(toolDiff({ ...edit, args, output })?.map((row) => row.text.length) ?? null).toBeNull();
+  expect(
+    changes({ ...edit, args: { oldText: "old", newText: "new" }, output: "Applied 1 edits to note." }),
+  ).toEqual(["-old", "+new"]);
+});
