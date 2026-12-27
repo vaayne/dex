@@ -84,8 +84,8 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call(admin, http.MethodPut, "/api/settings/providers/another", payload, http.StatusOK, nil)
 	var owned api.Settings
 	call(admin, http.MethodGet, "/api/settings", "", http.StatusOK, &owned)
-	if len(owned.Providers) != 1 || owned.Providers[0].Id != "another" {
-		t.Fatal("provider ownership")
+	if len(owned.Providers) != 1 || owned.Providers[0].Id != "another" || owned.Providers[0].ModelCount == nil || *owned.Providers[0].ModelCount != 1 {
+		t.Fatal("wrong provider ownership or model count")
 	}
 	call(created.Token, http.MethodPost, "/api/settings/runners", `{"id":"machine","kind":"runner","name":"Machine"}`, http.StatusCreated, nil)
 	call(admin, http.MethodPut, "/api/settings/runners/machine", `{"kind":"runner","name":"Other"}`, http.StatusNotFound, nil)

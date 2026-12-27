@@ -65,7 +65,11 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 		}
 	}
 	for _, p := range rows {
-		out.Providers = append(out.Providers, providerView(settings.Provider{ID: p.ID, API: p.Api, Name: p.Name, BaseURL: p.BaseUrl, Models: strings.Split(p.Models, ","), KeySet: p.HasKey != 0}))
+		var models []string
+		if p.Models != "" {
+			models = strings.Split(p.Models, ",")
+		}
+		out.Providers = append(out.Providers, providerView(settings.Provider{ID: p.ID, API: p.Api, Name: p.Name, BaseURL: p.BaseUrl, Models: models, ModelCount: len(models), KeySet: p.HasKey != 0}))
 	}
 	return out, nil
 }

@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ModelConfig, Provider, Settings } from "../api/generated/types.gen";
 import {
   getSettingsQueryKey,
+  getHealthOptions,
   listRunnersOptions,
   setProviderMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -79,6 +80,14 @@ export function ProviderDialog({
   onClose: () => void;
 }) {
   const { notify } = useApp();
+  const accountMode = useQuery(getHealthOptions()).data?.manageUsers !== undefined;
+  const [modelNames, setModelNames] = useState(initial?.models.join(", ") ?? "");
+
+  const explicitModels = modelNames
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+
   const apis = Object.keys(settings.apis).filter((value) => value !== "oar");
   const reserved = [...settings.builtins, ...settings.providers].map((p) => p.id);
   // After a save with a listing error, the dialog stays open and edits the saved provider.
@@ -87,7 +96,17 @@ export function ProviderDialog({
 
   const [choice, setChoice] = useState<ProviderChoice | "browse-cli" | null>(firstChoice ?? null);
   const picked = choice && choice !== "browse-cli" ? choice : null;
-  const kind = initial ? (initial.api === "oar" ? "oar" : initial.api ? "custom" : "builtin") : picked?.kind;
+
+  const kind = accountMode
+    ? "custom"
+    : initial
+      ? initial.api === "oar"
+        ? "oar"
+        : initial.api
+          ? "custom"
+          : "builtin"
+      : picked?.kind;
+
   const builtin = initial?.id ?? (picked?.kind === "builtin" ? picked.id : "");
   const cli = firstChoice?.kind === "oar" ? firstChoice : null;
   const [name, setName] = useState(initial?.name ?? cli?.name ?? "");
@@ -175,7 +194,12 @@ export function ProviderDialog({
       if (problem) errors.url = problem;
     }
 
-    if (!allModels && !models.length) errors.models = "Choose at least one model, or enable all models.";
+    if (accountMode && !url.trim().startsWith("https://")) errors.url = "Enter an HTTPS URL.";
+
+    if (accountMode && !explicitModels.length) errors.models = "Enter at least one model ID.";
+
+    if (!accountMode && !allModels && !models.length)
+      errors.models = "Choose at least one model, or enable all models.";
 
     if (!isCli && !errors.models) {
       for (const [modelId, cfg] of Object.entries(modelConfigs)) {
@@ -269,7 +293,7 @@ export function ProviderDialog({
                     runnerId,
                   }
                 : customBody),
-              models: allModels ? [] : models,
+              models: accountMode ? explicitModels : allModels ? [] : models,
             },
     });
   }
@@ -312,7 +336,7 @@ export function ProviderDialog({
         ) : null
       }
     >
-      {!existing && choice ? (
+      {!accountMode && !existing && choice ? (
         <Button
           className="self-start"
           variant="ghost"
@@ -553,7 +577,17 @@ export function ProviderDialog({
                 </Field>
               )}
 
-              {kind !== "builtin" ? (
+              {accountMode ? (
+                <Field
+                  label="Model IDs"
+                  hint="Separate IDs with commas. Only these models are available."
+                  error={show("models")}
+                >
+                  {(ids) => (
+                    <Input {...ids} value={modelNames} onChange={(e) => setModelNames(e.target.value)} />
+                  )}
+                </Field>
+              ) : kind !== "builtin" ? (
                 <ProviderModels
                   input={listInput}
                   autoList={!!existing}
@@ -570,7 +604,7 @@ export function ProviderDialog({
               <button type="submit" hidden />
             </fieldset>
           </form>
-          {existing ? (
+          {existing && !accountMode ? (
             <Button
               className="self-start"
               variant="destructive"

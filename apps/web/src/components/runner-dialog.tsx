@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Box, ChevronRight, Laptop, SquareTerminal } from "lucide-react";
 import type {
   Bot,
@@ -11,6 +11,7 @@ import type {
 } from "../api/generated/types.gen";
 import {
   createRunnerMutation,
+  getHealthOptions,
   forgetRunnerHostKeyMutation,
   probeRunnerMutation,
   revokeRunnerMutation,
@@ -87,7 +88,9 @@ export function RunnerDialog({
   onClose: () => void;
 }) {
   const { notify } = useApp();
-  const [kind, setKind] = useState<RunnerKind | null>(existing?.kind ?? initialKind);
+  const accountMode = useQuery(getHealthOptions()).data?.manageUsers !== undefined;
+  const [selection, setKind] = useState<RunnerKind | null>(existing?.kind ?? initialKind);
+  const kind = accountMode ? "runner" : selection;
   const [action, setAction] = useState(initialAction);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [tried, setTried] = useState(false);
@@ -116,10 +119,10 @@ export function RunnerDialog({
   const create = useMutation({
     ...createRunnerMutation(),
     onSuccess: async (saved) => {
-      if (saved.kind === "runner") setPaired(saved);
+      if (!accountMode && saved.kind === "runner") setPaired(saved);
       await refreshRunners();
 
-      if (saved.kind === "runner") return;
+      if (!accountMode && saved.kind === "runner") return;
 
       onClose();
       notify(`Added ${saved.name}.`);
@@ -195,7 +198,9 @@ export function RunnerDialog({
         ? { name: serviceName.trim(), kind, config: tailcat ? { transport } : {} }
         : active.submitBody();
 
-    const body: RunnerInput = { ...fields, desc };
+    const body: RunnerInput = accountMode
+      ? { name: serviceName.trim(), kind: "runner", desc }
+      : { ...fields, desc };
 
     if (existing) update.mutate({ path: { runnerId: existing.id }, body });
     else create.mutate({ body: runnerId.trim() ? { ...body, id: runnerId.trim() } : body });
@@ -283,7 +288,7 @@ export function RunnerDialog({
           </Button>
         ) : kind ? (
           <>
-            {existing ? (
+            {existing && !accountMode ? (
               <Button
                 variant="ghost"
                 className="mr-auto text-red"
@@ -301,7 +306,7 @@ export function RunnerDialog({
                 ? "Saving…"
                 : existing
                   ? "Save changes"
-                  : kind === "runner"
+                  : kind === "runner" && !accountMode
                     ? "Get install command"
                     : "Add Runner"}
             </Button>
@@ -372,7 +377,11 @@ export function RunnerDialog({
         </section>
       ) : (
         <>
-          {!existing ? (
+          {accountMode ? (
+            <p className="text-sm text-muted-foreground">
+              Save a Runner for exclusive assignment. Pairing and execution are unavailable in account mode.
+            </p>
+          ) : !existing ? (
             <Button
               variant="ghost"
               size="sm"
@@ -509,7 +518,7 @@ export function RunnerDialog({
               </Field>
             )}
 
-            {!existing && kind === "runner" ? (
+            {!existing && kind === "runner" && !accountMode ? (
               <div className="space-y-2">
                 <RadioSegments
                   label="Connection"

@@ -369,7 +369,7 @@ function Session({
   const isMain = main || confirmedSession?.main === true;
 
   const health = useQuery(getHealthOptions());
-  const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
+  const memory = health.data?.dataDir ? `${health.data.dataDir}/memory` : undefined;
   const draftState = useComposerDraft(main ? undefined : sessionId);
   const draft = draftState.text;
   const setDraft = draftState.setText;
@@ -1131,16 +1131,18 @@ function Session({
             confirmedSession ? (
               <>
                 <SessionModel session={confirmedSession} settings={settings} />
-                <SessionLocation
-                  session={confirmedSession}
-                  settings={settings}
-                  triggerRef={locationTriggerRef}
-                  cwd={effectiveCwd}
-                  runnerName={runnerName(effectiveRunner)}
-                  quiet={effectiveRunner === "local" && !effectiveCwd && !isCli}
-                  open={visible && locationOpen}
-                  onOpenChange={setLocationOpen}
-                />
+                {health.data?.manageUsers === undefined ? (
+                  <SessionLocation
+                    session={confirmedSession}
+                    settings={settings}
+                    triggerRef={locationTriggerRef}
+                    cwd={effectiveCwd}
+                    runnerName={runnerName(effectiveRunner)}
+                    quiet={effectiveRunner === "local" && !effectiveCwd && !isCli}
+                    open={visible && locationOpen}
+                    onOpenChange={setLocationOpen}
+                  />
+                ) : null}
                 <ContextRing
                   usage={contextUsage}
                   botId={botId}
