@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/automation"
@@ -37,6 +38,7 @@ import (
 
 // Config holds what the handler serves.
 type Config struct {
+	AccountChat             func(string) (*account.Chat, error)
 	AccountDB               *sql.DB
 	Sessions                *session.Service
 	Automations             *automation.Service
@@ -103,7 +105,11 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	if cfg.BindMCPFlowCancellation != nil {
 		cfg.BindMCPFlowCancellation(h.mcpOAuth.cancelBot)
 	}
-	strict := api.NewStrictHandlerWithOptions(h, nil, api.StrictHTTPServerOptions{
+	var endpoints api.StrictServerInterface = h
+	if cfg.AccountDB != nil {
+		endpoints = &accountHandler{handler: h}
+	}
+	strict := api.NewStrictHandlerWithOptions(endpoints, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
 				return
@@ -142,7 +148,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 				status = http.StatusRequestEntityTooLarge
 			case errors.Is(err, engine.ErrModelsPending):
 				status = http.StatusServiceUnavailable
-			case errors.Is(err, session.ErrCLIAction), errors.Is(err, tasksvc.ErrForbidden):
+			case errors.Is(err, account.ErrDenied), errors.Is(err, session.ErrCLIAction), errors.Is(err, tasksvc.ErrForbidden):
 				status = http.StatusForbidden
 			case os.IsNotExist(err), errors.Is(err, os.ErrNotExist), errors.Is(err, sql.ErrNoRows), errors.Is(err, bot.ErrNotFound), errors.Is(err, settings.ErrNotFound), errors.Is(err, session.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, upload.ErrNotFound), errors.Is(err, artifact.ErrNotFound), errors.Is(err, db.ErrBotMissing), errors.Is(err, engine.ErrItemNotFound), errors.Is(err, engine.ErrNoCLIProvider):
 				status = http.StatusNotFound
@@ -157,10 +163,11 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 			}
 		},
 	})
-	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
 	if cfg.AccountDB != nil {
+		api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux})
 		return h.accountRoutes(mux)
 	}
+	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
 	if cfg.CLIMCP != nil {
 		mux.Handle(engine.CLIMCPPath, cfg.CLIMCP)
 	}

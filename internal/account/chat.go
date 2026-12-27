@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -49,7 +48,7 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Ch
 
 func (c *Chat) Close(ctx context.Context) error { return c.bots.Close(ctx) }
 
-func (c *Chat) History(ctx context.Context, bot string) (engine.History, error) {
+func (c *Chat) History(ctx context.Context, bot string, before int64, limit int) (engine.History, error) {
 	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
 	if err != nil {
 		return engine.History{}, err
@@ -61,7 +60,7 @@ func (c *Chat) History(ctx context.Context, bot string) (engine.History, error) 
 	if err != nil {
 		return engine.History{}, err
 	}
-	return c.bots.History(ctx, engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, math.MaxInt64, 100)
+	return c.bots.History(ctx, engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, before, limit)
 }
 
 func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engine.ModelRef) (*engine.Submission, error) {
@@ -123,4 +122,45 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 			_, err = c.q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: c.user, RuntimeID: runtime, ProviderID: model.Provider})
 			return err
 		}})
+}
+
+// Chats holds exactly one engine per account for the lifetime of the server.
+type Chats struct {
+	mu     sync.Mutex
+	db     *sql.DB
+	root   string
+	active map[string]*Chat
+}
+
+func NewChats(db *sql.DB, root string) *Chats {
+	return &Chats{db: db, root: root, active: make(map[string]*Chat)}
+}
+
+func (c *Chats) For(user string) (*Chat, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.active == nil {
+		return nil, engine.ErrClosed
+	}
+	if chat := c.active[user]; chat != nil {
+		return chat, nil
+	}
+	chat, err := OpenChat(c.db, c.root, user)
+	if err != nil {
+		return nil, err
+	}
+	c.active[user] = chat
+	return chat, nil
+}
+
+func (c *Chats) Close(ctx context.Context) error {
+	c.mu.Lock()
+	active := c.active
+	c.active = nil
+	c.mu.Unlock()
+	var errs []error
+	for _, chat := range active {
+		errs = append(errs, chat.Close(ctx))
+	}
+	return errors.Join(errs...)
 }

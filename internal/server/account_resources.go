@@ -1,0 +1,143 @@
+package server
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/settings"
+)
+
+func accountBot(b sqlc.Bot, user string) api.Bot {
+	out := api.Bot{ID: b.ID, Name: b.Name}
+	if b.OwnerID == user {
+		out.Instructions, out.MainInstructions, out.WorkInstructions = b.Instructions, b.MainInstructions, b.WorkInstructions
+		out.Provider, out.ModelID = b.ModelProvider, b.ModelID
+	}
+	return out
+}
+
+func (h *accountHandler) CreateBot(ctx context.Context, req api.CreateBotRequestObject) (api.CreateBotResponseObject, error) {
+	b := req.Body
+	if b == nil || strings.TrimSpace(b.Name) == "" || deref(b.FallbackProvider) != "" || deref(b.FallbackModelId) != "" || deref(b.Avatar) != "" || b.ThinkingLevel != nil && *b.ThinkingLevel != "" {
+		return nil, errInvalid
+	}
+	user := accountID(ctx)
+	row, err := sqlc.New(h.AccountDB).AddAccountBot(ctx, sqlc.AddAccountBotParams{ID: uuid.NewV7().String(), OwnerID: user, Name: strings.TrimSpace(b.Name), ModelProvider: deref(b.Provider), ModelID: deref(b.ModelId), Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions), CreatedAt: time.Now().UnixMilli()})
+	if err != nil {
+		return nil, err
+	}
+	return api.CreateBot201JSONResponse(accountBot(row, user)), nil
+}
+
+func nullableText(v *string) sql.NullString { return sql.NullString{String: deref(v), Valid: v != nil} }
+
+func (h *accountHandler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject) (api.UpdateBotResponseObject, error) {
+	b := req.Body
+	if b == nil || strings.TrimSpace(b.Name) == "" || deref(b.FallbackProvider) != "" || deref(b.FallbackModelId) != "" || deref(b.Avatar) != "" || b.Workdir != nil || len(b.ContextWindow) > 0 || b.ThinkingLevel != nil && *b.ThinkingLevel != "" {
+		return nil, errInvalid
+	}
+	user := accountID(ctx)
+	row, err := sqlc.New(h.AccountDB).EditAccountBot(ctx, sqlc.EditAccountBotParams{ID: req.BotId, UserID: user, Name: strings.TrimSpace(b.Name), Provider: b.Provider, Model: b.ModelId, Instructions: nullableText(b.Instructions), MainInstructions: nullableText(b.MainInstructions), WorkInstructions: nullableText(b.WorkInstructions)})
+	if err != nil {
+		return nil, err
+	}
+	return api.UpdateBot200JSONResponse(accountBot(row, user)), nil
+}
+
+func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObject) (api.GetSettingsResponseObject, error) {
+	rows, err := sqlc.New(h.AccountDB).OwnHTTPProviders(ctx, accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := api.GetSettings200JSONResponse{Providers: []api.Provider{}, ProviderGroups: []api.ProviderGroup{}, Builtins: []api.ProviderInfo{}, Apis: map[string]string{}}
+	for id, name := range settings.APIs {
+		if id != "oar" {
+			out.Apis[id] = name
+		}
+	}
+	for _, p := range rows {
+		out.Providers = append(out.Providers, providerView(settings.Provider{ID: p.ID, API: p.Api, Name: p.Name, BaseURL: p.BaseUrl, Models: strings.Split(p.Models, ","), KeySet: p.HasKey != 0}))
+	}
+	return out, nil
+}
+
+var resourceSlug = regexp.MustCompile("^[a-z0-9-]{1,40}$")
+
+func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {
+	p := req.Body
+	if p == nil || !resourceSlug.MatchString(req.ProviderId) || !slices.Contains([]string{"openai-completions", "openai-responses", "anthropic-messages"}, p.Api) || len(derefSlice(p.Models)) == 0 || p.ModelConfigs != nil || deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
+		return nil, errInvalid
+	}
+	raw := strings.TrimSpace(deref(p.BaseUrl))
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errInvalid
+	}
+	for _, model := range *p.Models {
+		if model == "" || strings.Contains(model, ",") || strings.TrimSpace(model) != model {
+			return nil, errInvalid
+		}
+	}
+	key := strings.TrimSpace(deref(p.ApiKey))
+	if strings.HasPrefix(key, "op://") {
+		return nil, errInvalid
+	}
+	row, err := sqlc.New(h.AccountDB).SaveAccountProvider(ctx, sqlc.SaveAccountProviderParams{ID: req.ProviderId, OwnerID: accountID(ctx), Name: cmp.Or(strings.TrimSpace(deref(p.Name)), req.ProviderId), Api: p.Api, BaseUrl: raw, ApiKey: key, Models: strings.Join(*p.Models, ","), CreatedAt: time.Now().UnixMilli()})
+	if err != nil {
+		return nil, err
+	}
+	return api.SetProvider200JSONResponse(providerView(settings.Provider{ID: row.ID, Name: row.Name, API: row.Api, BaseURL: row.BaseUrl, Models: *p.Models, KeySet: row.Column6 != 0, ModelCount: len(*p.Models)})), nil
+}
+
+func accountRunner(row sqlc.AccountRunnersRow) api.Runner {
+	return api.Runner{Id: row.ID, Name: row.Name, Kind: api.RunnerKindRunner, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+}
+func (h *accountHandler) ListRunners(ctx context.Context, _ api.ListRunnersRequestObject) (api.ListRunnersResponseObject, error) {
+	rows, err := sqlc.New(h.AccountDB).AccountRunners(ctx, accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := api.ListRunners200JSONResponse{Runners: []api.Runner{}}
+	for _, r := range rows {
+		out.Runners = append(out.Runners, accountRunner(r))
+	}
+	return out, nil
+}
+func validAccountRunner(r *api.RunnerInput) bool {
+	return r != nil && r.Kind == api.RunnerKindRunner && strings.TrimSpace(r.Name) != "" && r.Secret == nil && r.Config == nil
+}
+func (h *accountHandler) CreateRunner(ctx context.Context, req api.CreateRunnerRequestObject) (api.CreateRunnerResponseObject, error) {
+	r := req.Body
+	if !validAccountRunner(r) {
+		return nil, errInvalid
+	}
+	id := cmp.Or(deref(r.Id), strings.ReplaceAll(uuid.NewV7().String(), "-", ""))
+	if !resourceSlug.MatchString(id) || len(id) > 32 || id == "local" {
+		return nil, errInvalid
+	}
+	row, err := sqlc.New(h.AccountDB).AddAccountRunner(ctx, sqlc.AddAccountRunnerParams{OwnerID: accountID(ctx), ID: id, Name: strings.TrimSpace(r.Name), Description: deref(r.Description), Now: time.Now().UnixMilli()})
+	if err != nil {
+		return nil, err
+	}
+	return api.CreateRunner201JSONResponse(accountRunner(sqlc.AccountRunnersRow(row))), nil
+}
+func (h *accountHandler) UpdateRunner(ctx context.Context, req api.UpdateRunnerRequestObject) (api.UpdateRunnerResponseObject, error) {
+	r := req.Body
+	if !validAccountRunner(r) || r.Id != nil && *r.Id != req.RunnerId {
+		return nil, errInvalid
+	}
+	row, err := sqlc.New(h.AccountDB).EditAccountRunner(ctx, sqlc.EditAccountRunnerParams{UserID: accountID(ctx), ID: req.RunnerId, Name: strings.TrimSpace(r.Name), Description: nullableText(r.Description), Now: time.Now().UnixMilli()})
+	if err != nil {
+		return nil, err
+	}
+	return api.UpdateRunner200JSONResponse(accountRunner(sqlc.AccountRunnersRow(row))), nil
+}

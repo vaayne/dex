@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path"
 	"strings"
 
 	"github.com/vaayne/dex/internal/account"
@@ -14,15 +15,30 @@ import (
 type accountKey struct{}
 
 // Only explicitly scoped routes can reach the API in account mode.
-func (h *handler) accountRoutes(mux http.Handler) http.Handler {
-	limited := http.MaxBytesHandler(mux, 16<<10)
+func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
+	limited := http.MaxBytesHandler(mux, 256<<10)
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		switch r.Method + " " + r.URL.EscapedPath() {
+		if r.URL.Path != path.Clean(r.URL.Path) || r.URL.RawPath != "" {
+			writeError(w, http.StatusForbidden, "invalid account path")
+			return
+		}
+		_, pattern := mux.Handler(r)
+		admin := false
+		switch pattern {
 		case "POST /api/session":
 			limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r)
 			return
-		case "GET /api/health", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
+		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
+		case "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
+			admin = true
+		case "GET /api/settings", "GET /api/settings/runners", "POST /api/settings/runners", "PUT /api/settings/runners/{runnerId}", "PUT /api/settings/providers/{providerId}", "POST /api/bots", "PUT /api/bots/{botId}", "GET /api/bots", "GET /api/models", "GET /api/bots/{botId}", "GET /api/bots/{botId}/sessions/main",
+			"GET /api/bots/{botId}/sessions/{sessionId}", "GET /api/bots/{botId}/sessions/{sessionId}/history",
+			"PUT /api/bots/{botId}/sessions/{sessionId}/settings", "POST /api/bots/{botId}/sessions/{sessionId}/messages":
+			if h.AccountChat == nil {
+				writeError(w, http.StatusForbidden, "chat unavailable")
+				return
+			}
 		default:
 			writeError(w, http.StatusForbidden, "unavailable in account mode")
 			return
@@ -44,7 +60,7 @@ func (h *handler) accountRoutes(mux http.Handler) http.Handler {
 			writeError(w, http.StatusInternalServerError, "cannot verify account")
 			return
 		}
-		if r.URL.Path != "/api/health" && user.Role != "admin" {
+		if admin && user.Role != "admin" {
 			writeError(w, http.StatusForbidden, "admin required")
 			return
 		}
@@ -109,4 +125,46 @@ func (h *handler) SetUserGrant(ctx context.Context, req api.SetUserGrantRequestO
 		return nil, err
 	}
 	return api.SetUserGrant204Response{}, nil
+}
+
+func (h *handler) ListOwnedResources(ctx context.Context, _ api.ListOwnedResourcesRequestObject) (api.ListOwnedResourcesResponseObject, error) {
+	owner := accountID(ctx)
+	if owner == "" {
+		return api.ListOwnedResources403JSONResponse{}, nil
+	}
+	rows, err := sqlc.New(h.AccountDB).OwnedResources(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	out := api.ListOwnedResources200JSONResponse{Resources: []api.OwnedResource{}}
+	for _, r := range rows {
+		out.Resources = append(out.Resources, api.OwnedResource{Kind: r.Kind, Id: r.ID, Name: r.Name, Shareable: r.Shareable == 1})
+	}
+	return out, nil
+}
+
+func (h *handler) SetResourceSharing(ctx context.Context, req api.SetResourceSharingRequestObject) (api.SetResourceSharingResponseObject, error) {
+	owner := accountID(ctx)
+	if owner == "" || req.Body == nil {
+		return api.SetResourceSharing403JSONResponse{}, nil
+	}
+	action := "unshare"
+	if req.Body.Shareable {
+		action = "share"
+	}
+	if err := account.ChangeSharing(ctx, h.AccountDB, owner, req.Body.Kind, req.Body.Id, action); err != nil {
+		return nil, err
+	}
+	return api.SetResourceSharing204Response{}, nil
+}
+
+func (h *handler) ArchiveBot(ctx context.Context, req api.ArchiveBotRequestObject) (api.ArchiveBotResponseObject, error) {
+	owner := accountID(ctx)
+	if owner == "" {
+		return api.ArchiveBot403JSONResponse{}, nil
+	}
+	if err := account.ChangeSharing(ctx, h.AccountDB, owner, "bot", req.BotId, "archive"); err != nil {
+		return nil, err
+	}
+	return api.ArchiveBot204Response{}, nil
 }

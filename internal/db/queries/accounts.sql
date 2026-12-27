@@ -108,3 +108,80 @@ INSERT INTO sessions(id,user_id,bot_id,channel_key,created_at)
 VALUES ((SELECT last_id+1 FROM session_id_watermark WHERE id=1),?,?,'main',?)
 ON CONFLICT(user_id,bot_id,channel_key) DO UPDATE SET bot_id=excluded.bot_id
 RETURNING *;
+
+-- name: VisibleBots :many
+SELECT b.id,b.name FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
+JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
+WHERE w.user_id=? ORDER BY b.id<>u.default_bot_id,b.name,b.id;
+
+-- name: SaveMainModel :execrows
+UPDATE sessions SET model_provider=@provider,model_id=@model
+WHERE sessions.id=@session_id AND sessions.bot_id=@bot_id AND sessions.user_id=@user_id AND channel_key='main'
+AND EXISTS (SELECT 1 FROM bots b WHERE b.id=@bot_id AND b.deleted_at IS NULL
+    AND (b.owner_id=@user_id OR (b.shareable=1 AND EXISTS (
+        SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=@user_id AND g.revoked_at IS NULL))));
+
+-- name: AddAccountBot :one
+INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at)
+VALUES(?,?,?,?,?,?,?,?,?) RETURNING *;
+
+-- name: EditAccountBot :one
+UPDATE bots SET name=@name, model_provider=@provider, model_id=@model,
+    instructions=coalesce(sqlc.narg(instructions),instructions),
+    main_instructions=coalesce(sqlc.narg(main_instructions),main_instructions),
+    work_instructions=coalesce(sqlc.narg(work_instructions),work_instructions)
+WHERE id=@id AND owner_id=@user_id AND deleted_at IS NULL RETURNING *;
+
+-- name: ArchiveAccountBot :execrows
+UPDATE bots SET deleted_at=@now,shareable=0 WHERE bots.id=@id AND owner_id=@user_id AND deleted_at IS NULL
+AND bots.id<>(SELECT default_bot_id FROM users WHERE users.id=@user_id);
+
+-- name: OwnHTTPProviders :many
+SELECT id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key
+FROM providers WHERE owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages')
+ORDER BY name,id;
+
+-- name: SaveAccountProvider :one
+INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at)
+VALUES (?,?,?,?,?,?,?,?)
+ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
+    api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END, models=excluded.models
+WHERE providers.owner_id=excluded.owner_id
+    AND providers.api IN ('openai-completions','openai-responses','anthropic-messages')
+    AND (providers.api_key='' OR excluded.api_key<>'' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
+RETURNING id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key;
+
+-- name: AccountRunners :many
+SELECT r.id,r.name,r.kind,r.created_at,r.updated_at FROM runners r
+LEFT JOIN resource_grants g ON g.resource_id=r.id AND g.kind='runner' AND g.revoked_at IS NULL
+WHERE r.kind='runner' AND r.cleanup_required=0
+AND ((r.owner_id=@user_id AND g.id IS NULL) OR (r.shareable=1 AND g.user_id=@user_id))
+ORDER BY r.name,r.id;
+
+-- name: AddAccountRunner :one
+INSERT INTO runners(id,name,kind,owner_id,description,created_at,updated_at)
+VALUES(?,?,'runner',?,?,@now,@now)
+RETURNING id,name,kind,created_at,updated_at;
+
+-- name: EditAccountRunner :one
+UPDATE runners SET name=@name,description=coalesce(sqlc.narg(description),description),updated_at=@now
+WHERE runners.id=@id AND owner_id=@user_id AND runners.kind='runner' AND cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM resource_grants g WHERE g.kind='runner' AND g.resource_id=runners.id AND g.revoked_at IS NULL)
+RETURNING id,name,kind,created_at,updated_at;
+
+-- name: OwnedResources :many
+SELECT 'bot' AS kind,id,name,shareable FROM bots WHERE bots.owner_id=@user_id AND deleted_at IS NULL
+UNION ALL SELECT 'provider',id,name,shareable FROM providers WHERE providers.owner_id=@user_id AND api IN ('openai-completions','openai-responses','anthropic-messages')
+UNION ALL SELECT 'runner',id,name,shareable FROM runners WHERE runners.owner_id=@user_id AND kind='runner' AND cleanup_required=0;
+
+-- name: ShareBot :execrows
+UPDATE bots SET shareable=? WHERE id=? AND owner_id=? AND deleted_at IS NULL;
+
+-- name: ShareProvider :execrows
+UPDATE providers SET shareable=? WHERE id=? AND owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages');
+
+-- name: ShareRunner :execrows
+UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND cleanup_required=0;
+
+-- name: RevokeAllGrants :execrows
+UPDATE resource_grants SET revoked_at=? WHERE kind=? AND resource_id=? AND revoked_at IS NULL;

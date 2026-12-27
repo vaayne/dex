@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -53,7 +54,7 @@ func TestUserSharesBotWithoutSharingConversation(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer chat.Close(ctx)
-		before, err := chat.History(ctx, "coder")
+		before, err := chat.History(ctx, "coder", math.MaxInt64, 100)
 		if err != nil || len(before.Items) != 0 {
 			t.Fatalf("private history: %v %d", err, len(before.Items))
 		}
@@ -75,7 +76,7 @@ func TestUserSharesBotWithoutSharingConversation(t *testing.T) {
 				t.Fatalf("sent after revoke: %v", err)
 			}
 		}
-		after, err := chat.History(ctx, "coder")
+		after, err := chat.History(ctx, "coder", math.MaxInt64, 100)
 		if err != nil || len(after.Items) == 0 {
 			t.Fatalf("missing history: %v", err)
 		}

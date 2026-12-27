@@ -4,6 +4,13 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type OwnedResource = {
+    id: string;
+    name: string;
+    kind: string;
+    shareable: boolean;
+};
+
 export type UserDirectory = {
     users: Array<AccountUser>;
     resources: Array<SharedResource>;
@@ -2884,6 +2891,89 @@ export type AutomationId = string;
 export type SessionId = number;
 
 export type RunnerId = string;
+
+export type ListOwnedResourcesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/sharing';
+};
+
+export type ListOwnedResourcesErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type ListOwnedResourcesError = ListOwnedResourcesErrors[keyof ListOwnedResourcesErrors];
+
+export type ListOwnedResourcesResponses = {
+    /**
+     * Resources and sharing choices
+     */
+    200: {
+        resources: Array<OwnedResource>;
+    };
+};
+
+export type ListOwnedResourcesResponse = ListOwnedResourcesResponses[keyof ListOwnedResourcesResponses];
+
+export type SetResourceSharingData = {
+    body: {
+        kind: string;
+        id: string;
+        shareable: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/sharing';
+};
+
+export type SetResourceSharingErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type SetResourceSharingError = SetResourceSharingErrors[keyof SetResourceSharingErrors];
+
+export type SetResourceSharingResponses = {
+    /**
+     * Sharing updated
+     */
+    204: void;
+};
+
+export type SetResourceSharingResponse = SetResourceSharingResponses[keyof SetResourceSharingResponses];
+
+export type ArchiveBotData = {
+    body?: never;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/archive';
+};
+
+export type ArchiveBotErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type ArchiveBotError = ArchiveBotErrors[keyof ArchiveBotErrors];
+
+export type ArchiveBotResponses = {
+    /**
+     * Bot archived
+     */
+    204: void;
+};
+
+export type ArchiveBotResponse = ArchiveBotResponses[keyof ArchiveBotResponses];
 
 export type ListUsersData = {
     body?: never;

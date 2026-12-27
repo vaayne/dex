@@ -18,6 +18,54 @@ security:
   - bearer: []
   - session: []
 paths:
+  /api/settings/sharing:
+    get:
+      operationId: listOwnedResources
+      summary: List the resources that the current user can share
+      responses:
+        "200":
+          description: Resources and sharing choices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resources]
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: "#/components/schemas/OwnedResource" }
+        "403":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setResourceSharing
+      summary: Allow administrators to grant access or revoke all grants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, id, shareable]
+              properties:
+                kind: { type: string }
+                id: { type: string }
+                shareable: { type: boolean }
+      responses:
+        "204":
+          description: Sharing updated
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/bots/{botId}/archive:
+    post:
+      operationId: archiveBot
+      summary: Retain personal history and stop further use
+      parameters:
+        - { name: botId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Bot archived
+        "403":
+          $ref: "#/components/responses/Error"
   /api/settings/users:
     get:
       operationId: listUsers
@@ -3852,6 +3900,14 @@ components:
           schema: { type: string, format: binary }
 
   schemas:
+    OwnedResource:
+      type: object
+      required: [id, name, kind, shareable]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        shareable: { type: boolean }
     UserDirectory:
       type: object
       required: [users, resources]

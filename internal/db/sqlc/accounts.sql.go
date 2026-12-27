@@ -10,6 +10,167 @@ import (
 	"database/sql"
 )
 
+const accountRunners = `-- name: AccountRunners :many
+SELECT r.id,r.name,r.kind,r.created_at,r.updated_at FROM runners r
+LEFT JOIN resource_grants g ON g.resource_id=r.id AND g.kind='runner' AND g.revoked_at IS NULL
+WHERE r.kind='runner' AND r.cleanup_required=0
+AND ((r.owner_id=?1 AND g.id IS NULL) OR (r.shareable=1 AND g.user_id=?1))
+ORDER BY r.name,r.id
+`
+
+type AccountRunnersRow struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+func (q *Queries) AccountRunners(ctx context.Context, userID string) ([]AccountRunnersRow, error) {
+	rows, err := q.db.QueryContext(ctx, accountRunners, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AccountRunnersRow{}
+	for rows.Next() {
+		var i AccountRunnersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const addAccountBot = `-- name: AddAccountBot :one
+INSERT INTO bots(id,name,model_provider,model_id,instructions,main_instructions,work_instructions,owner_id,created_at)
+VALUES(?,?,?,?,?,?,?,?,?) RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
+`
+
+type AddAccountBotParams struct {
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	ModelProvider    string `json:"model_provider"`
+	ModelID          string `json:"model_id"`
+	Instructions     string `json:"instructions"`
+	MainInstructions string `json:"main_instructions"`
+	WorkInstructions string `json:"work_instructions"`
+	OwnerID          string `json:"owner_id"`
+	CreatedAt        int64  `json:"created_at"`
+}
+
+func (q *Queries) AddAccountBot(ctx context.Context, arg AddAccountBotParams) (Bot, error) {
+	row := q.db.QueryRowContext(ctx, addAccountBot,
+		arg.ID,
+		arg.Name,
+		arg.ModelProvider,
+		arg.ModelID,
+		arg.Instructions,
+		arg.MainInstructions,
+		arg.WorkInstructions,
+		arg.OwnerID,
+		arg.CreatedAt,
+	)
+	var i Bot
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.Instructions,
+		&i.CreatedAt,
+		&i.RunnerID,
+		&i.RunnerSandboxID,
+		&i.FallbackProvider,
+		&i.FallbackModelID,
+		&i.ContextWindow,
+		&i.PrimaryNotificationTarget,
+		&i.Cwd,
+		&i.ThinkingLevel,
+		&i.MainInstructions,
+		&i.WorkInstructions,
+		&i.Avatar,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const addAccountRunner = `-- name: AddAccountRunner :one
+INSERT INTO runners(id,name,kind,owner_id,description,created_at,updated_at)
+VALUES(?,?,'runner',?,?,?,?)
+RETURNING id,name,kind,created_at,updated_at
+`
+
+type AddAccountRunnerParams struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	OwnerID     string `json:"owner_id"`
+	Description string `json:"description"`
+	Now         int64  `json:"now"`
+}
+
+type AddAccountRunnerRow struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+func (q *Queries) AddAccountRunner(ctx context.Context, arg AddAccountRunnerParams) (AddAccountRunnerRow, error) {
+	row := q.db.QueryRowContext(ctx, addAccountRunner,
+		arg.ID,
+		arg.Name,
+		arg.OwnerID,
+		arg.Description,
+		arg.Now,
+		arg.Now,
+	)
+	var i AddAccountRunnerRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const archiveAccountBot = `-- name: ArchiveAccountBot :execrows
+UPDATE bots SET deleted_at=?1,shareable=0 WHERE bots.id=?2 AND owner_id=?3 AND deleted_at IS NULL
+AND bots.id<>(SELECT default_bot_id FROM users WHERE users.id=?3)
+`
+
+type ArchiveAccountBotParams struct {
+	Now    sql.NullInt64 `json:"now"`
+	ID     string        `json:"id"`
+	UserID string        `json:"user_id"`
+}
+
+func (q *Queries) ArchiveAccountBot(ctx context.Context, arg ArchiveAccountBotParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, archiveAccountBot, arg.Now, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const authenticateUser = `-- name: AuthenticateUser :one
 SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t
 JOIN users u ON u.id=t.user_id
@@ -219,6 +380,104 @@ func (q *Queries) DirectoryUsers(ctx context.Context) ([]DirectoryUsersRow, erro
 	return items, nil
 }
 
+const editAccountBot = `-- name: EditAccountBot :one
+UPDATE bots SET name=?1, model_provider=?2, model_id=?3,
+    instructions=coalesce(?4,instructions),
+    main_instructions=coalesce(?5,main_instructions),
+    work_instructions=coalesce(?6,work_instructions)
+WHERE id=?7 AND owner_id=?8 AND deleted_at IS NULL RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
+`
+
+type EditAccountBotParams struct {
+	Name             string         `json:"name"`
+	Provider         string         `json:"provider"`
+	Model            string         `json:"model"`
+	Instructions     sql.NullString `json:"instructions"`
+	MainInstructions sql.NullString `json:"main_instructions"`
+	WorkInstructions sql.NullString `json:"work_instructions"`
+	ID               string         `json:"id"`
+	UserID           string         `json:"user_id"`
+}
+
+func (q *Queries) EditAccountBot(ctx context.Context, arg EditAccountBotParams) (Bot, error) {
+	row := q.db.QueryRowContext(ctx, editAccountBot,
+		arg.Name,
+		arg.Provider,
+		arg.Model,
+		arg.Instructions,
+		arg.MainInstructions,
+		arg.WorkInstructions,
+		arg.ID,
+		arg.UserID,
+	)
+	var i Bot
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.Instructions,
+		&i.CreatedAt,
+		&i.RunnerID,
+		&i.RunnerSandboxID,
+		&i.FallbackProvider,
+		&i.FallbackModelID,
+		&i.ContextWindow,
+		&i.PrimaryNotificationTarget,
+		&i.Cwd,
+		&i.ThinkingLevel,
+		&i.MainInstructions,
+		&i.WorkInstructions,
+		&i.Avatar,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const editAccountRunner = `-- name: EditAccountRunner :one
+UPDATE runners SET name=?1,description=coalesce(?2,description),updated_at=?3
+WHERE runners.id=?4 AND owner_id=?5 AND runners.kind='runner' AND cleanup_required=0
+AND NOT EXISTS (SELECT 1 FROM resource_grants g WHERE g.kind='runner' AND g.resource_id=runners.id AND g.revoked_at IS NULL)
+RETURNING id,name,kind,created_at,updated_at
+`
+
+type EditAccountRunnerParams struct {
+	Name        string         `json:"name"`
+	Description sql.NullString `json:"description"`
+	Now         int64          `json:"now"`
+	ID          string         `json:"id"`
+	UserID      string         `json:"user_id"`
+}
+
+type EditAccountRunnerRow struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+func (q *Queries) EditAccountRunner(ctx context.Context, arg EditAccountRunnerParams) (EditAccountRunnerRow, error) {
+	row := q.db.QueryRowContext(ctx, editAccountRunner,
+		arg.Name,
+		arg.Description,
+		arg.Now,
+		arg.ID,
+		arg.UserID,
+	)
+	var i EditAccountRunnerRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const ensurePersonalMain = `-- name: EnsurePersonalMain :one
 INSERT INTO sessions(id,user_id,bot_id,channel_key,created_at)
 VALUES ((SELECT last_id+1 FROM session_id_watermark WHERE id=1),?,?,'main',?)
@@ -413,6 +672,92 @@ func (q *Queries) LegacyAccessAllowed(ctx context.Context) (sql.NullBool, error)
 	return column_1, err
 }
 
+const ownHTTPProviders = `-- name: OwnHTTPProviders :many
+SELECT id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key
+FROM providers WHERE owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages')
+ORDER BY name,id
+`
+
+type OwnHTTPProvidersRow struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Api     string `json:"api"`
+	BaseUrl string `json:"base_url"`
+	Models  string `json:"models"`
+	HasKey  int64  `json:"has_key"`
+}
+
+func (q *Queries) OwnHTTPProviders(ctx context.Context, ownerID string) ([]OwnHTTPProvidersRow, error) {
+	rows, err := q.db.QueryContext(ctx, ownHTTPProviders, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OwnHTTPProvidersRow{}
+	for rows.Next() {
+		var i OwnHTTPProvidersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Api,
+			&i.BaseUrl,
+			&i.Models,
+			&i.HasKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ownedResources = `-- name: OwnedResources :many
+SELECT 'bot' AS kind,id,name,shareable FROM bots WHERE bots.owner_id=?1 AND deleted_at IS NULL
+UNION ALL SELECT 'provider',id,name,shareable FROM providers WHERE providers.owner_id=?1 AND api IN ('openai-completions','openai-responses','anthropic-messages')
+UNION ALL SELECT 'runner',id,name,shareable FROM runners WHERE runners.owner_id=?1 AND kind='runner' AND cleanup_required=0
+`
+
+type OwnedResourcesRow struct {
+	Kind      string `json:"kind"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Shareable int64  `json:"shareable"`
+}
+
+func (q *Queries) OwnedResources(ctx context.Context, userID string) ([]OwnedResourcesRow, error) {
+	rows, err := q.db.QueryContext(ctx, ownedResources, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OwnedResourcesRow{}
+	for rows.Next() {
+		var i OwnedResourcesRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.ID,
+			&i.Name,
+			&i.Shareable,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const personalSession = `-- name: PersonalSession :one
 SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, user_id FROM sessions WHERE user_id=? AND bot_id=? AND channel_key=?
 `
@@ -482,6 +827,24 @@ func (q *Queries) RecordAccessChange(ctx context.Context, arg RecordAccessChange
 	return err
 }
 
+const revokeAllGrants = `-- name: RevokeAllGrants :execrows
+UPDATE resource_grants SET revoked_at=? WHERE kind=? AND resource_id=? AND revoked_at IS NULL
+`
+
+type RevokeAllGrantsParams struct {
+	RevokedAt  sql.NullInt64 `json:"revoked_at"`
+	Kind       string        `json:"kind"`
+	ResourceID string        `json:"resource_id"`
+}
+
+func (q *Queries) RevokeAllGrants(ctx context.Context, arg RevokeAllGrantsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeAllGrants, arg.RevokedAt, arg.Kind, arg.ResourceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const revokeResource = `-- name: RevokeResource :execrows
 UPDATE resource_grants SET revoked_at=?1
 WHERE kind=?2 AND resource_id=?3 AND user_id=?4 AND revoked_at IS NULL
@@ -544,6 +907,144 @@ func (q *Queries) RuntimeSession(ctx context.Context, arg RuntimeSessionParams) 
 	return i, err
 }
 
+const saveAccountProvider = `-- name: SaveAccountProvider :one
+INSERT INTO providers(id,owner_id,name,api,base_url,api_key,models,created_at)
+VALUES (?,?,?,?,?,?,?,?)
+ON CONFLICT(id) DO UPDATE SET name=excluded.name, api=excluded.api, base_url=excluded.base_url,
+    api_key=CASE WHEN excluded.api_key='' THEN providers.api_key ELSE excluded.api_key END, models=excluded.models
+WHERE providers.owner_id=excluded.owner_id
+    AND providers.api IN ('openai-completions','openai-responses','anthropic-messages')
+    AND (providers.api_key='' OR excluded.api_key<>'' OR (providers.api=excluded.api AND providers.base_url=excluded.base_url))
+RETURNING id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key
+`
+
+type SaveAccountProviderParams struct {
+	ID        string `json:"id"`
+	OwnerID   string `json:"owner_id"`
+	Name      string `json:"name"`
+	Api       string `json:"api"`
+	BaseUrl   string `json:"base_url"`
+	ApiKey    string `json:"api_key"`
+	Models    string `json:"models"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+type SaveAccountProviderRow struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Api     string `json:"api"`
+	BaseUrl string `json:"base_url"`
+	Models  string `json:"models"`
+	Column6 int64  `json:"column_6"`
+}
+
+func (q *Queries) SaveAccountProvider(ctx context.Context, arg SaveAccountProviderParams) (SaveAccountProviderRow, error) {
+	row := q.db.QueryRowContext(ctx, saveAccountProvider,
+		arg.ID,
+		arg.OwnerID,
+		arg.Name,
+		arg.Api,
+		arg.BaseUrl,
+		arg.ApiKey,
+		arg.Models,
+		arg.CreatedAt,
+	)
+	var i SaveAccountProviderRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Api,
+		&i.BaseUrl,
+		&i.Models,
+		&i.Column6,
+	)
+	return i, err
+}
+
+const saveMainModel = `-- name: SaveMainModel :execrows
+UPDATE sessions SET model_provider=?1,model_id=?2
+WHERE sessions.id=?3 AND sessions.bot_id=?4 AND sessions.user_id=?5 AND channel_key='main'
+AND EXISTS (SELECT 1 FROM bots b WHERE b.id=?4 AND b.deleted_at IS NULL
+    AND (b.owner_id=?5 OR (b.shareable=1 AND EXISTS (
+        SELECT 1 FROM resource_grants g WHERE g.kind='bot' AND g.resource_id=b.id AND g.user_id=?5 AND g.revoked_at IS NULL))))
+`
+
+type SaveMainModelParams struct {
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	SessionID int64  `json:"session_id"`
+	BotID     string `json:"bot_id"`
+	UserID    string `json:"user_id"`
+}
+
+func (q *Queries) SaveMainModel(ctx context.Context, arg SaveMainModelParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, saveMainModel,
+		arg.Provider,
+		arg.Model,
+		arg.SessionID,
+		arg.BotID,
+		arg.UserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const shareBot = `-- name: ShareBot :execrows
+UPDATE bots SET shareable=? WHERE id=? AND owner_id=? AND deleted_at IS NULL
+`
+
+type ShareBotParams struct {
+	Shareable int64  `json:"shareable"`
+	ID        string `json:"id"`
+	OwnerID   string `json:"owner_id"`
+}
+
+func (q *Queries) ShareBot(ctx context.Context, arg ShareBotParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, shareBot, arg.Shareable, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const shareProvider = `-- name: ShareProvider :execrows
+UPDATE providers SET shareable=? WHERE id=? AND owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages')
+`
+
+type ShareProviderParams struct {
+	Shareable int64  `json:"shareable"`
+	ID        string `json:"id"`
+	OwnerID   string `json:"owner_id"`
+}
+
+func (q *Queries) ShareProvider(ctx context.Context, arg ShareProviderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, shareProvider, arg.Shareable, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const shareRunner = `-- name: ShareRunner :execrows
+UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND cleanup_required=0
+`
+
+type ShareRunnerParams struct {
+	Shareable int64  `json:"shareable"`
+	ID        string `json:"id"`
+	OwnerID   string `json:"owner_id"`
+}
+
+func (q *Queries) ShareRunner(ctx context.Context, arg ShareRunnerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, shareRunner, arg.Shareable, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const storeUserToken = `-- name: StoreUserToken :exec
 INSERT INTO user_tokens(digest,user_id,created_at) VALUES (?,?,?)
 `
@@ -557,4 +1058,38 @@ type StoreUserTokenParams struct {
 func (q *Queries) StoreUserToken(ctx context.Context, arg StoreUserTokenParams) error {
 	_, err := q.db.ExecContext(ctx, storeUserToken, arg.Digest, arg.UserID, arg.CreatedAt)
 	return err
+}
+
+const visibleBots = `-- name: VisibleBots :many
+SELECT b.id,b.name FROM bots b JOIN bot_workspaces w ON w.bot_id=b.id
+JOIN users u ON u.id=w.user_id AND u.disabled_at IS NULL
+WHERE w.user_id=? ORDER BY b.id<>u.default_bot_id,b.name,b.id
+`
+
+type VisibleBotsRow struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (q *Queries) VisibleBots(ctx context.Context, userID string) ([]VisibleBotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, visibleBots, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VisibleBotsRow{}
+	for rows.Next() {
+		var i VisibleBotsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

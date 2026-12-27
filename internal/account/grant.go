@@ -55,3 +55,53 @@ func (g Grant) Set(ctx context.Context, conn *sql.DB, allow bool) error {
 	}
 	return tx.Commit()
 }
+
+// ChangeSharing removes all prior grants before a resource can become private.
+func ChangeSharing(ctx context.Context, conn *sql.DB, owner, kind, id, action string) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlc.New(tx)
+	now := time.Now().UnixMilli()
+	at := sql.NullInt64{Int64: now, Valid: true}
+	p := sqlc.ShareBotParams{ID: id, OwnerID: owner}
+	if action == "share" {
+		p.Shareable = 1
+	}
+	var n int64
+	switch {
+	case action == "archive" && kind == "bot":
+		n, err = q.ArchiveAccountBot(ctx, sqlc.ArchiveAccountBotParams{ID: id, UserID: owner, Now: at})
+	case action != "share" && action != "unshare":
+		return ErrDenied
+	case kind == "bot":
+		n, err = q.ShareBot(ctx, p)
+	case kind == "provider":
+		n, err = q.ShareProvider(ctx, sqlc.ShareProviderParams(p))
+	case kind == "runner":
+		n, err = q.ShareRunner(ctx, sqlc.ShareRunnerParams(p))
+	}
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrDenied
+	}
+	if action != "share" {
+		count, err := q.RevokeAllGrants(ctx, sqlc.RevokeAllGrantsParams{Kind: kind, ResourceID: id, RevokedAt: at})
+		if err != nil {
+			return err
+		}
+		if count > 0 && kind == "runner" {
+			if err = q.QuarantineRunner(ctx, id); err != nil {
+				return err
+			}
+		}
+	}
+	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: owner, UserID: owner, Kind: kind, ResourceID: id, Action: action, CreatedAt: now}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

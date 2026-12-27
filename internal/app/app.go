@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/automation"
 	"github.com/vaayne/dex/internal/background"
@@ -54,10 +55,12 @@ const DefaultBotID = "default"
 
 // Config configures an App.
 type Config struct {
-	ListenAddr netip.AddrPort
-	DataDir    string
-	Home       string
-	ToolEnv    map[string]string
+	// AccountMode is internal until all execution paths are isolated.
+	AccountMode bool
+	ListenAddr  netip.AddrPort
+	DataDir     string
+	Home        string
+	ToolEnv     map[string]string
 	// LoginEnv captures the login shell environment for tools, started from ToolEnv; nil keeps
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
@@ -123,6 +126,7 @@ type Config struct {
 
 // App is a running control process.
 type App struct {
+	chats          *account.Chats
 	dataLock       *os.File
 	db             *sql.DB
 	engine         *engine.Bots
@@ -176,7 +180,21 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
-	if !legacy.Valid || !legacy.Bool {
+	if cfg.AccountMode && legacy.Valid && !legacy.Bool {
+		chats := account.NewChats(conn, cfg.DataDir)
+		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		apiHandler := server.NewWithContext(runCtx, server.Config{AccountDB: conn, AccountChat: chats.For, Version: cfg.Version})
+		mux := http.NewServeMux()
+		mux.Handle("/api/", apiHandler)
+		if cfg.WebHandler != nil {
+			mux.Handle("GET /assets/", cfg.WebHandler)
+			mux.Handle("GET /{$}", cfg.WebHandler)
+			mux.Handle("GET /settings/users", cfg.WebHandler)
+			mux.Handle("GET /settings/general", cfg.WebHandler)
+		}
+		return &App{dataLock: lock, db: conn, chats: chats, cancel: cancel, handler: mux}, nil
+	}
+	if cfg.AccountMode || !legacy.Valid || !legacy.Bool {
 		return nil, errors.Join(errors.New("account isolation is required for this database"), conn.Close())
 	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
@@ -733,6 +751,10 @@ func (a *App) Cancel() { a.cancel() }
 
 // Close stops business services, closes native execution, and closes business storage.
 func (a *App) Close() error {
+	if a.chats != nil {
+		a.Cancel()
+		return errors.Join(a.chats.Close(context.Background()), a.db.Close(), releaseWorkspaceLock(a.dataLock))
+	}
 	a.deletionMu.Lock()
 	a.deletionClosed = true
 	a.deletionMu.Unlock()

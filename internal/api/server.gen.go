@@ -2823,6 +2823,14 @@ type OnePasswordInput struct {
 // OnePasswordMode defines model for OnePasswordMode.
 type OnePasswordMode string
 
+// OwnedResource defines model for OwnedResource.
+type OwnedResource struct {
+	Id        string `json:"id"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Shareable bool   `json:"shareable"`
+}
+
 // PluginConfig defines model for PluginConfig.
 type PluginConfig map[string]any
 
@@ -4461,6 +4469,13 @@ type GetProviderQuotaParams struct {
 // GetProviderQuotaParamsMode defines parameters for GetProviderQuota.
 type GetProviderQuotaParamsMode string
 
+// SetResourceSharingJSONBody defines body for SetResourceSharing for application/json ContentType.
+type SetResourceSharingJSONBody struct {
+	Id        string `json:"id"`
+	Kind      string `json:"kind"`
+	Shareable bool   `json:"shareable"`
+}
+
 // CreateUserJSONBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONBody struct {
 	Name string                 `json:"name"`
@@ -4728,6 +4743,9 @@ type ProbeRunnerJSONRequestBody = RunnerProbeInput
 
 // UpdateRunnerJSONRequestBody defines body for UpdateRunner for application/json ContentType.
 type UpdateRunnerJSONRequestBody = RunnerInput
+
+// SetResourceSharingJSONRequestBody defines body for SetResourceSharing for application/json ContentType.
+type SetResourceSharingJSONRequestBody SetResourceSharingJSONBody
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody CreateUserJSONBody
@@ -5473,6 +5491,9 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId})
 	UpdateBot(w http.ResponseWriter, r *http.Request, botId string)
+	// ArchiveBot Retain personal history and stop further use
+	// (POST /api/bots/{botId}/archive)
+	ArchiveBot(w http.ResponseWriter, r *http.Request, botId string)
 
 	// (GET /api/bots/{botId}/artifacts/{artifactName})
 	GetLegacyArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactName string)
@@ -5941,6 +5962,12 @@ type ServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+	// ListOwnedResources List the resources that the current user can share
+	// (GET /api/settings/sharing)
+	ListOwnedResources(w http.ResponseWriter, r *http.Request)
+	// SetResourceSharing Allow administrators to grant access or revoke all grants
+	// (PUT /api/settings/sharing)
+	SetResourceSharing(w http.ResponseWriter, r *http.Request)
 	// ListUsers List accounts and resource grants for administrators
 	// (GET /api/settings/users)
 	ListUsers(w http.ResponseWriter, r *http.Request)
@@ -6392,6 +6419,32 @@ func (siw *ServerInterfaceWrapper) UpdateBot(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateBot(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ArchiveBot operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveBot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ArchiveBot(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10890,6 +10943,34 @@ func (siw *ServerInterfaceWrapper) TestRunner(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListOwnedResources operation middleware
+func (siw *ServerInterfaceWrapper) ListOwnedResources(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOwnedResources(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetResourceSharing operation middleware
+func (siw *ServerInterfaceWrapper) SetResourceSharing(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetResourceSharing(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -11435,6 +11516,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sharing", wrapper.ListOwnedResources)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sharing", wrapper.SetResourceSharing)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/archive", wrapper.ArchiveBot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/users", wrapper.ListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/users/grants", wrapper.SetUserGrant)
@@ -12430,6 +12514,36 @@ func (response UpdateBotdefaultJSONResponse) VisitUpdateBotResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveBotRequestObject struct {
+	BotId string `json:"botId"`
+}
+
+type ArchiveBotResponseObject interface {
+	VisitArchiveBotResponse(w http.ResponseWriter) error
+}
+
+type ArchiveBot204Response struct {
+}
+
+func (response ArchiveBot204Response) VisitArchiveBotResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ArchiveBot403JSONResponse struct{ ErrorJSONResponse }
+
+func (response ArchiveBot403JSONResponse) VisitArchiveBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -21063,6 +21177,73 @@ func (response TestRunnerdefaultJSONResponse) VisitTestRunnerResponse(w http.Res
 	return err
 }
 
+type ListOwnedResourcesRequestObject struct {
+}
+
+type ListOwnedResourcesResponseObject interface {
+	VisitListOwnedResourcesResponse(w http.ResponseWriter) error
+}
+
+type ListOwnedResources200JSONResponse struct {
+	Resources []OwnedResource `json:"resources"`
+}
+
+func (response ListOwnedResources200JSONResponse) VisitListOwnedResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOwnedResources403JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListOwnedResources403JSONResponse) VisitListOwnedResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetResourceSharingRequestObject struct {
+	Body *SetResourceSharingJSONRequestBody
+}
+
+type SetResourceSharingResponseObject interface {
+	VisitSetResourceSharingResponse(w http.ResponseWriter) error
+}
+
+type SetResourceSharing204Response struct {
+}
+
+func (response SetResourceSharing204Response) VisitSetResourceSharingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetResourceSharing403JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetResourceSharing403JSONResponse) VisitSetResourceSharingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUsersRequestObject struct {
 }
 
@@ -21842,6 +22023,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/bots/{botId})
 	UpdateBot(ctx context.Context, request UpdateBotRequestObject) (UpdateBotResponseObject, error)
+	// ArchiveBot Retain personal history and stop further use
+	// (POST /api/bots/{botId}/archive)
+	ArchiveBot(ctx context.Context, request ArchiveBotRequestObject) (ArchiveBotResponseObject, error)
 
 	// (GET /api/bots/{botId}/artifacts/{artifactName})
 	GetLegacyArtifact(ctx context.Context, request GetLegacyArtifactRequestObject) (GetLegacyArtifactResponseObject, error)
@@ -22310,6 +22494,12 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(ctx context.Context, request TestRunnerRequestObject) (TestRunnerResponseObject, error)
+	// ListOwnedResources List the resources that the current user can share
+	// (GET /api/settings/sharing)
+	ListOwnedResources(ctx context.Context, request ListOwnedResourcesRequestObject) (ListOwnedResourcesResponseObject, error)
+	// SetResourceSharing Allow administrators to grant access or revoke all grants
+	// (PUT /api/settings/sharing)
+	SetResourceSharing(ctx context.Context, request SetResourceSharingRequestObject) (SetResourceSharingResponseObject, error)
 	// ListUsers List accounts and resource grants for administrators
 	// (GET /api/settings/users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
@@ -22809,6 +22999,32 @@ func (sh *strictHandler) UpdateBot(w http.ResponseWriter, r *http.Request, botId
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateBotResponseObject); ok {
 		if err := validResponse.VisitUpdateBotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ArchiveBot operation middleware
+func (sh *strictHandler) ArchiveBot(w http.ResponseWriter, r *http.Request, botId string) {
+	var request ArchiveBotRequestObject
+
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ArchiveBot(ctx, request.(ArchiveBotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ArchiveBot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ArchiveBotResponseObject); ok {
+		if err := validResponse.VisitArchiveBotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -27307,6 +27523,61 @@ func (sh *strictHandler) TestRunner(w http.ResponseWriter, r *http.Request, runn
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestRunnerResponseObject); ok {
 		if err := validResponse.VisitTestRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOwnedResources operation middleware
+func (sh *strictHandler) ListOwnedResources(w http.ResponseWriter, r *http.Request) {
+	var request ListOwnedResourcesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListOwnedResources(ctx, request.(ListOwnedResourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOwnedResources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOwnedResourcesResponseObject); ok {
+		if err := validResponse.VisitListOwnedResourcesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetResourceSharing operation middleware
+func (sh *strictHandler) SetResourceSharing(w http.ResponseWriter, r *http.Request) {
+	var request SetResourceSharingRequestObject
+
+	var body SetResourceSharingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetResourceSharing(ctx, request.(SetResourceSharingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetResourceSharing")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetResourceSharingResponseObject); ok {
+		if err := validResponse.VisitSetResourceSharingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
