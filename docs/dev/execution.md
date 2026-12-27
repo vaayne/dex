@@ -78,9 +78,12 @@ The caller must explicitly open HTTP access and set its redirect policy.
 This requires a daemon with the `http` subcommand. Closing a kept terminal
 attachment leaves its process running. Use `CloseTerminal` to end it.
 
-Drain active Code Mode scripts before an upgrade that changes the module version
-or the sandbox fingerprint, including its memory limit. Recovery rejects a changed
-sandbox and reports a tool error. A stored final result needs no script replay.
+Before changing the Code Mode module version or sandbox fingerprint (including the
+heap limit), stop admitting scripts. Let active scripts and their nested calls finish
+on the old runtime. Check that the task graph has no live Code Mode calls and that
+history contains their final results. Reconcile any unknown external effects before
+retrying. Recovery reuses a stored final result even if the sandbox changed. Without
+a stored result, a version or fingerprint mismatch produces a visible tool error.
 
 The engine registers each provider with its configured key and model IDs.
 Server requests never read keys from the host environment. Each discovery

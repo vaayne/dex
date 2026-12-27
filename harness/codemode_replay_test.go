@@ -3,10 +3,11 @@ package harness
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,13 +20,24 @@ import (
 
 func TestCodemodeReplayAcrossRestart(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"same", "old_version", "different_heap"} {
-		t.Run(scenario, func(t *testing.T) {
+	for _, name := range []string{"same", "old_version", "different_heap", "saved_same", "saved_old_version", "saved_different_heap"} {
+		scenario, saved := strings.CutPrefix(name, "saved_")
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			path := filepath.Join(t.TempDir(), "state.sqlite")
-			var writes atomic.Int32
+			ledger := filepath.Join(filepath.Dir(path), "ledger")
+			var scriptID durable.TaskID
+			var fingerprint string
+			checkLedger := func() {
+				t.Helper()
+				data, err := os.ReadFile(ledger)
+				if err != nil || string(data) != "charge\n" {
+					t.Fatalf("expected one charge, got %q, err %v", data, err)
+				}
+			}
+			var conversationID durable.ConversationID
 			entered := make(chan struct{})
 			result := make(chan ai.ToolResultMessage, 1)
 			open := func(t *testing.T, restart bool) Harness {
@@ -38,17 +50,39 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { sandbox.Close() })
+				fingerprint = sandbox.Fingerprint()
 				reg := CreateRegistry()
-				if err := reg.Install(cm.CreateExtension(cm.ToolOptions{Sandbox: sandbox})); err != nil {
+				ext := cm.CreateExtension(cm.ToolOptions{Sandbox: sandbox})
+				if !restart {
+					// Stop after Code Mode commits its result but before the outer tool writes history.
+					execute := ext.Tools[0].Execute
+					ext.Tools[0].Execute = func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
+						scriptID = api.TaskID()
+						out, err := execute(ctx, args, api)
+						if saved && err == nil {
+							close(entered)
+							<-ctx.Done()
+						}
+						return out, err
+					}
+				}
+				if err := reg.Install(ext); err != nil {
 					t.Fatal(err)
 				}
 				if err := reg.Install(&durable.Extension{Name: "actions", Tools: []*durable.ToolRegistration{
 					{Name: "charge", Parameters: ai.JSONObject{"type": "object"}, Replay: durable.ReplayUnsafe, Execute: func(context.Context, any, durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
-						writes.Add(1)
+						f, err := os.OpenFile(ledger, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+						if err != nil {
+							return durable.ToolExecutionResult{}, err
+						}
+						_, writeErr := f.WriteString("charge\n")
+						if err := errors.Join(writeErr, f.Close()); err != nil {
+							return durable.ToolExecutionResult{}, err
+						}
 						return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "receipt"}}}, nil
 					}},
 					{Name: "gate", Parameters: ai.JSONObject{"type": "object"}, Replay: durable.ReplaySafe, Execute: func(c context.Context, _ any, _ durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
-						if !restart {
+						if !restart && !saved {
 							close(entered)
 							<-c.Done()
 							return durable.ToolExecutionResult{}, c.Err()
@@ -99,6 +133,7 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 				id = sub.ID()
+				conversationID = conv.ID()
 				select {
 				case <-entered:
 				case <-ctx.Done():
@@ -111,14 +146,15 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 			if t.Failed() {
 				return
 			}
+			checkLedger()
 			if scenario == "old_version" {
 				db, err := sql.Open("sqlite", path)
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer db.Close()
-				// Change only the module version in the in-flight start record.
+				// Change only the module version in the persisted start record.
 				res, err := db.ExecContext(ctx, `UPDATE document_revisions SET content=replace(content,?,?) WHERE document_id IN (SELECT id FROM documents WHERE kind='pi.codemode.run') AND instr(content,'"fingerprint"')>0`, fmt.Sprintf(`"version":%d`, cm.ModuleVersion), fmt.Sprintf(`"version":%d`, cm.ModuleVersion-1))
+				err = errors.Join(err, db.Close())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -126,26 +162,70 @@ func TestCodemodeReplayAcrossRestart(t *testing.T) {
 					t.Fatalf("start records %d: %v", n, err)
 				}
 			}
-			h := open(t, true)
-			sub, err := h.Submission(ctx, id)
+			rejected := !saved && scenario != "same"
+			want := "receipt"
+			if rejected {
+				want = "code mode sandbox changed since the script began"
+			}
+			check := func(t *testing.T, tr ai.ToolResultMessage) {
+				t.Helper()
+				if tr.ToolName != cm.ToolName || tr.ToolCallID != "script" || tr.IsError != rejected || !strings.Contains(ai.ContentText(tr.Content), want) {
+					t.Fatalf("result %+v, want %q", tr, want)
+				}
+			}
+			t.Run("resume", func(t *testing.T) {
+				h := open(t, true)
+				run, err := durable.Snapshot(ctx, h, cm.RunDoc, scriptID)
+				if err != nil || run == nil || run.Start == nil || (run.Result != nil) != saved {
+					t.Fatalf("unexpected run before resume: %+v, %v", run, err)
+				}
+				version := cm.ModuleVersion
+				if scenario == "old_version" {
+					version--
+				}
+				if run.Start.Version != version || (run.Start.Fingerprint != fingerprint) != (scenario == "different_heap") {
+					t.Fatalf("unexpected version or fingerprint: %+v", run.Start)
+				}
+				sub, err := h.Submission(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				receipt, err := sub.Wait(ctx)
+				if err != nil || receipt.Status != durable.SubmissionDone {
+					t.Fatalf("receipt %+v, err %v", receipt, err)
+				}
+				select {
+				case tr := <-result:
+					check(t, tr)
+				default:
+					t.Fatal("missing tool result in model request")
+				}
+			})
+			if t.Failed() {
+				return
+			}
+			// Read committed history from another SQLite connection after closing the runtime.
+			store, err := sqlite.Open(ctx, path, sqlite.Options{ReadOnly: true})
 			if err != nil {
 				t.Fatal(err)
 			}
-			receipt, err := sub.Wait(ctx)
-			if err != nil || receipt.Status != durable.SubmissionDone || writes.Load() != 1 {
-				t.Fatalf("receipt %+v, writes %d, err %v", receipt, writes.Load(), err)
+			defer store.Close(context.WithoutCancel(ctx))
+			page, err := store.ScanEntries(ctx, durable.EntryQuery{ConversationID: conversationID}, 32, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-			select {
-			case tr := <-result:
-				want := "receipt"
-				if scenario != "same" {
-					want = "code mode sandbox changed since the script began"
+			count := 0
+			for _, entry := range page.Items {
+				for _, msg := range entry.Model {
+					if tr, ok := msg.(ai.ToolResultMessage); ok && tr.ToolCallID == "script" {
+						check(t, tr)
+						count++
+					}
 				}
-				if tr.IsError != (scenario != "same") || !strings.Contains(ai.ContentText(tr.Content), want) {
-					t.Fatalf("result %+v, want %q", tr, want)
-				}
-			default:
-				t.Fatal("missing tool result")
+			}
+			checkLedger()
+			if count != 1 {
+				t.Fatalf("history results %d, want 1", count)
 			}
 		})
 	}
