@@ -1,4 +1,4 @@
-import { ReviewPanel, ReviewSummary } from "../task-review";
+import { ReviewPanel } from "../task-review";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -443,11 +443,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       </button>
 
       {liveTask && (liveTask.review || dirty) ? (
-        expanded || dirty ? (
-          <ReviewPanel task={liveTask} entries={detail?.entries ?? []} onDirty={setDirty} />
-        ) : (
-          <ReviewSummary task={liveTask} />
-        )
+        <ReviewPanel task={liveTask} entries={entries} onDirty={setDirty} onOpen={() => setExpanded(true)} />
       ) : null}
       {!liveTask?.review ? (
         <>

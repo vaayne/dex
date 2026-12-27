@@ -150,7 +150,7 @@ func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durab
 	str := map[string]any{"type": "string", "minLength": 1}
 	id := taskIDSchema()
 	enum := taskEnum
-	item := engine.ObjectSchema([]string{"number", "change", "sample", "after"}, map[string]any{"number": map[string]any{"type": "integer", "minimum": 1}, "change": str, "sample": str, "before": str, "after": str, "beforeUrl": str, "afterUrl": str})
+	item := engine.ObjectSchema([]string{"number", "change", "sample", "after"}, map[string]any{"number": map[string]any{"type": "integer", "minimum": 1}, "change": str, "sample": str, "before": str, "after": str, "beforeUrl": str, "afterUrl": str, "mobileBeforeUrl": str, "mobileAfterUrl": str})
 	review := engine.ObjectSchema([]string{"type", "summary", "gap", "next", "items"}, map[string]any{"type": enum("plan", "delivery", "diagnostic"), "summary": str, "gap": str, "next": str, "details": str, "previousEntryId": map[string]any{"type": "integer"}, "planEntryId": map[string]any{"type": "integer"}, "items": map[string]any{"type": "array", "minItems": 1, "maxItems": 3, "items": item}})
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
 	tools := []*durable.ToolRegistration{

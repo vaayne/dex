@@ -775,3 +775,66 @@ test("controls a delivery check without resuming the task", async ({ app, browse
     });
   }
 });
+
+test("reviews items together before sending one request for changes", async ({ app, browser, screen }) => {
+  // Given a delivery with two observations.
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Review " + randomUUID().slice(0, 8), provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: "Review " + randomUUID(), assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  const path = { taskKey: task.key };
+
+  try {
+    const review = {
+      type: "delivery",
+      summary: "Provider settings",
+      gap: "No phone test",
+      next: "Check the list",
+      items: [
+        { number: 1, change: "List", sample: "Desktop", after: "Usage" },
+        { number: 2, change: "Form", sample: "Desktop", after: "Name" },
+      ],
+    };
+
+    await sendDeliveryCommand(
+      client,
+      task,
+      `task_update ${JSON.stringify({ id: task.key, status: "in_review", result: review.summary, review })}`,
+    );
+    await app.open("/board/" + task.key);
+    // When the Owner writes two comments in the full-screen review.
+    await screen.getByRole("button", "Open review", { exact: true }).click();
+    const dialog = screen.getByRole("dialog", "Review");
+    const feedback = dialog.getByRole("textbox", "Feedback");
+    await feedback.fill("Show limits");
+    await dialog.getByRole("button", "Next item").click();
+    await feedback.fill("Show type");
+    await dialog.getByRole("button", "Previous item").click();
+    await expect(feedback).toHaveValue("Show limits");
+    await expect(dialog.getByRole("button", "通过")).toBeDisabled();
+    await dialog.getByRole("button", /请求修改/).click();
+    // Then only confirmation sends the batch and returns the task to work.
+    const before = await getTask({ client, path, throwOnError: true });
+    expect(before.data.task.status).toBe("in_review");
+    await dialog.getByRole("button", "发送意见").click();
+    await expect(dialog).toHaveCount(0);
+    const after = await getTask({ client, path, throwOnError: true });
+    expect(after.data.task.status).toBe("in_progress");
+    expect(after.data.entries.filter((e) => e.items?.length).map((e) => e.items?.map((i) => i.text))).toEqual(
+      [["Show limits", "Show type"]],
+    );
+  } finally {
+    await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
+  }
+});

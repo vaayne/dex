@@ -76,7 +76,8 @@ Read before using the Task Timeline for instructions, decisions or results.
   Give each item a stable positive `number`, a `change`, a `sample` (head
   and environment), and an `after` observation. Include `before` only with
   a baseline. Use `beforeUrl` and `afterUrl` for exact
-  `/api/artifacts/{id}/versions/{version}` paths. Keep logs in `details`.
+  `/api/artifacts/{id}/versions/{version}` paths. For phone screenshots, use
+  `mobileBeforeUrl` and `mobileAfterUrl`. Keep logs in `details`.
   Artifacts are shared. Keep private evidence in its original access scope.
 - For a plan use `task_post` with `type: "plan"` during work. Finish
   independent work first. Reuse an applicable answer. For a new choice,

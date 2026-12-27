@@ -26,13 +26,15 @@ type Review struct {
 }
 
 type ReviewItem struct {
-	Number    int    `json:"number"`
-	Change    string `json:"change"`
-	Sample    string `json:"sample"`
-	Before    string `json:"before,omitempty"`
-	After     string `json:"after"`
-	BeforeURL string `json:"beforeUrl,omitempty"`
-	AfterURL  string `json:"afterUrl,omitempty"`
+	Number          int    `json:"number"`
+	Change          string `json:"change"`
+	Sample          string `json:"sample"`
+	Before          string `json:"before,omitempty"`
+	After           string `json:"after"`
+	BeforeURL       string `json:"beforeUrl,omitempty"`
+	AfterURL        string `json:"afterUrl,omitempty"`
+	MobileBeforeURL string `json:"mobileBeforeUrl,omitempty"`
+	MobileAfterURL  string `json:"mobileAfterUrl,omitempty"`
 }
 
 type FeedbackItem struct {
@@ -92,7 +94,7 @@ func (s *Summary) loadReview(ctx context.Context, q *sqlc.Queries) error {
 // checkEvidence resolves each fixed version without reading the file into memory.
 func (r *Review) checkEvidence(store *artifact.Service) error {
 	for _, item := range r.Items {
-		for _, ref := range []string{item.BeforeURL, item.AfterURL} {
+		for _, ref := range []string{item.BeforeURL, item.AfterURL, item.MobileBeforeURL, item.MobileAfterURL} {
 			if ref == "" {
 				continue
 			}

@@ -95,6 +95,9 @@ The metadata contains the generation, stable item numbers, observations and
 optional exact Artifact Version paths. Plain text remains the fallback.
 The Board and chat read the current summary without fetching each Timeline.
 Task details retain earlier snapshots after a revision or a change of assignee.
+Chat and Task details open the same full-screen review. Each item can include
+a second pair of Artifact Versions for phones (`mobileBeforeUrl` and
+`mobileAfterUrl`). An explicit baseline applies to both device sizes.
 
 An ordinary question can name the active plan entry. Dex checks the delivery
 input and entry in the question transaction. The Session cannot replace the

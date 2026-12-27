@@ -4417,6 +4417,8 @@ components:
               after: { type: string }
               beforeUrl: { type: string }
               afterUrl: { type: string }
+              mobileBeforeUrl: { type: string }
+              mobileAfterUrl: { type: string }
     TaskFeedbackItem:
       x-go-type: task.FeedbackItem
       x-go-type-import:

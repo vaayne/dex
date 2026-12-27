@@ -455,6 +455,8 @@ export type TaskReview = {
         after: string;
         beforeUrl?: string;
         afterUrl?: string;
+        mobileBeforeUrl?: string;
+        mobileAfterUrl?: string;
     }>;
 };
 
