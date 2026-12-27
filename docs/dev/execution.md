@@ -51,6 +51,10 @@ effects. A memo alone cannot make a remote write atomic with a local commit.
 
 `harness/durable` defines the session and transaction contracts.
 `harness/durable/storage/sqlite` implements these contracts for existing bot databases.
+Use `:memory:` for a temporary SQLite index. The JSONL adapter uses this index
+for reads. It writes task and document records before a commit marker in
+`main.jsonl`. Give each directory one writer. A read-only open loads a snapshot
+without repairing incomplete tails. Recovery loads the log into memory.
 A read-only viewer opens both the SQLite store and the harness with `ReadOnly`.
 The viewer can inspect records and watch local snapshots. It does not resume tasks.
 A host that supplies `OnWake` owns the alarm for sleeping tasks. Call `Resume`

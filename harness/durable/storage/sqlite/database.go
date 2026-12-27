@@ -25,7 +25,12 @@ var schemaV3 string
 
 const CurrentSqliteSchemaVersion = 3
 
-type Options struct{ ReadOnly bool }
+type Options struct {
+	ReadOnly bool
+	// Publish runs before committing one validated batch to an in-memory index.
+	// A journal uses it to publish durable data before readers can see it.
+	Publish func(durable.Seq, []durable.StorageWrite) error
+}
 
 type Storage struct {
 	db       *sql.DB
@@ -33,16 +38,20 @@ type Storage struct {
 	nextID   int64
 	closed   bool
 	readOnly bool
+	publish  func(durable.Seq, []durable.StorageWrite) error
 }
 
 var _ durable.Storage = (*Storage)(nil)
 
 func Open(ctx context.Context, path string, options Options) (*Storage, error) {
+	if options.Publish != nil && path != ":memory:" {
+		return nil, fmt.Errorf("publication requires an in-memory index")
+	}
 	db, err := openDatabase(path, options.ReadOnly)
 	if err != nil {
 		return nil, err
 	}
-	store := &Storage{db: db, readOnly: options.ReadOnly}
+	store := &Storage{db: db, readOnly: options.ReadOnly, publish: options.Publish}
 	if options.ReadOnly {
 		var version int
 		err = db.QueryRowContext(ctx, "SELECT version FROM durable_schema WHERE singleton=1").Scan(&version)

@@ -37,6 +37,9 @@ func (s *Storage) commit(ctx context.Context, batches [][]durable.StorageWrite) 
 	if s.closed {
 		return result, 0, sql.ErrConnDone
 	}
+	if s.publish != nil && len(batches) > 1 {
+		return result, 0, fmt.Errorf("publish one batch per transaction")
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return result, 0, err
@@ -74,6 +77,11 @@ func (s *Storage) commit(ctx context.Context, batches [][]durable.StorageWrite) 
 		_, err = tx.ExecContext(ctx, "UPDATE durable_metadata SET next_id = ?, next_seq = ? WHERE singleton = 1",
 			strconv.FormatInt(nextID, 10), first+durable.Seq(result.Stored))
 		if err != nil {
+			return durable.CommitResult{}, 0, err
+		}
+	}
+	if s.publish != nil && result.Stored == 1 {
+		if err := s.publish(first, batches[0]); err != nil {
 			return durable.CommitResult{}, 0, err
 		}
 	}
@@ -176,6 +184,19 @@ func (s *Storage) writeBatch(ctx context.Context, tx *sql.Tx, seq durable.Seq, w
 			params = []any{id, v.Value.ConversationID, v.Value.RequestID, v.Value.Status}
 			statement = "INSERT INTO submissions (id, conversation_id, request_id, status, record) VALUES (?, ?, ?, ?, ?)" +
 				" ON CONFLICT(id) DO UPDATE SET conversation_id=excluded.conversation_id, request_id=excluded.request_id, status=excluded.status, record=excluded.record"
+		case durable.DocumentRetireWrite:
+			record, err := s.documentRecord(ctx, tx, v.ID)
+			if err != nil {
+				return 0, err
+			}
+			if record == nil || record.RetiredAt != nil {
+				return 0, refuse("document %d is not current", v.ID)
+			}
+			record.RetiredAt = &seq
+			if err := writeJSON(ctx, tx, "UPDATE documents SET retired_at=?1, record=?3 WHERE id=?2", []any{seq, v.ID}, record); err != nil {
+				return 0, err
+			}
+			continue
 		case durable.DocumentCreateWrite, durable.DocumentCopyWrite, durable.DocumentChangeWrite:
 			continue
 		default:
