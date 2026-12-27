@@ -535,6 +535,12 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 						item.Output += "[image]"
 					}
 				}
+				if b.Name == "edit" && !result.IsError {
+					details, _ := result.Details.(map[string]any)
+					if patch, _ := details["patch"].(string); patch != "" {
+						item.Output = patch
+					}
+				}
 				item.DurationMs = result.DurationMs
 			}
 		default:

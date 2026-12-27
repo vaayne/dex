@@ -212,12 +212,20 @@ func edit(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
+	if len(input.Edits) == 0 {
+		return durable.ToolExecutionResult{}, fmt.Errorf("no edits")
+	}
+	crlf := strings.Contains(original, "\r\n") && !strings.Contains(strings.ReplaceAll(original, "\r\n", ""), "\n")
 	type editAt struct {
 		start, end  int
 		replacement string
 	}
 	changes := make([]editAt, 0, len(input.Edits))
 	for _, edit := range input.Edits {
+		if crlf {
+			edit.Old = strings.ReplaceAll(strings.ReplaceAll(edit.Old, "\r\n", "\n"), "\n", "\r\n")
+			edit.New = strings.ReplaceAll(strings.ReplaceAll(edit.New, "\r\n", "\n"), "\n", "\r\n")
+		}
 		if edit.Old == "" {
 			return durable.ToolExecutionResult{}, fmt.Errorf("oldText must be nonempty")
 		}
@@ -242,6 +250,9 @@ func edit(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 		end = change.end
 	}
 	next.WriteString(original[end:])
+	if original == next.String() {
+		return durable.ToolExecutionResult{}, fmt.Errorf("edits did not change %s", input.Path)
+	}
 	current, err := files.ReadTextFile(ctx, target)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
@@ -252,11 +263,71 @@ func edit(ctx context.Context, raw any, api durable.ToolExecutionAPI) (durable.T
 	if err := files.WriteFile(ctx, target, next.String()); err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
-	return textResult(fmt.Sprintf("Applied %d edits to %s.", len(changes), input.Path)), nil
+	patch, line := editPatch(input.Path, original, next.String())
+	summary := fmt.Sprintf("Applied %d edits to %s.", len(changes), input.Path)
+	if patch == "" {
+		summary += " Large diff omitted."
+	}
+	result := textResult(summary)
+	result.HasDetails = true
+	result.Details = map[string]any{"patch": patch, "diff": patch, "firstChangedLine": line}
+	return result, nil
 }
 
 func imageResult(data []byte, mime string) durable.ToolExecutionResult {
 	return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.ImageContent{
 		Data: base64.StdEncoding.EncodeToString(data), MimeType: mime,
 	}}}
+}
+
+// Keep one replacement hunk. Limit the stored preview even for a single very long line.
+func editPatch(path, before, after string) (string, int) {
+	line := 1
+	for len(before) > 0 && len(after) > 0 {
+		i, j := strings.IndexByte(before, '\n'), strings.IndexByte(after, '\n')
+		if i < 0 || i != j || before[:i] != after[:j] {
+			break
+		}
+		before, after = before[i+1:], after[j+1:]
+		line++
+	}
+	for len(before) > 0 && len(after) > 0 {
+		i := strings.LastIndexByte(before[:len(before)-1], '\n') + 1
+		j := strings.LastIndexByte(after[:len(after)-1], '\n') + 1
+		if before[i:] != after[j:] {
+			break
+		}
+		before, after = before[:i], after[:j]
+	}
+	const limit = 32 << 10
+	if len(before)+len(after)+2*len(path) > limit {
+		return "", line
+	}
+	span := func(s string) string {
+		n := strings.Count(s, "\n")
+		if s != "" && !strings.HasSuffix(s, "\n") {
+			n++
+		}
+		if n == 0 {
+			return fmt.Sprintf("%d,0", line-1)
+		}
+		return fmt.Sprintf("%d,%d", line, n)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "--- a/%s\n+++ b/%s\n@@ -%s +%s @@\n", path, path, span(before), span(after))
+	write := func(sign byte, s string) {
+		for part := range strings.Lines(s) {
+			b.WriteByte(sign)
+			b.WriteString(strings.ReplaceAll(part, "\r\n", "\n"))
+			if !strings.HasSuffix(part, "\n") {
+				b.WriteString("\n\\ No newline at end of file\n")
+			}
+		}
+	}
+	write('-', before)
+	write('+', after)
+	if b.Len() > limit {
+		return "", line
+	}
+	return b.String(), line
 }
