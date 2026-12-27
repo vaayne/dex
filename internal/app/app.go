@@ -486,9 +486,19 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
 	sessions.ConfigureSessions(prefs.ResolveSession)
-	tasks.ValidateSession = func(ctx context.Context, botID string, c tasksvc.SessionSettings, configured bool) (string, error) {
-		// Existing Sessions can use effort levels outside the Task picker.
-		if configured {
+	tasks.ValidateSession = func(ctx context.Context, botID string, c tasksvc.SessionSettings, modelCheck tasksvc.ModelCheck) (string, error) {
+		switch modelCheck {
+		case tasksvc.RunnerOnly:
+		// Tasks without overrides keep the Bot's fallback behavior.
+		case tasksvc.SessionModel:
+			// A restart uses the Session contract, with Bot defaults already applied.
+			if c.ModelID == "" {
+				return "", session.ErrNoModel
+			}
+			if _, err := prefs.ResolveSession(ctx, session.Settings{Provider: c.Provider, ModelID: c.ModelID, ThinkingLevel: c.ThinkingLevel}); err != nil {
+				return "", err
+			}
+		case tasksvc.TaskModel:
 			if err := prefs.CheckDeliveryModel(ctx, c.Provider, c.ModelID, c.ThinkingLevel); err != nil {
 				return "", err
 			}

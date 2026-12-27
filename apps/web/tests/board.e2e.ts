@@ -892,3 +892,45 @@ test("creates a Ready Task with a brief and checks the location picker", async (
   await expect(screen.getByText("Prepare the next release").first()).toBeVisible();
   await expect(screen.getByText("The release checks pass").first()).toBeVisible();
 });
+
+test("submits only the selected Task model overrides", async ({ app, browser, screen }) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Model choices " + randomUUID().slice(0, 8), provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open("/board?bot=" + bot.id);
+  const sent: unknown[] = [];
+  await browser.route("**/api/tasks", async (route) => {
+    if (route.request.method === "POST")
+      sent.push(JSON.parse(route.request.postData ?? "{}").sessionSettings);
+    await route.continue();
+  });
+
+  async function submit(mode: "provider" | "model" | "both") {
+    const title = "Override " + mode + " " + randomUUID();
+    await screen.getByRole("textbox", "Task title").fill(title);
+    await screen.getByRole("button", "Task details", { exact: true }).click();
+    await screen.getByRole("button", "Session settings", { exact: true }).click();
+    await screen.getByRole("button", "Set model", { exact: true }).click();
+    const picker = screen.getByRole("dialog", "Session model");
+    await picker.getByLabel("Search models").fill("shout");
+    await picker.getByRole("option", /^shout\b/i).click();
+    const scope = screen.getByRole("combobox", "Model overrides");
+    await expect(scope).toHaveValue("both");
+    await scope.selectOption({ value: "provider" });
+    await expect(screen.getByRole("button", "Set model", { exact: true })).toHaveText("faux / echo");
+    await scope.selectOption({ value: mode });
+    await screen.getByRole("button", "Create", { exact: true }).click();
+    await expect(screen.getByRole("link", new RegExp(title))).toBeVisible();
+  }
+
+  await submit("model");
+  await submit("provider");
+  await submit("both");
+  expect(sent).toEqual([{ modelId: "shout" }, { provider: "faux" }, { provider: "faux", modelId: "shout" }]);
+});

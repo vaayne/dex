@@ -281,7 +281,7 @@ func TestUserEventReportCannotSelectTaskEnvironment(t *testing.T) {
 	s, conn := openTools(t)
 	ctx := t.Context()
 	// This Bot can use its local Runner for ordinary Task creation.
-	s.tasks.ValidateSession = func(ctx context.Context, _ string, settings tasksvc.SessionSettings, _ bool) (string, error) {
+	s.tasks.ValidateSession = func(ctx context.Context, _ string, settings tasksvc.SessionSettings, _ tasksvc.ModelCheck) (string, error) {
 		_, err := runner.ResolveRunner(ctx, s.q, settings.RunnerID)
 		return settings.Cwd, err
 	}

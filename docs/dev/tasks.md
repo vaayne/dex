@@ -28,6 +28,11 @@ criteria. Open **Session settings** to select a model, thinking level, Runner,
 and directory. **Create** leaves the Task ready. **Create and start** starts
 delivery immediately. Both actions keep the Bot defaults unchanged.
 
+Select a model to pin both the provider and model ID. In **Model overrides**,
+choose **Use Bot provider** to send only the model ID or **Use Bot model**
+to send only the provider. The model button shows the resulting pair.
+Choose **Pin provider and model** to restore both selected values.
+
 `POST /api/tasks` and `task_new` accept an optional `sessionSettings` object.
 For example, use `{"provider":"faux","modelId":"think","thinkingLevel":"high","runnerId":"local","cwd":"/tmp"}`
 on a test server. In chat, `inheritSession: true` on `task_new` takes a snapshot
@@ -37,7 +42,9 @@ from the snapshot or the Assignee Bot and checks the resulting pair. Dex checks
 the directory on the selected Runner, including when the Runner changes.
 Dex checks settings before creation and again before delivery. It saves the
 settings on a new Session before it queues the first input. A restart checks
-and keeps the current settings of the linked Session. If a Task has
+and keeps the current settings of the linked Session. It checks model
+availability and uses the Session rules for thinking levels, even if the
+Task specified only a directory. If a Task has
 overrides, a linked Session must have delivered this Task before. A history
 link alone cannot start delivery in another conversation.
 An Event report on Main can create a Task with the defaults. It cannot

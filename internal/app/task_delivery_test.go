@@ -816,18 +816,33 @@ func TestUserCannotStartTaskOnDisconnectedSSHWithoutDirectory(t *testing.T) {
 	}
 }
 
-func TestUserRestartsLegacyTaskWithSessionSettings(t *testing.T) {
+func TestUserRestartsTaskWithSessionSettings(t *testing.T) {
 	t.Parallel()
-	d := startDex(t, t.TempDir(), "")
-	d.setModel(t, "echo")
-	conn := sessionDB(t, d)
-	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Legacy", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
-	id := *task.ResponsibleSessionId
-	waitOneCurrentAssignedWake(t, conn, task.Id, id)
-	path := "/api/tasks/" + task.Key
-	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
-	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": "faux", "modelId": "echo", "thinkingLevel": "high"}, nil)
-	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &task)
-	waitOneCurrentAssignedWake(t, conn, task.Id, id)
+	for _, name := range []string{"legacy", "cwd only"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := startDex(t, t.TempDir(), "")
+			d.setModel(t, "echo")
+			conn := sessionDB(t, d)
+			var task api.TaskSummary
+			body := map[string]any{"title": name, "assigneeBotId": "default", "status": "in_progress"}
+			var cwd string
+			if name == "cwd only" {
+				cwd = t.TempDir()
+				body["sessionSettings"] = map[string]string{"cwd": cwd}
+			}
+			d.must(t, http.MethodPost, "/api/tasks", body, &task, http.StatusCreated)
+			id := *task.ResponsibleSessionId
+			waitOneCurrentAssignedWake(t, conn, task.Id, id)
+			path := "/api/tasks/" + task.Key
+			d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
+			d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": "faux", "modelId": "echo", "thinkingLevel": "high"}, nil)
+			d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &task)
+			waitOneCurrentAssignedWake(t, conn, task.Id, id)
+			saved, err := sqlc.New(conn).GetSession(t.Context(), id)
+			if err != nil || saved.ModelProvider != "faux" || saved.ModelID != "echo" || saved.ThinkingLevel != "high" || saved.Cwd != cwd {
+				t.Fatalf("restart changed Session settings: %q/%q %q cwd=%q err=%v", saved.ModelProvider, saved.ModelID, saved.ThinkingLevel, saved.Cwd, err)
+			}
+		})
+	}
 }

@@ -31,13 +31,21 @@ func (s *SessionSettings) Overlay(next SessionSettings) {
 	s.Cwd = cmp.Or(next.Cwd, s.Cwd)
 }
 
+type ModelCheck uint8
+
+const (
+	RunnerOnly ModelCheck = iota
+	TaskModel
+	SessionModel
+)
+
 // SessionCheck binds the directory probe to the selection read under the writer.
 type SessionCheck struct {
-	bot        string
-	settings   SessionSettings
-	revision   int64
-	configured bool
-	path       string
+	bot      string
+	settings SessionSettings
+	revision int64
+	model    ModelCheck
+	path     string
 }
 
 var errProbe = errors.New("check delivery Session outside the writer")
@@ -54,14 +62,14 @@ func (s *Service) WithSessionCheck(ctx context.Context, write func(*SessionCheck
 		return err
 	}
 
-	check.path, err = s.ValidateSession(ctx, check.bot, check.settings, check.configured)
+	check.path, err = s.ValidateSession(ctx, check.bot, check.settings, check.model)
 	if err != nil {
 		return fmt.Errorf("%w: delivery Session: %w", ErrInvalid, err)
 	}
 	return write(check)
 }
 
-func (l *Ledger) checked(ctx context.Context, botID string, settings SessionSettings, configured bool) (SessionSettings, error) {
+func (l *Ledger) checked(ctx context.Context, botID string, settings SessionSettings, model ModelCheck) (SessionSettings, error) {
 	bot, err := l.q.GetBot(ctx, botID)
 	if err != nil {
 		return settings, err
@@ -95,10 +103,10 @@ func (l *Ledger) checked(ctx context.Context, botID string, settings SessionSett
 		return settings, ErrForbidden
 	}
 	if l.Check.bot == "" {
-		*l.Check = SessionCheck{bot: botID, settings: effective, revision: revision, configured: configured}
+		*l.Check = SessionCheck{bot: botID, settings: effective, revision: revision, model: model}
 		return settings, errProbe
 	}
-	if l.Check.bot != botID || l.Check.settings != effective || l.Check.revision != revision || l.Check.configured != configured {
+	if l.Check.bot != botID || l.Check.settings != effective || l.Check.revision != revision || l.Check.model != model {
 		return settings, ErrConflict
 	}
 	if settings.Cwd != "" {
@@ -129,7 +137,7 @@ func (l *Ledger) saveSettings(ctx context.Context, t sqlc.Task, source string, s
 		if err != nil {
 			return err
 		}
-		checked, err := l.checked(ctx, t.AssigneeBotID, selected, true)
+		checked, err := l.checked(ctx, t.AssigneeBotID, selected, TaskModel)
 		if err != nil {
 			return err
 		}
@@ -168,8 +176,13 @@ func (l *Ledger) configureDelivery(ctx context.Context, t sqlc.Task, conv sqlc.S
 	if !configured && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	modelCheck := RunnerOnly
+	if configured {
+		modelCheck = TaskModel
+	}
 	if !created {
 		if configured {
+			modelCheck = SessionModel
 			delivered, err := l.q.HasDeliveredTask(ctx, sqlc.HasDeliveredTaskParams{TaskID: t.ID, SessionID: conv.ID})
 			if err != nil {
 				return err
@@ -179,7 +192,7 @@ func (l *Ledger) configureDelivery(ctx context.Context, t sqlc.Task, conv sqlc.S
 			}
 		}
 		if configured || l.Check != nil && (conv.ModelID != "" || conv.ThinkingLevel != "" || conv.RunnerID != "" || conv.Cwd != "") {
-			_, err = l.checked(ctx, conv.BotID, SessionSettings{conv.ModelProvider, conv.ModelID, conv.ThinkingLevel, conv.RunnerID, conv.Cwd}, configured)
+			_, err = l.checked(ctx, conv.BotID, SessionSettings{conv.ModelProvider, conv.ModelID, conv.ThinkingLevel, conv.RunnerID, conv.Cwd}, modelCheck)
 			return err
 		}
 		return nil
@@ -189,7 +202,7 @@ func (l *Ledger) configureDelivery(ctx context.Context, t sqlc.Task, conv sqlc.S
 		return err
 	}
 	if configured || l.Check != nil {
-		s, err = l.checked(ctx, conv.BotID, s, configured)
+		s, err = l.checked(ctx, conv.BotID, s, modelCheck)
 		if err != nil {
 			return err
 		}

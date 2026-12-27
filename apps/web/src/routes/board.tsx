@@ -610,6 +610,17 @@ function BoardSection({
   );
 }
 
+// Keep the picked pair so switching back from a Bot default restores it.
+type TaskSettingsDraft = TaskSessionSettings & { override?: "provider" | "model" };
+
+function taskOverrides({ override, ...settings }: TaskSettingsDraft): TaskSessionSettings {
+  if (override === "provider") delete settings.modelId;
+
+  if (override === "model") delete settings.provider;
+
+  return settings;
+}
+
 function QuickAddTask({
   bot,
   bots,
@@ -624,7 +635,8 @@ function QuickAddTask({
   const [details, setDetails] = useState(false);
   const [note, setNote] = useState("");
   const [criteria, setCriteria] = useState("");
-  const [settings, setSettings] = useState<TaskSessionSettings>({});
+  const [draft, setDraft] = useState<TaskSettingsDraft>({});
+  const settings = taskOverrides(draft);
   const client = useQueryClient();
   const assigneeBotId = selected || bots.find((item) => item.id === bot)?.id || bots[0]?.id || "";
 
@@ -648,7 +660,7 @@ function QuickAddTask({
       setDetails(false);
       setNote("");
       setCriteria("");
-      setSettings({});
+      setDraft({});
       await invalidateTasks(client);
     },
   });
@@ -697,7 +709,7 @@ function QuickAddTask({
             disabled={create.isPending}
             onChange={(event) => {
               setSelected(event.target.value);
-              setSettings({});
+              setDraft({});
             }}
             className="h-8 dex-touch-row dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           >
@@ -745,7 +757,7 @@ function QuickAddTask({
             />
           </label>
           <BotContext value={assigneeBotId}>
-            <TaskSettings key={assigneeBotId} bot={assignee} settings={settings} change={setSettings} />
+            <TaskSettings key={assigneeBotId} bot={assignee} settings={draft} change={setDraft} />
           </BotContext>
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" disabled={!canSubmit} onClick={() => create.mutate("ready")}>
@@ -878,14 +890,16 @@ function TaskSettings({
   change,
 }: {
   bot: Bot;
-  settings: TaskSessionSettings;
-  change: (settings: TaskSessionSettings) => void;
+  settings: TaskSettingsDraft;
+  change: (settings: TaskSettingsDraft) => void;
 }) {
   const [location, setLocation] = useState(false);
   const [open, setOpen] = useState(false);
   const models = useQuery({ ...listModelsOptions(), enabled: open });
-  const provider = settings.provider || bot.provider;
-  const model = findModel(provider, settings.modelId || bot.modelId, models.data?.models);
+  const overrides = taskOverrides(settings);
+  const provider = overrides.provider || bot.provider;
+  const modelId = overrides.modelId || bot.modelId;
+  const model = findModel(provider, modelId, models.data?.models);
   const workdir = { runnerId: settings.runnerId ?? "", path: settings.cwd ?? "" };
 
   return (
@@ -900,19 +914,30 @@ function TaskSettings({
         {open ? <ChevronDown /> : <ChevronRight />}Session settings
       </Button>
       {open ? (
-        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2">
           <ModelPicker
             override={{
-              value: settings.modelId ? { provider, modelId: settings.modelId } : null,
+              value: settings.modelId ? { provider, modelId } : null,
               defaultName: bot.modelId || "Bot default",
               thinkingLevel: settings.thinkingLevel ?? "",
-              save: async (next, level) =>
+              save: async (next, level) => {
+                const thinkingLevel = level || undefined;
+
+                // Changing only effort in the picker must preserve the Bot default.
+                if (settings.override && next && next.provider === provider && next.id === modelId) {
+                  change({ ...settings, thinkingLevel });
+
+                  return;
+                }
+
                 change({
                   ...settings,
                   provider: next?.provider,
                   modelId: next?.id,
-                  thinkingLevel: level || undefined,
-                }),
+                  override: undefined,
+                  thinkingLevel,
+                });
+              },
             }}
             trigger={
               <Button variant="outline" aria-label="Set model" className="min-w-0 justify-start">
@@ -922,6 +947,39 @@ function TaskSettings({
               </Button>
             }
           />
+          {settings.modelId ? (
+            <Select
+              aria-label="Model overrides"
+              value={settings.override ?? "both"}
+              onChange={(e) => {
+                const value = e.target.value;
+                const override = value === "provider" || value === "model" ? value : undefined;
+                const next = taskOverrides({ ...settings, override });
+
+                const choice = findModel(
+                  next.provider || bot.provider,
+                  next.modelId || bot.modelId,
+                  models.data?.models,
+                );
+
+                change({
+                  ...settings,
+                  override,
+                  thinkingLevel: choice.model?.thinkingLevels.find(
+                    (level) => level === settings.thinkingLevel,
+                  ),
+                });
+              }}
+            >
+              <option value="both">Pin provider and model</option>
+              <option value="model" disabled={!bot.provider}>
+                Use Bot provider · {bot.provider}
+              </option>
+              <option value="provider" disabled={!bot.modelId}>
+                Use Bot model · {bot.modelId}
+              </option>
+            </Select>
+          ) : null}
           {model.model?.reasoning ? (
             <Select
               aria-label="Thinking level"
@@ -944,7 +1002,7 @@ function TaskSettings({
           <Button
             variant="outline"
             aria-label="Set Runner and working directory"
-            className="min-w-0 justify-start sm:col-span-2"
+            className="min-w-0 justify-start"
             onClick={() => setLocation(true)}
           >
             <span className="truncate">
