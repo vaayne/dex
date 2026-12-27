@@ -1,7 +1,6 @@
 -- name: LegacyAccessAllowed :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM users WHERE id<>'owner')
-    AND NOT EXISTS(SELECT 1 FROM user_tokens);
+    AND NOT EXISTS(SELECT 1 FROM enrolled_accounts);
 
 -- name: AuthenticateUser :one
 SELECT u.id, u.name, u.role, u.default_bot_id FROM user_tokens t
@@ -20,6 +19,8 @@ AND CASE @kind
         AND shareable=1 AND api IN ('openai-completions','openai-responses','anthropic-messages'))
     WHEN 'runner' THEN EXISTS (SELECT 1 FROM runners WHERE id=@resource_id AND owner_id<>@user_id
         AND shareable=1 AND kind='runner' AND cleanup_required=0)
+        AND NOT EXISTS (SELECT 1 FROM resource_grants WHERE kind='runner'
+            AND resource_id=@resource_id AND revoked_at IS NULL)
 END
 ON CONFLICT DO NOTHING;
 
@@ -35,9 +36,6 @@ VALUES (?,?,?,?,?,?);
 -- name: EnsureWorkspace :exec
 INSERT INTO bot_workspaces(user_id,bot_id,runtime_id) VALUES (?,?,?)
 ON CONFLICT(user_id,bot_id) DO NOTHING;
-
--- name: QuarantineRunner :exec
-UPDATE runners SET cleanup_required=1 WHERE id=?;
 
 -- name: HistoryWorkspace :one
 SELECT w.runtime_id FROM bot_workspaces w JOIN users u ON u.id=w.user_id
@@ -184,7 +182,7 @@ UPDATE providers SET shareable=? WHERE id=? AND owner_id=? AND api IN ('openai-c
 -- name: ShareRunner :execrows
 UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND cleanup_required=0;
 
--- name: RevokeAllGrants :execrows
+-- name: RevokeAllGrants :exec
 UPDATE resource_grants SET revoked_at=? WHERE kind=? AND resource_id=? AND revoked_at IS NULL;
 
 -- name: ChangeUserAccess :execrows

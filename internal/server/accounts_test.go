@@ -59,6 +59,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	}
 	const path = "/api/settings/users"
 	call("legacy", http.MethodGet, path, "", http.StatusUnauthorized, nil)
+	call(admin, http.MethodPost, "/api/system/backup", "", http.StatusForbidden, nil)
 	call(admin, http.MethodPatch, path+"/owner", `{"role":"user"}`, http.StatusForbidden, nil)
 	call(admin, http.MethodPatch, path+"/owner", `{"disabled":true}`, http.StatusForbidden, nil)
 	var created struct {

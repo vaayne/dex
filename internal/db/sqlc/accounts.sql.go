@@ -613,6 +613,8 @@ AND CASE ?1
         AND shareable=1 AND api IN ('openai-completions','openai-responses','anthropic-messages'))
     WHEN 'runner' THEN EXISTS (SELECT 1 FROM runners WHERE id=?2 AND owner_id<>?3
         AND shareable=1 AND kind='runner' AND cleanup_required=0)
+        AND NOT EXISTS (SELECT 1 FROM resource_grants WHERE kind='runner'
+            AND resource_id=?2 AND revoked_at IS NULL)
 END
 ON CONFLICT DO NOTHING
 `
@@ -694,8 +696,7 @@ func (q *Queries) HistoryWorkspace(ctx context.Context, arg HistoryWorkspacePara
 
 const legacyAccessAllowed = `-- name: LegacyAccessAllowed :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id='owner' AND role='admin' AND disabled_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM users WHERE id<>'owner')
-    AND NOT EXISTS(SELECT 1 FROM user_tokens)
+    AND NOT EXISTS(SELECT 1 FROM enrolled_accounts)
 `
 
 func (q *Queries) LegacyAccessAllowed(ctx context.Context) (sql.NullBool, error) {
@@ -825,15 +826,6 @@ func (q *Queries) PersonalSession(ctx context.Context, arg PersonalSessionParams
 	return i, err
 }
 
-const quarantineRunner = `-- name: QuarantineRunner :exec
-UPDATE runners SET cleanup_required=1 WHERE id=?
-`
-
-func (q *Queries) QuarantineRunner(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, quarantineRunner, id)
-	return err
-}
-
 const recordAccessChange = `-- name: RecordAccessChange :exec
 INSERT INTO audit_events(actor_id,user_id,action,kind,resource_id,created_at)
 VALUES (?,?,?,?,?,?)
@@ -860,7 +852,7 @@ func (q *Queries) RecordAccessChange(ctx context.Context, arg RecordAccessChange
 	return err
 }
 
-const revokeAllGrants = `-- name: RevokeAllGrants :execrows
+const revokeAllGrants = `-- name: RevokeAllGrants :exec
 UPDATE resource_grants SET revoked_at=? WHERE kind=? AND resource_id=? AND revoked_at IS NULL
 `
 
@@ -870,12 +862,9 @@ type RevokeAllGrantsParams struct {
 	ResourceID string        `json:"resource_id"`
 }
 
-func (q *Queries) RevokeAllGrants(ctx context.Context, arg RevokeAllGrantsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, revokeAllGrants, arg.RevokedAt, arg.Kind, arg.ResourceID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) RevokeAllGrants(ctx context.Context, arg RevokeAllGrantsParams) error {
+	_, err := q.db.ExecContext(ctx, revokeAllGrants, arg.RevokedAt, arg.Kind, arg.ResourceID)
+	return err
 }
 
 const revokeResource = `-- name: RevokeResource :execrows

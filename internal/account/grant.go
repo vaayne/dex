@@ -45,11 +45,6 @@ func (g Grant) Set(ctx context.Context, conn *sql.DB, allow bool) error {
 			return err
 		}
 	}
-	if !allow && g.Kind == "runner" {
-		if err = q.QuarantineRunner(ctx, g.ID); err != nil {
-			return err
-		}
-	}
 	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: g.Actor, UserID: g.User, Kind: g.Kind, ResourceID: g.ID, Action: action, CreatedAt: now}); err != nil {
 		return err
 	}
@@ -90,14 +85,9 @@ func ChangeSharing(ctx context.Context, conn *sql.DB, owner, kind, id, action st
 		return ErrDenied
 	}
 	if action != "share" {
-		count, err := q.RevokeAllGrants(ctx, sqlc.RevokeAllGrantsParams{Kind: kind, ResourceID: id, RevokedAt: at})
+		err = q.RevokeAllGrants(ctx, sqlc.RevokeAllGrantsParams{Kind: kind, ResourceID: id, RevokedAt: at})
 		if err != nil {
 			return err
-		}
-		if count > 0 && kind == "runner" {
-			if err = q.QuarantineRunner(ctx, id); err != nil {
-				return err
-			}
 		}
 	}
 	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: owner, UserID: owner, Kind: kind, ResourceID: id, Action: action, CreatedAt: now}); err != nil {

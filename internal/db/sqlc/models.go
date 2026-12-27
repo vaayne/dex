@@ -194,6 +194,10 @@ type EffectivePluginTool struct {
 	ToolName   string `json:"tool_name"`
 }
 
+type EnrolledAccount struct {
+	Active int64 `json:"active"`
+}
+
 type Event struct {
 	ID                string         `json:"id"`
 	Namespace         string         `json:"namespace"`
@@ -475,6 +479,10 @@ type QuestionMessage struct {
 	Peer       string `json:"peer"`
 	RemoteID   string `json:"remote_id"`
 	QuestionID string `json:"question_id"`
+}
+
+type ReservedRunner struct {
+	ID string `json:"id"`
 }
 
 type ResourceGrant struct {

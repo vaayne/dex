@@ -48,7 +48,11 @@ administrator cannot read another user's Main or uploads through this role.
 The user keeps read access to their own history after revocation or Bot
 archive. The server checks execution access separately. An assigned Runner
 is unavailable to its owner. Revocation places the Runner in quarantine.
-The account server has no Runner execution or cleanup route.
+The [database guards](../../internal/db/migrations/20261227034824_account_guards.sql)
+quarantine the Runner in the same statement that revokes the grant.
+The database rejects assignment, deletion, replacement and release until
+a cleanup verifier is available. The account server has no Runner execution
+or cleanup route. A new Bot or Provider with a reused ID needs fresh grants.
 
 Each user has one Engine with a separate catalog and Memory repository.
 The original account uses the original data directory and Bot IDs.
@@ -79,6 +83,13 @@ routes. It does not start their workers.
 
 Before migration, stop the service and back up the complete data directory.
 To roll back, restore the complete pre-upgrade backup to a separate directory.
-Never point an older binary at a multi-user data directory. The migration
-guards reject a downgrade after additional users exist. A restored backup
-does not include subsequent changes. Keep the upgraded directory for recovery.
+Never restore an old control database over a directory with newer private
+files. A pre-upgrade backup can still contain the old access token. Keep
+the upgraded directory separate for recovery.
+
+Enrollment removes the stored host token and blocks a downgrade. The server
+at `bf08c7b7` always tries to create the default Bot at startup. A database
+trigger rejects that insert even if the Bot already exists. The guard also
+applies to snapshots from `VACUUM INTO`. This check depends on the startup
+sequence of that version. Keep older binaries and direct database readers
+away from account data.
