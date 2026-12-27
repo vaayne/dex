@@ -225,6 +225,9 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 			limit = 5
 		}
 		if float64(task.Restarts) >= limit {
+			if err := h.abortOwnedChildren(*task); err != nil {
+				return err
+			}
 			return h.settleTask(commitCtx, id, durable.TaskOutcome[any]{Status: durable.OutcomeFaulted, Error: &durable.TaskOutcomeError{Message: "task restart limit reached", Detail: durable.JSONObject{"reason": "restart_limit"}}})
 		}
 	}
@@ -249,6 +252,11 @@ func (h *harness) executeTask(ctx context.Context, id durable.TaskID) error {
 	}
 	if task.Kind == GenerationTask.Kind() {
 		return errors.Join(err, h.endGeneration(commitCtx, *task, 0, RunFaulted, err.Error()))
+	}
+	if custom != nil {
+		if abortErr := h.abortOwnedChildren(*task); abortErr != nil {
+			return errors.Join(err, abortErr)
+		}
 	}
 	return errors.Join(err, h.settleTask(commitCtx, id, durable.TaskOutcome[durable.JSONValue]{
 		Status: durable.OutcomeFaulted, Error: &durable.TaskOutcomeError{Message: err.Error()},

@@ -334,3 +334,99 @@ func TestTaskGraphRegistryChanges(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+func TestCustomTaskFaultAbortsChild(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"error", "panic", "restart_limit"} {
+		t.Run(reason, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			path := filepath.Join(t.TempDir(), "fault.db")
+			reg := harness.CreateRegistry()
+			started := make(chan struct{})
+			aborted := make(chan durable.TaskID, 1)
+			task := &harness.TaskDefinition{Name: "job", Revision: 1, Start: func(input any) (durable.JSONObject, error) { return durable.JSONObject{"phase": input}, nil },
+				Abort: func(_ context.Context, r durable.RawTask, _ harness.TaskRuntime) error { aborted <- r.ID; return nil }}
+			task.Phases = map[string]harness.TaskPhase{
+				"input": func(_ context.Context, r durable.RawTask, _ harness.TaskRuntime) (harness.TaskChange, error) {
+					return func(tx durable.Tx) (durable.TaskState[any, any], error) {
+						_, err := tx.CreateTask(task, "child", durable.TaskOptions{Ownership: durable.TaskOwnership{Kind: durable.TaskOwnedByTask, TaskID: r.ID}})
+						return durable.TaskState[any, any]{Status: durable.TaskPending, Checkpoint: new(any(durable.JSONObject{"phase": "fail"}))}, err
+					}, nil
+				},
+				"child": func(_ context.Context, r durable.RawTask, rt harness.TaskRuntime) (harness.TaskChange, error) {
+					return func(durable.Tx) (durable.TaskState[any, any], error) {
+						return durable.TaskState[any, any]{Status: durable.TaskSleeping, Until: new(rt.Now() + 60000), Checkpoint: r.State.Checkpoint}, nil
+					}, nil
+				},
+				"fail": func(ctx context.Context, _ durable.RawTask, rt harness.TaskRuntime) (harness.TaskChange, error) {
+					switch reason {
+					case "panic":
+						panic("broken phase")
+					case "restart_limit":
+						for {
+							children, err := rt.OwnedTasks(ctx)
+							if err != nil {
+								return nil, err
+							}
+							if len(children) == 1 && children[0].State.Status == durable.TaskSleeping {
+								break
+							}
+							select {
+							case <-ctx.Done():
+								return nil, ctx.Err()
+							case <-time.After(time.Millisecond):
+							}
+						}
+						close(started)
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+					return nil, errors.New("broken phase")
+				},
+			}
+			if err := reg.Install(&durable.Extension{Name: "jobs", Tasks: []durable.AnyTask{task}}); err != nil {
+				t.Fatal(err)
+			}
+			h := taskDatabase(ctx, t, path, reg)
+			id := startCustom(ctx, t, h, task)
+			h.Resume()
+			if reason == "restart_limit" {
+				select {
+				case <-started:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				if err := h.Close(ctx); err != nil {
+					t.Fatal(err)
+				}
+				db, err := sqlite.Open(ctx, path, sqlite.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				h, err = harness.OpenHarness(ctx, db, harness.Options{Registry: reg, Settings: func() *harness.Settings { return &harness.Settings{RestartLimit: 1} }})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer h.Close(context.WithoutCancel(ctx))
+				h.Resume()
+			}
+			result, err := h.WaitForTask(ctx, id)
+			if err != nil || result.State.Outcome.Status != durable.OutcomeFaulted {
+				t.Fatalf("parent: %+v %v", result, err)
+			}
+			if reason == "restart_limit" && result.State.Outcome.Error.Detail.(durable.JSONObject)["reason"] != reason {
+				t.Fatalf("fault: %+v", result.State.Outcome.Error)
+			}
+			select {
+			case child := <-aborted:
+				r, err := h.GetTask(ctx, child)
+				if err != nil || r.Owner == nil || *r.Owner != id || r.State.Status != durable.TaskTerminal || r.State.Outcome.Status != durable.OutcomeAborted {
+					t.Fatalf("child: %+v %v", r, err)
+				}
+			default:
+				t.Fatal("parent faulted before child Abort hook")
+			}
+		})
+	}
+}

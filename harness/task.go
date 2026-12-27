@@ -96,7 +96,7 @@ func (a hookAPI) AbortOwned(ctx context.Context, id durable.TaskID) error {
 	return err
 }
 func (h *harness) blockedBy(task durable.RawTask, def durable.AnyTask) string {
-	if task.AbortRequested || task.State.Status == durable.TaskCompleting {
+	if task.AbortRequested || task.State.Status == durable.TaskCompleting || task.State.Status == durable.TaskTerminal {
 		return ""
 	}
 	return h.definitionBlock(task, def)
