@@ -106,32 +106,9 @@ func (e *ExecutionEnv) Exec(ctx context.Context, command any, o *env.ShellExecOp
 	if _, err := os.Stat(cwd); err != nil {
 		return fail(env.ExecutionErrorSpawnError, fmt.Sprintf("Working directory does not exist: %s\nCannot execute bash commands.", cwd), err)
 	}
-	variables := make(map[string]string)
-	if o.InheritEnv == nil || *o.InheritEnv {
-		for _, entry := range os.Environ() {
-			key, value, _ := strings.Cut(entry, "=")
-			variables[key] = value
-		}
-		maps.Copy(variables, e.opts.ShellEnv)
-	}
-	maps.Copy(variables, o.Env)
-	if !filepath.IsAbs(program) && !strings.ContainsAny(program, "/\\") {
-		path := variables["PATH"]
-		if path == "" && runtime.GOOS != "windows" {
-			path = "/usr/bin:/bin"
-		}
-		for _, dir := range filepath.SplitList(path) {
-			if !filepath.IsAbs(dir) {
-				dir = filepath.Join(cwd, dir)
-			}
-			if resolved, err := exec.LookPath(filepath.Join(dir, program)); err == nil {
-				program = resolved
-				break
-			}
-		}
-		if !filepath.IsAbs(program) && runtime.GOOS != "windows" {
-			return fail(env.ExecutionErrorSpawnError, fmt.Sprintf("executable %q not found in PATH", program), exec.ErrNotFound)
-		}
+	program, variables, err := e.program(cwd, program, o.Env, o.InheritEnv)
+	if err != nil {
+		return env.ShellExecResult{}, err
 	}
 	var stdin io.Reader
 	if viaShell && runtime.GOOS == "windows" {
@@ -371,4 +348,34 @@ func (e *ExecutionEnv) Cleanup(context.Context) error {
 	}
 	clear(e.children)
 	return nil
+}
+func (e *ExecutionEnv) program(cwd, program string, extra map[string]string, inherit *bool) (string, map[string]string, error) {
+	variables := make(map[string]string)
+	if inherit == nil || *inherit {
+		for _, entry := range os.Environ() {
+			key, value, _ := strings.Cut(entry, "=")
+			variables[key] = value
+		}
+		maps.Copy(variables, e.opts.ShellEnv)
+	}
+	maps.Copy(variables, extra)
+	if !filepath.IsAbs(program) && !strings.ContainsAny(program, "/\\") {
+		path := variables["PATH"]
+		if path == "" && runtime.GOOS != "windows" {
+			path = "/usr/bin:/bin"
+		}
+		for _, dir := range filepath.SplitList(path) {
+			if !filepath.IsAbs(dir) {
+				dir = filepath.Join(cwd, dir)
+			}
+			if resolved, err := exec.LookPath(filepath.Join(dir, program)); err == nil {
+				program = resolved
+				break
+			}
+		}
+		if !filepath.IsAbs(program) && runtime.GOOS != "windows" {
+			return "", nil, env.NewExecutionError(env.ExecutionErrorSpawnError, fmt.Sprintf("executable %q not found in PATH", program), exec.ErrNotFound)
+		}
+	}
+	return program, variables, nil
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -18,6 +19,8 @@ import (
 	"sync"
 	"time"
 	"uuid"
+
+	"github.com/vaayne/dex/harness/env/ssh"
 
 	durableenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -79,7 +82,7 @@ func validatePiEnvConfig(dataDir, envID string, cfg piEnvConfig, sshProgram stri
 		}
 	}
 	target := sshTarget(dataDir, envID, cfg, sshProgram)
-	if _, err := sshArguments(target, "yes"); err != nil {
+	if err := target.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	return nil
@@ -89,7 +92,7 @@ func forgetPiEnvHostKey(dataDir, envID string) error {
 	if dataDir == "" || envID == "" {
 		return nil
 	}
-	return forgetSSHHostKey(sshTarget(dataDir, envID, piEnvConfig{Host: "placeholder"}, ""))
+	return ssh.ForgetHostKey(sshTarget(dataDir, envID, piEnvConfig{Host: "placeholder"}, ""))
 }
 
 func samePiEnvEndpoint(a, b piEnvConfig) bool {
@@ -103,7 +106,7 @@ func samePiEnvEndpoint(a, b piEnvConfig) bool {
 	return a.Host == b.Host && portA == portB
 }
 
-func sshTarget(dataDir, envID string, cfg piEnvConfig, sshProgram string) sshHost {
+func sshTarget(dataDir, envID string, cfg piEnvConfig, sshProgram string) ssh.Target {
 	return sshTargetWithKnownHosts(
 		filepath.Join(dataDir, "ssh_known_hosts"),
 		"dex-pi-env-"+envID,
@@ -112,8 +115,8 @@ func sshTarget(dataDir, envID string, cfg piEnvConfig, sshProgram string) sshHos
 	)
 }
 
-func sshTargetWithKnownHosts(knownHostsFile, hostKeyAlias string, cfg piEnvConfig, sshProgram string) sshHost {
-	target := sshHost{
+func sshTargetWithKnownHosts(knownHostsFile, hostKeyAlias string, cfg piEnvConfig, sshProgram string) ssh.Target {
+	target := ssh.Target{
 		Host:           cfg.Host,
 		Port:           cfg.Port,
 		KnownHostsFile: knownHostsFile,
@@ -333,7 +336,7 @@ func (r *piEnvRuntime) dial(ctx context.Context, spec Spec) (piEnvSession, error
 		return piEnvSession{}, err
 	}
 	target := sshTarget(r.dataDir, spec.ID, cfg, r.sshProgram)
-	remote, err := r.detectWithTOFU(ctx, target)
+	remote, err := ssh.Detect(ctx, target, true)
 	if err != nil {
 		return piEnvSession{}, err
 	}
@@ -377,7 +380,7 @@ func (r *piEnvRuntime) probe(ctx context.Context, saved *Spec, spec Spec) (TestR
 		return TestResult{}, err
 	}
 
-	var target sshHost
+	var target ssh.Target
 	if ephemeralKnownHosts || envID == "" {
 		tmpDir, err := os.MkdirTemp("", "dex-ssh-probe-*")
 		if err != nil {
@@ -392,9 +395,9 @@ func (r *piEnvRuntime) probe(ctx context.Context, saved *Spec, spec Spec) (TestR
 		target = sshTarget(r.dataDir, envID, cfg, r.sshProgram)
 	}
 
-	remote, err := r.detectWithTOFU(ctx, target)
+	remote, err := ssh.Detect(ctx, target, true)
 	if err != nil {
-		return TestResult{OK: false, HostKeyChanged: isHostKeyChanged(err), Error: err.Error()}, nil
+		return TestResult{OK: false, HostKeyChanged: ssh.IsHostKeyChanged(err), Error: err.Error()}, nil
 	}
 	binary, err := r.resolveDaemon(ctx, remote)
 	if err != nil {
@@ -407,7 +410,7 @@ func (r *piEnvRuntime) probe(ctx context.Context, saved *Spec, spec Spec) (TestR
 			Platform:       remote.Platform,
 			Arch:           remote.Arch,
 			Home:           remote.Home,
-			HostKeyChanged: isHostKeyChanged(err),
+			HostKeyChanged: ssh.IsHostKeyChanged(err),
 			Error:          err.Error(),
 		}, nil
 	}
@@ -511,16 +514,7 @@ func captureRemoteLoginEnv(ctx context.Context, conn *outbound.Client, home stri
 	return parsed
 }
 
-func (r *piEnvRuntime) detectWithTOFU(ctx context.Context, target sshHost) (sshPlatform, error) {
-	sshKnownHostsMu.Lock()
-	defer sshKnownHostsMu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(target.KnownHostsFile), 0o700); err != nil {
-		return sshPlatform{}, err
-	}
-	return detectSSHPlatform(ctx, target, "accept-new")
-}
-
-func (r *piEnvRuntime) resolveDaemon(ctx context.Context, remote sshPlatform) (string, error) {
+func (r *piEnvRuntime) resolveDaemon(ctx context.Context, remote ssh.Platform) (string, error) {
 	goos, goarch, binName, err := daemonBuildTarget(remote)
 	if err != nil {
 		return "", err
@@ -561,7 +555,7 @@ func (r *piEnvRuntime) resolveDaemon(ctx context.Context, remote sshPlatform) (s
 	return cachePath, nil
 }
 
-func daemonBuildTarget(remote sshPlatform) (goos, goarch, binName string, err error) {
+func daemonBuildTarget(remote ssh.Platform) (goos, goarch, binName string, err error) {
 	switch remote.Platform {
 	case "linux", "android", "darwin":
 		binName, goos = "dex-ssh-env", remote.Platform
@@ -654,4 +648,10 @@ func (h *piEnvHandle) Env(ctx context.Context, cwd string, extraEnv map[string]s
 func (h *piEnvHandle) Close(context.Context) error {
 	h.closeOnce.Do(func() { h.rt.drop(h.c) })
 	return nil
+}
+
+func launchSSHEnv(ctx context.Context, target ssh.Target, binary string) (*outbound.Client, error) {
+	return ssh.Launch(ctx, target, binary, func(ctx context.Context, stream io.ReadWriteCloser) (*outbound.Client, error) {
+		return outbound.ConnectStdio(ctx, stream, target.HostKeyAlias)
+	})
 }

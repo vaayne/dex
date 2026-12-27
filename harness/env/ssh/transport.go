@@ -1,4 +1,5 @@
-package runner
+// Package ssh opens remote commands and streams with the system SSH client.
+package ssh
 
 import (
 	"bytes"
@@ -14,17 +15,15 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
-type sshHost struct {
+type Target struct {
 	Host, KnownHostsFile, HostKeyAlias string
 	User, IdentityFile, SSH            *string
 	Port                               *int
 }
 
-type sshPlatform struct{ Platform, Arch, Home string }
+type Platform struct{ Platform, Arch, Home string }
 
 var (
 	sshToken          = regexp.MustCompile(`^[a-zA-Z0-9_.:%\[\]-]+$`)
@@ -34,7 +33,7 @@ var (
 	sshKnownHostsMu   sync.Mutex
 )
 
-func sshArguments(target sshHost, strict string) ([]string, error) {
+func sshArguments(target Target, strict string) ([]string, error) {
 	if !sshToken.MatchString(target.Host) || strings.HasPrefix(target.Host, "-") ||
 		!sshUser.MatchString(target.HostKeyAlias) {
 		return nil, errors.New("invalid SSH host or host-key alias")
@@ -74,7 +73,7 @@ func sshArguments(target sshHost, strict string) ([]string, error) {
 	return append(args, "--", destination), nil
 }
 
-func sshCommand(ctx context.Context, target sshHost, strict, script string) (*exec.Cmd, error) {
+func sshCommand(ctx context.Context, target Target, strict, script string) (*exec.Cmd, error) {
 	args, err := sshArguments(target, strict)
 	if err != nil {
 		return nil, err
@@ -103,28 +102,28 @@ func transportFailure(cause error, stderr string) error {
 	}
 }
 
-func isHostKeyChanged(err error) bool { return errors.Is(err, errChangedSSHHost) }
+func IsHostKeyChanged(err error) bool { return errors.Is(err, errChangedSSHHost) }
 
-func detectSSHPlatform(ctx context.Context, target sshHost, strict string) (sshPlatform, error) {
-	cmd, err := sshCommand(ctx, target, strict, `printf 'DEX_SSH_ENV\n'; uname -s; uname -m; printf '%s\n' "$HOME"`)
+func detectSSHPlatform(ctx context.Context, target Target, strict string) (Platform, error) {
+	cmd, err := sshCommand(ctx, target, strict, `printf 'PI_SSH_ENV\n'; uname -s; uname -m; printf '%s\n' "$HOME"`)
 	if err != nil {
-		return sshPlatform{}, err
+		return Platform{}, err
 	}
 	var stderr sshStderr
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return sshPlatform{}, transportFailure(err, stderr.String())
+		return Platform{}, transportFailure(err, stderr.String())
 	}
-	_, report, ok := bytes.Cut(out, []byte("DEX_SSH_ENV\n"))
+	_, report, ok := bytes.Cut(out, []byte("PI_SSH_ENV\n"))
 	fields := strings.SplitN(string(report), "\n", 4)
 	if !ok || len(fields) != 4 || !strings.HasPrefix(fields[2], "/") {
-		return sshPlatform{}, errors.New("SSH endpoint did not report a POSIX platform and home directory")
+		return Platform{}, errors.New("SSH endpoint did not report a POSIX platform and home directory")
 	}
-	return sshPlatform{Platform: strings.ToLower(fields[0]), Arch: fields[1], Home: fields[2]}, nil
+	return Platform{Platform: strings.ToLower(fields[0]), Arch: fields[1], Home: fields[2]}, nil
 }
 
-func forgetSSHHostKey(target sshHost) error {
+func ForgetHostKey(target Target) error {
 	sshKnownHostsMu.Lock()
 	defer sshKnownHostsMu.Unlock()
 	data, err := os.ReadFile(target.KnownHostsFile)
@@ -191,35 +190,36 @@ func (s *sshStream) Close() error {
 	return nil
 }
 
-func launchSSHEnv(ctx context.Context, target sshHost, binary string) (*outbound.Client, error) {
-	file, err := os.Open(binary) //nolint:gosec // opens locally built dex-ssh-env binary
+func Launch[T interface{ Close() }](ctx context.Context, target Target, binary string, connect func(context.Context, io.ReadWriteCloser) (T, error)) (T, error) {
+	var zero T
+	file, err := os.Open(binary) //nolint:gosec // opens locally built pi-ssh-env binary
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	prefix := `umask 077; f=$(mktemp "${TMPDIR:-/tmp}/dex-ssh-env.XXXXXXXX") || exit; trap 'rm -f -- "$f"' EXIT; `
+	prefix := `umask 077; f=$(mktemp "${TMPDIR:-/tmp}/pi-ssh-env.XXXXXXXX") || exit; trap 'rm -f -- "$f"' EXIT; `
 	script := prefix + "head -c " + strconv.FormatInt(info.Size(), 10) + ` > "$f" && chmod 700 "$f" && "$f"`
 	cmd, err := sshCommand(lifetime, target, "yes", script)
 	if err != nil {
 		cancel()
-		return nil, err
+		return zero, err
 	}
 	stdout, childOut, err := os.Pipe()
 	if err != nil {
 		cancel()
-		return nil, err
+		return zero, err
 	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
 		_ = stdout.Close()
 		_ = childOut.Close()
-		return nil, err
+		return zero, err
 	}
 	var stderr sshStderr
 	cmd.Stderr, cmd.Stdout = &stderr, childOut
@@ -228,7 +228,7 @@ func launchSSHEnv(ctx context.Context, target sshHost, binary string) (*outbound
 		_ = in.Close()
 		_ = stdout.Close()
 		_ = childOut.Close()
-		return nil, err
+		return zero, err
 	}
 	_ = childOut.Close()
 	done := make(chan error, 1)
@@ -253,16 +253,38 @@ func launchSSHEnv(ctx context.Context, target sshHost, binary string) (*outbound
 	written, err := io.Copy(stream, io.LimitReader(file, info.Size()))
 	if err != nil || written != info.Size() {
 		_ = stream.Close()
-		return nil, transportFailure(errors.Join(err, io.ErrUnexpectedEOF), stderr.String())
+		return zero, transportFailure(errors.Join(err, io.ErrUnexpectedEOF), stderr.String())
 	}
-	client, err := outbound.ConnectStdio(ctx, stream, target.HostKeyAlias)
+	client, err := connect(ctx, stream)
 	if err != nil {
 		_ = stream.Close()
-		return nil, transportFailure(err, stderr.String())
+		return zero, transportFailure(err, stderr.String())
 	}
 	if !stopUpload() && ctx.Err() != nil {
 		client.Close()
-		return nil, ctx.Err()
+		return zero, ctx.Err()
 	}
 	return client, nil
+}
+
+// Command starts with strict host-key checking. The remote shell interprets script.
+func (target Target) Command(ctx context.Context, script string) (*exec.Cmd, error) {
+	return sshCommand(ctx, target, "yes", script)
+}
+func (target Target) Validate() error {
+	_, err := sshArguments(target, "yes")
+	return err
+}
+
+// Detect probes the platform. Only a host that opts in can trust a new key.
+func Detect(ctx context.Context, target Target, acceptNew bool) (Platform, error) {
+	if !acceptNew {
+		return detectSSHPlatform(ctx, target, "yes")
+	}
+	sshKnownHostsMu.Lock()
+	defer sshKnownHostsMu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(target.KnownHostsFile), 0o700); err != nil {
+		return Platform{}, err
+	}
+	return detectSSHPlatform(ctx, target, "accept-new")
 }
