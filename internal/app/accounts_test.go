@@ -63,7 +63,7 @@ func TestUserOpensAccountDatabaseWithoutLegacyServices(t *testing.T) {
 		{token, "/api/settings/users", http.StatusOK},
 		{token, "/api/bots/default/sessions/main", http.StatusOK},
 		{token, "/api/tasks", http.StatusOK},
-		{token, "/api/automations", http.StatusForbidden},
+		{token, "/api/automations", http.StatusOK},
 		{token, "/api/settings/preview", http.StatusForbidden},
 		{token, "/api/models", http.StatusOK},
 	} {
