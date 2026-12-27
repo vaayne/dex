@@ -50,7 +50,6 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 	// native navigation chrome never unmounts or reloads the workspace.
 	web := s.thinWebView(cx)
 	colors := ui.ColorsOf(cx)
-	sizes := shellSizes(cx)
 	mac := cx.Env().OS() == core.OSMacOS
 	ios := cx.Env().OS() == core.OSIOS
 	android := cx.Env().OS() == core.OSAndroid
@@ -58,38 +57,22 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 	mainPane := core.View{
 		Style: ui.FillRest,
 		StyleFunc: func() core.Style {
-			if mac && s.isSidebarOpenTracked(cx) {
-				return core.Style{
-					Padding: core.Edges{Top: 6, Right: 6, Bottom: 6, Left: 6},
-				}
+			if mac {
+				// Let the unified vibrancy or sidebar backdrop show behind the
+				// transparent WKWebView so left native sidebar and right Web
+				// session rail share the same surface.
+				return core.Style{Background: 0}
 			}
-			return core.Style{}
+			return core.Style{Background: colors.Background()}
 		},
-		Children: []core.Node{
-			core.View{
-				Style: ui.FillRest,
-				StyleFunc: func() core.Style {
-					if mac && s.isSidebarOpenTracked(cx) {
-						return core.Style{
-							Background:   colors.Background(),
-							CornerRadius: sizes.RadiusGroup,
-							Overflow:     core.Hidden,
-							BorderWidth:  1,
-							BorderColor:  colors.Border(),
-						}
-					}
-					return core.Style{Background: colors.Background()}
-				},
-				Children: []core.Node{web},
-			},
-		},
+		Children: []core.Node{web},
 	}
 
 	layout := core.View{
 		Style: core.Style{FlexGrow: 1, Direction: core.Row, MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			if mac && s.isSidebarOpenTracked(cx) {
-				if desktop.ShowsMaterial(cx) {
+				if desktop.ShowsMaterial(cx) && s.target == localWorkspaceTarget {
 					return core.Style{Background: 0}
 				}
 				return core.Style{Background: s.sidebarPaletteColor(cx)}

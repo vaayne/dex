@@ -234,11 +234,23 @@ func (s *workspaceShell) sidebarPaletteColor(cx *core.Scope) core.Color {
 	return p.Surface
 }
 
+func (s *workspaceShell) sidebarAccentColor(cx *core.Scope) core.Color {
+	p := cx.Palette()
+	if c, ok := p.Colors["sidebarAccent"]; ok {
+		return c
+	}
+	return ui.ColorsOf(cx).Hover()
+}
+
 func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	sizes := shellSizes(cx)
 	mac := cx.Env().OS() == core.OSMacOS
 	width := core.Points(248)
+	if mac {
+		// 6pt outer inset + 260pt inner sidebar matches Web's macOS shell.
+		width = 266
+	}
 	if touchPlatform(cx) {
 		width = 280
 	}
@@ -263,7 +275,11 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			},
 			StyleFunc: func() core.Style {
 				if active != nil && active() {
-					return core.Style{Background: colors.Hover()}
+					return core.Style{
+						Background:  s.sidebarAccentColor(cx),
+						BorderWidth: 1,
+						BorderColor: cx.Palette().Accent.Faded(0.15),
+					}
 				}
 				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 			},
@@ -274,6 +290,15 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 				onPress()
 			},
 			Children: []core.Node{
+				core.Show{
+					When: func() bool { return active != nil && active() },
+					Then: func(*core.Scope) core.Node {
+						return core.View{
+							Style:     core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(8), Bottom: core.Pt(8), Width: core.Pt(4), CornerRadius: 2},
+							StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Accent} },
+						}
+					},
+				},
 				ui.Icon(icon, 16, func() core.Color {
 					if active != nil && active() {
 						return colors.Text()
@@ -308,13 +333,13 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			if tb.Top <= 0 {
 				headerHeight = 44
 			}
-			leftPad := max(core.Points(12), max(tb.Left, tb.Right))
+			leftPad := max(core.Points(8), max(tb.Left, tb.Right)-6)
 			return core.View{
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyEnd,
+					JustifyContent: core.JustifyStart,
 					Height:         core.Pt(headerHeight),
 					Padding:        core.Edges{Left: leftPad, Right: 8},
 					FlexShrink:     core.NoShrink,
@@ -520,7 +545,11 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 						},
 						StyleFunc: func() core.Style {
 							if active() {
-								return core.Style{Background: colors.Hover()}
+								return core.Style{
+									Background:  s.sidebarAccentColor(cx),
+									BorderWidth: 1,
+									BorderColor: cx.Palette().Accent.Faded(0.15),
+								}
 							}
 							return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 						},
@@ -533,6 +562,15 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 							}
 						},
 						Children: []core.Node{
+							core.Show{
+								When: active,
+								Then: func(*core.Scope) core.Node {
+									return core.View{
+										Style:     core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(8), Bottom: core.Pt(8), Width: core.Pt(4), CornerRadius: 2},
+										StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Accent} },
+									}
+								},
+							},
 							navBotAvatar(s.ctx, cx, s.target, s.client, botCopy, 26, s.avatarTick),
 							core.Text{
 								Content:  botCopy.Name,
@@ -662,8 +700,10 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			var style core.Style
 			if mac {
 				// On macOS, layout owns the unified vibrancy or sidebar backdrop
-				// and the floating main card draws its own border.
+				// and the floating main card in Web draws its own border and radius.
+				// Right padding stays 0 because Web's .dex-shell provides the 6px gap.
 				style.Background = 0
+				style.Padding = core.Edges{Top: 6, Bottom: 6, Left: 6}
 			} else {
 				style.Background = s.sidebarPaletteColor(cx)
 				style.Borders = core.Edges{Right: 1}
@@ -677,7 +717,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			header,
 			core.View{
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Padding: core.Edges{Left: 8, Right: 8, Top: 4}, Gap: 4},
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Padding: core.Edges{Left: 8, Right: 8}, Gap: 4},
 				Children: []core.Node{
 					searchButton,
 					core.View{

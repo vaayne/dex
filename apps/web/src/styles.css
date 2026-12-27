@@ -298,25 +298,6 @@ body,
     .dex-session-rail {
     border-left-width: 1px;
   }
-
-  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-shell[data-native-nav="true"] {
-    --dex-shell-inset: 0px;
-    gap: 0;
-    padding: 0;
-  }
-
-  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
-    .dex-shell[data-native-nav="true"]
-    .dex-main-pane {
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
-    .dex-shell[data-native-nav="true"][data-sidebar-open="true"]
-    .dex-pane-titlebar {
-    height: max(36px, calc(var(--dex-titlebar-height) - 12px));
-  }
 }
 
 @layer components {
@@ -531,6 +512,71 @@ html.dex-thin-shell.dex-mobile .dex-shell {
 
   html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
     .dex-shell[data-sidebar-open="false"]
+    .dex-pane-titlebar {
+    padding-left: max(16px, calc(var(--dex-traffic-light-width) + 4px));
+  }
+
+  /* Apply regardless of WebView width so a default 1120px macOS window with a 266px native sidebar keeps symmetric inset headers and floating card styling. */
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="true"] {
+    --dex-shell-inset: 6px;
+    gap: 6px;
+    padding: 6px;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="true"]
+    #main {
+    gap: var(--dex-shell-inset);
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="true"]
+    .dex-main-pane {
+    border-radius: var(--radius-3xl);
+    box-shadow: var(--dex-shadow-pane);
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="true"]
+    .dex-session-rail {
+    border-left-width: 0;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="true"]
+    :is(.dex-pane-titlebar, .dex-session-rail-header) {
+    height: max(36px, calc(var(--dex-titlebar-height) - var(--dex-shell-inset) * 2));
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="false"] {
+    --dex-shell-inset: 0px;
+    gap: 0;
+    padding: 0;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="false"]
+    .dex-main-pane {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="false"]
+    .dex-session-rail {
+    border-left-width: 1px;
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="false"]
+    :is(.dex-pane-titlebar, .dex-session-rail-header) {
+    height: max(36px, var(--dex-titlebar-height));
+  }
+
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+    .dex-shell[data-native-nav="true"][data-sidebar-open="false"]
     .dex-pane-titlebar {
     padding-left: max(16px, calc(var(--dex-traffic-light-width) + 4px));
   }
