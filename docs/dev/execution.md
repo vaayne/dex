@@ -47,6 +47,10 @@ effects. A memo alone cannot make a remote write atomic with a local commit.
 
 `harness/durable` defines the session and transaction contracts.
 `harness/durable/storage/sqlite` implements these contracts for existing bot databases.
+A read-only viewer opens both the SQLite store and the harness with `ReadOnly`.
+The viewer can inspect records and watch local snapshots. It does not resume tasks.
+A host that supplies `OnWake` owns the alarm for sleeping tasks. Call `Resume`
+when the alarm fires. Without this callback, the scheduler uses `SetTimer` or Go timers.
 `harness/ai` handles protocol streams. The engine supplies model IDs and credentials.
 `harness/codemode` runs scripts and connects durable tool calls to the sandbox.
 `harness/env` defines file and process access. `harness/tools` provides built-in tools.

@@ -35,7 +35,7 @@ type toolAPI struct {
 	hasDetails    bool
 	baseParks     map[*durable.ToolPark]struct{}
 	nested        int
-	outTimer      *time.Timer
+	outTimer      func()
 	lastFlush     time.Time
 	outClosed     bool
 	outFlushing   bool
@@ -146,7 +146,7 @@ func (a *toolAPI) scheduleOutputFlushLocked() {
 	wait := a.interval - time.Since(a.lastFlush)
 	if a.lastFlush.IsZero() || wait <= 0 {
 		if a.outTimer != nil {
-			a.outTimer.Stop()
+			a.outTimer()
 			a.outTimer = nil
 		}
 		a.outFlushing = true
@@ -165,7 +165,7 @@ func (a *toolAPI) scheduleOutputFlushLocked() {
 		return
 	}
 	if a.outTimer == nil {
-		a.outTimer = time.AfterFunc(wait, func() {
+		a.outTimer = a.options.SetTimer(wait, func() {
 			a.mu.Lock()
 			a.outTimer = nil
 			a.scheduleOutputFlushLocked()
@@ -202,7 +202,7 @@ func (a *toolAPI) stopOutputFlush() {
 	a.outClosed = true
 	a.outPending = false
 	if a.outTimer != nil {
-		a.outTimer.Stop()
+		a.outTimer()
 		a.outTimer = nil
 	}
 	a.mu.Unlock()

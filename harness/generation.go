@@ -207,12 +207,12 @@ func (h *harness) generate(ctx context.Context, task durable.RawTask) error {
 					if err := h.recordModelAttempt(ctx, task, checkpoint, nil); err != nil {
 						return err
 					}
-					timer := time.NewTimer(time.Duration(policy.BaseDelayMs) * time.Millisecond)
+					timer, stop := h.timer(time.Duration(policy.BaseDelayMs) * time.Millisecond)
 					select {
 					case <-ctx.Done():
-						timer.Stop()
+						stop()
 						return ctx.Err()
-					case <-timer.C:
+					case <-timer:
 					}
 					continue
 				}
@@ -373,11 +373,11 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 	}
 	var result *ai.AssistantMessage
 	var pending *ai.AssistantMessage
-	var timer *time.Timer
-	var timerCh <-chan time.Time
+	var timer func()
+	var timerCh <-chan struct{}
 	defer func() {
 		if timer != nil {
-			timer.Stop()
+			timer()
 		}
 	}()
 	events := stream.Events(ctx)
@@ -411,7 +411,7 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 			if message != nil && len(message.Content) > 0 {
 				if immediate || time.Since(last) >= interval {
 					if timer != nil {
-						timer.Stop()
+						timer()
 						timerCh = nil
 					}
 					pending = nil
@@ -420,12 +420,10 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 					}
 				} else {
 					pending = message
-					if timer == nil {
-						timer = time.NewTimer(interval - time.Since(last))
-					} else {
-						timer.Reset(interval - time.Since(last))
+					if timer != nil {
+						timer()
 					}
-					timerCh = timer.C
+					timerCh, timer = h.timer(interval - time.Since(last))
 				}
 			}
 		case <-timerCh:

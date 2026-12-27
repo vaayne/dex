@@ -11,6 +11,9 @@ import (
 )
 
 func (h *harness) Resume() {
+	if h.options.ReadOnly {
+		panic(&durable.ReadOnlySessionError{})
+	}
 	h.mu.Lock()
 	if h.closing {
 		h.mu.Unlock()
@@ -36,55 +39,26 @@ func (h *harness) schedule() {
 			}
 			return
 		}
-		currentNow := h.now()
-		var nextWake *float64
-		owners := make(map[durable.TaskID]bool)
-		for _, item := range state.Tasks {
-			if item.Record.Owner != nil {
-				owners[*item.Record.Owner] = true
+		wake, err := h.plan(h.ctx, state, h.launch)
+		if err != nil {
+			if h.ctx.Err() == nil {
+				h.shutdown(h.ctx, err)
 			}
+			return
 		}
-		for _, item := range state.Tasks {
-			task := item.Record
-			if item.Blocked != "" {
-				continue
-			}
-			switch task.State.Status {
-			case durable.TaskPending, durable.TaskRunning:
-				h.launch(task.ID)
-			case durable.TaskSleeping:
-				if task.AbortRequested || durable.SleepDue(task.State, task.Memos, currentNow) {
-					h.launch(task.ID)
-				} else if task.State.Until != nil && (nextWake == nil || *task.State.Until < *nextWake) {
-					until := *task.State.Until
-					nextWake = &until
-				}
-			case durable.TaskWaiting:
-				if task.AbortRequested {
-					h.launch(task.ID)
-				} else if _, ready, err := h.waitReadyStore(h.ctx, task); err == nil && ready {
-					h.launch(task.ID)
-				}
-			case durable.TaskCompleting:
-				if task.AbortRequested || !owners[task.ID] {
-					h.launch(task.ID)
-				}
-			case durable.TaskTerminal:
-			}
-		}
-		if nextWake != nil {
+		if nextWake := wake.At; nextWake != nil && h.options.OnWake == nil {
 			delay := time.Duration(*nextWake-h.now()) * time.Millisecond
 			if delay <= 0 {
 				continue
 			}
-			timer := time.NewTimer(delay)
+			timer, stop := h.timer(delay)
 			select {
 			case <-h.ctx.Done():
-				timer.Stop()
+				stop()
 				return
 			case <-changed:
-				timer.Stop()
-			case <-timer.C:
+				stop()
+			case <-timer:
 			}
 			continue
 		}

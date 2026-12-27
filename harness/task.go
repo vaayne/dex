@@ -32,6 +32,7 @@ type TaskRuntime interface {
 	Env(context.Context) (env.ExecutionEnv, error)
 	Models() durable.Models
 	Now() float64
+	SetTimer() durable.SetTimer
 	OwnedTasks(context.Context) ([]durable.RawTask, error)
 	AbortOwned(context.Context, durable.TaskID) error
 }
@@ -208,3 +209,4 @@ func (h *harness) abortCustom(t durable.RawTask, d *TaskDefinition) (err error) 
 	}()
 	return d.Abort(h.ctx, t, hookAPI{h, t})
 }
+func (a hookAPI) SetTimer() durable.SetTimer { return a.options.SetTimer }

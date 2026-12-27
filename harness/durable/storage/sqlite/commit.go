@@ -18,6 +18,9 @@ func refuse(format string, args ...any) error {
 }
 
 func (s *Storage) Commit(ctx context.Context, batches [][]durable.StorageWrite, receive func(int, durable.Seq)) (durable.CommitResult, error) {
+	if s.readOnly {
+		return durable.CommitResult{}, &durable.ReadOnlySessionError{}
+	}
 	s.mu.Lock()
 	result, first, err := s.commit(ctx, batches)
 	s.mu.Unlock()
