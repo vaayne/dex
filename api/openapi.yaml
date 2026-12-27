@@ -4378,7 +4378,7 @@ components:
       x-go-type-import:
         path: github.com/vaayne/dex/internal/task
       additionalProperties: false
-      description: Overrides for new delivery Sessions. Supply provider and modelId together. The directory must exist on the selected Runner.
+      description: Overrides for new delivery Sessions. Each omitted model field follows the Bot. The directory must exist on the selected Runner.
       properties:
         provider: { type: string }
         modelId: { type: string }

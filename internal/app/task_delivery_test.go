@@ -666,7 +666,7 @@ func TestUserRejectsInvalidTaskSessionBeforeDelivery(t *testing.T) {
 	}
 	for _, settings := range []map[string]string{
 		{"provider": "faux", "modelId": "missing-model"},
-		{"provider": "faux"},
+		{"provider": "missing-provider"},
 		{"thinkingLevel": "high"},
 		{"cwd": "relative/path"},
 	} {
@@ -760,5 +760,35 @@ func TestUserCreatesConfiguredTask(t *testing.T) {
 	d.must(t, http.MethodPatch, "/api/tasks/"+pending.Key, map[string]string{"status": "in_progress"}, nil, http.StatusBadRequest)
 	if count(t, conn, "SELECT count(*) FROM task_inputs WHERE task_id=?", pending.Id) != 0 {
 		t.Fatal("removed Runner started delivery")
+	}
+}
+
+func TestUserCannotStartConfiguredTaskInHistorySession(t *testing.T) {
+	t.Parallel()
+	// Given a Ready Task with a manually linked top-level conversation.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	chat := d.newSession(t).ID
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Keep the project isolated", "assigneeBotId": "default",
+		"sessionSettings": map[string]string{"provider": "faux", "modelId": "think", "thinkingLevel": "high", "cwd": t.TempDir()},
+	}, &task, http.StatusCreated)
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO task_sessions (task_id,session_id,linked_at) VALUES (?,?,1)", task.Id, chat); err != nil {
+		t.Fatal(err)
+	}
+	// When the Owner starts it, a history link cannot authorize delivery with different settings.
+	status, body := d.call(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"status": "in_progress"})
+	if status != http.StatusBadRequest || !strings.Contains(body, "linked Session") {
+		t.Fatalf("start: %d %s", status, body)
+	}
+	// Then the transaction leaves the conversation unchanged and queues no input.
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
+	if detail.Task.Status != api.TaskStatusReady || detail.Task.ResponsibleSessionId != nil ||
+		count(t, conn, "SELECT count(*) FROM submissions WHERE session_id=?", chat) != 0 ||
+		count(t, conn, "SELECT count(*) FROM sessions WHERE id=? AND model_id='' AND cwd=''", chat) != 1 {
+		t.Fatal("the history Session changed or received an input")
 	}
 }

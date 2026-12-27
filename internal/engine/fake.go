@@ -90,7 +90,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			if result, ok := last.(ai.ToolResultMessage); ok {
 				return fakeText(fmt.Sprintf("%s %s %s", m.ID, o.Thinking, strings.TrimSpace(ai.ContentText(result.Content, "")))), nil
 			}
-			return fakeCall("bash", map[string]any{"command": `printf '%s %s' "${REMOTE_SSH_MARKER:-local}" "$PWD"`}), nil
+			return fakeCall("bash", map[string]any{"command": `printf '%s %s' "${DEX_TEST_RUNNER:-${REMOTE_SSH_MARKER:-local}}" "$PWD"`}), nil
 		case "think":
 			level := string(o.Thinking)
 			if level == "" {

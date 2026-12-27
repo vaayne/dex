@@ -226,6 +226,26 @@ func (q *Queries) GetTaskSessionSettings(ctx context.Context, taskID string) (Ta
 	return i, err
 }
 
+const hasDeliveredTask = `-- name: HasDeliveredTask :one
+SELECT EXISTS (
+    SELECT 1 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
+    WHERE i.task_id = ?1 AND s.session_id = ?2 AND s.source = 'task'
+)
+`
+
+type HasDeliveredTaskParams struct {
+	TaskID    string `json:"task_id"`
+	SessionID int64  `json:"session_id"`
+}
+
+// A manual link and a delivery for a different Task do not authorize reuse.
+func (q *Queries) HasDeliveredTask(ctx context.Context, arg HasDeliveredTaskParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasDeliveredTask, arg.TaskID, arg.SessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasTaskDeliveryHistory = `-- name: HasTaskDeliveryHistory :one
 SELECT EXISTS (
     SELECT 1 FROM submissions s WHERE s.session_id = ?1

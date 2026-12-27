@@ -21,12 +21,11 @@ type SessionSettings struct {
 }
 
 func (s *SessionSettings) Overlay(next SessionSettings) {
-	if next.Provider != "" || next.ModelID != "" {
-		if next.Provider != s.Provider || next.ModelID != s.ModelID {
-			s.ThinkingLevel = ""
-		}
-		s.Provider, s.ModelID = next.Provider, next.ModelID
+	provider, model := cmp.Or(next.Provider, s.Provider), cmp.Or(next.ModelID, s.ModelID)
+	if provider != s.Provider || model != s.ModelID {
+		s.ThinkingLevel = ""
 	}
+	s.Provider, s.ModelID = provider, model
 	s.ThinkingLevel = cmp.Or(next.ThinkingLevel, s.ThinkingLevel)
 	s.RunnerID = cmp.Or(next.RunnerID, s.RunnerID)
 	s.Cwd = cmp.Or(next.Cwd, s.Cwd)
@@ -65,6 +64,11 @@ func (l *Ledger) checked(ctx context.Context, botID string, settings SessionSett
 	bot, err := l.q.GetBot(ctx, botID)
 	if err != nil {
 		return settings, err
+	}
+	// Session storage needs both fields when either field overrides the Bot.
+	if settings.Provider != "" || settings.ModelID != "" {
+		settings.Provider = cmp.Or(settings.Provider, bot.ModelProvider)
+		settings.ModelID = cmp.Or(settings.ModelID, bot.ModelID)
 	}
 	effective := settings
 	if effective.ModelID == "" && effective.Provider == "" {
@@ -164,6 +168,15 @@ func (l *Ledger) configureDelivery(ctx context.Context, t sqlc.Task, conv sqlc.S
 		return err
 	}
 	if !created {
+		if configured {
+			delivered, err := l.q.HasDeliveredTask(ctx, sqlc.HasDeliveredTaskParams{TaskID: t.ID, SessionID: conv.ID})
+			if err != nil {
+				return err
+			}
+			if !delivered {
+				return fmt.Errorf("%w: the linked Session has never delivered this Task. Cannot apply its settings to an existing conversation", ErrInvalid)
+			}
+		}
 		if configured || l.Check != nil && (conv.ModelID != "" || conv.ThinkingLevel != "" || conv.RunnerID != "" || conv.Cwd != "") {
 			_, err = l.checked(ctx, conv.BotID, SessionSettings{conv.ModelProvider, conv.ModelID, conv.ThinkingLevel, conv.RunnerID, conv.Cwd})
 			return err

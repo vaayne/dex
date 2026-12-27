@@ -151,7 +151,7 @@ func connectTaskRunner(t *testing.T, d *dex, machineID, token string) string {
 	}
 	cancelDial()
 	machineDir := t.TempDir()
-	local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(machineDir, "agent")})
+	local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(machineDir, "agent"), ShellEnv: map[string]string{"DEX_TEST_RUNNER": machineID}})
 	if err := os.MkdirAll(local.Cwd(), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -223,5 +223,72 @@ func TestUserDeliveryFetchesHistoricalTaskAttachmentAfterReassignment(t *testing
 		return e.Id == posted.Id && e.AttachmentBotId != nil && *e.AttachmentBotId == "default"
 	}) {
 		t.Fatalf("fetch changed the original attachment namespace: %+v", detail.Entries)
+	}
+}
+
+func TestUserStartsTaskOnPairedRunnerWithPartialModel(t *testing.T) {
+	t.Parallel()
+	// Given a paired Runner whose shell reports its own ID.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
+	machine, token := pairTaskRunner(t, d)
+	project := connectTaskRunner(t, d, machine, token)
+	eventually(t, "paired Runner is available", func() (bool, any) {
+		var list struct {
+			Runners []apiSessionRunner `json:"runners"`
+		}
+		d.must(t, http.MethodGet, "/api/bots/default/runners", nil, &list)
+		return slices.ContainsFunc(list.Runners, func(r apiSessionRunner) bool { return r.ID == machine && r.Status == "available" }), list
+	})
+	assertExecution := func(level string, task api.TaskSummary) {
+		t.Helper()
+		id := *task.ResponsibleSessionId
+		waitOneCurrentAssignedWake(t, conn, task.Id, id)
+		var answer string
+		if err := conn.QueryRowContext(t.Context(), "SELECT answer FROM submissions WHERE session_id=? AND source='task' ORDER BY created_at DESC LIMIT 1", id).Scan(&answer); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("paired Runner %s, answer: %s", machine, answer)
+		if answer != "execution-probe "+level+" "+machine+" "+project {
+			t.Fatalf("wrong execution: %q", answer)
+		}
+	}
+	// When only the model ID changes, keep the Bot provider.
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Partial model", "assigneeBotId": "default", "status": "in_progress",
+		"sessionSettings": map[string]string{"modelId": "execution-probe", "thinkingLevel": "high", "runnerId": machine, "cwd": project},
+	}, &task, http.StatusCreated)
+	// Then the first command runs on the paired Runner.
+	assertExecution("high", task)
+	path := "/api/tasks/" + task.Key
+	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
+	d.must(t, http.MethodPut, sessionPath(*task.ResponsibleSessionId, "settings"), map[string]string{"provider": "faux", "modelId": "execution-probe", "thinkingLevel": "medium"}, nil)
+	var resumed api.TaskSummary
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
+	if *resumed.ResponsibleSessionId != *task.ResponsibleSessionId {
+		t.Fatal("restart changed Session")
+	}
+	assertExecution("medium", resumed)
+	// A provider-only override uses the Bot model and survives a delayed start.
+	d.setModel(t, "execution-probe")
+	var ready api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Partial provider", "assigneeBotId": "default",
+		"sessionSettings": map[string]string{"provider": "faux", "thinkingLevel": "high", "runnerId": machine, "cwd": project},
+	}, &ready, http.StatusCreated)
+	d.must(t, http.MethodPatch, "/api/tasks/"+ready.Key, map[string]string{"status": "in_progress"}, &ready)
+	assertExecution("high", ready)
+	// A revoked pairing must fail before the first receipt, even with no path to probe.
+	var pending api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Revoke before delivery", "assigneeBotId": "default",
+		"sessionSettings": map[string]string{"runnerId": machine},
+	}, &pending, http.StatusCreated)
+	d.must(t, http.MethodDelete, "/api/settings/runners/"+machine+"/pairing", nil, nil)
+	d.must(t, http.MethodPatch, "/api/tasks/"+pending.Key, map[string]string{"status": "in_progress"}, nil, http.StatusBadRequest)
+	if count(t, conn, "SELECT count(*) FROM task_inputs WHERE task_id=?", pending.Id) != 0 {
+		t.Fatal("revoked Runner received an input")
 	}
 }

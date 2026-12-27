@@ -14,7 +14,8 @@ Read before using the Task Timeline for instructions, decisions or results.
   Session ID.
 - **Session settings**. On `task_new`, set `inheritSession: true` to copy the
   current Session settings at creation. Use `sessionSettings` to override
-  `provider` and `modelId` together, `thinkingLevel`, `runnerId`, or `cwd`.
+  `provider`, `modelId`, `thinkingLevel`, `runnerId`, or `cwd`. Each omitted
+  model field comes from the snapshot or the Assignee Bot.
   The directory must exist on the final Runner. Omit both options to keep
   the usual Bot defaults and project selection. A restart keeps changes
   made to the delivery Session.

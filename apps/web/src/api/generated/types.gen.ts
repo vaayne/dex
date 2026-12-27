@@ -425,7 +425,7 @@ export type TaskSession = {
 };
 
 /**
- * Overrides for new delivery Sessions. Supply provider and modelId together. The directory must exist on the selected Runner.
+ * Overrides for new delivery Sessions. Each omitted model field follows the Bot. The directory must exist on the selected Runner.
  */
 export type TaskSessionSettings = {
     provider?: string;

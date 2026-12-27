@@ -385,7 +385,7 @@ func TestUserSnapshotsTaskSession(t *testing.T) {
 	d.must(t, http.MethodPut, path, map[string]string{"cwd": project}, nil)
 	// When the caller snapshots the project and overrides the model.
 	var task tasktools.TaskInfo
-	taskToolJSON(t, d, source, "task_new", map[string]any{"title": "Snapshot", "inheritSession": true, "sessionSettings": map[string]string{"provider": "faux", "modelId": "execution-probe", "thinkingLevel": "medium"}}, &task)
+	taskToolJSON(t, d, source, "task_new", map[string]any{"title": "Snapshot", "inheritSession": true, "sessionSettings": map[string]string{"modelId": "execution-probe", "thinkingLevel": "medium"}}, &task)
 	d.must(t, http.MethodPut, path, map[string]string{"cwd": t.TempDir()}, nil)
 	var started api.TaskSummary
 	d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"status": "in_progress"}, &started)

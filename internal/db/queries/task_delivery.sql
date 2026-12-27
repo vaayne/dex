@@ -162,3 +162,10 @@ VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: GetTaskSessionSettings :one
 SELECT * FROM task_session_settings WHERE task_id = ?;
+
+-- name: HasDeliveredTask :one
+-- A manual link and a delivery for a different Task do not authorize reuse.
+SELECT EXISTS (
+    SELECT 1 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id
+    WHERE i.task_id = @task_id AND s.session_id = @session_id AND s.source = 'task'
+);

@@ -31,11 +31,15 @@ delivery immediately. Both actions keep the Bot defaults unchanged.
 `POST /api/tasks` and `task_new` accept an optional `sessionSettings` object.
 For example, use `{"provider":"faux","modelId":"think","thinkingLevel":"high","runnerId":"local","cwd":"/tmp"}`
 on a test server. In chat, `inheritSession: true` on `task_new` takes a snapshot
-of the current Session. Explicit settings override the snapshot. Dex checks
+of the current Session. Explicit settings override the snapshot. You can
+set the provider and model ID separately. Dex fills each missing field
+from the snapshot or the Assignee Bot and checks the resulting pair. Dex checks
 the directory on the selected Runner, including when the Runner changes.
 Dex checks settings before creation and again before delivery. It saves the
 settings on a new Session before it queues the first input. A restart checks
-and keeps the current settings of the linked Session.
+and keeps the current settings of the linked Session. If a Task has
+overrides, a linked Session must have delivered this Task before. A history
+link alone cannot start delivery in another conversation.
 Moving it to In Progress starts delivery.
 
 ## Monitor dependencies
