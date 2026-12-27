@@ -100,7 +100,7 @@ func (q *Queries) CountPendingBot(ctx context.Context, botID string) (int64, err
 const createRunner = `-- name: CreateRunner :one
 INSERT INTO runners (id, name, kind, config, secret, created_at, updated_at, description)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, kind, config, secret, created_at, updated_at, description
+RETURNING id, name, kind, config, secret, created_at, updated_at, description, owner_id, shareable, cleanup_required
 `
 
 type CreateRunnerParams struct {
@@ -135,6 +135,9 @@ func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (Run
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Description,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.CleanupRequired,
 	)
 	return i, err
 }
@@ -202,7 +205,7 @@ func (q *Queries) GetBotBinding(ctx context.Context, id string) (GetBotBindingRo
 }
 
 const getRunner = `-- name: GetRunner :one
-SELECT id, name, kind, config, secret, created_at, updated_at, description FROM runners WHERE id = ?
+SELECT id, name, kind, config, secret, created_at, updated_at, description, owner_id, shareable, cleanup_required FROM runners WHERE id = ?
 `
 
 func (q *Queries) GetRunner(ctx context.Context, id string) (Runner, error) {
@@ -217,6 +220,9 @@ func (q *Queries) GetRunner(ctx context.Context, id string) (Runner, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Description,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.CleanupRequired,
 	)
 	return i, err
 }
@@ -365,7 +371,7 @@ func (q *Queries) ListDefaultSessionPending(ctx context.Context, botID string) (
 }
 
 const listRunners = `-- name: ListRunners :many
-SELECT id, name, kind, config, secret, created_at, updated_at, description FROM runners ORDER BY created_at, id
+SELECT id, name, kind, config, secret, created_at, updated_at, description, owner_id, shareable, cleanup_required FROM runners ORDER BY created_at, id
 `
 
 func (q *Queries) ListRunners(ctx context.Context) ([]Runner, error) {
@@ -386,6 +392,9 @@ func (q *Queries) ListRunners(ctx context.Context) ([]Runner, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Description,
+			&i.OwnerID,
+			&i.Shareable,
+			&i.CleanupRequired,
 		); err != nil {
 			return nil, err
 		}
@@ -474,7 +483,7 @@ UPDATE runners
 SET name = ?1, kind = ?2, config = ?3, secret = ?4, updated_at = ?5,
     description = coalesce(?6, description)
 WHERE id = ?7
-RETURNING id, name, kind, config, secret, created_at, updated_at, description
+RETURNING id, name, kind, config, secret, created_at, updated_at, description, owner_id, shareable, cleanup_required
 `
 
 type UpdateRunnerParams struct {
@@ -507,6 +516,9 @@ func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (Run
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Description,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.CleanupRequired,
 	)
 	return i, err
 }

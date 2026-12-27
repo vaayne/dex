@@ -306,7 +306,9 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		return Provider{}, fmt.Errorf("%w: add a new OAR provider to use a different runtime", ErrConflict)
 	}
 	if !engine.IsCLIAPI(p.API) {
-		p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
+		if err := p.useStoredKey(saved); err != nil {
+			return Provider{}, err
+		}
 	}
 	if p.API == "" && p.APIKey == "" {
 		return Provider{}, fmt.Errorf("%w: enter an API key", ErrInvalid)
@@ -325,6 +327,9 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 		Models: strings.Join(modelsList, ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID, Args: p.Args,
 		ModelConfigs: encodedConfigs,
 	}
+	if p.API == "" {
+		row.BuiltinID = p.ID
+	}
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
 		return Provider{}, err
 	}
@@ -342,11 +347,26 @@ func (s *Service) saveProvider(ctx context.Context, id string, mode providerSave
 	if err != nil {
 		return Provider{}, err
 	}
-	result := s.provider(sqlc.Provider(row), models)
+	stored, err := s.q.GetProvider(ctx, row.ID)
+	if err != nil {
+		return Provider{}, err
+	}
+	result := s.provider(stored, models)
 	if failure, ok := failures[p.ID]; ok {
 		result.Error = failure
 	}
 	return result, nil
+}
+
+func (p *Provider) useStoredKey(saved sqlc.Provider) error {
+	if p.APIKey != "" || saved.ApiKey == "" {
+		return nil
+	}
+	if saved.Api != p.API || saved.BaseUrl != p.BaseURL {
+		return fmt.Errorf("%w: enter a new API key after changing the API or endpoint", ErrInvalid)
+	}
+	p.APIKey = saved.ApiKey
+	return nil
 }
 
 // ListProviderModels lists the models of a custom provider and saves nothing.
@@ -366,9 +386,10 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 	if !engine.IsCLIAPI(p.API) && p.APIKey == "" && p.ID != "" {
 		saved, err := s.q.GetProvider(ctx, p.ID)
 		switch {
-		// A built-in key must not go to a custom URL.
-		case err == nil && saved.Api != "":
-			p.APIKey = saved.ApiKey
+		case err == nil:
+			if err := p.useStoredKey(saved); err != nil {
+				return nil, err
+			}
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return nil, err
 		}

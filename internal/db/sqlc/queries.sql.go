@@ -189,7 +189,7 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 const createBot = `-- name: CreateBot :one
 INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, main_instructions, work_instructions, runner_id, cwd, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar
+RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at
 `
 
 type CreateBotParams struct {
@@ -245,6 +245,9 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.MainInstructions,
 		&i.WorkInstructions,
 		&i.Avatar,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -692,7 +695,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar FROM bots WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
@@ -716,6 +719,9 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.MainInstructions,
 		&i.WorkInstructions,
 		&i.Avatar,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -873,7 +879,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs FROM providers WHERE id = ?
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, owner_id, shareable, builtin_id FROM providers WHERE id = ?
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) {
@@ -891,6 +897,9 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 		&i.RunnerID,
 		&i.Args,
 		&i.ModelConfigs,
+		&i.OwnerID,
+		&i.Shareable,
+		&i.BuiltinID,
 	)
 	return i, err
 }
@@ -1621,7 +1630,7 @@ func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar FROM bots ORDER BY created_at, id
+SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar, owner_id, shareable, deleted_at FROM bots ORDER BY created_at, id
 `
 
 // Startup starts channels for these bots.
@@ -1652,6 +1661,9 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.MainInstructions,
 			&i.WorkInstructions,
 			&i.Avatar,
+			&i.OwnerID,
+			&i.Shareable,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1891,7 +1903,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 }
 
 const listProviders = `-- name: ListProviders :many
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs FROM providers ORDER BY created_at
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, owner_id, shareable, builtin_id FROM providers ORDER BY created_at
 `
 
 func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
@@ -1915,6 +1927,9 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 			&i.RunnerID,
 			&i.Args,
 			&i.ModelConfigs,
+			&i.OwnerID,
+			&i.Shareable,
+			&i.BuiltinID,
 		); err != nil {
 			return nil, err
 		}
@@ -2618,8 +2633,8 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 }
 
 const upsertProvider = `-- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, builtin_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -2629,7 +2644,8 @@ ON CONFLICT (id) DO UPDATE SET
     command = excluded.command,
     runner_id = excluded.runner_id,
     args = excluded.args,
-    model_configs = excluded.model_configs
+    model_configs = excluded.model_configs,
+    builtin_id = excluded.builtin_id
 `
 
 type UpsertProviderParams struct {
@@ -2644,6 +2660,7 @@ type UpsertProviderParams struct {
 	RunnerID     string `json:"runner_id"`
 	Args         string `json:"args"`
 	ModelConfigs string `json:"model_configs"`
+	BuiltinID    string `json:"builtin_id"`
 }
 
 func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) error {
@@ -2659,6 +2676,7 @@ func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) 
 		arg.RunnerID,
 		arg.Args,
 		arg.ModelConfigs,
+		arg.BuiltinID,
 	)
 	return err
 }

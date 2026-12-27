@@ -1,0 +1,68 @@
+package db_test
+
+import (
+	"database/sql"
+	"path/filepath"
+	"testing"
+
+	"github.com/pressly/goose/v3"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+)
+
+func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
+	ctx, path := t.Context(), filepath.Join(t.TempDir(), "control.sqlite")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	p, err := goose.NewProvider(goose.DialectSQLite3, old, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.UpTo(ctx, 20261227001328); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = old.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES ('a','A','p','m',1);
+ INSERT INTO sessions(id,bot_id,channel_key,execution_id,created_at) VALUES (1,'a','main',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err = old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var runtime string
+	if err = conn.QueryRowContext(ctx, `SELECT runtime_id FROM bot_workspaces w JOIN bots b ON b.id=w.bot_id AND b.owner_id=w.user_id JOIN users u ON u.id=w.user_id JOIN sessions s ON s.bot_id=b.id WHERE s.id=1 AND u.role='admin'`).Scan(&runtime); err != nil || runtime != "a" {
+		t.Fatalf("workspace %q: %v", runtime, err)
+	}
+	for _, stmt := range []string{"DELETE FROM users", "UPDATE users SET role='user'", "UPDATE users SET disabled_at=1"} {
+		if _, err = conn.ExecContext(ctx, stmt); err == nil {
+			t.Fatalf("lost last admin via %s", stmt)
+		}
+	}
+	q := sqlc.New(conn)
+	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || !allowed.Bool {
+		t.Fatalf("owner access: %v %v", allowed, err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('b','B','user','b',2)`); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || allowed.Bool {
+		t.Fatalf("legacy access after upgrade: %v %v", allowed, err)
+	}
+	upgraded, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = upgraded.Down(ctx); err == nil {
+		t.Fatal("downgraded a multi-user database")
+	}
+	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || allowed.Bool {
+		t.Fatalf("legacy access after rejected downgrade: %v %v", allowed, err)
+	}
+}

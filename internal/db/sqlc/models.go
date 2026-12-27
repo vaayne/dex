@@ -13,6 +13,16 @@ type AccessToken struct {
 	Token string `json:"token"`
 }
 
+type AuditEvent struct {
+	ID         int64  `json:"id"`
+	ActorID    string `json:"actor_id"`
+	UserID     string `json:"user_id"`
+	Action     string `json:"action"`
+	Kind       string `json:"kind"`
+	ResourceID string `json:"resource_id"`
+	CreatedAt  int64  `json:"created_at"`
+}
+
 type Automation struct {
 	ID                 string         `json:"id"`
 	BotID              string         `json:"bot_id"`
@@ -75,6 +85,9 @@ type Bot struct {
 	MainInstructions          string         `json:"main_instructions"`
 	WorkInstructions          string         `json:"work_instructions"`
 	Avatar                    string         `json:"avatar"`
+	OwnerID                   string         `json:"owner_id"`
+	Shareable                 int64          `json:"shareable"`
+	DeletedAt                 sql.NullInt64  `json:"deleted_at"`
 }
 
 type BotAvatar struct {
@@ -96,6 +109,12 @@ type BotPluginTool struct {
 	BotID      string `json:"bot_id"`
 	PluginName string `json:"plugin_name"`
 	ToolName   string `json:"tool_name"`
+}
+
+type BotWorkspace struct {
+	UserID    string `json:"user_id"`
+	BotID     string `json:"bot_id"`
+	RuntimeID string `json:"runtime_id"`
 }
 
 type CancelUnpairedChannelWork struct {
@@ -423,6 +442,9 @@ type Provider struct {
 	RunnerID     string `json:"runner_id"`
 	Args         string `json:"args"`
 	ModelConfigs string `json:"model_configs"`
+	OwnerID      string `json:"owner_id"`
+	Shareable    int64  `json:"shareable"`
+	BuiltinID    string `json:"builtin_id"`
 }
 
 type Question struct {
@@ -451,15 +473,28 @@ type QuestionMessage struct {
 	QuestionID string `json:"question_id"`
 }
 
+type ResourceGrant struct {
+	ID         int64         `json:"id"`
+	Kind       string        `json:"kind"`
+	ResourceID string        `json:"resource_id"`
+	UserID     string        `json:"user_id"`
+	GrantedBy  string        `json:"granted_by"`
+	CreatedAt  int64         `json:"created_at"`
+	RevokedAt  sql.NullInt64 `json:"revoked_at"`
+}
+
 type Runner struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Config      string `json:"config"`
-	Secret      string `json:"secret"`
-	CreatedAt   int64  `json:"created_at"`
-	UpdatedAt   int64  `json:"updated_at"`
-	Description string `json:"description"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Kind            string `json:"kind"`
+	Config          string `json:"config"`
+	Secret          string `json:"secret"`
+	CreatedAt       int64  `json:"created_at"`
+	UpdatedAt       int64  `json:"updated_at"`
+	Description     string `json:"description"`
+	OwnerID         string `json:"owner_id"`
+	Shareable       int64  `json:"shareable"`
+	CleanupRequired int64  `json:"cleanup_required"`
 }
 
 type RunnerPairing struct {
@@ -699,6 +734,22 @@ type TelegramSetting struct {
 	Options        string `json:"options"`
 	WebhookUrl     string `json:"webhook_url"`
 	WebhookSecret  string `json:"webhook_secret"`
+}
+
+type User struct {
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Role         string        `json:"role"`
+	DefaultBotID string        `json:"default_bot_id"`
+	DisabledAt   sql.NullInt64 `json:"disabled_at"`
+	CreatedAt    int64         `json:"created_at"`
+}
+
+type UserToken struct {
+	Digest    []byte        `json:"digest"`
+	UserID    string        `json:"user_id"`
+	CreatedAt int64         `json:"created_at"`
+	RevokedAt sql.NullInt64 `json:"revoked_at"`
 }
 
 type VaultEntry struct {

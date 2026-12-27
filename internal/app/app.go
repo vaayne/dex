@@ -172,6 +172,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 	q := sqlc.New(conn)
+	legacy, err := q.LegacyAccessAllowed(ctx)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	if !legacy.Valid || !legacy.Bool {
+		return nil, errors.Join(errors.New("account isolation is required for this database"), conn.Close())
+	}
 	err = q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{
 		ID: DefaultBotID, Name: "Dex", CreatedAt: time.Now().UnixMilli(),
 	})
