@@ -3031,6 +3031,36 @@ export type CreateUserResponses = {
 
 export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
 
+export type UpdateAccountData = {
+    body: {
+        role?: 'admin' | 'user';
+        disabled?: boolean;
+    };
+    path: {
+        userId: string;
+    };
+    query?: never;
+    url: '/api/settings/users/{userId}';
+};
+
+export type UpdateAccountErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+};
+
+export type UpdateAccountError = UpdateAccountErrors[keyof UpdateAccountErrors];
+
+export type UpdateAccountResponses = {
+    /**
+     * Access updated
+     */
+    204: void;
+};
+
+export type UpdateAccountResponse = UpdateAccountResponses[keyof UpdateAccountResponses];
+
 export type SetUserGrantData = {
     body: {
         userId: string;

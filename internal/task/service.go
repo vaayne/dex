@@ -31,15 +31,22 @@ func Content(content string) (string, error) {
 
 // Service stores Tasks in the control database.
 type Service struct {
-	db       *sql.DB
-	q        *sqlc.Queries
-	wake     func(sessionID int64)
-	onChange func()
+	user        string
+	recordsOnly bool
+	db          *sql.DB
+	q           *sqlc.Queries
+	wake        func(sessionID int64)
+	onChange    func()
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
 func New(conn *sql.DB, wake func(sessionID int64)) *Service {
-	return &Service{db: conn, q: sqlc.New(conn), wake: wake}
+	return &Service{user: "owner", db: conn, q: sqlc.New(conn), wake: wake}
+}
+
+// ForAccount exposes private task records without a delivery worker.
+func ForAccount(conn *sql.DB, user string) *Service {
+	return &Service{db: conn, q: sqlc.New(conn), user: user, recordsOnly: true}
 }
 
 // SetOnChange sets a Board invalidation callback. Set it before serving requests.
@@ -71,6 +78,7 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 		return err
 	}
 	ledger := NewLedger(q)
+	ledger.user = s.user
 	if err := change(ledger, time.Now().UnixMilli()); err != nil {
 		return err
 	}
@@ -83,6 +91,14 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 
 func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams) (task sqlc.Task, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
+		if s.recordsOnly {
+			if p.Status != "" && p.Status != StatusReady {
+				return ErrForbidden
+			}
+			if _, err := l.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: s.user, BotID: p.AssigneeBotID}); err != nil {
+				return err
+			}
+		}
 		task, err = l.CreateTask(ctx, actor, source, p, now)
 		return err
 	})
@@ -108,6 +124,9 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 	task, err := Lookup(ctx, q, key)
 	if err != nil {
 		return Detail{}, err
+	}
+	if task.UserID != s.user {
+		return Detail{}, sql.ErrNoRows
 	}
 	entries, err := q.ListTaskEntries(ctx, task.ID)
 	if err != nil {

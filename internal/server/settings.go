@@ -186,13 +186,20 @@ func (h *handler) DeleteProvider(ctx context.Context, req api.DeleteProviderRequ
 	return api.DeleteProvider200JSONResponse(ok), nil
 }
 
+func (h *handler) prompts(ctx context.Context) *settings.Service {
+	if h.AccountDB != nil {
+		return settings.AccountPrompts(h.AccountDB, accountID(ctx))
+	}
+	return h.Settings
+}
+
 func (h *handler) ListPrompts(ctx context.Context, _ api.ListPromptsRequestObject) (api.ListPromptsResponseObject, error) {
-	list, err := h.Settings.ListPrompts(ctx)
+	list, err := h.prompts(ctx).ListPrompts(ctx)
 	return api.ListPrompts200JSONResponse(list), err
 }
 
 func (h *handler) GetPrompt(ctx context.Context, r api.GetPromptRequestObject) (api.GetPromptResponseObject, error) {
-	row, err := h.Settings.GetPrompt(ctx, r.PromptId)
+	row, err := h.prompts(ctx).GetPrompt(ctx, r.PromptId)
 	return api.GetPrompt200JSONResponse(row), err
 }
 
@@ -200,7 +207,7 @@ func (h *handler) CreatePrompt(ctx context.Context, r api.CreatePromptRequestObj
 	if r.Body == nil {
 		return nil, errInvalid
 	}
-	row, err := h.Settings.CreatePrompt(ctx, *r.Body)
+	row, err := h.prompts(ctx).CreatePrompt(ctx, *r.Body)
 	return api.CreatePrompt201JSONResponse(row), err
 }
 
@@ -208,10 +215,10 @@ func (h *handler) UpdatePrompt(ctx context.Context, r api.UpdatePromptRequestObj
 	if r.Body == nil {
 		return nil, errInvalid
 	}
-	row, err := h.Settings.UpdatePrompt(ctx, r.PromptId, api.PromptInput{Name: r.Body.Name, Body: r.Body.Body}, r.Body.Expected)
+	row, err := h.prompts(ctx).UpdatePrompt(ctx, r.PromptId, api.PromptInput{Name: r.Body.Name, Body: r.Body.Body}, r.Body.Expected)
 	return api.UpdatePrompt200JSONResponse(row), err
 }
 
 func (h *handler) DeletePrompt(ctx context.Context, r api.DeletePromptRequestObject) (api.DeletePromptResponseObject, error) {
-	return api.DeletePrompt204Response{}, h.Settings.DeletePrompt(ctx, r.PromptId)
+	return api.DeletePrompt204Response{}, h.prompts(ctx).DeletePrompt(ctx, r.PromptId)
 }

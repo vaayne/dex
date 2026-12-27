@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { listUsersOptions, setUserGrantMutation } from "../api/generated/@tanstack/react-query.gen";
+import {
+  listUsersOptions,
+  setUserGrantMutation,
+  updateAccountMutation,
+} from "../api/generated/@tanstack/react-query.gen";
 import { createUser } from "../api/generated/sdk.gen";
 import { Failure, Loading } from "../components/feedback";
 import { Panel, Section, SettingRow } from "../components/page";
@@ -21,6 +25,13 @@ export function UsersPage() {
   const [name, setName] = useState("");
   const [admin, setAdmin] = useState(false);
   const [token, setToken] = useState("");
+
+  const update = useMutation({
+    ...updateAccountMutation(),
+    onSuccess: async () => {
+      await list.refetch();
+    },
+  });
 
   const grant = useMutation({
     ...setUserGrantMutation(),
@@ -47,6 +58,11 @@ export function UsersPage() {
 
   const user = list.data?.users.find((u) => u.id === selected);
 
+  const lastAdmin =
+    user?.role === "admin" &&
+    !user.disabled &&
+    list.data?.users.filter((u) => u.role === "admin" && !u.disabled).length === 1;
+
   return (
     <SettingsPage page="/settings/users" title="Users">
       {list.isPending ? (
@@ -62,6 +78,7 @@ export function UsersPage() {
                 variant="outline"
                 onClick={() => {
                   grant.reset();
+                  update.reset();
                   select("");
                 }}
               >
@@ -69,6 +86,33 @@ export function UsersPage() {
               </Button>
             }
           >
+            <Panel>
+              <SettingRow first label="Administrator" inline>
+                <Switch
+                  aria-label="Administrator"
+                  checked={user.role === "admin"}
+                  disabled={update.isPending || lastAdmin}
+                  onCheckedChange={(enabled) =>
+                    update.mutate({ path: { userId: user.id }, body: { role: enabled ? "admin" : "user" } })
+                  }
+                />
+              </SettingRow>
+              <SettingRow
+                label="Account enabled"
+                hint="Suspension blocks sign-in. Restoring access reactivates the existing token."
+                inline
+              >
+                <Switch
+                  aria-label="Account enabled"
+                  checked={!user.disabled}
+                  disabled={update.isPending || lastAdmin}
+                  onCheckedChange={(enabled) =>
+                    update.mutate({ path: { userId: user.id }, body: { disabled: !enabled } })
+                  }
+                />
+              </SettingRow>
+            </Panel>
+            {update.isError ? <Failure title="Could not update the account" error={update.error} /> : null}
             {grant.isError ? <Failure title="Could not update access" error={grant.error} /> : null}
           </Section>
           {kinds.map(([kind, title]) => {

@@ -11,28 +11,44 @@ import (
 )
 
 const createPrompt = `-- name: CreatePrompt :one
-INSERT INTO prompts (id, name, body) VALUES (?, ?, ?) RETURNING id, name, body
+INSERT INTO prompts (id, name, body, user_id) VALUES (?, ?, ?, ?) RETURNING id, name, body, user_id
 `
 
 type CreatePromptParams struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Body string `json:"body"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Body   string `json:"body"`
+	UserID string `json:"user_id"`
 }
 
 func (q *Queries) CreatePrompt(ctx context.Context, arg CreatePromptParams) (Prompt, error) {
-	row := q.db.QueryRowContext(ctx, createPrompt, arg.ID, arg.Name, arg.Body)
+	row := q.db.QueryRowContext(ctx, createPrompt,
+		arg.ID,
+		arg.Name,
+		arg.Body,
+		arg.UserID,
+	)
 	var i Prompt
-	err := row.Scan(&i.ID, &i.Name, &i.Body)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Body,
+		&i.UserID,
+	)
 	return i, err
 }
 
 const deletePrompt = `-- name: DeletePrompt :execrows
-DELETE FROM prompts WHERE id = ?
+DELETE FROM prompts WHERE id = ? AND user_id = ?
 `
 
-func (q *Queries) DeletePrompt(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deletePrompt, id)
+type DeletePromptParams struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) DeletePrompt(ctx context.Context, arg DeletePromptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deletePrompt, arg.ID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}
@@ -40,18 +56,28 @@ func (q *Queries) DeletePrompt(ctx context.Context, id string) (int64, error) {
 }
 
 const getPrompt = `-- name: GetPrompt :one
-SELECT id, name, body FROM prompts WHERE id = ?
+SELECT id, name, body, user_id FROM prompts WHERE id = ? AND user_id = ?
 `
 
-func (q *Queries) GetPrompt(ctx context.Context, id string) (Prompt, error) {
-	row := q.db.QueryRowContext(ctx, getPrompt, id)
+type GetPromptParams struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) GetPrompt(ctx context.Context, arg GetPromptParams) (Prompt, error) {
+	row := q.db.QueryRowContext(ctx, getPrompt, arg.ID, arg.UserID)
 	var i Prompt
-	err := row.Scan(&i.ID, &i.Name, &i.Body)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Body,
+		&i.UserID,
+	)
 	return i, err
 }
 
 const listPrompts = `-- name: ListPrompts :many
-SELECT id, name FROM prompts ORDER BY name
+SELECT id, name FROM prompts WHERE user_id=? ORDER BY name
 `
 
 type ListPromptsRow struct {
@@ -59,8 +85,8 @@ type ListPromptsRow struct {
 	Name string `json:"name"`
 }
 
-func (q *Queries) ListPrompts(ctx context.Context) ([]ListPromptsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPrompts)
+func (q *Queries) ListPrompts(ctx context.Context, userID string) ([]ListPromptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPrompts, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -84,16 +110,17 @@ func (q *Queries) ListPrompts(ctx context.Context) ([]ListPromptsRow, error) {
 
 const updatePrompt = `-- name: UpdatePrompt :one
 UPDATE prompts SET name = ?, body = ?
-WHERE id = ? AND (
+WHERE id = ? AND user_id = ? AND (
     name = COALESCE(?, name) AND body = COALESCE(?, body)
 )
-RETURNING id, name, body
+RETURNING id, name, body, user_id
 `
 
 type UpdatePromptParams struct {
 	Name         string         `json:"name"`
 	Body         string         `json:"body"`
 	ID           string         `json:"id"`
+	UserID       string         `json:"user_id"`
 	ExpectedName sql.NullString `json:"expected_name"`
 	ExpectedBody sql.NullString `json:"expected_body"`
 }
@@ -103,10 +130,16 @@ func (q *Queries) UpdatePrompt(ctx context.Context, arg UpdatePromptParams) (Pro
 		arg.Name,
 		arg.Body,
 		arg.ID,
+		arg.UserID,
 		arg.ExpectedName,
 		arg.ExpectedBody,
 	)
 	var i Prompt
-	err := row.Scan(&i.ID, &i.Name, &i.Body)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Body,
+		&i.UserID,
+	)
 	return i, err
 }

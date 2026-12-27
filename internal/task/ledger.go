@@ -19,12 +19,13 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
+	user         string
 	q            *sqlc.Queries
 	lastEntryID  int64
 	wakeSessions []int64
 }
 
-func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
+func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q, user: "owner"} }
 
 func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status, title string, entry sqlc.InsertTaskEntryParams) (sqlc.Task, sqlc.TaskEntry, error) {
 	updated, err := l.q.AdvanceTask(ctx, sqlc.AdvanceTaskParams{
@@ -140,6 +141,7 @@ func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) 
 	if err != nil {
 		return sqlc.Task{}, err
 	}
+	p.UserID = l.user
 	p.Number = n
 	return l.q.CreateTask(ctx, p)
 }

@@ -33,8 +33,10 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "POST /api/session":
 			limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r)
 			return
+		case "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}":
+		case "GET /api/settings/prompts", "POST /api/settings/prompts", "GET /api/settings/prompts/{promptId}", "PUT /api/settings/prompts/{promptId}", "DELETE /api/settings/prompts/{promptId}":
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
-		case "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
+		case "PATCH /api/settings/users/{userId}", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
 			admin = true
 		case "POST /api/bots/{botId}/uploads", "GET /api/bots/{botId}/uploads/{uploadId}", "POST /api/bots/{botId}/sessions/{sessionId}/abort", "GET /api/settings", "GET /api/settings/runners", "POST /api/settings/runners", "PUT /api/settings/runners/{runnerId}", "PUT /api/settings/providers/{providerId}", "POST /api/bots", "PUT /api/bots/{botId}", "GET /api/bots", "GET /api/models", "GET /api/bots/{botId}", "GET /api/bots/{botId}/sessions/main",
 			"GET /api/bots/{botId}/sessions/{sessionId}", "GET /api/bots/{botId}/sessions/{sessionId}/history",
@@ -181,4 +183,19 @@ func (h *handler) ArchiveBot(ctx context.Context, req api.ArchiveBotRequestObjec
 		return nil, err
 	}
 	return api.ArchiveBot204Response{}, nil
+}
+
+func (h *handler) UpdateAccount(ctx context.Context, req api.UpdateAccountRequestObject) (api.UpdateAccountResponseObject, error) {
+	actor := accountID(ctx)
+	if actor == "" || req.Body == nil || (req.Body.Role == nil) == (req.Body.Disabled == nil) {
+		return api.UpdateAccount403JSONResponse{}, nil
+	}
+	err := account.Update(ctx, h.AccountDB, actor, req.UserId, stringValue(req.Body.Role), req.Body.Disabled)
+	if errors.Is(err, account.ErrDenied) {
+		return api.UpdateAccount403JSONResponse{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.UpdateAccount204Response{}, nil
 }

@@ -1686,6 +1686,24 @@ func (e SetUserGrantJSONBodyKind) Valid() bool {
 	}
 }
 
+// Defines values for UpdateAccountJSONBodyRole.
+const (
+	UpdateAccountJSONBodyRoleAdmin UpdateAccountJSONBodyRole = "admin"
+	UpdateAccountJSONBodyRoleUser  UpdateAccountJSONBodyRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the UpdateAccountJSONBodyRole enum.
+func (e UpdateAccountJSONBodyRole) Valid() bool {
+	switch e {
+	case UpdateAccountJSONBodyRoleAdmin:
+		return true
+	case UpdateAccountJSONBodyRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // AccountUser defines model for AccountUser.
 type AccountUser struct {
 	Disabled bool   `json:"disabled"`
@@ -4497,6 +4515,15 @@ type SetUserGrantJSONBody struct {
 // SetUserGrantJSONBodyKind defines model for SetUserGrantJSONBody.Kind.
 type SetUserGrantJSONBodyKind string
 
+// UpdateAccountJSONBody defines body for UpdateAccount for application/json ContentType.
+type UpdateAccountJSONBody struct {
+	Disabled *bool                      `json:"disabled,omitempty"`
+	Role     *UpdateAccountJSONBodyRole `json:"role,omitempty"`
+}
+
+// UpdateAccountJSONBodyRole defines model for UpdateAccountJSONBody.Role.
+type UpdateAccountJSONBodyRole string
+
 // GetSystemLogsParams defines parameters for GetSystemLogs.
 type GetSystemLogsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -4753,6 +4780,9 @@ type CreateUserJSONRequestBody CreateUserJSONBody
 
 // SetUserGrantJSONRequestBody defines body for SetUserGrant for application/json ContentType.
 type SetUserGrantJSONRequestBody SetUserGrantJSONBody
+
+// UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
+type UpdateAccountJSONRequestBody UpdateAccountJSONBody
 
 // RestartSystemJSONRequestBody defines body for RestartSystem for application/json ContentType.
 type RestartSystemJSONRequestBody RestartSystemJSONBody
@@ -5978,6 +6008,9 @@ type ServerInterface interface {
 	// SetUserGrant Grant or revoke access to a resource
 	// (PUT /api/settings/users/grants)
 	SetUserGrant(w http.ResponseWriter, r *http.Request)
+	// UpdateAccount Change one role or suspend or restore account access
+	// (PATCH /api/settings/users/{userId})
+	UpdateAccount(w http.ResponseWriter, r *http.Request, userId string)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(w http.ResponseWriter, r *http.Request)
@@ -11014,6 +11047,32 @@ func (siw *ServerInterfaceWrapper) SetUserGrant(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateAccount operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAccount(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BackupSystemDatabase operation middleware
 func (siw *ServerInterfaceWrapper) BackupSystemDatabase(w http.ResponseWriter, r *http.Request) {
 
@@ -11522,6 +11581,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/archive", wrapper.ArchiveBot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/users", wrapper.ListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/users", wrapper.CreateUser)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/settings/users/{userId}", wrapper.UpdateAccount)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/users/grants", wrapper.SetUserGrant)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/prompts", wrapper.ListPrompts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/prompts", wrapper.CreatePrompt)
@@ -21348,6 +21408,37 @@ func (response SetUserGrant403JSONResponse) VisitSetUserGrantResponse(w http.Res
 	return err
 }
 
+type UpdateAccountRequestObject struct {
+	UserId string `json:"userId"`
+	Body   *UpdateAccountJSONRequestBody
+}
+
+type UpdateAccountResponseObject interface {
+	VisitUpdateAccountResponse(w http.ResponseWriter) error
+}
+
+type UpdateAccount204Response struct {
+}
+
+func (response UpdateAccount204Response) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateAccount403JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateAccount403JSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type BackupSystemDatabaseRequestObject struct {
 }
 
@@ -22510,6 +22601,9 @@ type StrictServerInterface interface {
 	// SetUserGrant Grant or revoke access to a resource
 	// (PUT /api/settings/users/grants)
 	SetUserGrant(ctx context.Context, request SetUserGrantRequestObject) (SetUserGrantResponseObject, error)
+	// UpdateAccount Change one role or suspend or restore account access
+	// (PATCH /api/settings/users/{userId})
+	UpdateAccount(ctx context.Context, request UpdateAccountRequestObject) (UpdateAccountResponseObject, error)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(ctx context.Context, request BackupSystemDatabaseRequestObject) (BackupSystemDatabaseResponseObject, error)
@@ -27665,6 +27759,39 @@ func (sh *strictHandler) SetUserGrant(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetUserGrantResponseObject); ok {
 		if err := validResponse.VisitSetUserGrantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAccount operation middleware
+func (sh *strictHandler) UpdateAccount(w http.ResponseWriter, r *http.Request, userId string) {
+	var request UpdateAccountRequestObject
+
+	request.UserId = userId
+
+	var body UpdateAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateAccount(ctx, request.(UpdateAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAccountResponseObject); ok {
+		if err := validResponse.VisitUpdateAccountResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

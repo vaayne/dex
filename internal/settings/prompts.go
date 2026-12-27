@@ -17,6 +17,11 @@ import (
 	"github.com/vaayne/dex/internal/session"
 )
 
+// AccountPrompts uses the existing validations without access to host integrations.
+func AccountPrompts(conn *sql.DB, user string) *Service {
+	return &Service{db: conn, q: sqlc.New(conn), promptUser: user}
+}
+
 type promptCheck func(context.Context, *sqlc.Queries) error
 
 type promptError struct {
@@ -69,7 +74,7 @@ func (s *Service) ListPrompts(ctx context.Context) (api.PromptList, error) {
 
 func (s *Service) listPrompts(ctx context.Context, check promptCheck) (api.PromptList, error) {
 	return promptOp(ctx, s, false, check, func(q *sqlc.Queries) (api.PromptList, error) {
-		rows, err := q.ListPrompts(ctx)
+		rows, err := q.ListPrompts(ctx, s.promptUser)
 		result := api.PromptList{Prompts: make([]api.PromptSummary, 0, len(rows))}
 		for _, row := range rows {
 			result.Prompts = append(result.Prompts, api.PromptSummary{Id: row.ID, Name: row.Name})
@@ -84,7 +89,7 @@ func (s *Service) GetPrompt(ctx context.Context, id string) (api.Prompt, error) 
 
 func (s *Service) getPrompt(ctx context.Context, id string, check promptCheck) (api.Prompt, error) {
 	return promptOp(ctx, s, false, check, func(q *sqlc.Queries) (api.Prompt, error) {
-		row, err := q.GetPrompt(ctx, id)
+		row, err := q.GetPrompt(ctx, sqlc.GetPromptParams{ID: id, UserID: s.promptUser})
 		return promptResult(row, err)
 	})
 }
@@ -114,10 +119,10 @@ func (s *Service) savePrompt(ctx context.Context, id string, input api.PromptInp
 			return api.Prompt{}, promptError{ErrInvalid, "enter a Prompt body"}
 		}
 		if create {
-			row, err := q.CreatePrompt(ctx, sqlc.CreatePromptParams{ID: id, Name: name, Body: input.Body})
+			row, err := q.CreatePrompt(ctx, sqlc.CreatePromptParams{UserID: s.promptUser, ID: id, Name: name, Body: input.Body})
 			return promptResult(row, err)
 		}
-		params := sqlc.UpdatePromptParams{ID: id, Name: name, Body: input.Body}
+		params := sqlc.UpdatePromptParams{UserID: s.promptUser, ID: id, Name: name, Body: input.Body}
 		if expected != nil {
 			params.ExpectedName = sql.NullString{String: expected.Name, Valid: true}
 			params.ExpectedBody = sql.NullString{String: expected.Body, Valid: true}
@@ -146,7 +151,7 @@ func (s *Service) DeletePrompt(ctx context.Context, id string) error {
 
 func (s *Service) deletePrompt(ctx context.Context, id string, check promptCheck) error {
 	_, err := promptOp(ctx, s, true, check, func(q *sqlc.Queries) (int64, error) {
-		n, err := q.DeletePrompt(ctx, id)
+		n, err := q.DeletePrompt(ctx, sqlc.DeletePromptParams{ID: id, UserID: s.promptUser})
 		if err == nil && n == 0 {
 			err = promptError{ErrNotFound, "saved Prompt not found"}
 		}

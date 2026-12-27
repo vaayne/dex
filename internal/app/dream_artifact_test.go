@@ -67,11 +67,11 @@ func TestUserPromptToolsFollowDreamAndEventScopes(t *testing.T) {
 
 	// Then Dream can save a Prompt under its usual tool rules.
 	answer := runDream("dream-prompt", "tool", `prompt_create {"name":"dream-brief","body":"Dream library fixture"}`)
-	rows, err := q.ListPrompts(t.Context())
+	rows, err := q.ListPrompts(t.Context(), "owner")
 	if err != nil || len(rows) != 1 || rows[0].Name != "dream-brief" || !strings.HasPrefix(answer, "tool: ") {
 		t.Fatalf("Dream create = %q, rows = %+v, error = %v", answer, rows, err)
 	}
-	saved, err := q.GetPrompt(t.Context(), rows[0].ID)
+	saved, err := q.GetPrompt(t.Context(), sqlc.GetPromptParams{ID: rows[0].ID, UserID: "owner"})
 	if err != nil || saved.Body != "Dream library fixture" {
 		t.Fatalf("Stored Dream Prompt = %+v, error = %v", saved, err)
 	}

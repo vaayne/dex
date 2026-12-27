@@ -59,3 +59,38 @@ func Authenticate(ctx context.Context, q *sqlc.Queries, token string) (sqlc.Auth
 	}
 	return user, err
 }
+
+// Update changes only the selected field. A role change cannot enable a suspended account.
+func Update(ctx context.Context, conn *sql.DB, actor, user, role string, disabled *bool) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlc.New(tx)
+	now := time.Now().UnixMilli()
+	action := "role:" + role
+	params := sqlc.ChangeUserAccessParams{ActorID: actor, UserID: user, Now: sql.NullInt64{Int64: now, Valid: true}, Suspend: -1}
+	switch {
+	case disabled != nil && role == "":
+		params.Suspend, action = 0, "enable"
+		if *disabled {
+			params.Suspend, action = 1, "disable"
+		}
+	case disabled == nil && (role == "admin" || role == "user"):
+		params.NewRole = sql.NullString{String: role, Valid: true}
+	default:
+		return ErrDenied
+	}
+	n, err := q.ChangeUserAccess(ctx, params)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrDenied
+	}
+	if err = q.RecordAccessChange(ctx, sqlc.RecordAccessChangeParams{ActorID: actor, UserID: user, Action: action, Kind: "user", ResourceID: user, CreatedAt: now}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

@@ -40,6 +40,7 @@ type Automation struct {
 	Session            string         `json:"session"`
 	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
 	NotificationTarget sql.NullString `json:"notification_target"`
+	UserID             string         `json:"user_id"`
 }
 
 type AutomationRun struct {
@@ -184,6 +185,7 @@ type Dream struct {
 	ThroughSettledAt int64  `json:"through_settled_at"`
 	ThroughID        string `json:"through_id"`
 	CreatedAt        int64  `json:"created_at"`
+	UserID           string `json:"user_id"`
 }
 
 type EffectivePluginTool struct {
@@ -362,6 +364,7 @@ type Operation struct {
 	SourceRequestID string `json:"source_request_id"`
 	Action          string `json:"action"`
 	Result          string `json:"result"`
+	UserID          string `json:"user_id"`
 }
 
 type OutboxDeliveryDiagnostic struct {
@@ -425,9 +428,10 @@ type PluginKv struct {
 }
 
 type Prompt struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Body string `json:"body"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Body   string `json:"body"`
+	UserID string `json:"user_id"`
 }
 
 type Provider struct {
@@ -614,6 +618,7 @@ type Task struct {
 	NextCheckAt          sql.NullInt64 `json:"next_check_at"`
 	AttentionReason      string        `json:"attention_reason"`
 	AcceptanceResult     string        `json:"acceptance_result"`
+	UserID               string        `json:"user_id"`
 }
 
 type TaskEntry struct {

@@ -70,21 +70,22 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, CAST(EXISTS (SELECT 1 FROM task_inputs i
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id, CAST(EXISTS (SELECT 1 FROM task_inputs i
   WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
-  AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
-  AND (CAST(?3 AS TEXT) = '' OR t.status = ?3)
-  AND (?4 IS NULL OR (t.status = 'in_review') = CAST(?4 AS INTEGER))
-  AND (CAST(?5 AS TEXT) = '' OR EXISTS (
+WHERE t.user_id=?1 AND (t.status NOT IN ('done', 'cancelled') OR ?2)
+  AND (CAST(?3 AS TEXT) = '' OR t.assignee_bot_id = ?3)
+  AND (CAST(?4 AS TEXT) = '' OR t.status = ?4)
+  AND (?5 IS NULL OR (t.status = 'in_review') = CAST(?5 AS INTEGER))
+  AND (CAST(?6 AS TEXT) = '' OR EXISTS (
     SELECT 1 FROM task_objects o WHERE o.task_id = t.id
-    AND (o.namespace = ?5 OR instr(o.namespace, ?5 || '/') = 1)
+    AND (o.namespace = ?6 OR instr(o.namespace, ?6 || '/') = 1)
   ))
 ORDER BY t.updated_at DESC, t.id DESC
 `
 
 type ListTasksParams struct {
+	UserID        string `json:"user_id"`
 	IncludeClosed any    `json:"include_closed"`
 	BotID         string `json:"bot_id"`
 	StatusFilter  string `json:"status_filter"`
@@ -99,6 +100,7 @@ type ListTasksRow struct {
 
 func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTasks,
+		arg.UserID,
 		arg.IncludeClosed,
 		arg.BotID,
 		arg.StatusFilter,
@@ -131,6 +133,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 			&i.Task.NextCheckAt,
 			&i.Task.AttentionReason,
 			&i.Task.AcceptanceResult,
+			&i.Task.UserID,
 			&i.HasInputs,
 		); err != nil {
 			return nil, err
@@ -148,7 +151,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 
 const updateTaskRoles = `-- name: UpdateTaskRoles :one
 UPDATE tasks SET assignee_bot_id = ?1
-WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
+WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, user_id
 `
 
 type UpdateTaskRolesParams struct {
@@ -178,6 +181,7 @@ func (q *Queries) UpdateTaskRoles(ctx context.Context, arg UpdateTaskRolesParams
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
+		&i.UserID,
 	)
 	return i, err
 }

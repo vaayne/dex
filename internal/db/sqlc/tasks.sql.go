@@ -14,7 +14,7 @@ const advanceTask = `-- name: AdvanceTask :one
 UPDATE tasks SET next_entry_seq = next_entry_seq + 1, revision = revision + 1,
   updated_at = max(updated_at, CAST(?1 AS INTEGER)), status = ?2, title = ?3
 WHERE id = ?4 AND revision = ?5
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, user_id
 `
 
 type AdvanceTaskParams struct {
@@ -53,6 +53,7 @@ func (q *Queries) AdvanceTask(ctx context.Context, arg AdvanceTaskParams) (Task,
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -99,10 +100,10 @@ func (q *Queries) ConsumeTaskQuestion(ctx context.Context, arg ConsumeTaskQuesti
 
 const createTask = `-- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
-  creator_kind, creator_id)
+  creator_kind, creator_id, user_id)
 VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6,
-  ?7, ?8)
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
+  ?7, ?8, ?9)
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, user_id
 `
 
 type CreateTaskParams struct {
@@ -114,6 +115,7 @@ type CreateTaskParams struct {
 	Status      string `json:"status"`
 	CreatorKind string `json:"creator_kind"`
 	CreatorID   string `json:"creator_id"`
+	UserID      string `json:"user_id"`
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, error) {
@@ -126,6 +128,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.Status,
 		arg.CreatorKind,
 		arg.CreatorID,
+		arg.UserID,
 	)
 	var i Task
 	err := row.Scan(
@@ -147,6 +150,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -163,7 +167,7 @@ func (q *Queries) GetActiveTaskAssignee(ctx context.Context, id string) (string,
 }
 
 const getAssignedTask = `-- name: GetAssignedTask :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?1 AND t.assignee_bot_id = ?2
 `
 
@@ -194,12 +198,13 @@ func (q *Queries) GetAssignedTask(ctx context.Context, arg GetAssignedTaskParams
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
+		&i.UserID,
 	)
 	return i, err
 }
 
 const getTask = `-- name: GetTask :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?
 `
 
@@ -225,6 +230,7 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.NextCheckAt,
 		&i.AttentionReason,
 		&i.AcceptanceResult,
+		&i.UserID,
 	)
 	return i, err
 }

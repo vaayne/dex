@@ -47,7 +47,7 @@ func (s *Service) listTasks(ctx context.Context, f Filter, board bool) ([]Summar
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	tasks, err := q.ListTasks(ctx, sqlc.ListTasksParams{
+	tasks, err := q.ListTasks(ctx, sqlc.ListTasksParams{UserID: s.user,
 		BotID: f.BotID, StatusFilter: f.Status, Source: f.Source, IncludeClosed: f.IncludeClosed, InReview: f.InReview,
 	})
 	if err != nil {

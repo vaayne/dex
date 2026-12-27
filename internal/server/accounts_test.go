@@ -141,6 +141,24 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	if shared.Id == personal.Id || shared.Id == 0 || personal.Id == 0 {
 		t.Fatal("shared Main was not isolated")
 	}
+	// Each user sees only their records, even with the same Bot and Prompt name.
+	const prompts = "/api/settings/prompts"
+	var prompt api.Prompt
+	call(created.Token, http.MethodPost, prompts, `{"name":"review","body":"member prompt"}`, http.StatusCreated, &prompt)
+	call(admin, http.MethodPost, prompts, `{"name":"review","body":"admin prompt"}`, http.StatusCreated, nil)
+	call(admin, http.MethodGet, prompts+"/"+prompt.Id, "", http.StatusNotFound, nil)
+	call(admin, http.MethodDelete, prompts+"/"+prompt.Id, "", http.StatusNotFound, nil)
+	call(created.Token, http.MethodGet, prompts+"/"+prompt.Id, "", http.StatusOK, nil)
+	var card api.TaskSummary
+	call(created.Token, http.MethodPost, "/api/tasks", `{"assigneeBotId":"`+member.DefaultBotID+`","title":"Member only","note":"Private brief"}`, http.StatusCreated, &card)
+	call(admin, http.MethodGet, "/api/tasks/"+card.Key, "", http.StatusNotFound, nil)
+	call(admin, http.MethodGet, "/api/tasks/"+card.Id, "", http.StatusNotFound, nil)
+	call(created.Token, http.MethodGet, "/api/tasks/"+card.Key, "", http.StatusOK, nil)
+	var cards api.ListTasks200JSONResponse
+	call(admin, http.MethodGet, "/api/tasks", "", http.StatusOK, &cards)
+	if len(cards.Tasks) != 0 {
+		t.Fatal("administrator can see private tasks")
+	}
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/events", base, personal.Id), "", http.StatusNotFound, nil)
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/events", base, shared.Id), "", http.StatusOK, nil)
 	call(admin, http.MethodPatch, fmt.Sprintf("%s%d/settings", base, shared.Id), `{"provider":"another","modelId":"one"}`, http.StatusOK, nil)
@@ -155,7 +173,19 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	if shared.ReadOnly == nil || !*shared.ReadOnly {
 		t.Fatal("old grant recovered after sharing again")
 	}
-	for _, blocked := range []string{"/api/settings/preview", "/api/tasks", "/api/../api/bots", "/install-machine.sh", "/hooks/events/a"} {
+	// The authenticated role and suspension must change without reissuing the token.
+	access := path + "/" + member.ID
+	call(created.Token, http.MethodPatch, access, `{"role":"admin"}`, http.StatusForbidden, nil)
+	call(admin, http.MethodPatch, access, `{"role":"admin"}`, http.StatusNoContent, nil)
+	call(created.Token, http.MethodGet, path, "", http.StatusOK, nil)
+	call(admin, http.MethodPatch, access, `{"disabled":true}`, http.StatusNoContent, nil)
+	call(created.Token, http.MethodGet, "/api/bots", "", http.StatusUnauthorized, nil)
+	call(admin, http.MethodPatch, access, `{"role":"user"}`, http.StatusNoContent, nil)
+	call(created.Token, http.MethodGet, "/api/bots", "", http.StatusUnauthorized, nil)
+	call(admin, http.MethodPatch, access, `{"disabled":false}`, http.StatusNoContent, nil)
+	call(created.Token, http.MethodGet, path, "", http.StatusForbidden, nil)
+	call(created.Token, http.MethodGet, "/api/bots", "", http.StatusOK, nil)
+	for _, blocked := range []string{"/api/settings/preview", "/api/automations", "/api/../api/bots", "/install-machine.sh", "/hooks/events/a"} {
 		call(admin, http.MethodGet, blocked, "", http.StatusForbidden, nil)
 	}
 }

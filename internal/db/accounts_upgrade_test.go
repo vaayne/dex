@@ -26,6 +26,7 @@ func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = old.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,created_at) VALUES ('a','A','p','m',1);
+ INSERT INTO prompts(id,name,body) VALUES ('saved','saved','private');
  INSERT INTO sessions(id,bot_id,channel_key,execution_id,created_at) VALUES (1,'a','main',1,1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +48,9 @@ func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
 		}
 	}
 	q := sqlc.New(conn)
+	if saved, err := q.GetPrompt(ctx, sqlc.GetPromptParams{ID: "saved", UserID: "owner"}); err != nil || saved.Body != "private" {
+		t.Fatalf("original prompt: %v", err)
+	}
 	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || !allowed.Bool {
 		t.Fatalf("owner access: %v %v", allowed, err)
 	}

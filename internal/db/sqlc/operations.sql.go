@@ -42,7 +42,7 @@ func (q *Queries) CreateOperation(ctx context.Context, arg CreateOperationParams
 }
 
 const getOperation = `-- name: GetOperation :one
-SELECT "key", bot_id, session_id, source_request_id, "action", result FROM operations WHERE key = ?
+SELECT "key", bot_id, session_id, source_request_id, "action", result, user_id FROM operations WHERE key = ?
 `
 
 func (q *Queries) GetOperation(ctx context.Context, key string) (Operation, error) {
@@ -55,6 +55,7 @@ func (q *Queries) GetOperation(ctx context.Context, key string) (Operation, erro
 		&i.SourceRequestID,
 		&i.Action,
 		&i.Result,
+		&i.UserID,
 	)
 	return i, err
 }

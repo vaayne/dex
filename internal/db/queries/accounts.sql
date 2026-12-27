@@ -185,3 +185,12 @@ UPDATE runners SET shareable=? WHERE id=? AND owner_id=? AND kind='runner' AND c
 
 -- name: RevokeAllGrants :execrows
 UPDATE resource_grants SET revoked_at=? WHERE kind=? AND resource_id=? AND revoked_at IS NULL;
+
+-- name: ChangeUserAccess :execrows
+UPDATE users SET role=coalesce(sqlc.narg(new_role),role),
+ disabled_at=CASE WHEN CAST(@suspend AS INTEGER)=1 THEN @now WHEN CAST(@suspend AS INTEGER)=0 THEN NULL ELSE disabled_at END
+WHERE users.id=@user_id AND EXISTS (
+    SELECT 1 FROM users actor WHERE actor.id=@actor_id AND actor.role='admin' AND actor.disabled_at IS NULL
+) AND (role<>'admin' OR disabled_at IS NOT NULL OR EXISTS (
+    SELECT 1 FROM users other WHERE other.id<>@user_id AND other.role='admin' AND other.disabled_at IS NULL
+));

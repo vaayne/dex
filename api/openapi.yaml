@@ -103,6 +103,31 @@ paths:
                   token: { type: string }
         "403":
           $ref: "#/components/responses/Error"
+  /api/settings/users/{userId}:
+    patch:
+      operationId: updateAccount
+      summary: Change one role or suspend or restore account access
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              maxProperties: 1
+              properties:
+                role: { type: string, enum: [admin, user] }
+                disabled: { type: boolean }
+      responses:
+        "204":
+          description: Access updated
+        "403":
+          $ref: "#/components/responses/Error"
   /api/settings/users/grants:
     put:
       operationId: setUserGrant

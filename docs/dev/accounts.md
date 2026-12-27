@@ -16,7 +16,9 @@ creates five tables in `control.sqlite`.
   disable time. The roles are `admin` and `user`. Triggers keep the user IDs
   and prevent removal of the last active administrator.
 - `user_tokens` stores a SHA-256 digest and a revocation time for each token.
-  The server returns the initial token once.
+  The server returns the initial token once. Suspension blocks the token.
+  Restoring the account allows the same token again. A role change does
+  not end a suspension. The server checks the current role on each request.
 - `bot_workspaces` maps a user and a Bot to one unique runtime ID.
 - `resource_grants` records access to a Bot, Provider or Runner. Partial
   unique indexes enforce one active grant per resource and user, and one
@@ -60,9 +62,16 @@ configured API endpoint. It rejects redirects. Shared Bot users select
 their own authorized model. The account service has no fallback model,
 host execution, Vault lookup or MCP connection.
 
-Tasks, Automations, Prompts, Monitors, Dreams, Operations and Artifacts
-remain in the single-user service. Account mode denies these routes.
-It does not start their workers.
+The [record migration](../../internal/db/migrations/20261227031151_account_records.sql)
+adds `user_id` to Tasks, Prompts, Automations, Dreams and Operations. It
+assigns existing rows to the original administrator. Prompt names are
+unique per user. Monitors belong to their Session through a foreign key.
+Task entries belong to their Task. Users can create ready Tasks and read
+their own Tasks. The service checks access to the Bot inside the write
+transaction. It rejects automatic delivery and Task updates.
+
+Account mode denies Automation, Monitor, Dream, Operation and Artifact
+routes. It does not start their workers.
 
 ## Recovery
 

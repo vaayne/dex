@@ -196,6 +196,38 @@ func (q *Queries) AuthenticateUser(ctx context.Context, digest []byte) (Authenti
 	return i, err
 }
 
+const changeUserAccess = `-- name: ChangeUserAccess :execrows
+UPDATE users SET role=coalesce(?1,role),
+ disabled_at=CASE WHEN CAST(?2 AS INTEGER)=1 THEN ?3 WHEN CAST(?2 AS INTEGER)=0 THEN NULL ELSE disabled_at END
+WHERE users.id=?4 AND EXISTS (
+    SELECT 1 FROM users actor WHERE actor.id=?5 AND actor.role='admin' AND actor.disabled_at IS NULL
+) AND (role<>'admin' OR disabled_at IS NOT NULL OR EXISTS (
+    SELECT 1 FROM users other WHERE other.id<>?4 AND other.role='admin' AND other.disabled_at IS NULL
+))
+`
+
+type ChangeUserAccessParams struct {
+	NewRole sql.NullString `json:"new_role"`
+	Suspend int64          `json:"suspend"`
+	Now     sql.NullInt64  `json:"now"`
+	UserID  string         `json:"user_id"`
+	ActorID string         `json:"actor_id"`
+}
+
+func (q *Queries) ChangeUserAccess(ctx context.Context, arg ChangeUserAccessParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, changeUserAccess,
+		arg.NewRole,
+		arg.Suspend,
+		arg.Now,
+		arg.UserID,
+		arg.ActorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const chatProviders = `-- name: ChatProviders :many
 SELECT p.id,p.name,p.api,p.base_url,p.models FROM providers p JOIN users u ON u.id=?1 AND u.disabled_at IS NULL
 WHERE p.models<>'' AND p.api IN ('openai-completions','openai-responses','anthropic-messages')
