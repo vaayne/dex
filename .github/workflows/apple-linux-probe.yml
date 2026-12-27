@@ -1,0 +1,54 @@
+name: Apple Linux probe
+
+on:
+  push:
+    branches: [ci/apple-linux-2214]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install: false
+          cache: false
+      - name: Prepare Dex assets once for both Linux host probes
+        id: assets
+        run: |
+          mise install go bun node
+          mise run install
+          mise run build web
+          mise run build dexoar
+      - name: Probe macos_arm64 on Linux without the guest
+        working-directory: apps/native
+        run: |
+          mise exec -- go tool nsgo build -target macos_arm64 -channel none -installers=false \
+            -open=false -sign=- -notarize= -output "$RUNNER_TEMP/mac"
+      - name: Probe ios_simulator on Linux without the guest
+        if: ${{ !cancelled() && steps.assets.outcome == 'success' }}
+        working-directory: apps/native
+        run: |
+          mise exec -- go tool nsgo build -target ios_simulator -channel none -installers=false \
+            -open=false -sign=- -notarize= -output "$RUNNER_TEMP/simulator"
+      # Read the upstream files as data. Never execute the installer in this probe.
+      - name: Check the guest installer for automatic license acceptance
+        if: ${{ !cancelled() }}
+        env:
+          REVISION: e4f542ab925f17f31ac43c4bf918c126787f5532
+        working-directory: ${{ runner.temp }}
+        run: |
+          source_url="https://raw.githubusercontent.com/owngoal-dev/xcodebuild-linux-action-arm64/$REVISION"
+          curl -fsSL "$source_url/action.yml" -o action.yml
+          curl -fsSL "$source_url/scripts/fetch-toolchain.sh" -o fetch-toolchain.sh
+          grep -nF 'scripts/fetch-toolchain.sh' action.yml
+          if grep -nF 'xcodebuild -license accept' fetch-toolchain.sh; then
+            echo "::error::The guest installer accepts the Xcode license. Both guest builds are blocked."
+            exit 1
+          fi
