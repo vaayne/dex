@@ -89,7 +89,12 @@ users. The server resolves each runtime ID from the signed-in user.
 
 The server checks Bot and HTTP Provider access before admission and on
 each outbound request. The transport sets the credential only for the
-configured API endpoint. It rejects redirects. Shared Bot users select
+configured API endpoint. It rejects redirects.
+The [Provider migration](../../internal/db/migrations/20261227042504_pin_shared_provider.sql)
+blocks changes to the base URL or API protocol while any grant is active.
+To change either field, revoke all grants or stop sharing first. The owner
+can then save the new destination. An administrator must grant access again
+before a member can use it. Shared Bot users select
 their own authorized model. The account service has no fallback model,
 host execution, Vault lookup or MCP connection.
 

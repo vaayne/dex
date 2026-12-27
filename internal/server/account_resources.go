@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -14,6 +16,8 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/settings"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func accountBot(b sqlc.Bot, user string) api.Bot {
@@ -96,6 +100,12 @@ func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderReq
 		return nil, errInvalid
 	}
 	row, err := sqlc.New(h.AccountDB).SaveAccountProvider(ctx, sqlc.SaveAccountProviderParams{ID: req.ProviderId, OwnerID: accountID(ctx), Name: cmp.Or(strings.TrimSpace(deref(p.Name)), req.ProviderId), Api: p.Api, BaseUrl: raw, ApiKey: key, Models: strings.Join(*p.Models, ","), CreatedAt: time.Now().UnixMilli()})
+	if constraint, ok := errors.AsType[*sqlite.Error](err); ok && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER {
+		return api.SetProviderdefaultJSONResponse{
+			StatusCode: http.StatusConflict,
+			Body:       api.Error{Error: "Revoke all grants before changing the provider endpoint or protocol."},
+		}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

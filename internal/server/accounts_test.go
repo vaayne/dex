@@ -106,6 +106,17 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	if len(owned.Providers) != 1 || owned.Providers[0].Id != "another" || owned.Providers[0].ModelCount == nil || *owned.Providers[0].ModelCount != 1 {
 		t.Fatal("wrong provider ownership or model count")
 	}
+	const shareProvider = `{"kind":"provider","id":"saved","shareable":true}`
+	const grantProvider = `{"userId":"owner","kind":"provider","resourceId":"saved","allow":true}`
+	const moved = `{"api":"openai-completions","baseUrl":"https://other.invalid","models":["one"],"apiKey":"replacement-test"}`
+	call(created.Token, http.MethodPut, sharing, shareProvider, http.StatusNoContent, nil)
+	call(admin, http.MethodPut, path+"/grants", grantProvider, http.StatusNoContent, nil)
+	call(created.Token, http.MethodPut, provider, moved, http.StatusConflict, nil)
+	call(created.Token, http.MethodPut, provider, strings.Replace(payload, "openai-completions", "openai-responses", 1), http.StatusConflict, nil)
+	call(created.Token, http.MethodPut, provider, strings.Replace(payload, "Same", "Renamed", 1), http.StatusOK, nil)
+	call(admin, http.MethodPut, path+"/grants", strings.Replace(grantProvider, "true", "false", 1), http.StatusNoContent, nil)
+	call(created.Token, http.MethodPut, provider, moved, http.StatusOK, nil)
+	call(created.Token, http.MethodPut, sharing, strings.Replace(shareProvider, "true", "false", 1), http.StatusNoContent, nil)
 	call(created.Token, http.MethodPost, "/api/settings/runners", `{"id":"machine","kind":"runner","name":"Machine"}`, http.StatusCreated, nil)
 	call(admin, http.MethodPut, "/api/settings/runners/machine", `{"kind":"runner","name":"Other"}`, http.StatusNotFound, nil)
 	var directory api.UserDirectory
