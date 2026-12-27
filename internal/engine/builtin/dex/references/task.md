@@ -65,3 +65,33 @@ Read before using the Task Timeline for instructions, decisions or results.
   a Process exit status or a claim in a report. Stopping delivery fences the
   old generation, cancels its Monitors, stops its pending inputs, and returns
   the Task to `ready`. A later Start reuses the Session with a new generation.
+
+## Review snapshots
+
+- For a small change, write one self-contained result. State the outcome,
+  the unverified scope and who acts next. Capture a baseline before work
+  only for a comparison. Use the same input, environment and units.
+- For a decision, visible change or high risk, add `review` to the usual
+  text. Set `type`, `summary`, `gap`, `next` and one to three `items`.
+  Give each item a stable positive `number`, a `change`, a `sample` (head
+  and environment), and an `after` observation. Include `before` only with
+  a baseline. Use `beforeUrl` and `afterUrl` for exact
+  `/api/artifacts/{id}/versions/{version}` paths. Keep logs in `details`.
+  Artifacts are shared. Keep private evidence in its original access scope.
+- For a plan use `task_post` with `type: "plan"` during work. Finish
+  independent work first. Reuse an applicable answer. For a new choice,
+  pass the returned entry ID as `planEntryId` to one ordinary `ask_user`.
+  Resolve the question before replacing the plan. Do not add a second wait.
+- For `task_update` to `in_review`, use `delivery` or `diagnostic`.
+  Distinguish a diagnosis from the original goal. Cite the applicable
+  `planEntryId`. On revision, cite `previousEntryId`, address each comment,
+  and recheck evidence against the current head. New evidence needs a new
+  submission. For deferred work, record a wait only when the dependency
+  blocks all remaining work.
+- Main must inspect the actual end state. A link or view count proves
+  nothing about it. Flag inaccessible evidence and unresolved requirements.
+  Plan answers only set direction. Acceptance only closes the Task. Feedback
+  cannot authorize a merge, release, deployment or license. Obtain separate
+  permission for each action and version. Do not relay reviews, attachments
+  or controls to external channels. Without a verified recipient and safe
+  authenticated entry point, send nothing.

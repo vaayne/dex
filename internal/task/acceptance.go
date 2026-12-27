@@ -10,6 +10,10 @@ import (
 
 // TransitionStatus authorizes and applies a status change in the current transaction.
 func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source string, t sqlc.Task, status, result string, now int64) (sqlc.Task, error) {
+	return l.transitionStatus(ctx, actor, source, t, status, result, now, nil)
+}
+
+func (l *Ledger) transitionStatus(ctx context.Context, actor Actor, source string, t sqlc.Task, status, result string, now int64, review *Review) (sqlc.Task, error) {
 	if !actor.canWriteTask(source) {
 		return t, ErrForbidden
 	}
@@ -22,7 +26,7 @@ func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source strin
 		if !allowed {
 			return t, ErrForbidden
 		}
-		return l.submitReview(ctx, actor, t, result, now)
+		return l.submitReview(ctx, actor, t, result, now, review)
 	case StatusDone:
 		if actor.kind != ActorOwner && (!actor.isMainInput() || !actor.isAssignee(t)) {
 			return t, ErrForbidden
@@ -59,7 +63,11 @@ func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source strin
 	}
 }
 
-func (l *Ledger) submitReview(ctx context.Context, actor Actor, t sqlc.Task, result string, now int64) (sqlc.Task, error) {
+func (l *Ledger) submitReview(ctx context.Context, actor Actor, t sqlc.Task, result string, now int64, review *Review) (sqlc.Task, error) {
+	meta, err := l.reviewMeta(ctx, t, review, false)
+	if err != nil {
+		return t, err
+	}
 	body, err := Content(result)
 	if err != nil {
 		return t, ErrInvalid
@@ -76,7 +84,7 @@ func (l *Ledger) submitReview(ctx context.Context, actor Actor, t sqlc.Task, res
 		return t, err
 	}
 	t, _, err = l.append(ctx, actor, t, t.Status, t.Title, sqlc.InsertTaskEntryParams{
-		Kind: KindDecision, Content: body, CreatedAt: now,
+		Kind: KindDecision, Content: body, CreatedAt: now, MetaJson: meta,
 	})
 	if err != nil {
 		return t, err

@@ -147,6 +147,12 @@ func entryInfo(e sqlc.ListTaskTimelineRow) (TaskEntryInfo, error) {
 		return info, nil
 	}
 	info.ID, info.Kind = e.ID, e.Kind
+	meta, err := tasksvc.ReadReview(e.MetaJson)
+	if err != nil {
+		return info, err
+	}
+	meta.Generation = 0
+	info.ReviewMeta = meta
 	if e.Trust == tasksvc.TrustOwner {
 		info.Content = new(e.Content)
 		files, err := tasksvc.ReadEntryAttachments(e.MetaJson)

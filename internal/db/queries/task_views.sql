@@ -30,3 +30,11 @@ SELECT EXISTS (
   SELECT 1 FROM submissions s JOIN task_inputs i ON i.submission_id = s.id
   WHERE s.session_id = sqlc.arg(session_id)
 );
+
+-- name: LatestTaskReview :one
+SELECT e.id, e.meta_json FROM task_entries e
+WHERE e.task_id = @task_id AND e.kind = 'decision' AND e.actor_kind = 'bot'
+  AND json_extract(e.meta_json, '$.reviewGeneration') = CAST(@generation AS INTEGER)
+  AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+    AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
+ORDER BY e.seq DESC LIMIT 1;

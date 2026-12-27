@@ -106,7 +106,7 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 		return QuestionInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	info, sessionID, err := s.askIn(ctx, q, r, text, options, encoded, action)
+	info, sessionID, err := s.askIn(ctx, q, r, text, options, encoded, action, a.PlanEntryID)
 	if err != nil || sessionID == 0 {
 		return info, err
 	}
@@ -138,7 +138,7 @@ func questionText(a AskUserArgs) (string, []string, string, error) {
 
 // askIn saves a question in the write transaction of q. It returns the session of a new question,
 // or 0 for a replay of the same tool call, which writes nothing.
-func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, text string, options []string, encoded string, action *questionAction) (QuestionInfo, int64, error) {
+func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, text string, options []string, encoded string, action *questionAction, planID int64) (QuestionInfo, int64, error) {
 	if prior, err := q.GetQuestionByOperation(ctx, r.Key); err == nil {
 		stored, err := questionOf(prior)
 		if err != nil {
@@ -176,6 +176,20 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 		return QuestionInfo{}, 0, errQuestionOpen
 	}
 	id := uuid.NewV7().String()
+	if planID != 0 {
+		t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
+		if err != nil || action != nil || t.ResponsibleSessionID.Int64 != conv.ID {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+		summary, err := tasksvc.ReadTaskSummary(ctx, q, t, false)
+		if err != nil {
+			return QuestionInfo{}, 0, err
+		}
+		if summary.Review == nil || summary.Review.Type != "plan" || summary.ReviewEntryID != planID {
+			return QuestionInfo{}, 0, ErrQuestionInvalid
+		}
+		text = fmt.Sprintf("[Plan #%d] %s", planID, text)
+	}
 	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
 	action.store(&params)
 	if err := q.CreateQuestion(ctx, params); err != nil {
