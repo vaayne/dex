@@ -7,7 +7,10 @@ import {
   decodeNativeShare,
   isNativeThinShell,
   listenToThinShell,
+  requestNativeSidebarToggle,
+  supportsNativeNav,
   useNativeKeyboardHeight,
+  useNativeNav,
   isLocalNativeWorkspace,
   isSameDeviceDesktop,
   nativeDeviceHostname,
@@ -492,4 +495,72 @@ test("the thin shell reads keyboard and optional title bar measurements until th
   expect(keyboard()).toBe("<span>0</span>");
   expect(styles.size).toBe(0);
   expect(dataset.macosTitlebar).toBeUndefined();
+});
+
+test("supportsNativeNav requires both DexShell/2 and DexNativeNav/1 and reports ready flag", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  expect(supportsNativeNav("DexWorkspace/1 DexPlatform/macOS DexShell/2 DexNativeNav/1")).toBe(true);
+  expect(supportsNativeNav("DexWorkspace/1 DexPlatform/Android DexShell/2 DexNativeNav/1")).toBe(true);
+  expect(supportsNativeNav("DexWorkspace/1 DexPlatform/macOS DexShell/2")).toBe(false);
+  expect(supportsNativeNav("Mozilla/5.0 DexNativeNav/1")).toBe(false);
+
+  const page = new EventTarget();
+  const posted: string[] = [];
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS DexShell/2 DexNativeNav/1" });
+  vi.stubGlobal("window", {
+    addEventListener: page.addEventListener.bind(page),
+    removeEventListener: page.removeEventListener.bind(page),
+    dispatchEvent: page.dispatchEvent.bind(page),
+    webkit: { messageHandlers: { dexHost: { postMessage: (raw: string) => posted.push(raw) } } },
+  });
+  vi.stubGlobal("document", {
+    documentElement: {
+      dataset: {},
+      style: { setProperty: () => {}, removeProperty: () => {} },
+    },
+  });
+
+  const readNav = () =>
+    renderToStaticMarkup(
+      createElement(function Nav() {
+        const nav = useNativeNav();
+
+        return createElement("span", null, `${nav.active}:${nav.sidebarOpen}`);
+      }),
+    );
+
+  const stop = listenToThinShell(() => {});
+
+  try {
+    expect(posted).toContain(JSON.stringify({ op: "ready", embedded: false, nativeNav: true }));
+    expect(readNav()).toBe("<span>true:true</span>");
+    page.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: {
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          keyboard: 0,
+          shell: "mac",
+          navigation: "split",
+          touch: false,
+          dynamicType: 1,
+          revealArtifact: false,
+          sameDeviceDesktop: false,
+          directDesktopExternal: false,
+          htmlPreview: false,
+          artifactViewer: false,
+          nativeNav: true,
+          sidebarOpen: false,
+        },
+      }),
+    );
+    expect(readNav()).toBe("<span>true:false</span>");
+    requestNativeSidebarToggle();
+    expect(posted).toContain(JSON.stringify({ op: "toggleSidebar" }));
+  } finally {
+    stop();
+  }
 });

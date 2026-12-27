@@ -27,8 +27,16 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 	switchWorkspace := func() { showWindow(); openSettings() }
 	checkUpdates := func() { updater.Check(cx) }
 	quit := func() { desktop.RequestQuit(cx) }
+	launchAtLogin := core.NewSignal(cx, false)
+	desktop.LaunchAtLogin(cx, func(on bool) { launchAtLogin.Set(on) })
+	toggleLaunchAtLogin := func() {
+		next := !launchAtLogin.GetUntracked()
+		launchAtLogin.Set(next)
+		desktop.SetLaunchAtLogin(cx, next)
+	}
 	cx.Effect(func() {
 		ready := commandsReady()
+		loginEnabled := launchAtLogin.Get()
 		item := func(label, shortcut, name string) core.MenuItem {
 			if !ready {
 				return core.MenuItem{Label: label, Disabled: true}
@@ -43,6 +51,7 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 		dex = append(dex,
 			item(locales.MenuSettings(cx), "mod+,", "settings"),
 			core.MenuItem{Label: locales.MenuSwitchWorkspace(cx), OnSelect: switchWorkspace},
+			core.MenuItem{Label: locales.MenuLaunchAtLogin(cx), Checkable: true, Checked: loginEnabled, OnSelect: toggleLaunchAtLogin},
 			separator,
 			core.MenuItem{Role: core.MenuServices},
 			separator,
@@ -96,6 +105,12 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 			if canCheckAppUpdates(cx) {
 				items = append(items, core.MenuItem{Label: locales.TrayCheckUpdates(cx), OnSelect: checkUpdates})
 			}
+			items = append(items, core.MenuItem{
+				Label:     locales.MenuLaunchAtLogin(cx),
+				Checkable: true,
+				Checked:   launchAtLogin.Get(),
+				OnSelect:  toggleLaunchAtLogin,
+			})
 			return append(items, core.MenuItem{Separator: true}, core.MenuItem{
 				Label: locales.TrayQuit(cx), OnSelect: quit,
 			})

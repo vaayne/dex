@@ -80,22 +80,27 @@ func (h *workspaceHost) deliver() {
 }
 
 type hostMessage struct {
-	Op         string `json:"op"`
-	CanGoBack  bool   `json:"canGoBack"`
-	Embedded   bool   `json:"embedded"`
-	Value      string `json:"value"`
-	Kind       string `json:"kind"`
-	BotID      string `json:"botId"`
-	SessionSeg string `json:"sessionSeg"`
-	ItemID     string `json:"itemId"`
-	Title      string `json:"title"`
-	Body       string `json:"body"`
-	Count      int    `json:"count"`
-	Name       string `json:"name"`
-	ArtifactID string `json:"artifactId"`
-	Version    int    `json:"version"`
-	URL        string `json:"url"`
-	Nonce      string `json:"nonce"`
+	Op             string `json:"op"`
+	CanGoBack      bool   `json:"canGoBack"`
+	Embedded       bool   `json:"embedded"`
+	Value          string `json:"value"`
+	Kind           string `json:"kind"`
+	BotID          string `json:"botId"`
+	SessionSeg     string `json:"sessionSeg"`
+	ItemID         string `json:"itemId"`
+	Title          string `json:"title"`
+	Body           string `json:"body"`
+	Count          int    `json:"count"`
+	Name           string `json:"name"`
+	ArtifactID     string `json:"artifactId"`
+	Version        int    `json:"version"`
+	URL            string `json:"url"`
+	Nonce          string `json:"nonce"`
+	NativeNav      bool   `json:"nativeNav"`
+	Path           string `json:"path"`
+	TabRoot        bool   `json:"tabRoot"`
+	Overlays       int    `json:"overlays"`
+	ProviderErrors int    `json:"providerErrors"`
 }
 
 func (h *workspaceHost) setBadge(cx *core.Scope, notices *nativeNotifications, count int) {

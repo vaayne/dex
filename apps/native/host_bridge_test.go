@@ -34,7 +34,7 @@ func TestHostBridgeFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantOps := []string{"ready", "unready", "authRequired", "canGoBack", "appearance", "checkAppUpdates", "notify", "badge", "haptic", "mcpOAuth", "revealArtifact", "quickLookArtifact", "previewArtifact", "saveArtifact"}
+	wantOps := []string{"ready", "unready", "authRequired", "canGoBack", "appearance", "checkAppUpdates", "notify", "badge", "haptic", "mcpOAuth", "revealArtifact", "quickLookArtifact", "previewArtifact", "saveArtifact", "routeState", "toggleSidebar"}
 	ops, samples := map[string]bool{}, map[string]bool{}
 	for _, op := range wantOps {
 		ops[op] = true
