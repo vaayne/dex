@@ -374,6 +374,30 @@ func validateKey(key string) error {
 	return durable.CheckIdentity("Document key", key)
 }
 
+// RecordedNestedTool reads a previous call without dispatching a new one.
+func (a *toolAPI) RecordedNestedTool(ctx context.Context, key string) (*ai.ToolCall, error) {
+	doc, err := a.Snapshot(ctx, nestedAddress(a.TaskID(), key), durable.CurrentDocumentPoint)
+	if err != nil || doc == nil {
+		return nil, err
+	}
+	id, ok := doc.Value["taskId"].(float64)
+	if !ok || doc.Value["kind"] != "nested" {
+		return nil, nil
+	}
+	task, err := a.GetTask(ctx, durable.TaskID(id))
+	if err != nil || task == nil {
+		return nil, err
+	}
+	input, err := durable.FromJSONValue[toolInput](task.Input)
+	if err != nil {
+		return nil, err
+	}
+	if input.Kind != "nested" || input.Parent != a.TaskID() || input.Key != key {
+		return nil, nil
+	}
+	return input.Call, nil
+}
+
 func (a *toolAPI) ExecuteTool(ctx context.Context, name string, args map[string]any, options ...durable.NestedCallOptions) (durable.NestedToolExecutionResult, error) {
 	call, err := a.ExecuteToolNoWait(ctx, name, args, options...)
 	if err != nil {

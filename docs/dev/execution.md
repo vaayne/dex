@@ -84,6 +84,9 @@ on the old runtime. Check that the task graph has no live Code Mode calls and th
 history contains their final results. Reconcile any unknown external effects before
 retrying. Recovery reuses a stored final result even if the sandbox changed. Without
 a stored result, a version or fingerprint mismatch produces a visible tool error.
+Old journals can omit an empty argument object. Recovery accepts `{}` only for a
+non-global tool when its nested task receipt confirms the name and empty arguments.
+A missing receipt or changed call produces a replay error.
 
 The engine registers each provider with its configured key and model IDs.
 Server requests never read keys from the host environment. Each discovery

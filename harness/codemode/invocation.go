@@ -210,6 +210,28 @@ func sameCall(actual Call, expected issuedCall) bool {
 	return err1 == nil && err2 == nil && bytes.Equal(first, second)
 }
 
+// Older JSON v2 journals omitted {}. Only accept that spelling when the nested
+// task independently records the same tool and an empty object for this call.
+func (i *invocation) checkCall(ctx context.Context, call Call, expected issuedCall) error {
+	if sameCall(call, expected) {
+		return nil
+	}
+	if call.Name == expected.Name && !call.Global && !expected.Global && expected.Args == nil && string(call.Args) == "{}" {
+		if reader, ok := i.api.(interface {
+			RecordedNestedTool(context.Context, string) (*ai.ToolCall, error)
+		}); ok {
+			prior, err := reader.RecordedNestedTool(ctx, fmt.Sprintf("c%d", call.ID))
+			if err != nil {
+				return err
+			}
+			if prior != nil && prior.Name == call.Name && prior.Arguments != nil && len(prior.Arguments) == 0 {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("code mode replay call %d changed", call.ID)
+}
+
 func (i *invocation) replay(ctx context.Context, run *Run) error {
 	if count := i.journal.FirstIssued; count != nil && len(run.Calls()) != *count {
 		return fmt.Errorf("code mode replay initially issued %d calls, expected %d", len(run.Calls()), *count)
@@ -224,8 +246,10 @@ func (i *invocation) replay(ctx context.Context, run *Run) error {
 			return fmt.Errorf("code mode replay did not issue call %d in recorded order", entry.ID)
 		}
 		call := calls[entry.ID-1]
-		if entry.ID <= len(i.journal.Issued) && !sameCall(call, i.journal.Issued[entry.ID-1]) {
-			return fmt.Errorf("code mode replay call %d changed", entry.ID)
+		if entry.ID <= len(i.journal.Issued) {
+			if err := i.checkCall(ctx, call, i.journal.Issued[entry.ID-1]); err != nil {
+				return err
+			}
 		}
 		var outcome Outcome
 		switch {
@@ -329,9 +353,11 @@ func (i *invocation) finish(parentCtx, runCtx context.Context, cancelRun context
 			if launched[call.ID] {
 				continue
 			}
-			if call.ID <= prior && !sameCall(call, i.journal.Issued[call.ID-1]) {
-				_ = cleanup(true)
-				return nil, fmt.Errorf("code mode replay call %d changed", call.ID)
+			if call.ID <= prior {
+				if err := i.checkCall(parentCtx, call, i.journal.Issued[call.ID-1]); err != nil {
+					_ = cleanup(true)
+					return nil, err
+				}
 			}
 			launched[call.ID] = true
 			c := call
