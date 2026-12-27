@@ -100,14 +100,14 @@ func (h *handler) CreateMcpServer(ctx context.Context, req api.CreateMcpServerRe
 		return nil, errInvalid
 	}
 	// The body type decodes strictly, so unknown fields never reach this point.
-	if err := h.Engine.CreateMCPServer(ctx, botID(ctx), *req.Body); err != nil {
+	if err := h.integrationEngine(ctx).CreateMCPServer(ctx, botID(ctx), *req.Body); err != nil {
 		return nil, err
 	}
 	return api.CreateMcpServer201JSONResponse(ok), nil
 }
 
 func (h *handler) GetBotMcpServer(ctx context.Context, req api.GetBotMcpServerRequestObject) (api.GetBotMcpServerResponseObject, error) {
-	detail, err := h.Engine.GetBotMCPServer(ctx, botID(ctx), req.Name)
+	detail, err := h.integrationEngine(ctx).GetBotMCPServer(ctx, botID(ctx), req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (h *handler) UpdateBotMcpServer(ctx context.Context, req api.UpdateBotMcpSe
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	detail, err := h.Engine.UpdateBotMCPServer(ctx, botID(ctx), req.Name, *req.Body)
+	detail, err := h.integrationEngine(ctx).UpdateBotMCPServer(ctx, botID(ctx), req.Name, *req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (h *handler) SetBotMcpServerEnabled(ctx context.Context, req api.SetBotMcpS
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	detail, err := h.Engine.SetBotMCPServerEnabled(ctx, botID(ctx), req.Name, req.Body.Enabled)
+	detail, err := h.integrationEngine(ctx).SetBotMCPServerEnabled(ctx, botID(ctx), req.Name, req.Body.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func (h *handler) SetBotMcpServerEnabled(ctx context.Context, req api.SetBotMcpS
 }
 
 func (h *handler) DeleteBotMcpServer(ctx context.Context, req api.DeleteBotMcpServerRequestObject) (api.DeleteBotMcpServerResponseObject, error) {
-	if err := h.Engine.DeleteBotMCPServer(ctx, botID(ctx), req.Name); err != nil {
+	if err := h.integrationEngine(ctx).DeleteBotMCPServer(ctx, botID(ctx), req.Name); err != nil {
 		return nil, err
 	}
 	return api.DeleteBotMcpServer200JSONResponse(ok), nil
@@ -152,14 +152,14 @@ func (h *handler) CreateSharedMcpServer(ctx context.Context, req api.CreateShare
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	if err := h.Engine.CreateSharedMCPServer(ctx, *req.Body); err != nil {
+	if err := h.integrationEngine(ctx).CreateSharedMCPServer(ctx, *req.Body); err != nil {
 		return nil, err
 	}
 	return api.CreateSharedMcpServer201JSONResponse(ok), nil
 }
 
 func (h *handler) GetSharedMcpServer(ctx context.Context, req api.GetSharedMcpServerRequestObject) (api.GetSharedMcpServerResponseObject, error) {
-	detail, err := h.Engine.GetSharedMCPServer(ctx, req.Name)
+	detail, err := h.integrationEngine(ctx).GetSharedMCPServer(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +170,7 @@ func (h *handler) UpdateSharedMcpServer(ctx context.Context, req api.UpdateShare
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	detail, err := h.Engine.UpdateSharedMCPServer(ctx, req.Name, *req.Body)
+	detail, err := h.integrationEngine(ctx).UpdateSharedMCPServer(ctx, req.Name, *req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func (h *handler) SetSharedMcpServerEnabled(ctx context.Context, req api.SetShar
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	detail, err := h.Engine.SetSharedMCPServerEnabled(ctx, req.Name, req.Body.Enabled)
+	detail, err := h.integrationEngine(ctx).SetSharedMCPServerEnabled(ctx, req.Name, req.Body.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (h *handler) SetSharedMcpServerEnabled(ctx context.Context, req api.SetShar
 }
 
 func (h *handler) DeleteSharedMcpServer(ctx context.Context, req api.DeleteSharedMcpServerRequestObject) (api.DeleteSharedMcpServerResponseObject, error) {
-	if err := h.Engine.DeleteSharedMCPServer(ctx, req.Name); err != nil {
+	if err := h.integrationEngine(ctx).DeleteSharedMCPServer(ctx, req.Name); err != nil {
 		return nil, err
 	}
 	return api.DeleteSharedMcpServer200JSONResponse(ok), nil

@@ -453,12 +453,17 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return nil, err
 		}
 		extensions := []*Extension{a.memory.Extension(botID, CLITools{}, vault.Snapshot{}), accountUploads(dir), a.accountChatGrant(botID, store), automationReportPrompt(store), a.accountIntegrationTools(botID)}
+		loaded, err := a.loadAccountMCP(ctx, botID)
+		if err != nil {
+			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
+		}
+		extensions = append(extensions, loaded.Extension)
 		if a.config.AccountTools != nil {
 			extensions = append(extensions, a.config.AccountTools(botID)...)
 		}
 		for _, ext := range extensions {
 			if err := registry.Install(ext); err != nil {
-				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 			}
 		}
 		h, err := harness.OpenHarness(ctx, store, harness.HarnessOptions{
@@ -468,9 +473,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 		if err != nil {
-			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
+			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 		}
-		return &botResources{harness: h, store: store}, nil
+		return &botResources{harness: h, store: store, loaded: loaded}, nil
 	}
 	var execHandle runner.Handle
 	var ownErr error
@@ -1563,8 +1568,16 @@ func (a *Bots) Extensions(ctx context.Context, botID string) (ExtensionInfo, err
 		}
 		files := a.files(botID, nil)
 		skills, warnings := files.managedSkills()
+		scan, err := files.accountMCPScan(ctx)
+		if err != nil {
+			return ExtensionInfo{}, err
+		}
+		servers := scan.info.Servers
+		if resource != nil && files.mcp.stamp(botID) == resource.loaded.stamp {
+			servers = resource.loaded.serverInfo()
+		}
 		return ExtensionInfo{Levels: files.levels, Skills: skills, Warnings: warnings,
-			Servers: []McpServerInfo{}, Errors: []string{}, ReloadPending: pending}, nil
+			Servers: servers, Errors: []string{}, ReloadPending: pending}, nil
 	}
 	var info ExtensionInfo
 	var err, stampErr error

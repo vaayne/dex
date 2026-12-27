@@ -33,18 +33,19 @@ type mcpOAuthRequests struct {
 }
 
 type pendingMCPGrant struct {
-	cancel       context.CancelFunc
-	binding      string
-	host         string
-	botID        string
-	secure       bool
-	expires      time.Time
-	grant        *engine.MCPAuthorization
-	native       bool
-	startTicket  string
-	startExpires time.Time
-	authURL      string
-	nonce        string
+	cancel          context.CancelFunc
+	binding         string
+	host            string
+	botID           string
+	user, publicBot string
+	secure          bool
+	expires         time.Time
+	grant           *engine.MCPAuthorization
+	native          bool
+	startTicket     string
+	startExpires    time.Time
+	authURL         string
+	nonce           string
 }
 
 type mcpOAuthStart struct {
@@ -110,7 +111,7 @@ func (h *handler) startMcpOAuth(ctx context.Context, id, scope, name string, nat
 	defer cancel()
 	requests.pending[state] = pendingMCPGrant{botID: id, expires: time.Now().Add(mcpOAuthTTL), cancel: cancel}
 	requests.mu.Unlock()
-	link, grant, err := h.Engine.StartMCPAuthorization(discoveryCtx, id, scope, name, origin.String()+mcpCallbackPath, state)
+	link, grant, err := h.integrationEngine(ctx).StartMCPAuthorization(discoveryCtx, id, scope, name, origin.String()+mcpCallbackPath, state)
 	requests.mu.Lock()
 	defer requests.mu.Unlock()
 	if err != nil {
@@ -121,7 +122,8 @@ func (h *handler) startMcpOAuth(ctx context.Context, id, scope, name string, nat
 		return mcpOAuthStart{}, engine.ErrItemNotFound
 	}
 	now := time.Now()
-	p := pendingMCPGrant{binding: rand.Text(), host: origin.Host, secure: secure, botID: id, expires: now.Add(mcpOAuthTTL), grant: grant, native: native}
+	publicBot, _ := ctx.Value(integrationBotKey{}).(string)
+	p := pendingMCPGrant{binding: rand.Text(), host: origin.Host, secure: secure, botID: id, expires: now.Add(mcpOAuthTTL), grant: grant, native: native, user: accountID(ctx), publicBot: publicBot}
 	start := mcpOAuthStart{link: link}
 	if native {
 		p.startTicket, p.nonce = rand.Text(), rand.Text()
@@ -141,21 +143,42 @@ func (h *handler) beginNativeMcpOAuth(w http.ResponseWriter, r *http.Request) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	ticket := query.Get("ticket")
 	if err == nil && len(query["ticket"]) == 1 && ticket != "" {
-		if state, p, ok := h.mcpOAuth.takeStartTicket(ticket, r.Host); ok {
-			http.SetCookie(w, mcpOAuthCookie(state, p.binding, p.secure, int(mcpOAuthTTL.Seconds())))
-			http.Redirect(w, r, p.authURL, http.StatusFound)
-			return
+		if state, p, ok := h.mcpOAuth.takeStartTicket(ticket, r.Host, accountID(r.Context())); ok {
+			err := h.withMCPAccount(r.Context(), p, func(ctx context.Context, bots *engine.Bots) error {
+				return bots.CheckMCPAuthorization(ctx, p.grant)
+			})
+			if err == nil {
+				http.SetCookie(w, mcpOAuthCookie(state, p.binding, p.secure, int(mcpOAuthTTL.Seconds())))
+				http.Redirect(w, r, p.authURL, http.StatusFound)
+				return
+			}
 		}
 	}
 	writeError(w, http.StatusBadRequest, "invalid or expired MCP authorization request; start again from Integrations")
 }
 
-func (requests *mcpOAuthRequests) takeStartTicket(ticket, host string) (string, pendingMCPGrant, bool) {
+func (h *handler) withMCPAccount(ctx context.Context, p pendingMCPGrant, run func(context.Context, *engine.Bots) error) error {
+	if p.user == "" {
+		return nil
+	}
+	chat, err := h.AccountChat(p.user)
+	if err != nil {
+		return err
+	}
+	return chat.WithIntegrations(ctx, p.publicBot, false, func(bots *engine.Bots, runtime string) error {
+		if runtime != p.botID {
+			return engine.ErrItemNotFound
+		}
+		return run(ctx, bots)
+	})
+}
+
+func (requests *mcpOAuthRequests) takeStartTicket(ticket, host, user string) (string, pendingMCPGrant, bool) {
 	requests.mu.Lock()
 	defer requests.mu.Unlock()
 	now := time.Now()
 	for state, p := range requests.pending {
-		if p.startTicket != "" && subtle.ConstantTimeCompare([]byte(p.startTicket), []byte(ticket)) == 1 {
+		if p.user == user && p.startTicket != "" && subtle.ConstantTimeCompare([]byte(p.startTicket), []byte(ticket)) == 1 {
 			// Spend the ticket even if the browser used the wrong origin or arrived too late.
 			p.startTicket = ""
 			requests.pending[state] = p
@@ -184,7 +207,7 @@ func (h *handler) finishMcpOAuth(w http.ResponseWriter, r *http.Request) {
 	requests.mu.Lock()
 	p, ok := requests.pending[state]
 	cookie, cookieErr := r.Cookie(mcpOAuthCookie(state, "", false, 0).Name)
-	valid := ok && p.grant != nil && time.Now().Before(p.expires) && strings.EqualFold(r.Host, p.host) && cookieErr == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(p.binding)) == 1
+	valid := ok && p.user == accountID(r.Context()) && p.grant != nil && time.Now().Before(p.expires) && strings.EqualFold(r.Host, p.host) && cookieErr == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(p.binding)) == 1
 	if valid {
 		delete(requests.pending, state)
 	}
@@ -221,16 +244,29 @@ func (h *handler) finishMcpOAuth(w http.ResponseWriter, r *http.Request) {
 		iss = new(query.Get("iss"))
 	}
 	destination := "/integrations?section=mcp"
-	if p.botID != "" {
-		if _, err := h.Bots.Bot(r.Context(), p.botID); err != nil {
-			fail("the MCP authorization target is no longer available")
+	finish := func(ctx context.Context, bots *engine.Bots) error {
+		return bots.FinishMCPAuthorization(ctx, p.grant, query.Get("code"), iss)
+	}
+	if p.user != "" {
+		if err := h.withMCPAccount(r.Context(), p, finish); err != nil {
+			fail("MCP authorization failed; return to Integrations and try again")
 			return
 		}
-		destination = "/b/" + url.PathEscape(p.botID) + "/integrations"
-	}
-	if err := h.Engine.FinishMCPAuthorization(r.Context(), p.grant, query.Get("code"), iss); err != nil {
-		fail("MCP authorization failed; return to Integrations and try again")
-		return
+		if p.publicBot != "" {
+			destination = "/b/" + url.PathEscape(p.publicBot) + "/integrations"
+		}
+	} else {
+		if p.botID != "" {
+			if _, err := h.Bots.Bot(r.Context(), p.botID); err != nil {
+				fail("the MCP authorization target is no longer available")
+				return
+			}
+			destination = "/b/" + url.PathEscape(p.botID) + "/integrations"
+		}
+		if err := finish(r.Context(), h.Engine); err != nil {
+			fail("MCP authorization failed; return to Integrations and try again")
+			return
+		}
 	}
 	if p.native {
 		redirectNative("ok", "")

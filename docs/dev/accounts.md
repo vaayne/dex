@@ -167,8 +167,8 @@ before a member can use it. Shared Bot users select
 their own authorized model. A temporary failure can use a backup selected
 from the user's Bot settings. For a shared Bot, the user's default Bot
 provides these settings. Both grants must still be valid before a backup
-request. The account service restricts host execution, Vault lookup and
-MCP connections.
+request. The account service limits host execution and Vault lookup. It
+allows remote MCP connections from account-owned declarations.
 
 The [record migration](../../internal/db/migrations/20261227031151_account_records.sql)
 adds `user_id` to Tasks, Prompts, Automations, Dreams and Operations. It
@@ -276,5 +276,26 @@ inherit the host Vault or the shared Bot creator's Vault.
 
 Reload targets only the caller's active Bot workspace. An in-use workspace
 can return a conflict. The Skills and MCP catalogs are public discovery
-services. Account Integrations does not start catalog entries, declared
-MCP servers or host plugins.
+services. A catalog search does not turn on an integration.
+
+## Remote MCP
+
+An account shares its personal MCP declarations with its own Bot
+workspaces. A Bot declaration belongs to one account and one Bot
+workspace. These scopes are separate from legacy host declarations and
+credentials. A Bot declaration can read a reference from its workspace
+Vault. Personal OAuth can use a public client or dynamic registration.
+The personal scope has no Vault entry API for static credential references.
+
+Account MCP uses the Streamable HTTP transport. Requests use public HTTPS
+destinations and reject redirects. Host commands and stdio return an
+error. Remote tools check the input's Bot and model grants and the current
+MCP declaration. They discard results when access changes during execution.
+
+OAuth binds the attempt to the initiating user, declaration and access
+version. Native start and browser callback require that account's login.
+New account browser logins use a SameSite=Lax cookie for the OAuth
+return. Sign in again if the browser has a Strict cookie from an older
+version. The callback checks the original host and the browser binding. The commit checks the
+declaration and access version again before storing the encrypted token.
+Host plugin installation, source, settings, secrets, and tools return 403.

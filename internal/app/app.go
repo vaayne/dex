@@ -58,10 +58,12 @@ type Config struct {
 	AccountMode bool
 	// AccountProviderTransport connects account tests to a local model endpoint.
 	AccountProviderTransport http.RoundTripper
-	ListenAddr               netip.AddrPort
-	DataDir                  string
-	Home                     string
-	ToolEnv                  map[string]string
+	// AccountMCPTransport connects account tests to a local MCP and OAuth service.
+	AccountMCPTransport http.RoundTripper
+	ListenAddr          netip.AddrPort
+	DataDir             string
+	Home                string
+	ToolEnv             map[string]string
 	// LoginEnv captures the login shell environment for tools, started from ToolEnv; nil keeps
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
@@ -251,7 +253,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			cancel()
 			return nil, errors.Join(err, conn.Close())
 		}
-		chats.SetIntegrationVault(secrets)
+		chats.SetIntegrationVault(secrets, cfg.AccountMCPTransport)
 		eventHost, err := pluginhost.NewAccountEvents(ctx, conn, events, secrets, cfg.DataDir, eventAuthorization)
 		if err != nil {
 			cancel()
@@ -265,10 +267,14 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		mux := http.NewServeMux()
 		mux.Handle("/api/", apiHandler)
 		mux.Handle("/hooks/", apiHandler)
+		mux.Handle("GET /mcp/oauth/start", apiHandler)
+		mux.Handle("GET /mcp/oauth/callback", apiHandler)
 		if cfg.WebHandler != nil {
 			mux.Handle("GET /assets/", cfg.WebHandler)
 			mux.Handle("GET /{$}", cfg.WebHandler)
 			mux.Handle("GET /b/{botId}", cfg.WebHandler)
+			mux.Handle("GET /b/{botId}/integrations", cfg.WebHandler)
+			mux.Handle("GET /integrations", cfg.WebHandler)
 			mux.Handle("GET /bots", cfg.WebHandler)
 			mux.Handle("GET /settings", cfg.WebHandler)
 			mux.Handle("GET /settings/providers", cfg.WebHandler)

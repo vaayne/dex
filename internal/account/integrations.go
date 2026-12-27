@@ -74,5 +74,9 @@ func (c *Chat) EditIntegrationVault(ctx context.Context, botID, scope, name stri
 		}
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	c.bots.MarkStale(runtime, "workspace Vault write")
+	return nil
 }

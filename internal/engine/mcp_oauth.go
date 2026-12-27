@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/mcp"
 	"github.com/Pi-in-Go/PiG/mcp/oauth"
 	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -51,6 +52,7 @@ type MCPAuthorization struct {
 	grant    mcpGrant
 	redirect string
 	verifier string
+	access   string
 }
 
 type mcpGrant struct {
@@ -92,10 +94,58 @@ func (e serverEntry) saveGrant(ctx context.Context, v *vault.Store, g *mcpGrant)
 	if err != nil {
 		return errors.New("cannot encode MCP grant")
 	}
+	if e.account != nil && e.account.account != "" {
+		return e.saveAccountGrant(ctx, v, string(raw), g.Binding)
+	}
 	if err := v.SaveScopedMCPGrant(ctx, e.scopeID, e.info.Name, e.grantKey(), string(raw)); err != nil {
 		return &privateError{message: "cannot save encrypted MCP grant", cause: err}
 	}
 	return nil
+}
+
+type mcpGrantAccessKey struct{}
+type mcpGrantAccess struct{ runtime, version string }
+
+func (e serverEntry) accountHTTP() *http.Client {
+	if e.account == nil {
+		return nil
+	}
+	return e.account.transport
+}
+
+func (e serverEntry) secretWorkspace() string {
+	if e.runtime == "" {
+		return e.scopeID
+	}
+	return e.runtime
+}
+
+func (e serverEntry) saveAccountGrant(ctx context.Context, v *vault.Store, raw, binding string) error {
+	tx, err := e.account.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlc.New(tx)
+	if err := q.LockBotWriter(ctx); err != nil {
+		return err
+	}
+	if guard, ok := ctx.Value(mcpGrantAccessKey{}).(mcpGrantAccess); ok {
+		version, err := e.account.access(ctx, q, guard.runtime)
+		if err != nil || version != guard.version {
+			return ErrItemNotFound
+		}
+	} else if _, err := e.account.access(ctx, q, e.runtime); err != nil {
+		return err
+	}
+	cfg, err := getMCPConfig(ctx, q, e.scopeID, e.info.Name)
+	if err != nil || cfg.Disabled || (serverEntry{config: cfg}).grantBinding() != binding {
+		return ErrItemNotFound
+	}
+	if err := v.PutMCPGrant(ctx, q, e.grantKey(), raw); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (g *mcpGrant) saveTokens(tokens *oauth.OAuthTokens) error {
@@ -147,7 +197,11 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 	if err != nil {
 		return fail("invalid MCP resource URL", err)
 	}
-	fetch := mcpOAuthFetch{resource: endpoint}
+	access, err := a.config.MCPServers.AccountAccess(ctx, botID)
+	if err != nil {
+		return "", nil, err
+	}
+	fetch := mcpOAuthFetch{resource: endpoint, accountClient: entry.accountHTTP()}
 	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + mcp.LatestProtocolVersion + `","capabilities":{},"clientInfo":{"name":"dex","version":"1"}}}`
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), strings.NewReader(body))
 	if err != nil {
@@ -236,7 +290,7 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 	if err != nil {
 		return fail("cannot start MCP authorization", err)
 	}
-	return link.Href(), &MCPAuthorization{botID: botID, entry: entry, redirect: redirect, verifier: verifier, grant: mcpGrant{Binding: entry.grantBinding(), Resource: resourceID, Redirect: redirect, Metadata: *metadata, Client: client, Scope: requestedScope}}, nil
+	return link.Href(), &MCPAuthorization{botID: botID, entry: entry, redirect: redirect, verifier: verifier, access: access, grant: mcpGrant{Binding: entry.grantBinding(), Resource: resourceID, Redirect: redirect, Metadata: *metadata, Client: client, Scope: requestedScope}}, nil
 }
 
 func startMCPAuthorizationURL(issuer string, options oauth.StartAuthorizationOptions) (oauth.URL, string, error) {
@@ -254,21 +308,25 @@ func startMCPAuthorizationURL(issuer string, options oauth.StartAuthorizationOpt
 	return link.WithQuery(params.Encode()), verifier, nil
 }
 
+// CheckMCPAuthorization checks that a pending attempt can still use its declaration.
+func (a *Bots) CheckMCPAuthorization(ctx context.Context, pending *MCPAuthorization) error {
+	version, err := a.config.MCPServers.AccountAccess(ctx, pending.botID)
+	if err != nil || version != pending.access {
+		return ErrItemNotFound
+	}
+	entry, err := a.mcpOAuthEntry(ctx, pending.botID, pending.entry.info.Scope, pending.entry.info.Name)
+	if err != nil || entry.grantBinding() != pending.grant.Binding {
+		return errors.New("the MCP declaration changed; start authorization again")
+	}
+	return nil
+}
+
 func (a *Bots) FinishMCPAuthorization(ctx context.Context, p *MCPAuthorization, code string, iss *string) error {
 	g := &p.grant
 	if code == "" || (iss != nil && *iss != g.Metadata.Issuer) || (iss == nil && g.Metadata.AuthorizationResponseIssParameterSupported != nil && *g.Metadata.AuthorizationResponseIssParameterSupported) {
 		return errors.New("invalid MCP authorization response")
 	}
-	// Re-read the effective entry before exchange and again before commit. A
-	// removed, changed, or shadowed declaration must not receive this grant.
-	current := func() error {
-		entry, err := a.mcpOAuthEntry(ctx, p.botID, p.entry.info.Scope, p.entry.info.Name)
-		if err != nil || entry.grantBinding() != g.Binding {
-			return errors.New("the MCP declaration changed; start authorization again")
-		}
-		return nil
-	}
-	if err := current(); err != nil {
+	if err := a.CheckMCPAuthorization(ctx, p); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -290,13 +348,14 @@ func (a *Bots) FinishMCPAuthorization(ctx context.Context, p *MCPAuthorization, 
 	lock.Lock()
 	defer lock.Unlock()
 	store.mu.Lock()
-	if err := current(); err != nil {
+	if err := a.CheckMCPAuthorization(ctx, p); err != nil {
 		store.mu.Unlock()
 		return err
 	}
+	ctx = context.WithValue(ctx, mcpGrantAccessKey{}, mcpGrantAccess{runtime: p.botID, version: p.access})
 	err = p.entry.saveGrant(ctx, a.vault, g)
 	if err == nil {
-		store.revisions[p.entry.scopeID]++
+		store.revisions[p.entry.runtime]++
 	}
 	store.mu.Unlock()
 	if err != nil {
@@ -307,7 +366,11 @@ func (a *Bots) FinishMCPAuthorization(ctx context.Context, p *MCPAuthorization, 
 }
 
 func (e serverEntry) clientSecret(ctx context.Context, v *vault.Store) (string, error) {
-	return v.Exact(ctx, e.scopeID, strings.TrimPrefix(e.config.OAuth.ClientSecret, "vault:"))
+	name := strings.TrimPrefix(e.config.OAuth.ClientSecret, "vault:")
+	if e.accountHTTP() != nil {
+		return v.ExactWorkspace(ctx, e.secretWorkspace(), name)
+	}
+	return v.Exact(ctx, e.scopeID, name)
 }
 
 func (g *mcpGrant) tokenOptions(ctx context.Context, entry serverEntry, v *vault.Store) (oauth.TokenRequestOptions, error) {
@@ -323,7 +386,7 @@ func (g *mcpGrant) tokenOptions(ctx context.Context, entry serverEntry, v *vault
 			return oauth.TokenRequestOptions{}, err
 		}
 	}
-	return oauth.TokenRequestOptions{Metadata: &g.Metadata, ClientInformation: client, Resource: g.Resource, Fetch: mcpOAuthFetch{resource: u}}, nil
+	return oauth.TokenRequestOptions{Metadata: &g.Metadata, ClientInformation: client, Resource: g.Resource, Fetch: mcpOAuthFetch{resource: u, accountClient: entry.accountHTTP()}}, nil
 }
 
 func mcpOAuthChallenge(resp *http.Response) oauth.OAuthChallenge {

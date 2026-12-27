@@ -94,7 +94,7 @@ func (h *handler) CreateSession(ctx context.Context, req api.CreateSessionReques
 	case req.Body == nil || subtle.ConstantTimeCompare([]byte(req.Body.Token), []byte(token)) != 1:
 		return api.CreateSession401JSONResponse{Error: "the token is not correct"}, nil
 	}
-	cookie := browserCookie(token, 400*24*60*60)
+	cookie := h.browserCookie(token, 400*24*60*60)
 	return api.CreateSession204Response{Headers: api.CreateSession204ResponseHeaders{SetCookie: &cookie}}, nil
 }
 
@@ -104,12 +104,17 @@ func (h *handler) DeleteSession(ctx context.Context, _ api.DeleteSessionRequestO
 			return nil, err
 		}
 	}
-	cookie := browserCookie("", -1)
+	cookie := h.browserCookie("", -1)
 	return api.DeleteSession204Response{Headers: api.DeleteSession204ResponseHeaders{SetCookie: &cookie}}, nil
 }
 
-func browserCookie(token string, maxAge int) string {
+func (h *handler) browserCookie(token string, maxAge int) string {
+	sameSite := http.SameSiteStrictMode
+	if h.AccountDB != nil {
+		// OAuth returns to an authenticated top-level GET. Unsafe requests still use origin checks.
+		sameSite = http.SameSiteLaxMode
+	}
 	// No Domain: the browser sends the cookie only to this host.
 	//nolint:gosec // G124: no Secure flag, because dex serves plain HTTP; a Secure cookie would never return.
-	return (&http.Cookie{Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode}).String()
+	return (&http.Cookie{Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge, HttpOnly: true, SameSite: sameSite}).String()
 }

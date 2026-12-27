@@ -20,6 +20,7 @@ type mcpOAuthConnection struct {
 	store   *MCPStore
 	vault   *vault.Store
 	entry   serverEntry
+	check   func(context.Context) error
 	maskMu  sync.Mutex
 	current []string
 	masker  *strings.Replacer
@@ -59,6 +60,11 @@ func (c *mcpOAuthConnection) token(ctx context.Context, rejected, challenge stri
 	lock := &c.store.oauthLocks[key[0]%64]
 	lock.Lock()
 	defer lock.Unlock()
+	if c.check != nil {
+		if err := c.check(ctx); err != nil {
+			return "", err
+		}
+	}
 	g, err := c.entry.loadGrant(ctx, c.vault)
 	if err != nil {
 		return "", &privateError{message: "cannot load the encrypted MCP grant", cause: err}
@@ -125,6 +131,10 @@ func terminalMCPRefreshError(code string) bool {
 // Do binds bearer credentials to the configured MCP endpoint. Retry once
 // after a 401, which must mean that the server did not run the request.
 func (c *mcpOAuthConnection) Do(req *http.Request) (*http.Response, error) {
+	client := mcpOAuthDirect
+	if scoped := c.entry.accountHTTP(); scoped != nil {
+		client = scoped
+	}
 	endpoint, err := mcpOAuthURL(c.entry.config.URL)
 	if err != nil {
 		return nil, err
@@ -145,15 +155,23 @@ func (c *mcpOAuthConnection) Do(req *http.Request) (*http.Response, error) {
 			req.Header.Set("Authorization", "Bearer "+c.current[0])
 		}
 		c.maskMu.Unlock()
-		return mcpOAuthDirect.Do(req) //nolint:bodyclose,gosec // The SDK closes the body. The request must match the configured endpoint.
+		return client.Do(req) //nolint:bodyclose,gosec // The SDK closes the body. The request must match the configured endpoint.
 	}
 	token, err := c.token(ctx, "", "", false)
 	if err != nil {
 		return nil, err
 	}
 	for i := range 2 {
+		if c.check != nil {
+			if err := c.check(ctx); err != nil {
+				if req.Body != nil {
+					_ = req.Body.Close()
+				}
+				return nil, err
+			}
+		}
 		req.Header.Set("Authorization", "Bearer "+token)
-		response, err := mcpOAuthDirect.Do(req) //nolint:bodyclose,gosec // The SDK closes successful bodies. The request must match the configured endpoint.
+		response, err := client.Do(req) //nolint:bodyclose,gosec // The SDK closes successful bodies. The request must match the configured endpoint.
 		if err != nil {
 			return nil, &privateError{message: "MCP request failed", cause: err}
 		}

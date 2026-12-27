@@ -41,7 +41,7 @@ func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
 	return openChat(conn, root, user, providerHTTP, nil, nil, nil, nil)
 }
 
-func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service, integrationVault *vault.Store) (*Chat, error) {
+func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service, integrations *chatIntegrations) (*Chat, error) {
 	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
 		return nil, ErrDenied
 	}
@@ -116,8 +116,10 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			return auth.Fallback.Model
 		},
 	}
-	if integrationVault != nil {
-		cfg.AccountVaultMetadata = integrationVault.ListWorkspace
+	if integrations != nil {
+		cfg.AccountVaultMetadata = integrations.vault.ListWorkspace
+		cfg.Vault = integrations.vault
+		cfg.MCPServers = engine.NewAccountMCPStore(conn, user, integrations.mcpTransport)
 	}
 	bots, err := engine.New(cfg)
 	if err != nil {
@@ -327,18 +329,23 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 		}})
 }
 
+type chatIntegrations struct {
+	vault        *vault.Store
+	mcpTransport http.RoundTripper
+}
+
 // Chats holds exactly one engine per account for the lifetime of the server.
 type Chats struct {
-	mu               sync.Mutex
-	db               *sql.DB
-	root             string
-	active           map[string]*Chat
-	transport        http.RoundTripper
-	prefs            *settings.Service
-	tasks            *tasktools.Service
-	events           *session.Service
-	changes          *change.Broker
-	integrationVault *vault.Store
+	mu           sync.Mutex
+	db           *sql.DB
+	root         string
+	active       map[string]*Chat
+	transport    http.RoundTripper
+	prefs        *settings.Service
+	tasks        *tasktools.Service
+	events       *session.Service
+	changes      *change.Broker
+	integrations *chatIntegrations
 }
 
 func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
@@ -354,7 +361,9 @@ func (c *Chats) SetTaskTools(tasks *tasktools.Service) { c.tasks = tasks }
 func (c *Chats) SetEventTools(events *session.Service) { c.events = events }
 
 // SetIntegrationVault supplies the control Vault before any account runtime opens.
-func (c *Chats) SetIntegrationVault(store *vault.Store) { c.integrationVault = store }
+func (c *Chats) SetIntegrationVault(store *vault.Store, transport http.RoundTripper) {
+	c.integrations = &chatIntegrations{vault: store, mcpTransport: transport}
+}
 
 // SetArtifactChanges supplies account Artifact notifications before the first engine opens.
 func (c *Chats) SetArtifactChanges(changes *change.Broker) { c.changes = changes }
@@ -368,7 +377,7 @@ func (c *Chats) For(user string) (*Chat, error) {
 	if chat := c.active[user]; chat != nil {
 		return chat, nil
 	}
-	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events, c.integrationVault)
+	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events, c.integrations)
 	if err != nil {
 		return nil, err
 	}

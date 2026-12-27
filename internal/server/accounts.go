@@ -99,6 +99,17 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusForbidden, "sessions unavailable")
 				return
 			}
+		case "GET " + mcpStartPath, "GET " + mcpCallbackPath,
+			"POST /api/integrations/mcp", "GET /api/integrations/mcp/{name}",
+			"PUT /api/integrations/mcp/{name}", "DELETE /api/integrations/mcp/{name}",
+			"PUT /api/integrations/mcp/{name}/enabled", "POST /api/integrations/mcp/{name}/oauth",
+			"POST /api/bots/{botId}/integrations/mcp", "GET /api/bots/{botId}/integrations/mcp/{name}",
+			"PUT /api/bots/{botId}/integrations/mcp/{name}", "DELETE /api/bots/{botId}/integrations/mcp/{name}",
+			"PUT /api/bots/{botId}/integrations/mcp/{name}/enabled", "POST /api/bots/{botId}/integrations/mcp/{name}/oauth":
+			if h.AccountChat == nil {
+				writeError(w, http.StatusForbidden, "integrations unavailable")
+				return
+			}
 		case "GET /api/integrations/catalog/skills", "GET /api/integrations/catalog/mcp":
 		case "GET /api/integrations", "GET /api/bots/{botId}/integrations",
 			"POST /api/integrations/skills", "GET /api/integrations/skills/{name}",
@@ -121,6 +132,14 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "GET /api/bots/{botId}/avatar-image", "GET /api/settings/model-templates", "POST /api/settings/provider-models",
 			"DELETE /api/settings/providers/{providerId}", "GET /api/settings/providers/{providerId}/quota",
 			"PUT /api/settings/provider-groups", "PUT /api/settings/context-window", "PUT /api/settings/quiet-hours":
+		case "GET /api/settings/plugins", "POST /api/settings/plugins",
+			"GET /api/settings/plugins/source/file", "PUT /api/settings/plugins/source/file", "DELETE /api/settings/plugins/source/file",
+			"GET /api/settings/plugins/{name}/logs", "DELETE /api/settings/plugins/{name}",
+			"PUT /api/settings/plugins/{name}/enabled", "PUT /api/settings/plugins/{name}/tools/scope",
+			"PUT /api/settings/plugins/{name}/tools/config", "PUT /api/settings/plugins/{name}/tools/secrets/{secret}",
+			"GET /api/bots/{botId}/integrations/plugin-tools", "PUT /api/bots/{botId}/integrations/plugin-tools":
+			writeError(w, http.StatusForbidden, "host plugins require an isolated account runtime")
+			return
 		case "GET /api/settings/onepassword", "PUT /api/settings/onepassword":
 			writeError(w, http.StatusForbidden, "1Password requires an isolated account runtime")
 			return
@@ -157,6 +176,9 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		}
 		identity := requestIdentity{id: user.ID, role: user.Role, defaultBotID: user.DefaultBotID, enrolled: true}
 		ctx := pluginhost.WithEventUser(context.WithValue(r.Context(), identityKey{}, identity), user.ID)
+		if pattern == "POST /api/integrations/mcp/{name}/oauth" || pattern == "POST /api/bots/{botId}/integrations/mcp/{name}/oauth" {
+			ctx = context.WithValue(ctx, mcpOAuthRequestKey{}, mcpOAuthOrigin{origin: r.Header.Get("Origin"), host: r.Host})
+		}
 		if pattern == "POST /api/session/recovery-code" {
 			ctx = context.WithValue(ctx, accountTokenKey{}, token)
 		}

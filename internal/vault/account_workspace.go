@@ -86,3 +86,23 @@ func (s *Store) ListWorkspace(ctx context.Context, runtime string) ([]Metadata, 
 	}
 	return out, nil
 }
+
+// ExactWorkspace resolves a reference only in the selected workspace.
+func (s *Store) ExactWorkspace(ctx context.Context, runtime, name string) (string, error) {
+	if !namePattern.MatchString(name) {
+		return "", ErrInvalid
+	}
+	owner := workspaceOwner(runtime)
+	row, err := s.q.VaultGetEntry(ctx, sqlc.VaultGetEntryParams{Kind: kindCredential, Owner: owner, Name: name})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", &MissingError{Name: name}
+	}
+	if err != nil {
+		return "", err
+	}
+	identity, err := s.workspaceKey(ctx, s.q, owner)
+	if err != nil {
+		return "", err
+	}
+	return decryptWith(identity, row.Ciphertext)
+}

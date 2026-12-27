@@ -184,6 +184,8 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		if cfg.PluginHost != nil {
 			mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
 		}
+		mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
+		mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
 		return h.accountRoutes(mux)
 	}
 	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})

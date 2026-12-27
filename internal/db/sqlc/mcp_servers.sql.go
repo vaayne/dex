@@ -60,6 +60,46 @@ func (q *Queries) ListMCPServers(ctx context.Context, botID string) ([]ListMCPSe
 	return items, nil
 }
 
+const listScopedMCPServers = `-- name: ListScopedMCPServers :many
+SELECT bot_id, name, config FROM mcp_servers
+WHERE bot_id = ?1 OR bot_id = ?2
+ORDER BY bot_id, position
+`
+
+type ListScopedMCPServersParams struct {
+	SharedScope string `json:"shared_scope"`
+	BotScope    string `json:"bot_scope"`
+}
+
+type ListScopedMCPServersRow struct {
+	BotID  string `json:"bot_id"`
+	Name   string `json:"name"`
+	Config string `json:"config"`
+}
+
+func (q *Queries) ListScopedMCPServers(ctx context.Context, arg ListScopedMCPServersParams) ([]ListScopedMCPServersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listScopedMCPServers, arg.SharedScope, arg.BotScope)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListScopedMCPServersRow{}
+	for rows.Next() {
+		var i ListScopedMCPServersRow
+		if err := rows.Scan(&i.BotID, &i.Name, &i.Config); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeMCPServer = `-- name: RemoveMCPServer :execrows
 DELETE FROM mcp_servers WHERE bot_id = ? AND name = ?
 `
