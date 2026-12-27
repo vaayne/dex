@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -315,5 +316,53 @@ func TestUserRestoresBuiltinFromProviderCatalog(t *testing.T) {
 	c.SyncModelsDev(t.Context())
 	if err := c.ModelReady(p.ID); err != nil || c.Models.GetModel(p.ID, "bound") != nil {
 		t.Fatalf("offline discovery = %v", err)
+	}
+}
+
+func TestUserKeepsBindingAcrossCatalogVersions(t *testing.T) {
+	t.Parallel()
+	// Given a fresh v1 template, its canonical ID cannot identify a provider.
+	var generation atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") != "" {
+			t.Error("reused the legacy ETag")
+		}
+		switch generation.Add(1) {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case 2:
+			_, _ = w.Write([]byte(`{"openai":{"models":{"bound":{"limit":{"context":2048}}}}}`))
+		default:
+			_, _ = w.Write([]byte(`{"openai":{"models":{"next":{"limit":{"context":4096}}}}}`))
+		}
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	store := newModelsDevStore(dir, server.URL, false)
+	if err := store.saveDisk(modelsDevCacheFile{Version: 1, ETag: "legacy", FetchedAt: time.Now().UnixMilli(), Models: []modelSpec{{ID: "openai/bound", ContextWindow: 1024}}}); err != nil {
+		t.Fatal(err)
+	}
+	c := newCatalog(true)
+	defer c.Close()
+	c.modelsDev = newModelsDevStore(dir, server.URL, false)
+	p := ProviderSettings{ID: "openai", APIKey: "test"}
+	if _, err := c.ConfigureStartup(t.Context(), []ProviderSettings{p}); err != nil {
+		t.Fatal(err)
+	}
+	bot := botModels{Models: c.Models, catalog: c, contextWindow: func(context.Context) int { return 0 }, fallback: func(context.Context) ModelRef { return ModelRef{Provider: "faux", ModelID: "echo"} }}
+	// When offline, keep templates available until a full refresh succeeds.
+	c.SyncModelsDev(t.Context())
+	if spec, ok := c.lookupKnownModel("openai/bound"); !ok || spec.ContextWindow != 1024 || bot.GetModel(p.ID, "bound") != nil {
+		t.Fatal("legacy template lost or used as a provider binding")
+	}
+	c.SyncModelsDev(t.Context())
+	if m := bot.GetModel(p.ID, "bound"); m == nil || m.ID != "bound" || m.Capabilities.ContextWindow != 2048 {
+		t.Fatalf("refreshed model = %+v", m)
+	}
+	// Then a later catalog can remove the model without selecting a replacement.
+	c.modelsDev.snap.Load().fetchedAt = time.Time{}
+	c.SyncModelsDev(t.Context())
+	if bot.GetModel(p.ID, "bound") != nil || c.Models.GetModel(p.ID, "next") == nil {
+		t.Fatal("stale binding or silent fallback after catalog refresh")
 	}
 }
