@@ -25,6 +25,9 @@ func (c *Chat) SendSession(ctx context.Context, bot string, id int64, message se
 	if err != nil {
 		return nil, err
 	}
+	if input.CLI && len(message.Attachments) != 0 {
+		return nil, engine.ErrInvalidInput
+	}
 	if err := c.configureProviders(ctx); err != nil {
 		return nil, err
 	}
@@ -47,6 +50,9 @@ func (c *Chat) ContinueSession(ctx context.Context, bot string, id int64, reques
 	if err != nil {
 		return err
 	}
+	if input.CLI {
+		return session.ErrCLIAction
+	}
 	if ref.ID == 0 {
 		return session.ErrNothingToContinue
 	}
@@ -64,6 +70,9 @@ func (c *Chat) CompactSession(ctx context.Context, bot string, id int64, keep, r
 	ref, input, err := c.sessionAction(ctx, bot, id)
 	if err != nil {
 		return err
+	}
+	if input.CLI {
+		return session.ErrCLICompact
 	}
 	if ref.ID == 0 {
 		return session.ErrNothingToCompact

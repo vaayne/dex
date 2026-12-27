@@ -300,6 +300,7 @@ func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, t
 type cliMCPGrant struct {
 	ctx    context.Context
 	server *mcp.Server
+	scope  *AccountCLITurn
 }
 
 // CLIMCP serves only active CLI turns. It stores no bearer tokens or grants on disk.
@@ -406,6 +407,10 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 }
 
 func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source TaskContext, secrets vault.Snapshot, command, endpoint, dataDir, existingToken string) (*cliBridge, func()) {
+	return a.grantScoped(ctx, tools, source, secrets, command, endpoint, dataDir, existingToken, nil)
+}
+
+func (a *CLIMCP) grantScoped(ctx context.Context, tools map[string]cliMCPTool, source TaskContext, secrets vault.Snapshot, command, endpoint, dataDir, existingToken string, scope *AccountCLITurn) (*cliBridge, func()) {
 	if a.lifetime.Err() != nil {
 		return nil, nil
 	}
@@ -420,7 +425,16 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 		// because it relays one request at a time.
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
-	cliMetaTools{tools: tools, source: source, secrets: secrets, dataDir: dataDir}.register(ctx, server)
+	meta := cliMetaTools{tools: tools, source: source, secrets: secrets, dataDir: dataDir}
+	if scope != nil {
+		meta.authorize = func(ctx context.Context) error {
+			if !scope.Dispatched() {
+				return ErrInvalidInput
+			}
+			return scope.Authorize(ctx)
+		}
+	}
+	meta.register(ctx, server)
 	token := existingToken
 	if token == "" {
 		random := make([]byte, 32)
@@ -428,7 +442,7 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 		token = cliproc.CLIMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
 	}
 	hash := sha256.Sum256([]byte(token))
-	grant := &cliMCPGrant{ctx: ctx, server: server}
+	grant := &cliMCPGrant{ctx: ctx, server: server, scope: scope}
 	a.grants.Store(hash, grant)
 	return &cliBridge{command: command, url: endpoint, token: token}, func() {
 		stop()
@@ -438,6 +452,15 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 }
 
 func (a *CLIMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.serve(w, r, false, "")
+}
+
+// ServeAccount checks the turn and any browser identity that accompanied it.
+func (a *CLIMCP) ServeAccount(w http.ResponseWriter, r *http.Request, user string) {
+	a.serve(w, r, true, user)
+}
+
+func (a *CLIMCP) serve(w http.ResponseWriter, r *http.Request, account bool, user string) {
 	w.Header().Set("Cache-Control", "no-store")
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	value, found := a.grants.Load(sha256.Sum256([]byte(token)))
@@ -445,6 +468,12 @@ func (a *CLIMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !bearer || !found || grant == nil || grant.ctx.Err() != nil || a.lifetime.Err() != nil {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "An active CLI turn token is required.", http.StatusUnauthorized)
+		return
+	}
+
+	if account && (grant.scope == nil || !grant.scope.allows(r.Context(), user, r.PathValue("id"))) ||
+		!account && grant.scope != nil {
+		http.Error(w, "The CLI turn is not available.", http.StatusForbidden)
 		return
 	}
 	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), cliMCPGrantKey{}, grant.server)))

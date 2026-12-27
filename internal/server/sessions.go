@@ -416,7 +416,20 @@ func (h *handler) GetSessionContext(ctx context.Context, req api.GetSessionConte
 }
 
 func (h *handler) StopSessionCliTask(ctx context.Context, req api.StopSessionCliTaskRequestObject) (api.StopSessionCliTaskResponseObject, error) {
-	if err := h.Sessions.StopCLITask(ctx, botID(ctx), req.SessionId, req.TaskId); err != nil {
+	var err error
+	if user := accountID(ctx); user != "" {
+		chat, chatErr := h.AccountChat(user)
+		if chatErr != nil {
+			return nil, chatErr
+		}
+		err = chat.StopCLITask(ctx, req.BotId, req.SessionId, req.TaskId)
+		if err == nil {
+			h.Changes.PublishFor(user, change.TopicSessions)
+		}
+	} else {
+		err = h.Sessions.StopCLITask(ctx, botID(ctx), req.SessionId, req.TaskId)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return api.StopSessionCliTask200JSONResponse{Status: api.OkStatusOk}, nil

@@ -81,6 +81,9 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusServiceUnavailable, "personal runners unavailable")
 				return
 			}
+		case "POST /api/cli/mcp":
+			mux.ServeHTTP(w, r)
+			return
 		case "POST /hooks/events/{id}":
 			mux.ServeHTTP(w, r)
 			return
@@ -178,6 +181,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			admin = true
 		case "POST /api/bots/{botId}/uploads", "GET /api/bots/{botId}/uploads/{uploadId}", "POST /api/bots/{botId}/sessions/{sessionId}/abort", "GET /api/settings", "GET /api/settings/runners", "POST /api/settings/runners", "PUT /api/settings/runners/{runnerId}", "PUT /api/settings/providers/{providerId}", "POST /api/bots", "PUT /api/bots/{botId}", "GET /api/bots", "GET /api/models", "GET /api/bots/{botId}", "GET /api/bots/{botId}/sessions/main",
 			"GET /api/bots/{botId}/sessions/{sessionId}/cli-runtime",
+			"POST /api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop",
 			"GET /api/bots/{botId}/sessions/{sessionId}", "GET /api/bots/{botId}/sessions/{sessionId}/history",
 			"GET /api/bots/{botId}/sessions/{sessionId}/events", "PATCH /api/bots/{botId}/sessions/{sessionId}/settings", "PUT /api/bots/{botId}/sessions/{sessionId}/settings", "POST /api/bots/{botId}/sessions/{sessionId}/messages":
 			if pattern == "POST /api/bots/{botId}/uploads" {

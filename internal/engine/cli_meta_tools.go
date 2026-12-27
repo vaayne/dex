@@ -27,10 +27,11 @@ func cliToolError(message string) *mcp.CallToolResult {
 }
 
 type cliMetaTools struct {
-	tools   map[string]cliMCPTool
-	source  TaskContext
-	secrets vault.Snapshot
-	dataDir string
+	tools     map[string]cliMCPTool
+	source    TaskContext
+	secrets   vault.Snapshot
+	dataDir   string
+	authorize func(context.Context) error
 }
 
 func (a cliMetaTools) register(turnCtx context.Context, server *mcp.Server) {
@@ -38,7 +39,15 @@ func (a cliMetaTools) register(turnCtx context.Context, server *mcp.Server) {
 		server.AddTool(&mcp.Tool{Name: name, Description: description, InputSchema: jsontext.Value(schema),
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			// The SDK masks HTTP request cancellation for the MCP versions this bridge uses.
+			if a.authorize != nil {
+				if err := a.authorize(turnCtx); err != nil {
+					return cliToolError("The CLI turn is not available."), nil //nolint:nilerr // An MCP tool reports denial in the result.
+				}
+			}
 			result, err := handle(turnCtx, req.Params.Arguments)
+			if a.authorize != nil && a.authorize(turnCtx) != nil {
+				return cliToolError("The CLI turn is not available."), nil //nolint:nilerr // An MCP tool reports denial in the result.
+			}
 			if err != nil {
 				return cliToolError(maskJSONOrText(err.Error(), a.secrets.Mask)), nil
 			}
@@ -161,6 +170,11 @@ func (a cliMetaTools) call(ctx context.Context, raw jsontext.Value) (*mcp.CallTo
 }
 
 func (a cliMetaTools) execute(ctx context.Context, name string, raw jsontext.Value) (*mcp.CallToolResult, error) {
+	if a.authorize != nil {
+		if err := a.authorize(ctx); err != nil {
+			return nil, err
+		}
+	}
 	tool, ok := a.tools[name]
 	if !ok {
 		return nil, errors.New("unknown tool; use tool_search to find its exact name")

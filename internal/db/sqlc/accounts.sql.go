@@ -468,20 +468,23 @@ func (q *Queries) CreatePersonalBot(ctx context.Context, arg CreatePersonalBotPa
 	return err
 }
 
-const deleteOwnedHTTPAccountProvider = `-- name: DeleteOwnedHTTPAccountProvider :one
+const deleteOwnedAccountProvider = `-- name: DeleteOwnedAccountProvider :one
 DELETE FROM providers WHERE providers.id = ?1 AND owner_id = ?2
-  AND api IN ('openai-completions','openai-responses','anthropic-messages')
+  AND (
+    api IN ('openai-completions','openai-responses','anthropic-messages')
+    OR (api = 'oar' AND runner_id NOT IN ('', 'local'))
+  )
   AND EXISTS (SELECT 1 FROM users WHERE users.id = ?2 AND disabled_at IS NULL)
 RETURNING created_at
 `
 
-type DeleteOwnedHTTPAccountProviderParams struct {
+type DeleteOwnedAccountProviderParams struct {
 	ID     string `json:"id"`
 	UserID string `json:"user_id"`
 }
 
-func (q *Queries) DeleteOwnedHTTPAccountProvider(ctx context.Context, arg DeleteOwnedHTTPAccountProviderParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, deleteOwnedHTTPAccountProvider, arg.ID, arg.UserID)
+func (q *Queries) DeleteOwnedAccountProvider(ctx context.Context, arg DeleteOwnedAccountProviderParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, deleteOwnedAccountProvider, arg.ID, arg.UserID)
 	var created_at int64
 	err := row.Scan(&created_at)
 	return created_at, err

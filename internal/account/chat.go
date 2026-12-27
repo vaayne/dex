@@ -18,6 +18,7 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/privatepath"
+	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/settings"
 	tasktools "github.com/vaayne/dex/internal/task/tools"
@@ -35,13 +36,21 @@ type Chat struct {
 	q             *sqlc.Queries
 	bots          *engine.Bots
 	artifacts     *artifact.Service
+	machines      *runner.Runners
+	cliMCP        *engine.CLIMCP
+	cliChanges    *change.Broker
+	cliRuntime    sync.Map // engine.Ref to the authorization of its active CLI handle
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
-	return openChat(conn, root, user, providerHTTP, nil, nil, nil, nil)
+	return openChat(conn, root, user, providerHTTP)
 }
 
-func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service, integrations *chatIntegrations) (*Chat, error) {
+func openChat(conn *sql.DB, root, user string, transport http.RoundTripper) (*Chat, error) {
+	return openChatWithCLI(context.Background(), conn, root, user, transport, nil, nil, nil, nil, nil, nil, nil)
+}
+
+func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service, events *session.Service, integrations *chatIntegrations, machines *runner.Runners, cliMCP *engine.CLIMCP, changes *change.Broker) (*Chat, error) {
 	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
 		return nil, ErrDenied
 	}
@@ -62,7 +71,7 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 	if prefs == nil {
 		prefs = settings.New(conn, nil, nil, nil)
 	}
-	c := &Chat{user: user, dir: dir, db: conn, q: q}
+	c := &Chat{user: user, dir: dir, db: conn, q: q, machines: machines, cliMCP: cliMCP, cliChanges: changes}
 	c.artifacts = artifact.New(dir, c.readArtifactUpload)
 	c.artifacts.ChangeUser = user
 	if err := c.artifacts.Start(); err != nil {
@@ -95,11 +104,13 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			}
 			return int(prefs.ContextWindow.Int64)
 		},
-		AccountTools: func(runtime string) []*engine.Extension {
-			ext := []*engine.Extension{prefs.AccountPromptTools(runtime, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
+		AccountCLITools: func(runtime string, cli engine.CLITools) *engine.Extension {
+			return prefs.AccountPromptTools(runtime, cli, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)
-			})}
-			ext = append(ext, session.AccountArtifactExtension(runtime, c.artifactTools()), session.AccountCheckExtension(runtime, c.reportAutomation))
+			})
+		},
+		AccountTools: func(runtime string) []*engine.Extension {
+			ext := []*engine.Extension{session.AccountArtifactExtension(runtime, c.artifactTools()), session.AccountCheckExtension(runtime, c.reportAutomation)}
 			if tasks != nil {
 				ext = append(ext, tasktools.AccountTaskExtension(runtime, tasks.Handlers()))
 			}
@@ -121,11 +132,21 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 		cfg.Vault = integrations.vault
 		cfg.MCPServers = engine.NewAccountMCPStore(conn, user, integrations.mcpTransport)
 	}
+	if machines != nil {
+		cfg.CLITurn = c.runCLITurn
+	}
 	bots, err := engine.New(cfg)
 	if err != nil {
 		return nil, errors.Join(err, c.artifacts.Close())
 	}
 	c.bots = bots
+	if machines != nil {
+		// Configure private models before a transcript read can reopen the Harness
+		// and resume a native task. Configured account models do not use discovery.
+		if err := c.configureProviders(ctx); err != nil {
+			return nil, errors.Join(err, bots.Close(ctx), c.artifacts.Close())
+		}
+	}
 	return c, nil
 }
 
@@ -188,7 +209,8 @@ type chatModelGrant struct {
 type chatAuthorization struct {
 	Primary  chatModelGrant
 	Fallback chatModelGrant
-	Runner   runnerGrant `json:",omitzero"`
+	Runner   runnerGrant       `json:",omitzero"`
+	CLI      *cliAuthorization `json:",omitempty"`
 }
 
 func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
@@ -215,6 +237,13 @@ func authorizeChatModel(ctx context.Context, q *sqlc.Queries, user, runtime stri
 	var grant chatAuthorization
 	if err := json.Unmarshal([]byte(receipt), &grant); err != nil {
 		return ErrDenied
+	}
+	if grant.CLI != nil {
+		if model != grant.CLI.Model {
+			return ErrDenied
+		}
+		_, err := grant.CLI.provider(ctx, q, user, runtime)
+		return err
 	}
 	primary := providerTransport{q: q, user: user, runtimeID: runtime, model: grant.Primary.Model, grant: grant.Primary.Version, runner: grant.Runner}
 	source := primary
@@ -283,6 +312,15 @@ func (c *Chat) configureProviders(ctx context.Context) error {
 	providers := make([]engine.ProviderSettings, 0, len(resources))
 	for _, p := range resources {
 		providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: strings.Split(p.Models, ",")})
+	}
+	if c.machines != nil {
+		configured, err := c.q.ListAccountCLIProviders(ctx, c.user)
+		if err != nil {
+			return err
+		}
+		for _, p := range configured {
+			providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: "oar", Args: p.Args, RunnerID: p.RunnerID, Models: strings.Split(p.Models, ",")})
+		}
 	}
 	_, err = c.bots.Catalog.ConfigureAsync(ctx, providers)
 	return err
@@ -358,13 +396,16 @@ type Chats struct {
 	events       *session.Service
 	changes      *change.Broker
 	integrations *chatIntegrations
+	lifetime     context.Context
+	machines     *runner.Runners
+	cliMCP       *engine.CLIMCP
 }
 
-func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
+func NewChats(lifetime context.Context, db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
 	if transport == nil {
 		transport = providerHTTP
 	}
-	return &Chats{db: db, root: root, active: make(map[string]*Chat), transport: transport, prefs: prefs}
+	return &Chats{db: db, root: root, active: make(map[string]*Chat), transport: transport, prefs: prefs, lifetime: lifetime}
 }
 
 // SetTaskTools supplies Task tools before the first account engine opens.
@@ -380,6 +421,11 @@ func (c *Chats) SetIntegrationVault(store *vault.Store, transport http.RoundTrip
 // SetArtifactChanges supplies account Artifact notifications before the first engine opens.
 func (c *Chats) SetArtifactChanges(changes *change.Broker) { c.changes = changes }
 
+// SetCLI supplies the owner-checked outbound registry and turn bridge.
+func (c *Chats) SetCLI(machines *runner.Runners, bridge *engine.CLIMCP) {
+	c.machines, c.cliMCP = machines, bridge
+}
+
 func (c *Chats) For(user string) (*Chat, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -389,7 +435,7 @@ func (c *Chats) For(user string) (*Chat, error) {
 	if chat := c.active[user]; chat != nil {
 		return chat, nil
 	}
-	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events, c.integrations)
+	chat, err := openChatWithCLI(c.lifetime, c.db, c.root, user, c.transport, c.prefs, c.tasks, c.events, c.integrations, c.machines, c.cliMCP, c.changes)
 	if err != nil {
 		return nil, err
 	}

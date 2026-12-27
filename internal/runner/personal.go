@@ -77,13 +77,22 @@ func PersonalEnrollment(ctx context.Context, q *sqlc.Queries, owner, id string) 
 
 // PersonalConnection selects an owner-checked connection under the enrollment lock.
 func (rt *Runners) PersonalConnection(ctx context.Context, owner, id string) (*outbound.Client, error) {
+	return rt.PersonalConnectionAt(ctx, owner, id, "")
+}
+
+// PersonalConnectionAt rejects a connection that replaced the pinned enrollment.
+func (rt *Runners) PersonalConnectionAt(ctx context.Context, owner, id, enrollment string) (*outbound.Client, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	row, err := personalRunner(ctx, rt.q, owner, id)
 	if err != nil {
 		return nil, err
 	}
-	return rt.sessionLocked(id, personalDigest(row))
+	digest := personalDigest(row)
+	if enrollment != "" && digest != enrollment {
+		return nil, ErrRunnerCredential
+	}
+	return rt.sessionLocked(id, digest)
 }
 
 // withPersonalWorkspace uses only the current personal outbound enrollment.

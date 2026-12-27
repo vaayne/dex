@@ -185,6 +185,7 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		if cfg.PluginHost != nil {
 			mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
 		}
+		mux.HandleFunc("POST "+engine.CLIMCPPath, h.accountCLIMCP)
 		mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
 		mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
 		h.machineRoutes(mux, false)

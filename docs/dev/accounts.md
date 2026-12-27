@@ -135,23 +135,38 @@ A machine code and token belong to the personal Runner and the owner's
 account epoch. Legacy enrollments require a new code. Deleting a Runner,
 revoking enrollment or invalidating the owner's account closes the old
 socket. A new enrollment uses a new credential. Machine release routes
-verify the current credential. Machine CLI tools require account-scoped
-CLI execution and return 403 for a valid personal machine until it is
-available. Legacy Tailcat configurations remain outside this path.
+verify the current credential. Machine CLI tools require the active
+input's CLI grant. The machine credential does not authorize tool calls.
+Legacy Tailcat configurations remain outside this path.
 
 The Bot Runner list shows only the signed-in user's personal Outbound
 Machines. Directory and recent project reads require an explicit personal
 Runner ID with a current connection. The project list uses the user's own
 Sessions for that Bot and Runner. These routes never use a host default
-Runner. The user can set a personal Runner on an unused Session and
-select a project on that Runner. A saved location includes the current
+Runner. The user can set a personal Runner on an unused Session before
+choosing a model. The user can select a project on that Runner after
+choosing an authorized model. A saved location includes the current
 enrollment. Re-pairing does not renew access to Sessions bound to an
 earlier enrollment. The user's history remains available.
 
 Reset prepares a fresh default workspace on the Runner of the user's Main
 Session and closes the user's idle Bot runtime. Explicit project paths and
-earlier workspace files stay on the personal Machine. Active CLI execution
-and tool calls still require account-scoped admission.
+earlier workspace files stay on the personal Machine.
+
+An account can configure an existing OAR runtime on its personal Outbound
+Machine with the Provider API. It specifies the Runner ID, runtime ID and
+model IDs. It must not specify a command, HTTP endpoint or API key. The
+Main Session must be bound to the same current Runner before the account
+selects a CLI model. The personal CLI Provider cannot be shared.
+
+Dex saves the selected Bot, Provider and Runner enrollment with each input.
+It checks them before it sends work to OAR, when it accepts output and
+when the CLI invokes a tool. An unfinished dispatch receipt prevents a
+repeat after a restart. The runtime view and task stop use the caller's
+active CLI handle. With an HTTP-capable runtime, the CLI MCP grant permits
+the personal Prompt tools during that input. The account's Dex transcript
+supplies context to the next CLI input. Dex closes the OAR handle and
+expires the grant when the input ends.
 
 Administrators can read the control process version, start time and
 status. They cannot read host paths, logs or backup names. Host
@@ -282,8 +297,9 @@ grants in the same transaction. Creating a Provider with the same ID does
 not restore the old grant or credential.
 
 Each account has a separate context limit, Quiet Hours schedule and Provider
-group configuration. The limit applies to the account's API models. Provider
-groups can reference only owned OAR Providers and do not start an OAR runtime.
+group configuration. The limit applies to the account's API models. A
+Provider group can reference an OAR Provider that the caller owns. Changing
+a group does not start an OAR runtime.
 Quiet Hours are available for readback. Account channel delivery still
 requires isolated channel bindings. Both 1Password operations return 403
 because the host CLI connection does not have per-account credentials.

@@ -71,7 +71,7 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 	if err != nil {
 		return err
 	}
-	ref, input, err := c.actionInput(ctx, c.q, prev)
+	ref, authorize, err := c.authorizeSessionLocation(ctx, prev, location.SwitchRunner)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 		return err
 	}
 	return c.writeControl(ctx, func(q *sqlc.Queries) error {
-		if err := authorizeChatModel(ctx, q, c.user, ref.BotID, input.Model, input.ChatGrant); err != nil {
+		if err := authorize(ctx, q); err != nil {
 			return err
 		}
 		personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: id, UserID: c.user})
@@ -145,6 +145,50 @@ func (c *Chat) SetSessionLocation(ctx context.Context, machines *runner.Runners,
 			SessionID: id, RunnerEnrollment: digest,
 		})
 	})
+}
+
+// authorizeSessionLocation also allows an unused Session to select its first
+// personal Runner before it has a model. An existing model must be authorized.
+func (c *Chat) authorizeSessionLocation(ctx context.Context, s sqlc.Session, bind bool) (engine.Ref, func(context.Context, *sqlc.Queries) error, error) {
+	ref, input, err := c.actionInput(ctx, c.q, s)
+	if err == nil {
+		return ref, func(ctx context.Context, q *sqlc.Queries) error {
+			return authorizeChatModel(ctx, q, c.user, ref.BotID, input.Model, input.ChatGrant)
+		}, nil
+	}
+	if !errors.Is(err, ErrDenied) || !bind || s.RunnerID != "" {
+		return ref, nil, err
+	}
+	ref, input, err = c.sessionInput(ctx, c.q, s)
+	if err != nil {
+		return ref, nil, err
+	}
+	if input.Model != (engine.ModelRef{}) {
+		return ref, nil, ErrDenied
+	}
+	key := sqlc.AccountBotAccessParams{UserID: c.user, RuntimeID: ref.BotID}
+	version, err := c.q.AccountBotAccess(ctx, key)
+	if err != nil {
+		return ref, nil, cliScopeError(err)
+	}
+	return ref, func(ctx context.Context, q *sqlc.Queries) error {
+		current, err := q.AccountBotAccess(ctx, key)
+		if err != nil {
+			return cliScopeError(err)
+		}
+		if current != version {
+			return ErrDenied
+		}
+		saved, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: c.user, BotID: s.BotID, SessionID: s.ID})
+		if err != nil {
+			return err
+		}
+		_, effective, err := c.sessionInput(ctx, q, saved)
+		if err == nil && (effective.Model != (engine.ModelRef{}) || saved.RunnerID != "") {
+			return ErrDenied
+		}
+		return err
+	}, nil
 }
 
 // ResetRunner replaces the caller's default workspace on their Main Session's

@@ -45,7 +45,7 @@ func (c *Chat) SessionContext(ctx context.Context, bot string, id int64) (engine
 
 // SessionCLIRuntime inspects an existing CLI handle in the user's own Harness.
 func (c *Chat) SessionCLIRuntime(ctx context.Context, bot string, id int64) (engine.CLIRuntimeInfo, error) {
-	_, ref, err := c.sessionRef(ctx, bot, id)
+	_, ref, cli, err := c.cliHandle(ctx, bot, id)
 	if err != nil {
 		return engine.CLIRuntimeInfo{}, err
 	}
@@ -54,7 +54,12 @@ func (c *Chat) SessionCLIRuntime(ctx context.Context, bot string, id int64) (eng
 	if err != nil {
 		return engine.CLIRuntimeInfo{}, err
 	}
-	info, err := c.bots.InspectDexOAR(ctx, ref)
+	var receipt string
+	var inputID int64
+	if cli != nil {
+		receipt, inputID = cli.receipt, cli.inputID
+	}
+	info, err := c.bots.InspectAccountDexOAR(ctx, ref, receipt, inputID)
 	if err != nil {
 		return engine.CLIRuntimeInfo{}, err
 	}
@@ -64,6 +69,11 @@ func (c *Chat) SessionCLIRuntime(ctx context.Context, bot string, id int64) (eng
 	}
 	if current != access {
 		return engine.CLIRuntimeInfo{}, ErrDenied
+	}
+	if cli != nil {
+		if err := cli.check(ctx); err != nil {
+			return engine.CLIRuntimeInfo{}, err
+		}
 	}
 	return info, nil
 }
@@ -106,7 +116,7 @@ func (c *Chat) writeControl(ctx context.Context, write func(*sqlc.Queries) error
 	return tx.Commit()
 }
 
-func (c *Chat) actionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (engine.Ref, engine.Input, error) {
+func (c *Chat) sessionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (engine.Ref, engine.Input, error) {
 	scope := sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: s.BotID}
 	runtime, err := q.ExecutionWorkspace(ctx, scope)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -137,31 +147,45 @@ func (c *Chat) actionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session)
 	if model == (engine.ModelRef{}) && bot.OwnerID == c.user {
 		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
 	}
-	binding, err := sessionRunnerGrant(ctx, q, s)
-	if err != nil {
-		return engine.Ref{}, engine.Input{}, err
-	}
-	grant, err := pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, model, binding)
-	if err != nil {
-		return engine.Ref{}, engine.Input{}, err
-	}
 	instructions := bot.Instructions
 	if s.ChannelKey == session.MainKey {
 		instructions += "\n" + bot.MainInstructions
 	}
+	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
 	input := engine.Input{Model: model, Instructions: strings.TrimSpace(instructions), Kind: "message", Origin: "web",
-		Source: "dex:" + runtime + "/" + s.ChannelKey, ChatGrant: grant,
-		BeforeAdmission: func(ctx context.Context) error {
-			ok, err := c.q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return ErrDenied
-			}
-			return authorizeChatModel(ctx, c.q, c.user, runtime, model, grant)
-		}}
-	return engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, input, nil
+		Source: "dex:" + runtime + "/" + s.ChannelKey}
+	return ref, input, nil
+}
+
+func (c *Chat) actionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (engine.Ref, engine.Input, error) {
+	ref, input, err := c.sessionInput(ctx, q, s)
+	if err != nil {
+		return ref, input, err
+	}
+	binding, err := sessionRunnerGrant(ctx, q, s)
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	model, runtime := input.Model, ref.BotID
+	input.ChatGrant, err = pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, model, binding)
+	if errors.Is(err, ErrDenied) {
+		err = c.pinCLI(ctx, q, s, ref, &input)
+	}
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	grant := input.ChatGrant
+	input.BeforeAdmission = func(ctx context.Context) error {
+		ok, err := c.q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrDenied
+		}
+		return authorizeChatModel(ctx, c.q, c.user, runtime, model, grant)
+	}
+	return ref, input, nil
 }
 
 func (c *Chat) MarkSessionSeen(ctx context.Context, bot string, id int64) error {

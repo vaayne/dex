@@ -115,14 +115,14 @@ func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request
 }
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
-	if m.chatClient != nil && model != nil {
-		return m.streamChat(ctx, model, request, options)
-	}
 	if len(request.Messages) == 1 {
 		if ticket, ok := request.Messages[0].(*cliTicket); ok {
-			// Even a model replaced mid-request must not see a CLI ticket.
+			// Route the private ticket before either HTTP model path can see it.
 			return m.cli(ctx, model, ticket)
 		}
+	}
+	if m.chatClient != nil && model != nil {
+		return m.streamChat(ctx, model, request, options)
 	}
 	if model != nil && model.ProviderMeta.API == "dex-unavailable" {
 		return rejectCLIRequest(model)

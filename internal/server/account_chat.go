@@ -66,6 +66,18 @@ func (h *accountHandler) ListModels(ctx context.Context, req api.ListModelsReque
 			out.Models = append(out.Models, api.Model{Provider: p.ID, Id: id, Name: id, Input: []api.ModelInput{"text"}, ThinkingLevels: []api.ThinkingLevel{}})
 		}
 	}
+	personalCLI, err := sqlc.New(h.AccountDB).ListAccountCLIProviders(ctx, accountID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range personalCLI {
+		if p.ID == deref(req.Params.ExcludeProvider) {
+			continue
+		}
+		for id := range strings.SplitSeq(p.Models, ",") {
+			out.Models = append(out.Models, api.Model{Provider: p.ID, Id: id, Name: id, Input: []api.ModelInput{"text"}, ThinkingLevels: []api.ThinkingLevel{}})
+		}
+	}
 	return out, nil
 }
 
@@ -172,17 +184,31 @@ func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettin
 	if req.Body == nil || req.Body.ThinkingLevel != "" {
 		return api.Session{}, errInvalid
 	}
-	q := sqlc.New(h.AccountDB)
+	tx, err := h.AccountDB.BeginTx(ctx, nil)
+	if err != nil {
+		return api.Session{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlc.New(tx)
+	if err := q.LockTaskWriter(ctx); err != nil {
+		return api.Session{}, err
+	}
 	user := accountID(ctx)
 	if req.Body.ModelID != "" || req.Body.Provider != "" {
 		models, err := q.ChatProviders(ctx, user)
 		if err != nil {
 			return api.Session{}, err
 		}
-		if req.Body.ModelID == "" || !slices.ContainsFunc(models, func(p sqlc.ChatProvidersRow) bool {
+		httpModel := slices.ContainsFunc(models, func(p sqlc.ChatProvidersRow) bool {
 			return p.ID == req.Body.Provider && slices.Contains(strings.Split(p.Models, ","), req.Body.ModelID)
-		}) {
+		})
+		if req.Body.ModelID == "" {
 			return api.Session{}, errInvalid
+		}
+		if !httpModel {
+			if err := h.checkPersonalCLISelection(ctx, q, user, req); err != nil {
+				return api.Session{}, err
+			}
 		}
 	}
 	n, err := q.SaveMainModel(ctx, sqlc.SaveMainModelParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId, Provider: req.Body.Provider, Model: req.Body.ModelID})
@@ -191,6 +217,9 @@ func (h *accountHandler) saveModel(ctx context.Context, req api.SetSessionSettin
 	}
 	if n != 1 {
 		return api.Session{}, account.ErrDenied
+	}
+	if err := tx.Commit(); err != nil {
+		return api.Session{}, err
 	}
 	return h.main(ctx, req.BotId, req.SessionId)
 }

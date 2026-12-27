@@ -86,6 +86,16 @@ func (h *accountHandler) GetSettings(ctx context.Context, _ api.GetSettingsReque
 		}
 		out.Providers = append(out.Providers, providerView(settings.Provider{ID: p.ID, API: p.Api, Name: p.Name, BaseURL: p.BaseUrl, Models: models, ModelCount: len(models), KeySet: p.HasKey != 0}))
 	}
+	personalCLI, err := q.ListAccountCLIProviders(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range personalCLI {
+		models := strings.Split(p.Models, ",")
+		out.Providers = append(out.Providers, providerView(settings.Provider{
+			ID: p.ID, API: "oar", Name: p.Name, Args: p.Args, RunnerID: p.RunnerID, Models: models, ModelCount: len(models),
+		}))
+	}
 	prefs, err := q.GetAccountPreferences(ctx, user)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
@@ -107,17 +117,20 @@ var resourceSlug = regexp.MustCompile("^[a-z0-9-]{1,40}$")
 
 func (h *accountHandler) SetProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {
 	p := req.Body
-	if p == nil || !resourceSlug.MatchString(req.ProviderId) || len(derefSlice(p.Models)) == 0 || p.ModelConfigs != nil || deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
-		return nil, errInvalid
-	}
-	raw := strings.TrimSpace(deref(p.BaseUrl))
-	if !account.ValidHTTPProvider(p.Api, raw) {
+	if p == nil || !resourceSlug.MatchString(req.ProviderId) || len(derefSlice(p.Models)) == 0 || p.ModelConfigs != nil {
 		return nil, errInvalid
 	}
 	for _, model := range *p.Models {
 		if model == "" || strings.Contains(model, ",") || strings.TrimSpace(model) != model {
 			return nil, errInvalid
 		}
+	}
+	if p.Api == "oar" {
+		return h.savePersonalCLIProvider(ctx, req)
+	}
+	raw := strings.TrimSpace(deref(p.BaseUrl))
+	if !account.ValidHTTPProvider(p.Api, raw) || deref(p.Command) != "" || deref(p.Args) != "" || deref(p.RunnerId) != "" {
+		return nil, errInvalid
 	}
 	key := strings.TrimSpace(deref(p.ApiKey))
 	if strings.HasPrefix(key, "op://") {

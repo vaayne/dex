@@ -300,9 +300,12 @@ ON CONFLICT(user_id) DO UPDATE SET provider_groups = excluded.provider_groups;
 SELECT p.* FROM providers p JOIN users u ON u.id = p.owner_id
 WHERE p.id = sqlc.arg(id) AND u.id = sqlc.arg(user_id) AND u.disabled_at IS NULL;
 
--- name: DeleteOwnedHTTPAccountProvider :one
+-- name: DeleteOwnedAccountProvider :one
 DELETE FROM providers WHERE providers.id = sqlc.arg(id) AND owner_id = sqlc.arg(user_id)
-  AND api IN ('openai-completions','openai-responses','anthropic-messages')
+  AND (
+    api IN ('openai-completions','openai-responses','anthropic-messages')
+    OR (api = 'oar' AND runner_id NOT IN ('', 'local'))
+  )
   AND EXISTS (SELECT 1 FROM users WHERE users.id = sqlc.arg(user_id) AND disabled_at IS NULL)
 RETURNING created_at;
 

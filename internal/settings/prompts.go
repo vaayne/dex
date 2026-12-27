@@ -183,9 +183,9 @@ func (s *Service) PromptTools(botID string, cli engine.CLITools) *engine.Extensi
 }
 
 // AccountPromptTools authorizes a native tool in the Prompt transaction.
-func (s *Service) AccountPromptTools(runtimeID string, authorize func(context.Context, *sqlc.Queries, engine.TaskContext) (string, error)) *engine.Extension {
-	return s.promptTools(func(tool engine.ContextJSONTool, _ bool) *durable.ToolRegistration {
-		return tool.AccountNative(runtimeID)
+func (s *Service) AccountPromptTools(runtimeID string, cli engine.CLITools, authorize func(context.Context, *sqlc.Queries, engine.TaskContext) (string, error)) *engine.Extension {
+	return s.promptTools(func(tool engine.ContextJSONTool, readOnly bool) *durable.ToolRegistration {
+		return cli.Expose(tool.AccountNative(runtimeID), tool, readOnly)
 	}, authorize)
 }
 

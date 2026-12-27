@@ -72,7 +72,7 @@ func DeleteProvider(ctx context.Context, conn *sql.DB, user, id string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlc.New(tx)
-	created, err := q.DeleteOwnedHTTPAccountProvider(ctx, sqlc.DeleteOwnedHTTPAccountProviderParams{ID: id, UserID: user})
+	created, err := q.DeleteOwnedAccountProvider(ctx, sqlc.DeleteOwnedAccountProviderParams{ID: id, UserID: user})
 	if err != nil {
 		return err
 	}

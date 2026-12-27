@@ -14,6 +14,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -141,11 +142,30 @@ func replaceOARSessionOnFailure(ctx context.Context, h CLITurnHooks, b CLIBindin
 }
 
 func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
-	caps, err := a.Catalog.oarCapabilities(ctx, b, p.Request.Target.Model.Provider)
+	if h.Authorize != nil {
+		if err := h.Authorize(ctx); err != nil {
+			return "", err.Error()
+		}
+	}
+	var caps oarCapabilities
+	var err error
+	if p.Request.AccountGrant != "" {
+		// The same Runner ID can acquire a different connection after pairing.
+		caps, err = a.Catalog.dexOARInstallation(ctx, b, nil)
+	} else {
+		caps, err = a.Catalog.oarCapabilities(ctx, b, p.Request.Target.Model.Provider)
+	}
 	if err != nil {
 		return "", err.Error()
 	}
 	mode := caps.bridgeMode(b)
+	if p.Request.AccountGrant != "" {
+		// Use HTTP for account turns so the per-turn credential stays in memory.
+		mode = ""
+		if b.bridge != nil && !caps.refuses("mcpServers") && !caps.refuses("mcpServerCredentials") && slices.Contains(caps.MCPTransports, "http") {
+			mode = oarHTTP
+		}
+	}
 	if mode == oarTokenFile && b.remote != nil && !b.remote.Info().HasCapability(outbound.CapCLIMCPFile) {
 		if b.project.Remote {
 			return "", fmt.Sprintf("Update dex-agent on the CLI Runner to use the Dex MCP bridge for Runner %s.", b.project.RunnerID)
@@ -155,9 +175,15 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 	if b.project.Remote && mode == "" {
 		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
 	}
-	api, conn, err := a.Catalog.dexOARConn(ctx, b.RunnerID)
-	if err != nil {
-		return "", dexOARUserError(err, b.remote != nil).Error()
+	var api *dexoar.API
+	var conn any
+	if b.remote != nil {
+		api, conn = b.remote.DexOAR(), b.remote
+	} else {
+		api, conn, err = a.Catalog.dexOARConn(ctx, b.RunnerID)
+		if err != nil {
+			return "", dexOARUserError(err, false).Error()
+		}
 	}
 	if b.ExternalID != "" {
 		if caps.canResume(b.ExternalID) {

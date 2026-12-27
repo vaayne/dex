@@ -174,8 +174,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	if cfg.AccountMode && legacy.Valid && !legacy.Bool {
 		prefs := settings.New(conn, nil, nil, nil)
-		chats := account.NewChats(conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		chats := account.NewChats(runCtx, conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 		changes := new(change.Broker)
 		chats.SetArtifactChanges(changes)
 		sessions := session.New(conn, nil, time.Now, nil, func(sessionID int64) {
@@ -261,10 +261,20 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return nil, errors.Join(err, conn.Close())
 		}
 		machines := runner.NewAccountRunners(conn)
+		var accountMCP *engine.CLIMCP
+		if cfg.CLIMCPURL != "" {
+			accountMCP, err = engine.NewCLIMCP(runCtx, cfg.CLIMCPURL)
+			if err != nil {
+				cancel()
+				machines.Close()
+				return nil, errors.Join(err, eventHost.Close(), conn.Close())
+			}
+		}
+		chats.SetCLI(machines, accountMCP)
 		apiHandler := server.NewWithContext(runCtx, server.Config{
 			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, AccountVault: secrets, Settings: prefs, Tasks: tasks, Sessions: sessions,
 			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
-			Runners: machines, DataDir: cfg.DataDir, ReleaseBase: cfg.ReleaseBase,
+			Runners: machines, CLIMCP: accountMCP, DataDir: cfg.DataDir, ReleaseBase: cfg.ReleaseBase,
 			SkillCatalogURL: cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
 		})
 		mux := http.NewServeMux()

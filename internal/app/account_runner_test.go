@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -72,7 +74,7 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		_, _ = fmt.Fprint(w, `data: {"id":"runner-chat","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Runner chat complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 	}))
 	defer model.Close()
-	dex, err := app.Start(ctx, app.Config{AccountMode: true, DataDir: dir, Home: t.TempDir(), Version: version, AccountProviderTransport: model.Client().Transport})
+	dex, err := app.Start(ctx, app.Config{AccountMode: true, DataDir: dir, Home: t.TempDir(), Version: version, AccountProviderTransport: model.Client().Transport, CLIMCPURL: "http://localhost/api/cli/mcp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,6 +232,11 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	call(code, "POST", machine+"/pair", nil, 401)
 	call(member, "POST", ownRunner+"/pairing", nil, 409)
 	createdWorkspaces := make(chan string, 8)
+	cli := accountCLIFixture{
+		opened:  make(chan dexoar.OpenParams, 1),
+		input:   make(chan dexoar.InputParams, 1),
+		stopped: make(chan dexoar.StopTaskParams, 1),
+	}
 	connect := func(token string) *jsonrpc2.Conn {
 		t.Helper()
 		ws, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+machine+"/connect",
@@ -240,8 +247,16 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		if err != nil {
 			t.Fatal("personal Runner connection failed")
 		}
-		rpc := jsonrpc2.NewConn(ctx, outbound.NewStream(ctx, ws), jsonrpc2.HandlerWithError(func(_ context.Context, _ *jsonrpc2.Conn, req *jsonrpc2.Request) (any, error) {
+		rpc := jsonrpc2.NewConn(ctx, outbound.NewStream(ctx, ws), jsonrpc2.HandlerWithError(func(callCtx context.Context, _ *jsonrpc2.Conn, req *jsonrpc2.Request) (any, error) {
 			switch req.Method {
+			case outbound.MethodDexOARCall:
+				return cli.call(callCtx, req)
+			case outbound.MethodCanonical:
+				var p outbound.PathParams
+				if err := json.Unmarshal(*req.Params, &p); err != nil {
+					return nil, err
+				}
+				return outbound.PathResult{Path: p.Path}, nil
 			case outbound.CapResources:
 				return api.RunnerResources{SampledAt: 1, OS: "linux", Arch: "amd64", Cores: 2}, nil
 			case outbound.MethodDesktopStatus:
@@ -267,7 +282,8 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		}))
 		t.Cleanup(func() { _ = rpc.Close() })
 		if err := rpc.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux", Arch: "amd64", Home: "/fixture/private/runner", Workspace: "/fixture/private/runner",
-			Capabilities: []string{outbound.CapResources, outbound.CapDesktopStatus}}); err != nil {
+			CLIHostKey: "personal-fixture", CLIMCPURL: srv.URL + machine + "/mcp", CLIMCPCommand: "dex-agent",
+			Capabilities: []string{outbound.CapResources, outbound.CapDesktopStatus, outbound.CapDexOAR}}); err != nil {
 			t.Fatal("personal Runner fixture did not report readiness")
 		}
 		eventually(t, "personal Runner online", func() (bool, any) {
@@ -360,7 +376,6 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	}
 	for _, credential := range tokens {
 		call(credential, "PUT", sessionPath+"/runner", map[string]string{"runnerId": "local", "cwd": "/"}, 403)
-		call(credential, "POST", sessionPath+"/cli-tasks/unknown/stop", nil, 403)
 		call(credential, "POST", "/api/cli/mcp", nil, 403)
 	}
 	for _, foreign := range []string{owner, other} {
@@ -409,6 +424,191 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	call(member, "POST", sharedPath+"/runner/reset", nil, 404)
 	call(member, "POST", sharedSession+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Revoked Bot"}, 403)
 	call(member, "GET", sharedSession+historyRoute, nil, 200)
+	grantShared(true)
+	const cliProvider = "/api/settings/providers/personal-cli"
+	configureCLI := func() {
+		call(member, "PUT", cliProvider, map[string]any{
+			"api": "oar", "args": "test-cli", "runnerId": "personal", "models": []string{"test"},
+		}, 200)
+	}
+	configureCLI()
+	for _, foreign := range []string{owner, other} {
+		if models := call(foreign, "GET", "/api/models", nil, 200); bytes.Contains(models, []byte(`"provider":"personal-cli"`)) {
+			t.Fatal("foreign account received a personal CLI Provider")
+		}
+	}
+	call(member, "PUT", sharedSession+"/settings", map[string]string{"provider": "personal-cli", "modelId": "test"}, 200)
+
+	type activeCLI struct {
+		handle  string
+		bearer  string
+		request string
+	}
+	startCLI := func() activeCLI {
+		t.Helper()
+		requestID := uuid.NewV7().String()
+		call(member, "POST", sharedSession+"/messages", api.MessageInput{Id: requestID, Text: "Private CLI input"}, 202)
+		var open dexoar.OpenParams
+		select {
+		case open = <-cli.opened:
+		case <-ctx.Done():
+			t.Fatal("account CLI did not open a Runner session")
+		}
+		if open.Cwd != project || open.RuntimeID != "test-cli" {
+			t.Fatal("account CLI did not open on the selected project")
+		}
+		var servers []struct {
+			Headers map[string]string `json:"headers"`
+		}
+		if err := json.Unmarshal(open.MCPServers, &servers); err != nil || len(servers) != 1 || servers[0].Headers["Authorization"] == "" {
+			t.Fatal("account CLI did not receive a turn grant")
+		}
+		select {
+		case input := <-cli.input:
+			if input.HandleID != open.HandleID || !strings.Contains(input.Text, "Private CLI input") {
+				t.Fatal("unexpected input in account CLI Runner session")
+			}
+		case <-ctx.Done():
+			t.Fatal("account CLI did not dispatch to the Runner")
+		}
+		return activeCLI{handle: open.HandleID, bearer: servers[0].Headers["Authorization"], request: requestID}
+	}
+	emit := func(turn activeCLI, raw string) {
+		t.Helper()
+		if err := rpc.Notify(ctx, outbound.MethodDexOAREvent, outbound.DexOAREventParams{
+			HandleID: turn.handle, SessionID: turn.handle, Event: []byte(raw),
+		}); err != nil {
+			t.Fatal("failed to publish test OAR event")
+		}
+	}
+	invokeCLI := func(turn activeCLI, path, cookie, promptName string, want ...int) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{
+				"name": "call_tool",
+				"arguments": map[string]any{
+					"name": "prompt_create", "arguments": map[string]string{"name": promptName, "body": "CLI private Prompt"},
+				},
+				"_meta": map[string]any{
+					"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
+					"io.modelcontextprotocol/clientInfo":         map[string]string{"name": "fixture", "version": "1"},
+					"io.modelcontextprotocol/clientCapabilities": map[string]any{},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", turn.bearer)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+		req.Header.Set("Mcp-Method", "tools/call")
+		req.Header.Set("Mcp-Name", "call_tool")
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "dex_session", Value: cookie})
+		}
+		res, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		reply, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(want, res.StatusCode) || (res.StatusCode == http.StatusOK && !bytes.Contains(reply, []byte(promptName))) {
+			t.Fatalf("CLI MCP status %d, want %v", res.StatusCode, want)
+		}
+	}
+
+	verifyDenied := func(turn activeCLI) {
+		t.Helper()
+		eventually(t, "denied CLI receipt", func() (bool, any) {
+			var raw string
+			err := conn.QueryRowContext(ctx, `SELECT result FROM operations WHERE user_id = ? AND action = 'account-cli' AND source_request_id = ?`,
+				users[1], turn.request).Scan(&raw)
+			var receipt struct {
+				Answer, Failure string
+			}
+			return err == nil && json.Unmarshal([]byte(raw), &receipt) == nil &&
+				receipt.Answer == "" && receipt.Failure == account.ErrDenied.Error(), err
+		})
+	}
+
+	turn := startCLI()
+	emit(turn, `{"kind":"task_started","taskId":"fixture-task","description":"Personal CLI task","taskType":"other","background":true}`)
+	eventually(t, "account CLI runtime", func() (bool, any) {
+		raw, status := request(member, "GET", sharedSession+"/cli-runtime", nil)
+		var state api.CLIRuntime
+		err := json.Unmarshal(raw, &state)
+		return status == 200 && err == nil && state.Active && state.Running &&
+			state.Tasks != nil && len(*state.Tasks) == 1 && (*state.Tasks)[0].Id == "fixture-task", status
+	})
+	stopRoute := sharedSession + "/cli-tasks/fixture-task/stop"
+	for _, foreign := range []string{owner, other} {
+		call(foreign, "GET", sharedSession+"/cli-runtime", nil, 404)
+		call(foreign, "POST", stopRoute, nil, 404)
+		invokeCLI(turn, "/api/cli/mcp", foreign, "foreign-cli", 403)
+	}
+	invokeCLI(turn, "/machine/other-runner/mcp", "", "foreign-runner", 403)
+	invokeCLI(turn, "/api/cli/mcp", member, "personal-cli-prompt", 200)
+	invokeCLI(turn, machine+"/mcp", "", "runner-cli-prompt", 200)
+	call(member, "POST", stopRoute, nil, 200)
+	select {
+	case stop := <-cli.stopped:
+		if stop.HandleID != turn.handle || stop.TaskID != "fixture-task" {
+			t.Fatal("stop did not target the member's CLI task")
+		}
+	case <-ctx.Done():
+		t.Fatal("Runner did not receive a stop")
+	}
+	emit(turn, `{"kind":"text_delta","text":"Private CLI result"}`)
+	emit(turn, `{"kind":"turn_ended","outcome":{"kind":"completed"}}`)
+	eventually(t, "private CLI result", func() (bool, any) {
+		body, status := request(member, "GET", sharedSession+historyRoute, nil)
+		return status == 200 && bytes.Contains(body, []byte("Private CLI result")), status
+	})
+	invokeCLI(turn, "/api/cli/mcp", "", "closed-turn-cli", 401)
+	for i, credential := range tokens {
+		body := call(credential, "GET", "/api/settings/prompts", nil, 200)
+		if bytes.Contains(body, []byte("personal-cli-prompt")) != (i == 1) ||
+			bytes.Contains(body, []byte("runner-cli-prompt")) != (i == 1) ||
+			bytes.Contains(body, []byte("foreign-cli")) {
+			t.Fatal("CLI Prompt was visible outside the initiating account")
+		}
+	}
+
+	turn = startCLI()
+	grantShared(false)
+	call(member, "POST", stopRoute, nil, 403)
+	call(member, "POST", sharedSession+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Bot revoked"}, 403)
+	call(member, "PUT", sharedSession+"/project", changeProject, 403)
+	call(member, "POST", sharedPath+"/runner/reset", nil, 404)
+	invokeCLI(turn, "/api/cli/mcp", "", "revoked-bot-cli", 403, 401)
+	grantShared(true)
+	invokeCLI(turn, "/api/cli/mcp", "", "regranted-bot-cli", 403, 401)
+	emit(turn, `{"kind":"turn_ended","outcome":{"kind":"completed"}}`)
+	verifyDenied(turn)
+
+	turn = startCLI()
+	call(member, "DELETE", cliProvider, nil, 200)
+	call(member, "POST", stopRoute, nil, 403)
+	call(member, "POST", sharedSession+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Provider removed"}, 403)
+	call(member, "PUT", sharedSession+"/project", changeProject, 403)
+	call(member, "POST", sharedPath+"/runner/reset", nil, 403)
+	invokeCLI(turn, "/api/cli/mcp", "", "revoked-provider-cli", 403, 401)
+	configureCLI()
+	invokeCLI(turn, "/api/cli/mcp", "", "regranted-provider-cli", 403, 401)
+	emit(turn, `{"kind":"turn_ended","outcome":{"kind":"completed"}}`)
+	verifyDenied(turn)
+
+	turn = startCLI()
 	shareBot(users[2], false)
 	call(other, "GET", botPath+"/runners", nil, 404)
 	if body := call(member, "GET", ownRunner+"/resources", nil, 200); !bytes.Contains(body, []byte(`"cores":2`)) {
@@ -442,6 +642,19 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		call(token, "POST", machine+"/mcp", nil, 401)
 	}
 	call(member, "DELETE", ownRunner+"/pairing", nil, 200)
+	call(member, "POST", stopRoute, nil, 403)
+	call(member, "POST", sharedSession+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Runner revoked"}, 403)
+	call(member, "PUT", sharedSession+"/project", changeProject, 403)
+	call(member, "POST", sharedPath+"/runner/reset", nil, 403)
+	// Closing the Runner may also finish the native turn and remove the grant.
+	_, mcpStatus := request(strings.TrimPrefix(turn.bearer, "Bearer "), "POST", "/api/cli/mcp", nil)
+	if mcpStatus != 403 && mcpStatus != 401 {
+		t.Fatal("revoked Runner left its CLI grant active")
+	}
+	verifyDenied(turn)
+	if body := call(member, "GET", sharedSession+historyRoute, nil, 200); !bytes.Contains(body, []byte("Private CLI result")) {
+		t.Fatal("revocation removed the previous private CLI result")
+	}
 	waitClosed(rpc)
 	call(member, "PUT", sessionPath+"/runner", update, 403)
 	call(member, "PUT", sessionPath+"/project", changeProject, 403)
@@ -460,7 +673,39 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	fresh := pair(issue())
 	assertStale(token)
 	freshRPC := connect(fresh)
+	call(member, "POST", sharedSession+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Old CLI enrollment"}, 403)
+	var nextBot api.Bot
+	if err := json.Unmarshal(call(member, "POST", "/api/bots", map[string]string{"name": "Fresh CLI Bot"}, 201), &nextBot); err != nil {
+		t.Fatal(err)
+	}
+	var nextSession api.Session
+	if err := json.Unmarshal(call(member, "GET", "/api/bots/"+nextBot.ID+"/sessions/main", nil, 200), &nextSession); err != nil {
+		t.Fatal(err)
+	}
+	sharedSession = fmt.Sprintf("/api/bots/%s/sessions/%d", nextBot.ID, nextSession.Id)
+	call(member, "PUT", sharedSession+"/runner", update, 200)
+	_ = nextWorkspace()
+	call(member, "PUT", sharedSession+"/settings", map[string]string{"provider": "personal-cli", "modelId": "test"}, 200)
+	call(member, "PUT", sharedSession+"/project", map[string]string{"cwd": project, "expectedRunnerId": "personal", "expectedEffectiveRunnerId": "personal"}, 200)
+	rpc = freshRPC
+	turn = startCLI()
+	emit(turn, `{"kind":"text_delta","text":"Fresh CLI enrollment result"}`)
+	emit(turn, `{"kind":"turn_ended","outcome":{"kind":"completed"}}`)
+	eventually(t, "fresh CLI enrollment result", func() (bool, any) {
+		body, status := request(member, "GET", sharedSession+historyRoute, nil)
+		return status == 200 && bytes.Contains(body, []byte("Fresh CLI enrollment result")), status
+	})
 	call(member, "POST", sessionPath+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Old lease after reenrollment"}, 403)
+	for _, credential := range tokens {
+		body := call(credential, "GET", "/api/settings/prompts", nil, 200)
+		for _, name := range []string{"foreign-cli", "foreign-runner", "closed-turn-cli", "revoked-bot-cli", "regranted-bot-cli", "revoked-provider-cli", "regranted-provider-cli"} {
+			if bytes.Contains(body, []byte(name)) {
+				t.Fatalf("denied CLI call stored a Prompt named %s", name)
+			}
+		}
+	}
+	call(member, "DELETE", ownRunner, nil, 409)
+	call(member, "DELETE", cliProvider, nil, 200)
 	call(member, "DELETE", ownRunner, nil, 200)
 	waitClosed(freshRPC)
 	assertStale(fresh)

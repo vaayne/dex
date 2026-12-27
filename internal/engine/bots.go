@@ -461,6 +461,18 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if a.config.AccountTools != nil {
 			extensions = append(extensions, a.config.AccountTools(botID)...)
 		}
+		cli := newCLITools()
+		if a.config.AccountCLITools != nil {
+			extensions = append(extensions, a.config.AccountCLITools(botID, cli))
+			if err := cli.compile(); err != nil {
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+			}
+		}
+		if a.config.CLITurn != nil {
+			if err := registry.Install(a.cliExtension(botID, store)); err != nil {
+				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
+			}
+		}
 		for _, ext := range extensions {
 			if err := registry.Install(ext); err != nil {
 				return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
@@ -475,7 +487,8 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		if err != nil {
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)), loaded.Close(context.WithoutCancel(ctx)))
 		}
-		return &botResources{harness: h, store: store, loaded: loaded}, nil
+		return &botResources{harness: h, store: store, loaded: loaded,
+			cli: cliCatalog{tools: cli, registry: registry.Snapshot(), defaults: extensions}}, nil
 	}
 	var execHandle runner.Handle
 	var ownErr error

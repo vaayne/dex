@@ -19,6 +19,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/host/update"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -319,6 +320,10 @@ func (h *handler) machineRoutes(mux *http.ServeMux, tunnel bool) {
 	if h.AccountDB != nil {
 		bind("POST /machine/{id}/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := machineBearer(r)
+			if strings.HasPrefix(token, cliproc.CLIMCPTokenPrefix) {
+				h.accountCLIMCP(w, r)
+				return
+			}
 			if token == "" || h.Runners.Verify(r.Context(), r.PathValue("id"), token) != nil {
 				writeError(w, http.StatusUnauthorized, "the machine token is not valid")
 				return

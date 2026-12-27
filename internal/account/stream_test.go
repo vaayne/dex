@@ -63,7 +63,7 @@ func TestUserLosesOpenTranscriptWhenIdentityExpires(t *testing.T) {
 			if _, err = conn.ExecContext(ctx, `INSERT INTO providers(id,name,api,models,base_url,api_key,created_at,owner_id) VALUES('p','P','openai-completions','test-api',?,'sample',1,?)`, upstream.URL, user.ID); err != nil {
 				t.Fatal(err)
 			}
-			chat, err := openChat(conn, root, user.ID, upstream.Client().Transport, nil, nil, nil, nil)
+			chat, err := openChat(conn, root, user.ID, upstream.Client().Transport)
 			if err != nil {
 				t.Fatal(err)
 			}
