@@ -41,6 +41,7 @@ type Tool struct {
 }
 
 type SandboxOptions struct {
+	Remote           *Remote
 	Tools            []Tool
 	Globals          []Tool
 	MemoryLimitBytes int64
@@ -63,6 +64,9 @@ type Sandbox struct {
 }
 
 func NewSandbox(options SandboxOptions) (*Sandbox, error) {
+	if options.Remote != nil && (options.Remote.Fingerprint == "" || options.Remote.Dial == nil) {
+		return nil, errors.New("remote sandbox requires a fingerprint and dialer")
+	}
 	ctx, stop := context.WithCancel(context.Background())
 	return &Sandbox{options: options, tools: options.Tools, globals: options.Globals, ctx: ctx, stop: stop}, nil
 }
@@ -147,6 +151,7 @@ type Result struct {
 }
 
 type Run struct {
+	peer                 *exchange
 	ctx                  context.Context
 	stop                 func()
 	close                sync.Once
@@ -161,6 +166,9 @@ type Run struct {
 }
 
 func (s *Sandbox) Fingerprint() string {
+	if s.options.Remote != nil {
+		return "remote " + s.options.Remote.Fingerprint
+	}
 	return fmt.Sprintf("moejs v0.1.1; dex deterministic 1; prelude %x; heap %d",
 		sha256.Sum256([]byte(prelude+isolate)), s.memoryLimit())
 }
@@ -203,6 +211,9 @@ func (s *Sandbox) Start(ctx context.Context, code string, options RunOptions) (*
 		case <-ctx.Done():
 		}
 	}()
+	if s.options.Remote != nil {
+		return s.startRemote(ctx, code, options, func() { cancel(); release() })
+	}
 	r := &Run{
 		ctx:  ctx,
 		stop: func() { cancel(); release() },
@@ -356,6 +367,10 @@ func (r *Run) Deliver(id int, at int64, outcome Outcome) error {
 		return fmt.Errorf("unexpected JavaScript result for call %d", id)
 	}
 	delete(r.pending, id)
+	if r.peer != nil {
+		r.remoteStep(delivery{ID: id, At: at, Outcome: outcome})
+		return nil
+	}
 	r.now = max(r.now, at)
 	r.fail(r.vm.RunContext(r.ctx, func(vm *moejs.Runtime) error {
 		payload := optionalJSON(outcome.Value)

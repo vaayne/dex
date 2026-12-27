@@ -20,11 +20,12 @@ import (
 )
 
 type invocation struct {
-	api     durable.ToolExecutionAPI
-	options ToolOptions
-	start   startState
-	journal journalState
-	details map[int]callDetail
+	modelSlots chan struct{}
+	api        durable.ToolExecutionAPI
+	options    ToolOptions
+	start      startState
+	journal    journalState
+	details    map[int]callDetail
 }
 
 type callDetail struct {
@@ -90,6 +91,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 			Fingerprint: i.options.Sandbox.Fingerprint(), MaxOutputTokens: 10_000, Store: state.Values, Catalog: catalogOf(agent),
 			Globals: []Global{{Name: "api", Spread: true}, {Name: "searchTools", Spread: true}, {Name: "describeTool", Spread: true}},
 		}
+		i.declareGlobals(agent)
 		if parsed.Options.MaxOutputTokens != nil {
 			i.start.MaxOutputTokens = *parsed.Options.MaxOutputTokens
 		}
@@ -131,6 +133,7 @@ func (i *invocation) execute(ctx context.Context, input ToolInput) (durable.Tool
 		return durable.ToolExecutionResult{}, err
 	}
 	defer run.Close()
+	i.modelSlots = make(chan struct{}, 4)
 	i.details = make(map[int]callDetail)
 	if err := i.replay(runCtx, run); err != nil {
 		if runCtx.Err() != nil && ctx.Err() == nil {
@@ -381,14 +384,18 @@ func (i *invocation) deliver(ctx context.Context, run *Run, got completion) erro
 
 func (i *invocation) call(ctx context.Context, call Call) completion {
 	entry := journalEntry{ID: call.ID}
-	if call.Global {
-		outcome, err := i.discover(call)
+	if call.Global && call.Name != "models.classify" && call.Name != "models.generateImages" {
+		outcome, err := i.invokeGlobal(ctx, call)
 		entry.At = i.api.Now()
 		entry.Outcome = &outcome
 		return completion{entry: entry, outcome: outcome, err: err}
 	}
 	row := callDetail{ID: call.ID, Name: call.Name, Args: cut(string(call.Args), 200), Status: "ok"}
-	outcome, result, err := i.nested(ctx, call)
+	invoke := i.nested
+	if call.Global {
+		invoke = i.modelCall
+	}
+	outcome, result, err := invoke(ctx, call)
 	entry.At = i.api.Now()
 	if outcome.Message != nil {
 		row.Status, row.Error = "error", cut(*outcome.Message, 500)
@@ -425,7 +432,11 @@ func (i *invocation) nested(ctx context.Context, call Call) (Outcome, durable.Ne
 			return Outcome{Message: new("tool parameters must be an object")}, result, nil //nolint:nilerr // script argument error is delivered to JS, not a host error
 		}
 	}
-	if !slices.ContainsFunc(i.start.Tools, func(d Declaration) bool { return d.Name == call.Name }) {
+	allowed := slices.ContainsFunc(i.start.Tools, func(d Declaration) bool { return d.Name == call.Name })
+	if call.Global {
+		allowed = slices.ContainsFunc(i.start.Globals, func(g Global) bool { return "__codemode_"+g.Name == call.Name })
+	}
+	if !allowed {
 		return Outcome{Message: new("tool is outside the script catalog: " + call.Name)}, result, nil
 	}
 	opts := durable.NestedCallOptions{Key: new(fmt.Sprintf("c%d", call.ID)), ArgumentsJSON: call.Args}

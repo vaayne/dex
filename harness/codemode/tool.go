@@ -12,7 +12,9 @@ import (
 const ToolName = "codemode"
 
 type ToolOptions struct {
-	Sandbox *Sandbox
+	Sandbox                  *Sandbox
+	Globals                  []HostGlobal
+	Classify, GenerateImages ModelCall
 }
 
 type ToolInput struct {
@@ -41,8 +43,15 @@ func CreateTool(options ToolOptions) *durable.ToolRegistration {
 }
 
 func CreateExtension(options ToolOptions) *durable.Extension {
-	return &durable.Extension{
+	ext := &durable.Extension{
 		Name:  ToolName,
 		Tools: []*durable.ToolRegistration{CreateTool(options)},
 	}
+	if options.Classify != nil {
+		ext.Tools = append(ext.Tools, modelTool("classify", options.Classify))
+	}
+	if options.GenerateImages != nil {
+		ext.Tools = append(ext.Tools, modelTool("generateImages", options.GenerateImages))
+	}
+	return ext
 }
