@@ -100,8 +100,12 @@ func (a *API) Login(ctx context.Context, params LoginParams, onEvent func(Sessio
 		defer cancel()
 		_ = a.t.Call(cancelCtx, "runtime.login.cancel", handleParams{HandleID: handleID}, nil)
 	})
-	defer stopCancel()
-	return rpcCall[LoginReport](ctx, a.t, "runtime.login", params)
+	report, err := rpcCall[LoginReport](ctx, a.t, "runtime.login", params)
+	// Call can observe Done before context starts the cancellation callback.
+	if ctx.Err() == nil {
+		stopCancel()
+	}
+	return report, err
 }
 
 // OpenSession opens a runtime session and delivers events to onEvent when non-nil.
