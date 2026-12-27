@@ -468,7 +468,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifySpaceBetween,
-			Padding:        core.Edges{Left: 8, Right: 4, Top: 12, Bottom: 4},
+			Padding:        core.Edges{Left: 8, Right: 8, Top: 12, Bottom: 4},
 			FlexShrink:     core.NoShrink,
 		},
 		Children: []core.Node{
@@ -626,15 +626,15 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 
 	footer := core.View{
 		Style: core.Style{
-			Borders:    core.Edges{Top: 1},
-			Padding:    core.Edges{Top: 8, Left: 8, Right: 8, Bottom: 8},
+			Padding:    core.Edges{Top: 6, Left: 8, Right: 8, Bottom: 8},
 			Gap:        2,
 			FlexShrink: core.NoShrink,
 		},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.Border()}
-		},
 		Children: []core.Node{
+			core.View{
+				Style:     core.Style{Height: core.Pt(1), Margin: core.Edges{Bottom: 6}},
+				StyleFunc: func() core.Style { return core.Style{Background: colors.Border()} },
+			},
 			navRow(locales.NavQuota(cx), "native-nav-quota", lucide.Gauge, nil, nil, func() {
 				if s.sendCommand != nil {
 					s.sendCommand("quota")
@@ -659,10 +659,13 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 			Gap:        0,
 		},
 		StyleFunc: func() core.Style {
-			style := core.Style{Background: s.sidebarPaletteColor(cx)}
-			if mac && desktop.ShowsMaterial(cx) {
+			var style core.Style
+			if mac {
+				// On macOS, layout owns the unified vibrancy or sidebar backdrop
+				// and the floating main card draws its own border.
 				style.Background = 0
 			} else {
+				style.Background = s.sidebarPaletteColor(cx)
 				style.Borders = core.Edges{Right: 1}
 				style.BorderColor = colors.Border()
 			}

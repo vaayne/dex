@@ -60,8 +60,7 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			if mac && s.isSidebarOpenTracked(cx) {
 				return core.Style{
-					Padding:    core.Edges{Top: 6, Right: 6, Bottom: 6},
-					Background: core.Color(0),
+					Padding: core.Edges{Top: 6, Right: 6, Bottom: 6, Left: 6},
 				}
 			}
 			return core.Style{}
@@ -88,6 +87,15 @@ func (s *workspaceShell) workspace(cx *core.Scope) core.Node {
 
 	layout := core.View{
 		Style: core.Style{FlexGrow: 1, Direction: core.Row, MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			if mac && s.isSidebarOpenTracked(cx) {
+				if desktop.ShowsMaterial(cx) {
+					return core.Style{Background: 0}
+				}
+				return core.Style{Background: s.sidebarPaletteColor(cx)}
+			}
+			return core.Style{}
+		},
 		Children: []core.Node{
 			core.Show{
 				When: func() bool { return s.isSidebarOpenTracked(cx) },
