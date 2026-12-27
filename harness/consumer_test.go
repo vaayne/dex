@@ -172,6 +172,7 @@ func TestLibraryConsumer(t *testing.T) {
 				if receipt, err := sub.Status(ctx); err != nil || receipt.Status != durable.SubmissionUnanswered {
 					t.Fatalf("aborted receipt %+v %v", receipt, err)
 				}
+				t.Log("round 3: MCP handler stopped after abort and the submission is unanswered")
 				return
 			}
 			if receipt, err := sub.Wait(ctx); err != nil || receipt.Status != durable.SubmissionDone {
