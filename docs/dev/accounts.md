@@ -94,13 +94,19 @@ The account chat hides host controls, file selection and new sessions.
 The sidebar and mobile tabs omit the host Board, Artifacts and Integrations.
 The scoped upload and Task APIs remain available.
 
-The server checks execution access separately. An assigned Runner
-is unavailable to its owner. Revocation places the Runner in quarantine.
+The server checks execution access separately. Shared Runner assignments
+require verified cleanup before the first handoff and every reassignment.
+No backend in this preview provides that proof. The API returns a conflict
+when an administrator tries to assign one. Personal Runners keep their
+owner and credentials.
+
 The [database guards](../../internal/db/migrations/20261227034824_account_guards.sql)
-quarantine the Runner in the same statement that revokes the grant.
-The database rejects assignment, deletion, replacement and release until
-a cleanup verifier is available. The account server has no Runner execution
-or cleanup route. A new Bot or Provider with a reused ID needs fresh grants.
+quarantine a Runner in the same statement that revokes its grant. The
+[handoff guard](../../internal/db/migrations/20261227042700_runner_handoff_guard.sql)
+revokes preview assignments, quarantines those Runners and removes their
+machine credentials. It rejects new assignments while verified cleanup
+is unavailable. A release or connection close does not prove cleanup.
+A new Bot or Provider with a reused ID needs fresh grants.
 
 Each user has one Engine with a separate catalog and Memory repository.
 The original account uses the original data directory and Bot IDs.

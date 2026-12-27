@@ -20,8 +20,7 @@ func TestUserKeepsPrivateHistoryAfterRevocation(t *testing.T) {
 	defer conn.Close()
 	_, err = conn.ExecContext(ctx, `
  INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('a','A','user','private',1),('b','B','user','other',2);
- INSERT INTO bots(id,name,model_provider,model_id,owner_id,shareable,created_at) VALUES('private','A','','','a',1,1);
- INSERT INTO runners(id,name,kind,owner_id,shareable,created_at,updated_at) VALUES('machine','Machine','runner','a',1,1,1);`)
+ INSERT INTO bots(id,name,model_provider,model_id,owner_id,shareable,created_at) VALUES('private','A','','','a',1,1);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,27 +50,7 @@ func TestUserKeepsPrivateHistoryAfterRevocation(t *testing.T) {
 	if id, err := q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams(ref)); err != nil || id != runtime {
 		t.Fatalf("lost history: %q %v", id, err)
 	}
-	g.Kind, g.ID = "runner", "machine"
-	if err = g.Set(ctx, conn, true); err != nil {
-		t.Fatal(err)
-	}
-	check := func(user string, allow bool) {
-		t.Helper()
-		_, err := q.ExecutionRunner(ctx, sqlc.ExecutionRunnerParams{UserID: user, RunnerID: g.ID})
-		if allow && err != nil || !allow && !errors.Is(err, sql.ErrNoRows) {
-			t.Fatalf("runner access for %s: %v", user, err)
-		}
-	}
-	check("a", false)
-	check("b", true)
-	if err = g.Set(ctx, conn, false); err != nil {
-		t.Fatal(err)
-	}
-	check("a", false)
-	check("b", false)
-	if err = g.Set(ctx, conn, true); !errors.Is(err, ErrDenied) {
-		t.Fatalf("assigned before cleanup: %v", err)
-	}
+
 }
 
 func TestUserCannotReuseQuarantinedRunner(t *testing.T) {
@@ -94,29 +73,9 @@ func TestUserCannotReuseQuarantinedRunner(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('b','B','user','b',1),('c','C','user','c',1);
-	INSERT INTO runners(id,name,kind,shareable,created_at,updated_at) VALUES('r','R','runner',1,1,1)`)
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	for user, c := range map[string]*sql.DB{"b": conn, "c": other} {
-		go func() {
-			<-start
-			results <- (Grant{Actor: "owner", Kind: "runner", ID: "r", User: user}).Set(ctx, c, true)
-		}()
-	}
-	close(start)
-	a, b := <-results, <-results
-	if a != nil && b != nil || !errors.Is(errors.Join(a, b), ErrDenied) {
-		t.Fatalf("concurrent grants: %v, %v", a, b)
-	}
-	for _, stmt := range []string{
-		"DELETE FROM resource_grants",
-		"INSERT OR REPLACE INTO resource_grants(id,kind,resource_id,user_id,granted_by,created_at) SELECT id,'bot','r','c','owner',3 FROM resource_grants",
-	} {
-		if _, err := other.ExecContext(ctx, stmt); err == nil {
-			t.Fatalf("removed active assignment: %s", stmt)
-		}
-	}
-	exec("UPDATE runners SET cleanup_required=1 WHERE id='r'")
+	INSERT INTO runners(id,name,kind,shareable,cleanup_required,created_at,updated_at) VALUES('r','R','runner',1,1,1,1);
+	INSERT INTO resource_grants(kind,resource_id,user_id,granted_by,created_at,revoked_at)
+	VALUES('runner','r','b','owner',1,2)`)
 	denyAll := func() {
 		t.Helper()
 		for _, user := range []string{"owner", "b", "c"} {
@@ -125,8 +84,6 @@ func TestUserCannotReuseQuarantinedRunner(t *testing.T) {
 			}
 		}
 	}
-	denyAll()
-	exec("UPDATE resource_grants SET revoked_at=2 WHERE resource_id='r'")
 	denyAll()
 	for _, stmt := range []string{
 		"INSERT INTO resource_grants(kind,resource_id,user_id,granted_by,created_at) VALUES('runner','r','c','owner',3)",
@@ -167,5 +124,35 @@ func TestUserNeedsFreshGrantForRecreatedResource(t *testing.T) {
 				t.Fatalf("%s needs a fresh grant: %v", kind, err)
 			}
 		}
+	}
+}
+
+func TestUserCannotAssignRunnerWithoutVerifiedCleanup(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err = conn.ExecContext(ctx, `
+		INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('b','B','user','b',1);
+		INSERT INTO runners(id,name,kind,created_at,updated_at) VALUES('r','R','runner',1,1);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err = ChangeSharing(ctx, conn, "owner", "runner", "r", "share"); err != nil {
+		t.Fatal(err)
+	}
+	g := Grant{Actor: "owner", Kind: "runner", ID: "r", User: "b"}
+	if err = g.Set(ctx, conn, true); !errors.Is(err, ErrRunnerCleanup) {
+		t.Fatalf("first assignment without verified cleanup: %v", err)
+	}
+	q := sqlc.New(conn)
+	if _, err = q.ExecutionRunner(ctx, sqlc.ExecutionRunnerParams{UserID: "owner", RunnerID: "r"}); err != nil {
+		t.Fatalf("runner lost its owner before a handoff: %v", err)
+	}
+	if _, err = q.ExecutionRunner(ctx, sqlc.ExecutionRunnerParams{UserID: "b", RunnerID: "r"}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("member can use the runner without verified cleanup: %v", err)
 	}
 }

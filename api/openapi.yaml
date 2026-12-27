@@ -149,6 +149,8 @@ paths:
           description: Access updated
         "403":
           $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
   /api/settings/prompts:
     get:
       operationId: listPrompts

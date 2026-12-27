@@ -3078,6 +3078,10 @@ export type SetUserGrantErrors = {
      * The request failed.
      */
     403: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
 };
 
 export type SetUserGrantError = SetUserGrantErrors[keyof SetUserGrantErrors];

@@ -21643,6 +21643,20 @@ func (response SetUserGrant403JSONResponse) VisitSetUserGrantResponse(w http.Res
 	return err
 }
 
+type SetUserGrant409JSONResponse Error
+
+func (response SetUserGrant409JSONResponse) VisitSetUserGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateAccountRequestObject struct {
 	UserId string `json:"userId"`
 	Body   *UpdateAccountJSONRequestBody

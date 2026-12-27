@@ -120,6 +120,10 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call(created.Token, http.MethodPut, sharing, strings.Replace(shareProvider, "true", "false", 1), http.StatusNoContent, nil)
 	call(created.Token, http.MethodPost, "/api/settings/runners", `{"id":"machine","kind":"runner","name":"Machine"}`, http.StatusCreated, nil)
 	call(admin, http.MethodPut, "/api/settings/runners/machine", `{"kind":"runner","name":"Other"}`, http.StatusNotFound, nil)
+	const shareMachine = `{"kind":"runner","id":"machine","shareable":true}`
+	call(created.Token, http.MethodPut, sharing, shareMachine, http.StatusNoContent, nil)
+	call(admin, http.MethodPut, path+"/grants", `{"userId":"owner","kind":"runner","resourceId":"machine","allow":true}`, http.StatusConflict, nil)
+	call(created.Token, http.MethodPut, sharing, strings.Replace(shareMachine, "true", "false", 1), http.StatusNoContent, nil)
 	var directory api.UserDirectory
 	call(admin, http.MethodGet, path, "", http.StatusOK, &directory)
 	if len(directory.Resources) != 1 || directory.Resources[0].Id != member.DefaultBotID {

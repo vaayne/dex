@@ -189,7 +189,9 @@ func (h *handler) SetUserGrant(ctx context.Context, req api.SetUserGrantRequestO
 		return api.SetUserGrant403JSONResponse{}, nil
 	}
 	g := account.Grant{Actor: actor.ID, User: req.Body.UserId, Kind: string(req.Body.Kind), ID: req.Body.ResourceId}
-	if err := g.Set(ctx, h.AccountDB, req.Body.Allow); errors.Is(err, account.ErrDenied) {
+	if err := g.Set(ctx, h.AccountDB, req.Body.Allow); errors.Is(err, account.ErrRunnerCleanup) {
+		return api.SetUserGrant409JSONResponse{Error: err.Error()}, nil
+	} else if errors.Is(err, account.ErrDenied) {
 		return api.SetUserGrant403JSONResponse{}, nil
 	} else if err != nil {
 		return nil, err

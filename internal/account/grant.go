@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 	"uuid"
 
@@ -12,6 +13,7 @@ import (
 )
 
 var ErrDenied = errors.New("resource access denied")
+var ErrRunnerCleanup = fmt.Errorf("runner handoff requires verified cleanup: %w", ErrDenied)
 
 type Grant struct {
 	Actor, User, Kind, ID string
@@ -19,6 +21,9 @@ type Grant struct {
 
 // Set keeps the access decision, workspace allocation and audit record atomic.
 func (g Grant) Set(ctx context.Context, conn *sql.DB, allow bool) error {
+	if allow && g.Kind == "runner" {
+		return ErrRunnerCleanup
+	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err

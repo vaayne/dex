@@ -142,3 +142,53 @@ func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
 		t.Fatalf("member Session moved to owner: %v", err)
 	}
 }
+
+func TestUserRetiresUnverifiedPreviewRunnerAssignment(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	p, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.UpTo(ctx, 20261227042600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.ExecContext(ctx, `
+		INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('member','Member','user','member',1);
+		INSERT INTO runners(id,name,kind,shareable,created_at,updated_at)
+		VALUES('shared','Shared','runner',1,1,1),('personal','Personal','runner',1,1,1);
+		INSERT INTO runner_pairing(runner_id,credential_digest)
+		VALUES('shared','shared-fixture'),('personal','personal-fixture');
+		INSERT INTO resource_grants(kind,resource_id,user_id,granted_by,created_at)
+		VALUES('runner','shared','member','owner',1);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	q := sqlc.New(conn)
+	if _, err = q.ExecutionRunner(ctx, sqlc.ExecutionRunnerParams{UserID: "member", RunnerID: "shared"}); err != nil {
+		t.Fatalf("preview assignment: %v", err)
+	}
+
+	if _, err = p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"owner", "member"} {
+		if _, err = q.ExecutionRunner(ctx, sqlc.ExecutionRunnerParams{UserID: user, RunnerID: "shared"}); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("unverified Runner still available to %s: %v", user, err)
+		}
+	}
+	if _, err = q.GetRunnerCredential(ctx, "shared"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("unverified Runner enrollment still active: %v", err)
+	}
+	if _, err = q.ExecutionRunner(ctx, sqlc.ExecutionRunnerParams{UserID: "owner", RunnerID: "personal"}); err != nil {
+		t.Fatalf("personal Runner unavailable: %v", err)
+	}
+	if _, err = q.GetRunnerCredential(ctx, "personal"); err != nil {
+		t.Fatalf("personal Runner enrollment lost: %v", err)
+	}
+}
