@@ -35,7 +35,7 @@ var RunDoc = durable.DefineDoc(durable.DocDefinition[runState]{
 
 type issuedCall struct {
 	Name   string          `json:"name"`
-	Args   json.RawMessage `json:"args,omitempty"`
+	Args   json.RawMessage `json:"args,omitzero"`
 	Global bool            `json:"global,omitempty"`
 }
 

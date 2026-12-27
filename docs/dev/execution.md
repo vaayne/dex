@@ -42,6 +42,10 @@ The root Go package `harness` owns scheduling, recovery, and tool execution.
 `harness/ai` handles protocol streams. The engine supplies model IDs and credentials.
 `harness/durable/codemode` connects durable tool calls to the sandbox.
 
+Drain active Code Mode scripts before an upgrade that changes the module version
+or the sandbox fingerprint, including its memory limit. Recovery rejects a changed
+sandbox and reports a tool error. A stored final result needs no script replay.
+
 The engine registers each provider with its configured key and model IDs.
 Server requests never read keys from the host environment. Each discovery
 request updates only its own provider instance. Replacing a provider

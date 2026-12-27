@@ -102,9 +102,9 @@ type Call struct {
 }
 
 type Outcome struct {
-	Value      json.RawMessage `json:"value,omitempty"`
+	Value      json.RawMessage `json:"value,omitzero"`
 	Message    *string         `json:"message,omitempty"`
-	Properties json.RawMessage `json:"properties,omitempty"`
+	Properties json.RawMessage `json:"properties,omitzero"`
 }
 
 type ErrorKind string
@@ -141,7 +141,7 @@ type OutputItem struct {
 type Result struct {
 	OK     bool                       `json:"ok"`
 	Output []OutputItem               `json:"output,omitempty"`
-	Value  json.RawMessage            `json:"value,omitempty"`
+	Value  json.RawMessage            `json:"value,omitzero"`
 	Error  *ScriptError               `json:"error,omitempty"`
 	Writes map[string]json.RawMessage `json:"writes,omitempty"`
 }
