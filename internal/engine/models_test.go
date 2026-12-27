@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -255,5 +256,64 @@ func TestUserKeyOnlyProviderDoesNotSelectModels(t *testing.T) {
 	}
 	if key, err := c.ProviderAPIKey(t.Context(), p.ID); err != nil || key != "" {
 		t.Fatalf("removed provider retained a credential: %v", err)
+	}
+}
+
+func TestUserRestoresBuiltinFromProviderCatalog(t *testing.T) {
+	t.Parallel()
+	// Given a saved key and a binding that must not move to another provider.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("X-Api-Key") != "" {
+			t.Error("catalog received credentials")
+		}
+		_, _ = w.Write([]byte(`{"openai":{"api":"https://invalid.example","models":{"bound":{"name":"Bound","reasoning":true,"reasoning_options":[{"type":"effort","values":["low","max"]}],"modalities":{"input":["image"]},"limit":{"context":8192,"output":512}}}},"openrouter":{"models":{"openai/bound":{"limit":{"context":4096}},"other":{"canonical_model_id":"openai/other","limit":{"context":2048}}}}}`))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	p := ProviderSettings{ID: "openai", APIKey: "test"}
+	start := func() *Catalog {
+		c := newCatalog(false)
+		t.Cleanup(func() { _ = c.Close() })
+		c.modelsDev = newModelsDevStore(dir, server.URL, false)
+		if _, err := c.ConfigureStartup(t.Context(), []ProviderSettings{p}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := start()
+	// When the initial sync completes, restore the exact binding.
+	c.SyncModelsDev(t.Context())
+	check := func(c *Catalog) {
+		t.Helper()
+		m := c.Models.GetModel("openai", "bound")
+		if m == nil || m.DisplayName != "Bound" || m.ProviderMeta.BaseURL != "https://api.openai.com/v1" || m.Capabilities.ContextWindow != 8192 || m.Capabilities.MaxOutputTokens != 512 || !m.Capabilities.SupportsImages || !m.ProviderMeta.Reasoning {
+			t.Fatalf("bound model = %+v", m)
+		}
+		if levels := ai.GetSupportedThinkingLevels(m); !slices.Equal(levels, []ai.ModelThinkingLevel{ai.ThinkingOff, ai.ThinkingLow, ai.ThinkingMax}) {
+			t.Fatalf("thinking levels = %v", levels)
+		}
+		if got, err := c.Available(t.Context()); err != nil || len(got) != 1 {
+			t.Fatalf("models = %+v, %v", got, err)
+		}
+	}
+	check(c)
+	// Then offline startup uses the same catalog and explicit IDs take precedence.
+	server.Close()
+	check(start())
+	p.Models = []string{"other"}
+	c = start()
+	if m := c.Models.GetModel("openai", "other"); m == nil || m.Capabilities.ContextWindow == 2048 || c.Models.GetModel("openai", "bound") != nil {
+		t.Fatalf("explicit model = %+v", m)
+	}
+	// A failed first sync must finish discovery without selecting a replacement.
+	dir = t.TempDir()
+	p.Models = nil
+	c = start()
+	if err := c.ModelReady(p.ID); !errors.Is(err, ErrModelsPending) {
+		t.Fatalf("initial discovery = %v", err)
+	}
+	c.SyncModelsDev(t.Context())
+	if err := c.ModelReady(p.ID); err != nil || c.Models.GetModel(p.ID, "bound") != nil {
+		t.Fatalf("offline discovery = %v", err)
 	}
 }

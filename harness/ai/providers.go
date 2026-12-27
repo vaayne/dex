@@ -161,14 +161,18 @@ func collectExtraEnv(lookup func(string) (string, bool), providerID string, api 
 }
 
 // RegisterProviders uses only the supplied credentials and environment.
-func RegisterProviders(models *Models, ids map[string][]string, keys map[string]string, lookup func(string) (string, bool)) {
+func RegisterProviders(models *Models, ids map[string][]string, keys map[string]string, lookup func(string) (string, bool), configure func(*Model)) {
 	for _, p := range providers {
 		if _, ok := ids[p.ID]; ids != nil && !ok {
 			continue
 		}
 		var configured []*Model
 		for _, id := range ids[p.ID] {
-			configured = append(configured, p.model(id))
+			model := p.model(id)
+			if configure != nil {
+				configure(model)
+			}
+			configured = append(configured, model)
 		}
 		key := keys[p.ID]
 		auth := func() *AuthResult {

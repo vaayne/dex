@@ -202,3 +202,55 @@ func TestUserAppCloseCancelsHeldStartupDiscovery(t *testing.T) {
 	}
 	t.Log("artifact: app.Close joined held discovery without its 30s timeout")
 }
+
+func TestUserKeepsBoundModelDuringFirstCatalogSync(t *testing.T) {
+	t.Parallel()
+	// Given a saved bot whose built-in provider has only a key at restart.
+	data, home := t.TempDir(), t.TempDir()
+	cfg := app.Config{DataDir: data}
+	first := startDexHome(t, cfg, home)
+	first.must(t, http.MethodPut, "/api/settings/providers/openai", map[string]any{"apiKey": "test", "models": []string{"bound"}}, nil)
+	first.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "openai", "modelId": "bound", "thinkingLevel": "off"}, nil)
+	first.must(t, http.MethodPut, "/api/settings/providers/openai", map[string]any{"models": []string{}}, nil)
+	first.stop()
+	// When the first catalog response is delayed, Settings and the saved bot remain readable.
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	catalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = w.Write([]byte(`{"openai":{"models":{"bound":{"limit":{"context":8192}}}}}`))
+	}))
+	t.Cleanup(catalog.Close)
+	t.Cleanup(unblock)
+	cfg.ModelsDevURL = catalog.URL
+	d := startDexHome(t, cfg, home)
+	var bot struct {
+		Provider string `json:"provider"`
+		ModelID  string `json:"modelId"`
+	}
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	if bot.Provider != "openai" || bot.ModelID != "bound" {
+		t.Fatalf("saved binding = %+v", bot)
+	}
+	// Then the original selection becomes available without another save.
+	unblock()
+	eventually(t, "saved model available", func() (bool, any) {
+		var list struct {
+			Models []struct {
+				Provider string `json:"provider"`
+				ID       string `json:"id"`
+			} `json:"models"`
+		}
+		d.must(t, http.MethodGet, "/api/models", nil, &list)
+		for _, m := range list.Models {
+			if m.Provider == "openai" && m.ID == "bound" {
+				return true, list
+			}
+		}
+		return false, list
+	})
+}

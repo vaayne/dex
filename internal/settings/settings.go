@@ -172,14 +172,14 @@ func (s *Service) SetQuietHours(ctx context.Context, cfg notify.QuietHours) erro
 // provider returns the view of a saved provider, with its model count and its last error.
 func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider {
 	msg := s.catalog.Failure(r.ID)
-	if r.Api == "" && r.Models == "" {
-		msg = "Set explicit model IDs for this provider. An API key alone does not select a model."
-	}
 	var available []engine.ModelInfo
 	for _, m := range models {
 		if m.Provider == r.ID {
 			available = append(available, m)
 		}
+	}
+	if r.Api == "" && r.Models == "" && len(available) == 0 {
+		msg = "No models are available from models.dev. Enter model IDs manually or retry after sync."
 	}
 	p := Provider{
 		Generation: s.catalog.QuotaGeneration(r.ID),

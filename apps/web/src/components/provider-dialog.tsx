@@ -160,8 +160,6 @@ export function ProviderDialog({
   const errors: Partial<Record<"id" | "name" | "url" | "key" | "args" | "models", string>> = {};
 
   if (kind === "builtin") {
-    if (!builtinModels.length) errors.models = "Enter at least one model ID.";
-
     if (!existing?.keySet && !key.trim()) errors.key = "A built-in provider needs an API key.";
   } else if (kind) {
     if (!existing) {
@@ -351,7 +349,14 @@ export function ProviderDialog({
           {existing && isCli ? <ProviderQuota providerId={existing.id} /> : null}
           {listingFailure ? (
             <Failure title="Listing failed" error={listingFailure}>
-              <p>The provider stays saved. {isCli ? cliSetupHint : "Check the connection and API key."}</p>
+              <p>
+                The provider stays saved.{" "}
+                {kind === "builtin"
+                  ? "Catalog access does not use your API key."
+                  : isCli
+                    ? cliSetupHint
+                    : "Check the connection and API key."}
+              </p>
               <Button className="mt-2" size="sm" variant="outline" onClick={submit} disabled={save.isPending}>
                 {save.isPending ? "Listing…" : "Retry"}
               </Button>
@@ -563,7 +568,11 @@ export function ProviderDialog({
               )}
 
               {kind === "builtin" ? (
-                <Field label="Model IDs" hint="Separate model IDs with commas." error={show("models")}>
+                <Field
+                  label="Model IDs"
+                  hint="Leave blank to use models.dev, or enter IDs separated by commas. Check access with your provider."
+                  error={show("models")}
+                >
                   {({ id: field, describedBy, invalid }) => (
                     <Input
                       id={field}

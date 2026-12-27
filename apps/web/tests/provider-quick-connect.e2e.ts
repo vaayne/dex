@@ -88,10 +88,16 @@ test("the owner saves exact model IDs for a built-in provider", async ({ app, br
     await library.getByRole("button", "Anthropic", { exact: true }).click();
     const form = screen.getByRole("dialog", "Connect Anthropic");
     await form.getByLabel("API key", { exact: true }).fill("test-key");
-    await form.getByLabel("Model IDs", { exact: true }).fill("alpha, beta");
     await form.getByRole("button", "Save provider").click();
+    // The offline server keeps the saved provider open for manual entry.
+    const edit = screen.getByRole("dialog", "Edit Anthropic");
+    await expect(edit.getByText("Listing failed", { exact: true })).toBeVisible();
+    const ids = screen.getByLabel("Model IDs", { exact: true });
+    await expect(ids).toHaveValue("");
+    await ids.fill("alpha, beta");
+    await screen.getByRole("button", "Save changes").click();
     await screen.getByRole("button", "Edit Anthropic").click();
-    await expect(screen.getByLabel("Model IDs", { exact: true })).toHaveValue("alpha, beta");
+    await expect(ids).toHaveValue("alpha, beta");
   } finally {
     await deleteProvider({ client, path: { providerId: "anthropic" } });
   }

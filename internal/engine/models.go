@@ -60,7 +60,8 @@ type Catalog struct {
 	dexoarCfg       dexoar.Config
 	dexoarSup       *dexoar.Supervisor
 	onDiscoveryDone func()
-	keyOnly         map[string]bool
+	builtins        map[string]ProviderSettings
+	pendingCatalog  bool
 	custom          map[string]*providerRegistration
 	closed          bool
 	work            sync.WaitGroup
@@ -72,7 +73,7 @@ func noProviderEnv(string) (string, bool) { return "", false }
 
 func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
 	c := &Catalog{custom: map[string]*providerRegistration{}, Models: ai.CreateModels()}
-	ai.RegisterProviders(c.Models, nil, nil, noProviderEnv)
+	ai.RegisterProviders(c.Models, nil, nil, noProviderEnv, nil)
 	if fake {
 		c.Models.SetProvider(fakeProvider(fakeInputSuffixes...))
 	}
@@ -136,21 +137,13 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			return nil, fmt.Errorf("unsupported provider API")
 		}
 	}
-	ids := map[string][]string{}
-	keys := map[string]string{}
-	keyOnly := map[string]bool{}
+	builtins := map[string]ProviderSettings{}
 	desired := make(map[string]ProviderSettings, len(providers))
 	for _, p := range providers {
 		desired[p.ID] = p
 		if p.API == "" {
-			ids[p.ID] = p.Models
-			keys[p.ID] = p.APIKey
-			keyOnly[p.ID] = len(p.Models) == 0
-		}
-	}
-	for id := range c.keyOnly {
-		if _, ok := ids[id]; !ok {
-			ids[id] = nil
+			p.Models = slices.Clone(p.Models)
+			builtins[p.ID] = p
 		}
 	}
 	for id, current := range c.custom {
@@ -161,8 +154,12 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			delete(c.custom, id)
 		}
 	}
-	c.keyOnly = keyOnly
-	ai.RegisterProviders(c.Models, ids, keys, noProviderEnv)
+	c.registerBuiltins(builtins)
+	c.builtins = builtins
+	if ctx.Value(startupDiscoveryKey{}) == true && c.modelsDev != nil && c.modelsDev.url != "" {
+		snap := c.modelsDev.snap.Load()
+		c.pendingCatalog = snap == nil || len(snap.byProvider) == 0
+	}
 	changes := map[string]*Discovery{}
 	for _, p := range providers {
 		if p.API == "" {
@@ -209,6 +206,53 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		}
 	})
 	return operation, nil
+}
+
+// The caller holds c.mu. Rebuild from current settings so a sync cannot restore removed credentials.
+func (c *Catalog) registerBuiltins(settings map[string]ProviderSettings) {
+	ids := map[string][]string{}
+	keys := map[string]string{}
+	var providers map[string]map[string]modelSpec
+	if c.modelsDev != nil {
+		if snap := c.modelsDev.snap.Load(); snap != nil {
+			providers = snap.byProvider
+		}
+	}
+	for id := range c.builtins {
+		ids[id] = nil
+	}
+	for id, p := range settings {
+		keys[id] = p.APIKey
+		ids[id] = p.Models
+		if len(p.Models) == 0 && p.APIKey != "" {
+			ids[id] = slices.Sorted(maps.Keys(providers[id]))
+		}
+	}
+	ai.RegisterProviders(c.Models, ids, keys, noProviderEnv, func(m *ai.Model) {
+		spec, ok := providers[m.ProviderID()][m.ID]
+		if !ok {
+			return
+		}
+		m.DisplayName = spec.Name
+		m.Input = slices.Clone(spec.Input)
+		m.Capabilities.ContextWindow = spec.ContextWindow
+		m.Capabilities.MaxOutputTokens = spec.MaxOutputTokens
+		m.Capabilities.SupportsImages = slices.Contains(m.Input, ai.ModelInputImage)
+		if spec.ToolCall != nil {
+			m.Capabilities.SupportsToolUse = *spec.ToolCall
+		}
+		m.ProviderMeta.Reasoning = spec.Reasoning
+		switch {
+		case !spec.Reasoning:
+			m.Capabilities.MaxThinking = ""
+			m.ThinkingLevelMap = nil
+		case spec.MaxThinking != "":
+			m.Capabilities.MaxThinking = spec.MaxThinking
+			m.ThinkingLevelMap = maps.Clone(spec.ThinkingLevelMap)
+		case m.Capabilities.MaxThinking == "":
+			m.Capabilities.MaxThinking = ai.ThinkingLevelHigh
+		}
+	})
 }
 
 // registerProvider starts one discovery generation. The caller holds c.mu.
@@ -266,6 +310,13 @@ func sameProviderSettings(a, b ProviderSettings) bool {
 func (c *Catalog) discoveryReady() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.pendingCatalog {
+		for _, p := range c.builtins {
+			if len(p.Models) == 0 {
+				return ErrModelsPending
+			}
+		}
+	}
 	for _, current := range c.custom {
 		select {
 		case <-current.discovery.done:
@@ -280,13 +331,17 @@ func (c *Catalog) discoveryReady() error {
 func (c *Catalog) needsModelIDs(provider string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.keyOnly[provider]
+	p, ok := c.builtins[provider]
+	return ok && len(p.Models) == 0
 }
 
 // ModelReady distinguishes a pending catalog from an invalid model selection.
 func (c *Catalog) ModelReady(provider string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if p, ok := c.builtins[provider]; ok && len(p.Models) == 0 && c.pendingCatalog {
+		return ErrModelsPending
+	}
 	if current := c.custom[provider]; current != nil {
 		select {
 		case <-current.discovery.done:

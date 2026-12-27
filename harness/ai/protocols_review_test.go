@@ -27,7 +27,7 @@ func testProviders(env map[string]string) *ai.Models {
 		"amazon-bedrock": {"eu.anthropic.claude-sonnet-4-6", "us.anthropic.claude-sonnet-4-6", "openai.gpt-5.4", "global.moonshotai.kimi-k3.1", "us.amazon.nova-2-lite-v1:0", "openai.gpt-oss-120b-1:0"},
 		"opencode":       {"gpt-6.3-astra"}, "openrouter": {"openai/gpt-6.3-astra", "openai/gpt-6.3-astra:batch", "anthropic/claude-sonnet-4-6", "anthropic/claude-sonnet-4-6:batch"},
 		"together": {"deepseek-ai/DeepSeek-V4.1-Flash-1017-spot"}, "vercel-ai-gateway": {"openai/gpt-6.3-astra", "openai/gpt-6.3-astra-fast"},
-	}, nil, func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+	}, nil, func(k string) (string, bool) { v, ok := env[k]; return v, ok }, nil)
 	return models
 }
 func TestExplicitIDsResolveLegacyOpenAIGPT54(t *testing.T) {
