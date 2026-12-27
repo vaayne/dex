@@ -522,7 +522,7 @@ paths:
   /api/session:
     post:
       operationId: createSession
-      description: Exchanges the access token for the session cookie.
+      description: Exchanges the access token for a session cookie.
       security: []
       requestBody:
         required: true
@@ -531,11 +531,22 @@ paths:
             schema: { $ref: "#/components/schemas/NewSession" }
       responses:
         "204":
-          description: The token is correct. The cookie holds it.
+          description: The token is correct. The cookie starts the session.
           headers:
             Set-Cookie:
               schema: { type: string }
         "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSession
+      description: Ends the current browser session and clears its cookie.
+      security: []
+      responses:
+        "204":
+          description: The session cookie is cleared.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
         default: { $ref: "#/components/responses/Error" }
 
   /api/health:

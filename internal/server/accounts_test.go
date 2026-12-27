@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"mime/multipart"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -236,5 +237,73 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call(replacement.Token, http.MethodGet, path, "", http.StatusForbidden, nil)
 	for _, blocked := range []string{"/api/settings/preview", "/api/automations", "/api/../api/bots", "/install-machine.sh", "/hooks/events/a"} {
 		call(admin, http.MethodGet, blocked, "", http.StatusForbidden, nil)
+	}
+}
+
+func TestUserSigningOutOnlyRevokesCurrentDevice(t *testing.T) {
+	t.Parallel()
+	ctx, dir := t.Context(), t.TempDir()
+	token, err := account.Initialize(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Open(ctx, filepath.Join(dir, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	srv := httptest.NewServer(server.New(server.Config{AccountDB: conn}))
+	defer srv.Close()
+	call := func(client *http.Client, method, path, body string, want int) []*http.Cookie {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("%s %s: got %d, want %d", method, path, res.StatusCode, want)
+		}
+		return res.Cookies()
+	}
+	device := func() (*http.Client, string) {
+		t.Helper()
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := &http.Client{Jar: jar, Transport: srv.Client().Transport}
+		cookies := call(client, http.MethodPost, "/api/session", fmt.Sprintf(`{"token":%q}`, token), http.StatusNoContent)
+		if len(cookies) != 1 || cookies[0].Value == "" {
+			t.Fatal("sign-in did not issue a device cookie")
+		}
+		return client, cookies[0].Value
+	}
+	first, credential := device()
+	second, _ := device()
+	const users = "/api/settings/users"
+	call(first, http.MethodGet, users, "", http.StatusOK)
+	call(second, http.MethodGet, users, "", http.StatusOK)
+	call(srv.Client(), http.MethodPost, "/api/session", fmt.Sprintf(`{"token":%q}`, credential), http.StatusUnauthorized)
+	call(first, http.MethodDelete, "/api/session", "", http.StatusNoContent)
+	call(first, http.MethodGet, users, "", http.StatusUnauthorized)
+	call(second, http.MethodGet, users, "", http.StatusOK)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+users, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+credential)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("replayed signed-out credential: %d", res.StatusCode)
 	}
 }

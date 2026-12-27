@@ -776,12 +776,13 @@ type User struct {
 }
 
 type UserToken struct {
-	Digest    []byte        `json:"digest"`
-	UserID    string        `json:"user_id"`
-	CreatedAt int64         `json:"created_at"`
-	RevokedAt sql.NullInt64 `json:"revoked_at"`
-	AuthEpoch int64         `json:"auth_epoch"`
-	ExpiresAt sql.NullInt64 `json:"expires_at"`
+	Digest        []byte        `json:"digest"`
+	UserID        string        `json:"user_id"`
+	CreatedAt     int64         `json:"created_at"`
+	RevokedAt     sql.NullInt64 `json:"revoked_at"`
+	AuthEpoch     int64         `json:"auth_epoch"`
+	ExpiresAt     sql.NullInt64 `json:"expires_at"`
+	DeviceSession int64         `json:"device_session"`
 }
 
 type VaultEntry struct {

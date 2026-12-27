@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"path"
-	"strings"
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
@@ -40,6 +39,12 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "POST /api/session", "POST /api/recover":
 			limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r)
 			return
+		case "DELETE /api/session":
+			if cookie, err := r.Cookie(sessionCookie); err == nil {
+				r = r.WithContext(context.WithValue(r.Context(), accountTokenKey{}, cookie.Value))
+			}
+			limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r)
+			return
 		case "POST /api/session/recovery-code", "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}":
 		case "GET /api/settings/prompts", "POST /api/settings/prompts", "GET /api/settings/prompts/{promptId}", "PUT /api/settings/prompts/{promptId}", "DELETE /api/settings/prompts/{promptId}":
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
@@ -59,14 +64,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			writeError(w, http.StatusForbidden, "unavailable in account mode")
 			return
 		}
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok {
-			if c, err := r.Cookie(sessionCookie); err == nil {
-				token = c.Value
-			} else {
-				token = ""
-			}
-		}
+		token := requestToken(r)
 		user, err := account.Authenticate(r.Context(), sqlc.New(h.AccountDB), token)
 		if errors.Is(err, account.ErrDenied) {
 			writeError(w, http.StatusUnauthorized, signIn)

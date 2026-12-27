@@ -762,6 +762,30 @@ func (q *Queries) LegacyAccessAllowed(ctx context.Context) (sql.NullBool, error)
 	return column_1, err
 }
 
+const openDeviceSession = `-- name: OpenDeviceSession :execrows
+INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,expires_at,device_session)
+SELECT ?1,u.id,CAST(unixepoch('subsec')*1000 AS INTEGER),u.auth_epoch,
+    min(CAST(?2 AS INTEGER),coalesce(t.expires_at,?2)),1
+FROM user_tokens t JOIN users u ON u.id=t.user_id
+WHERE t.digest=?3 AND t.device_session=0 AND t.revoked_at IS NULL
+    AND u.disabled_at IS NULL AND t.auth_epoch=u.auth_epoch
+    AND (t.expires_at IS NULL OR t.expires_at>unixepoch('subsec')*1000)
+`
+
+type OpenDeviceSessionParams struct {
+	NewDigest    []byte `json:"new_digest"`
+	NewExpiry    int64  `json:"new_expiry"`
+	AccessDigest []byte `json:"access_digest"`
+}
+
+func (q *Queries) OpenDeviceSession(ctx context.Context, arg OpenDeviceSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, openDeviceSession, arg.NewDigest, arg.NewExpiry, arg.AccessDigest)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const ownHTTPProviders = `-- name: OwnHTTPProviders :many
 SELECT id,name,api,base_url,models,CAST(api_key<>'' AS INTEGER) AS has_key
 FROM providers WHERE owner_id=? AND api IN ('openai-completions','openai-responses','anthropic-messages')
@@ -949,6 +973,16 @@ func (q *Queries) RevokeResource(ctx context.Context, arg RevokeResourceParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const revokeUserToken = `-- name: RevokeUserToken :exec
+UPDATE user_tokens SET revoked_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
+WHERE digest=? AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeUserToken(ctx context.Context, digest []byte) error {
+	_, err := q.db.ExecContext(ctx, revokeUserToken, digest)
+	return err
 }
 
 const runtimeSession = `-- name: RuntimeSession :one

@@ -1,12 +1,17 @@
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   getHealthOptions,
   listOwnedResourcesOptions,
   setResourceSharingMutation,
 } from "../api/generated/@tanstack/react-query.gen";
+import { createRecoveryCode, deleteSession } from "../api/generated/sdk.gen";
 import { useBotSettings } from "../lib/bot-scope";
 import { hasNativeBridge, playHaptic } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
+import { clearSessionData } from "../lib/session";
+import { Field, Input } from "../components/form";
+import { Button } from "../components/ui/button";
 import { Failure, Loading } from "../components/feedback";
 import { ModelSettings } from "../components/model-settings";
 import { Panel, Section, SettingRow } from "../components/page";
@@ -50,7 +55,10 @@ export function GeneralSettingsPage() {
       </Section>
       {hasNativeBridge() ? <WorkspaceSettings /> : null}
       {health.data?.manageUsers !== undefined ? (
-        <SharingSettings />
+        <>
+          <AccountSettings />
+          <SharingSettings />
+        </>
       ) : settings.isPending ? (
         <Loading />
       ) : settings.isError ? (
@@ -67,6 +75,65 @@ export function GeneralSettingsPage() {
         </Section>
       )}
     </SettingsPage>
+  );
+}
+
+function AccountSettings() {
+  const [code, setCode] = useState("");
+
+  const create = useMutation({
+    gcTime: 0,
+    mutationFn: async () => {
+      const { data } = await createRecoveryCode({ throwOnError: true });
+
+      setCode(data.recoveryCode);
+    },
+  });
+
+  const signOut = useMutation({
+    mutationFn: () => deleteSession({ throwOnError: true }),
+    onSuccess: () => {
+      clearSessionData();
+      window.location.reload();
+    },
+  });
+
+  return (
+    <Section title="Account">
+      <Panel>
+        <SettingRow label="Account recovery" hint="A new recovery code replaces the previous code." first>
+          <Button variant="secondary" disabled={create.isPending} onClick={() => create.mutate()}>
+            Create recovery code
+          </Button>
+        </SettingRow>
+        {code && (
+          <div className="space-y-3 border-t border-border p-4">
+            <Field label="Recovery code" hint="Save this code before you leave this page.">
+              {({ id, describedBy }) => (
+                <Input
+                  id={id}
+                  aria-describedby={describedBy}
+                  autoComplete="off"
+                  value={code}
+                  readOnly
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+              )}
+            </Field>
+            <Button variant="ghost" onClick={() => setCode("")}>
+              Done
+            </Button>
+          </div>
+        )}
+        <SettingRow label="This device">
+          <Button variant="secondary" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+            Sign out
+          </Button>
+        </SettingRow>
+      </Panel>
+      {create.isError ? <Failure title="Could not create a recovery code" error={create.error} /> : null}
+      {signOut.isError ? <Failure title="Could not sign out" error={signOut.error} /> : null}
+    </Section>
   );
 }
 

@@ -71,3 +71,15 @@ export function updateRecents(edit: Edit) {
   localStorage.setItem(key, JSON.stringify(editRecents(readRecents(), edit)));
   window.dispatchEvent(new Event(changed));
 }
+
+export function clearRecents() {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage can be blocked.
+  }
+
+  stored = null;
+  snapshot = emptyRecents;
+  window.dispatchEvent(new Event(changed));
+}

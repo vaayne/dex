@@ -32,7 +32,8 @@ func requireToken(token string, next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, signIn)
 			return
 		}
-		public := !strings.HasPrefix(r.URL.Path, "/api/") || r.Method == http.MethodPost && r.URL.Path == "/api/session"
+		public := !strings.HasPrefix(r.URL.Path, "/api/") ||
+			r.URL.Path == "/api/session" && (r.Method == http.MethodPost || r.Method == http.MethodDelete)
 		if !public && token != "" && !authorized(r, token) {
 			writeError(w, http.StatusUnauthorized, signIn)
 			return
@@ -42,15 +43,18 @@ func requireToken(token string, next http.Handler) http.Handler {
 }
 
 func authorized(r *http.Request, token string) bool {
+	return subtle.ConstantTimeCompare([]byte(requestToken(r)), []byte(token)) == 1
+}
+
+func requestToken(r *http.Request) string {
 	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok {
-		c, err := r.Cookie(sessionCookie)
-		if err != nil {
-			return false
-		}
-		got = c.Value
+	if ok {
+		return got
 	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		return c.Value
+	}
+	return ""
 }
 
 func (h *handler) CreateSession(ctx context.Context, req api.CreateSessionRequestObject) (api.CreateSessionResponseObject, error) {
@@ -60,10 +64,12 @@ func (h *handler) CreateSession(ctx context.Context, req api.CreateSessionReques
 		if req.Body == nil {
 			return api.CreateSession401JSONResponse{Error: "the token is not correct"}, nil
 		}
-		token = req.Body.Token
-		if _, err := account.Authenticate(ctx, sqlc.New(h.AccountDB), token); errors.Is(err, account.ErrDenied) {
+		var err error
+		token, err = account.OpenDevice(ctx, sqlc.New(h.AccountDB), req.Body.Token)
+		if errors.Is(err, account.ErrDenied) {
 			return api.CreateSession401JSONResponse{Error: "the token is not correct"}, nil
-		} else if err != nil {
+		}
+		if err != nil {
 			return nil, err
 		}
 	case token == "":
@@ -71,9 +77,22 @@ func (h *handler) CreateSession(ctx context.Context, req api.CreateSessionReques
 	case req.Body == nil || subtle.ConstantTimeCompare([]byte(req.Body.Token), []byte(token)) != 1:
 		return api.CreateSession401JSONResponse{Error: "the token is not correct"}, nil
 	}
-	// No Domain: the browser sends the cookie only to this host. The cookie expires when the token
-	// changes.
-	//nolint:gosec // G124: no Secure flag, because dex serves plain HTTP; a Secure cookie would never return.
-	cookie := (&http.Cookie{Name: sessionCookie, Value: token, Path: "/", MaxAge: 400 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteStrictMode}).String()
+	cookie := browserCookie(token, 400*24*60*60)
 	return api.CreateSession204Response{Headers: api.CreateSession204ResponseHeaders{SetCookie: &cookie}}, nil
+}
+
+func (h *handler) DeleteSession(ctx context.Context, _ api.DeleteSessionRequestObject) (api.DeleteSessionResponseObject, error) {
+	if token, ok := ctx.Value(accountTokenKey{}).(string); ok {
+		if err := account.CloseDevice(ctx, sqlc.New(h.AccountDB), token); err != nil {
+			return nil, err
+		}
+	}
+	cookie := browserCookie("", -1)
+	return api.DeleteSession204Response{Headers: api.DeleteSession204ResponseHeaders{SetCookie: &cookie}}, nil
+}
+
+func browserCookie(token string, maxAge int) string {
+	// No Domain: the browser sends the cookie only to this host.
+	//nolint:gosec // G124: no Secure flag, because dex serves plain HTTP; a Secure cookie would never return.
+	return (&http.Cookie{Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode}).String()
 }

@@ -77,6 +77,19 @@ VALUES (?,?,'','',?,?);
 INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,expires_at)
 SELECT @digest,id,@created_at,auth_epoch,@expires_at FROM users WHERE id=@user_id;
 
+-- name: OpenDeviceSession :execrows
+INSERT INTO user_tokens(digest,user_id,created_at,auth_epoch,expires_at,device_session)
+SELECT @new_digest,u.id,CAST(unixepoch('subsec')*1000 AS INTEGER),u.auth_epoch,
+    min(CAST(@new_expiry AS INTEGER),coalesce(t.expires_at,@new_expiry)),1
+FROM user_tokens t JOIN users u ON u.id=t.user_id
+WHERE t.digest=@access_digest AND t.device_session=0 AND t.revoked_at IS NULL
+    AND u.disabled_at IS NULL AND t.auth_epoch=u.auth_epoch
+    AND (t.expires_at IS NULL OR t.expires_at>unixepoch('subsec')*1000);
+
+-- name: RevokeUserToken :exec
+UPDATE user_tokens SET revoked_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
+WHERE digest=? AND revoked_at IS NULL;
+
 -- name: SaveRecoveryCode :exec
 INSERT INTO account_recovery(user_id,digest,expires_at) VALUES(?,?,?)
 ON CONFLICT(user_id) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at;

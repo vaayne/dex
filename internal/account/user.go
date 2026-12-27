@@ -93,6 +93,28 @@ func Authenticate(ctx context.Context, q *sqlc.Queries, token string) (sqlc.Auth
 	return user, err
 }
 
+// OpenDevice exchanges an account credential for one browser session.
+func OpenDevice(ctx context.Context, q *sqlc.Queries, access string) (string, error) {
+	token := rand.Text() + rand.Text()
+	digest := sha256.Sum256([]byte(token))
+	accessDigest := sha256.Sum256([]byte(access))
+	n, err := q.OpenDeviceSession(ctx, sqlc.OpenDeviceSessionParams{
+		NewDigest: digest[:], AccessDigest: accessDigest[:], NewExpiry: time.Now().Add(400 * 24 * time.Hour).UnixMilli(),
+	})
+	if err != nil {
+		return "", err
+	}
+	if n != 1 {
+		return "", ErrDenied
+	}
+	return token, nil
+}
+
+func CloseDevice(ctx context.Context, q *sqlc.Queries, token string) error {
+	digest := sha256.Sum256([]byte(token))
+	return q.RevokeUserToken(ctx, digest[:])
+}
+
 // Update changes only the selected field. A role change cannot enable a suspended account.
 func Update(ctx context.Context, conn *sql.DB, actor, user, role string, disabled *bool) error {
 	tx, err := conn.BeginTx(ctx, nil)

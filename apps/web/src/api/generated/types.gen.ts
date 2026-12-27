@@ -3698,6 +3698,31 @@ export type RecoverAccountResponses = {
 
 export type RecoverAccountResponse = RecoverAccountResponses[keyof RecoverAccountResponses];
 
+export type DeleteSessionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/session';
+};
+
+export type DeleteSessionErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeleteSessionError = DeleteSessionErrors[keyof DeleteSessionErrors];
+
+export type DeleteSessionResponses = {
+    /**
+     * The session cookie is cleared.
+     */
+    204: void;
+};
+
+export type DeleteSessionResponse = DeleteSessionResponses[keyof DeleteSessionResponses];
+
 export type CreateSessionData = {
     body: NewSession;
     path?: never;
@@ -3720,7 +3745,7 @@ export type CreateSessionError = CreateSessionErrors[keyof CreateSessionErrors];
 
 export type CreateSessionResponses = {
     /**
-     * The token is correct. The cookie holds it.
+     * The token is correct. The cookie starts the session.
      */
     204: void;
 };

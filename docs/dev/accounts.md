@@ -8,8 +8,8 @@ owner. The transaction preserves the default Bot and prevents a second
 initialization. Tests can then set `app.Config.AccountMode`. This mode starts before
 the host Vault, Plugins, Channels and background services. It exposes
 only the routes in [accountRoutes](../../internal/server/accounts.go).
-All API requests except sign-in, claims and recovery need a user token,
-even on loopback.
+The API requires a user token even on loopback. Sign-in, sign-out, claims
+and recovery have their own credential rules.
 
 ## Account claims
 
@@ -36,15 +36,26 @@ members cannot sign in again with the exposed tokens.
 
 ## Personal recovery
 
-A signed-in holder can use `POST /api/session/recovery-code` to replace
-their one-time recovery code. The server stores only the digest. The code
-expires after one year. An administrator cannot issue a code for another
-account. An account with no live login or valid recovery code stays locked.
+A signed-in holder can open **Settings → General → Account** and create
+a one-time recovery code. The page uses `POST /api/session/recovery-code`.
+The server stores only the digest. The code expires after one year. An
+administrator cannot issue a code for another account. An account with no
+live login or valid recovery code stays locked.
 
-The holder sends the code to `POST /api/recover`. A suspended account
-cannot use recovery. The server consumes the code, revokes old logins, and
-issues a replacement token and recovery code in the same transaction. The
-holder signs in with the replacement token.
+On the sign-in page, the holder selects **Use a recovery code**. The form
+sends the code to `POST /api/recover`. Recovery requires an active account.
+The server consumes the code, revokes old logins, and issues a replacement
+token and recovery code in the same transaction. The holder signs in with
+the replacement token.
+
+## Browser sessions
+
+`POST /api/session` exchanges the personal token for a separate browser
+credential. A browser credential cannot start another session. **Sign out**
+in **Settings → General → Account** revokes the credential in the current
+cookie, clears the cookie, and reloads the Web console. Other browser
+sessions can continue. A cookie from the earlier preview contains the
+personal token itself. Signing out with that cookie revokes that token.
 
 ## Ownership
 
