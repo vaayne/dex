@@ -173,7 +173,35 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		prefs := settings.New(conn, nil, nil, nil)
 		chats := account.NewChats(conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		apiHandler := server.NewWithContext(runCtx, server.Config{AccountDB: conn, AccountChat: chats.For, Settings: prefs, Version: cfg.Version})
+		sessions := session.New(conn, nil, time.Now, nil, nil)
+		tasks := tasksvc.New(conn, sessions.WakeSession)
+		tasks.SetDeliveryAuthorization(account.PinTaskDelivery)
+		sessions.ConfigureTasks(tasks)
+		sessions.ConfigureAccountTasks(session.AccountTaskExecution{
+			Check: account.CheckTaskDelivery,
+			Submit: func(ctx context.Context, delivery sqlc.Session, input engine.Input) (*engine.Submission, error) {
+				chat, err := chats.For(delivery.UserID)
+				if err != nil {
+					return nil, err
+				}
+				return chat.SubmitTaskDelivery(ctx, delivery, input)
+			},
+			Stop: func(ctx context.Context, delivery sqlc.Session) error {
+				chat, err := chats.For(delivery.UserID)
+				if err != nil {
+					return err
+				}
+				return chat.StopTaskDelivery(ctx, delivery)
+			},
+			Denied: account.ErrDenied,
+		})
+		taskTools := tasktools.New(conn)
+		taskTools.ConfigureTasks(tasks)
+		taskTools.ConfigureSource(account.TaskToolSource)
+		chats.SetTaskTools(taskTools)
+		apiHandler := server.NewWithContext(runCtx, server.Config{
+			AccountDB: conn, AccountChat: chats.For, Settings: prefs, Tasks: tasks, Version: cfg.Version,
+		})
 		mux := http.NewServeMux()
 		mux.Handle("/api/", apiHandler)
 		if cfg.WebHandler != nil {
@@ -188,7 +216,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			mux.Handle("GET /settings/users", cfg.WebHandler)
 			mux.Handle("GET /settings/general", cfg.WebHandler)
 		}
-		return &App{dataLock: lock, db: conn, chats: chats, cancel: cancel, handler: mux}, nil
+		app := &App{dataLock: lock, db: conn, chats: chats, cancel: cancel, handler: mux}
+		app.wg.Go(func() { sessions.Run(runCtx) })
+		return app, nil
 	}
 	if cfg.AccountMode || !legacy.Valid || !legacy.Bool {
 		return nil, errors.Join(errors.New("account isolation is required for this database"), conn.Close())
@@ -749,6 +779,7 @@ func (a *App) Cancel() { a.cancel() }
 func (a *App) Close() error {
 	if a.chats != nil {
 		a.Cancel()
+		a.wg.Wait()
 		return errors.Join(a.chats.Close(context.Background()), a.db.Close(), workspacelock.Release(a.dataLock))
 	}
 	a.deletionMu.Lock()

@@ -244,7 +244,10 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string, error) {
 	if a.config.ChatClient != nil {
-		if input.CLI || input.RunnerID != "" || input.Cwd != "" || input.Kind != "message" || input.Origin != "web" {
+		webMessage := input.Kind == "message" && input.Origin == "web"
+		deliveryWake := input.Kind == "task_wake" && input.TaskDelivery && input.Origin == "" &&
+			input.ChatGrant != "" && input.BeforeAdmission != nil && input.RefreshContent != nil
+		if input.CLI || input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {

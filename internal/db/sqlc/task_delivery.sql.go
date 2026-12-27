@@ -10,6 +10,46 @@ import (
 	"database/sql"
 )
 
+const accountTranscriptSession = `-- name: AccountTranscriptSession :one
+SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.user_id FROM sessions s
+WHERE s.id = ?1 AND s.user_id = ?2 AND s.bot_id = ?3
+  AND (s.channel_key = 'main' OR EXISTS (
+    SELECT 1 FROM task_sessions link
+    JOIN task_delivery_grants g ON g.task_id = link.task_id AND g.user_id = link.user_id
+    WHERE link.session_id = s.id AND link.user_id = s.user_id
+  ))
+`
+
+type AccountTranscriptSessionParams struct {
+	SessionID int64  `json:"session_id"`
+	UserID    string `json:"user_id"`
+	BotID     string `json:"bot_id"`
+}
+
+func (q *Queries) AccountTranscriptSession(ctx context.Context, arg AccountTranscriptSessionParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, accountTranscriptSession, arg.SessionID, arg.UserID, arg.BotID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.SeenAt,
+		&i.UserID,
+	)
+	return i, err
+}
+
 const activeTaskInput = `-- name: ActiveTaskInput :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.user_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
@@ -226,6 +266,37 @@ func (q *Queries) HasTaskDeliveryHistory(ctx context.Context, sessionID int64) (
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listAccountTaskStopPendingSessions = `-- name: ListAccountTaskStopPendingSessions :many
+SELECT s.id FROM sessions s WHERE s.abort_pending != 0 AND EXISTS (
+    SELECT 1 FROM task_sessions link
+    JOIN task_delivery_grants g ON g.task_id = link.task_id AND g.user_id = link.user_id
+    WHERE link.session_id = s.id AND link.user_id = s.user_id
+)
+`
+
+func (q *Queries) ListAccountTaskStopPendingSessions(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountTaskStopPendingSessions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDueTasks = `-- name: ListDueTasks :many
@@ -545,6 +616,29 @@ func (q *Queries) SetTaskCheck(ctx context.Context, arg SetTaskCheckParams) erro
 	return err
 }
 
+const setTaskDeliveryGrant = `-- name: SetTaskDeliveryGrant :exec
+INSERT INTO task_delivery_grants(task_id, user_id, generation, grant)
+VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT(task_id) DO UPDATE SET generation = excluded.generation, grant = excluded.grant
+`
+
+type SetTaskDeliveryGrantParams struct {
+	TaskID     string `json:"task_id"`
+	UserID     string `json:"user_id"`
+	Generation int64  `json:"generation"`
+	Grant      string `json:"grant"`
+}
+
+func (q *Queries) SetTaskDeliveryGrant(ctx context.Context, arg SetTaskDeliveryGrantParams) error {
+	_, err := q.db.ExecContext(ctx, setTaskDeliveryGrant,
+		arg.TaskID,
+		arg.UserID,
+		arg.Generation,
+		arg.Grant,
+	)
+	return err
+}
+
 const setTaskResponsibility = `-- name: SetTaskResponsibility :one
 UPDATE tasks SET responsible_session_id = ?1, attention_reason = '',
     last_milestone_at = ?2, next_check_at = ?3
@@ -614,6 +708,22 @@ func (q *Queries) StopSupersededTaskInputs(ctx context.Context, arg StopSupersed
 	return result.RowsAffected()
 }
 
+const storedTaskRuntime = `-- name: StoredTaskRuntime :one
+SELECT runtime_id FROM bot_workspaces WHERE user_id = ?1 AND bot_id = ?2
+`
+
+type StoredTaskRuntimeParams struct {
+	UserID string `json:"user_id"`
+	BotID  string `json:"bot_id"`
+}
+
+func (q *Queries) StoredTaskRuntime(ctx context.Context, arg StoredTaskRuntimeParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, storedTaskRuntime, arg.UserID, arg.BotID)
+	var runtime_id string
+	err := row.Scan(&runtime_id)
+	return runtime_id, err
+}
+
 const taskCreationSource = `-- name: TaskCreationSource :one
 SELECT source_request_id FROM operations
 WHERE user_id = (SELECT t.user_id FROM tasks t WHERE t.id = ?1)
@@ -628,10 +738,30 @@ func (q *Queries) TaskCreationSource(ctx context.Context, taskID string) (string
 	return source_request_id, err
 }
 
+const taskDeliveryGrant = `-- name: TaskDeliveryGrant :one
+SELECT g.grant
+FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+JOIN task_delivery_grants g ON g.task_id = t.id AND g.user_id = t.user_id AND g.generation = i.generation
+WHERE i.submission_id = ?1 AND i.user_id = ?2
+`
+
+type TaskDeliveryGrantParams struct {
+	SourceID string `json:"source_id"`
+	UserID   string `json:"user_id"`
+}
+
+func (q *Queries) TaskDeliveryGrant(ctx context.Context, arg TaskDeliveryGrantParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, taskDeliveryGrant, arg.SourceID, arg.UserID)
+	var grant string
+	err := row.Scan(&grant)
+	return grant, err
+}
+
 const taskDeliverySession = `-- name: TaskDeliverySession :one
 SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.user_id FROM task_sessions s JOIN tasks t ON t.id = s.task_id
 JOIN sessions c ON c.id = s.session_id AND c.user_id = t.user_id
 WHERE s.task_id = ?1 AND c.bot_id = ?2 AND c.parent_id IS NULL
+  AND (CAST(?3 AS INTEGER) = 0 OR c.channel_key LIKE 'chat:%')
   AND NOT EXISTS (
       SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id
       WHERE fork.session_id = c.id AND fork.session_sender_id IS NOT NULL
@@ -641,13 +771,15 @@ LIMIT 1
 `
 
 type TaskDeliverySessionParams struct {
-	TaskID string `json:"task_id"`
-	BotID  string `json:"bot_id"`
+	TaskID          string `json:"task_id"`
+	BotID           string `json:"bot_id"`
+	AccountDelivery int64  `json:"account_delivery"`
 }
 
 // The earliest linked top-level Session of the current Assignee Bot.
+// Account delivery can only use a dedicated chat Session.
 func (q *Queries) TaskDeliverySession(ctx context.Context, arg TaskDeliverySessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, taskDeliverySession, arg.TaskID, arg.BotID)
+	row := q.db.QueryRowContext(ctx, taskDeliverySession, arg.TaskID, arg.BotID, arg.AccountDelivery)
 	var i Session
 	err := row.Scan(
 		&i.ID,

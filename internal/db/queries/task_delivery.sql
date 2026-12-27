@@ -19,6 +19,36 @@ UPDATE tasks SET responsible_session_id = @session_id, attention_reason = '',
 WHERE id = @id AND responsible_session_id IS NULL AND status = 'in_progress'
 RETURNING *;
 
+-- name: SetTaskDeliveryGrant :exec
+INSERT INTO task_delivery_grants(task_id, user_id, generation, grant)
+VALUES (@task_id, @user_id, @generation, @grant)
+ON CONFLICT(task_id) DO UPDATE SET generation = excluded.generation, grant = excluded.grant;
+
+-- name: TaskDeliveryGrant :one
+SELECT g.grant
+FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+JOIN task_delivery_grants g ON g.task_id = t.id AND g.user_id = t.user_id AND g.generation = i.generation
+WHERE i.submission_id = @source_id AND i.user_id = @user_id;
+
+-- name: StoredTaskRuntime :one
+SELECT runtime_id FROM bot_workspaces WHERE user_id = @user_id AND bot_id = @bot_id;
+
+-- name: AccountTranscriptSession :one
+SELECT s.* FROM sessions s
+WHERE s.id = @session_id AND s.user_id = @user_id AND s.bot_id = @bot_id
+  AND (s.channel_key = 'main' OR EXISTS (
+    SELECT 1 FROM task_sessions link
+    JOIN task_delivery_grants g ON g.task_id = link.task_id AND g.user_id = link.user_id
+    WHERE link.session_id = s.id AND link.user_id = s.user_id
+  ));
+
+-- name: ListAccountTaskStopPendingSessions :many
+SELECT s.id FROM sessions s WHERE s.abort_pending != 0 AND EXISTS (
+    SELECT 1 FROM task_sessions link
+    JOIN task_delivery_grants g ON g.task_id = link.task_id AND g.user_id = link.user_id
+    WHERE link.session_id = s.id AND link.user_id = s.user_id
+);
+
 -- name: SessionDeliveryTask :one
 -- Delivery starts at the responsible Session or a managed fork in this generation.
 -- A fork's first bound receipt keeps that scope after the receipt settles.
@@ -49,9 +79,11 @@ SELECT EXISTS (
 
 -- name: TaskDeliverySession :one
 -- The earliest linked top-level Session of the current Assignee Bot.
+-- Account delivery can only use a dedicated chat Session.
 SELECT c.* FROM task_sessions s JOIN tasks t ON t.id = s.task_id
 JOIN sessions c ON c.id = s.session_id AND c.user_id = t.user_id
 WHERE s.task_id = @task_id AND c.bot_id = @bot_id AND c.parent_id IS NULL
+  AND (CAST(@account_delivery AS INTEGER) = 0 OR c.channel_key LIKE 'chat:%')
   AND NOT EXISTS (
       SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id
       WHERE fork.session_id = c.id AND fork.session_sender_id IS NOT NULL

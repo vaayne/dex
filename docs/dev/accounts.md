@@ -128,21 +128,24 @@ Each user has one Engine with a separate catalog and Memory repository.
 The original account uses the original data directory and Bot IDs.
 Other accounts use `users/<user-id>` below that directory. The Engine
 opens `agents/<runtime-id>/state.sqlite` and `agents/<runtime-id>/workspace/uploads`
-relative to the account directory. The account chat engine installs Memory
-tools, Prompt tools, and a reader for uploaded files. HTTP and chat access
+relative to the account directory. The account chat engine installs Memory,
+Prompt and Task tools, and a reader for uploaded files. HTTP and chat access
 the same personal Prompt library through the settings service. The Prompt
 transaction checks the grants of the original input and the model that
-issued the call. Task tools still require an account-aware delivery worker.
-The Web client uses the same Bot ID for all users. The server resolves each
-runtime ID from the signed-in user.
+issued the call. The Web client uses the same Bot ID for all users. The
+server resolves each runtime ID from the signed-in user.
 
-The shared Task service scopes list and lookup by user before it reads
-entries or changes a Task. When installed, Task tools use the initiating
-Session's user.
-The database requires Tasks, linked Sessions and input receipts to have
-the same user. The operation key is unique per user, so a replay cannot
-return another user's result. The preview API still limits Task creation
-to ready records. Full account Task delivery is pending.
+The Task service scopes each list, lookup and change to the user. Task
+tools use the initiating Session's user. The database requires Tasks,
+linked Sessions and input receipts to have the same user. The operation
+key is unique per user.
+
+When a Task starts, the service creates its Delivery Session and saves
+its Bot and Provider grants in the same transaction. The receipt worker
+runs the Session in that user's Engine. Task tools check the saved grant
+before a change. The worker checks it again before it saves the outcome.
+A replacement grant does not authorize an old delivery. The user can read
+the Delivery Session transcript and post guidance to the Task Timeline.
 
 A Submission inherits its user from its Session. The database requires
 parent inputs, sender Sessions and child results to belong to that user.

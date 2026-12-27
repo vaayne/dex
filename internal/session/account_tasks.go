@@ -1,0 +1,139 @@
+package session
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"time"
+
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	tasksvc "github.com/vaayne/dex/internal/task"
+)
+
+// AccountTaskExecution binds the receipt worker to an account's native engine.
+type AccountTaskExecution struct {
+	Check  func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
+	Submit func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
+	Stop   func(context.Context, sqlc.Session) error
+	Denied error
+}
+
+func (s *Service) ConfigureAccountTasks(execution AccountTaskExecution) {
+	s.accountTasks = &execution
+}
+
+func (s *Service) admitAccountTask(parent context.Context, pending sqlc.ListPendingSubmissionsRow) error {
+	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+	defer cancel()
+	current, err := pendingInput(ctx, s.q, pending.ID)
+	if errors.Is(err, errInputSettled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	conv, err := s.q.GetSession(ctx, current.SessionID)
+	if err != nil {
+		return err
+	}
+	if conv.AbortPending != 0 {
+		return errStopPending
+	}
+	active, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: current.ID, SessionID: conv.ID})
+	if err != nil {
+		return s.accountTaskAdmissionError(parent, current.ID, err)
+	}
+	if current.Source != db.SourceTask || active.UserID != conv.UserID || active.ResponsibleSessionID.Int64 != conv.ID {
+		return s.accountTaskAdmissionError(parent, current.ID, s.accountTasks.Denied)
+	}
+	_, err = s.accountTasks.Check(ctx, s.q, conv, current.ID)
+	if err != nil {
+		return s.accountTaskAdmissionError(parent, current.ID, err)
+	}
+	taskContext, err := tasksvc.DecisionContext(ctx, s.q, active)
+	if err != nil {
+		return err
+	}
+	input := engine.Input{
+		RequestID: current.ID, Content: current.Content, Kind: nativeKind(current.Source), WhenBusy: current.WhenBusy,
+		Source: "dex:" + conv.BotID + "/task/" + active.ID, TaskDelivery: true, TaskContext: taskContext,
+		ModelSuffix: systemTurnSuffix,
+	}
+	if current.AdmittedAt.Valid {
+		if err := json.Unmarshal([]byte(current.Attachments), &input.Attachments); err != nil {
+			return err
+		}
+	} else {
+		_, _, files, err := s.taskWakeSnapshot(ctx, s.q, current)
+		if err != nil {
+			return err
+		}
+		input.Attachments = files
+	}
+	input.BeforeAdmission = func(ctx context.Context) error {
+		if _, err := s.accountTasks.Check(ctx, s.q, conv, current.ID); err != nil {
+			return err
+		}
+		return checkAdmission(ctx, s.q, current.ID)
+	}
+	input.RefreshContent = func(ctx context.Context) (string, error) {
+		return s.freezeTaskWake(ctx, current.ID, input.Attachments)
+	}
+	sub, err := s.accountTasks.Submit(ctx, conv, input)
+	if err != nil {
+		return s.accountTaskAdmissionError(parent, current.ID, err)
+	}
+	if err := s.markAdmitted(ctx, current.ID); err != nil {
+		return err
+	}
+	s.activityChanged()
+	s.signal(conv.ID)
+	s.waitForNative(conv.ID, current.ID, sub)
+	return nil
+}
+
+func (s *Service) accountTaskAdmissionError(ctx context.Context, id string, err error) error {
+	if errors.Is(err, errInputSettled) {
+		return nil
+	}
+	if errors.Is(err, s.accountTasks.Denied) || errors.Is(err, sql.ErrNoRows) {
+		return s.settle(ctx, id, engine.Outcome{Status: "unanswered", Reason: s.accountTasks.Denied.Error()})
+	}
+	return s.admissionError(ctx, id, err)
+}
+
+func (s *Service) reconcileAccountTaskStop(ctx context.Context, id int64) error {
+	conv, err := s.q.GetSession(ctx, id)
+	if err != nil || conv.AbortPending == 0 {
+		return err
+	}
+	if conv.ExecutionID.Valid {
+		if err := s.accountTasks.Stop(ctx, conv); err != nil && !errors.Is(err, engine.ErrNotFound) {
+			return err
+		}
+	}
+	return s.q.FinishExecutionAbort(ctx, id)
+}
+
+func (s *Service) authorizeAccountTaskOutcome(ctx context.Context, q *sqlc.Queries, id string, event engine.Outcome) (engine.Outcome, error) {
+	if event.Status == "unanswered" && event.Reason == s.accountTasks.Denied.Error() {
+		return event, nil
+	}
+	current, err := q.GetSubmission(ctx, id)
+	if err != nil || current.Status != "pending" {
+		return event, err
+	}
+	conv, err := q.GetSession(ctx, current.SessionID)
+	if err != nil {
+		return event, err
+	}
+	if _, err := s.accountTasks.Check(ctx, q, conv, id); errors.Is(err, s.accountTasks.Denied) {
+		return engine.Outcome{Status: "unanswered", Reason: s.accountTasks.Denied.Error()}, nil
+	} else if err != nil {
+		return event, err
+	}
+	return event, nil
+}

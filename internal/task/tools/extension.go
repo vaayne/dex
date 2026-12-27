@@ -144,26 +144,39 @@ func readTool(handlers TaskTools) engine.ContextJSONTool {
 }
 
 func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durable.Extension {
+	return taskExtension(handlers, func(tool engine.ContextJSONTool, readOnly bool) *durable.ToolRegistration {
+		return tool.CLINative(botID, cli, readOnly)
+	})
+}
+
+// AccountTaskExtension binds Task tools to each native call's persisted grants.
+func AccountTaskExtension(runtimeID string, handlers TaskTools) *durable.Extension {
+	return taskExtension(handlers, func(tool engine.ContextJSONTool, _ bool) *durable.ToolRegistration {
+		return tool.AccountNative(runtimeID)
+	})
+}
+
+func taskExtension(handlers TaskTools, bind func(engine.ContextJSONTool, bool) *durable.ToolRegistration) *durable.Extension {
 	str := map[string]any{"type": "string", "minLength": 1}
 	id := taskIDSchema()
 	enum := taskEnum
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
 	tools := []*durable.ToolRegistration{
-		readTool(handlers).CLINative(botID, cli, false),
-		engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact on any Task. Posts from the assignee Main on user, wake, or child input steer active delivery and return in_review to in_progress. On those inputs, use answersQuestionId from task_read to answer an ordinary question.",
-			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post).CLINative(botID, cli, false),
+		bind(readTool(handlers), false),
+		bind(engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact on any Task. Posts from the assignee Main on user, wake, or child input steer active delivery and return in_review to in_progress. On those inputs, use answersQuestionId from task_read to answer an ordinary question.",
+			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post), false),
 	}
 	tools = append(tools,
-		engine.NewContextJSONTool("task_list", "List up to 50 Tasks across Bots, newest update first. The default status filter is open. Set assigneeBotId to filter by Bot.",
-			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...), "assigneeBotId": str}), handlers.List != nil, handlers.List).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("task_new", "Create a Task. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle.",
-			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...), "assigneeBotId": str}), handlers.New != nil, handlers.New).CLINative(botID, cli, false),
-		engine.NewContextJSONTool("task_update", "Update any Task title, assigneeBotId, or status. Set in_progress to start delivery, ready to leave it idle, or cancelled to cancel it. Only the assignee Main can set done. Only the current delivery Session on an input bound to the current Task generation can set in_review. Supply verified evidence in result after all blockers and other live work clear. Submit done and in_review separately from title or assignee changes.",
+		bind(engine.NewContextJSONTool("task_list", "List up to 50 Tasks across Bots, newest update first. The default status filter is open. Set assigneeBotId to filter by Bot.",
+			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...), "assigneeBotId": str}), handlers.List != nil, handlers.List), true),
+		bind(engine.NewContextJSONTool("task_new", "Create a Task. The assignee defaults to this Bot. Set assigneeBotId to assign it to another active Bot. Use status=\"in_progress\" to start delivery under the assignee. Use ready to leave delivery idle.",
+			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...), "assigneeBotId": str}), handlers.New != nil, handlers.New), false),
+		bind(engine.NewContextJSONTool("task_update", "Update any Task title, assigneeBotId, or status. Set in_progress to start delivery, ready to leave it idle, or cancelled to cancel it. Only the assignee Main can set done. Only the current delivery Session on an input bound to the current Task generation can set in_review. Supply verified evidence in result after all blockers and other live work clear. Submit done and in_review separately from title or assignee changes.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id":     id,
 				"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
 				"status": enum(statuses...), "result": str, "assigneeBotId": str,
-			}), handlers.Update != nil, handlers.Update).WithRunInputs().CLINative(botID, cli, false),
+			}), handlers.Update != nil, handlers.Update).WithRunInputs(), false),
 	)
 	return &durable.Extension{Name: "tasks", Tools: tools}
 }

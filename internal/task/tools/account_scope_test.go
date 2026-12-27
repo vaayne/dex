@@ -74,7 +74,7 @@ func TestUserCannotReadOrChangeAnotherUsersTasksFromSharedBot(t *testing.T) {
 	if _, err := service.List(ctx, member, TaskListArgs{}); err == nil {
 		t.Fatal("old shared input retained tool access after revoke")
 	}
-	if detail, err := tasksvc.ForAccount(conn, "member").Detail(ctx, mine.ID); err != nil || detail.Task.UserID != "member" {
+	if detail, err := tasksvc.New(conn, nil).ForUser("member").Detail(ctx, mine.ID); err != nil || detail.Task.UserID != "member" {
 		t.Fatalf("user cannot read personal Task using the application service after revoke: %+v, %v", detail, err)
 	}
 }

@@ -84,7 +84,11 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 		return t, err
 	}
 	// Reuse the earliest linked top-level Session of the current Assignee Bot.
-	conv, err := l.q.TaskDeliverySession(ctx, sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID})
+	search := sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID}
+	if l.authorizeDelivery != nil {
+		search.AccountDelivery = 1
+	}
+	conv, err := l.q.TaskDeliverySession(ctx, search)
 	created := false
 	if errors.Is(err, sql.ErrNoRows) {
 		created = true
@@ -130,6 +134,15 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	}
 	if _, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: t.ID, SessionID: conv.ID, LinkedAt: now}); err != nil {
 		return t, err
+	}
+	if l.authorizeDelivery != nil {
+		grant, err := l.authorizeDelivery(ctx, l.q, conv)
+		if err != nil {
+			return t, err
+		}
+		if err := l.q.SetTaskDeliveryGrant(ctx, sqlc.SetTaskDeliveryGrantParams{TaskID: t.ID, UserID: t.UserID, Generation: t.Generation, Grant: grant}); err != nil {
+			return t, err
+		}
 	}
 	_, err = l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
 	return t, err

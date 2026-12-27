@@ -44,7 +44,7 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			}
 			limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r)
 			return
-		case "POST /api/session/recovery-code", "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}":
+		case "POST /api/session/recovery-code", "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}", "PATCH /api/tasks/{taskKey}", "POST /api/tasks/{taskKey}/entries":
 		case "GET /api/settings/prompts", "POST /api/settings/prompts", "GET /api/settings/prompts/{promptId}", "PUT /api/settings/prompts/{promptId}", "DELETE /api/settings/prompts/{promptId}":
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
 		case "PATCH /api/settings/users/{userId}", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":

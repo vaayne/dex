@@ -164,6 +164,7 @@ type Service struct {
 	resolveSettings func(context.Context, Settings) (Settings, error)
 	background      *background.Manager
 	tasks           *tasksvc.Service
+	accountTasks    *AccountTaskExecution
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
 	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
@@ -245,7 +246,11 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
-	if err := s.reconcileStop(ctx, id); err != nil {
+	stop := s.reconcileStop
+	if s.accountTasks != nil {
+		stop = s.reconcileAccountTaskStop
+	}
+	if err := stop(ctx, id); err != nil {
 		return err
 	}
 	gate := s.sessionGate(id)
@@ -255,6 +260,9 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 		return err
 	}
 	for _, p := range pending {
+		if s.accountTasks != nil && p.Source != db.SourceTask {
+			continue
+		}
 		if blocked && p.WhenBusy != "steer" {
 			continue
 		}
@@ -895,6 +903,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
+	if s.accountTasks != nil {
+		return s.admitAccountTask(parent, p)
+	}
 	ctx, cancel := context.WithTimeout(parent, cmp.Or(s.admissionTimeout, 90*time.Second))
 	defer cancel()
 	startedAt := time.Now()
@@ -1206,22 +1217,26 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 	if trace != nil {
 		trace.InfoContext(ctx, "session input", "phase", "admitted", "native_conversation_id", ref.ID, "native_submission_id", sub.ID, "prior_receipt", p.AdmittedAt.Valid)
 	}
-	if _, loaded := s.waiting.LoadOrStore(p.ID, struct{}{}); loaded {
-		return nil
+	s.waitForNative(p.SessionID, p.ID, sub)
+	return nil
+}
+
+func (s *Service) waitForNative(sessionID int64, requestID string, sub *engine.Submission) {
+	if _, loaded := s.waiting.LoadOrStore(requestID, struct{}{}); loaded {
+		return
 	}
 	started := s.startWorker(func() {
-		err := s.settleNative(p.SessionID, p.ID, sub)
-		s.waiting.Delete(p.ID)
+		err := s.settleNative(sessionID, requestID, sub)
+		s.waiting.Delete(requestID)
 		if err != nil && s.ctx.Err() == nil {
-			receiptTrace(p.SessionID, p.ID).Warn("reconcile execution receipt", "reason", admissionRetryReason(err))
-			s.retrySession(s.ctx, p.SessionID)
+			receiptTrace(sessionID, requestID).Warn("reconcile execution receipt", "reason", admissionRetryReason(err))
+			s.retrySession(s.ctx, sessionID)
 		}
 	})
 	if !started {
-		receiptTrace(p.SessionID, p.ID).Warn("input worker did not start")
-		s.waiting.Delete(p.ID)
+		receiptTrace(sessionID, requestID).Warn("input worker did not start")
+		s.waiting.Delete(requestID)
 	}
-	return nil
 }
 
 var errInputSettled = errors.New("input is no longer pending")

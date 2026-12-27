@@ -15,7 +15,7 @@ import (
 
 func (h *handler) taskRecords(ctx context.Context) *tasksvc.Service {
 	if h.AccountDB != nil {
-		return tasksvc.ForAccount(h.AccountDB, accountID(ctx))
+		return h.Tasks.ForUser(accountID(ctx))
 	}
 	return h.Tasks
 }
@@ -98,7 +98,7 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
-	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
+	row, err := h.taskRecords(ctx).UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
 		Revision:       rev,
 		DeliveryAction: stringValue(b.DeliveryAction),
@@ -114,19 +114,36 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
+	tasks := h.taskRecords(ctx)
 	p := tasksvc.PostEntryParams{Kind: stringValue(b.Kind), Content: deref(b.Content), AnswersQuestionID: b.AnswersQuestionId}
 	if ids := derefSlice(b.Attachments); len(ids) > 0 {
-		assignee, err := h.Tasks.Assignee(ctx, req.TaskKey)
+		assignee, err := tasks.Assignee(ctx, req.TaskKey)
 		if err != nil {
 			return nil, taskError(err)
 		}
-		files, err := resolveAttachments(upload.New(bot.Home(h.DataDir, assignee)), ids)
+		var store *upload.Store
+		if h.AccountDB != nil {
+			if h.AccountChat == nil {
+				return nil, errInvalid
+			}
+			chat, err := h.AccountChat(accountID(ctx))
+			if err != nil {
+				return nil, err
+			}
+			store, err = chat.Uploads(ctx, assignee, true)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			store = upload.New(bot.Home(h.DataDir, assignee))
+		}
+		files, err := resolveAttachments(store, ids)
 		if err != nil {
 			return nil, err
 		}
 		p.EntryAttachments = tasksvc.EntryAttachments{AttachmentBotID: assignee, Attachments: files}
 	}
-	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, p, rev)
+	entry, err := tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, p, rev)
 	if err != nil {
 		return nil, taskError(err)
 	}

@@ -105,8 +105,20 @@ func (h *accountHandler) GetMainSession(ctx context.Context, req api.GetMainSess
 }
 
 func (h *accountHandler) GetSession(ctx context.Context, req api.GetSessionRequestObject) (api.GetSessionResponseObject, error) {
-	view, err := h.main(ctx, req.BotId, req.SessionId)
-	return api.GetSession200JSONResponse(view), err
+	q := sqlc.New(h.AccountDB)
+	s, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: req.SessionId, UserID: accountID(ctx), BotID: req.BotId})
+	if err != nil {
+		return nil, err
+	}
+	if s.ChannelKey == "main" {
+		view, err := h.main(ctx, req.BotId, s.ID)
+		return api.GetSession200JSONResponse(view), err
+	}
+	if _, err := q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: s.UserID, BotID: s.BotID}); err != nil {
+		return nil, err
+	}
+	return api.GetSession200JSONResponse{Id: s.ID, Channel: api.SessionChannelWeb, Title: s.Title,
+		ReadOnly: new(true), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt}, nil
 }
 
 func (h *accountHandler) SetSessionSettings(ctx context.Context, req api.SetSessionSettingsRequestObject) (api.SetSessionSettingsResponseObject, error) {
@@ -182,14 +194,14 @@ func (h *accountHandler) GetSessionHistory(ctx context.Context, req api.GetSessi
 	if limit < 1 || limit > 200 {
 		return nil, errInvalid
 	}
-	if _, err := h.main(ctx, req.BotId, req.SessionId); err != nil {
-		return nil, err
+	if req.SessionId < 1 {
+		return nil, errInvalid
 	}
 	chat, err := h.AccountChat(accountID(ctx))
 	if err != nil {
 		return nil, err
 	}
-	page, err := chat.History(ctx, req.BotId, *req.Params.Before, limit)
+	page, err := chat.SessionHistory(ctx, req.BotId, req.SessionId, *req.Params.Before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -205,8 +217,8 @@ func (h *accountHandler) GetSessionHistory(ctx context.Context, req api.GetSessi
 }
 
 func (h *accountHandler) WatchSession(ctx context.Context, req api.WatchSessionRequestObject) (api.WatchSessionResponseObject, error) {
-	if _, err := h.main(ctx, req.BotId, req.SessionId); err != nil {
-		return nil, err
+	if req.SessionId < 1 {
+		return nil, errInvalid
 	}
 	chat, err := h.AccountChat(accountID(ctx))
 	if err != nil {
@@ -216,7 +228,7 @@ func (h *accountHandler) WatchSession(ctx context.Context, req api.WatchSessionR
 	if !ok {
 		return nil, account.ErrDenied
 	}
-	watch, err := chat.Watch(ctx, req.BotId)
+	watch, err := chat.WatchSession(ctx, req.BotId, req.SessionId)
 	if err != nil {
 		return nil, err
 	}

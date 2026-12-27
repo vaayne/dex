@@ -28,10 +28,16 @@ type Service struct {
 	tasks             *tasksvc.Service
 	channelUserOrigin func(string) bool
 	copyAttachment    func(context.Context, engine.TaskContext, string, string) (string, error)
+	source            func(context.Context, *sqlc.Queries, engine.TaskContext) (sqlc.Session, sqlc.Submission, error)
 }
 
 func New(conn *sql.DB) *Service {
-	return &Service{db: conn, q: sqlc.New(conn), now: time.Now}
+	return &Service{db: conn, q: sqlc.New(conn), now: time.Now, source: session.ToolSource}
+}
+
+// ConfigureSource binds an account tool to its authorized native input.
+func (s *Service) ConfigureSource(source func(context.Context, *sqlc.Queries, engine.TaskContext) (sqlc.Session, sqlc.Submission, error)) {
+	s.source = source
 }
 
 // ConfigureTasks binds Task entry notifications before the tools start.
@@ -59,8 +65,8 @@ func invalid(format string, args ...any) error {
 }
 
 // caller returns the writable conversation and its authenticated source input.
-func caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	conv, source, err := session.ToolSource(ctx, q, c)
+func (s *Service) caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
+	conv, source, err := s.source(ctx, q, c)
 	if err != nil {
 		return conv, source, err
 	}
@@ -97,7 +103,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err := q.LockTaskWriter(ctx); err != nil {
 		return zero, err
 	}
-	conv, source, err := caller(ctx, q, c)
+	conv, source, err := s.caller(ctx, q, c)
 	if err != nil {
 		return zero, err
 	}
@@ -123,7 +129,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err != nil {
 		return zero, err
 	}
-	ledger := tasksvc.NewLedger(q)
+	ledger := s.tasks.Ledger(q)
 	result, err := change(q, ledger, conv, actor, session.ToolInput(source, s.channelUserOrigin), s.now().UnixMilli())
 	if err != nil {
 		return zero, err

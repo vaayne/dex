@@ -23,6 +23,7 @@ import (
 	"github.com/vaayne/dex/internal/channel/telegram"
 	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/event"
 	"github.com/vaayne/dex/internal/host/sysops"
@@ -102,6 +103,12 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 	}
 	if cfg.Settings == nil && cfg.AccountDB != nil {
 		cfg.Settings = settings.New(cfg.AccountDB, nil, nil, nil)
+	}
+	if cfg.Tasks == nil && cfg.AccountDB != nil {
+		cfg.Tasks = tasksvc.New(cfg.AccountDB, nil)
+		cfg.Tasks.SetDeliveryAuthorization(func(context.Context, *sqlc.Queries, sqlc.Session) (string, error) {
+			return "", account.ErrDenied
+		})
 	}
 	mux := http.NewServeMux()
 	h := &handler{Config: cfg, Service: cfg.PluginHost}

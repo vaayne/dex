@@ -645,6 +645,13 @@ type Task struct {
 	UserID               string        `json:"user_id"`
 }
 
+type TaskDeliveryGrant struct {
+	TaskID     string `json:"task_id"`
+	UserID     string `json:"user_id"`
+	Generation int64  `json:"generation"`
+	Grant      string `json:"grant"`
+}
+
 type TaskEntry struct {
 	ID               int64          `json:"id"`
 	TaskID           string         `json:"task_id"`

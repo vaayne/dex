@@ -28,7 +28,7 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	conv, _, err := caller(ctx, q, c)
+	conv, _, err := s.caller(ctx, q, c)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	conv, _, err := caller(ctx, q, c)
+	conv, _, err := s.caller(ctx, q, c)
 	if err != nil {
 		return TaskDetail{}, err
 	}

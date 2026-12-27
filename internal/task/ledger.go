@@ -19,9 +19,10 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
-	q            *sqlc.Queries
-	lastEntryID  int64
-	wakeSessions []int64
+	q                 *sqlc.Queries
+	lastEntryID       int64
+	wakeSessions      []int64
+	authorizeDelivery func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }

@@ -15,6 +15,7 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/settings"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
 	"github.com/vaayne/dex/internal/upload"
 )
 
@@ -28,10 +29,10 @@ type Chat struct {
 }
 
 func OpenChat(conn *sql.DB, root, user string) (*Chat, error) {
-	return openChat(conn, root, user, providerHTTP, nil)
+	return openChat(conn, root, user, providerHTTP, nil, nil)
 }
 
-func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service) (*Chat, error) {
+func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, prefs *settings.Service, tasks *tasktools.Service) (*Chat, error) {
 	if !filepath.IsLocal(user) || filepath.Base(user) != user || user == "." {
 		return nil, ErrDenied
 	}
@@ -64,9 +65,13 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			return nil
 		},
 		AccountTools: func(runtime string) []*engine.Extension {
-			return []*engine.Extension{prefs.AccountPromptTools(runtime, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
+			ext := []*engine.Extension{prefs.AccountPromptTools(runtime, func(ctx context.Context, q *sqlc.Queries, call engine.TaskContext) (string, error) {
 				return accountToolUser(ctx, q, user, call)
 			})}
+			if tasks != nil {
+				ext = append(ext, tasktools.AccountTaskExtension(runtime, tasks.Handlers()))
+			}
+			return ext
 		},
 		ChatFallback: func(grant string) engine.ModelRef {
 			var auth chatAuthorization
@@ -85,12 +90,16 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 func (c *Chat) Close(ctx context.Context) error { return c.bots.Close(ctx) }
 
 func (c *Chat) History(ctx context.Context, bot string, before int64, limit int) (engine.History, error) {
+	return c.SessionHistory(ctx, bot, 0, before, limit)
+}
+
+func (c *Chat) SessionHistory(ctx context.Context, bot string, sessionID, before int64, limit int) (engine.History, error) {
 	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
 	if err != nil {
 		return engine.History{}, err
 	}
-	s, err := c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !s.ExecutionID.Valid {
+	s, err := c.readSession(ctx, bot, sessionID)
+	if errors.Is(err, sql.ErrNoRows) && sessionID == 0 || err == nil && !s.ExecutionID.Valid {
 		return engine.History{Items: []engine.Item{}}, nil
 	}
 	if err != nil {
@@ -120,26 +129,68 @@ func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call eng
 	if s.UserID != user || s.ChannelKey != "main" || s.AbortPending != 0 {
 		return "", ErrDenied
 	}
+	return user, authorizeChatModel(ctx, q, user, call.BotID, call.AccountModel, call.AccountGrant)
+}
+
+func authorizeChatModel(ctx context.Context, q *sqlc.Queries, user, runtime string, model engine.ModelRef, receipt string) error {
 	var grant chatAuthorization
-	if err := json.Unmarshal([]byte(call.AccountGrant), &grant); err != nil {
-		return "", ErrDenied
+	if err := json.Unmarshal([]byte(receipt), &grant); err != nil {
+		return ErrDenied
 	}
-	primary := providerTransport{q: q, user: user, runtimeID: call.BotID, model: grant.Primary.Model, grant: grant.Primary.Version}
+	primary := providerTransport{q: q, user: user, runtimeID: runtime, model: grant.Primary.Model, grant: grant.Primary.Version}
 	source := primary
-	switch call.AccountModel {
+	switch model {
 	case grant.Primary.Model:
 	case grant.Fallback.Model:
 		if grant.Fallback.Version == "" {
-			return "", ErrDenied
+			return ErrDenied
 		}
-		source = providerTransport{q: q, user: user, runtimeID: call.BotID, model: grant.Fallback.Model, grant: grant.Fallback.Version, primary: &primary}
+		source = providerTransport{q: q, user: user, runtimeID: runtime, model: grant.Fallback.Model, grant: grant.Fallback.Version, primary: &primary}
 	default:
+		return ErrDenied
+	}
+	_, err := source.authorize(ctx)
+	return err
+}
+
+func pinChatAuthorization(ctx context.Context, q *sqlc.Queries, user, bot, runtime string, model engine.ModelRef) (string, error) {
+	grant, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: user, RuntimeID: runtime, ProviderID: model.Provider})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (model.ModelID == "" || !slices.Contains(strings.Split(grant.Models, ","), model.ModelID)) {
 		return "", ErrDenied
 	}
-	if _, err := source.authorize(ctx); err != nil {
+	if err != nil {
 		return "", err
 	}
-	return user, nil
+	auth := chatAuthorization{Primary: chatModelGrant{Model: model, Version: grant.GrantVersion + "/" + model.ModelID}}
+	fallback, err := q.ChatBackupModel(ctx, sqlc.ChatBackupModelParams{UserID: user, BotID: bot})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	backup := engine.ModelRef{Provider: fallback.FallbackProvider, ModelID: fallback.FallbackModelID}
+	if backup != model && backup.ModelID != "" {
+		version, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: user, RuntimeID: runtime, ProviderID: backup.Provider})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		if err == nil && slices.Contains(strings.Split(version.Models, ","), backup.ModelID) {
+			auth.Fallback = chatModelGrant{Model: backup, Version: version.GrantVersion + "/" + backup.ModelID}
+		}
+	}
+	receipt, err := json.Marshal(auth)
+	return string(receipt), err
+}
+
+func (c *Chat) configureProviders(ctx context.Context) error {
+	resources, err := c.q.ChatProviders(ctx, c.user)
+	if err != nil {
+		return err
+	}
+	providers := make([]engine.ProviderSettings, 0, len(resources))
+	for _, p := range resources {
+		providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: strings.Split(p.Models, ",")})
+	}
+	_, err = c.bots.Catalog.ConfigureAsync(ctx, providers)
+	return err
 }
 
 func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engine.ModelRef, attachments ...engine.Attachment) (*engine.Submission, error) {
@@ -158,47 +209,11 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 	if b.OwnerID == c.user && model.ModelID == "" && model.Provider == "" {
 		model = engine.ModelRef{Provider: b.ModelProvider, ModelID: b.ModelID}
 	}
-	resources, err := c.q.ChatProviders(ctx, c.user)
+	receipt, err := pinChatAuthorization(ctx, c.q, c.user, bot, runtime, model)
 	if err != nil {
 		return nil, err
 	}
-	var providers []engine.ProviderSettings
-	allowed := false
-	for _, p := range resources {
-		models := strings.Split(p.Models, ",")
-		if p.ID == model.Provider && slices.Contains(models, model.ModelID) {
-			allowed = true
-		}
-		providers = append(providers, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.Api, BaseURL: p.BaseUrl, Models: models})
-	}
-	if !allowed || model.ModelID == "" {
-		return nil, ErrDenied
-	}
-	params := sqlc.HTTPAccountParams{UserID: c.user, RuntimeID: runtime, ProviderID: model.Provider}
-	grant, err := c.q.HTTPAccount(ctx, params)
-	if err != nil {
-		return nil, err
-	}
-	auth := chatAuthorization{Primary: chatModelGrant{Model: model, Version: grant.GrantVersion + "/" + model.ModelID}}
-	fallback, err := c.q.ChatBackupModel(ctx, sqlc.ChatBackupModelParams{UserID: c.user, BotID: b.ID})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	backup := engine.ModelRef{Provider: fallback.FallbackProvider, ModelID: fallback.FallbackModelID}
-	if backup != model && backup.ModelID != "" {
-		version, err := c.q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: c.user, RuntimeID: runtime, ProviderID: backup.Provider})
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		if err == nil && slices.Contains(strings.Split(version.Models, ","), backup.ModelID) {
-			auth.Fallback = chatModelGrant{Model: backup, Version: version.GrantVersion + "/" + backup.ModelID}
-		}
-	}
-	receipt, err := json.Marshal(auth)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = c.bots.Catalog.ConfigureAsync(ctx, providers); err != nil {
+	if err = c.configureProviders(ctx); err != nil {
 		return nil, err
 	}
 	opts := engine.Options{Model: model, Instructions: strings.TrimSpace(b.Instructions + "\n" + b.MainInstructions)}
@@ -210,7 +225,7 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 	if err != nil {
 		return nil, err
 	}
-	return c.bots.Submit(ctx, ref, engine.Input{Options: opts, RequestID: requestID, Content: text, Attachments: attachments, Kind: "message", Origin: "web", Source: "dex:" + runtime + "/main", ChatGrant: string(receipt),
+	return c.bots.Submit(ctx, ref, engine.Input{Options: opts, RequestID: requestID, Content: text, Attachments: attachments, Kind: "message", Origin: "web", Source: "dex:" + runtime + "/main", ChatGrant: receipt,
 		BeforeAdmission: func(ctx context.Context) error {
 			current, err := c.q.ExecutionWorkspace(ctx, scope)
 			if err != nil {
@@ -219,14 +234,7 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 			if current != runtime {
 				return ErrDenied
 			}
-			version, err := c.q.HTTPAccount(ctx, params)
-			if err != nil {
-				return err
-			}
-			if version.GrantVersion != grant.GrantVersion || !slices.Contains(strings.Split(version.Models, ","), model.ModelID) {
-				return ErrDenied
-			}
-			return nil
+			return authorizeChatModel(ctx, c.q, c.user, runtime, model, receipt)
 		}})
 }
 
@@ -238,6 +246,7 @@ type Chats struct {
 	active    map[string]*Chat
 	transport http.RoundTripper
 	prefs     *settings.Service
+	tasks     *tasktools.Service
 }
 
 func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *settings.Service) *Chats {
@@ -246,6 +255,9 @@ func NewChats(db *sql.DB, root string, transport http.RoundTripper, prefs *setti
 	}
 	return &Chats{db: db, root: root, active: make(map[string]*Chat), transport: transport, prefs: prefs}
 }
+
+// SetTaskTools supplies Task tools before the first account engine opens.
+func (c *Chats) SetTaskTools(tasks *tasktools.Service) { c.tasks = tasks }
 
 func (c *Chats) For(user string) (*Chat, error) {
 	c.mu.Lock()
@@ -256,7 +268,7 @@ func (c *Chats) For(user string) (*Chat, error) {
 	if chat := c.active[user]; chat != nil {
 		return chat, nil
 	}
-	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs)
+	chat, err := openChat(c.db, c.root, user, c.transport, c.prefs, c.tasks)
 	if err != nil {
 		return nil, err
 	}
@@ -293,17 +305,24 @@ func (c *Chat) conversation(ctx context.Context, runtime string, s sqlc.Session)
 }
 
 func (c *Chat) Watch(ctx context.Context, bot string) (*engine.Watch, error) {
+	return c.WatchSession(ctx, bot, 0)
+}
+
+func (c *Chat) WatchSession(ctx context.Context, bot string, sessionID int64) (*engine.Watch, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
 	if err != nil {
 		return nil, err
 	}
-	s, err := c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	s, err := c.readSession(ctx, bot, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	if !s.ExecutionID.Valid {
+		if s.ChannelKey != "main" {
+			return nil, nil
+		}
 		if _, err = c.q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: bot}); errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		} else if err != nil {
@@ -315,6 +334,13 @@ func (c *Chat) Watch(ctx context.Context, bot string) (*engine.Watch, error) {
 		return nil, err
 	}
 	return c.bots.Watch(ctx, ref)
+}
+
+func (c *Chat) readSession(ctx context.Context, bot string, id int64) (sqlc.Session, error) {
+	if id == 0 {
+		return c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	}
+	return c.q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: id, UserID: c.user, BotID: bot})
 }
 
 func (c *Chat) Stop(ctx context.Context, bot, target string) error {

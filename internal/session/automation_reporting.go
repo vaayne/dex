@@ -85,7 +85,16 @@ func (s *Service) settleInput(ctx context.Context, id string, event engine.Outco
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	ledger := tasksvc.NewLedger(q)
+	if s.accountTasks != nil {
+		if err := q.LockTaskWriter(ctx); err != nil {
+			return settlement{}, err
+		}
+		event, err = s.authorizeAccountTaskOutcome(ctx, q, id, event)
+		if err != nil {
+			return settlement{}, err
+		}
+	}
+	ledger := s.tasks.Ledger(q)
 	result, err := s.settleIn(ctx, q, ledger, id, event, 0, attachment)
 	if err != nil || result.sessionID == 0 {
 		return settlement{}, err

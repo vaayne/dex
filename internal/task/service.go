@@ -31,12 +31,12 @@ func Content(content string) (string, error) {
 
 // Service stores Tasks in the control database.
 type Service struct {
-	user        string
-	recordsOnly bool
-	db          *sql.DB
-	q           *sqlc.Queries
-	wake        func(sessionID int64)
-	onChange    func()
+	user              string
+	db                *sql.DB
+	q                 *sqlc.Queries
+	wake              func(sessionID int64)
+	onChange          func()
+	authorizeDelivery func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
@@ -44,9 +44,25 @@ func New(conn *sql.DB, wake func(sessionID int64)) *Service {
 	return &Service{user: "owner", db: conn, q: sqlc.New(conn), wake: wake}
 }
 
-// ForAccount exposes private task records without a delivery worker.
-func ForAccount(conn *sql.DB, user string) *Service {
-	return &Service{db: conn, q: sqlc.New(conn), user: user, recordsOnly: true}
+// ForUser binds Task operations to the authenticated user.
+func (s *Service) ForUser(user string) *Service {
+	scoped := *s
+	scoped.user = user
+	return &scoped
+}
+
+// SetDeliveryAuthorization binds the account admission check before serving requests.
+func (s *Service) SetDeliveryAuthorization(check func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)) {
+	s.authorizeDelivery = check
+}
+
+// Ledger binds Task mutations to the service's delivery authorization.
+func (s *Service) Ledger(q *sqlc.Queries) *Ledger {
+	l := NewLedger(q)
+	if s != nil {
+		l.authorizeDelivery = s.authorizeDelivery
+	}
+	return l
 }
 
 // SetOnChange sets a Board invalidation callback. Set it before serving requests.
@@ -77,7 +93,7 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 	if err := q.LockTaskWriter(ctx); err != nil {
 		return err
 	}
-	ledger := NewLedger(q)
+	ledger := s.Ledger(q)
 	if err := change(ledger, time.Now().UnixMilli()); err != nil {
 		return err
 	}
@@ -90,11 +106,6 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 
 func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams) (task sqlc.Task, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
-		if s.recordsOnly {
-			if p.Status != "" && p.Status != StatusReady {
-				return ErrForbidden
-			}
-		}
 		task, err = l.CreateTask(ctx, s.user, actor, source, p, now)
 		return err
 	})

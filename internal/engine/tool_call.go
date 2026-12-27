@@ -19,6 +19,8 @@ type TaskContext struct {
 	SourceRequestID string
 	AccountGrant    string
 	AccountModel    ModelRef
+	AccountOrigin   string
+	AccountSource   string
 	RunInputIDs     []string
 	Key             string
 }
@@ -137,7 +139,11 @@ func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
 // AccountNative binds a tool to the original input's persisted account grant.
 func (t ContextJSONTool) AccountNative(botID string) *durable.ToolRegistration {
 	return t.native(func(ctx context.Context, api durable.ToolExecutionApi) (TaskContext, error) {
-		call, err := sourceContext(ctx, api, botID)
+		resolve := sourceContext
+		if t.withRunInputs {
+			resolve = toolCall
+		}
+		call, err := resolve(ctx, api, botID)
 		if err != nil {
 			return TaskContext{}, err
 		}
@@ -184,6 +190,7 @@ func (t ContextJSONTool) AccountNative(botID string) *durable.ToolRegistration {
 			}
 			call.AccountGrant = m.ChatGrant
 			call.AccountModel = ModelRef{Provider: model.Provider, ModelID: model.Model}
+			call.AccountOrigin, call.AccountSource = m.Origin, m.Source
 			return nil, nil
 		})
 		if err != nil {
