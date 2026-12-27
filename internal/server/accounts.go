@@ -30,6 +30,12 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		limited := small
 		admin := false
 		switch pattern {
+		case "POST /api/claim":
+			if _, err := r.Cookie(sessionCookie); err == nil || r.Header.Get("Authorization") != "" {
+				writeError(w, http.StatusForbidden, "use a signed-out browser to claim an account")
+				return
+			}
+			fallthrough
 		case "POST /api/session":
 			limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r)
 			return
@@ -119,14 +125,28 @@ func (h *handler) CreateUser(ctx context.Context, req api.CreateUserRequestObjec
 	if !ok || req.Body == nil {
 		return api.CreateUser403JSONResponse{}, nil
 	}
-	token, err := account.Create(ctx, h.AccountDB, actor.ID, req.Body.Name, string(req.Body.Role))
+	code, err := account.Create(ctx, h.AccountDB, actor.ID, req.Body.Name, string(req.Body.Role))
 	if errors.Is(err, account.ErrDenied) {
 		return api.CreateUser403JSONResponse{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return api.CreateUser201JSONResponse{Token: token}, nil
+	return api.CreateUser201JSONResponse{ClaimCode: code}, nil
+}
+
+func (h *handler) ClaimAccount(ctx context.Context, req api.ClaimAccountRequestObject) (api.ClaimAccountResponseObject, error) {
+	if h.AccountDB == nil || req.Body == nil {
+		return api.ClaimAccount403JSONResponse{Error: "account claim unavailable"}, nil
+	}
+	token, err := account.Claim(ctx, h.AccountDB, req.Body.ClaimCode)
+	if errors.Is(err, account.ErrDenied) {
+		return api.ClaimAccount403JSONResponse{Error: "invalid or expired claim code"}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.ClaimAccount200JSONResponse{Token: token}, nil
 }
 
 func (h *handler) SetUserGrant(ctx context.Context, req api.SetUserGrantRequestObject) (api.SetUserGrantResponseObject, error) {

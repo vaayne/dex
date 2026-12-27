@@ -193,3 +193,16 @@ WHERE users.id=@user_id AND EXISTS (
 ) AND (role<>'admin' OR disabled_at IS NOT NULL OR EXISTS (
     SELECT 1 FROM users other WHERE other.id<>@user_id AND other.role='admin' AND other.disabled_at IS NULL
 ));
+
+-- name: StoreClaim :execrows
+INSERT INTO account_claims(digest,name,role,issued_by,expires_at)
+SELECT @digest,@name,@role,@actor_id,@expires_at
+WHERE EXISTS (SELECT 1 FROM users WHERE id=@actor_id AND role='admin' AND disabled_at IS NULL)
+AND NOT EXISTS (SELECT 1 FROM users WHERE name=@name)
+ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role,
+    issued_by=excluded.issued_by,expires_at=excluded.expires_at
+WHERE account_claims.expires_at<=@now;
+
+-- name: ConsumeClaim :one
+DELETE FROM account_claims WHERE digest=? AND expires_at>?
+RETURNING name,role,issued_by;

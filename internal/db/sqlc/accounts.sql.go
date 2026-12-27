@@ -272,6 +272,29 @@ func (q *Queries) ChatProviders(ctx context.Context, userID string) ([]ChatProvi
 	return items, nil
 }
 
+const consumeClaim = `-- name: ConsumeClaim :one
+DELETE FROM account_claims WHERE digest=? AND expires_at>?
+RETURNING name,role,issued_by
+`
+
+type ConsumeClaimParams struct {
+	Digest    []byte `json:"digest"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+type ConsumeClaimRow struct {
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+	IssuedBy string `json:"issued_by"`
+}
+
+func (q *Queries) ConsumeClaim(ctx context.Context, arg ConsumeClaimParams) (ConsumeClaimRow, error) {
+	row := q.db.QueryRowContext(ctx, consumeClaim, arg.Digest, arg.ExpiresAt)
+	var i ConsumeClaimRow
+	err := row.Scan(&i.Name, &i.Role, &i.IssuedBy)
+	return i, err
+}
+
 const createAccount = `-- name: CreateAccount :execrows
 INSERT INTO users(id,name,role,default_bot_id,created_at)
 SELECT ?1,?2,?3,?4,?5
@@ -1061,6 +1084,40 @@ type ShareRunnerParams struct {
 
 func (q *Queries) ShareRunner(ctx context.Context, arg ShareRunnerParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, shareRunner, arg.Shareable, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const storeClaim = `-- name: StoreClaim :execrows
+INSERT INTO account_claims(digest,name,role,issued_by,expires_at)
+SELECT ?1,?2,?3,?4,?5
+WHERE EXISTS (SELECT 1 FROM users WHERE id=?4 AND role='admin' AND disabled_at IS NULL)
+AND NOT EXISTS (SELECT 1 FROM users WHERE name=?2)
+ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role,
+    issued_by=excluded.issued_by,expires_at=excluded.expires_at
+WHERE account_claims.expires_at<=?6
+`
+
+type StoreClaimParams struct {
+	Digest    []byte `json:"digest"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	ActorID   string `json:"actor_id"`
+	ExpiresAt int64  `json:"expires_at"`
+	Now       int64  `json:"now"`
+}
+
+func (q *Queries) StoreClaim(ctx context.Context, arg StoreClaimParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, storeClaim,
+		arg.Digest,
+		arg.Name,
+		arg.Role,
+		arg.ActorID,
+		arg.ExpiresAt,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}

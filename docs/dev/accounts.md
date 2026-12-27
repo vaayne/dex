@@ -7,7 +7,32 @@ owner. The transaction preserves the default Bot and prevents a second
 initialization. Tests can then set `app.Config.AccountMode`. This mode starts before
 the host Vault, Plugins, Channels and background services. It exposes
 only the routes in [accountRoutes](../../internal/server/accounts.go).
-All API requests except sign-in need a user token, even on loopback.
+All API requests except sign-in and account claims need a user token,
+even on loopback.
+
+## Account claims
+
+An administrator reserves a new name and role in Settings. The administrator
+sends the one-time code privately to the recipient. In a signed-out browser,
+the recipient selects **Use a claim code** and enters the code within 15
+minutes. The recipient saves the personal token before signing in.
+
+The [claim migration](../../internal/db/migrations/20261227040538_account_claims.sql)
+adds `account_claims`. It stores the code digest, unique name, role, issuer
+and expiry. A claim code cannot authenticate a request. The first browser
+to redeem it receives the token. There is no separate identity check.
+Anyone with an unused code can claim the new account first.
+
+The server consumes the code, verifies the issuer still has administrator
+access, creates the account and personal Bot, and records the token digest
+in one transaction. A failed transaction leaves the code available until
+expiry. After expiry an administrator can issue a new code for that name.
+The server never issues a claim code for an existing account.
+
+Earlier previews gave administrators the initial member tokens. The migration
+revokes those tokens and preserves the offline owner token. Existing preview
+members cannot sign in again with the exposed tokens. This preview has no
+account recovery route.
 
 ## Ownership
 

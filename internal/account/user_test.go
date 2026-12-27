@@ -23,6 +23,13 @@ func TestUserHasPrivateMainAndEventSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = Authenticate(ctx, q, token); !errors.Is(err, ErrDenied) {
+		t.Fatalf("administrator received a usable member credential: %v", err)
+	}
+	token, err = Claim(ctx, conn, token)
+	if err != nil {
+		t.Fatal(err)
+	}
 	u, err := Authenticate(ctx, q, token)
 	if err != nil || u.Role != "user" || u.DefaultBotID == "default" {
 		t.Fatalf("personal account: %v %v", u, err)
@@ -57,5 +64,65 @@ func TestUserHasPrivateMainAndEventSessions(t *testing.T) {
 	}
 	if _, err = Authenticate(ctx, q, token); !errors.Is(err, ErrDenied) {
 		t.Fatalf("disabled account: %v", err)
+	}
+}
+
+func TestUserClaimsAccountOnlyOnce(t *testing.T) {
+	t.Parallel()
+	ctx, path := t.Context(), filepath.Join(t.TempDir(), "control.sqlite")
+	conn, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	other, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	create := func() string {
+		t.Helper()
+		code, err := Create(ctx, conn, "owner", "Member", "user")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+	expired := create()
+	if _, err = conn.ExecContext(ctx, "UPDATE account_claims SET expires_at=0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Claim(ctx, conn, expired); !errors.Is(err, ErrDenied) {
+		t.Fatalf("expired claim: %v", err)
+	}
+	code := create()
+	if _, err = Claim(ctx, conn, expired); !errors.Is(err, ErrDenied) {
+		t.Fatalf("replaced claim: %v", err)
+	}
+	type result struct {
+		token string
+		err   error
+	}
+	start, done := make(chan struct{}), make(chan result, 2)
+	for _, c := range []*sql.DB{conn, other} {
+		go func() {
+			<-start
+			token, err := Claim(ctx, c, code)
+			done <- result{token, err}
+		}()
+	}
+	close(start)
+	winner, loser := <-done, <-done
+	if winner.err != nil {
+		winner, loser = loser, winner
+	}
+	if winner.err != nil || !errors.Is(loser.err, ErrDenied) || loser.token != "" {
+		t.Fatalf("concurrent claim: %v, %v", winner.err, loser.err)
+	}
+	if _, err = Authenticate(ctx, sqlc.New(conn), winner.token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Create(ctx, conn, "owner", "Member", "user"); !errors.Is(err, ErrDenied) {
+		t.Fatalf("issued code for existing user: %v", err)
 	}
 }

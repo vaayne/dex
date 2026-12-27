@@ -13,20 +13,51 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
-// Create returns the initial token once, after the personal Bot and audit record commit.
+// Create reserves the name. Only the claimant receives an account credential.
 func Create(ctx context.Context, conn *sql.DB, actor, name, role string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 128 || (role != "admin" && role != "user") {
 		return "", ErrDenied
 	}
+	code := rand.Text()
+	digest := sha256.Sum256([]byte(code))
+	now := time.Now()
+	n, err := sqlc.New(conn).StoreClaim(ctx, sqlc.StoreClaimParams{
+		Digest: digest[:], Name: name, Role: role, ActorID: actor,
+		Now: now.UnixMilli(), ExpiresAt: now.Add(15 * time.Minute).UnixMilli(),
+	})
+	if err != nil {
+		return "", err
+	}
+	if n != 1 {
+		return "", ErrDenied
+	}
+	return code, nil
+}
+
+// Claim commits code consumption, account creation and token issuance together.
+func Claim(ctx context.Context, conn *sql.DB, code string) (string, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlc.New(tx)
-	id, bot := uuid.NewV7().String(), uuid.NewV7().String()
+	// Check expiry after waiting for any other writer.
+	if err = q.LockOperations(ctx); err != nil {
+		return "", err
+	}
 	now := time.Now().UnixMilli()
+	digest := sha256.Sum256([]byte(code))
+	claim, err := q.ConsumeClaim(ctx, sqlc.ConsumeClaimParams{Digest: digest[:], ExpiresAt: now})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrDenied
+	}
+	if err != nil {
+		return "", err
+	}
+	actor, name, role := claim.IssuedBy, claim.Name, claim.Role
+	id, bot := uuid.NewV7().String(), uuid.NewV7().String()
 	n, err := q.CreateAccount(ctx, sqlc.CreateAccountParams{ID: id, Name: name, Role: role, BotID: bot, Now: now, ActorID: actor})
 	if err != nil {
 		return "", err

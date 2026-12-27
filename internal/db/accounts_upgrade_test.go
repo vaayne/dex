@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -75,5 +76,40 @@ func TestUserKeepsOriginalWorkspaceAndLastAdmin(t *testing.T) {
 	}
 	if allowed, err := q.LegacyAccessAllowed(ctx); err != nil || allowed.Bool {
 		t.Fatalf("legacy access after rejected downgrade: %v %v", allowed, err)
+	}
+}
+
+func TestUserUpgradeRetiresTokensSeenByAdministrators(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	p, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.UpTo(ctx, 20261227034824); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.ExecContext(ctx, `INSERT INTO users(id,name,role,default_bot_id,created_at) VALUES('m','Member','user','private',1);
+		INSERT INTO user_tokens(digest,user_id,created_at) VALUES(zeroblob(32),'owner',1),(randomblob(32),'m',2)`); err != nil {
+		t.Fatal(err)
+	}
+	var member []byte
+	if err = conn.QueryRowContext(ctx, "SELECT digest FROM user_tokens WHERE user_id='m'").Scan(&member); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	q := sqlc.New(conn)
+	if _, err = q.AuthenticateUser(ctx, member); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("exposed token accepted: %v", err)
+	}
+	if owner, err := q.AuthenticateUser(ctx, make([]byte, 32)); err != nil || owner.ID != "owner" {
+		t.Fatalf("offline owner lost access: %v", err)
 	}
 }

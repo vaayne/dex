@@ -5,7 +5,7 @@ info:
   description: >
     The HTTP API of dex control. The web UI and local CLI use it. On a loopback
     host without DEX_TOKEN the API has no authentication. Otherwise every
-    operation except POST /api/session and public Event webhook intake needs the access token, as a Bearer
+    operation except POST /api/session, POST /api/claim and public Event webhook intake needs the access token, as a Bearer
     token or as the session cookie. The API refuses cross-site writes.
     Times are Unix milliseconds.
     Bot resources require /api/bots/{botId}, including the default bot.
@@ -80,7 +80,7 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: createUser
-      summary: Create a user with a personal Bot
+      summary: Issue a single-use account claim code
       requestBody:
         required: true
         content:
@@ -93,14 +93,14 @@ paths:
                 role: { type: string, enum: [admin, user] }
       responses:
         "201":
-          description: Initial access token shown once
+          description: Claim code valid for 15 minutes
           content:
             application/json:
               schema:
                 type: object
-                required: [token]
+                required: [claimCode]
                 properties:
-                  token: { type: string }
+                  claimCode: { type: string }
         "403":
           $ref: "#/components/responses/Error"
   /api/settings/users/{userId}:
@@ -446,6 +446,33 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /api/claim:
+    post:
+      operationId: claimAccount
+      summary: Exchange an unused claim code for a personal access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [claimCode]
+              properties:
+                claimCode: { type: string }
+      responses:
+        "200":
+          description: Access token for the claimant only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/session:
     post:
       operationId: createSession

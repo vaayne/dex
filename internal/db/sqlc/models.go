@@ -13,6 +13,14 @@ type AccessToken struct {
 	Token string `json:"token"`
 }
 
+type AccountClaim struct {
+	Digest    []byte `json:"digest"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	IssuedBy  string `json:"issued_by"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
 type AuditEvent struct {
 	ID         int64  `json:"id"`
 	ActorID    string `json:"actor_id"`

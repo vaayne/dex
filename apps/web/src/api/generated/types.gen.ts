@@ -3022,10 +3022,10 @@ export type CreateUserError = CreateUserErrors[keyof CreateUserErrors];
 
 export type CreateUserResponses = {
     /**
-     * Initial access token shown once
+     * Claim code valid for 15 minutes
      */
     201: {
-        token: string;
+        claimCode: string;
     };
 };
 
@@ -3595,6 +3595,39 @@ export type DismissAutomationResultResponses = {
 };
 
 export type DismissAutomationResultResponse = DismissAutomationResultResponses[keyof DismissAutomationResultResponses];
+
+export type ClaimAccountData = {
+    body: {
+        claimCode: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/claim';
+};
+
+export type ClaimAccountErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ClaimAccountError = ClaimAccountErrors[keyof ClaimAccountErrors];
+
+export type ClaimAccountResponses = {
+    /**
+     * Access token for the claimant only
+     */
+    200: {
+        token: string;
+    };
+};
+
+export type ClaimAccountResponse = ClaimAccountResponses[keyof ClaimAccountResponses];
 
 export type CreateSessionData = {
     body: NewSession;

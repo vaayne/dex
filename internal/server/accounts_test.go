@@ -41,7 +41,9 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
 		req.Header.Set("Content-Type", "application/json")
 		res, err := srv.Client().Do(req)
 		if err != nil {
@@ -62,10 +64,24 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call(admin, http.MethodPost, "/api/system/backup", "", http.StatusForbidden, nil)
 	call(admin, http.MethodPatch, path+"/owner", `{"role":"user"}`, http.StatusForbidden, nil)
 	call(admin, http.MethodPatch, path+"/owner", `{"disabled":true}`, http.StatusForbidden, nil)
+	var invite struct {
+		ClaimCode string `json:"claimCode"`
+		Token     string `json:"token"`
+	}
 	var created struct {
 		Token string `json:"token"`
 	}
-	call(admin, http.MethodPost, path, `{"name":"Member","role":"user"}`, http.StatusCreated, &created)
+	call(admin, http.MethodPost, path, `{"name":"Member","role":"user"}`, http.StatusCreated, &invite)
+	if invite.ClaimCode == "" || invite.Token != "" {
+		t.Fatal("expected a claim code only")
+	}
+	call(invite.ClaimCode, http.MethodGet, "/api/bots", "", http.StatusUnauthorized, nil)
+	call("", http.MethodPost, "/api/session", `{"token":"`+invite.ClaimCode+`"}`, http.StatusUnauthorized, nil)
+	claim := `{"claimCode":"` + invite.ClaimCode + `"}`
+	call(admin, http.MethodPost, "/api/claim", claim, http.StatusForbidden, nil)
+	call("", http.MethodPost, "/api/claim", claim, http.StatusOK, &created)
+	call("", http.MethodPost, "/api/claim", claim, http.StatusForbidden, nil)
+	call(invite.ClaimCode, http.MethodGet, "/api/bots", "", http.StatusUnauthorized, nil)
 	call(created.Token, http.MethodGet, path, "", http.StatusForbidden, nil)
 	member, err := account.Authenticate(ctx, sqlc.New(conn), created.Token)
 	if err != nil {
@@ -166,6 +182,7 @@ func TestUserManagementRejectsLegacyAndNonAdminAccess(t *testing.T) {
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/events", base, shared.Id), "", http.StatusOK, nil)
 	call(admin, http.MethodPatch, fmt.Sprintf("%s%d/settings", base, shared.Id), `{"provider":"another","modelId":"one"}`, http.StatusOK, nil)
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/history?before=100", base, personal.Id), "", http.StatusNotFound, nil)
+	call(invite.ClaimCode, http.MethodGet, fmt.Sprintf("%s%d/history?before=100", base, personal.Id), "", http.StatusUnauthorized, nil)
 	call(admin, http.MethodPut, path+"/grants", strings.Replace(body, "true", "false", 1), http.StatusNoContent, nil)
 	call(admin, http.MethodGet, fmt.Sprintf("%s%d/history?before=100", base, shared.Id), "", http.StatusOK, nil)
 	call(admin, http.MethodPost, fmt.Sprintf("%s%d/messages", base, shared.Id), `{"text":"after revoke"}`, http.StatusForbidden, nil)

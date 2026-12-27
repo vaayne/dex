@@ -4367,6 +4367,11 @@ type PutVaultJSONBody struct {
 	Value *string          `json:"value,omitempty"`
 }
 
+// ClaimAccountJSONBody defines body for ClaimAccount for application/json ContentType.
+type ClaimAccountJSONBody struct {
+	ClaimCode string `json:"claimCode"`
+}
+
 // ListDirectoriesParams defines parameters for ListDirectories.
 type ListDirectoriesParams struct {
 	Path  *string `form:"path,omitempty" json:"path,omitempty"`
@@ -4672,6 +4677,9 @@ type CreateUploadMultipartRequestBody CreateUploadMultipartBody
 
 // PutVaultJSONRequestBody defines body for PutVault for application/json ContentType.
 type PutVaultJSONRequestBody PutVaultJSONBody
+
+// ClaimAccountJSONRequestBody defines body for ClaimAccount for application/json ContentType.
+type ClaimAccountJSONRequestBody ClaimAccountJSONBody
 
 // AttachHeldEventJSONRequestBody defines body for AttachHeldEvent for application/json ContentType.
 type AttachHeldEventJSONRequestBody AttachHeldEventJSONBody
@@ -5756,6 +5764,9 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId}/vault)
 	PutVault(w http.ResponseWriter, r *http.Request, botId string)
+	// ClaimAccount Exchange an unused claim code for a personal access token
+	// (POST /api/claim)
+	ClaimAccount(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/directories)
 	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
@@ -6002,7 +6013,7 @@ type ServerInterface interface {
 	// ListUsers List accounts and resource grants for administrators
 	// (GET /api/settings/users)
 	ListUsers(w http.ResponseWriter, r *http.Request)
-	// CreateUser Create a user with a personal Bot
+	// CreateUser Issue a single-use account claim code
 	// (POST /api/settings/users)
 	CreateUser(w http.ResponseWriter, r *http.Request)
 	// SetUserGrant Grant or revoke access to a resource
@@ -9070,6 +9081,20 @@ func (siw *ServerInterfaceWrapper) PutVault(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ClaimAccount operation middleware
+func (siw *ServerInterfaceWrapper) ClaimAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListDirectories operation middleware
 func (siw *ServerInterfaceWrapper) ListDirectories(w http.ResponseWriter, r *http.Request) {
 
@@ -11601,6 +11626,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/events/held/{eventId}/dismiss", wrapper.DismissHeldEvent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/results/{runId}/read", wrapper.ReadAutomationResult)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/results/{runId}/dismiss", wrapper.DismissAutomationResult)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/claim", wrapper.ClaimAccount)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session", wrapper.CreateSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/health", wrapper.GetHealth)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/maintenance", wrapper.ReleaseMaintenance)
@@ -17471,6 +17497,61 @@ func (response PutVaultdefaultJSONResponse) VisitPutVaultResponse(w http.Respons
 	return err
 }
 
+type ClaimAccountRequestObject struct {
+	Body *ClaimAccountJSONRequestBody
+}
+
+type ClaimAccountResponseObject interface {
+	VisitClaimAccountResponse(w http.ResponseWriter) error
+}
+
+type ClaimAccount200JSONResponse struct {
+	Token string `json:"token"`
+}
+
+func (response ClaimAccount200JSONResponse) VisitClaimAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimAccount403JSONResponse struct{ ErrorJSONResponse }
+
+func (response ClaimAccount403JSONResponse) VisitClaimAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimAccountdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ClaimAccountdefaultJSONResponse) VisitClaimAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListDirectoriesRequestObject struct {
 	Params ListDirectoriesParams
 }
@@ -21349,7 +21430,7 @@ type CreateUserResponseObject interface {
 }
 
 type CreateUser201JSONResponse struct {
-	Token string `json:"token"`
+	ClaimCode string `json:"claimCode"`
 }
 
 func (response CreateUser201JSONResponse) VisitCreateUserResponse(w http.ResponseWriter) error {
@@ -22349,6 +22430,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/bots/{botId}/vault)
 	PutVault(ctx context.Context, request PutVaultRequestObject) (PutVaultResponseObject, error)
+	// ClaimAccount Exchange an unused claim code for a personal access token
+	// (POST /api/claim)
+	ClaimAccount(ctx context.Context, request ClaimAccountRequestObject) (ClaimAccountResponseObject, error)
 
 	// (GET /api/directories)
 	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
@@ -22595,7 +22679,7 @@ type StrictServerInterface interface {
 	// ListUsers List accounts and resource grants for administrators
 	// (GET /api/settings/users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
-	// CreateUser Create a user with a personal Bot
+	// CreateUser Issue a single-use account claim code
 	// (POST /api/settings/users)
 	CreateUser(ctx context.Context, request CreateUserRequestObject) (CreateUserResponseObject, error)
 	// SetUserGrant Grant or revoke access to a resource
@@ -25385,6 +25469,37 @@ func (sh *strictHandler) PutVault(w http.ResponseWriter, r *http.Request, botId 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutVaultResponseObject); ok {
 		if err := validResponse.VisitPutVaultResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ClaimAccount operation middleware
+func (sh *strictHandler) ClaimAccount(w http.ResponseWriter, r *http.Request) {
+	var request ClaimAccountRequestObject
+
+	var body ClaimAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ClaimAccount(ctx, request.(ClaimAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ClaimAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ClaimAccountResponseObject); ok {
+		if err := validResponse.VisitClaimAccountResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

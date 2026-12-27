@@ -24,7 +24,7 @@ export function UsersPage() {
   const [selected, select] = useState("");
   const [name, setName] = useState("");
   const [admin, setAdmin] = useState(false);
-  const [token, setToken] = useState("");
+  const [code, setCode] = useState("");
 
   const update = useMutation({
     ...updateAccountMutation(),
@@ -47,7 +47,7 @@ export function UsersPage() {
         throwOnError: true,
       });
 
-      setToken(data.token);
+      setCode(data.claimCode);
       setName("");
       setAdmin(false);
     },
@@ -161,15 +161,26 @@ export function UsersPage() {
         <>
           <Section title="Add user">
             <Panel>
-              {token ? (
-                <SettingRow first label="Copy this token now" hint="You cannot view the token again.">
+              {code ? (
+                <SettingRow
+                  first
+                  label="Claim code"
+                  hint="Send this code privately. The recipient has 15 minutes to claim the account once on the sign-in page."
+                >
                   <Input
-                    aria-label="Access token"
-                    value={token}
+                    aria-label="Claim code"
+                    value={code}
                     readOnly
                     onFocus={(e) => e.currentTarget.select()}
                   />
-                  <Button onClick={() => setToken("")}>Done</Button>
+                  <Button
+                    onClick={() => {
+                      setCode("");
+                      void list.refetch();
+                    }}
+                  >
+                    Done
+                  </Button>
                 </SettingRow>
               ) : (
                 <>
@@ -190,7 +201,7 @@ export function UsersPage() {
                       disabled={create.isPending || !name.trim()}
                       onClick={() => create.mutate()}
                     >
-                      Create user
+                      Create claim code
                     </Button>
                   </SettingRow>
                 </>
@@ -205,7 +216,7 @@ export function UsersPage() {
                   key={u.id}
                   variant="ghost"
                   className="w-full justify-between"
-                  disabled={!!token}
+                  disabled={!!code}
                   onClick={() => select(u.id)}
                 >
                   <span>{u.name}</span>
