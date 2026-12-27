@@ -28,6 +28,7 @@ type providerTransport struct {
 	model                  engine.ModelRef
 	base                   http.RoundTripper
 	primary                *providerTransport
+	runner                 runnerGrant
 }
 
 // Each provider retry goes through the captured grant in RoundTrip.
@@ -76,6 +77,9 @@ func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 func (t providerTransport) authorize(ctx context.Context) (sqlc.HTTPAccountRow, error) {
+	if err := t.runner.check(ctx, t.q, t.user); err != nil {
+		return sqlc.HTTPAccountRow{}, err
+	}
 	if t.primary != nil {
 		if _, err := t.primary.authorize(ctx); err != nil {
 			return sqlc.HTTPAccountRow{}, err

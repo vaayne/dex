@@ -61,6 +61,11 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 				writeError(w, http.StatusServiceUnavailable, "personal runners unavailable")
 				return
 			}
+		case "PUT /api/bots/{botId}/sessions/{sessionId}/runner", "PUT /api/bots/{botId}/sessions/{sessionId}/project", "POST /api/bots/{botId}/runner/reset":
+			if h.Runners == nil || h.AccountChat == nil {
+				writeError(w, http.StatusServiceUnavailable, "personal runners unavailable")
+				return
+			}
 		case "POST /api/maintenance", "DELETE /api/maintenance",
 			"PUT /api/system/settings", "POST /api/system/check-update", "POST /api/system/upgrade",
 			"POST /api/system/restart", "POST /api/system/cancel", "POST /api/system/backup", "GET /api/system/logs",

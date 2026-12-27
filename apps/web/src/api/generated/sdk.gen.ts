@@ -1686,7 +1686,7 @@ export const listBotRunners = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Kills any persisted E2B sandbox for an idle bot, clears its sandbox ID, and releases open resources so the next turn provisions a fresh sandbox.
+ * Kills any persisted E2B sandbox for an idle bot, clears its sandbox ID, and releases open resources so the next turn provisions a fresh sandbox. In account mode, provisions a fresh default workspace on the signed-in user's Main Session Runner and preserves existing project files.
  *
  */
 export const resetBotRunner = <ThrowOnError extends boolean = false>(options: Options<ResetBotRunnerData, ThrowOnError>): RequestResult<ResetBotRunnerResponses, ResetBotRunnerErrors, ThrowOnError> => (options.client ?? client).post<ResetBotRunnerResponses, ResetBotRunnerErrors, ThrowOnError>({
@@ -1779,7 +1779,7 @@ export const listRecentProjects = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Selects the Runner of a session before its first message. Its command and file tools use that Runner. An empty runnerId follows the bot's default. The selection clears the project directory unless cwd specifies a project on the selected Runner. Specify Local or a registered Machine or Sandbox. An invalid selection returns 400. A started Session returns 409. A read-only Session returns 403.
+ * Selects the Runner of a session before its first message. Its command and file tools use that Runner. An empty runnerId follows the bot's default. The selection clears the project directory unless cwd specifies a project on the selected Runner. Specify Local or a registered Machine or Sandbox. An invalid selection returns 400. A started Session returns 409. A read-only Session returns 403. In account mode, select an explicitly enrolled personal Outbound Machine.
  *
  */
 export const setSessionRunner = <ThrowOnError extends boolean = false>(options: Options<SetSessionRunnerData, ThrowOnError>): RequestResult<SetSessionRunnerResponses, SetSessionRunnerErrors, ThrowOnError> => (options.client ?? client).put<SetSessionRunnerResponses, SetSessionRunnerErrors, ThrowOnError>({
@@ -1797,7 +1797,7 @@ export const setSessionRunner = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Bot workdir or the workspace on a pinned Runner. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
+ * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Bot workdir or the workspace on a pinned Runner. The path must be an existing absolute directory; ~ and ~/ expand to the home directory. In account mode, resolves the path on the Session's personal Outbound Machine.
  *
  */
 export const setSessionProject = <ThrowOnError extends boolean = false>(options: Options<SetSessionProjectData, ThrowOnError>): RequestResult<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError> => (options.client ?? client).put<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError>({

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	runnerenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
@@ -29,7 +30,7 @@ import (
 func TestUserManagesPersonalRunner(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	owner, err := account.Initialize(ctx, dir, confirmTestRecovery)
 	if err != nil {
@@ -66,7 +67,12 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(cache, releaseFile), releaseBody)
-	dex, err := app.Start(ctx, app.Config{AccountMode: true, DataDir: dir, Home: t.TempDir(), Version: version})
+	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, `data: {"id":"runner-chat","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Runner chat complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer model.Close()
+	dex, err := app.Start(ctx, app.Config{AccountMode: true, DataDir: dir, Home: t.TempDir(), Version: version, AccountProviderTransport: model.Client().Transport})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +158,15 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	call(member, "GET", browse+"other-runner", nil, 404)
 	call(member, "GET", browse+"personal", nil, 503)
 	const project = "/fixture/private/runner/project"
+	if _, err := conn.ExecContext(ctx, `INSERT INTO providers (id,name,api,models,base_url,owner_id,created_at,shareable)
+		VALUES ('runner-model','Runner model','openai-completions','test',?,'owner',1,1)`, model.URL); err != nil {
+		t.Fatal(err)
+	}
+	grantModel := func(allow bool) {
+		t.Helper()
+		call(owner, "PUT", "/api/settings/users/grants", map[string]any{"kind": "provider", "resourceId": "runner-model", "userId": users[1], "allow": allow}, 204)
+	}
+	grantModel(true)
 	const machine = "/machine/personal"
 	const ownRunner = runners + "/personal"
 	foreignActions := []string{
@@ -214,6 +229,7 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	token := pair(code)
 	call(code, "POST", machine+"/pair", nil, 401)
 	call(member, "POST", ownRunner+"/pairing", nil, 409)
+	createdWorkspaces := make(chan string, 8)
 	connect := func(token string) *jsonrpc2.Conn {
 		t.Helper()
 		ws, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+machine+"/connect",
@@ -238,12 +254,19 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 				return runnerenv.FileInfo{Path: p.Path, Kind: runnerenv.FileKindDirectory}, nil
 			case outbound.MethodList:
 				return []runnerenv.FileInfo{{Name: "project", Path: project, Kind: runnerenv.FileKindDirectory}}, nil
+			case outbound.MethodMakeDir:
+				var p outbound.MakeDirParams
+				if err := json.Unmarshal(*req.Params, &p); err != nil {
+					return nil, err
+				}
+				createdWorkspaces <- p.Path
+				return nil, nil
 			default:
 				return nil, nil
 			}
 		}))
 		t.Cleanup(func() { _ = rpc.Close() })
-		if err := rpc.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux", Arch: "amd64", Home: "/fixture/private/runner",
+		if err := rpc.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux", Arch: "amd64", Home: "/fixture/private/runner", Workspace: "/fixture/private/runner",
 			Capabilities: []string{outbound.CapResources, outbound.CapDesktopStatus}}); err != nil {
 			t.Fatal("personal Runner fixture did not report readiness")
 		}
@@ -300,13 +323,92 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	for _, foreign := range []string{owner, other} {
 		call(foreign, "GET", sessionPath+"/cli-runtime", nil, 404)
 	}
+	main := call(member, "GET", botPath+"/sessions/main", nil, 200)
+	var mainSession api.Session
+	if err := json.Unmarshal(main, &mainSession); err != nil {
+		t.Fatal(err)
+	}
+	call(member, "PUT", fmt.Sprintf("%s/sessions/%d/settings", botPath, mainSession.Id), map[string]string{"provider": "runner-model", "modelId": "test"}, 200)
+	update := map[string]string{"runnerId": "personal", "cwd": project}
+	call(member, "PUT", sessionPath+"/runner", update, 200)
+	nextWorkspace := func() string {
+		t.Helper()
+		select {
+		case path := <-createdWorkspaces:
+			if !strings.HasPrefix(path, "/fixture/private/account-workspaces/") {
+				t.Fatal("account workspace is outside the personal Runner namespace")
+			}
+			return path
+		case <-ctx.Done():
+			t.Fatal("no account workspace was created")
+			return ""
+		}
+	}
+	originalWorkspace := nextWorkspace()
+	mainRunner := fmt.Sprintf("%s/sessions/%d/runner", botPath, mainSession.Id)
+	call(member, "PUT", mainRunner, map[string]string{"runnerId": "personal"}, 200)
+	call(member, "POST", botPath+"/runner/reset", nil, 200)
+	if originalWorkspace == nextWorkspace() {
+		t.Fatal("reset reused the previous account workspace")
+	}
+	location := project + "/workspace"
+	changeProject := map[string]string{"cwd": location, "expectedRunnerId": "personal", "expectedEffectiveRunnerId": "personal"}
+	call(member, "PUT", sessionPath+"/project", changeProject, 200)
+	var saved api.Session
+	if err := json.Unmarshal(call(member, "GET", sessionPath, nil, 200), &saved); err != nil || saved.RunnerId == nil || *saved.RunnerId != "personal" || saved.Cwd != location {
+		t.Fatal("account Session did not keep its personal Runner and project")
+	}
 	for _, credential := range tokens {
 		call(credential, "PUT", sessionPath+"/runner", map[string]string{"runnerId": "local", "cwd": "/"}, 403)
-		call(credential, "PUT", sessionPath+"/project", map[string]string{"cwd": "/"}, 403)
-		call(credential, "POST", botPath+"/runner/reset", nil, 403)
 		call(credential, "POST", sessionPath+"/cli-tasks/unknown/stop", nil, 403)
 		call(credential, "POST", "/api/cli/mcp", nil, 403)
 	}
+	for _, foreign := range []string{owner, other} {
+		call(foreign, "PUT", sessionPath+"/runner", update, 404)
+		call(foreign, "PUT", sessionPath+"/project", changeProject, 404)
+		main := call(foreign, "GET", botPath+"/sessions/main", nil, 200)
+		if len(main) == 0 {
+			t.Fatal("expected the caller's Main Session")
+		}
+		call(foreign, "POST", botPath+"/runner/reset", nil, 403)
+	}
+	grantModel(false)
+	call(member, "PUT", sessionPath+"/runner", update, 403)
+	call(member, "PUT", sessionPath+"/project", changeProject, 403)
+	call(member, "POST", botPath+"/runner/reset", nil, 403)
+	call(member, "POST", sessionPath+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Revoked Provider"}, 403)
+	grantModel(true)
+	call(member, "POST", sessionPath+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Use my Runner selection"}, 202)
+	const historyRoute = "/history?before=9000000000000"
+	eventually(t, "bound Session reply", func() (bool, any) {
+		body, status := request(member, "GET", sessionPath+historyRoute, nil)
+		return status == 200 && bytes.Contains(body, []byte("Runner chat complete")), status
+	})
+	var shared api.Bot
+	if err := json.Unmarshal(call(owner, "POST", "/api/bots", map[string]string{"name": "Runner grant fixture"}, 201), &shared); err != nil {
+		t.Fatal(err)
+	}
+	call(owner, "PUT", "/api/settings/sharing", map[string]any{"kind": "bot", "id": shared.ID, "shareable": true}, 204)
+	grantShared := func(allow bool) {
+		t.Helper()
+		call(owner, "PUT", "/api/settings/users/grants", map[string]any{"kind": "bot", "resourceId": shared.ID, "userId": users[1], "allow": allow}, 204)
+	}
+	grantShared(true)
+	sharedPath := "/api/bots/" + shared.ID
+	var sharedMain api.Session
+	if err := json.Unmarshal(call(member, "GET", sharedPath+"/sessions/main", nil, 200), &sharedMain); err != nil {
+		t.Fatal(err)
+	}
+	sharedSession := fmt.Sprintf("%s/sessions/%d", sharedPath, sharedMain.Id)
+	call(member, "PUT", sharedSession+"/settings", map[string]string{"provider": "runner-model", "modelId": "test"}, 200)
+	call(member, "PUT", sharedSession+"/runner", update, 200)
+	_ = nextWorkspace()
+	grantShared(false)
+	call(member, "PUT", sharedSession+"/runner", update, 403)
+	call(member, "PUT", sharedSession+"/project", changeProject, 403)
+	call(member, "POST", sharedPath+"/runner/reset", nil, 404)
+	call(member, "POST", sharedSession+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Revoked Bot"}, 403)
+	call(member, "GET", sharedSession+historyRoute, nil, 200)
 	shareBot(users[2], false)
 	call(other, "GET", botPath+"/runners", nil, 404)
 	if body := call(member, "GET", ownRunner+"/resources", nil, 200); !bytes.Contains(body, []byte(`"cores":2`)) {
@@ -341,12 +443,24 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	}
 	call(member, "DELETE", ownRunner+"/pairing", nil, 200)
 	waitClosed(rpc)
+	call(member, "PUT", sessionPath+"/runner", update, 403)
+	call(member, "PUT", sessionPath+"/project", changeProject, 403)
+	call(member, "POST", botPath+"/runner/reset", nil, 403)
+	call(member, "POST", sessionPath+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Revoked Runner"}, 403)
+	var readOnly api.Session
+	if err := json.Unmarshal(call(member, "GET", sessionPath, nil, 200), &readOnly); err != nil || readOnly.ReadOnly == nil || !*readOnly.ReadOnly {
+		t.Fatal("Session with a revoked Runner must be read only")
+	}
+	if body := call(member, "GET", sessionPath+historyRoute, nil, 200); !bytes.Contains(body, []byte("Runner chat complete")) {
+		t.Fatal("revoking a Runner removed the member's history")
+	}
 	call(member, "GET", browse+"personal", nil, 503)
 	call(member, "GET", projectsPath+"personal", nil, 503)
 	assertStale(token)
 	fresh := pair(issue())
 	assertStale(token)
 	freshRPC := connect(fresh)
+	call(member, "POST", sessionPath+"/messages", api.MessageInput{Id: uuid.NewV7().String(), Text: "Old lease after reenrollment"}, 403)
 	call(member, "DELETE", ownRunner, nil, 200)
 	waitClosed(freshRPC)
 	assertStale(fresh)

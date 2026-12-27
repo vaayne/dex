@@ -79,19 +79,25 @@ func (h *accountHandler) main(ctx context.Context, bot string, id int64) (api.Se
 	if s.ID != id {
 		return api.Session{}, sql.ErrNoRows
 	}
+	binding, err := q.AccountSessionRunnerEnrollment(ctx, s.ID)
+	if err != nil {
+		return api.Session{}, err
+	}
 	readOnly := false
 	if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: bot}); errors.Is(err, sql.ErrNoRows) {
 		readOnly = true
 	} else if err != nil {
 		return api.Session{}, err
-	} else if s.ModelID != "" {
+	} else if s.ModelID != "" || binding != "" {
 		restricted, err := h.accountSessionReadOnly(ctx, bot, s.ID)
 		if err != nil {
 			return api.Session{}, err
 		}
 		readOnly = restricted
 	}
-	return api.Session{Id: s.ID, Main: true, Channel: api.SessionChannelWeb, ReadOnly: new(readOnly), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt, Settings: session.Settings{Provider: s.ModelProvider, ModelID: s.ModelID}}, nil
+	out := api.Session{Id: s.ID, Main: true, Channel: api.SessionChannelWeb, ReadOnly: new(readOnly), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt, Settings: session.Settings{Provider: s.ModelProvider, ModelID: s.ModelID}}
+	accountSessionLocation(&out, s, binding, !readOnly && !s.ExecutionID.Valid && !s.ForkedFrom.Valid)
+	return out, nil
 }
 
 func (h *accountHandler) GetMainSession(ctx context.Context, req api.GetMainSessionRequestObject) (api.GetMainSessionResponseObject, error) {
@@ -113,31 +119,48 @@ func (h *accountHandler) GetMainSession(ctx context.Context, req api.GetMainSess
 }
 
 func (h *accountHandler) GetSession(ctx context.Context, req api.GetSessionRequestObject) (api.GetSessionResponseObject, error) {
+	out, err := h.accountSession(ctx, req.BotId, req.SessionId)
+	return api.GetSession200JSONResponse(out), err
+}
+
+func accountSessionLocation(out *api.Session, s sqlc.Session, binding string, editable bool) {
+	out.RunnerEditable = editable
+	if binding != "" {
+		out.RunnerId, out.Cwd = optional(s.RunnerID), s.Cwd
+	} else {
+		out.RunnerId, out.Cwd = nil, ""
+	}
+}
+
+func (h *accountHandler) accountSession(ctx context.Context, bot string, id int64) (api.Session, error) {
 	q := sqlc.New(h.AccountDB)
-	s, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: req.SessionId, UserID: accountID(ctx), BotID: req.BotId})
+	s, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: id, UserID: accountID(ctx), BotID: bot})
 	if err != nil {
-		return nil, err
+		return api.Session{}, err
 	}
 	if s.ChannelKey == "main" {
-		view, err := h.main(ctx, req.BotId, s.ID)
-		return api.GetSession200JSONResponse(view), err
+		return h.main(ctx, bot, s.ID)
 	}
 	if _, err := q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: s.UserID, BotID: s.BotID}); err != nil {
-		return nil, err
+		return api.Session{}, err
 	}
-	readOnly, err := h.accountSessionReadOnly(ctx, req.BotId, s.ID)
+	readOnly, err := h.accountRowReadOnly(ctx, s)
 	if err != nil {
-		return nil, err
+		return api.Session{}, err
 	}
-	view, err := h.Sessions.Get(ctx, req.BotId, s.ID)
+	view, err := h.Sessions.Get(ctx, bot, s.ID)
 	if err != nil {
-		return nil, err
+		return api.Session{}, err
 	}
-	view.Cwd, view.RunnerID, view.RunnerEditable = "", "", false
+	binding, err := q.AccountSessionRunnerEnrollment(ctx, s.ID)
+	if err != nil {
+		return api.Session{}, err
+	}
 	out := sessionView(view)
+	accountSessionLocation(&out, s, binding, !readOnly && view.RunnerEditable)
 	h.sessionActivities(ctx, []sessionActivitySource{{owner: s.BotID, Session: view}})[0].apply(&out)
 	out.ReadOnly = new(readOnly)
-	return api.GetSession200JSONResponse(out), nil
+	return out, nil
 }
 
 func (h *accountHandler) SetSessionSettings(ctx context.Context, req api.SetSessionSettingsRequestObject) (api.SetSessionSettingsResponseObject, error) {

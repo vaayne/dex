@@ -25,7 +25,7 @@ func PinAutomation(ctx context.Context, q *sqlc.Queries, a sqlc.Automation, targ
 	if err != nil {
 		return "", err
 	}
-	return pinChatAuthorization(ctx, q, a.UserID, a.BotID, runtime, model)
+	return pinChatAuthorization(ctx, q, a.UserID, a.BotID, runtime, model, runnerGrant{})
 }
 
 // CheckAutomationRun rejects a run with a missing, withdrawn or replaced grant.

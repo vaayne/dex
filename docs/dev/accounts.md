@@ -143,8 +143,15 @@ The Bot Runner list shows only the signed-in user's personal Outbound
 Machines. Directory and recent project reads require an explicit personal
 Runner ID with a current connection. The project list uses the user's own
 Sessions for that Bot and Runner. These routes never use a host default
-Runner. Session location changes and CLI execution still require an
-account-scoped runtime.
+Runner. The user can set a personal Runner on an unused Session and
+select a project on that Runner. A saved location includes the current
+enrollment. Re-pairing does not renew access to Sessions bound to an
+earlier enrollment. The user's history remains available.
+
+Reset prepares a fresh default workspace on the Runner of the user's Main
+Session and closes the user's idle Bot runtime. Explicit project paths and
+earlier workspace files stay on the personal Machine. Active CLI execution
+and tool calls still require account-scoped admission.
 
 Administrators can read the control process version, start time and
 status. They cannot read host paths, logs or backup names. Host

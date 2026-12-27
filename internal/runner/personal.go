@@ -6,9 +6,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"time"
+	"uuid"
 
+	runnerenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -59,6 +62,19 @@ func personalDigest(row sqlc.GetPersonalRunnerRow) string {
 	return digest
 }
 
+// PersonalEnrollment checks that the owner still holds the paired Runner.
+// The returned digest identifies one enrollment without containing the token.
+func PersonalEnrollment(ctx context.Context, q *sqlc.Queries, owner, id string) (string, error) {
+	row, err := personalRunner(ctx, q, owner, id)
+	if err != nil {
+		return "", err
+	}
+	if digest := personalDigest(row); digest != "" {
+		return digest, nil
+	}
+	return "", ErrRunnerCredential
+}
+
 // PersonalConnection selects an owner-checked connection under the enrollment lock.
 func (rt *Runners) PersonalConnection(ctx context.Context, owner, id string) (*outbound.Client, error) {
 	rt.mu.Lock()
@@ -72,11 +88,14 @@ func (rt *Runners) PersonalConnection(ctx context.Context, owner, id string) (*o
 
 // withPersonalWorkspace uses only the current personal outbound enrollment.
 // In particular, it does not resolve a default Runner or open a local workspace.
-func (rt *Runners) withPersonalWorkspace(ctx context.Context, owner, id string, use func(Handle) error) error {
+func (rt *Runners) withPersonalWorkspace(ctx context.Context, owner, id, enrollment string, use func(Handle) error) error {
 	rt.mu.Lock()
 	row, err := personalRunner(ctx, rt.q, owner, id)
 	var client *outbound.Client
 	digest := personalDigest(row)
+	if err == nil && enrollment != "" && enrollment != digest {
+		err = ErrRunnerCredential
+	}
 	if err == nil {
 		client, err = rt.sessionLocked(id, digest)
 	}
@@ -95,7 +114,7 @@ func (rt *Runners) withPersonalWorkspace(ctx context.Context, owner, id string, 
 
 func (rt *Runners) PersonalDirectories(ctx context.Context, owner, id string, path *string) (DirectoryListing, error) {
 	var listing DirectoryListing
-	err := rt.withPersonalWorkspace(ctx, owner, id, func(handle Handle) error {
+	err := rt.withPersonalWorkspace(ctx, owner, id, "", func(handle Handle) error {
 		var err error
 		listing, err = ListDirectories(ctx, handle, path)
 		return err
@@ -103,9 +122,37 @@ func (rt *Runners) PersonalDirectories(ctx context.Context, owner, id string, pa
 	return listing, err
 }
 
+func (rt *Runners) ResolvePersonalProject(ctx context.Context, owner, id, enrollment, path string) (string, error) {
+	var resolved string
+	err := rt.withPersonalWorkspace(ctx, owner, id, enrollment, func(handle Handle) error {
+		var err error
+		resolved, err = ResolveProjectPath(ctx, handle, path)
+		return err
+	})
+	return resolved, err
+}
+
+// CreatePersonalWorkspace provisions a fresh directory without removing user files.
+func (rt *Runners) CreatePersonalWorkspace(ctx context.Context, owner, id, enrollment, runtime string) (string, error) {
+	var dir string
+	err := rt.withPersonalWorkspace(ctx, owner, id, enrollment, func(handle Handle) error {
+		base := handle.Workspace()
+		if !path.IsAbs(base) || base == "/" || path.Base(runtime) != runtime || runtime == "" || runtime == "." || runtime == ".." {
+			return ErrInvalidPath
+		}
+		dir = path.Join(path.Dir(base), "account-workspaces", runtime, uuid.NewV7().String())
+		env, err := handle.Env(ctx, base, nil)
+		if err != nil {
+			return err
+		}
+		return env.CreateDir(ctx, dir, &runnerenv.CreateDirOptions{Recursive: new(true)})
+	})
+	return dir, err
+}
+
 func (rt *Runners) PersonalRecentProjects(ctx context.Context, owner, bot, id string) ([]string, error) {
 	projects := []string{}
-	err := rt.withPersonalWorkspace(ctx, owner, id, func(handle Handle) error {
+	err := rt.withPersonalWorkspace(ctx, owner, id, "", func(handle Handle) error {
 		paths, err := rt.q.ListAccountRecentProjects(ctx, sqlc.ListAccountRecentProjectsParams{UserID: owner, BotID: bot, RunnerID: id})
 		if err != nil {
 			return err

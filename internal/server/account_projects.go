@@ -8,6 +8,7 @@ import (
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner"
@@ -103,4 +104,53 @@ func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRec
 		return nil, err
 	}
 	return api.ListRecentProjects200JSONResponse{Projects: projects}, h.recheckRunnerBotAccess(ctx, req.BotId, access)
+}
+
+func (h *accountHandler) SetSessionRunner(ctx context.Context, req api.SetSessionRunnerRequestObject) (api.SetSessionRunnerResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	out, err := h.setAccountSessionLocation(ctx, req.BotId, req.SessionId, account.SessionLocation{
+		Runner: req.Body.RunnerId, Cwd: deref(req.Body.Cwd), ExpectedHost: req.Body.ExpectedEffectiveRunnerId, SwitchRunner: true,
+	})
+	return api.SetSessionRunner200JSONResponse(out), err
+}
+
+func (h *accountHandler) SetSessionProject(ctx context.Context, req api.SetSessionProjectRequestObject) (api.SetSessionProjectResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	out, err := h.setAccountSessionLocation(ctx, req.BotId, req.SessionId, account.SessionLocation{
+		Cwd: req.Body.Cwd, ExpectedRunner: req.Body.ExpectedRunnerId, ExpectedHost: req.Body.ExpectedEffectiveRunnerId,
+	})
+	return api.SetSessionProject200JSONResponse(out), err
+}
+
+func (h *accountHandler) setAccountSessionLocation(ctx context.Context, bot string, id int64, location account.SessionLocation) (api.Session, error) {
+	user := accountID(ctx)
+	chat, err := h.AccountChat(user)
+	if err != nil {
+		return api.Session{}, err
+	}
+	if err := chat.SetSessionLocation(ctx, h.Runners, bot, id, location); err != nil {
+		return api.Session{}, err
+	}
+	h.Changes.PublishFor(user, change.TopicSessions)
+	return h.accountSession(ctx, bot, id)
+}
+
+func (h *accountHandler) ResetBotRunner(ctx context.Context, req api.ResetBotRunnerRequestObject) (api.ResetBotRunnerResponseObject, error) {
+	if _, err := h.runnerBotAccess(ctx, req.BotId); err != nil {
+		return nil, err
+	}
+	user := accountID(ctx)
+	chat, err := h.AccountChat(user)
+	if err != nil {
+		return nil, err
+	}
+	if err := chat.ResetRunner(ctx, h.Runners, req.BotId); err != nil {
+		return nil, err
+	}
+	h.Changes.PublishFor(user, change.TopicSessions)
+	return api.ResetBotRunner200JSONResponse(ok), nil
 }

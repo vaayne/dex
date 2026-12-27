@@ -10,6 +10,43 @@ import (
 	"database/sql"
 )
 
+const accountRunnerWorkspace = `-- name: AccountRunnerWorkspace :one
+SELECT cwd FROM account_runner_workspaces
+WHERE user_id = ?1 AND bot_id = ?2 AND runner_id = ?3 AND runner_enrollment = ?4
+`
+
+type AccountRunnerWorkspaceParams struct {
+	UserID           string `json:"user_id"`
+	BotID            string `json:"bot_id"`
+	RunnerID         string `json:"runner_id"`
+	RunnerEnrollment string `json:"runner_enrollment"`
+}
+
+func (q *Queries) AccountRunnerWorkspace(ctx context.Context, arg AccountRunnerWorkspaceParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, accountRunnerWorkspace,
+		arg.UserID,
+		arg.BotID,
+		arg.RunnerID,
+		arg.RunnerEnrollment,
+	)
+	var cwd string
+	err := row.Scan(&cwd)
+	return cwd, err
+}
+
+const accountSessionRunnerEnrollment = `-- name: AccountSessionRunnerEnrollment :one
+SELECT CAST(coalesce(
+    (SELECT runner_enrollment FROM account_session_runner_bindings WHERE session_id = ?1), ''
+) AS TEXT)
+`
+
+func (q *Queries) AccountSessionRunnerEnrollment(ctx context.Context, sessionID int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, accountSessionRunnerEnrollment, sessionID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const clearBotRunnerSandboxID = `-- name: ClearBotRunnerSandboxID :exec
 UPDATE bots
 SET runner_sandbox_id = ''
@@ -420,6 +457,22 @@ func (q *Queries) RunnerHasCLIProviders(ctx context.Context, runnerID string) (b
 	return exists, err
 }
 
+const saveAccountSessionRunnerEnrollment = `-- name: SaveAccountSessionRunnerEnrollment :exec
+INSERT INTO account_session_runner_bindings(session_id, runner_enrollment)
+VALUES (?1, ?2)
+ON CONFLICT (session_id) DO UPDATE SET runner_enrollment = excluded.runner_enrollment
+`
+
+type SaveAccountSessionRunnerEnrollmentParams struct {
+	SessionID        int64  `json:"session_id"`
+	RunnerEnrollment string `json:"runner_enrollment"`
+}
+
+func (q *Queries) SaveAccountSessionRunnerEnrollment(ctx context.Context, arg SaveAccountSessionRunnerEnrollmentParams) error {
+	_, err := q.db.ExecContext(ctx, saveAccountSessionRunnerEnrollment, arg.SessionID, arg.RunnerEnrollment)
+	return err
+}
+
 const saveTailcatIdentity = `-- name: SaveTailcatIdentity :exec
 INSERT INTO tailcat_server (id, identity) VALUES (1, ?)
 `
@@ -427,6 +480,71 @@ INSERT INTO tailcat_server (id, identity) VALUES (1, ?)
 func (q *Queries) SaveTailcatIdentity(ctx context.Context, identity string) error {
 	_, err := q.db.ExecContext(ctx, saveTailcatIdentity, identity)
 	return err
+}
+
+const setAccountRunnerWorkspace = `-- name: SetAccountRunnerWorkspace :exec
+INSERT INTO account_runner_workspaces(user_id, bot_id, runner_id, runner_enrollment, cwd)
+VALUES (?1, ?2, ?3, ?4, ?5)
+ON CONFLICT (user_id, bot_id, runner_id) DO UPDATE SET runner_enrollment = excluded.runner_enrollment, cwd = excluded.cwd
+`
+
+type SetAccountRunnerWorkspaceParams struct {
+	UserID           string `json:"user_id"`
+	BotID            string `json:"bot_id"`
+	RunnerID         string `json:"runner_id"`
+	RunnerEnrollment string `json:"runner_enrollment"`
+	Cwd              string `json:"cwd"`
+}
+
+func (q *Queries) SetAccountRunnerWorkspace(ctx context.Context, arg SetAccountRunnerWorkspaceParams) error {
+	_, err := q.db.ExecContext(ctx, setAccountRunnerWorkspace,
+		arg.UserID,
+		arg.BotID,
+		arg.RunnerID,
+		arg.RunnerEnrollment,
+		arg.Cwd,
+	)
+	return err
+}
+
+const setAccountSessionLocation = `-- name: SetAccountSessionLocation :execrows
+UPDATE sessions SET runner_id = ?1, cwd = ?2
+WHERE sessions.id = ?3 AND sessions.bot_id = ?4 AND sessions.user_id = ?5
+AND runner_id = ?6 AND cwd = ?7
+AND coalesce((SELECT b.runner_enrollment FROM account_session_runner_bindings b WHERE b.session_id = sessions.id), '') = ?8
+AND abort_pending = 0
+AND (NOT CAST(?9 AS BOOLEAN) OR (execution_id IS NULL AND forked_from IS NULL
+    AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = sessions.id)))
+`
+
+type SetAccountSessionLocationParams struct {
+	NewRunner          string `json:"new_runner"`
+	NewCwd             string `json:"new_cwd"`
+	ID                 int64  `json:"id"`
+	BotID              string `json:"bot_id"`
+	UserID             string `json:"user_id"`
+	PreviousRunner     string `json:"previous_runner"`
+	PreviousCwd        string `json:"previous_cwd"`
+	PreviousEnrollment string `json:"previous_enrollment"`
+	SwitchRunner       bool   `json:"switch_runner"`
+}
+
+func (q *Queries) SetAccountSessionLocation(ctx context.Context, arg SetAccountSessionLocationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAccountSessionLocation,
+		arg.NewRunner,
+		arg.NewCwd,
+		arg.ID,
+		arg.BotID,
+		arg.UserID,
+		arg.PreviousRunner,
+		arg.PreviousCwd,
+		arg.PreviousEnrollment,
+		arg.SwitchRunner,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setBotRunnerSandboxID = `-- name: SetBotRunnerSandboxID :exec

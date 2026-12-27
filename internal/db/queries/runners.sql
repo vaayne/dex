@@ -67,6 +67,34 @@ UPDATE sessions SET runner_id = @runner_id, cwd = ''
 WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.execution_id IS NULL AND sessions.forked_from IS NULL
   AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = sessions.id);
 
+-- name: SetAccountSessionLocation :execrows
+UPDATE sessions SET runner_id = @new_runner, cwd = @new_cwd
+WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.user_id = @user_id
+AND runner_id = @previous_runner AND cwd = @previous_cwd
+AND coalesce((SELECT b.runner_enrollment FROM account_session_runner_bindings b WHERE b.session_id = sessions.id), '') = @previous_enrollment
+AND abort_pending = 0
+AND (NOT CAST(sqlc.arg(switch_runner) AS BOOLEAN) OR (execution_id IS NULL AND forked_from IS NULL
+    AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = sessions.id)));
+
+-- name: AccountSessionRunnerEnrollment :one
+SELECT CAST(coalesce(
+    (SELECT runner_enrollment FROM account_session_runner_bindings WHERE session_id = @session_id), ''
+) AS TEXT);
+
+-- name: SaveAccountSessionRunnerEnrollment :exec
+INSERT INTO account_session_runner_bindings(session_id, runner_enrollment)
+VALUES (@session_id, @runner_enrollment)
+ON CONFLICT (session_id) DO UPDATE SET runner_enrollment = excluded.runner_enrollment;
+
+-- name: AccountRunnerWorkspace :one
+SELECT cwd FROM account_runner_workspaces
+WHERE user_id = @user_id AND bot_id = @bot_id AND runner_id = @runner_id AND runner_enrollment = @runner_enrollment;
+
+-- name: SetAccountRunnerWorkspace :exec
+INSERT INTO account_runner_workspaces(user_id, bot_id, runner_id, runner_enrollment, cwd)
+VALUES (@user_id, @bot_id, @runner_id, @runner_enrollment, @cwd)
+ON CONFLICT (user_id, bot_id, runner_id) DO UPDATE SET runner_enrollment = excluded.runner_enrollment, cwd = excluded.cwd;
+
 -- name: CountDefaultSessionWork :one
 -- A change to the Bot's Runner waits for unsettled input, running Processes, and Stops in
 -- Sessions that follow it. This includes input that PiG accepted but has not run. Session Stop

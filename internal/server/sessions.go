@@ -96,13 +96,21 @@ func (h *handler) listSessions(ctx context.Context, botID string) (api.ListSessi
 		out.Sessions[i] = sessionView(c)
 		sources[i] = sessionActivitySource{owner: cmp.Or(c.BotID, botID), Session: c}
 		if user != "" {
-			readOnly, err := h.accountSessionReadOnly(ctx, sources[i].owner, c.ID)
+			row, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: sources[i].owner, SessionID: c.ID})
+			if err != nil {
+				return api.ListSessions200JSONResponse{}, err
+			}
+			readOnly, err := h.accountRowReadOnly(ctx, row)
+			if err != nil {
+				return api.ListSessions200JSONResponse{}, err
+			}
+			binding, err := q.AccountSessionRunnerEnrollment(ctx, row.ID)
 			if err != nil {
 				return api.ListSessions200JSONResponse{}, err
 			}
 			item := &out.Sessions[i]
-			item.ReadOnly, item.RunnerEditable, item.RunnerId = new(readOnly), false, nil
-			item.Cwd = ""
+			item.ReadOnly = new(readOnly)
+			accountSessionLocation(item, row, binding, !readOnly && c.RunnerEditable)
 		}
 	}
 	for i, activity := range h.sessionActivities(ctx, sources) {
@@ -121,7 +129,11 @@ func (h *handler) accountSessionReadOnly(ctx context.Context, bot string, id int
 	if err != nil {
 		return false, err
 	}
-	chat, err := h.AccountChat(user)
+	return h.accountRowReadOnly(ctx, row)
+}
+
+func (h *handler) accountRowReadOnly(ctx context.Context, row sqlc.Session) (bool, error) {
+	chat, err := h.AccountChat(row.UserID)
 	if err != nil {
 		return false, err
 	}

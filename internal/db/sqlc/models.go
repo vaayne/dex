@@ -46,6 +46,19 @@ type AccountRecovery struct {
 	ExpiresAt int64  `json:"expires_at"`
 }
 
+type AccountRunnerWorkspace struct {
+	UserID           string `json:"user_id"`
+	BotID            string `json:"bot_id"`
+	RunnerID         string `json:"runner_id"`
+	RunnerEnrollment string `json:"runner_enrollment"`
+	Cwd              string `json:"cwd"`
+}
+
+type AccountSessionRunnerBinding struct {
+	SessionID        int64  `json:"session_id"`
+	RunnerEnrollment string `json:"runner_enrollment"`
+}
+
 type AuditEvent struct {
 	ID         int64  `json:"id"`
 	ActorID    string `json:"actor_id"`

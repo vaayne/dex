@@ -137,7 +137,11 @@ func (c *Chat) actionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session)
 	if model == (engine.ModelRef{}) && bot.OwnerID == c.user {
 		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
 	}
-	grant, err := pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, model)
+	binding, err := sessionRunnerGrant(ctx, q, s)
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	grant, err := pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, model, binding)
 	if err != nil {
 		return engine.Ref{}, engine.Input{}, err
 	}

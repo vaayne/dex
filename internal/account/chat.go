@@ -74,7 +74,7 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 			if err := json.Unmarshal([]byte(grant), &auth); err != nil {
 				return nil
 			}
-			primary := providerTransport{q: q, user: user, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version, base: transport}
+			primary := providerTransport{q: q, user: user, runtimeID: runtime, model: auth.Primary.Model, grant: auth.Primary.Version, base: transport, runner: auth.Runner}
 			switch model {
 			case auth.Primary.Model:
 				if _, err := primary.authorize(ctx); err == nil {
@@ -188,6 +188,7 @@ type chatModelGrant struct {
 type chatAuthorization struct {
 	Primary  chatModelGrant
 	Fallback chatModelGrant
+	Runner   runnerGrant `json:",omitzero"`
 }
 
 func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call engine.TaskContext) (string, error) {
@@ -215,7 +216,7 @@ func authorizeChatModel(ctx context.Context, q *sqlc.Queries, user, runtime stri
 	if err := json.Unmarshal([]byte(receipt), &grant); err != nil {
 		return ErrDenied
 	}
-	primary := providerTransport{q: q, user: user, runtimeID: runtime, model: grant.Primary.Model, grant: grant.Primary.Version}
+	primary := providerTransport{q: q, user: user, runtimeID: runtime, model: grant.Primary.Model, grant: grant.Primary.Version, runner: grant.Runner}
 	source := primary
 	switch model {
 	case grant.Primary.Model:
@@ -231,7 +232,7 @@ func authorizeChatModel(ctx context.Context, q *sqlc.Queries, user, runtime stri
 	return err
 }
 
-func pinChatAuthorization(ctx context.Context, q *sqlc.Queries, user, bot, runtime string, model engine.ModelRef) (string, error) {
+func pinChatAuthorization(ctx context.Context, q *sqlc.Queries, user, bot, runtime string, model engine.ModelRef, binding runnerGrant) (string, error) {
 	grant, err := q.HTTPAccount(ctx, sqlc.HTTPAccountParams{UserID: user, RuntimeID: runtime, ProviderID: model.Provider})
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (model.ModelID == "" || !slices.Contains(strings.Split(grant.Models, ","), model.ModelID)) {
 		return "", ErrDenied
@@ -239,7 +240,10 @@ func pinChatAuthorization(ctx context.Context, q *sqlc.Queries, user, bot, runti
 	if err != nil {
 		return "", err
 	}
-	auth := chatAuthorization{Primary: chatModelGrant{Model: model, Version: grant.GrantVersion + "/" + model.ModelID}}
+	if err := binding.check(ctx, q, user); err != nil {
+		return "", err
+	}
+	auth := chatAuthorization{Primary: chatModelGrant{Model: model, Version: grant.GrantVersion + "/" + model.ModelID}, Runner: binding}
 	fallback, err := q.ChatBackupModel(ctx, sqlc.ChatBackupModelParams{UserID: user, BotID: bot})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
@@ -267,7 +271,7 @@ func CheckModel(ctx context.Context, q *sqlc.Queries, user, bot string, model en
 	if err != nil {
 		return err
 	}
-	_, err = pinChatAuthorization(ctx, q, user, bot, runtime, model)
+	_, err = pinChatAuthorization(ctx, q, user, bot, runtime, model, runnerGrant{})
 	return err
 }
 
@@ -300,7 +304,15 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 	if b.OwnerID == c.user && model.ModelID == "" && model.Provider == "" {
 		model = engine.ModelRef{Provider: b.ModelProvider, ModelID: b.ModelID}
 	}
-	receipt, err := pinChatAuthorization(ctx, c.q, c.user, bot, runtime, model)
+	saved, err := c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: session.MainKey})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	binding, err := sessionRunnerGrant(ctx, c.q, saved)
+	if err != nil {
+		return nil, err
+	}
+	receipt, err := pinChatAuthorization(ctx, c.q, c.user, bot, runtime, model, binding)
 	if err != nil {
 		return nil, err
 	}

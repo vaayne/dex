@@ -37,7 +37,7 @@ func PinTaskDelivery(ctx context.Context, q *sqlc.Queries, delivery sqlc.Session
 		}
 		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
 	}
-	return pinChatAuthorization(ctx, q, delivery.UserID, delivery.BotID, runtime, model)
+	return pinChatAuthorization(ctx, q, delivery.UserID, delivery.BotID, runtime, model, runnerGrant{})
 }
 
 // CheckTaskDelivery checks the original grant at the account receipt boundary.
