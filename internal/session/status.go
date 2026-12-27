@@ -89,8 +89,8 @@ func (s *Service) ListDescendantSessions(ctx context.Context, botID string, sess
 }
 
 // ListActiveMonitorCounts returns the number of active monitors per session ID.
-func (s *Service) ListActiveMonitorCounts(ctx context.Context) (map[int64]int, error) {
-	rows, err := s.q.ListActiveMonitorSessions(ctx)
+func (s *Service) ListActiveMonitorCounts(ctx context.Context, user string) (map[int64]int, error) {
+	rows, err := s.q.ListActiveMonitorSessions(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -131,13 +131,13 @@ func (s *Service) LiveState(ctx context.Context, botID string, id int64) (LiveSt
 	return LiveState{ID: r.ID, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Busy: r.Busy != 0, WaitsForOwner: r.QuestionStatus == "open"}, nil
 }
 
-// BoardSessions returns activity for all Bots. BotID always identifies the owner.
-func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
-	rows, err := s.q.ListBoardSessions(ctx)
+// BoardSessions returns activity for the user across their Bot conversations.
+func (s *Service) BoardSessions(ctx context.Context, user string) ([]Session, error) {
+	rows, err := s.q.ListBoardSessions(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	questions, err := s.q.ListBoardQuestions(ctx)
+	questions, err := s.q.ListBoardQuestions(ctx, user)
 	if err != nil {
 		return nil, err
 	}

@@ -35,7 +35,7 @@ type Service struct {
 	db                *sql.DB
 	q                 *sqlc.Queries
 	wake              func(sessionID int64)
-	onChange          func()
+	onChange          func(user string)
 	authorizeDelivery func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)
 }
 
@@ -66,15 +66,17 @@ func (s *Service) Ledger(q *sqlc.Queries) *Ledger {
 }
 
 // SetOnChange sets a Board invalidation callback. Set it before serving requests.
-func (s *Service) SetOnChange(onChange func()) { s.onChange = onChange }
+func (s *Service) SetOnChange(onChange func(user string)) { s.onChange = onChange }
 
 // Notify invalidates the Board and signals Sessions after the Ledger commits.
 func (s *Service) Notify(l *Ledger) {
 	if s == nil || l == nil {
 		return
 	}
-	if l.lastEntryID != 0 && s.onChange != nil {
-		s.onChange()
+	if s.onChange != nil {
+		for user := range l.affectedUsers {
+			s.onChange(user)
+		}
 	}
 	if s.wake != nil {
 		for _, id := range l.wakeSessions {

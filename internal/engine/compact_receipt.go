@@ -27,7 +27,7 @@ type compactAdmission struct {
 }
 
 // compactOnce commits the operation key with the PiG compaction task.
-func compactOnce(ctx context.Context, conversation harness.Conversation, conversationID durable.ConversationId, requestID, instructions string, beforeAdmission func(context.Context) error) (compactAdmission, error) {
+func compactOnce(ctx context.Context, conversation harness.Conversation, conversationID durable.ConversationId, requestID, instructions string, input Input) (compactAdmission, error) {
 	result, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		doc, err := tx.Doc(compactReceipts, requestID, requestID)
 		if err != nil {
@@ -43,8 +43,8 @@ func compactOnce(ctx context.Context, conversation harness.Conversation, convers
 			}
 			return compactAdmission{id: receipt.TaskID}, nil
 		}
-		if beforeAdmission != nil {
-			if err := beforeAdmission(ctx); err != nil {
+		if input.BeforeAdmission != nil {
+			if err := input.BeforeAdmission(ctx); err != nil {
 				return nil, err
 			}
 		}
@@ -64,6 +64,11 @@ func compactOnce(ctx context.Context, conversation harness.Conversation, convers
 		}
 		if err := doc.Set("instructions", instructions); err != nil {
 			return nil, err
+		}
+		if input.ChatGrant != "" {
+			if err := storeAccountActionGrant(tx, compactGrantKey(id), input); err != nil {
+				return nil, err
+			}
 		}
 		return compactAdmission{id: id, created: true}, nil
 	})

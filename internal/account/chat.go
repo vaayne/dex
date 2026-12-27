@@ -24,6 +24,7 @@ type Chat struct {
 	mu   sync.Mutex
 	user string
 	dir  string
+	db   *sql.DB
 	q    *sqlc.Queries
 	bots *engine.Bots
 }
@@ -84,10 +85,34 @@ func openChat(conn *sql.DB, root, user string, transport http.RoundTripper, pref
 	if err != nil {
 		return nil, err
 	}
-	return &Chat{user: user, dir: dir, q: q, bots: bots}, nil
+	return &Chat{user: user, dir: dir, db: conn, q: q, bots: bots}, nil
 }
 
 func (c *Chat) Close(ctx context.Context) error { return c.bots.Close(ctx) }
+
+// Activity returns live hints for the user's existing sessions.
+func (c *Chat) Activity(ctx context.Context, sessions []engine.Ref) map[engine.Ref]engine.Activity {
+	runtimes := make(map[string]string)
+	byRuntime := make(map[engine.Ref]engine.Ref, len(sessions))
+	refs := make([]engine.Ref, 0, len(sessions))
+	for _, s := range sessions {
+		runtime, ok := runtimes[s.BotID]
+		if !ok {
+			runtime, _ = c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: s.BotID})
+			runtimes[s.BotID] = runtime
+		}
+		if runtime != "" {
+			ref := engine.Ref{BotID: runtime, ID: s.ID}
+			refs = append(refs, ref)
+			byRuntime[ref] = s
+		}
+	}
+	out := make(map[engine.Ref]engine.Activity)
+	for ref, activity := range c.bots.Activity(refs) {
+		out[byRuntime[ref]] = activity
+	}
+	return out
+}
 
 func (c *Chat) History(ctx context.Context, bot string, before int64, limit int) (engine.History, error) {
 	return c.SessionHistory(ctx, bot, 0, before, limit)
@@ -126,7 +151,14 @@ func accountToolUser(ctx context.Context, q *sqlc.Queries, user string, call eng
 	if err != nil {
 		return "", err
 	}
-	if s.UserID != user || s.ChannelKey != "main" || s.AbortPending != 0 {
+	if s.UserID != user || s.AbortPending != 0 || call.AccountOrigin != "web" || call.AccountSource != "dex:"+call.BotID+"/"+s.ChannelKey {
+		return "", ErrDenied
+	}
+	personal, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: user})
+	if err != nil {
+		return "", err
+	}
+	if !personal {
 		return "", ErrDenied
 	}
 	return user, authorizeChatModel(ctx, q, user, call.BotID, call.AccountModel, call.AccountGrant)
@@ -178,6 +210,19 @@ func pinChatAuthorization(ctx context.Context, q *sqlc.Queries, user, bot, runti
 	}
 	receipt, err := json.Marshal(auth)
 	return string(receipt), err
+}
+
+// CheckModel checks whether the user's Bot can run the selected model.
+func CheckModel(ctx context.Context, q *sqlc.Queries, user, bot string, model engine.ModelRef) error {
+	runtime, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: bot})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrDenied
+	}
+	if err != nil {
+		return err
+	}
+	_, err = pinChatAuthorization(ctx, q, user, bot, runtime, model)
+	return err
 }
 
 func (c *Chat) configureProviders(ctx context.Context) error {

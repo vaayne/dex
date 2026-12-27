@@ -643,6 +643,6 @@ func (s *Service) preflight(ctx context.Context, row sqlc.Automation) (session.A
 }
 
 // BoardSettings reads the model bindings without schedules or run history.
-func (s *Service) BoardSettings(ctx context.Context) ([]sqlc.ListBoardAutomationsRow, error) {
-	return s.q.ListBoardAutomations(ctx)
+func (s *Service) BoardSettings(ctx context.Context, user string) ([]sqlc.ListBoardAutomationsRow, error) {
+	return s.q.ListBoardAutomations(ctx, user)
 }

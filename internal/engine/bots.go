@@ -903,6 +903,11 @@ func (a *Bots) CheckIdle(ctx context.Context, ref Ref) error {
 // Reset starts a new context. A handoff becomes the first user message of that context; it does
 // not start a run, and the next run reads it.
 func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) error {
+	return a.ResetChecked(ctx, ref, requestID, handoff, nil)
+}
+
+// ResetChecked performs a reset after the caller's admission check.
+func (a *Bots) ResetChecked(ctx context.Context, ref Ref, requestID, handoff string, check func(context.Context) error) error {
 	if requestID == "" {
 		return fmt.Errorf("%w: reset request ID", ErrInvalidInput)
 	}
@@ -911,25 +916,54 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 		return err
 	}
 	defer release()
-	var existing *durable.SubmissionRecord
+	entry := durable.EntryDraft{Kind: durable.ResetEntry.Kind, HeadSelf: true}
+	if handoff != "" {
+		entry.Model = []ai.Message{ai.UserMessage{Content: ai.UserText(handoff), Timestamp: time.Now().UnixMilli()}}
+	}
+	var id durable.SubmissionId
 	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		var err error
-		existing, err = tx.SubmissionByRequest(conversation.Id(), requestID)
+		if check != nil {
+			if err := check(ctx); err != nil {
+				return nil, err
+			}
+		}
+		existing, err := tx.SubmissionByRequest(conversation.Id(), requestID)
+		if err != nil {
+			return nil, err
+		}
+		if existing == nil {
+			if err := checkIdleIn(tx, conversation.Id()); err != nil {
+				return nil, err
+			}
+		} else if check != nil {
+			if existing.Type != durable.SubmissionTypeWrite || existing.Entry == nil {
+				return nil, ErrInvalidInput
+			}
+			old, err := tx.Entry(*existing.Entry)
+			if err != nil {
+				return nil, err
+			}
+			if old == nil || old.Kind != durable.ResetEntry.Kind || len(old.Model) != len(entry.Model) {
+				return nil, ErrInvalidInput
+			}
+			if len(old.Model) == 1 {
+				message, ok := old.Model[0].(ai.UserMessage)
+				if !ok || userText(message.Content) != handoff {
+					return nil, ErrInvalidInput
+				}
+			}
+		}
+		id, err = conversation.Admit(tx, durable.SubmissionDraft{Type: durable.SubmissionTypeWrite, RequestId: &requestID, Entry: &entry})
 		return nil, err
 	})
 	if err != nil {
 		return err
 	}
-	if existing == nil {
-		if err := a.checkIdle(ctx, conversation); err != nil {
-			return err
-		}
+	h, err := a.harness(ctx, ref.BotID)
+	if err != nil {
+		return err
 	}
-	entry := durable.EntryDraft{Kind: durable.ResetEntry.Kind, HeadSelf: true}
-	if handoff != "" {
-		entry.Model = []ai.Message{ai.UserMessage{Content: ai.UserText(handoff), Timestamp: time.Now().UnixMilli()}}
-	}
-	submission, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeWrite, RequestId: &requestID, Entry: &entry})
+	submission, err := h.Submission(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -956,7 +990,47 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
 		return nil, err
 	}
-	native, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
+	draft := durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID}
+	var native durable.Submission
+	if input.ChatGrant == "" {
+		native, err = conversation.Submit(ctx, draft)
+	} else {
+		if input.BeforeAdmission == nil {
+			return nil, errChatGrant
+		}
+		var id durable.SubmissionId
+		_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+			if err := input.BeforeAdmission(ctx); err != nil {
+				return nil, err
+			}
+			prior, err := tx.SubmissionByRequest(conversation.Id(), requestID)
+			if err != nil {
+				return nil, err
+			}
+			if prior != nil {
+				if prior.Type != durable.SubmissionTypeContinue {
+					return nil, ErrInvalidInput
+				}
+				id = prior.Id
+				return nil, nil
+			}
+			if err := checkIdleIn(tx, conversation.Id()); err != nil {
+				return nil, err
+			}
+			id, err = conversation.Admit(tx, draft)
+			if err != nil {
+				return nil, err
+			}
+			return nil, storeAccountActionGrant(tx, continueGrantKey(conversation.Id(), requestID), input)
+		})
+		if err == nil {
+			var h harness.Harness
+			h, err = a.harness(ctx, ref.BotID)
+			if err == nil {
+				native, err = h.Submission(ctx, id)
+			}
+		}
+	}
 	if _, ok := errors.AsType[*durable.ConversationBusy](err); ok {
 		return nil, errors.Join(ErrBusy, err)
 	}
@@ -1000,7 +1074,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		id, err = conversation.Compact(ctx, keep)
 	} else {
 		var admission compactAdmission
-		admission, err = compactOnce(ctx, conversation, durable.ConversationId(ref.ID), requestID, instructions, input.BeforeAdmission)
+		admission, err = compactOnce(ctx, conversation, durable.ConversationId(ref.ID), requestID, instructions, input)
 		id = admission.id
 		if err == nil && !admission.created {
 			return nil

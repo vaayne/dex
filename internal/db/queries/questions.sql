@@ -16,8 +16,8 @@ ORDER BY rowid DESC LIMIT 1;
 -- Match the Bot and cross-Bot children in ListSessionSummaries.
 SELECT q.* FROM questions q
 JOIN sessions c ON c.id = q.session_id
-LEFT JOIN sessions p ON p.id = c.parent_id
-WHERE (q.bot_id = @bot_id OR p.bot_id = @bot_id)
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
+WHERE c.user_id = @user_id AND (q.bot_id = @bot_id OR p.bot_id = @bot_id)
   AND q.status IN ('open', 'answered');
 
 -- name: GetQuestion :one
@@ -60,4 +60,5 @@ INSERT OR IGNORE INTO question_messages (bot_id, peer, remote_id, question_id) V
 SELECT question_id FROM question_messages WHERE bot_id = ? AND peer = ? AND remote_id = ?;
 
 -- name: ListBoardQuestions :many
-SELECT * FROM questions WHERE status = 'open';
+SELECT q.* FROM questions q JOIN sessions c ON c.id = q.session_id
+WHERE q.status = 'open' AND c.user_id = @user_id;

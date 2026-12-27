@@ -34,7 +34,7 @@ func (h *handler) sessionActivities(ctx context.Context, sources []sessionActivi
 		if view.State == "" {
 			view.State = api.SessionActivityStateIdle
 		}
-		if view.State == api.SessionActivityStateQueued && h.Envs.Status(ctx, s.owner, s.EffectiveRunnerID()) == "offline" {
+		if view.State == api.SessionActivityStateQueued && h.Envs != nil && h.Envs.Status(ctx, s.owner, s.EffectiveRunnerID()) == "offline" {
 			view.State = api.SessionActivityStateOffline
 		}
 		if s.ExecutionID != 0 && (view.State == api.SessionActivityStateRunning || view.State == api.SessionActivityStateIdle) {
@@ -44,7 +44,14 @@ func (h *handler) sessionActivities(ctx context.Context, sources []sessionActivi
 			view.Since = new(status.Since)
 		}
 	}
-	activity := h.Engine.Activity(refs)
+	var activity map[engine.Ref]engine.Activity
+	if user := accountID(ctx); user != "" && len(refs) > 0 {
+		if chat, err := h.AccountChat(user); err == nil {
+			activity = chat.Activity(ctx, refs)
+		}
+	} else if h.Engine != nil {
+		activity = h.Engine.Activity(refs)
+	}
 	for i, s := range sources {
 		view := &views[i]
 		native, active := activity[s.ref()]

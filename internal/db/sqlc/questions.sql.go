@@ -291,11 +291,12 @@ func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID st
 }
 
 const listBoardQuestions = `-- name: ListBoardQuestions :many
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE status = 'open'
+SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q JOIN sessions c ON c.id = q.session_id
+WHERE q.status = 'open' AND c.user_id = ?1
 `
 
-func (q *Queries) ListBoardQuestions(ctx context.Context) ([]Question, error) {
-	rows, err := q.db.QueryContext(ctx, listBoardQuestions)
+func (q *Queries) ListBoardQuestions(ctx context.Context, userID string) ([]Question, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardQuestions, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -337,14 +338,19 @@ func (q *Queries) ListBoardQuestions(ctx context.Context) ([]Question, error) {
 const listCurrentQuestions = `-- name: ListCurrentQuestions :many
 SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q
 JOIN sessions c ON c.id = q.session_id
-LEFT JOIN sessions p ON p.id = c.parent_id
-WHERE (q.bot_id = ?1 OR p.bot_id = ?1)
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
+WHERE c.user_id = ?1 AND (q.bot_id = ?2 OR p.bot_id = ?2)
   AND q.status IN ('open', 'answered')
 `
 
+type ListCurrentQuestionsParams struct {
+	UserID string `json:"user_id"`
+	BotID  string `json:"bot_id"`
+}
+
 // Match the Bot and cross-Bot children in ListSessionSummaries.
-func (q *Queries) ListCurrentQuestions(ctx context.Context, botID string) ([]Question, error) {
-	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, botID)
+func (q *Queries) ListCurrentQuestions(ctx context.Context, arg ListCurrentQuestionsParams) ([]Question, error) {
+	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, arg.UserID, arg.BotID)
 	if err != nil {
 		return nil, err
 	}

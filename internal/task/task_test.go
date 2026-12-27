@@ -110,7 +110,10 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reader.Close() })
 	var published int
-	svc.SetOnChange(func() {
+	svc.SetOnChange(func(user string) {
+		if user != "owner" {
+			t.Errorf("Board callback user = %q, want owner", user)
+		}
 		published++
 		readCtx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()

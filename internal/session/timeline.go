@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/vaayne/dex/internal/change"
@@ -20,6 +21,8 @@ const MainKey = "main"
 // forks, Task deliveries, Dreams and Automations all use ordinary chat keys.
 const sessionPrefix = "chat:"
 
+func NewChannelKey() string { return sessionPrefix + uuid.NewV7().String() }
+
 // InDream reports whether a Dream owns c. A Dream reads chats and edits memory only.
 func InDream(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
 	o, err := q.GetSessionOwner(ctx, c.ID)
@@ -28,18 +31,24 @@ func InDream(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error)
 
 // Create reuses an empty Session without opening an execution context or requiring a model.
 func (s *Service) Create(ctx context.Context, botID string) (Session, error) {
-	key := sessionPrefix + uuid.NewV7().String()
-	c, err := s.q.EnsureEmptySession(ctx, sqlc.EnsureEmptySessionParams{
-		UserID: "owner",
-		BotID:  botID, ChannelKey: key, CreatedAt: s.now().UnixMilli(),
-	})
+	c, created, err := CreateEmpty(ctx, s.q, "owner", botID, s.now())
 	if err != nil {
 		return Session{}, err
 	}
-	if c.ChannelKey == key {
+	if created {
 		s.Changes.Publish(change.TopicSessions)
 	}
 	return s.Get(ctx, botID, c.ID)
+}
+
+// CreateEmpty opens or reuses the user's empty Web Session.
+func CreateEmpty(ctx context.Context, q *sqlc.Queries, user, botID string, now time.Time) (sqlc.Session, bool, error) {
+	key := NewChannelKey()
+	c, err := q.EnsureEmptySession(ctx, sqlc.EnsureEmptySessionParams{
+		UserID: user,
+		BotID:  botID, ChannelKey: key, CreatedAt: now.UnixMilli(),
+	})
+	return c, err == nil && c.ChannelKey == key, err
 }
 
 var ErrSessionBusy = errors.New("the timeline is busy; wait for its replies before clearing context")

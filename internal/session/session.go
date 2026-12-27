@@ -406,10 +406,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		defer func() { _ = tx.Rollback() }()
 		var bot sqlc.Bot
 		var conv sqlc.Session
-		sessionTitle := title(m.Content)
-		if sessionTitle == "" && len(m.Attachments) > 0 {
-			sessionTitle = title(m.Attachments[0].Name)
-		}
+		sessionTitle := MessageTitle(m)
 		if channelInput && m.AnswersQuestion != "" {
 			if err := s.checkChannelInput(ctx, q, channelBotID, origin, m.ChannelContext); err != nil {
 				return 0, err
@@ -802,13 +799,26 @@ func title(content string) string {
 	return string([]rune(t)[:titleLength-1]) + "…"
 }
 
+// MessageTitle names the first visible input in a Web Session.
+func MessageTitle(m Message) string {
+	name := title(m.Content)
+	if name == "" && len(m.Attachments) > 0 {
+		return title(m.Attachments[0].Name)
+	}
+	return name
+}
+
 // List returns the sessions of botID, newest activity first.
 func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
-	rows, err := s.q.ListSessionSummaries(ctx, botID)
+	return s.ListForUser(ctx, "owner", botID)
+}
+
+func (s *Service) ListForUser(ctx context.Context, user, botID string) ([]Session, error) {
+	rows, err := s.q.ListSessionSummaries(ctx, sqlc.ListSessionSummariesParams{UserID: user, BotID: botID})
 	if err != nil {
 		return nil, err
 	}
-	questions, err := s.q.ListCurrentQuestions(ctx, botID)
+	questions, err := s.q.ListCurrentQuestions(ctx, sqlc.ListCurrentQuestionsParams{UserID: user, BotID: botID})
 	if err != nil {
 		return nil, err
 	}

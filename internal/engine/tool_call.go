@@ -152,19 +152,12 @@ func (t ContextJSONTool) AccountNative(botID string) *durable.ToolRegistration {
 			if err != nil {
 				return nil, err
 			}
-			if sub == nil || sub.ConversationId != api.ConversationId() || sub.Entry == nil {
+			if sub == nil || sub.ConversationId != api.ConversationId() {
 				return nil, errChatGrant
 			}
-			entry, err := tx.Entry(*sub.Entry)
+			m, err := accountToolGrant(tx, sub, call.SourceRequestID)
 			if err != nil {
 				return nil, err
-			}
-			if entry == nil || entry.ConversationId != api.ConversationId() || !isDexInputEntry(entry.Kind) {
-				return nil, errChatGrant
-			}
-			m := metadata(entry.Data)
-			if m.RequestID != call.SourceRequestID || m.ChatGrant == "" {
-				return nil, errChatGrant
 			}
 			task, err := tx.Task(api.TaskId())
 			if err != nil {
@@ -198,6 +191,39 @@ func (t ContextJSONTool) AccountNative(botID string) *durable.ToolRegistration {
 		}
 		return call, nil
 	})
+}
+
+func accountToolGrant(tx durable.Tx, sub *durable.SubmissionRecord, request string) (inputMetadata, error) {
+	if sub.Type == durable.SubmissionTypeContinue {
+		key := continueGrantKey(sub.ConversationId, request)
+		doc, err := tx.Doc(accountActionGrants, key, key)
+		if err != nil {
+			return inputMetadata{}, err
+		}
+		receipt, err := durable.FromJsonValue[accountActionGrant](doc.Snapshot())
+		if err != nil {
+			return inputMetadata{}, err
+		}
+		if receipt.Grant == "" {
+			return inputMetadata{}, errChatGrant
+		}
+		return inputMetadata{ChatGrant: receipt.Grant, Origin: receipt.Origin, Source: receipt.Source}, nil
+	}
+	if sub.Entry == nil {
+		return inputMetadata{}, errChatGrant
+	}
+	entry, err := tx.Entry(*sub.Entry)
+	if err != nil {
+		return inputMetadata{}, err
+	}
+	if entry == nil || entry.ConversationId != sub.ConversationId || !isDexInputEntry(entry.Kind) {
+		return inputMetadata{}, errChatGrant
+	}
+	m := metadata(entry.Data)
+	if m.RequestID != request || m.ChatGrant == "" {
+		return inputMetadata{}, errChatGrant
+	}
+	return m, nil
 }
 
 func (t ContextJSONTool) native(sourceFor func(context.Context, durable.ToolExecutionApi) (TaskContext, error)) *durable.ToolRegistration {

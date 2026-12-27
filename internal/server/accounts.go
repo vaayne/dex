@@ -8,6 +8,7 @@ import (
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/upload"
 )
@@ -46,6 +47,21 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 			return
 		case "POST /api/session/recovery-code", "GET /api/tasks", "POST /api/tasks", "GET /api/tasks/{taskKey}", "PATCH /api/tasks/{taskKey}", "POST /api/tasks/{taskKey}/entries":
 		case "GET /api/settings/prompts", "POST /api/settings/prompts", "GET /api/settings/prompts/{promptId}", "PUT /api/settings/prompts/{promptId}", "DELETE /api/settings/prompts/{promptId}":
+		case "GET /api/board/attention", "GET /api/events/stream":
+			if h.Sessions == nil || h.Automations == nil || h.Changes == nil {
+				writeError(w, http.StatusForbidden, "board unavailable")
+				return
+			}
+		case "GET /api/bots/{botId}/sessions", "POST /api/bots/{botId}/sessions",
+			"GET /api/bots/{botId}/sessions/{sessionId}/items/{itemId}", "GET /api/bots/{botId}/sessions/{sessionId}/context",
+			"POST /api/bots/{botId}/sessions/{sessionId}/seen",
+			"POST /api/bots/{botId}/sessions/{sessionId}/messages/{messageId}/withdraw",
+			"POST /api/bots/{botId}/sessions/{sessionId}/clear", "POST /api/bots/{botId}/sessions/{sessionId}/continue",
+			"POST /api/bots/{botId}/sessions/{sessionId}/fork", "POST /api/bots/{botId}/sessions/{sessionId}/compact":
+			if h.Sessions == nil || h.AccountChat == nil {
+				writeError(w, http.StatusForbidden, "sessions unavailable")
+				return
+			}
 		case "GET /api/health", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/bots/{botId}/archive":
 		case "PATCH /api/settings/users/{userId}", "GET /api/settings/users", "POST /api/settings/users", "PUT /api/settings/users/grants":
 			admin = true
@@ -82,10 +98,16 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		if pattern == "POST /api/session/recovery-code" {
 			ctx = context.WithValue(ctx, accountTokenKey{}, token)
 		}
-		if pattern == "GET /api/bots/{botId}/sessions/{sessionId}/events" {
+		if pattern == "GET /api/events/stream" || pattern == "GET /api/bots/{botId}/sessions/{sessionId}/events" {
 			ctx = context.WithValue(ctx, streamCheckKey{}, func(ctx context.Context) error {
-				_, err := account.Authenticate(ctx, sqlc.New(h.AccountDB), token)
-				return err
+				current, err := account.Authenticate(ctx, sqlc.New(h.AccountDB), token)
+				if err != nil {
+					return err
+				}
+				if current.ID != identity.id {
+					return account.ErrDenied
+				}
+				return nil
 			})
 		}
 		limited.ServeHTTP(&responseWriter{ResponseWriter: w}, r.WithContext(ctx))
@@ -194,6 +216,7 @@ func (h *handler) SetUserGrant(ctx context.Context, req api.SetUserGrantRequestO
 	} else if err != nil {
 		return nil, err
 	}
+	h.Changes.PublishFor(g.User, change.TopicBots, change.TopicSettings, change.TopicSessions, change.TopicBoard)
 	return api.SetUserGrant204Response{}, nil
 }
 
@@ -251,5 +274,6 @@ func (h *handler) UpdateAccount(ctx context.Context, req api.UpdateAccountReques
 	if err != nil {
 		return nil, err
 	}
+	h.Changes.PublishFor(req.UserId, change.TopicSettings)
 	return api.UpdateAccount204Response{}, nil
 }

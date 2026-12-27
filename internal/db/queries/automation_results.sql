@@ -8,8 +8,8 @@ SELECT r.id AS run_id, a.bot_id, b.name AS bot_name,
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
 JOIN bots b ON b.id = a.bot_id
-LEFT JOIN submissions s ON s.id = r.id
-WHERE (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
+LEFT JOIN submissions s ON s.id = r.id AND s.user_id = a.user_id
+WHERE a.user_id = @user_id AND (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
     AND (s.status <> 'pending' OR (s.id IS NULL AND r.status = 'failed'))
     AND (r.dismissed_at IS NULL OR sqlc.arg(include_dismissed) = 1)
 ORDER BY r.created_at DESC, r.id DESC;

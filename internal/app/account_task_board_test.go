@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -73,6 +74,7 @@ func TestUserStartsPrivateTaskFromAccountBoard(t *testing.T) {
 		args     any
 		offered  chan bool
 		release  <-chan struct{}
+		fail     bool
 	}
 	calls := make(chan toolCall, 1)
 	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +110,11 @@ func TestUserStartsPrivateTaskFromAccountBoard(t *testing.T) {
 		default:
 			t.Error("unexpected model request without a queued Task tool call")
 			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if call.fail {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprint(w, `{"error":{"message":"The local model rejected the first request"}}`)
 			return
 		}
 		registered := false
@@ -508,4 +515,240 @@ func TestUserStartsPrivateTaskFromAccountBoard(t *testing.T) {
 		}
 	}
 
+	// Each Board response contains only the caller's Tasks and Sessions.
+	const attention = "/api/board/attention"
+	var board api.BoardAttention
+	request(memberToken, http.MethodGet, attention, nil, http.StatusOK, &board)
+	if board.TaskAttention == nil || !slices.ContainsFunc(*board.TaskAttention, func(item api.BoardAttentionTaskReview) bool {
+		return item.Title == privateTitle
+	}) {
+		t.Fatalf("member's Board does not include the reviewed Task: %+v", board)
+	}
+	for _, token := range []string{ownerToken, otherToken} {
+		body := request(token, http.MethodGet, attention, nil, http.StatusOK, &board)
+		if bytes.Contains(body, []byte(privateTitle)) || slices.ContainsFunc(board.Sessions, func(s api.BoardAttentionSession) bool { return s.Id == delivery }) ||
+			slices.ContainsFunc(board.Recent, func(s api.BoardRecentSession) bool { return s.Id == delivery }) {
+			t.Fatalf("foreign Board disclosed the member's work: %s", body)
+		}
+	}
+
+	var createdSession api.Session
+	request(memberToken, http.MethodPost, botPath+"/sessions", nil, http.StatusCreated, &createdSession)
+	const contextSuffix = "/context"
+	request(memberToken, http.MethodGet, sessionPath(createdSession.Id)+contextSuffix, nil, http.StatusOK, nil)
+	request(memberToken, http.MethodPost, sessionPath(createdSession.Id)+"/seen", nil, http.StatusNoContent, nil)
+	for _, token := range []string{ownerToken, otherToken} {
+		request(token, http.MethodGet, sessionPath(createdSession.Id)+contextSuffix, nil, http.StatusNotFound, nil)
+		request(token, http.MethodPost, sessionPath(createdSession.Id)+"/seen", nil, http.StatusNotFound, nil)
+	}
+
+	personal := sessionPath(createdSession.Id)
+	const history = "/history?before=9000000000000"
+	const privateMessage = "Member keeps this Session private"
+	waitHistory := func(id int64, description string, match func(engine.Item) bool) engine.Item {
+		t.Helper()
+		var result engine.Item
+		eventually(t, description, func() (bool, any) {
+			var page engine.History
+			request(memberToken, http.MethodGet, sessionPath(id)+history, nil, http.StatusOK, &page)
+			for _, row := range page.Items {
+				if match(row) {
+					result = row
+					return true, row
+				}
+			}
+			return false, page.Items
+		})
+		return result
+	}
+	sendPersonal := func(text string) string {
+		t.Helper()
+		id := uuid.NewV7().String()
+		request(memberToken, http.MethodPost, personal+"/messages", api.MessageInput{Id: id, Text: text}, http.StatusAccepted, nil)
+		return id
+	}
+	// The tool executes from a Session created by the public account route.
+	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	started := queue("task_list", "personal-task-list", tasktools.TaskListArgs{}, release)
+	sendPersonal(privateMessage)
+	waitOffered("task_list", started)
+	const withdrawnText = "Queued input for withdrawal"
+	message := sendPersonal(withdrawnText)
+	withdrawPath := personal + "/messages/" + message + "/withdraw"
+	for _, token := range []string{ownerToken, otherToken} {
+		request(token, http.MethodPost, withdrawPath, nil, http.StatusNotFound, nil)
+	}
+	for range 2 {
+		var withdrawn api.WithdrawMessage200JSONResponse
+		request(memberToken, http.MethodPost, withdrawPath, nil, http.StatusOK, &withdrawn)
+		if withdrawn.Id != message || withdrawn.Text != withdrawnText {
+			t.Fatalf("withdrawn input: %+v", withdrawn)
+		}
+	}
+	close(release)
+	tool := waitTool(memberToken, createdSession.Id, "personal-task-list")
+	if tool.Status != "done" || !strings.Contains(tool.Output, privateTitle) {
+		t.Fatalf("personal Session Task list: %+v", tool)
+	}
+	answer := waitHistory(createdSession.Id, "personal Session answered", func(row engine.Item) bool {
+		return row.Text == "Tool complete"
+	})
+	itemPath := fmt.Sprintf("%s/items/%s?entry=%d", personal, tool.ID, tool.EntryID)
+	if body := request(memberToken, http.MethodGet, itemPath, nil, http.StatusOK, nil); !bytes.Contains(body, []byte(privateTitle)) {
+		t.Fatalf("own item did not include expected tool output: %s", body)
+	}
+	if page := request(memberToken, http.MethodGet, personal+history, nil, http.StatusOK, nil); bytes.Contains(page, []byte(withdrawnText)) {
+		t.Fatalf("withdrawn message reached the native transcript: %s", page)
+	}
+
+	newAction := func() map[string]string { return map[string]string{"id": uuid.NewV7().String()} }
+	forkInput := map[string]any{"id": uuid.NewV7().String(), "entryId": answer.EntryID}
+	for _, token := range []string{ownerToken, otherToken} {
+		var list api.SessionList
+		request(token, http.MethodGet, botPath+"/sessions", nil, http.StatusOK, &list)
+		if slices.ContainsFunc(list.Sessions, func(row api.Session) bool { return row.Id == createdSession.Id }) {
+			t.Fatalf("Session list includes foreign Session %d", createdSession.Id)
+		}
+		for _, path := range []string{personal + history, itemPath} {
+			body := request(token, http.MethodGet, path, nil, http.StatusNotFound, nil)
+			if bytes.Contains(body, []byte(privateTitle)) || bytes.Contains(body, []byte(privateMessage)) {
+				t.Fatalf("foreign Session response disclosed content: %s", body)
+			}
+		}
+		for _, action := range []string{"clear", "compact", "continue", "fork"} {
+			var input any = newAction()
+			if action == "fork" {
+				input = forkInput
+			}
+			request(token, http.MethodPost, personal+"/"+action, input, http.StatusNotFound, nil)
+		}
+	}
+	var ownSessions api.SessionList
+	request(memberToken, http.MethodGet, botPath+"/sessions", nil, http.StatusOK, &ownSessions)
+	if !slices.ContainsFunc(ownSessions.Sessions, func(row api.Session) bool { return row.Id == createdSession.Id && row.Title == privateMessage }) {
+		t.Fatalf("member's Session list: %+v", ownSessions.Sessions)
+	}
+	var fork api.ForkSession201JSONResponse
+	request(memberToken, http.MethodPost, personal+"/fork", forkInput, http.StatusCreated, &fork)
+	var forkView api.Session
+	request(memberToken, http.MethodGet, sessionPath(fork.SessionId), nil, http.StatusOK, &forkView)
+	if forkView.ForkedFrom == nil || forkView.ForkedFrom.Id != createdSession.Id {
+		t.Fatalf("fork has no source: %+v", forkView)
+	}
+	waitHistory(fork.SessionId, "fork contains the copied message", func(row engine.Item) bool { return row.Text == privateMessage })
+	for _, token := range []string{ownerToken, otherToken} {
+		request(token, http.MethodGet, sessionPath(fork.SessionId)+history, nil, http.StatusNotFound, nil)
+	}
+
+	calls <- toolCall{fail: true}
+	sendPersonal("Try again after the local model failure")
+	waitHistory(createdSession.Id, "settled fixture model failure", func(row engine.Item) bool { return row.Kind == "error" })
+	continued := queue("task_list", "personal-continued-list", tasktools.TaskListArgs{}, nil)
+	request(memberToken, http.MethodPost, personal+"/continue", newAction(), http.StatusAccepted, nil)
+	waitOffered("task_list", continued)
+	if row := waitTool(memberToken, createdSession.Id, "personal-continued-list"); row.Status != "done" {
+		t.Fatalf("continued Session: %+v", row)
+	}
+	request(memberToken, http.MethodPost, personal+"/compact", newAction(), http.StatusAccepted, nil)
+	if row := waitHistory(createdSession.Id, "settled manual compaction", func(row engine.Item) bool {
+		return row.Boundary == "compaction"
+	}); row.Status == "failed" {
+		t.Fatalf("manual compaction failed: %+v", row)
+	}
+
+	for _, resource := range []struct{ kind, id string }{{"bot", "coder"}, {"provider", "fixture"}} {
+		grant := account.Grant{Actor: "owner", User: member.ID, Kind: resource.kind, ID: resource.id}
+		if err := grant.Set(ctx, conn, false); err != nil {
+			t.Fatal(err)
+		}
+		var revoked api.Session
+		request(memberToken, http.MethodGet, personal, nil, http.StatusOK, &revoked)
+		if revoked.ReadOnly == nil || !*revoked.ReadOnly {
+			t.Fatalf("revoked %s Session still advertises writes: %+v", resource.kind, revoked)
+		}
+		request(memberToken, http.MethodGet, itemPath, nil, http.StatusOK, nil)
+		request(memberToken, http.MethodGet, personal+history, nil, http.StatusOK, nil)
+		request(memberToken, http.MethodGet, personal+"/context", nil, http.StatusOK, nil)
+		request(memberToken, http.MethodPost, botPath+"/sessions", nil, http.StatusForbidden, nil)
+		request(memberToken, http.MethodPost, personal+"/seen", nil, http.StatusForbidden, nil)
+		request(memberToken, http.MethodPost, personal+"/messages", api.MessageInput{
+			Id: uuid.NewV7().String(), Text: "This input has no current grant",
+		}, http.StatusForbidden, nil)
+		request(memberToken, http.MethodPost, withdrawPath, nil, http.StatusForbidden, nil)
+		for _, action := range []string{"clear", "compact", "continue", "fork"} {
+			var input any = newAction()
+			if action == "fork" {
+				input = forkInput
+			}
+			request(memberToken, http.MethodPost, personal+"/"+action, input, http.StatusForbidden, nil)
+		}
+		if err := grant.Set(ctx, conn, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reset := newAction()
+	reset["handoff"] = "Keep this authorized handoff"
+	request(memberToken, http.MethodPost, personal+"/clear", reset, http.StatusAccepted, nil)
+	waitHistory(createdSession.Id, "durable reset handoff", func(row engine.Item) bool { return row.Text == reset["handoff"] })
+	request(memberToken, http.MethodGet, itemPath, nil, http.StatusOK, nil)
+
+	openChanges := func(token string) (*bufio.Scanner, func()) {
+		t.Helper()
+		streamCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+		req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, srv.URL+"/api/events/stream", nil)
+		if err != nil {
+			stop()
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := srv.Client().Do(req)
+		if err != nil {
+			stop()
+			t.Fatal(err)
+		}
+		closeStream := func() { stop(); _ = res.Body.Close() }
+		t.Cleanup(closeStream)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("changes stream status: %d", res.StatusCode)
+		}
+		scanner := bufio.NewScanner(res.Body)
+		if ready := readTestSSE(t, scanner); ready != "event: ready\ndata: {}" {
+			t.Fatalf("changes stream readiness: %q", ready)
+		}
+		return scanner, closeStream
+	}
+	memberChanges, stopMember := openChanges(memberToken)
+	defer stopMember()
+	ownerChanges, stopOwner := openChanges(ownerToken)
+	defer stopOwner()
+	otherChanges, stopOther := openChanges(otherToken)
+	defer stopOther()
+
+	create("Member's Board invalidation")
+	if frame := readTestSSE(t, memberChanges); frame != "event: invalidate\ndata: {\"topics\":[\"board\"]}" {
+		t.Fatalf("member Task invalidation: %q", frame)
+	}
+	// Give each other subscriber an event of its own. The first frame must be
+	// that event and must contain no coalesced topic from the member.
+	for _, recipient := range []struct {
+		token  string
+		stream *bufio.Scanner
+	}{{ownerToken, ownerChanges}, {otherToken, otherChanges}} {
+		request(recipient.token, http.MethodPost, botPath+"/sessions", nil, http.StatusCreated, nil)
+		if frame := readTestSSE(t, recipient.stream); frame != "event: invalidate\ndata: {\"topics\":[\"sessions\"]}" {
+			t.Fatalf("foreign Task invalidation leaked to recipient: %q", frame)
+		}
+	}
+	request(ownerToken, http.MethodPatch, "/api/settings/users/"+member.ID, map[string]bool{"disabled": true}, http.StatusNoContent, nil)
+	if memberChanges.Scan() || memberChanges.Err() != nil {
+		t.Fatalf("suspended stream should end cleanly: %q, %v", memberChanges.Text(), memberChanges.Err())
+	}
+	request(memberToken, http.MethodGet, "/api/events/stream", nil, http.StatusUnauthorized, nil)
 }

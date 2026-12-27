@@ -173,8 +173,15 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		prefs := settings.New(conn, nil, nil, nil)
 		chats := account.NewChats(conn, cfg.DataDir, cfg.AccountProviderTransport, prefs)
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		sessions := session.New(conn, nil, time.Now, nil, nil)
+		changes := new(change.Broker)
+		sessions := session.New(conn, nil, time.Now, nil, func(sessionID int64) {
+			if row, err := q.GetSession(runCtx, sessionID); err == nil {
+				changes.PublishFor(row.UserID, change.TopicSessions, change.TopicBoard)
+			}
+		})
+		automations := automation.New(q, nil, time.Now)
 		tasks := tasksvc.New(conn, sessions.WakeSession)
+		tasks.SetOnChange(func(user string) { changes.PublishFor(user, change.TopicBoard) })
 		tasks.SetDeliveryAuthorization(account.PinTaskDelivery)
 		sessions.ConfigureTasks(tasks)
 		sessions.ConfigureAccountTasks(session.AccountTaskExecution{
@@ -200,7 +207,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		taskTools.ConfigureSource(account.TaskToolSource)
 		chats.SetTaskTools(taskTools)
 		apiHandler := server.NewWithContext(runCtx, server.Config{
-			AccountDB: conn, AccountChat: chats.For, Settings: prefs, Tasks: tasks, Version: cfg.Version,
+			AccountDB: conn, AccountChat: chats.For, Settings: prefs, Tasks: tasks, Sessions: sessions,
+			Automations: automations, Changes: changes, Version: cfg.Version,
 		})
 		mux := http.NewServeMux()
 		mux.Handle("/api/", apiHandler)
@@ -262,7 +270,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	tasks := tasksvc.New(conn, wakeSession)
 	events := event.New(conn, tasks)
 	events.Changes = changes
-	tasks.SetOnChange(func() { changes.Publish(change.TopicBoard) })
+	tasks.SetOnChange(func(string) { changes.Publish(change.TopicBoard) })
 	// These tools bind to services that exist only after the engine.
 	botTools := &bot.Tools{}
 	var channelTools pairing.ChannelTools

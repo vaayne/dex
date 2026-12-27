@@ -89,10 +89,10 @@ UPDATE monitors SET state = 'unknown' WHERE kind = 'command' AND state IN ('star
 SELECT count(*) FROM monitors WHERE session_id = ? AND state IN ('scheduled', 'starting', 'running');
 
 -- name: ListActiveMonitorSessions :many
-SELECT session_id, CAST(count(*) AS INTEGER) AS active_count
-FROM monitors
-WHERE state IN ('scheduled', 'starting', 'running')
-GROUP BY session_id;
+SELECT m.session_id, CAST(count(*) AS INTEGER) AS active_count
+FROM monitors m JOIN sessions c ON c.id = m.session_id
+WHERE m.state IN ('scheduled', 'starting', 'running') AND c.user_id = @user_id
+GROUP BY m.session_id;
 
 -- name: ListActiveCommandIDs :many
 SELECT id FROM monitors WHERE session_id = ? AND kind = 'command' AND state IN ('starting', 'running');

@@ -1,0 +1,150 @@
+package account
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+)
+
+// SessionRef resolves a transcript in the user's own Harness, even when its Bot
+// is no longer available for execution.
+func (c *Chat) sessionRef(ctx context.Context, bot string, id int64) (sqlc.Session, engine.Ref, error) {
+	s, err := c.readSession(ctx, bot, id)
+	if err != nil {
+		return s, engine.Ref{}, err
+	}
+	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
+	return s, engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, err
+}
+
+func (c *Chat) SessionItem(ctx context.Context, bot string, id, entry int64, item string) (engine.Item, error) {
+	_, ref, err := c.sessionRef(ctx, bot, id)
+	if err != nil {
+		return engine.Item{}, err
+	}
+	if ref.ID == 0 {
+		return engine.Item{}, engine.ErrItemNotFound
+	}
+	return c.bots.Detail(ctx, ref, entry, item)
+}
+
+func (c *Chat) SessionContext(ctx context.Context, bot string, id int64) (engine.ContextReport, error) {
+	s, ref, err := c.sessionRef(ctx, bot, id)
+	if err != nil {
+		return engine.ContextReport{}, err
+	}
+	opts := engine.Options{Model: engine.ModelRef{Provider: s.ModelProvider, ModelID: s.ModelID}}
+	return c.bots.SessionContext(ctx, ref, opts, nil)
+}
+
+func (c *Chat) CreateSession(ctx context.Context, bot string) (sqlc.Session, error) {
+	var created sqlc.Session
+	err := c.writeControl(ctx, func(q *sqlc.Queries) error {
+		if _, err := PinTaskDelivery(ctx, q, sqlc.Session{UserID: c.user, BotID: bot}); err != nil {
+			return err
+		}
+		var err error
+		created, _, err = session.CreateEmpty(ctx, q, c.user, bot, time.Now())
+		return err
+	})
+	return created, err
+}
+
+// SessionWritable reports whether a personal Web session can accept new input.
+func (c *Chat) SessionWritable(ctx context.Context, s sqlc.Session) (bool, error) {
+	_, _, err := c.actionInput(ctx, c.q, s)
+	if errors.Is(err, ErrDenied) || errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (c *Chat) writeControl(ctx context.Context, write func(*sqlc.Queries) error) error {
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := c.q.WithTx(tx)
+	if err := q.LockTaskWriter(ctx); err != nil {
+		return err
+	}
+	if err := write(q); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (c *Chat) actionInput(ctx context.Context, q *sqlc.Queries, s sqlc.Session) (engine.Ref, engine.Input, error) {
+	scope := sqlc.ExecutionWorkspaceParams{UserID: c.user, BotID: s.BotID}
+	runtime, err := q.ExecutionWorkspace(ctx, scope)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrDenied
+	}
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	writable, err := q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	if !writable || s.AbortPending != 0 {
+		return engine.Ref{}, engine.Input{}, ErrDenied
+	}
+	bot, err := q.GetBot(ctx, s.BotID)
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	model := engine.ModelRef{Provider: s.ModelProvider, ModelID: s.ModelID}
+	if model == (engine.ModelRef{}) && s.ChannelKey != session.MainKey {
+		main, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: s.BotID, ChannelKey: session.MainKey})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return engine.Ref{}, engine.Input{}, err
+		}
+		model = engine.ModelRef{Provider: main.ModelProvider, ModelID: main.ModelID}
+	}
+	if model == (engine.ModelRef{}) && bot.OwnerID == c.user {
+		model = engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}
+	}
+	grant, err := pinChatAuthorization(ctx, q, c.user, s.BotID, runtime, model)
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	instructions := bot.Instructions
+	if s.ChannelKey == session.MainKey {
+		instructions += "\n" + bot.MainInstructions
+	}
+	input := engine.Input{Model: model, Instructions: strings.TrimSpace(instructions), Kind: "message", Origin: "web",
+		Source: "dex:" + runtime + "/" + s.ChannelKey, ChatGrant: grant,
+		BeforeAdmission: func(ctx context.Context) error {
+			ok, err := c.q.IsPersonalAccountSession(ctx, sqlc.IsPersonalAccountSessionParams{SessionID: s.ID, UserID: c.user})
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrDenied
+			}
+			return authorizeChatModel(ctx, c.q, c.user, runtime, model, grant)
+		}}
+	return engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, input, nil
+}
+
+func (c *Chat) MarkSessionSeen(ctx context.Context, bot string, id int64) error {
+	return c.writeControl(ctx, func(q *sqlc.Queries) error {
+		s, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{SessionID: id, UserID: c.user, BotID: bot})
+		if err != nil {
+			return err
+		}
+		if _, _, err := c.actionInput(ctx, q, s); err != nil {
+			return err
+		}
+		_, err = q.MarkSessionSeen(ctx, sqlc.MarkSessionSeenParams{ID: id, BotID: bot, SeenAt: time.Now().UnixMilli()})
+		return err
+	})
+}

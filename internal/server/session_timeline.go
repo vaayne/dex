@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func (h *handler) WatchSession(ctx context.Context, req api.WatchSessionRequestObject) (api.WatchSessionResponseObject, error) {
@@ -16,7 +17,17 @@ func (h *handler) WatchSession(ctx context.Context, req api.WatchSessionRequestO
 }
 
 func (h *handler) GetSessionItem(ctx context.Context, req api.GetSessionItemRequestObject) (api.GetSessionItemResponseObject, error) {
-	item, err := h.Live.Detail(ctx, botID(ctx), req.SessionId, req.Params.Entry, req.ItemId)
+	var item engine.Item
+	var err error
+	if user := accountID(ctx); user != "" {
+		chat, chatErr := h.AccountChat(user)
+		if chatErr != nil {
+			return nil, chatErr
+		}
+		item, err = chat.SessionItem(ctx, req.BotId, req.SessionId, req.Params.Entry, req.ItemId)
+	} else {
+		item, err = h.Live.Detail(ctx, botID(ctx), req.SessionId, req.Params.Entry, req.ItemId)
+	}
 	if err != nil {
 		return nil, err
 	}

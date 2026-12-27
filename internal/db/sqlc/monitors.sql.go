@@ -499,10 +499,10 @@ func (q *Queries) ListActiveCommandIDsByBot(ctx context.Context, botID string) (
 }
 
 const listActiveMonitorSessions = `-- name: ListActiveMonitorSessions :many
-SELECT session_id, CAST(count(*) AS INTEGER) AS active_count
-FROM monitors
-WHERE state IN ('scheduled', 'starting', 'running')
-GROUP BY session_id
+SELECT m.session_id, CAST(count(*) AS INTEGER) AS active_count
+FROM monitors m JOIN sessions c ON c.id = m.session_id
+WHERE m.state IN ('scheduled', 'starting', 'running') AND c.user_id = ?1
+GROUP BY m.session_id
 `
 
 type ListActiveMonitorSessionsRow struct {
@@ -510,8 +510,8 @@ type ListActiveMonitorSessionsRow struct {
 	ActiveCount int64 `json:"active_count"`
 }
 
-func (q *Queries) ListActiveMonitorSessions(ctx context.Context) ([]ListActiveMonitorSessionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listActiveMonitorSessions)
+func (q *Queries) ListActiveMonitorSessions(ctx context.Context, userID string) ([]ListActiveMonitorSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveMonitorSessions, userID)
 	if err != nil {
 		return nil, err
 	}

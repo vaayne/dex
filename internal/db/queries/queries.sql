@@ -66,7 +66,7 @@ VALUES (
     coalesce((
         SELECT c.channel_key FROM sessions c
         WHERE c.user_id = @user_id AND c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
-            AND c.forked_from IS NULL
+            AND c.forked_from IS NULL AND c.execution_id IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
@@ -223,17 +223,17 @@ SELECT
     tk.title AS task_title
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-LEFT JOIN sessions p ON p.id = c.parent_id
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-LEFT JOIN submissions s ON s.session_id = c.id
+LEFT JOIN submissions s ON s.session_id = c.id AND s.user_id = c.user_id
 -- The input that ended last decides the unread result.
 LEFT JOIN submissions e ON e.id = (
-    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-LEFT JOIN tasks tk ON tk.id = coalesce(
+LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
     (SELECT t.id FROM tasks t
-     WHERE t.responsible_session_id = c.id
+     WHERE t.responsible_session_id = c.id AND t.user_id = c.user_id
        AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
        AND t.responsible_session_id IS NOT NULL
      LIMIT 1),
@@ -242,10 +242,10 @@ LEFT JOIN tasks tk ON tk.id = coalesce(
      ORDER BY ts.linked_at DESC, ts.task_id DESC
      LIMIT 1)
 )
-WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id)
+WHERE c.user_id = @user_id AND (c.bot_id = @bot_id OR p.bot_id = @bot_id)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
-    AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
+    AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR (c.execution_id IS NOT NULL AND c.title <> '') OR EXISTS (
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
     ))
 GROUP BY c.id
@@ -292,18 +292,18 @@ SELECT
     tk.title AS task_title
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
-LEFT JOIN submissions s ON s.session_id = c.id
+LEFT JOIN submissions s ON s.session_id = c.id AND s.user_id = c.user_id
 -- The input that ended last decides the unread result.
 LEFT JOIN submissions e ON e.id = (
-    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.user_id = c.user_id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-LEFT JOIN sessions f ON f.id = c.forked_from
-LEFT JOIN sessions p ON p.id = c.parent_id
+LEFT JOIN sessions f ON f.id = c.forked_from AND f.user_id = c.user_id
+LEFT JOIN sessions p ON p.id = c.parent_id AND p.user_id = c.user_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-LEFT JOIN tasks tk ON tk.id = coalesce(
+LEFT JOIN tasks tk ON tk.user_id = c.user_id AND tk.id = coalesce(
     (SELECT t.id FROM tasks t
-     WHERE t.responsible_session_id = c.id
+     WHERE t.responsible_session_id = c.id AND t.user_id = c.user_id
        AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
        AND t.responsible_session_id IS NOT NULL
      LIMIT 1),
@@ -603,7 +603,7 @@ ON CONFLICT (id) DO UPDATE SET mode = excluded.mode, connect_host = excluded.con
 -- Read each Session under its own Bot. Keep Main first, then the order of ListSessionSummaries.
 WITH pending AS (
     SELECT session_id, min(admitted_at) AS started
-    FROM submissions WHERE status = 'pending' GROUP BY session_id
+    FROM submissions WHERE status = 'pending' AND user_id = @user_id GROUP BY session_id
 )
 SELECT c.id, c.bot_id, c.channel_key, c.title, c.parent_id, c.execution_id, c.seen_at,
     c.runner_id, b.runner_id AS bot_runner_id,
@@ -622,9 +622,10 @@ LEFT JOIN submissions e ON e.rowid = (
     SELECT x.rowid FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+WHERE c.user_id = @user_id
+  AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
   AND (c.channel_key = 'main' OR c.parent_id IS NOT NULL OR
-       (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR EXISTS (
+       (c.channel_key LIKE 'chat:%' AND (c.forked_from IS NOT NULL OR (c.execution_id IS NOT NULL AND c.title <> '') OR EXISTS (
            SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
        ))))
 ORDER BY b.created_at, b.id, c.channel_key = 'main' DESC, updated_at DESC, c.id DESC;
@@ -644,6 +645,7 @@ SELECT a.id, a.bot_id, a.name, a.enabled, a.session, a.target_session_id,
     b.model_provider, b.model_id, b.fallback_provider, b.fallback_model_id,
     c.id AS target_id, c.model_provider AS target_provider, c.model_id AS target_model
 FROM automations a JOIN bots b ON b.id = a.bot_id
-LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id
+LEFT JOIN sessions c ON c.id = a.target_session_id AND c.bot_id = a.bot_id AND c.user_id = a.user_id
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+WHERE a.user_id = @user_id
 ORDER BY b.created_at, b.id, a.created_at, a.id;

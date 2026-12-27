@@ -98,17 +98,18 @@ and Bot. Event source keys are unique per user. Old Sessions belong to
 
 An owner can use a resource without a grant. The owner must first permit
 sharing. An administrator can then grant use to a specific user. An
-administrator cannot read another user's Main or uploads through this role.
-The user keeps read access to their own history after revocation or Bot
-archive. The Web client refreshes the session every five seconds while
-visible. A revoked Bot opens in read-only mode. The server checks the
-account and token before it releases each chunk of a transcript, including
-snapshots, updates and heartbeats. Disabling an account or revoking its
-token stops further delivery.
+administrator can only read Sessions and uploads that belong to their account.
+A user keeps read access to their own history, items and context after a
+Bot or Provider grant ends. Session changes and new runs require current
+access to the Bot and model. The server checks the signed-in user and token
+before it sends transcript or change stream events. It rechecks idle change
+streams and closes them when the account or token expires.
 
-The account chat hides host controls, file selection and new sessions.
-The sidebar and mobile tabs omit the host Board, Artifacts and Integrations.
-The scoped upload and Task APIs remain available.
+The account API supports private Web Sessions and Board attention. The
+Board reads Tasks, Sessions, Automations and Monitors for the signed-in
+user. Change events go only to that user's stream. The account Web client
+still hides new Sessions, file selection and host controls. Its sidebar and
+mobile tabs omit the host Board, Artifacts and Integrations.
 
 The server checks execution access separately. Shared Runner assignments
 require verified cleanup before the first handoff and every reassignment.
@@ -175,9 +176,9 @@ assigns existing rows to the original administrator. Prompt names are
 unique per user. The [Prompt ownership migration](../../internal/db/migrations/20261227091014_prompt_owner_required.sql)
 requires a user on every write and preserves existing owners. Monitors
 belong to their Session through a foreign key.
-Task entries belong to their Task. Users can create ready Tasks and read
-their own Tasks. The service checks access to the Bot inside the write
-transaction. It rejects automatic delivery and Task updates.
+Task entries belong to their Task. Users can create ready Tasks, update
+their own Tasks and post Timeline entries. Starting delivery checks Bot
+and Provider access inside the write transaction.
 
 Account mode denies Automation, Monitor, Dream, Operation and Artifact
 routes. It does not start their workers.

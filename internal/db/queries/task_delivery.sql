@@ -36,11 +36,8 @@ SELECT runtime_id FROM bot_workspaces WHERE user_id = @user_id AND bot_id = @bot
 -- name: AccountTranscriptSession :one
 SELECT s.* FROM sessions s
 WHERE s.id = @session_id AND s.user_id = @user_id AND s.bot_id = @bot_id
-  AND (s.channel_key = 'main' OR EXISTS (
-    SELECT 1 FROM task_sessions link
-    JOIN task_delivery_grants g ON g.task_id = link.task_id AND g.user_id = link.user_id
-    WHERE link.session_id = s.id AND link.user_id = s.user_id
-  ));
+  AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%')
+  AND NOT EXISTS (SELECT 1 FROM submissions x WHERE x.session_id = s.id AND x.source = 'dream');
 
 -- name: ListAccountTaskStopPendingSessions :many
 SELECT s.id FROM sessions s WHERE s.abort_pending != 0 AND EXISTS (

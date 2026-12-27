@@ -11,8 +11,8 @@ import (
 
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
-	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/live"
 	"github.com/vaayne/dex/internal/session"
 )
@@ -79,11 +79,19 @@ func (h *accountHandler) main(ctx context.Context, bot string, id int64) (api.Se
 	if s.ID != id {
 		return api.Session{}, sql.ErrNoRows
 	}
-	_, err = q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: bot})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	readOnly := false
+	if _, err := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: bot}); errors.Is(err, sql.ErrNoRows) {
+		readOnly = true
+	} else if err != nil {
 		return api.Session{}, err
+	} else if s.ModelID != "" {
+		restricted, err := h.accountSessionReadOnly(ctx, bot, s.ID)
+		if err != nil {
+			return api.Session{}, err
+		}
+		readOnly = restricted
 	}
-	return api.Session{Id: s.ID, Main: true, Channel: api.SessionChannelWeb, ReadOnly: new(err != nil), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt, Settings: session.Settings{Provider: s.ModelProvider, ModelID: s.ModelID}}, nil
+	return api.Session{Id: s.ID, Main: true, Channel: api.SessionChannelWeb, ReadOnly: new(readOnly), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt, Settings: session.Settings{Provider: s.ModelProvider, ModelID: s.ModelID}}, nil
 }
 
 func (h *accountHandler) GetMainSession(ctx context.Context, req api.GetMainSessionRequestObject) (api.GetMainSessionResponseObject, error) {
@@ -117,8 +125,19 @@ func (h *accountHandler) GetSession(ctx context.Context, req api.GetSessionReque
 	if _, err := q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: s.UserID, BotID: s.BotID}); err != nil {
 		return nil, err
 	}
-	return api.GetSession200JSONResponse{Id: s.ID, Channel: api.SessionChannelWeb, Title: s.Title,
-		ReadOnly: new(true), CreatedAt: s.CreatedAt, UpdatedAt: s.CreatedAt}, nil
+	readOnly, err := h.accountSessionReadOnly(ctx, req.BotId, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	view, err := h.Sessions.Get(ctx, req.BotId, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	view.Cwd, view.RunnerID, view.RunnerEditable = "", "", false
+	out := sessionView(view)
+	h.sessionActivities(ctx, []sessionActivitySource{{owner: s.BotID, Session: view}})[0].apply(&out)
+	out.ReadOnly = new(readOnly)
+	return api.GetSession200JSONResponse(out), nil
 }
 
 func (h *accountHandler) SetSessionSettings(ctx context.Context, req api.SetSessionSettingsRequestObject) (api.SetSessionSettingsResponseObject, error) {
@@ -157,18 +176,19 @@ func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageReq
 	if req.Body == nil || req.Body.AnswersQuestionId != nil || req.Body.Mode != nil && *req.Body.Mode != "followUp" {
 		return nil, errInvalid
 	}
-	s, err := h.main(ctx, req.BotId, req.SessionId)
-	if err != nil {
+	user := accountID(ctx)
+	q := sqlc.New(h.AccountDB)
+	if _, err := q.AccountTranscriptSession(ctx, sqlc.AccountTranscriptSessionParams{UserID: user, BotID: req.BotId, SessionID: req.SessionId}); err != nil {
 		return nil, err
 	}
-	if *s.ReadOnly {
-		return nil, account.ErrDenied
-	}
-	chat, err := h.AccountChat(accountID(ctx))
+	chat, err := h.AccountChat(user)
 	if err != nil {
 		return nil, err
 	}
 	store, err := chat.Uploads(ctx, req.BotId, true)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, account.ErrDenied
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -176,10 +196,12 @@ func (h *accountHandler) SendMessage(ctx context.Context, req api.SendMessageReq
 	if err != nil {
 		return nil, err
 	}
-	_, err = chat.Send(ctx, req.BotId, msg.ID, msg.Content, engine.ModelRef{Provider: s.Settings.Provider, ModelID: s.Settings.ModelID}, msg.Attachments...)
+	changed := func() { h.Changes.PublishFor(user, change.TopicSessions, change.TopicBoard) }
+	_, err = chat.SendSession(ctx, req.BotId, req.SessionId, msg, changed)
 	if err != nil {
 		return nil, err
 	}
+	changed()
 	return api.SendMessage202JSONResponse{SubmissionId: msg.ID}, nil
 }
 

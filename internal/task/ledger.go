@@ -21,6 +21,7 @@ import (
 type Ledger struct {
 	q                 *sqlc.Queries
 	lastEntryID       int64
+	affectedUsers     map[string]struct{}
 	wakeSessions      []int64
 	authorizeDelivery func(context.Context, *sqlc.Queries, sqlc.Session) (string, error)
 }
@@ -57,6 +58,10 @@ func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status
 		return sqlc.Task{}, sqlc.TaskEntry{}, err
 	}
 	l.lastEntryID = row.ID
+	if l.affectedUsers == nil {
+		l.affectedUsers = make(map[string]struct{})
+	}
+	l.affectedUsers[task.UserID] = struct{}{}
 	return updated, row, nil
 }
 

@@ -28,7 +28,11 @@ type Result struct {
 
 // Results reads all bots in one query. Dismissed results are optional for direct links.
 func (s *Service) Results(ctx context.Context, includeDismissed bool) ([]Result, error) {
-	rows, err := s.q.ListAutomationResults(ctx, includeDismissed)
+	return s.ResultsForUser(ctx, "owner", includeDismissed)
+}
+
+func (s *Service) ResultsForUser(ctx context.Context, user string, includeDismissed bool) ([]Result, error) {
+	rows, err := s.q.ListAutomationResults(ctx, sqlc.ListAutomationResultsParams{UserID: user, IncludeDismissed: includeDismissed})
 	if err != nil {
 		return nil, err
 	}

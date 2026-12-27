@@ -1,12 +1,14 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -29,6 +31,9 @@ type boardRead struct {
 }
 
 func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
+	if requester(ctx).enrolled {
+		return h.readBoard(ctx)
+	}
 	g := &h.board
 	batch := g.next.Load()
 	g.mu.Lock()
@@ -49,15 +54,16 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 }
 
 func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseObject, error) {
-	sessions, err := h.Sessions.BoardSessions(ctx)
+	user := cmp.Or(requestUserID(ctx), "owner")
+	sessions, err := h.Sessions.BoardSessions(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	results, err := h.Automations.Results(ctx, false)
+	results, err := h.Automations.ResultsForUser(ctx, user, false)
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.Tasks.BoardTasks(ctx)
+	tasks, err := h.taskRecords(ctx).BoardTasks(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,12 +89,12 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 			CreatedAt: r.CreatedAt, Read: r.Read, RunnerId: r.RunnerID, Cwd: r.Cwd,
 		})
 	}
-	modelChecks := make(map[engine.ModelRef]bool)
+	modelChecks := make(map[boardModel]bool)
 	sources := make([]sessionActivitySource, len(sessions))
 	for i, c := range sessions {
 		sources[i] = sessionActivitySource{owner: c.BotID, Session: c}
 	}
-	list, err := h.Automations.BoardSettings(ctx)
+	list, err := h.Automations.BoardSettings(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +111,7 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 		}
 		out.Automations = append(out.Automations, item)
 	}
-	activeMonitors, err := h.Sessions.ListActiveMonitorCounts(ctx)
+	activeMonitors, err := h.Sessions.ListActiveMonitorCounts(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +155,7 @@ func (h *handler) readBoard(ctx context.Context) (api.GetBoardAttentionResponseO
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
 			if delivery, ok, taskErr := h.Sessions.DeliveryTask(ctx, c.ID); taskErr != nil {
 				return nil, taskErr
-			} else if ok {
+			} else if ok && delivery.UserID == user {
 				item.TaskKey = new(task.FormatKey(delivery.Number))
 				item.TaskTitle = &delivery.Title
 			}
@@ -174,7 +180,12 @@ func sidebarCandidate(c session.Session, state api.SessionActivityState, cutoff 
 	return state != api.SessionActivityStateIdle || c.EndedAt > 0 && c.UpdatedAt >= cutoff
 }
 
-func (h *handler) automationNeedsModel(ctx context.Context, a sqlc.ListBoardAutomationsRow, checked map[engine.ModelRef]bool) (bool, error) {
+type boardModel struct {
+	bot   string
+	model engine.ModelRef
+}
+
+func (h *handler) automationNeedsModel(ctx context.Context, a sqlc.ListBoardAutomationsRow, checked map[boardModel]bool) (bool, error) {
 	primary := engine.ModelRef{Provider: a.ModelProvider, ModelID: a.ModelID}
 	if a.Session == "session" && a.TargetSessionID.Int64 != 0 {
 		if !a.TargetID.Valid {
@@ -189,14 +200,23 @@ func (h *handler) automationNeedsModel(ctx context.Context, a sqlc.ListBoardAuto
 		if model.ModelID == "" {
 			continue
 		}
-		usable, ok := checked[model]
+		key := boardModel{model: model}
+		if requester(ctx).enrolled {
+			key.bot = a.BotID
+		}
+		usable, ok := checked[key]
 		if !ok {
-			err := h.Settings.CheckModel(ctx, model.Provider, model.ModelID)
+			var err error
+			if key.bot != "" {
+				err = account.CheckModel(ctx, sqlc.New(h.AccountDB), accountID(ctx), key.bot, model)
+			} else {
+				err = h.Settings.CheckModel(ctx, model.Provider, model.ModelID)
+			}
 			usable = err == nil || errors.Is(err, engine.ErrModelsPending)
-			if !usable && !errors.Is(err, settings.ErrInvalid) {
+			if !usable && !errors.Is(err, settings.ErrInvalid) && !errors.Is(err, account.ErrDenied) {
 				return false, err
 			}
-			checked[model] = usable
+			checked[key] = usable
 		}
 		if usable {
 			return false, nil

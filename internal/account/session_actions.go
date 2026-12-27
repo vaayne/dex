@@ -1,0 +1,201 @@
+package account
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+)
+
+func (c *Chat) SendSession(ctx context.Context, bot string, id int64, message session.Message, changed func()) (*engine.Submission, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, err := c.readSession(ctx, bot, id)
+	if err != nil {
+		return nil, err
+	}
+	ref, input, err := c.actionInput(ctx, c.q, s)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.configureProviders(ctx); err != nil {
+		return nil, err
+	}
+	ref, err = c.conversation(ctx, ref.BotID, s)
+	if err != nil {
+		return nil, err
+	}
+	input.RequestID, input.Content, input.Attachments, input.Changed = message.ID, message.Content, message.Attachments, changed
+	sub, err := c.bots.Submit(ctx, ref, input)
+	if err == nil && s.ChannelKey != session.MainKey {
+		_ = c.q.SetFirstSessionTitle(ctx, sqlc.SetFirstSessionTitleParams{ID: id, Title: session.MessageTitle(message)})
+	}
+	return sub, err
+}
+
+func (c *Chat) ContinueSession(ctx context.Context, bot string, id int64, request string, changed func()) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ref, input, err := c.sessionAction(ctx, bot, id)
+	if err != nil {
+		return err
+	}
+	if ref.ID == 0 {
+		return session.ErrNothingToContinue
+	}
+	if err := c.configureProviders(ctx); err != nil {
+		return err
+	}
+	input.Changed = changed
+	_, err = c.bots.Continue(ctx, ref, request, input)
+	return err
+}
+
+func (c *Chat) CompactSession(ctx context.Context, bot string, id int64, keep, request string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ref, input, err := c.sessionAction(ctx, bot, id)
+	if err != nil {
+		return err
+	}
+	if ref.ID == 0 {
+		return session.ErrNothingToCompact
+	}
+	if err := c.configureProviders(ctx); err != nil {
+		return err
+	}
+	if request == "" {
+		request = uuid.NewV7().String()
+	}
+	return c.bots.Compact(ctx, ref, keep, request, input)
+}
+
+func (c *Chat) ClearSession(ctx context.Context, bot string, id int64, request, handoff string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, err := c.readSession(ctx, bot, id)
+	if err != nil {
+		return err
+	}
+	ref, input, err := c.actionInput(ctx, c.q, s)
+	if err != nil {
+		return err
+	}
+	ref, err = c.conversation(ctx, ref.BotID, s)
+	if err != nil {
+		return err
+	}
+	return c.bots.ResetChecked(ctx, ref, request, handoff, input.BeforeAdmission)
+}
+
+func (c *Chat) WithdrawSessionInput(ctx context.Context, bot string, id int64, request string) (session.WithdrawnMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ref, input, err := c.sessionAction(ctx, bot, id)
+	if err != nil {
+		return session.WithdrawnMessage{}, err
+	}
+	if ref.ID == 0 {
+		return session.WithdrawnMessage{}, sql.ErrNoRows
+	}
+	message, status, err := c.bots.WithdrawAccountInput(ctx, ref, request, input.BeforeAdmission)
+	if err != nil {
+		return session.WithdrawnMessage{}, err
+	}
+	if status == engine.Withdrawn {
+		return session.WithdrawnMessage{ID: request, Content: message.Content, Attachments: message.Attachments}, nil
+	}
+	if status == engine.Placed {
+		return session.WithdrawnMessage{}, session.ErrAlreadyStarted
+	}
+	return session.WithdrawnMessage{}, sql.ErrNoRows
+}
+
+type accountForkResult struct {
+	EntryID int64 `json:"entryId"`
+	Before  bool  `json:"before"`
+	ForkID  int64 `json:"forkId"`
+}
+
+func (c *Chat) ForkSession(ctx context.Context, bot string, id, entry int64, before bool, request string) (int64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	source, err := c.readSession(ctx, bot, id)
+	if err != nil {
+		return 0, err
+	}
+	ref, input, err := c.actionInput(ctx, c.q, source)
+	if err != nil {
+		return 0, err
+	}
+	if request != "" {
+		prior, err := c.q.GetOperation(ctx, sqlc.GetOperationParams{UserID: c.user, Key: request})
+		if err == nil {
+			var saved accountForkResult
+			if prior.Action != "fork" || prior.SessionID != id || json.Unmarshal([]byte(prior.Result), &saved) != nil || saved.EntryID != entry || saved.Before != before {
+				return 0, session.ErrOperationID
+			}
+			target, err := c.readSession(ctx, bot, saved.ForkID)
+			return target.ID, err
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
+	if ref.ID == 0 {
+		return 0, engine.ErrItemNotFound
+	}
+	forkRef, copied, err := c.bots.Fork(ctx, ref, entry, before, nil)
+	if err != nil {
+		return 0, err
+	}
+	var target sqlc.Session
+	err = c.writeControl(ctx, func(q *sqlc.Queries) error {
+		if err := authorizeChatModel(ctx, q, c.user, ref.BotID, input.Model, input.ChatGrant); err != nil {
+			return err
+		}
+		title := source.Title
+		if source.ChannelKey == session.MainKey {
+			title = "Main"
+		}
+		if title = strings.TrimSpace(title); title != "" {
+			title += " (fork)"
+		}
+		var err error
+		target, err = q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
+			UserID: c.user, BotID: bot, ChannelKey: session.NewChannelKey(), Title: title,
+			ModelProvider: input.Model.Provider, ModelID: input.Model.ModelID, CreatedAt: time.Now().UnixMilli(),
+			ForkedFrom: sql.NullInt64{Int64: id, Valid: true}, ExecutionID: sql.NullInt64{Int64: forkRef.ID, Valid: copied},
+		})
+		if err != nil || request == "" {
+			return err
+		}
+		result, err := json.Marshal(accountForkResult{EntryID: entry, Before: before, ForkID: target.ID})
+		if err != nil {
+			return err
+		}
+		wrote, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{
+			UserID: c.user, Key: request, BotID: bot, SessionID: id, Action: "fork", Result: string(result),
+		})
+		if err == nil && wrote == 0 {
+			return session.ErrOperationID
+		}
+		return err
+	})
+	return target.ID, err
+}
+
+func (c *Chat) sessionAction(ctx context.Context, bot string, id int64) (engine.Ref, engine.Input, error) {
+	s, err := c.readSession(ctx, bot, id)
+	if err != nil {
+		return engine.Ref{}, engine.Input{}, err
+	}
+	return c.actionInput(ctx, c.q, s)
+}

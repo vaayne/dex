@@ -42,12 +42,17 @@ SELECT r.id AS run_id, a.bot_id, b.name AS bot_name,
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
 JOIN bots b ON b.id = a.bot_id
-LEFT JOIN submissions s ON s.id = r.id
-WHERE (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
+LEFT JOIN submissions s ON s.id = r.id AND s.user_id = a.user_id
+WHERE a.user_id = ?1 AND (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
     AND (s.status <> 'pending' OR (s.id IS NULL AND r.status = 'failed'))
-    AND (r.dismissed_at IS NULL OR ?1 = 1)
+    AND (r.dismissed_at IS NULL OR ?2 = 1)
 ORDER BY r.created_at DESC, r.id DESC
 `
+
+type ListAutomationResultsParams struct {
+	UserID           string `json:"user_id"`
+	IncludeDismissed any    `json:"include_dismissed"`
+}
 
 type ListAutomationResultsRow struct {
 	RunID          string        `json:"run_id"`
@@ -65,8 +70,8 @@ type ListAutomationResultsRow struct {
 	Cwd            string        `json:"cwd"`
 }
 
-func (q *Queries) ListAutomationResults(ctx context.Context, includeDismissed any) ([]ListAutomationResultsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAutomationResults, includeDismissed)
+func (q *Queries) ListAutomationResults(ctx context.Context, arg ListAutomationResultsParams) ([]ListAutomationResultsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAutomationResults, arg.UserID, arg.IncludeDismissed)
 	if err != nil {
 		return nil, err
 	}
