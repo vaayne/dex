@@ -37,6 +37,14 @@ serialized protocol or backend subprocess. The plugin host uses the native
 Go code mode sandbox (`harness/codemode`) only for plugin scripts.
 
 The root Go package `harness` owns scheduling, recovery, and tool execution.
+
+An extension registers versioned tasks by name. A phase runs outside the storage
+lock and returns a transaction that stores its checkpoint with any child tasks.
+Missing definitions and incompatible versions block execution until a registry
+change. An abort drains child tasks before the parent cleanup runs. A phase can
+run again after a crash. Use a durable memo and an idempotency key for external
+effects. A memo alone cannot make a remote write atomic with a local commit.
+
 `harness/durable` defines the session and transaction contracts.
 `harness/durable/storage/sqlite` implements these contracts for existing bot databases.
 `harness/ai` handles protocol streams. The engine supplies model IDs and credentials.

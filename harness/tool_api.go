@@ -102,9 +102,7 @@ func (a *toolAPI) CallID() string                        { return a.call }
 func (a *toolAPI) Wake() *durable.WakeReason             { return a.wake }
 func (a *toolAPI) Checkpoint() (durable.JSONValue, bool) { return a.checkpoint, a.hasCheckpoint }
 func (a *toolAPI) Registry() durable.RegistrySnapshot    { return a.registry }
-func (a *toolAPI) Models() durable.Models                { return a.options.Models }
 func (a *toolAPI) Env() env.ExecutionEnv                 { return a.env }
-func (a *toolAPI) Now() float64                          { return a.now() }
 func (a *toolAPI) recordBasePark(park *durable.ToolPark) {
 	if park == nil {
 		return
@@ -121,10 +119,6 @@ func (a *toolAPI) hasBasePark(park *durable.ToolPark) bool {
 	defer a.mu.Unlock()
 	_, ok := a.baseParks[park]
 	return ok
-}
-func (a *toolAPI) Agent(ctx context.Context) (durable.Agent, error) {
-	agent, _, err := a.agent(ctx, a.ConversationID())
-	return agent, err
 }
 func (a *toolAPI) Commit(ctx context.Context, update func(durable.Tx) (any, error), options ...durable.CommitOptions) (any, error) {
 	return a.commit(ctx, update, options...)
@@ -279,7 +273,7 @@ func (a *toolAPI) Details(ctx context.Context, value durable.JSONValue) error {
 	return err
 }
 
-func (a *toolAPI) Memo(ctx context.Context, key string) (durable.JSONValue, bool, error) {
+func (a hookAPI) Memo(ctx context.Context, key string) (durable.JSONValue, bool, error) {
 	task, err := a.GetTask(ctx, a.TaskID())
 	if err != nil || task == nil {
 		return nil, false, err
@@ -287,7 +281,7 @@ func (a *toolAPI) Memo(ctx context.Context, key string) (durable.JSONValue, bool
 	value, ok := task.Memos[key]
 	return value, ok, nil
 }
-func (a *toolAPI) MemoCandidate(ctx context.Context, key string, value durable.JSONValue) (durable.JSONValue, error) {
+func (a hookAPI) MemoCandidate(ctx context.Context, key string, value durable.JSONValue) (durable.JSONValue, error) {
 	if err := durable.CheckIdentity("Document key", key); err != nil {
 		return nil, err
 	}
@@ -309,7 +303,7 @@ func (a *toolAPI) MemoCandidate(ctx context.Context, key string, value durable.J
 		return value, tx.SaveTask(*task)
 	})
 }
-func (a *toolAPI) ReadSignalErased(ctx context.Context, source durable.AnySignalSource, key string) (*durable.ErasedSignalState, error) {
+func (a hookAPI) ReadSignalErased(ctx context.Context, source durable.AnySignalSource, key string) (*durable.ErasedSignalState, error) {
 	task, err := a.GetTask(ctx, a.TaskID())
 	if err != nil || task == nil {
 		return nil, err

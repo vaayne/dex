@@ -254,6 +254,7 @@ type ToolNamespace struct {
 	Pending      bool
 }
 type Extension struct {
+	Tasks    []AnyTask
 	Name     string
 	Tools    []*ToolRegistration
 	Sections []*PromptSection
@@ -261,6 +262,8 @@ type Extension struct {
 	Wraps    []Wrap
 }
 type RegistrySnapshot interface {
+	Tasks() []AnyTask
+	Task(string) AnyTask
 	Installed() []*Extension
 	Extension(string) *Extension
 }

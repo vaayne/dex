@@ -52,7 +52,10 @@ type Inspection struct {
 	Tasks       []InspectionTask
 	Submissions []durable.SubmissionRecord
 }
-type InspectionTask struct{ Record durable.RawTask }
+type InspectionTask struct {
+	Record  durable.RawTask
+	Blocked string
+}
 
 type harness struct {
 	store   durable.Storage
@@ -62,6 +65,8 @@ type harness struct {
 	cancel  context.CancelFunc
 	closed  chan struct{}
 
+	failedMigration  sync.Map
+	unsubscribe      func()
 	signals          sync.Mutex
 	changed          chan struct{}
 	revision         uint64
@@ -87,6 +92,7 @@ func OpenHarness(ctx context.Context, store durable.Storage, options Options) (H
 		return nil, err
 	}
 	h.session = session
+	h.unsubscribe = h.options.Registry.Subscribe(h.publish)
 	return h, nil
 }
 
@@ -402,7 +408,7 @@ func (h *harness) Inspect(ctx context.Context) (Inspection, error) {
 			return err
 		}
 		for _, task := range tasks {
-			state.Tasks = append(state.Tasks, InspectionTask{Record: task})
+			state.Tasks = append(state.Tasks, InspectionTask{Record: task, Blocked: h.blocked(task)})
 		}
 		for _, status := range []durable.SubmissionStatus{durable.SubmissionQueued, durable.SubmissionPlaced} {
 			submissions, err := scanAll(func(cursor durable.Cursor) (durable.Page[durable.SubmissionRecord, durable.Cursor], error) {
@@ -461,6 +467,7 @@ func (h *harness) shutdown(ctx context.Context, cause error) {
 	closeCtx := context.WithoutCancel(ctx)
 	go func() {
 		h.workers.Wait()
+		h.unsubscribe()
 		err := h.session.Close(closeCtx)
 		h.mu.Lock()
 		h.end.Error = errors.Join(cause, err)

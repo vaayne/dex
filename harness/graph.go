@@ -15,6 +15,7 @@ type TaskGraph struct {
 type TaskGraphNode struct {
 	ID                         durable.TaskID
 	Kind                       string
+	Blocked                    string
 	ConversationID             durable.ConversationID
 	Owner                      *durable.TaskID
 	Background, AbortRequested bool
@@ -42,7 +43,7 @@ func (h *harness) taskGraph(ctx context.Context) (graph TaskGraph, changed <-cha
 		graph.Tasks = make(map[durable.TaskID]TaskGraphNode, len(tasks))
 		for _, t := range tasks {
 			state := t.State
-			node := TaskGraphNode{ID: t.ID, Kind: t.Kind, ConversationID: t.ConversationID, Owner: t.Owner, Background: t.Background, AbortRequested: t.AbortRequested,
+			node := TaskGraphNode{Blocked: h.blocked(t), ID: t.ID, Kind: t.Kind, ConversationID: t.ConversationID, Owner: t.Owner, Background: t.Background, AbortRequested: t.AbortRequested,
 				State: TaskGraphState{Status: state.Status, On: state.On, Policy: state.Policy, Until: state.Until, Signals: state.Signals}}
 			if state.Checkpoint != nil {
 				cp, _ := (*state.Checkpoint).(durable.JSONObject)
