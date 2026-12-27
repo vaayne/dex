@@ -88,7 +88,14 @@ func relayAPI(format types.RelayFormat) ModelsStreamFunction {
 func relayRequest(ctx context.Context, meta *convmeta.Values, format types.RelayFormat, model *Model, t TranscriptContext, o StreamOptions) (*relayconvert.RequestResult, error) {
 	input := make([]any, 0, len(t.messages))
 	var tools []any
-	signed := map[string][]dto.ClaudeMediaMessage{}
+	// RelayKit can merge a text answer and its calls. Anchor each signature to
+	// the following block, not to an index in the converted message list.
+	type anchor struct {
+		kind, value string
+		thoughts    []dto.ClaudeMediaMessage
+	}
+	signed := map[int]anchor{}
+	assistantBlocks := 0
 	failed := map[string]bool{}
 	var losses []types.ConversionDiagnostic
 	omitted := func(path string) {
@@ -126,6 +133,11 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 			for _, block := range message.Content {
 				switch block := block.(type) {
 				case TextContent:
+					if len(thoughts) > 0 {
+						signed[assistantBlocks] = anchor{"text", block.Text, thoughts}
+						thoughts = nil
+					}
+					assistantBlocks++
 					input = append(input, JSONObject{"role": "assistant", "content": block.Text})
 				case ThinkingContent:
 					if block.Redacted {
@@ -139,9 +151,10 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 					}
 				case ToolCall:
 					if len(thoughts) > 0 {
-						signed[block.ID] = thoughts
+						signed[assistantBlocks] = anchor{"tool_use", block.ID, thoughts}
 						thoughts = nil
 					}
+					assistantBlocks++
 					raw, err := json.Marshal(block.Arguments)
 					if err != nil {
 						return nil, err
@@ -150,7 +163,7 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 				}
 			}
 			if len(thoughts) > 0 {
-				return nil, fmt.Errorf("cannot attach signed thinking without a following tool call")
+				return nil, fmt.Errorf("cannot attach signed thinking without a following text or tool block")
 			}
 		case ToolResultMessage:
 			if message.IsError && format == types.RelayFormatClaude {
@@ -217,6 +230,7 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 		if !ok {
 			return nil, fmt.Errorf("unexpected Claude request %T", result.Value)
 		}
+		pos := 0
 		for i := range req.Messages {
 			m := &req.Messages[i]
 			if m.IsStringContent() {
@@ -226,19 +240,25 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 			if err != nil {
 				return nil, err
 			}
-			var prefix []dto.ClaudeMediaMessage
-			for j, b := range blocks {
-				if b.Type == "tool_use" && signed[b.Id] != nil {
-					prefix = signed[b.Id]
-					delete(signed, b.Id)
+			var restored []dto.ClaudeMediaMessage
+			for _, b := range blocks {
+				if m.Role == "assistant" {
+					if want, ok := signed[pos]; ok {
+						if b.Type != want.kind || (b.Type == "tool_use" && b.Id != want.value) || (b.Type == "text" && (b.Text == nil || *b.Text != want.value)) {
+							return nil, fmt.Errorf("claude conversion changed signed block order")
+						}
+						restored = append(restored, want.thoughts...)
+						delete(signed, pos)
+					}
+					pos++
 				}
 				if b.Type == "tool_result" && failed[b.ToolUseId] {
-					blocks[j].IsError = new(true)
+					b.IsError = new(true)
 					delete(failed, b.ToolUseId)
 				}
+				restored = append(restored, b)
 			}
-			prefix = append(prefix, blocks...)
-			m.Content = prefix
+			m.Content = restored
 		}
 		if len(signed)+len(failed) > 0 {
 			return nil, fmt.Errorf("claude conversion lost tool references")

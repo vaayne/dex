@@ -240,3 +240,27 @@ func TestUserClaudeToolContinuation(t *testing.T) {
 		})
 	}
 }
+
+func TestUserClaudeContinuesAfterSignedAnswer(t *testing.T) {
+	t.Parallel()
+	// Given an earlier signed answer and a subsequent user turn.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(raw), `"signature":"opaque"`) || !strings.Contains(string(raw), `"thinking":"prior"`) {
+			t.Errorf("missing signed history: %s", raw)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`)
+	}))
+	defer srv.Close()
+	models := relayModels(t, ai.APIAnthropicMessages, srv.URL)
+	// When the next turn has no tool reference for the earlier block.
+	got := models.CompleteSimple(t.Context(), models.GetModel("local", "test"), ai.Context{Messages: []ai.Message{
+		ai.UserMessage{Content: ai.UserText("start")},
+		ai.AssistantMessage{Content: []ai.AssistantContentBlock{ai.ThinkingContent{Thinking: "prior", ThinkingSignature: "opaque"}, ai.TextContent{Text: "answer"}}},
+		ai.UserMessage{Content: ai.UserText("next")}}})
+	// Then the answer can continue without fabricating a tool call.
+	if got.StopReason != ai.StopReasonStop {
+		t.Fatalf("next turn: %+v", got)
+	}
+}
