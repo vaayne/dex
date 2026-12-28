@@ -321,13 +321,19 @@ export function wrappedToolNames(tool: ToolItem): string[] {
   return [...arg(tool, "code").matchAll(wrappedCallPattern)].map((match) => match[1] ?? match[2] ?? "");
 }
 
-/** Whether a step is a direct Dex call to one of `names`, or a codemode call wrapping one. */
-export function toolCalls(tool: ToolItem, ...names: string[]): boolean {
-  const direct = dexTool(tool);
+// Keep this in sync with returnedTool in the engine. A mention in a script
+// suffices for the step label, but only a direct return identifies a card.
+const returnedTool =
+  /^\s*return[ \t]+(?:await\s+)?tools(?:\.([a-z_]+)|\[\s*["']([a-z_]+)["']\s*\])\s*\((?:[\w\s.,:{}[\]-]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')*\)\s*;?\s*$/;
 
-  if (direct && names.includes(direct)) return true;
+export function resultTool(tool: ToolItem) {
+  const name = dexTool(tool);
 
-  return wrappedToolNames(tool).some((name) => names.includes(name));
+  if (name !== "codemode") return name;
+
+  const match = returnedTool.exec(arg(tool, "code"));
+
+  return match?.[1] ?? match?.[2];
 }
 
 /**
@@ -505,14 +511,26 @@ export type VersionRef = { id: string; version: number; url: string; name: strin
 export function versionRef(tool: ToolItem): VersionRef | undefined {
   if (tool.status !== "done") return undefined;
 
-  const publish = toolCalls(tool, "artifact_publish");
+  const source = resultTool(tool);
+  const publish = source === "artifact_publish";
 
-  if (!publish && !toolCalls(tool, "notify_user")) return undefined;
+  if (!publish && source !== "notify_user") return undefined;
+
+  let output = tool.output;
+
+  // The CLI serializes the Outbox text as a JSON string when CodeMode returns it.
+  if (!publish && output.startsWith('"Queued via Outbox: ')) {
+    try {
+      output = JSON.parse(output);
+    } catch {
+      return undefined;
+    }
+  }
 
   // The JSON is untrusted, so every use checks the type at run time. A publish payload names
   // its Version at the top level; a notify payload nests it under `artifact`. Try each
   // candidate payload under both shapes so codemode wrappers resolve the same way.
-  for (const data of resultPayloads<{ url?: unknown; name?: unknown; artifact?: unknown }>(tool.output)) {
+  for (const data of resultPayloads<{ url?: unknown; name?: unknown; artifact?: unknown }>(output)) {
     const nested = data.artifact;
 
     // SAFETY: nested was just checked to be a non-array object; its fields stay unknown and

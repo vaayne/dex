@@ -838,3 +838,12 @@ test("child session renders clear fallback states instead of Status unavailable 
   expect(offlineHtml).toContain("Offline");
   expect(offlineHtml).not.toContain("Status unavailable");
 });
+
+test("a session send without a result cannot create a child card from its arguments", () => {
+  const send = sessionTool("s4", "session_send", { id: "7", message: "More" }, "");
+
+  expect(threadCall(send)?.thread).toBeUndefined();
+  expect(
+    threadCall({ ...send, name: "codemode", args: { code: 'return tools.session_send({id:"7"})' } })?.thread,
+  ).toBeUndefined();
+});

@@ -493,3 +493,108 @@ func TestUserStopKeepsToolOutputAcrossHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestUserSeesLongCLITaskResultInSnapshotAndHistory(t *testing.T) {
+	t.Parallel()
+	// Given a CLI turn that runs a command and creates a task with long acceptance criteria.
+	ctx := t.Context()
+	bots, ref, conversation := transcriptBots(t)
+	output := `{"key":"T-42","title":"Review release","status":"ready","acceptanceCriteria":"` + strings.Repeat("x", detailLimit) + `"}`
+	response := newCLIResponse(nil)
+	response.tool(1, CLIToolUpdate{ID: "cmd", Name: "commandExecution", Status: "completed", Output: new("/workspace")})
+	response.tool(1, CLIToolUpdate{ID: "new", Name: "mcp__dex__call_tool", Input: map[string]any{"name": "task_new", "arguments": map[string]any{"title": "Review release"}}})
+	response.tool(1, CLIToolUpdate{ID: "new", Status: "completed", Output: &output})
+	response.finish("")
+	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		return appendEntry(tx, conversation, "pi.assistant", response.msg)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// When the user opens the chat and loads its history.
+	watch, err := bots.Watch(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	history, err := bots.History(ctx, ref, math.MaxInt64, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Then both steps remain visible and the card can read the complete task result.
+	for name, items := range map[string][]Item{"snapshot": watch.Snapshot.Items, "history": history.Items} {
+		if len(items) != 2 || items[0].Name != "commandExecution" || items[1].Name != "task_new" {
+			t.Fatalf("%s: unexpected steps: %+v", name, items)
+		}
+		if task := items[1]; task.Output != output || task.Truncated || task.CLIKind != "" || task.Status != "done" {
+			t.Errorf("%s task_new: %d bytes, truncated %v, CLI kind %q, status %q", name, len(task.Output), task.Truncated, task.CLIKind, task.Status)
+		}
+	}
+}
+
+func TestUserSeesLongCardResultsInSnapshotAndHistory(t *testing.T) {
+	t.Parallel()
+	// Given a CLI turn with direct calls and CodeMode calls that return long results.
+	ctx := t.Context()
+	bots, ref, conversation := transcriptBots(t)
+	response := newCLIResponse(nil)
+	version := `{"url":"/api/artifacts/00000000-0000-0000-0000-000000000001/versions/1"}`
+	long := strings.Repeat("x", detailLimit)
+	results := []struct {
+		name, code, payload string
+		lazy                bool
+	}{
+		{"artifact_publish", "", version, false},
+		{"notify_user", "", `{"artifact":` + version + `}`, false},
+		{"codemode", "return await tools.task_new({title:'Review'});", `{"key":"T-42"}`, false},
+		{"codemode", `return tools["session_new"]({})`, `{"id":"7"}`, false},
+		{"codemode", "return await tools.artifact_publish({})", version, false},
+		{"codemode", "return await tools.notify_user({})", `{"artifact":` + version + `}`, false},
+		{"codemode", "return await tools.task_read({})", `{"key":"T-42"}`, true},
+		{"codemode", "// tools.task_new({})\nreturn {key:'T-42'}", `{"key":"T-42"}`, true},
+		{"codemode", "return tools.task_new({}).then(() => ({key:'T-42'}))", `{"key":"T-42"}`, true},
+		{"notify_user", "", `{"sent":true}`, true},
+	}
+	for i, result := range results {
+		id := fmt.Sprint(i)
+		input := map[string]any{"code": result.code}
+		if result.code != "" {
+			result.payload = `{"result":` + result.payload + `}`
+		}
+		result.payload = strings.TrimSuffix(result.payload, "}") + `,"extra":"` + long + `"}`
+		results[i] = result
+		response.tool(1, CLIToolUpdate{ID: id, Name: "mcp__dex__" + result.name, Input: input, Status: "completed", Output: &result.payload})
+	}
+	response.finish("")
+	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		return appendEntry(tx, conversation, "pi.assistant", response.msg)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// When the user opens the chat and loads history.
+	watch, err := bots.Watch(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	history, err := bots.History(ctx, ref, math.MaxInt64, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Then card results are available without opening a step. Other long bodies load on demand.
+	for source, items := range map[string][]Item{"snapshot": watch.Snapshot.Items, "history": history.Items} {
+		if len(items) != len(results) {
+			t.Fatalf("%s: got %d steps", source, len(items))
+		}
+		for i, item := range items {
+			want := results[i]
+			if want.lazy {
+				want.payload = ""
+			}
+			if item.Output != want.payload || item.Truncated != want.lazy {
+				t.Errorf("%s %s %s: %d bytes, truncated %v", source, item.Name, want.code, len(item.Output), item.Truncated)
+			}
+		}
+	}
+}
