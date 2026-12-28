@@ -11,20 +11,20 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 )
 
 func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
-	defs := []ai.FauxModelDefinition{}
+	defs := []aitest.ModelDefinition{}
 	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "clear-project", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
-		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
+		defs = append(defs, aitest.ModelDefinition{ID: id, Reasoning: id == "think"})
 	}
-	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000},
-		ai.FauxModelDefinition{ID: "window"},
-		ai.FauxModelDefinition{ID: "window-small", ContextWindow: 36000},
+	defs = append(defs, aitest.ModelDefinition{ID: "section-small", ContextWindow: 36000},
+		aitest.ModelDefinition{ID: "window"},
+		aitest.ModelDefinition{ID: "window-small", ContextWindow: 36000},
 	)
-	faux := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "faux", Models: defs, TokensPerSecond: 200})
-	reply := ai.FauxResponseFactory(func(t ai.TranscriptContext, o ai.StreamOptions, _ *ai.FauxProviderState, m *ai.Model) (ai.AssistantMessage, error) {
+	reply := aitest.ResponseFactory(func(_ context.Context, t ai.TranscriptContext, o ai.StreamOptions, m *ai.Model) (ai.AssistantMessage, error) {
 		text := trimInputSuffixes(lastUserText(t), inputSuffixes)
 		var last ai.Message
 		for _, message := range t.Messages() {
@@ -161,11 +161,11 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			if err := json.Unmarshal([]byte(text), &paths); err != nil {
 				return ai.AssistantMessage{}, err
 			}
-			calls := ai.FauxContentBlocks{}
+			calls := []ai.AssistantContentBlock{}
 			for _, path := range paths {
-				calls = append(calls, ai.FauxToolCall("artifact_publish", map[string]any{"path": path}, nil))
+				calls = append(calls, aitest.ToolCall("artifact_publish", map[string]any{"path": path}, nil))
 			}
-			return ai.FauxAssistantMessage(calls, ai.FauxAssistantMessageOptions{StopReason: "toolUse"}), nil
+			return aitest.AssistantMessage(calls, aitest.AssistantMessageOptions{StopReason: "toolUse"}), nil
 		case "mixed":
 			// One message with two tool calls: ask_user from the JSON in the message, and bash.
 			for _, message := range t.Messages() {
@@ -178,7 +178,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			if err := json.Unmarshal([]byte(argsText), &args); err != nil {
 				return ai.AssistantMessage{}, fmt.Errorf("faux/mixed requires ask_user JSON arguments")
 			}
-			return ai.FauxAssistantMessage(ai.FauxContentBlocks{ai.FauxToolCall("ask_user", args, nil), ai.FauxToolCall("bash", map[string]any{"command": "echo mixed"}, nil)}, ai.FauxAssistantMessageOptions{StopReason: "toolUse"}), nil
+			return aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall("ask_user", args, nil), aitest.ToolCall("bash", map[string]any{"command": "echo mixed"}, nil)}, aitest.AssistantMessageOptions{StopReason: "toolUse"}), nil
 		case "report-series":
 			return fakeReportSeries(t, text)
 		case "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet":
@@ -253,21 +253,13 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			return fakeText(m.ID + ": " + text), nil
 		}
 	})
-	provider := faux.Provider()
-	stream := provider.Stream
-	provider.Stream = func(ctx context.Context, model *ai.Model, transcript ai.TranscriptContext, options ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
-		// Queue each response before Stream consumes it; factories run asynchronously.
-		faux.AppendResponses([]ai.FauxResponseStep{reply})
-		return stream(ctx, model, transcript, options)
-	}
-	provider.StreamSimple = provider.Stream
-	return provider
+	return aitest.NewProvider(aitest.Config{ProviderID: "faux", Models: defs, TokensPerSecond: 200, Reply: reply}).Provider()
 }
 func fakeText(text string) ai.AssistantMessage {
-	return ai.FauxAssistantMessage(ai.FauxContentString(text), ai.FauxAssistantMessageOptions{})
+	return aitest.AssistantMessage(text, aitest.AssistantMessageOptions{})
 }
 func fakeCall(name string, args map[string]any) ai.AssistantMessage {
-	return ai.FauxAssistantMessage(ai.FauxContentBlocks{ai.FauxToolCall(name, args, nil)}, ai.FauxAssistantMessageOptions{StopReason: "toolUse"})
+	return aitest.AssistantMessage([]ai.AssistantContentBlock{aitest.ToolCall(name, args, nil)}, aitest.AssistantMessageOptions{StopReason: "toolUse"})
 }
 
 // fakePublishThenNotify runs `notify_user {"publish": <path>, ...}` as a model does: it publishes the

@@ -13,11 +13,11 @@ import (
 	"strings"
 	"uuid"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/codemode"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/toolsearch"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/codemode"
+	"github.com/vaayne/dex/harness/durable"
+	toolsearch "github.com/vaayne/dex/harness/tools/search"
 	"github.com/vaayne/dex/internal/vault"
 	"github.com/vaayne/dex/internal/vmbudget"
 )
@@ -107,7 +107,9 @@ func (a cliMetaTools) search(ctx context.Context, raw jsontext.Value) (*mcp.Call
 		if len(tool.InputSchema) != 0 {
 			_ = jsonv2.Unmarshal(tool.InputSchema, &parameters)
 		}
-		candidates = append(candidates, &durable.ToolRegistration{Name: name, Description: tool.Description, Parameters: parameters})
+		candidates = append(candidates, &durable.ToolRegistration{
+			Name: name, Description: tool.Description, Parameters: parameters,
+		})
 	}
 	matches, err := cliSearchTool.Execute(ctx, args, toolSearchCatalog{bot: durable.Agent{Deferred: candidates}})
 	if err != nil {
@@ -125,7 +127,7 @@ func (a cliMetaTools) search(ctx context.Context, raw jsontext.Value) (*mcp.Call
 		if entry.readOnly {
 			text += " [read-only]"
 		}
-		signature := codemode.RenderToolSignature(tool, codemode.ToolRenderOptions{})
+		signature := codemode.RenderToolSignature(tool)
 		if strings.Contains(signature, "(args: unknown)") && len(tool.InputSchema) != 0 {
 			signature = string(tool.InputSchema)
 		}

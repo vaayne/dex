@@ -17,9 +17,9 @@ import (
 	"time"
 	"uuid"
 
-	runnerenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/jsonrpc2"
+	runnerenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/account"
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"

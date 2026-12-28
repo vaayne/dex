@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 func coreEngine(t *testing.T, config Config) *Bots {
@@ -356,14 +357,14 @@ func TestUserQueuedInputContinuesAfterModelFailure(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	provider := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "failure-boundary", Models: []ai.FauxModelDefinition{{ID: "model"}}, TokensPerSecond: 10000})
-	provider.SetResponses([]ai.FauxResponseStep{
-		ai.FauxResponseFactory(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+	provider := aitest.NewProvider(aitest.Config{ProviderID: "failure-boundary", Models: []aitest.ModelDefinition{{ID: "model"}}, TokensPerSecond: 10000})
+	provider.SetResponses([]aitest.ResponseStep{
+		aitest.ResponseFactory(func(context.Context, ai.TranscriptContext, ai.StreamOptions, *ai.Model) (ai.AssistantMessage, error) {
 			close(entered)
 			<-release
-			return ai.FauxAssistantMessage(ai.FauxContentString(""), ai.FauxAssistantMessageOptions{StopReason: "error", ErrorMessage: "Invalid request"}), nil
+			return aitest.AssistantMessage("", aitest.AssistantMessageOptions{StopReason: "error", ErrorMessage: "Invalid request"}), nil
 		}),
-		ai.FauxAssistantMessage(ai.FauxContentString("next input answered"), ai.FauxAssistantMessageOptions{}),
+		aitest.AssistantMessage("next input answered", aitest.AssistantMessageOptions{}),
 	})
 	a.Catalog.Models.SetProvider(provider.Provider())
 	options := Options{Model: ModelRef{Provider: "failure-boundary", ModelID: "model"}, ThinkingLevel: "off"}

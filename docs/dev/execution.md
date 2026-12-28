@@ -33,24 +33,123 @@ queued inputs that Stop removed. Withdrawn entries contribute no model text.
 The engine does not import the HTTP API package. Frontend `Item`, `Event`,
 `Retry`, and `History` types live in the engine and keep the HTTP JSON field
 names. JSON encoding occurs at the HTTP boundary. The engine has no internal
-serialized protocol or backend subprocess. The plugin host uses PiG code mode
-only for plugin scripts.
+serialized protocol or backend subprocess. The plugin host uses the native
+Go code mode sandbox (`harness/codemode`) only for plugin scripts.
 
-Dex pins PiG. When you change the version, check the model, tool,
-cancellation, and storage boundaries because provider and SDK behavior can change.
+The root Go package `harness` owns scheduling, recovery, and tool execution.
+The host can supply a compaction hook. Otherwise the agent model summarizes the
+selected messages. The checkpoint pins the model and entry range. The session
+records model attempts and tool usage in each conversation’s `pi.usage` document.
+A fork starts with an empty ledger. Costs come from reported usage.
+
+An extension registers versioned tasks by name. A phase runs outside the storage
+lock and returns a transaction that stores its checkpoint with any child tasks.
+Missing definitions and incompatible versions block execution until a registry
+change. An abort drains child tasks before the parent cleanup runs. A phase can
+run again after a crash. Use a durable memo and an idempotency key for external
+effects. A memo alone cannot make a remote write atomic with a local commit.
+
+`harness/durable` defines the session and transaction contracts.
+`harness/durable/storage/sqlite` implements these contracts for existing bot databases.
+Use `:memory:` for a temporary SQLite index. The JSONL adapter uses this index
+for reads. It writes task and document records before a commit marker in
+`main.jsonl`. Give each directory one writer. A read-only open loads a snapshot
+without repairing incomplete tails. Recovery loads the log into memory.
+A read-only viewer opens both the SQLite store and the harness with `ReadOnly`.
+The viewer can inspect records and watch local snapshots. It does not resume tasks.
+A host that supplies `OnWake` owns the alarm for sleeping tasks. Call `Resume`
+when the alarm fires. Without this callback, the scheduler uses `SetTimer` or Go timers.
+`harness/ai` handles protocol streams. The engine supplies model IDs and credentials.
+`harness/codemode` runs scripts and connects durable tool calls to the sandbox.
+`harness/env` defines file and process access. `harness/tools` provides built-in tools.
+Tool argument repair runs before hooks and schema validation. Recovery uses the saved arguments.
+Code Mode can wait up to one minute for tools in a pending namespace. A namespace
+declaration grants no access. The current agent must allow the nested call.
+`harness/mcp` owns the MCP client and OAuth protocol. Dex provides credentials and checks access.
+
+Local processes and paged reads use `harness/env/node`. The host supplies the SSH
+target and host-key policy to `harness/env/ssh`. The Dex Runner uses its own
+Outbound session after SSH connects. `harness/env/remote` speaks the pi-env
+daemon protocol on a separate connection. The file adapter requires a POSIX
+daemon. The caller owns the connection and must reconnect after disconnect.
+Search requires the daemon to advertise `search`. Set `PI_ENV_TEST_DAEMON` to
+the executable path to run the daemon integration tests.
+The caller must explicitly open HTTP access and set its redirect policy.
+This requires a daemon with the `http` subcommand. Closing a kept terminal
+attachment leaves its process running. Use `CloseTerminal` to end it.
+
+Before changing the Code Mode module version or sandbox fingerprint (including the
+heap limit), stop admitting scripts. Let active scripts and their nested calls finish
+on the old runtime. Check that the task graph has no live Code Mode calls and that
+history contains their final results. Reconcile any unknown external effects before
+retrying. Recovery reuses a stored final result even if the sandbox changed. Without
+a stored result, a version or fingerprint mismatch produces a visible tool error.
+Old journals can omit an empty argument object. Recovery accepts `{}` only for a
+non-global tool when its nested task receipt confirms the name and empty arguments.
+A missing receipt or changed call produces a replay error.
+
+The engine registers each provider with its configured key and model IDs.
+Server requests never read keys from the host environment. Each discovery
+request updates only its own provider instance. Replacing a provider
+cancels discovery. Shutdown waits for outstanding requests. Scripted
+models live in `harness/ai/aitest` for tests and the faux server.
+
+The local and remote file tools use binary readers, line scans, and
+directory listings. Conversation `Watch` reads durable progress. It does
+not use filesystem notifications. SSH and Outbound share the Runner
+client. The standalone SSH helper uses only the Go standard library.
+
+Opening a bot harness takes two steps. `OpenHarness` loads persisted SQLite state without
+starting the task scheduler, `Bots` withdraws pending inputs and marks
+isolated conversations aborted, and only then calls `Resume` so unisolated
+work can run.
+
+## Provider conversion
+
+The three HTTP APIs in `harness/ai` use RelayKit v0.3.9. The harness maps
+the transcript to a Responses request once. This input supports call IDs
+and image tool results. RelayKit selects Chat Completions, Responses, or
+Anthropic Messages with `ConvertRequest`. The harness supplies model limits,
+thinking budgets, and endpoint options. The media resolver accepts inline
+images only.
+
+The AI registry requests JSON for `CompleteSimple` and SSE for
+`StreamSimple`. The response content type selects the decoder. RelayKit
+normalizes JSON with `ConvertResponse` and stream events with
+`ConvertStreamResponseChunk` and `FinalizeStreamResponse`. The harness
+maps Chat output to native events and usage. Same-format conversions
+pass through RelayKit without a second protocol hop. A stream must supply
+a finish reason before finalization. EOF alone cannot complete a tool call.
+
+The safe tool policy rejects unsafe request conversions. Check
+`AssistantMessage.Diagnostics` for reported losses, including unsupported
+hosted tools. Responses input cannot replay signed thinking or the separate
+tool error flag. Chat output cannot carry Claude thinking signatures.
+Do not rely on signed thinking across tool turns. The harness does not
+retry with a different converter. Bedrock retains its native Converse,
+SigV4, and EventStream path. Dex owns credentials, HTTP, cancellation,
+retries, model selection, and storage.
+
+The [RelayKit license notice](https://github.com/QuantumNous/new-api/blob/5456425f98d8c64a5caedfd6e1398339c7edbc46/relaykit/README.md#许可证)
+specifies AGPL-3.0. The [module](https://github.com/QuantumNous/new-api/blob/5456425f98d8c64a5caedfd6e1398339c7edbc46/relaykit/go.mod)
+requires Go 1.25.1. The Dex module now selects moego v0.1.0-alpha.5
+(previously alpha.3) and adds lo v1.53.0. Review license obligations
+before distribution or deployment. This change leaves the Dex license
+files intact.
 
 ## Tool registration
 
 Business packages define the tool schemas, prompt sections, and handlers.
 Use native extension descriptors and the engine tool call context.
-`internal/app` supplies these extensions when the engine opens or reloads an
-bot. The engine registers them before PiG can resume work. The app selects
-optional extensions by name before native input admission. Keep the existing
-extension names because PiG saves them with sessions. In a new prompt
-baseline, Dex puts the extension guide and skill list before the memory
-indexes. Project, Runner, and memory provenance sections follow the indexes.
-PiG keeps section positions from an existing baseline until it writes a new
-one. Interactive turns have one role section: Main, work, or Child.
+`internal/app` supplies these extensions when the engine opens or reloads a
+bot. The engine registers them before calling `Resume` on the harness. The app
+selects optional extensions by name before native input admission. Keep the
+existing extension names because the durable runtime saves them with sessions.
+In a new prompt baseline, Dex puts the extension guide and skill list before
+the memory indexes. Project, Runner, and memory provenance sections follow the
+indexes. The durable runtime keeps section positions from an existing baseline
+until it writes a new one. Interactive turns have one role section: Main, work,
+or Child.
 
 Native Deferred registration supplies selected Plugin Tools to the model and
 code mode. Connected CLI tool descriptors bind to those same registrations.
@@ -60,7 +159,8 @@ discovery, eligible turns, and authorization.
 
 `engine.BindTool` gives a tool its execution session and operation key. The tool
 can resolve the initiating request and the other inputs in the run. The engine
-owns the PiG lookups. Business storage and authorization stay in each handler.
+owns the durable runtime lookups. Business storage and authorization stay in
+each handler.
 
 ## Session Processes
 
@@ -252,6 +352,10 @@ The HTTP contract is [`api/openapi.yaml`](../../api/openapi.yaml): schemas
   first line. A failed call and a session call keep their output, because the
   web shows them without a click. `GET .../sessions/{sessionId}/items/{itemId}?entry=`
   returns the full item when the user opens the step.
+- An edit preview uses separate unified diff hunks for distant changes. The
+  preview limit is 32 KiB across all hunks. When the patch exceeds the limit,
+  history shows the omission notice and excludes the replacement arguments.
+  The conversation keeps the original tool call.
 - A text-only increase sends `append`. Other item changes send `item`.
   Removal, reordering, a committed partial ID change, or a new history boundary
   sends a replacement `snapshot`. Running, foreground task target, and retry

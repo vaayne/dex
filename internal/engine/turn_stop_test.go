@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 func TestUserLateTaskStopLeavesSuccessorRunning(t *testing.T) {

@@ -1,12 +1,14 @@
 package session
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
@@ -65,22 +67,24 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 	t.Parallel()
 	// Given a Routine parent, which is not Main, with one delegated child, and a scripted model.
 	r := startNative(t, "echo")
-	provider := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "child-send-fixture", Models: []ai.FauxModelDefinition{{ID: "script"}}, TokensPerSecond: 10000})
+	provider := aitest.NewProvider(aitest.Config{ProviderID: "child-send-fixture", Models: []aitest.ModelDefinition{{ID: "script"}}, TokensPerSecond: 10000})
 	r.bots.Catalog.Models.SetProvider(provider.Provider())
 	if err := r.q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{
 		ID: "bot", Name: "Bot", ModelProvider: "child-send-fixture", ModelID: "script", ThinkingLevel: "off",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	calls := func(calls ...ai.FauxContentBlock) ai.AssistantMessage {
-		return ai.FauxAssistantMessage(ai.FauxContentBlocks(calls), ai.FauxAssistantMessageOptions{StopReason: "toolUse"})
+	calls := func(calls ...ai.AssistantContentBlock) ai.AssistantMessage {
+		return aitest.AssistantMessage(calls, aitest.AssistantMessageOptions{StopReason: "toolUse"})
 	}
-	call := func(name string, args map[string]any) ai.FauxContentBlock { return ai.FauxToolCall(name, args, nil) }
+	call := func(name string, args map[string]any) ai.AssistantContentBlock {
+		return aitest.ToolCall(name, args, nil)
+	}
 	text := func(value string) ai.AssistantMessage {
-		return ai.FauxResponse{Content: ai.FauxContentBlocks{ai.FauxText(value)}}.AssistantMessage()
+		return aitest.AssistantMessage(value, aitest.AssistantMessageOptions{})
 	}
-	step := func(run func(ai.TranscriptContext) ai.AssistantMessage) ai.FauxResponseStep {
-		return ai.FauxFactoryStep(func(req ai.TranscriptContext, _ ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
+	step := func(run func(ai.TranscriptContext) ai.AssistantMessage) aitest.ResponseStep {
+		return aitest.ResponseFactory(func(_ context.Context, req ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 			return run(req), nil
 		})
 	}
@@ -112,7 +116,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 		return out
 	}
 
-	provider.SetResponses([]ai.FauxResponseStep{
+	provider.SetResponses([]aitest.ResponseStep{
 		step(func(ai.TranscriptContext) ai.AssistantMessage {
 			return calls(call("tool_search", map[string]any{"query": "session_send"}))
 		}),
@@ -164,7 +168,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 		t.Fatalf("the parent's own session_send created reports: %+v", got)
 	}
 
-	wake := func(id string, steps ...ai.FauxResponseStep) sqlc.Submission {
+	wake := func(id string, steps ...aitest.ResponseStep) sqlc.Submission {
 		t.Helper()
 		provider.SetResponses(steps)
 		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{

@@ -19,7 +19,7 @@ Five core primitives close this loop:
 
 | Primitive          | Dex implementation                                  | Role in the cycle                                                                           |
 | ------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| **Event Inbox**    | `control.sqlite` `submissions` + PiG `pi.inbox`     | Deduplicates and queues all inputs FIFO per Session.                                        |
+| **Event Inbox**    | `control.sqlite` `submissions` + harness `pi.inbox` | Deduplicates and queues all inputs FIFO per Session.                                        |
 | **Timers**         | Automations, Monitors, Dreams, Background Processes | Wakes Sessions without user input on schedules, script changes, or command exit.            |
 | **Memory & Board** | Shared/per-Bot `memory/` Git repo + `tasks` Ledger  | Carries long-term notes, 24h Dream curation, and structured cross-Bot work state.           |
 | **Permissions**    | Scoped Session tools, Task ACL, `ask_user` pauses   | Limits unattended runs and pauses for Owner confirmation via Board or Channels.             |
@@ -29,8 +29,8 @@ Five core primitives close this loop:
 
 Dex runs HTTP, channels, business services, and bot execution in one Go
 process (`cmd/dex`). Business services call `internal/engine` directly; the
-engine uses [PiG](https://github.com/Pi-in-Go/PiG) for execution, models,
-and MCP.
+engine uses the [local harness](../../harness/) for execution and model streams.
+Dex owns the MCP connections.
 
 ![Dex core architecture and three hard boundaries](../assets/architecture.png)
 
@@ -75,7 +75,7 @@ Webhook Queue is a separate intake buffer.
 `state.sqlite`. Only the engine opens the execution store. It owns native
 admission, queued inputs, runs, transcripts, and tool calls. The Session
 Inbox spans both databases: `submissions` tracks business intent and
-receipts, and PiG `pi.inbox` documents track queued inputs after native
+receipts, and harness `pi.inbox` documents track queued inputs after native
 admission. Business services use typed engine calls. A file lock prevents
 two runtimes from opening the same data directory.
 
@@ -99,7 +99,7 @@ Source: [message-flow.puml](../assets/src/message-flow.puml).
 1. The client sends a message with a request ID. The session service saves
    its intent and origin. It rejects ordinary input without a selected model.
 2. The session service creates and links an execution conversation on first
-   use. It calls `Bots.Submit` with the stable request ID. PiG commits admission
+   use. It calls `Bots.Submit` with the stable request ID. The harness commits admission
    before returning a handle. Only then does control write `admitted_at`.
 3. If either write fails, reconciliation submits the same ID. A pending
    business receipt alone does not prove native admission. Sessions have
@@ -133,7 +133,7 @@ See [Tasks](tasks.md) for Task access control and Event routing, and
 
 ## Agent loop and extensions
 
-Around the core PiG Agent Loop sit Dex's extension and file pipelines:
+Around the core harness loop sit Dex's extension and file pipelines:
 three-tier Skills (Global, Bot Git, and Project `cwd`), outbound MCP servers,
 Event and Tool Plugins, Vault and 1Password secrets, inbound uploads and
 optional STT transcription, and Artifacts from `notify_user`.

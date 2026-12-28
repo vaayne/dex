@@ -16,12 +16,12 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/harness"
-	"github.com/Pi-in-Go/PiG/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
+	durableenv "github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/harness/schema"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/vault"
 )
@@ -68,7 +68,7 @@ func (a CLITools) exposeRich(native *durable.ToolRegistration, tool ContextJSONT
 // RegisterContext binds the same context-aware handler to native and CLI calls.
 func (a CLITools) RegisterContext(botID string, registration *durable.ToolRegistration, readOnly bool, invoke func(context.Context, TaskContext, map[string]any) (durable.ToolExecutionResult, error)) {
 	registration.Execute = BindTool(botID, func(ctx context.Context, raw any, call ToolCall) (durable.ToolExecutionResult, error) {
-		args, err := durable.FromJsonValue[map[string]any](raw)
+		args, err := durable.FromJSONValue[map[string]any](raw)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
@@ -204,7 +204,7 @@ func (a CLITools) compile() error {
 		if tool.native != nil {
 			continue // The upstream server validates third-party schemas.
 		}
-		validator, err := schema.Compile(tool.tool.schema, schema.CompileOptions{UnresolvedRefs: schema.UnresolvedRefsReject})
+		validator, err := schema.Compile(tool.tool.schema)
 		if err != nil {
 			return fmt.Errorf("compile CLI tool %s schema: %w", registration.Name, err)
 		}
@@ -274,7 +274,7 @@ func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, t
 			sections = append(sections, section)
 		}
 	}
-	rendered, err := harness.RenderSections(ctx, sections, durable.PromptInput{ConversationId: durable.ConversationId(convID), Agent: agent}, harness.NewOrderedMap[string](), func(_ error, section *durable.PromptSection) {
+	rendered, err := harness.RenderSections(ctx, sections, durable.PromptInput{ConversationID: durable.ConversationID(convID), Agent: agent}, harness.NewOrderedMap[string](), func(_ error, section *durable.PromptSection) {
 		slog.WarnContext(ctx, "skip CLI prompt section", "section", section.Key)
 	})
 	if err != nil {

@@ -11,7 +11,7 @@ import (
 	"time"
 	"uuid"
 
-	runnerenv "github.com/Pi-in-Go/PiG/durable/env"
+	runnerenv "github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )

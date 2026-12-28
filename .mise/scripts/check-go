@@ -27,6 +27,7 @@ phase() {
   fi
 }
 
+phase "$root/.mise/scripts/check-harness-boundary"
 phase golangci-lint fmt --diff
 phase golangci-lint run
 phase go build ./...

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/mcp"
-	"github.com/Pi-in-Go/PiG/mcp/oauth"
+	"github.com/vaayne/dex/harness/mcp"
+	"github.com/vaayne/dex/harness/mcp/oauth"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/vault"
@@ -60,8 +60,8 @@ type mcpGrant struct {
 	Resource  string                            `json:"resource"`
 	Redirect  string                            `json:"redirect"`
 	Metadata  oauth.AuthorizationServerMetadata `json:"metadata"`
-	Client    oauth.OAuthClientInformation      `json:"client"`
-	Tokens    *oauth.OAuthTokens                `json:"tokens,omitempty"`
+	Client    oauth.ClientInformation           `json:"client"`
+	Tokens    *oauth.Tokens                     `json:"tokens,omitempty"`
 	Expires   time.Time                         `json:"expires,omitzero"`
 	Scope     string                            `json:"scope,omitempty"`
 	Challenge string                            `json:"challenge,omitempty"`
@@ -148,7 +148,7 @@ func (e serverEntry) saveAccountGrant(ctx context.Context, v *vault.Store, raw, 
 	return tx.Commit()
 }
 
-func (g *mcpGrant) saveTokens(tokens *oauth.OAuthTokens) error {
+func (g *mcpGrant) saveTokens(tokens *oauth.Tokens) error {
 	if !strings.EqualFold(tokens.TokenType, "Bearer") || tokens.AccessToken == "" || strings.ContainsAny(tokens.AccessToken, " \t\r\n") {
 		return errors.New("the OAuth provider did not return a valid Bearer token")
 	}
@@ -217,7 +217,7 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 	challenge := mcpOAuthChallenge(resp)
 	metadataURL := ""
 	if challenge.ResourceMetadataURL != nil {
-		metadataURL = challenge.ResourceMetadataURL.Href()
+		metadataURL = challenge.ResourceMetadataURL.String()
 	}
 	resource, err := oauth.DiscoverProtectedResourceMetadata(ctx, endpoint.String(), oauth.DiscoveryOptions{ResourceMetadataURL: metadataURL, Fetch: fetch})
 	if err != nil || len(resource.AuthorizationServers) == 0 {
@@ -266,7 +266,7 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 	if method := cfg.TokenEndpointAuthMethod; method != "" && len(metadata.TokenEndpointAuthMethodsSupported) != 0 && !slices.Contains(metadata.TokenEndpointAuthMethodsSupported, method) {
 		return fail("the authorization server does not advertise the configured token endpoint auth method", nil)
 	}
-	client := oauth.OAuthClientInformation{ClientID: cfg.ClientID, TokenEndpointAuthMethod: cfg.TokenEndpointAuthMethod}
+	client := oauth.ClientInformation{ClientID: cfg.ClientID, TokenEndpointAuthMethod: cfg.TokenEndpointAuthMethod}
 	if cfg.ClientSecret != "" {
 		if _, err := entry.clientSecret(ctx, a.vault); err != nil {
 			return fail("add the OAuth client secret to the vault at the connection scope", err)
@@ -279,7 +279,7 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 		case metadata.RegistrationEndpoint == "":
 			return fail("configure a pre-registered OAuth client ID; the provider does not advertise dynamic registration", nil)
 		default:
-			registered, err := oauth.RegisterClient(ctx, issuer, oauth.RegisterClientOptions{Metadata: metadata, Fetch: fetch, Scope: requestedScope, ClientMetadata: oauth.OAuthClientMetadata{ClientName: "Dex", RedirectURIs: []string{redirect}, ResponseTypes: []string{"code"}, GrantTypes: []string{"authorization_code", "refresh_token"}, TokenEndpointAuthMethod: "none"}})
+			registered, err := oauth.RegisterClient(ctx, issuer, oauth.RegisterClientOptions{Metadata: metadata, Fetch: fetch, Scope: requestedScope, ClientMetadata: oauth.ClientMetadata{ClientName: "Dex", RedirectURIs: []string{redirect}, ResponseTypes: []string{"code"}, GrantTypes: []string{"authorization_code", "refresh_token"}, TokenEndpointAuthMethod: "none"}})
 			if err != nil {
 				return fail("MCP OAuth client registration failed", err)
 			}
@@ -290,22 +290,23 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 	if err != nil {
 		return fail("cannot start MCP authorization", err)
 	}
-	return link.Href(), &MCPAuthorization{botID: botID, entry: entry, redirect: redirect, verifier: verifier, access: access, grant: mcpGrant{Binding: entry.grantBinding(), Resource: resourceID, Redirect: redirect, Metadata: *metadata, Client: client, Scope: requestedScope}}, nil
+	return link.String(), &MCPAuthorization{botID: botID, entry: entry, redirect: redirect, verifier: verifier, access: access, grant: mcpGrant{Binding: entry.grantBinding(), Resource: resourceID, Redirect: redirect, Metadata: *metadata, Client: client, Scope: requestedScope}}, nil
 }
 
-func startMCPAuthorizationURL(issuer string, options oauth.StartAuthorizationOptions) (oauth.URL, string, error) {
+func startMCPAuthorizationURL(issuer string, options oauth.StartAuthorizationOptions) (*url.URL, string, error) {
 	link, verifier, err := oauth.StartAuthorization(issuer, options)
 	if err != nil || strings.TrimSuffix(options.Metadata.Issuer, "/") != "https://accounts.google.com" {
 		return link, verifier, err
 	}
 	// Google ignores the offline_access scope. Only this issuer needs these parameters.
-	params, err := url.ParseQuery(link.Query)
+	params, err := url.ParseQuery(link.RawQuery)
 	if err != nil {
-		return oauth.URL{}, "", err
+		return nil, "", err
 	}
 	params.Set("access_type", "offline")
 	params.Set("prompt", "consent")
-	return link.WithQuery(params.Encode()), verifier, nil
+	link.RawQuery = params.Encode()
+	return link, verifier, nil
 }
 
 // CheckMCPAuthorization checks that a pending attempt can still use its declaration.
@@ -389,9 +390,9 @@ func (g *mcpGrant) tokenOptions(ctx context.Context, entry serverEntry, v *vault
 	return oauth.TokenRequestOptions{Metadata: &g.Metadata, ClientInformation: client, Resource: g.Resource, Fetch: mcpOAuthFetch{resource: u, accountClient: entry.accountHTTP()}}, nil
 }
 
-func mcpOAuthChallenge(resp *http.Response) oauth.OAuthChallenge {
+func mcpOAuthChallenge(resp *http.Response) oauth.Challenge {
 	if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
-		return oauth.OAuthChallenge{}
+		return oauth.Challenge{}
 	}
 	for _, header := range resp.Header.Values("WWW-Authenticate") {
 		for _, field := range mcpAuthChallenges(header) {
@@ -400,5 +401,5 @@ func mcpOAuthChallenge(resp *http.Response) oauth.OAuthChallenge {
 			}
 		}
 	}
-	return oauth.OAuthChallenge{}
+	return oauth.Challenge{}
 }

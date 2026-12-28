@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
 )
 
 func TestUserFauxTaskResultKeepsStableMetadata(t *testing.T) {
@@ -28,10 +28,7 @@ func TestUserFauxAnswersConcurrentRequests(t *testing.T) {
 	t.Parallel()
 	// Given a first request paused before the faux response factory runs.
 	provider := fakeProvider("")
-	models, err := provider.GetModels()
-	if err != nil {
-		t.Fatal(err)
-	}
+	models := provider.GetModels()
 	var model *ai.Model
 	for _, candidate := range models {
 		if candidate.ID == "echo" {

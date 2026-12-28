@@ -1520,7 +1520,7 @@ export const listModelsOptions = (options?: Options<ListModelsData>) => queryOpt
 export const searchModelTemplatesQueryKey = (options?: Options<SearchModelTemplatesData>) => createQueryKey('searchModelTemplates', options);
 
 /**
- * Searches built-in and cached models.dev model capability presets for filling custom HTTP provider model settings.
+ * Searches cached models.dev model capability presets for filling custom HTTP provider model settings.
  *
  */
 export const searchModelTemplatesOptions = (options?: Options<SearchModelTemplatesData>) => queryOptions<SearchModelTemplatesResponse, SearchModelTemplatesError, SearchModelTemplatesResponse, ReturnType<typeof searchModelTemplatesQueryKey>>({
@@ -1537,7 +1537,7 @@ export const searchModelTemplatesOptions = (options?: Options<SearchModelTemplat
 });
 
 /**
- * Lists the models of a custom provider endpoint and saves nothing. An empty apiKey uses the saved key of the custom provider providerId. 400 when the endpoint does not give a model list.
+ * Lists the models of a custom provider endpoint and saves nothing. An empty apiKey uses the saved key only if providerId, api and baseUrl match. 400 when the endpoint does not give a model list.
  *
  */
 export const listProviderModelsMutation = (options?: Partial<Options<ListProviderModelsData>>): UseMutationOptions<ListProviderModelsResponse, ListProviderModelsError, Options<ListProviderModelsData>> => {
@@ -1569,7 +1569,7 @@ export const deleteProviderMutation = (options?: Partial<Options<DeleteProviderD
 };
 
 /**
- * Adds or changes a provider. An empty apiKey keeps the saved key. When the model list of a custom provider fails, the provider is saved and the response has the reason in `error`.
+ * Adds or changes a provider. An empty apiKey keeps the saved key only if api and baseUrl stay the same. When the model list of a custom provider fails, the provider is saved and the response has the reason in `error`.
  *
  */
 export const setProviderMutation = (options?: Partial<Options<SetProviderData>>): UseMutationOptions<SetProviderResponse, SetProviderError, Options<SetProviderData>> => {

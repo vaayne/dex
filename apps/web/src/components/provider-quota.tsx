@@ -732,28 +732,43 @@ export function QuotaRow({
   const limited = data?.rateLimited;
 
   if (compact) {
-    const ordered = windows.toSorted((a, b) =>
-      mode === "remaining" ? a.value - b.value : b.value - a.value,
-    );
-
+    const ordered = windows.toSorted((a, b) => b.used - a.used || a.rank - b.rank);
     const primary = ["5h", "7d"].flatMap((period) => ordered.find((w) => w.period === period) ?? []);
+    const visible = [...primary, ...ordered.filter((w) => !primary.includes(w))].slice(0, 2);
+    const unavailable = status === "Unsupported" || status === "No windows";
+    const problem = limited ? "Rate limited" : unavailable ? "Quota unavailable" : status;
 
-    return primary.length ? (
-      <span className="flex gap-2 sm:gap-3">
-        {primary.map((w) => (
-          <span key={w.key} className="block w-9 sm:w-12" title={w.label}>
-            <span className="flex items-center justify-between gap-1 text-xs font-normal text-muted-foreground tabular-nums">
-              {w.period}
-              <span className="hidden sm:inline">
-                {stale || w.expired ? "≈" : ""}
-                {w.text}
+    return (
+      <span className="grid gap-1 text-xs font-normal whitespace-normal text-muted-foreground tabular-nums">
+        {problem && <span className={cn(item.severity && "font-medium text-red")}>{problem}</span>}
+        {visible.map((w) => (
+          <span key={w.key} className="grid min-w-0 gap-0.5">
+            <span className="flex flex-wrap items-baseline gap-x-2">
+              <span className="min-w-0 flex-1 truncate" title={w.label}>
+                {w.period && w.period !== w.label ? `${w.period} · ${w.label}` : w.label}
               </span>
+              <strong
+                className={cn(
+                  "font-medium text-foreground",
+                  w.low && "text-orange",
+                  w.exhausted && "text-red",
+                )}
+              >
+                {stale ? "≈" : ""}
+                {w.text} {mode}
+              </strong>
+              {Number.isFinite(w.reset) && (
+                <time title={new Date(w.reset).toLocaleString()} dateTime={new Date(w.reset).toISOString()}>
+                  {w.expired ? "Reset passed" : `Resets in ${untilText(w.reset - now)}`}
+                </time>
+              )}
             </span>
-            <QuotaMeter window={w} name={name} mode={mode} older={stale || w.expired} compact />
+            <QuotaMeter window={w} name={name} mode={mode} older={stale} compact />
           </span>
         ))}
+        {windows.length > visible.length && <span>+{windows.length - visible.length} more limits</span>}
       </span>
-    ) : null;
+    );
   }
 
   const message =
@@ -771,8 +786,10 @@ export function QuotaRow({
         <div className="px-3 py-2.5">
           <div className="flex min-h-8 flex-wrap items-center gap-x-1.5">
             <ProviderLogo kind={providerKind(p)} className="size-5 shrink-0" />
-            <h4 className="min-w-0 flex-1 text-sm font-bold">{inline ? "Quota" : name}</h4>
-            {current && <StatusBadge status="in_progress" label="Active" dot={false} size="sm" />}
+            <h4 className="min-w-0 flex-1 text-sm font-bold">
+              {inline ? (windows.length ? `Quota ${mode}` : "Quota") : name}
+            </h4>
+            {current && !inline && <StatusBadge status="in_progress" label="Active" dot={false} size="sm" />}
             {limited && (
               <StatusBadge status="failed" label="Limited" title="Rate limited" dot={false} size="sm" />
             )}
@@ -822,7 +839,9 @@ export function QuotaRow({
                       {Number.isFinite(w.reset)
                         ? w.expired
                           ? "Reset"
-                          : untilText(w.reset - now)
+                          : inline
+                            ? `Resets in ${untilText(w.reset - now)}`
+                            : untilText(w.reset - now)
                         : "No reset"}
                     </span>
                     <b
@@ -862,6 +881,7 @@ function QuotaMeter({
   return (
     <span
       role="meter"
+      aria-hidden={compact || undefined}
       aria-label={name + " " + w.label}
       aria-valuemin={0}
       aria-valuemax={100}

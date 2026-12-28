@@ -180,6 +180,26 @@ async function browserScenario() {
       await member.getByRole("heading", { name, exact: true }).first().waitFor();
     }
 
+    console.log("Account Provider form and endpoint credential boundary");
+    await member.getByRole("button", { name: "Add provider", exact: true }).click();
+    const addProvider = member.getByRole("dialog", { name: "Add provider" });
+    await addProvider.getByLabel("API Base").fill("http://provider.example.invalid/v1");
+    await addProvider.getByRole("button", { name: "Save provider" }).click();
+    await addProvider.getByText("Enter an HTTPS URL.", { exact: true }).waitFor();
+    await addProvider.getByText("Enter at least one model ID.", { exact: true }).waitFor();
+    assert.equal(await addProvider.getByText("CLI", { exact: true }).count(), 0);
+    await addProvider.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await owner.goto(origin + "/settings/providers");
+    await owner.getByRole("button", { name: "Edit Browser model", exact: true }).click();
+    const editProvider = owner.getByRole("dialog", { name: "Edit Browser model" });
+    await editProvider.getByText("Saved key ••••", { exact: true }).waitFor();
+    await editProvider.getByLabel("API Base").fill("https://provider.example.invalid/v1");
+    assert.equal(await editProvider.getByLabel("API Key").inputValue(), "");
+    await editProvider.getByRole("button", { name: "Save changes" }).click();
+    await editProvider.getByText("Enter a key for the new endpoint.", { exact: true }).last().waitFor();
+    await editProvider.getByRole("button", { name: "Cancel", exact: true }).click();
+
     await member.goto(origin + "/artifacts");
     await member.getByText("No artifacts yet", { exact: true }).waitFor();
 

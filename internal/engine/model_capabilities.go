@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/publichttp"
 )
 
@@ -33,7 +33,7 @@ const (
 	DefaultCustomReasoning = true
 
 	defaultModelsDevURL    = "https://models.dev/api.json"
-	modelsDevCacheVersion  = 1
+	modelsDevCacheVersion  = 2
 	modelsDevTTL           = 24 * time.Hour
 	modelsDevMaxBytes      = 16 << 20
 	modelsDevFetchTimeout  = 15 * time.Second
@@ -64,7 +64,7 @@ func cloneModelConfigs(src map[string]ModelConfig) map[string]ModelConfig {
 	return out
 }
 
-// ModelTemplate is a searchable model capability preset from PiG's built-in catalog or models.dev.
+// ModelTemplate is a searchable model capability preset from models.dev.
 type ModelTemplate struct {
 	ID              string                  `json:"id"`
 	Name            string                  `json:"name"`
@@ -83,14 +83,18 @@ type upstreamModelMeta struct {
 }
 
 type modelSpec struct {
+	Provider         string                  `json:"provider,omitzero"`
+	ModelID          string                  `json:"modelId,omitzero"`
+	Rank             int                     `json:"rank,omitzero"`
+	ToolCall         *bool                   `json:"toolCall,omitempty"`
 	ID               string                  `json:"id"`
 	Name             string                  `json:"name"`
 	ContextWindow    int                     `json:"contextWindow"`
 	MaxOutputTokens  int                     `json:"maxOutputTokens"`
 	Reasoning        bool                    `json:"reasoning,omitzero"`
 	Input            []ai.ModelInputModality `json:"input"`
-	MaxThinking      ai.ThinkingLevel        `json:"-"`
-	ThinkingLevelMap ai.ThinkingLevelMap     `json:"-"`
+	MaxThinking      ai.ThinkingLevel        `json:"maxThinking,omitzero"`
+	ThinkingLevelMap ai.ThinkingLevelMap     `json:"thinkingLevelMap,omitempty"`
 }
 
 func normalizeInputModalities(raw []string) []ai.ModelInputModality {
@@ -170,45 +174,6 @@ func (idx *specIndex) lookup(key string) (modelSpec, bool) {
 	return modelSpec{}, false
 }
 
-var getBuiltinIndex = sync.OnceValue(func() *specIndex {
-	entries := make([]modelSpec, 0, len(ai.GeneratedModels))
-	ranks := make([]int, 0, len(ai.GeneratedModels))
-	seen := make(map[string]int, len(ai.GeneratedModels))
-	for i := range ai.GeneratedModels {
-		g := &ai.GeneratedModels[i]
-		if g.ID == "" || g.ContextWindow <= 0 {
-			continue
-		}
-		caps := g.ToCapabilities()
-		tplID := g.Provider + "/" + g.ID
-		if strings.Contains(g.ID, "/") {
-			tplID = g.ID
-		}
-		spec := modelSpec{
-			ID: tplID, Name: cmp.Or(g.DisplayName, g.ID),
-			ContextWindow:    cmp.Or(caps.ContextWindow, DefaultCustomContextWindow),
-			MaxOutputTokens:  cmp.Or(caps.MaxOutputTokens, DefaultCustomMaxOutputTokens),
-			Reasoning:        g.Reasoning || caps.MaxThinking != "",
-			Input:            normalizeInputModalities(g.Capabilities),
-			MaxThinking:      caps.MaxThinking,
-			ThinkingLevelMap: maps.Clone(g.ThinkingLevelMap),
-		}
-		if spec.Reasoning && spec.MaxThinking == "" {
-			spec.MaxThinking = ai.ThinkingLevelHigh
-		}
-		rank, key := vendorPriority(g.Provider, ""), strings.ToLower(tplID)
-		if pos, ok := seen[key]; ok {
-			if rank > ranks[pos] {
-				entries[pos], ranks[pos] = spec, rank
-			}
-		} else {
-			seen[key] = len(entries)
-			entries, ranks = append(entries, spec), append(ranks, rank)
-		}
-	}
-	return buildSpecIndex(entries)
-})
-
 type modelsDevCacheFile struct {
 	Version   int         `json:"version"`
 	ETag      string      `json:"etag,omitempty"`
@@ -217,9 +182,11 @@ type modelsDevCacheFile struct {
 }
 
 type modelsDevSnapshot struct {
-	index     *specIndex
-	fetchedAt time.Time
-	etag      string
+	index      *specIndex
+	models     []modelSpec
+	byProvider map[string]map[string]modelSpec
+	fetchedAt  time.Time
+	etag       string
 }
 
 type modelsDevStore struct {
@@ -252,7 +219,23 @@ func newModelsDevStore(dataDir, overrideURL string, fakeModel bool) *modelsDevSt
 }
 
 func (s *modelsDevStore) storeSnapshot(file modelsDevCacheFile) {
-	s.snap.Store(&modelsDevSnapshot{index: buildSpecIndex(file.Models), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag})
+	// Keep the wire ID for built-ins. Only custom model templates share canonical IDs.
+	snap := &modelsDevSnapshot{models: file.Models, byProvider: make(map[string]map[string]modelSpec), fetchedAt: time.UnixMilli(file.FetchedAt), etag: file.ETag}
+	templates := make(map[string]modelSpec)
+	for _, m := range file.Models {
+		if m.Provider != "" && m.ModelID != "" {
+			if snap.byProvider[m.Provider] == nil {
+				snap.byProvider[m.Provider] = make(map[string]modelSpec)
+			}
+			snap.byProvider[m.Provider][m.ModelID] = m
+		}
+		key := strings.ToLower(m.ID)
+		if prev, ok := templates[key]; !ok || m.Rank > prev.Rank {
+			templates[key] = m
+		}
+	}
+	snap.index = buildSpecIndex(slices.Collect(maps.Values(templates)))
+	s.snap.Store(snap)
 }
 
 func (s *modelsDevStore) loadDisk() {
@@ -267,9 +250,14 @@ func (s *modelsDevStore) loadDisk() {
 		return
 	}
 	var file modelsDevCacheFile
-	if err := json.Unmarshal(raw, &file); err != nil || file.Version != modelsDevCacheVersion || len(file.Models) == 0 {
+	if err := json.Unmarshal(raw, &file); err != nil || (file.Version != 1 && file.Version != modelsDevCacheVersion) || len(file.Models) == 0 {
 		slog.Warn("models.dev cache ignored", "err", err)
 		return
+	}
+	// Version 1 lacks provider identity. Keep its templates offline and force a full refresh.
+	if file.Version == 1 {
+		file.ETag = ""
+		file.FetchedAt = 0
 	}
 	s.storeSnapshot(file)
 }
@@ -302,6 +290,24 @@ func (s *modelsDevStore) saveDisk(file modelsDevCacheFile) error {
 	return os.Rename(tmp.Name(), s.cachePath)
 }
 
+// A nil mapping excludes unsupported intermediate levels from the picker.
+func (s *modelSpec) setEffort(values []string) {
+	levels := ai.ThinkingLevelMap{}
+	for _, level := range []ai.ModelThinkingLevel{ai.ThinkingMinimal, ai.ThinkingLow, ai.ThinkingMedium, ai.ThinkingHigh, ai.ThinkingXHigh, ai.ThinkingMax} {
+		if slices.Contains(values, string(level)) {
+			s.MaxThinking = ai.ThinkingLevel(level)
+		} else {
+			levels[level] = nil
+		}
+	}
+	if s.MaxThinking != "" {
+		if slices.Contains(values, "none") {
+			levels[ai.ThinkingOff] = new("none")
+		}
+		s.ThinkingLevelMap = levels
+	}
+}
+
 func parseModelsDevRaw(raw []byte) ([]modelSpec, error) {
 	var providers map[string]struct {
 		Models map[string]struct {
@@ -310,8 +316,14 @@ func parseModelsDevRaw(raw []byte) ([]modelSpec, error) {
 			Type             string `json:"type"`
 			CanonicalModelID string `json:"canonical_model_id"`
 			Reasoning        bool   `json:"reasoning"`
-			Modalities       struct {
-				Input []string `json:"input"`
+			ToolCall         *bool  `json:"tool_call"`
+			ReasoningOptions []struct {
+				Type   string   `json:"type"`
+				Values []string `json:"values"`
+			} `json:"reasoning_options"`
+			Modalities struct {
+				Input  []string `json:"input"`
+				Output []string `json:"output"`
 			} `json:"modalities"`
 			Limit struct {
 				Context int `json:"context"`
@@ -322,14 +334,10 @@ func parseModelsDevRaw(raw []byte) ([]modelSpec, error) {
 	if err := json.Unmarshal(raw, &providers); err != nil {
 		return nil, err
 	}
-	type ranked struct {
-		spec modelSpec
-		rank int
-	}
-	byKey := make(map[string]ranked, 1024)
+	var out []modelSpec
 	for pk, pv := range providers {
 		for mk, mv := range pv.Models {
-			if (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
+			if (len(mv.Modalities.Output) > 0 && !slices.Contains(mv.Modalities.Output, "text")) || (mv.Type != "" && mv.Type != "chat") || mv.Limit.Context <= 0 || mv.Limit.Context > 100_000_000 {
 				continue
 			}
 			modelID := cmp.Or(strings.TrimSpace(mv.ID), strings.TrimSpace(mk))
@@ -354,24 +362,23 @@ func parseModelsDevRaw(raw []byte) ([]modelSpec, error) {
 			if mv.Limit.Output > 0 {
 				rank += 10
 			}
-			lowerKey := strings.ToLower(key)
-			if prev, ok := byKey[lowerKey]; !ok || rank > prev.rank {
-				byKey[lowerKey] = ranked{
-					spec: modelSpec{
-						ID: key, Name: cmp.Or(strings.TrimSpace(mv.Name), modelID),
-						ContextWindow: mv.Limit.Context, MaxOutputTokens: maxOut,
-						Reasoning: mv.Reasoning, Input: normalizeInputModalities(mv.Modalities.Input),
-					},
-					rank: rank,
+			spec := modelSpec{Provider: pk, ModelID: modelID, Rank: rank, ToolCall: mv.ToolCall,
+				ID: key, Name: cmp.Or(strings.TrimSpace(mv.Name), modelID), ContextWindow: mv.Limit.Context, MaxOutputTokens: maxOut,
+				Reasoning: mv.Reasoning, Input: normalizeInputModalities(mv.Modalities.Input)}
+			if mv.Reasoning {
+				for _, opt := range mv.ReasoningOptions {
+					if opt.Type == "effort" && len(opt.Values) > 0 {
+						spec.setEffort(opt.Values)
+						break
+					}
 				}
 			}
+			out = append(out, spec)
 		}
 	}
-	out := make([]modelSpec, 0, len(byKey))
-	for _, r := range byKey {
-		out = append(out, r.spec)
-	}
-	slices.SortFunc(out, func(a, b modelSpec) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(out, func(a, b modelSpec) int {
+		return cmp.Or(cmp.Compare(a.Provider, b.Provider), cmp.Compare(a.ModelID, b.ModelID))
+	})
 	return out, nil
 }
 
@@ -410,7 +417,7 @@ func (s *modelsDevStore) SyncIfStale(ctx context.Context) bool {
 
 	now := time.Now().UnixMilli()
 	if resp.StatusCode == http.StatusNotModified && prev != nil {
-		file := modelsDevCacheFile{Version: modelsDevCacheVersion, ETag: cmp.Or(resp.Header.Get("ETag"), prev.etag), FetchedAt: now, Models: prev.index.entries}
+		file := modelsDevCacheFile{Version: modelsDevCacheVersion, ETag: cmp.Or(resp.Header.Get("ETag"), prev.etag), FetchedAt: now, Models: prev.models}
 		_ = s.saveDisk(file)
 		s.storeSnapshot(file)
 		return false
@@ -491,7 +498,7 @@ func (c *Catalog) lookupKnownModel(rawID string) (modelSpec, bool) {
 			add(dashVersionPattern.ReplaceAllString(stripped, "${1}.${2}"))
 		}
 	}
-	builtin := getBuiltinIndex()
+
 	var mdIndex *specIndex
 	if c != nil && c.modelsDev != nil {
 		if snap := c.modelsDev.snap.Load(); snap != nil {
@@ -499,9 +506,6 @@ func (c *Catalog) lookupKnownModel(rawID string) (modelSpec, bool) {
 		}
 	}
 	for _, candidate := range candidates {
-		if spec, ok := builtin.lookup(candidate); ok {
-			return spec, true
-		}
 		if spec, ok := mdIndex.lookup(candidate); ok {
 			return spec, true
 		}
@@ -510,7 +514,7 @@ func (c *Catalog) lookupKnownModel(rawID string) (modelSpec, bool) {
 }
 
 // resolveCustomModel resolves a custom HTTP provider model via:
-// 1) user ModelConfig override, 2) upstream /models > PiG built-in > models.dev, 3) 272k/32k/text/reasoning=true defaults.
+// 1) user ModelConfig override, 2) upstream /models > models.dev, 3) 272k/64k/text/reasoning=true defaults.
 func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *upstreamModelMeta) (*ai.Model, bool) {
 	m := &ai.Model{
 		ID: id, DisplayName: id, Input: []ai.ModelInputModality{ai.ModelInputText},
@@ -520,9 +524,7 @@ func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *up
 		},
 		ProviderMeta: ai.ProviderMetadata{ProviderID: p.ID, API: ai.API(p.API), BaseURL: p.BaseURL, Reasoning: DefaultCustomReasoning},
 	}
-	if p.API == "openai-responses" {
-		m.ProviderMeta.Compat = &ai.ModelCompat{SupportsStrictMode: new(true)}
-	}
+
 	setReasoning := func(on bool, maxLevel ai.ThinkingLevel, levelMap ai.ThinkingLevelMap) {
 		m.ProviderMeta.Reasoning = on
 		if on {
@@ -566,7 +568,7 @@ func (c *Catalog) resolveCustomModel(p ProviderSettings, id string, upstream *up
 	return m, matched
 }
 
-// SearchModelTemplates searches PiG's built-in catalog and the local models.dev cache.
+// SearchModelTemplates searches the local models.dev cache.
 func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate {
 	if limit <= 0 || limit > maxTemplateSearchLimit {
 		limit = maxTemplateSearchLimit
@@ -577,13 +579,8 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 		score int
 	}
 	var results []scored
-	seen := make(map[string]struct{}, len(getBuiltinIndex().entries))
-	consider := func(s modelSpec, source string) {
+	consider := func(s modelSpec) {
 		key := strings.ToLower(s.ID)
-		if _, dup := seen[key]; dup {
-			return
-		}
-		seen[key] = struct{}{}
 		vendor, _, _ := strings.Cut(key, "/")
 		score := vendorPriority(vendor, "") * 3
 		bare := key
@@ -609,19 +606,16 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 		}
 		results = append(results, scored{
 			tpl: ModelTemplate{
-				ID: s.ID, Name: cmp.Or(s.Name, s.ID), Source: source,
+				ID: s.ID, Name: cmp.Or(s.Name, s.ID), Source: "models.dev",
 				ContextWindow: s.ContextWindow, MaxOutputTokens: s.MaxOutputTokens, Reasoning: s.Reasoning, Input: s.Input,
 			},
 			score: score,
 		})
 	}
-	for _, s := range getBuiltinIndex().entries {
-		consider(s, "builtin")
-	}
-	if c != nil && c.modelsDev != nil {
+	if c.modelsDev != nil {
 		if snap := c.modelsDev.snap.Load(); snap != nil {
 			for _, s := range snap.index.entries {
-				consider(s, "models.dev")
+				consider(s)
 			}
 		}
 	}
@@ -641,14 +635,20 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 	return out
 }
 
-// SyncModelsDev updates the models.dev cache when absent or stale and refreshes static custom HTTP models if updated.
+// SyncModelsDev updates the models.dev cache when absent or stale and refreshes configured models.
 func (c *Catalog) SyncModelsDev(ctx context.Context) {
-	if c.modelsDev == nil || !c.modelsDev.SyncIfStale(ctx) {
+	if c.modelsDev == nil {
 		return
 	}
+	updated := c.modelsDev.SyncIfStale(ctx)
 	c.mu.Lock()
-	changed := false
-	if !c.closed {
+	changed := c.pendingCatalog
+	c.pendingCatalog = false
+	if updated && !c.closed {
+		if len(c.builtins) > 0 {
+			c.registerBuiltins(c.builtins)
+			changed = true
+		}
 		for _, r := range c.custom {
 			if r.settings.API != "" && r.settings.staticModels() {
 				c.Models.SetProvider(c.configuredProvider(r)) //nolint:contextcheck // Static provider has no refresh callback.

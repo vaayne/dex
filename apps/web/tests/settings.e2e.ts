@@ -63,7 +63,7 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   );
   await pages.getByRole("link", "Providers", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/providers");
-  await expect(screen.getByText("Quick Connect", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Add provider", { exact: true })).toBeVisible();
 
   await pages.getByRole("link", "Runners", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/runners");
@@ -105,7 +105,7 @@ for (const [area, action, width] of [
   ["providers", "Add provider", 1280],
   ["runners", "Add Runner", 390],
 ] as const) {
-  test(`keeps the ${area} list in place when the drawer closes at ${width}px`, async ({
+  test(`keeps the ${area} list in place when the form closes at ${width}px`, async ({
     app,
     browser,
     screen,
@@ -121,10 +121,10 @@ for (const [area, action, width] of [
           const dialog = document.querySelector('[role="dialog"]')!;
           const box = dialog.getBoundingClientRect();
 
-          return [box.right, box.width, box.height, dialog.scrollWidth - dialog.clientWidth];
+          return [box.right, box.width, box.height === innerHeight, dialog.scrollWidth - dialog.clientWidth];
         }),
       )
-      .toEqual([width, Math.min(480, width), 844, 0]);
+      .toEqual(area === "providers" ? [900, 520, false, 0] : [width, Math.min(480, width), true, 0]);
     await browser.keyboard.press("Escape");
     await expect(screen.getByRole("dialog")).toHaveCount(0);
     await expect(trigger).toBeFocused();

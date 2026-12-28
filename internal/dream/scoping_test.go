@@ -14,7 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/ai/aitest"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/dream"
@@ -41,8 +42,8 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 	}
 	busyRelease, dreamRelease := make(chan struct{}), make(chan struct{})
 	var dreams atomic.Int64
-	faux := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "dream-fixture", Models: []ai.FauxModelDefinition{{ID: "echo"}}})
-	step := ai.FauxFactoryStep(func(request ai.TranscriptContext, options ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
+	faux := aitest.NewProvider(aitest.Config{ProviderID: "dream-fixture", Models: []aitest.ModelDefinition{{ID: "echo"}}})
+	step := aitest.ResponseFactory(func(ctx context.Context, request ai.TranscriptContext, _ ai.StreamOptions, _ *ai.Model) (ai.AssistantMessage, error) {
 		var text string
 		for _, message := range request.Messages() {
 			if user, ok := message.(ai.UserMessage); ok {
@@ -61,13 +62,13 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 		if gate != nil {
 			select {
 			case <-gate:
-			case <-options.Signal.Done():
-				return ai.AssistantMessage{}, context.Cause(options.Signal)
+			case <-ctx.Done():
+				return ai.AssistantMessage{}, context.Cause(ctx)
 			}
 		}
-		return ai.FauxResponse{Content: []ai.FauxContentBlock{ai.FauxText("consolidated")}}.AssistantMessage(), nil
+		return aitest.AssistantMessage("consolidated", aitest.AssistantMessageOptions{}), nil
 	})
-	responses := make([]ai.FauxResponseStep, 8)
+	responses := make([]aitest.ResponseStep, 8)
 	for i := range responses {
 		responses[i] = step
 	}

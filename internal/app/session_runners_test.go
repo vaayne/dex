@@ -313,7 +313,7 @@ func TestUserForksSessionToAnotherRunner(t *testing.T) {
 	// its own notice, because that history last ran on remote-box.
 	rescued.until(t, "rescued local answer", func(tr *transcript) bool {
 		last := lastItem(tr)
-		return countKind(tr, "boundary") == 2 && last.Kind == "assistant" && last.Text == "bash: local"
+		return countKind(tr, "boundary") == 2 && last.Kind == "assistant" && last.Text == "bash: local" && last.EntryID > 0
 	})
 	afterMove := lastItem(&rescued.tr).EntryID
 	beforeMove := findItem(t, &rescued.tr, "assistant", "bash: ssh-fake-ok").EntryID

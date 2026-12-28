@@ -6,9 +6,9 @@ import (
 
 	"github.com/vaayne/dex/internal/engine"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 // CheckReport is an automation's explicit result for its current input.
@@ -58,7 +58,7 @@ func CheckExtension(botID string, cli engine.CLITools, report func(context.Conte
 			if report == nil {
 				return durable.ToolExecutionResult{}, errors.New("automation_report reporting is unavailable")
 			}
-			args, err := durable.FromJsonValue[CheckReport](raw)
+			args, err := durable.FromJSONValue[CheckReport](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}

@@ -26,6 +26,7 @@ reject_matches() {
 worker_files=$(git ls-files worker internal/worker internal/workerbin)
 reject_matches '.' \
   "The native runtime must not retain worker sources or embedded worker binaries." <<<"$worker_files"
+"$root/.mise/scripts/check-harness-boundary"
 core_deps=$(go list -deps -test ./internal/...)
 reject_matches '^github\.com/vaayne/dex/apps(/|$)' \
   "Packages under the root internal/ must not depend on apps/." <<<"$core_deps"

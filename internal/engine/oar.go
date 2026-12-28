@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/runner/outbound"

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vaayne/dex/harness/durable/storage/sqlite"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
 )
@@ -124,7 +125,25 @@ func TestUserSharesBotWithoutSharingConversation(t *testing.T) {
 	if err := grant.Set(ctx, conn, false); err != nil {
 		t.Fatal(err)
 	}
+	runtimes := make(map[string]bool)
 	for i, user := range users {
+		var runtime string
+		err := conn.QueryRowContext(ctx, "SELECT runtime_id FROM bot_workspaces WHERE user_id = ? AND bot_id = 'coder'", user).Scan(&runtime)
+		if err != nil || runtime == "" || runtimes[runtime] {
+			t.Fatalf("private runtime for %s: %q, %v", user, runtime, err)
+		}
+		runtimes[runtime] = true
+		dir := root
+		if user != "owner" {
+			dir = filepath.Join(root, "users", user)
+		}
+		store, err := sqlite.Open(ctx, filepath.Join(dir, "agents", runtime, "state.sqlite"), sqlite.Options{ReadOnly: true})
+		if err != nil {
+			t.Fatalf("read-only durable storage for %s: %v", user, err)
+		}
+		if err := store.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
 		chat, err := openChat(conn, root, user, srv.Client().Transport)
 		if err != nil {
 			t.Fatal(err)

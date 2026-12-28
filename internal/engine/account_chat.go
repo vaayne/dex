@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/harness"
+	"github.com/vaayne/dex/harness"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
 )
 
 var errChatGrant = errors.New("the input no longer has access to the model")
@@ -25,19 +25,30 @@ type accountActionGrant struct {
 	Source string   `json:"source"`
 }
 
-var accountActionGrants = durable.DefineDocFamily(durable.DocFamilyDefinition[accountActionGrant, string]{
-	Kind: "dex.account.action.grant", Version: 1, Family: true,
-	DocumentSemantics: durable.DocumentSemantics{Scope: durable.ScopeSession}, //nolint:modernize // Generic literals require the explicit embedded type.
-	Initial:           func(string) accountActionGrant { return accountActionGrant{} },
-	CheckpointWhen:    func(accountActionGrant, []durable.Op, durable.CheckpointInfo) bool { return false },
-})
+var accountActionGrants = durable.DocumentDefinition{
+	Kind: "dex.account.action.grant", Version: 1,
+	Initial: func() (durable.JSONObject, error) { return durable.JSONObject{}, nil },
+}
+
+func accountActionGrantAddress(key string) durable.DocumentAddress {
+	return durable.DocumentAddress{Kind: accountActionGrants.Kind, Scope: durable.DocumentRecordScope{Kind: durable.ScopeSession}, Key: &key}
+}
+
+func readAccountActionGrant(ctx context.Context, api durable.DocumentReader, key string) (*accountActionGrant, error) {
+	doc, err := api.Snapshot(ctx, accountActionGrantAddress(key), durable.CurrentDocumentPoint)
+	if err != nil || doc == nil {
+		return nil, err
+	}
+	grant, err := durable.FromJSONValue[accountActionGrant](doc.Value)
+	return &grant, err
+}
 
 func storeAccountActionGrant(tx durable.Tx, key string, input Input) error {
-	doc, err := tx.Doc(accountActionGrants, key, key)
+	doc, err := tx.Document(accountActionGrantAddress(key), accountActionGrants)
 	if err != nil {
 		return err
 	}
-	model, err := durable.ToJsonValue(input.Model)
+	model, err := durable.ToJSONValue(input.Model)
 	if err != nil {
 		return err
 	}
@@ -53,18 +64,17 @@ func storeAccountActionGrant(tx durable.Tx, key string, input Input) error {
 	return doc.Set("grant", input.ChatGrant)
 }
 
-func continueGrantKey(id durable.ConversationId, request string) string {
+func continueGrantKey(id durable.ConversationID, request string) string {
 	return fmt.Sprintf("continue/%d/%s", id, request)
 }
 
-func compactGrantKey(id durable.TaskId) string { return fmt.Sprintf("compact/%d", id) }
+func compactGrantKey(id durable.TaskID) string { return fmt.Sprintf("compact/%d", id) }
 
 func rejectChatRequest(model *ai.Model) *ai.AssistantMessageEventStream {
 	response := ai.NewAssistantMessageEventStream()
 	message := &ai.AssistantMessage{API: model.ProviderMeta.API, Provider: model.ProviderID(), Model: model.ID,
 		StopReason: ai.StopReasonError, ErrorMessage: errChatGrant.Error(), Timestamp: time.Now().UnixMilli()}
-	_ = response.Push(ai.ErrorEvent{Reason: message.StopReason, Error: message})
-	response.End(message)
+	_ = response.Push(ai.StreamEvent{Type: ai.EventError, Reason: message.StopReason, Message: message})
 	return response
 }
 
@@ -73,7 +83,7 @@ func rejectChatRequest(model *ai.Model) *ai.AssistantMessageEventStream {
 func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extension {
 	return &Extension{Name: "account-chat-grant", Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
-			BeforeRequest: func(ctx context.Context, request harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
+			BeforeRequest: func(ctx context.Context, request harness.GenerationRequest, api harness.HookAPI) (*harness.GenerationRequest, error) {
 				grant, err := currentChatGrant(ctx, api, store)
 				if err != nil {
 					return nil, err
@@ -83,7 +93,7 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 				request.Messages = append(messages, request.Messages...)
 				return &request, nil
 			},
-			AfterResponse: func(ctx context.Context, message ai.AssistantMessage, api harness.HookApi) error {
+			AfterResponse: func(ctx context.Context, message ai.AssistantMessage, api harness.HookAPI) error {
 				if message.StopReason != ai.StopReasonStop && message.StopReason != ai.StopReasonLength && message.StopReason != ai.StopReasonToolUse {
 					return nil
 				}
@@ -99,12 +109,12 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 			},
 		}),
 		harness.Hook(harness.CompactionTask, &harness.CompactionHooks{
-			BeforeCompact: func(ctx context.Context, request harness.CompactionRequest, api harness.HookApi) (*harness.CompactionDecision, error) {
+			BeforeCompact: func(ctx context.Context, request harness.CompactionRequest, api harness.HookAPI) (*harness.CompactionDecision, error) {
 				if request.Reason != durable.CompactionManual {
 					return nil, nil
 				}
-				key := compactGrantKey(api.TaskId())
-				grant, err := durable.Snapshot(ctx, api, accountActionGrants, key, key)
+				key := compactGrantKey(api.TaskID())
+				grant, err := readAccountActionGrant(ctx, api, key)
 				if err != nil {
 					return nil, err
 				}
@@ -117,13 +127,13 @@ func (a *Bots) accountChatGrant(runtime string, store durable.Storage) *Extensio
 	}}
 }
 
-func currentChatGrant(ctx context.Context, api harness.HookApi, store durable.Storage) (string, error) {
-	id := api.ConversationId()
+func currentChatGrant(ctx context.Context, api harness.HookAPI, store durable.Storage) (string, error) {
+	id := api.ConversationID()
 	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, id)
 	if err != nil {
 		return "", err
 	}
-	if live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() {
+	if live == nil || live.Run == nil || live.Run.TaskID != api.TaskID() {
 		return "", errChatGrant
 	}
 	var grant string
@@ -132,12 +142,12 @@ func currentChatGrant(ctx context.Context, api harness.HookApi, store durable.St
 		if err != nil {
 			return "", err
 		}
-		if sub == nil || sub.ConversationId != id || sub.RequestId == nil {
+		if sub == nil || sub.ConversationID != id || sub.RequestID == nil {
 			return "", errChatGrant
 		}
 		if sub.Type == durable.SubmissionTypeContinue {
-			key := continueGrantKey(id, *sub.RequestId)
-			receipt, err := durable.Snapshot(ctx, api, accountActionGrants, key, key)
+			key := continueGrantKey(id, *sub.RequestID)
+			receipt, err := readAccountActionGrant(ctx, api, key)
 			if err != nil {
 				return "", err
 			}
@@ -154,11 +164,11 @@ func currentChatGrant(ctx context.Context, api harness.HookApi, store durable.St
 		if err != nil {
 			return "", err
 		}
-		if entry == nil || entry.ConversationId != id || !isDexInputEntry(entry.Kind) {
+		if entry == nil || entry.ConversationID != id || !isDexInputEntry(entry.Kind) {
 			return "", errChatGrant
 		}
 		m := metadata(entry.Data)
-		if m.ChatGrant == "" || m.RequestID != *sub.RequestId || (grant != "" && grant != m.ChatGrant) {
+		if m.ChatGrant == "" || m.RequestID != *sub.RequestID || (grant != "" && grant != m.ChatGrant) {
 			return "", errChatGrant
 		}
 		grant = m.ChatGrant

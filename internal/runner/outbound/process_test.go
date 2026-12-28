@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
+	"github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/harness/env/node"
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
@@ -73,7 +73,7 @@ func TestUserRunsAnotherBotsToolDuringAnOutboundProcess(t *testing.T) {
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		_ = outbound.Serve(ctx, socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}))
+		_ = outbound.Serve(ctx, socket, node.NewNodeExecutionEnv(node.ExecutionEnvOptions{Cwd: work}))
 	}()
 	defer func() { _ = socket.CloseNow(); <-served }()
 	receive(ctx, t, online)

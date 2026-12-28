@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Enforce that github.com/vaayne/dex/harness/... (including tests and platform-tagged files)
+# only depends on harness/..., Go stdlib, and external module dependencies.
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+module="$(go list -f '{{.Module.Path}}' ./harness)"
+mod_dir="$(go list -f '{{.Module.Dir}}' ./harness)"
+harness_prefix="${module}/harness"
+harness_dir="${mod_dir}/harness"
+
+check_deps() {
+  local label="$1"
+  shift
+  local pkgs bad
+  pkgs="$("$@" go list -deps -test -f '{{.ImportPath}}{{"\t"}}{{.Name}}{{"\t"}}{{.ForTest}}{{"\t"}}{{if .Module}}{{.Module.Path}}{{end}}{{"\t"}}{{.Dir}}' ./harness/...)"
+  bad="$(
+    awk -F '\t' \
+      -v module="$module" \
+      -v harness_prefix="$harness_prefix" \
+      -v harness_dir="$harness_dir" '
+      BEGIN {
+        gsub(/\\/, "/", harness_dir)
+      }
+      {
+        import_path = $1
+        pkg_name = $2
+        for_test = $3
+        mod_path = $4
+        dir = $5
+        gsub(/\\/, "/", dir)
+
+        base = import_path
+        sub(/ \[.*\]$/, "", base)
+
+        in_repo = (mod_path == module || base == module || index(base, module "/") == 1)
+        if (!in_repo) next
+
+        in_harness_dir = (dir == harness_dir || index(dir, harness_dir "/") == 1)
+        allowed_path = (base == harness_prefix || index(base, harness_prefix "/") == 1) ||
+          (for_test == harness_prefix && base == harness_prefix "_test") ||
+          (pkg_name == "main" && for_test == "" && base == harness_prefix ".test")
+
+        if (!(in_harness_dir && allowed_path)) {
+          print base
+        }
+      }
+    ' <<<"$pkgs" | sort -u || true
+  )"
+  if [[ -n "$bad" ]]; then
+    echo "harness boundary violation (${label}): harness/... (including tests) must not depend on other repository packages:" >&2
+    sed 's/^/  /' <<<"$bad" >&2
+    exit 1
+  fi
+}
+
+check_deps "host" env
+for target in linux/amd64 darwin/arm64 windows/amd64; do
+  os="${target%/*}"
+  arch="${target#*/}"
+  check_deps "$target" env CGO_ENABLED=0 GOOS="$os" GOARCH="$arch"
+done

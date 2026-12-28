@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/codemode"
 	esbuild "github.com/evanw/esbuild/pkg/api"
+	"github.com/vaayne/dex/harness/codemode"
 	"github.com/vaayne/dex/internal/api"
 )
 

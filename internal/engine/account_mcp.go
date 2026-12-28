@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/durable"
+	"github.com/vaayne/dex/harness/durable"
 
 	"github.com/vaayne/dex/internal/vault"
 )
@@ -108,7 +108,7 @@ func mcpHeaderMask(config, resolved map[string]string) func(string) string {
 
 func (a *Bots) loadAccountMCP(ctx context.Context, runtime string) (*loadedExtensions, error) {
 	files := a.files(runtime, nil)
-	files.accountCheck = func(ctx context.Context, api durable.ToolExecutionApi) error {
+	files.accountCheck = func(ctx context.Context, api durable.ToolExecutionAPI) error {
 		call, err := accountToolContext(ctx, api, runtime, false)
 		if err != nil {
 			return err

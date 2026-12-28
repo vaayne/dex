@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/schema"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/vaayne/dex/harness/schema"
 	"github.com/vaayne/dex/internal/api"
 )
 
@@ -75,7 +75,7 @@ func validatedBundle(manifest, script []byte) (bundle, error) {
 				return bundle{}, fmt.Errorf("cannot compile parameters for tool %s", tool.Name)
 			}
 			// A CLI schema error would prevent the Bot from opening after a grant.
-			if _, err := schema.Compile(map[string]any(tool.Parameters), schema.CompileOptions{UnresolvedRefs: schema.UnresolvedRefsReject}); err != nil {
+			if _, err := schema.Compile(map[string]any(tool.Parameters)); err != nil {
 				return bundle{}, fmt.Errorf("cannot compile CLI parameters for tool %s: %w", tool.Name, err)
 			}
 		}

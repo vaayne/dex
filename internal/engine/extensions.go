@@ -16,10 +16,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/durable"
-	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/Pi-in-Go/PiG/mcp"
+	"github.com/vaayne/dex/harness/ai"
+	"github.com/vaayne/dex/harness/durable"
+	durableenv "github.com/vaayne/dex/harness/env"
+	"github.com/vaayne/dex/harness/mcp"
 	"github.com/vaayne/dex/internal/runner"
 	"github.com/vaayne/dex/internal/vault"
 	"go.yaml.in/yaml/v3"
@@ -73,7 +73,7 @@ type botExtensions struct {
 	workspace, botDir string
 	botID             string
 	mcp               *MCPStore
-	accountCheck      func(context.Context, durable.ToolExecutionApi) error
+	accountCheck      func(context.Context, durable.ToolExecutionAPI) error
 	vault             *vault.Store
 	// home only expands ~/ in AGENTS.md imports; it is not an extension level.
 	home            string
@@ -95,7 +95,7 @@ type sessionPromptEnv struct {
 	durableenv.ExecutionEnv
 	files        *botExtensions
 	botID        string
-	conversation durable.ConversationId
+	conversation durable.ConversationID
 }
 
 type loadedExtensions struct {
@@ -745,7 +745,7 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		if description == "" {
 			description = tool.Name
 		}
-		tools = append(tools, &durable.ToolRegistration{Name: name, Description: description, Parameters: schema, Deferred: a.accountCheck == nil, Execute: func(ctx context.Context, args any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+		tools = append(tools, &durable.ToolRegistration{Name: name, Description: description, Parameters: schema, Deferred: a.accountCheck == nil, Execute: func(ctx context.Context, args any, api durable.ToolExecutionAPI) (durable.ToolExecutionResult, error) {
 			if a.accountCheck != nil {
 				if err := a.accountCheck(ctx, api); err != nil {
 					return durable.ToolExecutionResult{}, err
@@ -779,7 +779,7 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 					output = append(output, ai.TextContent{Text: block.Text})
 				}
 			}
-			return durable.ToolExecutionResult{Output: output, IsError: result.IsError}, nil
+			return durable.ToolExecutionResult{Output: output, IsError: new(result.IsError)}, nil
 		}})
 	}
 	return client, tools, nil
@@ -797,7 +797,7 @@ func mcpFailure(err error) string {
 	if e, ok := errors.AsType[*vault.MissingError](err); ok {
 		return e.Error()
 	}
-	if e, ok := errors.AsType[*mcp.McpHttpError](err); ok {
+	if e, ok := errors.AsType[*mcp.HTTPError](err); ok {
 		return fmt.Sprintf("the server answered with HTTP status %d", e.Status)
 	}
 	if err.Error() == "missing header environment key" {

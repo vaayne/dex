@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/mcp/oauth"
+	"github.com/vaayne/dex/harness/mcp/oauth"
 )
 
 func TestUserRequestsOfflineGoogleMCPAccess(t *testing.T) {
@@ -27,14 +27,14 @@ func TestUserRequestsOfflineGoogleMCPAccess(t *testing.T) {
 					Issuer: tc.issuer, AuthorizationEndpoint: tc.issuer + "/authorize?existing=keep",
 					ResponseTypesSupported: []string{"code"}, CodeChallengeMethodsSupported: []string{"S256"},
 				},
-				ClientInformation: oauth.OAuthClientInformation{ClientID: "fixture-client"},
+				ClientInformation: oauth.ClientInformation{ClientID: "fixture-client"},
 				RedirectURL:       "http://localhost:8787/mcp/oauth/callback", Scope: scope,
 				State: "fixture-state", Resource: "https://mcp.example.test/mcp",
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			q, err := url.ParseQuery(link.Query)
+			q, err := url.ParseQuery(link.RawQuery)
 			if err != nil {
 				t.Fatal(err)
 			}

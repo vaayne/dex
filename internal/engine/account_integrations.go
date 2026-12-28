@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/Pi-in-Go/PiG/durable/tools"
+	"github.com/vaayne/dex/harness/durable"
+	"github.com/vaayne/dex/harness/tools"
 	"github.com/vaayne/dex/internal/vault"
 )
 
@@ -51,7 +51,7 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 		if err := check(ctx, source); err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
-		input, err := durable.FromJsonValue[tools.ReadToolInput](args)
+		input, err := durable.FromJSONValue[tools.ReadToolInput](args)
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
