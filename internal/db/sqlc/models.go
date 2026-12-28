@@ -160,11 +160,15 @@ type ConfiguredChannelAddress struct {
 }
 
 type DockerRunner struct {
-	RunnerID    string `json:"runner_id"`
-	HostID      string `json:"host_id"`
-	Marker      string `json:"marker"`
-	ContainerID string `json:"container_id"`
-	Phase       string `json:"phase"`
+	RunnerID    string  `json:"runner_id"`
+	HostID      string  `json:"host_id"`
+	Marker      string  `json:"marker"`
+	ContainerID string  `json:"container_id"`
+	Phase       string  `json:"phase"`
+	ImageID     string  `json:"image_id"`
+	Cpus        float64 `json:"cpus"`
+	MemoryMb    int64   `json:"memory_mb"`
+	CreatedAt   int64   `json:"created_at"`
 }
 
 type DockerRunnerHost struct {

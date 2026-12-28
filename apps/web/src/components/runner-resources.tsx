@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { type Query, useQueries } from "@tanstack/react-query";
+import { type Query, type QueryFunctionContext, useQueries } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
@@ -46,7 +46,7 @@ function clock(at: number) {
   });
 }
 
-function size(bytes?: number) {
+export function size(bytes?: number) {
   if (bytes == null) return "—";
 
   if (bytes > 0 && bytes < 50_000_000) return "<0.1";
@@ -58,6 +58,35 @@ function rate(n?: number) {
   if (n == null) return "—";
 
   return n > 0 && n < 5000 ? "<0.01" : (n / 1e6).toFixed(2);
+}
+
+export function runnerSampleOptions(runnerId: string, foreground: boolean, enabled: boolean) {
+  const path = { runnerId };
+  // Drop the old counters and cancel pending reads when the page goes into the background.
+  const queryKey = [...getRunnerResourcesQueryKey({ path }), foreground];
+
+  return {
+    queryKey,
+    enabled: enabled,
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+    refetchInterval: ({ state }: Query<Reading>) => {
+      const sample = state.data?.sample;
+
+      const counters =
+        sample?.totalTicks != null || sample?.receivedBytes != null || sample?.sentBytes != null;
+
+      return state.status === "success" && state.dataUpdateCount === 1 && counters ? 2_000 : sampleInterval;
+    },
+    queryFn: async ({ client, signal }: QueryFunctionContext) => {
+      const prior = client.getQueryState<Reading>(queryKey);
+      const { data } = await getRunnerResources({ path, signal, throwOnError: true });
+
+      return readResources(data, prior?.status === "success" ? prior.data : undefined);
+    },
+  };
 }
 
 function useMachines(runners: Runner[], observedAt: number, foreground: boolean) {
@@ -82,34 +111,11 @@ function useMachines(runners: Runner[], observedAt: number, foreground: boolean)
 
   const queries = useQueries({
     queries: hosts.map(([runnerId, env]) => {
-      const path = { runnerId };
-      // Drop the old counters and cancel pending reads when the page goes into the background.
-      const queryKey = [...getRunnerResourcesQueryKey({ path }), foreground];
-
-      return {
-        queryKey,
-        enabled: foreground && (!env || Boolean(env.runner?.online && env.runner.reportsResources)),
-        gcTime: 0,
-        staleTime: 0,
-        refetchOnWindowFocus: false,
-        retry: false,
-        refetchInterval: ({ state }: Query<Reading>) => {
-          const sample = state.data?.sample;
-
-          const counters =
-            sample?.totalTicks != null || sample?.receivedBytes != null || sample?.sentBytes != null;
-
-          return state.status === "success" && state.dataUpdateCount === 1 && counters
-            ? 2_000
-            : sampleInterval;
-        },
-        queryFn: async ({ client, signal }) => {
-          const prior = client.getQueryState<Reading>(queryKey);
-          const { data } = await getRunnerResources({ path, signal, throwOnError: true });
-
-          return readResources(data, prior?.status === "success" ? prior.data : undefined);
-        },
-      };
+      return runnerSampleOptions(
+        runnerId,
+        foreground,
+        foreground && (!env || Boolean(env.runner?.online && env.runner.reportsResources)),
+      );
     }),
   });
 

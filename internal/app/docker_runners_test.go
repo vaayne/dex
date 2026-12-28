@@ -63,17 +63,19 @@ func TestUserDockerRunners(t *testing.T) {
 	d := &dex{srv: server}
 	unauthenticated := *server.Client()
 	server.Client().Transport = dockerOwnerTransport{base: unauthenticated.Transport, token: owner}
-	anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+dockerAPI, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := unauthenticated.Do(anonymous)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("anonymous Docker management: %d", res.StatusCode)
+	for _, path := range []string{dockerAPI, dockerAPI + "/hosts"} {
+		anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := unauthenticated.Do(anonymous)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("anonymous Docker management at %s: %d", path, res.StatusCode)
+		}
 	}
 
 	suffix := strings.ReplaceAll(uuid.NewV7().String(), "-", "")
@@ -89,6 +91,7 @@ func TestUserDockerRunners(t *testing.T) {
 	}
 	// The builder, image and sentinel are unique to this test. Never prune the daemon.
 	tag, builder := "dex-runner-test:"+suffix, "dex-runner-test-"+suffix
+	customTag := tag + "-custom"
 	unmanaged := "dex-unmanaged-" + suffix
 	conn, err := sql.Open("sqlite", "file:"+filepath.Join(data, "control.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -121,7 +124,7 @@ func TestUserDockerRunners(t *testing.T) {
 		} else {
 			t.Errorf("look up test Runner markers: %v", err)
 		}
-		for _, args := range [][]string{{"rm", "-fv", unmanaged}, {"image", "rm", tag}, {"buildx", "rm", builder}} {
+		for _, args := range [][]string{{"rm", "-fv", unmanaged}, {"image", "rm", tag, customTag}, {"buildx", "rm", builder}} {
 			_ = exec.CommandContext(ctx, "docker", args...).Run()
 		}
 	})
@@ -145,12 +148,39 @@ func TestUserDockerRunners(t *testing.T) {
 	docker("buildx", "create", "--name", builder, "--driver", "docker-container")
 	docker("buildx", "build", "--builder", builder, "--load", "-t", tag, build)
 	image := docker("image", "inspect", "--format", "{{.Id}}", tag)
+	docker("buildx", "build", "--builder", builder, "--load", "--label", "com.vaayne.dex.test=custom", "-t", customTag, build)
+	customImage := docker("image", "inspect", "--format", "{{.Id}}", customTag)
+	if customImage == image {
+		t.Fatal("custom image fixture must differ from the host default")
+	}
 	unmanagedID := docker("create", "--pull=never", "--name", unmanaged, image)
 	t.Log("Owner authentication and non-managed sentinel ready")
 
 	host := addMachine(t, d, "Dedicated Docker manager")
+	issued := addMachine(t, d, "Unused enrollment")
+	issued.issue(d)
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "Tailcat only", "kind": "runner", "config": map[string]string{"transport": "tailcat"},
+	}, nil, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "SSH only", "kind": "ssh", "config": map[string]string{"host": "build.example.invalid"},
+	}, nil, http.StatusCreated)
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO runners (id, name, kind, config, created_at, updated_at) VALUES (?, ?, 'runner', '{}', 0, 0)", "docker-"+suffix, "Reserved ID"); err != nil {
+		t.Fatal(err)
+	}
+	var hosts api.DockerRunnerHostList
+	d.must(t, http.MethodGet, dockerAPI+"/hosts", nil, &hosts)
+	if len(hosts.Hosts) != 0 || len(hosts.Candidates) != 1 || hosts.Candidates[0].RunnerId != host.envID ||
+		hosts.Candidates[0].Name != "Dedicated Docker manager" {
+		t.Fatalf("Docker host candidates = %+v", hosts)
+	}
 	hostOrigin := "https://" + net.JoinHostPort(gateway, fmt.Sprint(server.Listener.Addr().(*net.TCPAddr).Port))
+	d.must(t, http.MethodPut, dockerAPI+"/hosts/"+issued.envID, map[string]string{"imageId": image, "origin": hostOrigin}, nil, http.StatusConflict)
 	d.must(t, http.MethodPut, dockerAPI+"/hosts/"+host.envID, map[string]string{"imageId": image, "origin": hostOrigin}, nil)
+	d.must(t, http.MethodGet, dockerAPI+"/hosts", nil, &hosts)
+	if len(hosts.Hosts) != 1 || hosts.Hosts[0].Online || len(hosts.Candidates) != 0 {
+		t.Fatalf("reserved Docker host = %+v", hosts)
+	}
 	certPath := filepath.Join(work, "agent-ca.pem")
 	if err := os.WriteFile(certPath, cert, 0600); err != nil {
 		t.Fatal(err)
@@ -196,18 +226,49 @@ func TestUserDockerRunners(t *testing.T) {
 		host.waitOnline(d, true)
 	}
 	connectHost()
+	for _, in := range []map[string]any{
+		{"imageId": ""},
+		{"cpus": 0},
+		{"memoryMb": 0},
+		{"name": "Local"},
+	} {
+		in["hostId"] = host.envID
+		d.must(t, http.MethodPost, dockerAPI, in, nil, http.StatusBadRequest)
+	}
 
-	create := func() api.DockerRunnerInstance {
+	create := func(in api.DockerRunnerInput) api.DockerRunnerInstance {
 		t.Helper()
 		var result api.DockerRunnerInstance
-		d.must(t, http.MethodPost, dockerAPI, map[string]string{"hostId": host.envID}, &result, http.StatusCreated)
+		in.HostId = host.envID
+		d.must(t, http.MethodPost, dockerAPI, in, &result, http.StatusCreated)
 		awaitDockerCondition(t, "development Runner online", func() bool {
 			d.must(t, http.MethodGet, dockerAPI+"/"+result.RunnerId, nil, &result)
 			return result.Online && result.State == "running"
 		})
 		return result
 	}
-	a, c := create(), create()
+	a := create(api.DockerRunnerInput{Name: new("  Dex build workspace  "), ImageId: new(customImage), Cpus: new(0.5), MemoryMb: new(int64(256))})
+	c := create(api.DockerRunnerInput{})
+	if a.Name != "Dex build workspace" || a.ImageId != customImage || a.CreatedAt <= 0 ||
+		a.Cpus == nil || *a.Cpus != 0.5 || a.MemoryMb == nil || *a.MemoryMb != 256 {
+		t.Fatalf("custom Docker Runner = %+v", a)
+	}
+	if c.Name != c.RunnerId || c.ImageId != image || c.Cpus != nil || c.MemoryMb != nil {
+		t.Fatalf("default Docker Runner = %+v", c)
+	}
+	if got := docker("container", "inspect", "--format", "{{.Image}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}", a.ContainerId); got != customImage+" 500000000 268435456" {
+		t.Fatalf("container image or limits = %s", got)
+	}
+	var resources api.RunnerResources
+	d.must(t, http.MethodGet, "/api/settings/runners/"+a.RunnerId+"/resources", nil, &resources)
+	if resources.MemoryTotal == nil || *resources.MemoryTotal != 268435456 || resources.BusyTicks == nil || resources.TotalTicks == nil {
+		t.Fatalf("limited container resources = %+v", resources)
+	}
+	d.must(t, http.MethodGet, dockerAPI+"/hosts", nil, &hosts)
+	if len(hosts.Hosts) != 1 || !hosts.Hosts[0].Online || hosts.Hosts[0].RunnerId != host.envID ||
+		hosts.Hosts[0].ImageId != image || hosts.Hosts[0].Origin != hostOrigin || hosts.Hosts[0].InstanceCount != 2 {
+		t.Fatalf("online Docker host = %+v", hosts.Hosts)
+	}
 	var instances api.DockerRunnerList
 	d.must(t, http.MethodGet, dockerAPI, nil, &instances)
 	if len(instances.Runners) != 2 || a.ContainerId == c.ContainerId || len(a.ContainerId) != 64 || len(c.ContainerId) != 64 {
@@ -344,6 +405,14 @@ printf build-ok`}, "build-ok")
 	awaitDockerCondition(t, "both shell calls started", func() bool {
 		return docker("exec", a.ContainerId, "sh", "-c", "if test -f "+project+"/a-started && test -f "+project+"/b-started; then echo ready; fi") == "ready"
 	})
+	status, conflict := d.call(t, http.MethodDelete, dockerAPI+"/"+a.RunnerId, nil)
+	if status != http.StatusConflict || !strings.Contains(conflict, "active work") {
+		t.Fatalf("destroy active Docker Runner = %d (%s)", status, conflict)
+	}
+	d.must(t, http.MethodGet, dockerAPI+"/"+a.RunnerId, nil, &a)
+	if a.Phase != api.DockerRunnerInstancePhaseReady || !a.Online || a.State != "running" {
+		t.Fatalf("active Runner changed after conflict: %+v", a)
+	}
 	_ = aw.activeRunTarget(t)
 	d.must(t, http.MethodPost, cancelA+"/abort", nil, nil)
 	aw.until(t, "A stopped", func(tr *transcript) bool { return !tr.running })
@@ -483,7 +552,7 @@ printf build-ok`}, "build-ok")
 		BEGIN SELECT RAISE(ABORT, 'synthetic interruption'); END`); err != nil {
 		t.Fatal(err)
 	}
-	status, _ := d.call(t, http.MethodPost, dockerAPI, map[string]string{"hostId": host.envID})
+	status, _ = d.call(t, http.MethodPost, dockerAPI, map[string]string{"hostId": host.envID})
 	if status != http.StatusInternalServerError {
 		t.Fatalf("interrupted create: %d", status)
 	}
@@ -519,11 +588,17 @@ printf build-ok`}, "build-ok")
 		return a.Online && a.ContainerId == originalA
 	})
 	call(bs, "read", map[string]any{"path": "marker.txt"}, "A-untracked")
+	// Force bypasses the guard while work is still in the container.
+	send(cs, "bash", map[string]any{"command": "touch /tmp/dex-force-started; while :; do sleep 0.1; done"})
+	awaitDockerCondition(t, "force test shell started", func() bool {
+		return docker("exec", c.ContainerId, "sh", "-c", "if test -f /tmp/dex-force-started; then echo ready; fi") == "ready"
+	})
+	d.must(t, http.MethodDelete, dockerAPI+"/"+c.RunnerId, nil, nil, http.StatusConflict)
+	d.must(t, http.MethodDelete, dockerAPI+"/"+c.RunnerId+"?force=true", nil, nil, http.StatusNoContent)
+	d.must(t, http.MethodDelete, dockerAPI+"/"+a.RunnerId, nil, nil, http.StatusNoContent)
 	for _, item := range []api.DockerRunnerInstance{a, c} {
-		id := item.ContainerId
-		d.must(t, http.MethodDelete, dockerAPI+"/"+item.RunnerId, nil, nil, http.StatusNoContent)
 		d.must(t, http.MethodGet, dockerAPI+"/"+item.RunnerId, nil, nil, http.StatusNotFound)
-		if docker("ps", "-aq", "--no-trunc", "--filter", "id="+id) != "" {
+		if docker("ps", "-aq", "--no-trunc", "--filter", "id="+item.ContainerId) != "" {
 			t.Fatal("destroy left container data")
 		}
 	}
@@ -532,7 +607,7 @@ printf build-ok`}, "build-ok")
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+tokenA)
-	res, err = unauthenticated.Do(req)
+	res, err := unauthenticated.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +627,7 @@ printf build-ok`}, "build-ok")
 	}
 	t.Log("Missing local image rejected before reserving a Runner")
 	docker("rm", unmanagedID)
-	docker("image", "rm", tag)
+	docker("image", "rm", tag, customTag)
 	docker("buildx", "rm", builder)
 	if docker("ps", "-aq", "--filter", "name=buildx_buildkit_"+builder) != "" ||
 		docker("volume", "ls", "-q", "--filter", "name=buildx_buildkit_"+builder) != "" ||

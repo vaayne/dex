@@ -121,6 +121,9 @@ func (c *Client) Generation() string { return c.generation }
 // Info reports the platform and the workspace of the machine.
 func (c *Client) Info() Ready { return c.info }
 
+// InFlight reports the number of calls that hold an execution slot.
+func (c *Client) InFlight() int { return len(c.gate) }
+
 // Call runs one method and returns the machine answer. A canceled context stops the call on
 // the machine, and a lost session reports an unknown result.
 func (c *Client) Call(ctx context.Context, method string, params Tagger, result any) error {

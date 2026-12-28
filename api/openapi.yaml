@@ -1094,6 +1094,18 @@ paths:
         "204": { description: Saved. }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/docker-runners/hosts:
+    get:
+      operationId: listDockerRunnerHosts
+      description: Requires an authenticated Owner.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerRunnerHostList" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/docker-runners/hosts/{runnerId}:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
@@ -1156,9 +1168,19 @@ paths:
     delete:
       operationId: destroyDockerRunner
       description: Requires an authenticated Owner.
+      parameters:
+        - name: force
+          in: query
+          description: Destroy the instance even when it has active work.
+          schema: { type: boolean, default: false }
       responses:
         "204":
           description: Success.
+        "409":
+          description: Active work blocks destruction unless force is true. Unverified container ownership also blocks destruction.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/settings/docker-runners/{runnerId}/start:
@@ -6205,18 +6227,72 @@ components:
           type: string,
           description: HTTPS origin for outbound pairing and connections,
         }
+    DockerRunnerHost:
+      type: object
+      required: [runnerId, name, online, imageId, origin, instanceCount]
+      properties:
+        runnerId: { type: string }
+        name: { type: string }
+        online: { type: boolean }
+        imageId: { type: string }
+        origin: { type: string }
+        instanceCount: { type: integer, format: int64 }
+    DockerRunnerHostCandidate:
+      type: object
+      required: [runnerId, name]
+      properties:
+        runnerId: { type: string }
+        name: { type: string }
+    DockerRunnerHostList:
+      type: object
+      required: [hosts, candidates]
+      properties:
+        hosts:
+          type: array
+          items: { $ref: "#/components/schemas/DockerRunnerHost" }
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/DockerRunnerHostCandidate" }
     DockerRunnerInput:
       type: object
       required: [hostId]
       properties:
         hostId: { type: string }
+        name: { type: string, maxLength: 60 }
+        imageId: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
+        cpus: { type: number, format: double, minimum: 0.5, maximum: 64 }
+        memoryMb: {
+          type: integer,
+          format: int64,
+          minimum: 128,
+          maximum: 1048576,
+        }
     DockerRunnerInstance:
       type: object
-      required: [runnerId, hostId, containerId, phase, state, online]
+      required: [
+        runnerId,
+        hostId,
+        containerId,
+        phase,
+        state,
+        online,
+        name,
+        imageId,
+        createdAt,
+      ]
       properties:
         runnerId: { type: string }
         hostId: { type: string }
         containerId: { type: string }
+        name: { type: string }
+        imageId: { type: string }
+        createdAt: {
+          type: integer,
+          format: int64,
+          description: Creation time in Unix milliseconds.,
+        }
+        cpus: { type: number, format: double }
+        memoryMb: { type: integer, format: int64 }
         phase: { type: string, enum: [creating, ready, deleting] }
         state: {
           type: string,

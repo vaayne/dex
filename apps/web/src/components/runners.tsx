@@ -24,6 +24,7 @@ import { SettingsDrawer } from "./dialog";
 import { Failure, Loading } from "./feedback";
 import { Field, Select } from "./form";
 import { Panel } from "./page";
+import { DockerRunners, useDockerRunners } from "./runners-docker";
 import { RunnerDesktop } from "./runner-desktop";
 import { RunnerPreviews } from "./runner-previews";
 import { RunnerDialog, runnerChoices } from "./runner-dialog";
@@ -35,6 +36,7 @@ type Selection = { kind: RunnerKind | null } | { id: string; action?: "desktop" 
 
 export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   const foreground = useForeground();
+  const docker = useDockerRunners(foreground);
 
   const query = useQuery({
     ...listRunnersOptions(),
@@ -58,6 +60,13 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   const [probes, setProbes] = useState<Record<string, RunnerTestResult>>({});
   const serverVersion = healthQuery.data?.version;
   const envs = query.data?.runners ?? [];
+
+  const managed = new Set([
+    ...(docker.hosts.data?.hosts.map((host) => host.runnerId) ?? []),
+    ...(docker.instances.data?.runners.map((instance) => instance.runnerId) ?? []),
+  ]);
+
+  const machines = envs.filter((env) => !managed.has(env.id));
   const sshHosts = sshConfigQuery.data?.hosts ?? [];
 
   const importHosts = sshHosts.filter(
@@ -115,7 +124,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
             foreground={foreground}
             filter={filter}
             onFilterChange={setFilter}
-            runners={envs}
+            runners={machines}
             observedAt={query.dataUpdatedAt}
             bots={usersByEnv}
             version={serverVersion}
@@ -190,6 +199,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
               </Panel>
             </section>
           ) : null}
+          <DockerRunners data={docker} bots={usersByEnv} foreground={foreground} />
           <div className="mt-4">
             <RunnerPreviews />
           </div>
@@ -207,6 +217,7 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
         <RunnerDialog
           key={selected?.id ?? "new"}
           existing={selected}
+          dockerManagement={Boolean(docker.hosts.data)}
           initialKind={selection && "kind" in selection ? selection.kind : null}
           initialAction={action}
           runners={envs}

@@ -20,6 +20,8 @@ export async function refreshSettings() {
 export async function refreshRunners() {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: [{ _id: "listRunners" }] }),
+    queryClient.invalidateQueries({ queryKey: [{ _id: "listDockerRunnerHosts" }] }),
+    queryClient.invalidateQueries({ queryKey: [{ _id: "listDockerRunners" }] }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "listBotRunners" }] }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "listBots" }] }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "getBot" }] }),

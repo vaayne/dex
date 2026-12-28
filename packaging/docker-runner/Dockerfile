@@ -1,4 +1,5 @@
 FROM debian:bookworm-slim
+LABEL com.vaayne.dex.profile="base"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bash ca-certificates git build-essential pkg-config python3 tini \
     && rm -rf /var/lib/apt/lists/* \

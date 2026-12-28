@@ -1727,14 +1727,45 @@ export type DockerRunnerHostInput = {
     origin: string;
 };
 
+export type DockerRunnerHost = {
+    runnerId: string;
+    name: string;
+    online: boolean;
+    imageId: string;
+    origin: string;
+    instanceCount: number;
+};
+
+export type DockerRunnerHostCandidate = {
+    runnerId: string;
+    name: string;
+};
+
+export type DockerRunnerHostList = {
+    hosts: Array<DockerRunnerHost>;
+    candidates: Array<DockerRunnerHostCandidate>;
+};
+
 export type DockerRunnerInput = {
     hostId: string;
+    name?: string;
+    imageId?: string;
+    cpus?: number;
+    memoryMb?: number;
 };
 
 export type DockerRunnerInstance = {
     runnerId: string;
     hostId: string;
     containerId: string;
+    name: string;
+    imageId: string;
+    /**
+     * Creation time in Unix milliseconds.
+     */
+    createdAt: number;
+    cpus?: number;
+    memoryMb?: number;
     phase: 'creating' | 'ready' | 'deleting';
     /**
      * Docker state or unknown when ownership or availability cannot be verified
@@ -4814,6 +4845,31 @@ export type SetPreviewSettingsResponses = {
 
 export type SetPreviewSettingsResponse = SetPreviewSettingsResponses[keyof SetPreviewSettingsResponses];
 
+export type ListDockerRunnerHostsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/docker-runners/hosts';
+};
+
+export type ListDockerRunnerHostsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListDockerRunnerHostsError = ListDockerRunnerHostsErrors[keyof ListDockerRunnerHostsErrors];
+
+export type ListDockerRunnerHostsResponses = {
+    /**
+     * Success.
+     */
+    200: DockerRunnerHostList;
+};
+
+export type ListDockerRunnerHostsResponse = ListDockerRunnerHostsResponses[keyof ListDockerRunnerHostsResponses];
+
 export type ConfigureDockerRunnerHostData = {
     body: DockerRunnerHostInput;
     path: {
@@ -4896,11 +4952,20 @@ export type DestroyDockerRunnerData = {
     path: {
         runnerId: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Destroy the instance even when it has active work.
+         */
+        force?: boolean;
+    };
     url: '/api/settings/docker-runners/{runnerId}';
 };
 
 export type DestroyDockerRunnerErrors = {
+    /**
+     * Active work blocks destruction unless force is true. Unverified container ownership also blocks destruction.
+     */
+    409: Error;
     /**
      * The request failed.
      */

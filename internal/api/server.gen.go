@@ -2199,6 +2199,22 @@ type DesktopAddress struct {
 // DesktopAddressKind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
 type DesktopAddressKind string
 
+// DockerRunnerHost defines model for DockerRunnerHost.
+type DockerRunnerHost struct {
+	ImageId       string `json:"imageId"`
+	InstanceCount int64  `json:"instanceCount"`
+	Name          string `json:"name"`
+	Online        bool   `json:"online"`
+	Origin        string `json:"origin"`
+	RunnerId      string `json:"runnerId"`
+}
+
+// DockerRunnerHostCandidate defines model for DockerRunnerHostCandidate.
+type DockerRunnerHostCandidate struct {
+	Name     string `json:"name"`
+	RunnerId string `json:"runnerId"`
+}
+
 // DockerRunnerHostInput defines model for DockerRunnerHostInput.
 type DockerRunnerHostInput struct {
 	// ImageId Full local Docker image ID
@@ -2208,18 +2224,35 @@ type DockerRunnerHostInput struct {
 	Origin string `json:"origin"`
 }
 
+// DockerRunnerHostList defines model for DockerRunnerHostList.
+type DockerRunnerHostList struct {
+	Candidates []DockerRunnerHostCandidate `json:"candidates"`
+	Hosts      []DockerRunnerHost          `json:"hosts"`
+}
+
 // DockerRunnerInput defines model for DockerRunnerInput.
 type DockerRunnerInput struct {
-	HostId string `json:"hostId"`
+	Cpus     *float64 `json:"cpus,omitempty"`
+	HostId   string   `json:"hostId"`
+	ImageId  *string  `json:"imageId,omitempty"`
+	MemoryMb *int64   `json:"memoryMb,omitempty"`
+	Name     *string  `json:"name,omitempty"`
 }
 
 // DockerRunnerInstance defines model for DockerRunnerInstance.
 type DockerRunnerInstance struct {
-	ContainerId string                    `json:"containerId"`
-	HostId      string                    `json:"hostId"`
-	Online      bool                      `json:"online"`
-	Phase       DockerRunnerInstancePhase `json:"phase"`
-	RunnerId    string                    `json:"runnerId"`
+	ContainerId string   `json:"containerId"`
+	Cpus        *float64 `json:"cpus,omitempty"`
+
+	// CreatedAt Creation time in Unix milliseconds.
+	CreatedAt int64                     `json:"createdAt"`
+	HostId    string                    `json:"hostId"`
+	ImageId   string                    `json:"imageId"`
+	MemoryMb  *int64                    `json:"memoryMb,omitempty"`
+	Name      string                    `json:"name"`
+	Online    bool                      `json:"online"`
+	Phase     DockerRunnerInstancePhase `json:"phase"`
+	RunnerId  string                    `json:"runnerId"`
 
 	// State Docker state or unknown when ownership or availability cannot be verified
 	State string `json:"state"`
@@ -4443,6 +4476,12 @@ type ListModelsParams struct {
 	ExcludeProvider *string `form:"excludeProvider,omitempty" json:"excludeProvider,omitempty"`
 }
 
+// DestroyDockerRunnerParams defines parameters for DestroyDockerRunner.
+type DestroyDockerRunnerParams struct {
+	// Force Destroy the instance even when it has active work.
+	Force *bool `form:"force,omitempty" json:"force,omitempty"`
+}
+
 // QueryEventArchiveJSONBody defines body for QueryEventArchive for application/json ContentType.
 type QueryEventArchiveJSONBody struct {
 	Action  QueryEventArchiveJSONBodyAction `json:"action"`
@@ -5844,11 +5883,14 @@ type ServerInterface interface {
 	// (POST /api/settings/docker-runners)
 	CreateDockerRunner(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/settings/docker-runners/hosts)
+	ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request)
+
 	// (PUT /api/settings/docker-runners/hosts/{runnerId})
 	ConfigureDockerRunnerHost(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 
 	// (DELETE /api/settings/docker-runners/{runnerId})
-	DestroyDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+	DestroyDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId, params DestroyDockerRunnerParams)
 
 	// (GET /api/settings/docker-runners/{runnerId})
 	GetDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
@@ -9701,6 +9743,20 @@ func (siw *ServerInterfaceWrapper) CreateDockerRunner(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListDockerRunnerHosts operation middleware
+func (siw *ServerInterfaceWrapper) ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDockerRunnerHosts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ConfigureDockerRunnerHost operation middleware
 func (siw *ServerInterfaceWrapper) ConfigureDockerRunnerHost(w http.ResponseWriter, r *http.Request) {
 
@@ -9742,8 +9798,24 @@ func (siw *ServerInterfaceWrapper) DestroyDockerRunner(w http.ResponseWriter, r 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DestroyDockerRunnerParams
+
+	// ------------- Optional query parameter "force" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "force", r.URL.Query(), &params.Force, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "force"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "force", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DestroyDockerRunner(w, r, runnerId)
+		siw.Handler.DestroyDockerRunner(w, r, runnerId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11790,6 +11862,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-setup", wrapper.SetupOar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/preview", wrapper.GetPreviewSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/preview", wrapper.SetPreviewSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners/hosts", wrapper.ListDockerRunnerHosts)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/docker-runners/hosts/{runnerId}", wrapper.ConfigureDockerRunnerHost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/docker-runners", wrapper.ListDockerRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/docker-runners", wrapper.CreateDockerRunner)
@@ -19088,6 +19161,44 @@ func (response CreateDockerRunnerdefaultJSONResponse) VisitCreateDockerRunnerRes
 	return err
 }
 
+type ListDockerRunnerHostsRequestObject struct {
+}
+
+type ListDockerRunnerHostsResponseObject interface {
+	VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error
+}
+
+type ListDockerRunnerHosts200JSONResponse DockerRunnerHostList
+
+func (response ListDockerRunnerHosts200JSONResponse) VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDockerRunnerHostsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListDockerRunnerHostsdefaultJSONResponse) VisitListDockerRunnerHostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ConfigureDockerRunnerHostRequestObject struct {
 	RunnerId RunnerId `json:"runnerId"`
 	Body     *ConfigureDockerRunnerHostJSONRequestBody
@@ -19130,6 +19241,7 @@ func (response ConfigureDockerRunnerHostdefaultJSONResponse) VisitConfigureDocke
 
 type DestroyDockerRunnerRequestObject struct {
 	RunnerId RunnerId `json:"runnerId"`
+	Params   DestroyDockerRunnerParams
 }
 
 type DestroyDockerRunnerResponseObject interface {
@@ -19142,6 +19254,20 @@ type DestroyDockerRunner204Response struct {
 func (response DestroyDockerRunner204Response) VisitDestroyDockerRunnerResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
+}
+
+type DestroyDockerRunner409JSONResponse Error
+
+func (response DestroyDockerRunner409JSONResponse) VisitDestroyDockerRunnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DestroyDockerRunnerdefaultJSONResponse struct {
@@ -22687,6 +22813,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/docker-runners)
 	CreateDockerRunner(ctx context.Context, request CreateDockerRunnerRequestObject) (CreateDockerRunnerResponseObject, error)
+
+	// (GET /api/settings/docker-runners/hosts)
+	ListDockerRunnerHosts(ctx context.Context, request ListDockerRunnerHostsRequestObject) (ListDockerRunnerHostsResponseObject, error)
 
 	// (PUT /api/settings/docker-runners/hosts/{runnerId})
 	ConfigureDockerRunnerHost(ctx context.Context, request ConfigureDockerRunnerHostRequestObject) (ConfigureDockerRunnerHostResponseObject, error)
@@ -26382,6 +26511,30 @@ func (sh *strictHandler) CreateDockerRunner(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// ListDockerRunnerHosts operation middleware
+func (sh *strictHandler) ListDockerRunnerHosts(w http.ResponseWriter, r *http.Request) {
+	var request ListDockerRunnerHostsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDockerRunnerHosts(ctx, request.(ListDockerRunnerHostsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDockerRunnerHosts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDockerRunnerHostsResponseObject); ok {
+		if err := validResponse.VisitListDockerRunnerHostsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ConfigureDockerRunnerHost operation middleware
 func (sh *strictHandler) ConfigureDockerRunnerHost(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
 	var request ConfigureDockerRunnerHostRequestObject
@@ -26416,10 +26569,11 @@ func (sh *strictHandler) ConfigureDockerRunnerHost(w http.ResponseWriter, r *htt
 }
 
 // DestroyDockerRunner operation middleware
-func (sh *strictHandler) DestroyDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
+func (sh *strictHandler) DestroyDockerRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId, params DestroyDockerRunnerParams) {
 	var request DestroyDockerRunnerRequestObject
 
 	request.RunnerId = runnerId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.DestroyDockerRunner(ctx, request.(DestroyDockerRunnerRequestObject))

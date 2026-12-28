@@ -1,15 +1,18 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,8 +48,51 @@ type DockerRunners struct {
 
 type DockerInstance struct {
 	sqlc.DockerRunner
+	Name   string
 	State  string
 	Online bool
+}
+
+type DockerInstanceInput struct {
+	HostID   string
+	Name     string
+	ImageID  *string
+	Cpus     *float64
+	MemoryMB *int64
+}
+
+type DockerHost struct {
+	sqlc.ListDockerHostsRow
+	Online bool
+}
+
+func (d *DockerRunners) Hosts(ctx context.Context) ([]DockerHost, []sqlc.DockerHostCandidatesRow, error) {
+	hosts, err := d.q.ListDockerHosts(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	candidates, err := d.q.DockerHostCandidates(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	result := make([]DockerHost, len(hosts))
+	for i, host := range hosts {
+		result[i] = DockerHost{ListDockerHostsRow: host, Online: d.runners.online(host.RunnerID) != nil}
+	}
+	candidates = slices.DeleteFunc(candidates, func(row sqlc.DockerHostCandidatesRow) bool {
+		return !eligibleDockerHost(row.ID, row.Kind, row.Config)
+	})
+	return result, candidates, nil
+}
+
+func eligibleDockerHost(id, kind, config string) bool {
+	transport, err := machineConfig(config)
+	return err == nil && kind == string(KindRunner) && transport != tailcatConfig && !strings.HasPrefix(id, dockerRunnerPrefix)
+}
+
+func fullDockerImageID(image string) bool {
+	id, ok := strings.CutPrefix(image, "sha256:")
+	return ok && dockerID.MatchString(id)
 }
 
 func (m *Manager) Docker() *DockerRunners { return m.docker }
@@ -59,9 +105,8 @@ func ReservedDockerRunnerID(id string) bool {
 func (d *DockerRunners) Configure(ctx context.Context, host, image, origin string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	imageID, ok := strings.CutPrefix(image, "sha256:")
 	u, err := url.Parse(origin)
-	if !ok || !dockerID.MatchString(imageID) || err != nil || u.Scheme != "https" ||
+	if !fullDockerImageID(image) || err != nil || u.Scheme != "https" ||
 		u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" ||
 		u.ForceQuery || u.Fragment != "" || strings.Contains(origin, "#") {
 		return fmt.Errorf("%w: expected a full image ID and an HTTPS origin", ErrInvalidConfig)
@@ -70,8 +115,7 @@ func (d *DockerRunners) Configure(ctx context.Context, host, image, origin strin
 	if err != nil {
 		return err
 	}
-	tailcat, err := d.runners.UsesTailcat(ctx, host)
-	if err != nil || row.Kind != string(KindRunner) || tailcat || ReservedDockerRunnerID(host) {
+	if !eligibleDockerHost(row.ID, row.Kind, row.Config) {
 		return fmt.Errorf("%w: select a dedicated HTTPS Outbound Runner", ErrInvalidConfig)
 	}
 	n, err := d.q.ConfigureDockerHost(ctx, sqlc.ConfigureDockerHostParams{RunnerID: host, ImageID: image, Origin: origin})
@@ -84,33 +128,50 @@ func (d *DockerRunners) Configure(ctx context.Context, host, image, origin strin
 	return nil
 }
 
-func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstance, error) {
+func (d *DockerRunners) Create(ctx context.Context, in DockerInstanceInput) (DockerInstance, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	host, err := d.q.GetDockerHost(ctx, hostID)
+	host, err := d.q.GetDockerHost(ctx, in.HostID)
 	if err != nil {
 		return DockerInstance{}, err
 	}
-	client, err := d.host(ctx, hostID)
-	if err != nil {
-		return DockerInstance{}, err
+	image := host.ImageID
+	if in.ImageID != nil {
+		image = *in.ImageID
 	}
-	security, err := dockerCommand(ctx, client, nil, "info", "--format", "{{json .SecurityOptions}}")
-	if err != nil {
-		return DockerInstance{}, err
-	}
-	var options []string
-	if err := json.Unmarshal([]byte(security), &options); err != nil || !slices.Contains(options, "name=rootless") {
-		return DockerInstance{}, fmt.Errorf("%w: the management host must use rootless Docker", ErrInvalidConfig)
-	}
-	image, err := dockerCommand(ctx, client, nil, "image", "inspect", "--format", "{{.Id}}", host.ImageID)
-	if err != nil || image != host.ImageID {
-		return DockerInstance{}, fmt.Errorf("%w: configured image %s is unavailable on the management host", ErrDockerUnavailable, host.ImageID)
+	if !fullDockerImageID(image) {
+		return DockerInstance{}, fmt.Errorf("%w: expected a full image ID", ErrInvalidConfig)
 	}
 	marker := uuid.NewV7().String()
 	id := dockerRunnerPrefix + strings.ReplaceAll(marker, "-", "")
-	row := sqlc.DockerRunner{RunnerID: id, HostID: hostID, Marker: marker, Phase: "creating"}
-	if err := d.reserve(ctx, row); err != nil {
+	name, err := NormalizeName(cmp.Or(strings.TrimSpace(in.Name), id))
+	if err != nil {
+		return DockerInstance{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+	}
+	row := sqlc.DockerRunner{
+		RunnerID: id, HostID: in.HostID, Marker: marker, Phase: "creating",
+		ImageID: image, CreatedAt: time.Now().UnixMilli(),
+	}
+	if in.Cpus != nil {
+		row.Cpus = *in.Cpus
+		if math.IsNaN(row.Cpus) || row.Cpus < 0.5 || row.Cpus > 64 {
+			return DockerInstance{}, fmt.Errorf("%w: CPUs must be between 0.5 and 64", ErrInvalidConfig)
+		}
+	}
+	if in.MemoryMB != nil {
+		row.MemoryMb = *in.MemoryMB
+		if row.MemoryMb < 128 || row.MemoryMb > 1048576 {
+			return DockerInstance{}, fmt.Errorf("%w: memory must be between 128 and 1048576 MiB", ErrInvalidConfig)
+		}
+	}
+	client, err := d.host(ctx, in.HostID)
+	if err != nil {
+		return DockerInstance{}, err
+	}
+	if err := checkDockerHost(ctx, client, row); err != nil {
+		return DockerInstance{}, err
+	}
+	if err := d.reserve(ctx, row, name); err != nil {
 		return DockerInstance{}, err
 	}
 	// Once the record exists, finish or leave it for reconciliation even if the HTTP caller leaves.
@@ -128,22 +189,49 @@ func (d *DockerRunners) Create(ctx context.Context, hostID string) (DockerInstan
 	return d.get(ctx, id)
 }
 
-func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner) error {
+func checkDockerHost(ctx context.Context, client *outbound.Client, row sqlc.DockerRunner) error {
+	info, err := dockerCommand(ctx, client, nil, "info", "--format",
+		`{"SecurityOptions":{{json .SecurityOptions}},"CPUCfsQuota":{{json .CPUCfsQuota}},"MemoryLimit":{{json .MemoryLimit}}}`)
+	if err != nil {
+		return err
+	}
+	var capabilities struct {
+		SecurityOptions []string
+		CPUCfsQuota     bool
+		MemoryLimit     bool
+	}
+	if err := json.Unmarshal([]byte(info), &capabilities); err != nil || !slices.Contains(capabilities.SecurityOptions, "name=rootless") {
+		return fmt.Errorf("%w: the management host must use rootless Docker", ErrInvalidConfig)
+	}
+	if row.Cpus > 0 && !capabilities.CPUCfsQuota {
+		return fmt.Errorf("%w: the management host does not support CPU limits", ErrInvalidConfig)
+	}
+	if row.MemoryMb > 0 && !capabilities.MemoryLimit {
+		return fmt.Errorf("%w: the management host does not support memory limits", ErrInvalidConfig)
+	}
+	image, err := dockerCommand(ctx, client, nil, "image", "inspect", "--format", "{{.Id}}", row.ImageID)
+	if err != nil || image != row.ImageID {
+		return fmt.Errorf("%w: image %s is unavailable on the management host", ErrDockerUnavailable, row.ImageID)
+	}
+	return nil
+}
+
+func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner, name string) error {
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := d.q.WithTx(tx)
-	now := time.Now().UnixMilli()
 	if _, err := q.CreateRunner(ctx, sqlc.CreateRunnerParams{
-		ID: row.RunnerID, Name: row.RunnerID, Kind: string(KindRunner), Config: "{}",
-		CreatedAt: now, UpdatedAt: now,
+		ID: row.RunnerID, Name: name, Kind: string(KindRunner), Config: "{}",
+		CreatedAt: row.CreatedAt, UpdatedAt: row.CreatedAt,
 	}); err != nil {
 		return err
 	}
 	if err := q.CreateDockerRunner(ctx, sqlc.CreateDockerRunnerParams{
 		RunnerID: row.RunnerID, HostID: row.HostID, Marker: row.Marker,
+		ImageID: row.ImageID, Cpus: row.Cpus, MemoryMb: row.MemoryMb, CreatedAt: row.CreatedAt,
 	}); err != nil {
 		return err
 	}
@@ -151,10 +239,17 @@ func (d *DockerRunners) reserve(ctx context.Context, row sqlc.DockerRunner) erro
 }
 
 func (d *DockerRunners) provision(ctx context.Context, client *outbound.Client, host sqlc.DockerRunnerHost, row sqlc.DockerRunner) error {
-	id, err := dockerCommand(ctx, client, nil, "create", "--pull=never", "--label", dockerLabel+"="+row.Marker,
+	args := []string{"create", "--pull=never", "--label", dockerLabel + "=" + row.Marker,
 		"--name", row.RunnerID, "--user", "10001:10001", "--cap-drop=ALL",
 		"--security-opt=no-new-privileges", "--restart=unless-stopped",
-		"--entrypoint", "/usr/local/bin/dex-docker-runner", host.ImageID)
+		"--entrypoint", "/usr/local/bin/dex-docker-runner"}
+	if row.Cpus > 0 {
+		args = append(args, "--cpus", strconv.FormatFloat(row.Cpus, 'f', -1, 64))
+	}
+	if row.MemoryMb > 0 {
+		args = append(args, "--memory", strconv.FormatInt(row.MemoryMb, 10)+"m")
+	}
+	id, err := dockerCommand(ctx, client, nil, append(args, row.ImageID)...)
 	if err != nil {
 		return err
 	}
@@ -211,11 +306,15 @@ func (d *DockerRunners) get(ctx context.Context, id string) (DockerInstance, err
 }
 
 func (d *DockerRunners) view(ctx context.Context, row sqlc.DockerRunner) DockerInstance {
-	result := DockerInstance{DockerRunner: row, State: "unknown", Online: d.runners.online(row.RunnerID) != nil}
+	result := DockerInstance{DockerRunner: row, Name: row.RunnerID, State: "unknown", Online: d.runners.online(row.RunnerID) != nil}
+	if saved, err := d.q.GetRunner(ctx, row.RunnerID); err == nil {
+		result.Name = saved.Name
+	}
 	if client, err := d.host(ctx, row.HostID); err == nil {
 		if state, err := inspectDocker(ctx, client, row); err == nil {
 			if state.ID != "" {
 				result.ContainerID = state.ID
+				result.ImageID = cmp.Or(result.ImageID, state.ImageID)
 			}
 			result.State = state.Status
 		}
@@ -256,12 +355,22 @@ func (d *DockerRunners) SetRunning(ctx context.Context, id string, running bool)
 	return d.get(ctx, id)
 }
 
-func (d *DockerRunners) Destroy(ctx context.Context, id string) error {
+func (d *DockerRunners) Destroy(ctx context.Context, id string, force bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	row, err := d.q.GetDockerRunner(ctx, id)
 	if err != nil {
 		return err
+	}
+	if !force && row.Phase != "deleting" {
+		pending, err := d.q.DockerRunnerHasPendingTurns(ctx, id)
+		if err != nil {
+			return err
+		}
+		client := d.runners.online(id)
+		if pending || (client != nil && client.InFlight() > 0) {
+			return fmt.Errorf("%w: the instance has active work", ErrDockerConflict)
+		}
 	}
 	return d.destroy(ctx, row)
 }
@@ -354,6 +463,7 @@ func (d *DockerRunners) host(ctx context.Context, id string) (*outbound.Client, 
 
 type dockerInspect struct {
 	ID     string `json:"Id"`
+	Image  string `json:"Image"`
 	Config struct {
 		Labels map[string]string `json:"Labels"`
 	} `json:"Config"`
@@ -362,7 +472,7 @@ type dockerInspect struct {
 	} `json:"State"`
 }
 
-type dockerStateView struct{ ID, Status string }
+type dockerStateView struct{ ID, Status, ImageID string }
 
 func inspectDocker(ctx context.Context, client *outbound.Client, row sqlc.DockerRunner) (dockerStateView, error) {
 	out, err := dockerCommand(ctx, client, nil, "ps", "--all", "--quiet", "--no-trunc", "--filter", "label="+dockerLabel+"="+row.Marker)
@@ -385,7 +495,7 @@ func inspectDocker(ctx context.Context, client *outbound.Client, row sqlc.Docker
 	if !dockerID.MatchString(out) || row.ContainerID != "" && out != row.ContainerID {
 		return dockerStateView{}, fmt.Errorf("%w: container ownership is ambiguous", ErrDockerConflict)
 	}
-	data, err := dockerCommand(ctx, client, nil, "container", "inspect", "--format", `{"Id":{{json .Id}},"Config":{"Labels":{{json .Config.Labels}}},"State":{"Status":{{json .State.Status}}}}`, out)
+	data, err := dockerCommand(ctx, client, nil, "container", "inspect", "--format", `{"Id":{{json .Id}},"Image":{{json .Image}},"Config":{"Labels":{{json .Config.Labels}}},"State":{"Status":{{json .State.Status}}}}`, out)
 	if err != nil {
 		return dockerStateView{}, err
 	}
@@ -393,7 +503,7 @@ func inspectDocker(ctx context.Context, client *outbound.Client, row sqlc.Docker
 	if err := json.Unmarshal([]byte(data), &checked); err != nil || checked.ID != out || checked.Config.Labels[dockerLabel] != row.Marker {
 		return dockerStateView{}, fmt.Errorf("%w: cannot confirm container ownership", ErrDockerConflict)
 	}
-	return dockerStateView{ID: checked.ID, Status: checked.State.Status}, nil
+	return dockerStateView{ID: checked.ID, Status: checked.State.Status, ImageID: checked.Image}, nil
 }
 
 func dockerCommand(ctx context.Context, client *outbound.Client, stdin []byte, args ...string) (string, error) {

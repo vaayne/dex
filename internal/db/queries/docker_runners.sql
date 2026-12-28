@@ -1,6 +1,28 @@
 -- name: GetDockerHost :one
 SELECT * FROM docker_runner_hosts WHERE runner_id = ?;
 
+-- name: ListDockerHosts :many
+SELECT h.runner_id, r.name, h.image_id, h.origin,
+    (SELECT count(*) FROM docker_runners d WHERE d.host_id = h.runner_id) AS instance_count
+FROM docker_runner_hosts h JOIN runners r ON r.id = h.runner_id
+ORDER BY r.name, h.runner_id;
+
+-- name: DockerHostCandidates :many
+SELECT r.id, r.name, r.kind, r.config FROM runners r
+WHERE r.kind = 'runner'
+    AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id = r.id)
+    AND NOT EXISTS (SELECT 1 FROM runner_pairing p WHERE p.runner_id = r.id)
+ORDER BY r.name, r.id;
+
+-- name: DockerRunnerHasPendingTurns :one
+-- Pending includes both queued and running Turns until their result settles.
+SELECT EXISTS (
+    SELECT 1 FROM sessions s JOIN submissions t ON t.session_id = s.id
+    JOIN bots b ON b.id = s.bot_id
+    WHERE coalesce(nullif(s.runner_id, ''), b.runner_id) = @runner_id
+        AND t.status = 'pending'
+);
+
 -- name: ConfigureDockerHost :execrows
 INSERT INTO docker_runner_hosts (runner_id, image_id, origin)
 SELECT @runner_id, @image_id, @origin
@@ -18,8 +40,8 @@ SELECT * FROM docker_runners ORDER BY runner_id;
 SELECT * FROM docker_runners WHERE host_id = ? AND phase <> 'ready' ORDER BY runner_id;
 
 -- name: CreateDockerRunner :exec
-INSERT INTO docker_runners (runner_id, host_id, marker, phase)
-VALUES (?, ?, ?, 'creating');
+INSERT INTO docker_runners (runner_id, host_id, marker, phase, image_id, cpus, memory_mb, created_at)
+VALUES (?, ?, ?, 'creating', ?, ?, ?, ?);
 
 -- name: SetDockerContainer :exec
 UPDATE docker_runners SET container_id = ? WHERE runner_id = ?;

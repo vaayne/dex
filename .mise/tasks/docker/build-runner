@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
-#MISE description="Build the local Debian Docker Runner image"
+#MISE description="Build a local Docker Runner image: build-runner [base|dex]"
 set -euo pipefail
+
+profile="${1:-base}"
+case "$profile" in
+  base) dockerfile=Dockerfile ;;
+  dex) dockerfile=Dockerfile.dex ;;
+  *) echo "Usage: mise run docker:build-runner [base|dex]" >&2; exit 2 ;;
+esac
+if (( $# > 1 )); then
+  echo "Usage: mise run docker:build-runner [base|dex]" >&2
+  exit 2
+fi
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
@@ -9,7 +20,23 @@ mise run build dexoar
 context="$(mktemp -d)"
 trap 'rm -rf -- "$context"' EXIT
 mkdir -p "$context/packaging/docker-runner"
-cp packaging/docker-runner/{Dockerfile,start.sh} "$context/packaging/docker-runner/"
+cp "packaging/docker-runner/$dockerfile" packaging/docker-runner/start.sh "$context/packaging/docker-runner/"
 CGO_ENABLED=0 go build -o "$context/dex-agent" ./cmd/dex-agent
-docker build -f "$context/packaging/docker-runner/Dockerfile" -t dex-runner:local "$context"
-docker image inspect --format '{{.Id}}' dex-runner:local
+if [[ "$profile" == dex ]]; then
+  # The image needs tool pins outside a checkout, without project tasks or env scripts.
+  tools=(go bun node golangci-lint aqua:sqlc-dev/sqlc aqua:pressly/goose dprint prek)
+  {
+    printf '[tools]\n'
+    for tool in "${tools[@]}"; do
+      version="$(mise config get --file mise.toml "tools.\"$tool\"")"
+      printf '"%s" = "%s"\n' "$tool" "$version"
+    done
+  } > "$context/mise.toml"
+fi
+tag="dex-runner:$profile"
+tags=(-t "$tag")
+if (( $# == 0 )); then
+  tags+=(-t dex-runner:local)
+fi
+docker buildx build --load -f "$context/packaging/docker-runner/$dockerfile" "${tags[@]}" "$context"
+docker image inspect --format '{{.Id}}' "$tag"

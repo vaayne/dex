@@ -376,12 +376,9 @@ func (s *Service) ForgetRunnerHostKey(ctx context.Context, id string) error {
 }
 
 func (s *Service) prepareRunnerInput(envID string, in RunnerInput, secret string) (string, runner.Kind, string, error) {
-	name := strings.TrimSpace(in.Name)
-	if n := utf8.RuneCountInString(name); n < 1 || n > 60 {
-		return "", "", "", fmt.Errorf("%w: name must be 1 to 60 characters", ErrInvalid)
-	}
-	if strings.EqualFold(name, runner.LocalID) {
-		return "", "", "", fmt.Errorf("%w: %q is reserved for the built-in Local Runner", ErrInvalid, name)
+	name, err := runner.NormalizeName(in.Name)
+	if err != nil {
+		return "", "", "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if s.envs == nil {
 		return "", "", "", errors.New("execution environment manager is not configured")

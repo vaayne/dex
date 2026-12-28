@@ -32,19 +32,91 @@ func (q *Queries) ConfigureDockerHost(ctx context.Context, arg ConfigureDockerHo
 }
 
 const createDockerRunner = `-- name: CreateDockerRunner :exec
-INSERT INTO docker_runners (runner_id, host_id, marker, phase)
-VALUES (?, ?, ?, 'creating')
+INSERT INTO docker_runners (runner_id, host_id, marker, phase, image_id, cpus, memory_mb, created_at)
+VALUES (?, ?, ?, 'creating', ?, ?, ?, ?)
 `
 
 type CreateDockerRunnerParams struct {
-	RunnerID string `json:"runner_id"`
-	HostID   string `json:"host_id"`
-	Marker   string `json:"marker"`
+	RunnerID  string  `json:"runner_id"`
+	HostID    string  `json:"host_id"`
+	Marker    string  `json:"marker"`
+	ImageID   string  `json:"image_id"`
+	Cpus      float64 `json:"cpus"`
+	MemoryMb  int64   `json:"memory_mb"`
+	CreatedAt int64   `json:"created_at"`
 }
 
 func (q *Queries) CreateDockerRunner(ctx context.Context, arg CreateDockerRunnerParams) error {
-	_, err := q.db.ExecContext(ctx, createDockerRunner, arg.RunnerID, arg.HostID, arg.Marker)
+	_, err := q.db.ExecContext(ctx, createDockerRunner,
+		arg.RunnerID,
+		arg.HostID,
+		arg.Marker,
+		arg.ImageID,
+		arg.Cpus,
+		arg.MemoryMb,
+		arg.CreatedAt,
+	)
 	return err
+}
+
+const dockerHostCandidates = `-- name: DockerHostCandidates :many
+SELECT r.id, r.name, r.kind, r.config FROM runners r
+WHERE r.kind = 'runner'
+    AND NOT EXISTS (SELECT 1 FROM docker_runner_hosts h WHERE h.runner_id = r.id)
+    AND NOT EXISTS (SELECT 1 FROM runner_pairing p WHERE p.runner_id = r.id)
+ORDER BY r.name, r.id
+`
+
+type DockerHostCandidatesRow struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Config string `json:"config"`
+}
+
+func (q *Queries) DockerHostCandidates(ctx context.Context) ([]DockerHostCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, dockerHostCandidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DockerHostCandidatesRow{}
+	for rows.Next() {
+		var i DockerHostCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Config,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dockerRunnerHasPendingTurns = `-- name: DockerRunnerHasPendingTurns :one
+SELECT EXISTS (
+    SELECT 1 FROM sessions s JOIN submissions t ON t.session_id = s.id
+    JOIN bots b ON b.id = s.bot_id
+    WHERE coalesce(nullif(s.runner_id, ''), b.runner_id) = ?1
+        AND t.status = 'pending'
+)
+`
+
+// Pending includes both queued and running Turns until their result settles.
+func (q *Queries) DockerRunnerHasPendingTurns(ctx context.Context, runnerID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, dockerRunnerHasPendingTurns, runnerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const getDockerHost = `-- name: GetDockerHost :one
@@ -59,7 +131,7 @@ func (q *Queries) GetDockerHost(ctx context.Context, runnerID string) (DockerRun
 }
 
 const getDockerRunner = `-- name: GetDockerRunner :one
-SELECT runner_id, host_id, marker, container_id, phase FROM docker_runners WHERE runner_id = ?
+SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at FROM docker_runners WHERE runner_id = ?
 `
 
 func (q *Queries) GetDockerRunner(ctx context.Context, runnerID string) (DockerRunner, error) {
@@ -71,6 +143,10 @@ func (q *Queries) GetDockerRunner(ctx context.Context, runnerID string) (DockerR
 		&i.Marker,
 		&i.ContainerID,
 		&i.Phase,
+		&i.ImageID,
+		&i.Cpus,
+		&i.MemoryMb,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -86,8 +162,52 @@ func (q *Queries) HasDockerHosts(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
+const listDockerHosts = `-- name: ListDockerHosts :many
+SELECT h.runner_id, r.name, h.image_id, h.origin,
+    (SELECT count(*) FROM docker_runners d WHERE d.host_id = h.runner_id) AS instance_count
+FROM docker_runner_hosts h JOIN runners r ON r.id = h.runner_id
+ORDER BY r.name, h.runner_id
+`
+
+type ListDockerHostsRow struct {
+	RunnerID      string `json:"runner_id"`
+	Name          string `json:"name"`
+	ImageID       string `json:"image_id"`
+	Origin        string `json:"origin"`
+	InstanceCount int64  `json:"instance_count"`
+}
+
+func (q *Queries) ListDockerHosts(ctx context.Context) ([]ListDockerHostsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDockerHosts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDockerHostsRow{}
+	for rows.Next() {
+		var i ListDockerHostsRow
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.Name,
+			&i.ImageID,
+			&i.Origin,
+			&i.InstanceCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDockerRunners = `-- name: ListDockerRunners :many
-SELECT runner_id, host_id, marker, container_id, phase FROM docker_runners ORDER BY runner_id
+SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at FROM docker_runners ORDER BY runner_id
 `
 
 func (q *Queries) ListDockerRunners(ctx context.Context) ([]DockerRunner, error) {
@@ -105,6 +225,10 @@ func (q *Queries) ListDockerRunners(ctx context.Context) ([]DockerRunner, error)
 			&i.Marker,
 			&i.ContainerID,
 			&i.Phase,
+			&i.ImageID,
+			&i.Cpus,
+			&i.MemoryMb,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -120,7 +244,7 @@ func (q *Queries) ListDockerRunners(ctx context.Context) ([]DockerRunner, error)
 }
 
 const pendingDockerRunners = `-- name: PendingDockerRunners :many
-SELECT runner_id, host_id, marker, container_id, phase FROM docker_runners WHERE host_id = ? AND phase <> 'ready' ORDER BY runner_id
+SELECT runner_id, host_id, marker, container_id, phase, image_id, cpus, memory_mb, created_at FROM docker_runners WHERE host_id = ? AND phase <> 'ready' ORDER BY runner_id
 `
 
 func (q *Queries) PendingDockerRunners(ctx context.Context, hostID string) ([]DockerRunner, error) {
@@ -138,6 +262,10 @@ func (q *Queries) PendingDockerRunners(ctx context.Context, hostID string) ([]Do
 			&i.Marker,
 			&i.ContainerID,
 			&i.Phase,
+			&i.ImageID,
+			&i.Cpus,
+			&i.MemoryMb,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

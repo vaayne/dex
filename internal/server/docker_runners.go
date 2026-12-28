@@ -15,6 +15,31 @@ func (h *handler) dockerRunners() (*runner.DockerRunners, error) {
 	return h.Envs.Docker(), nil
 }
 
+func (h *handler) ListDockerRunnerHosts(ctx context.Context, _ api.ListDockerRunnerHostsRequestObject) (api.ListDockerRunnerHostsResponseObject, error) {
+	service, err := h.dockerRunners()
+	if err != nil {
+		return nil, err
+	}
+	hosts, candidates, err := service.Hosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := api.ListDockerRunnerHosts200JSONResponse{
+		Hosts:      make([]api.DockerRunnerHost, len(hosts)),
+		Candidates: make([]api.DockerRunnerHostCandidate, len(candidates)),
+	}
+	for i, host := range hosts {
+		out.Hosts[i] = api.DockerRunnerHost{
+			RunnerId: host.RunnerID, Name: host.Name, Online: host.Online,
+			ImageId: host.ImageID, Origin: host.Origin, InstanceCount: host.InstanceCount,
+		}
+	}
+	for i, candidate := range candidates {
+		out.Candidates[i] = api.DockerRunnerHostCandidate{RunnerId: candidate.ID, Name: candidate.Name}
+	}
+	return out, nil
+}
+
 func (h *handler) ConfigureDockerRunnerHost(ctx context.Context, req api.ConfigureDockerRunnerHostRequestObject) (api.ConfigureDockerRunnerHostResponseObject, error) {
 	service, err := h.dockerRunners()
 	if err != nil {
@@ -37,7 +62,10 @@ func (h *handler) CreateDockerRunner(ctx context.Context, req api.CreateDockerRu
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	item, err := service.Create(ctx, req.Body.HostId)
+	item, err := service.Create(ctx, runner.DockerInstanceInput{
+		HostID: req.Body.HostId, Name: deref(req.Body.Name), ImageID: req.Body.ImageId,
+		Cpus: req.Body.Cpus, MemoryMB: req.Body.MemoryMb,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +131,7 @@ func (h *handler) DestroyDockerRunner(ctx context.Context, req api.DestroyDocker
 	if err != nil {
 		return nil, err
 	}
-	if err := service.Destroy(ctx, req.RunnerId); err != nil {
+	if err := service.Destroy(ctx, req.RunnerId, req.Params.Force != nil && *req.Params.Force); err != nil {
 		return nil, err
 	}
 	h.runnerChanged(ctx, req.RunnerId)
@@ -111,8 +139,16 @@ func (h *handler) DestroyDockerRunner(ctx context.Context, req api.DestroyDocker
 }
 
 func dockerRunnerView(item runner.DockerInstance) api.DockerRunnerInstance {
-	return api.DockerRunnerInstance{
+	out := api.DockerRunnerInstance{
 		RunnerId: item.RunnerID, HostId: item.HostID, ContainerId: item.ContainerID,
+		Name: item.Name, ImageId: item.ImageID, CreatedAt: item.CreatedAt,
 		Phase: api.DockerRunnerInstancePhase(item.Phase), State: item.State, Online: item.Online,
 	}
+	if item.Cpus > 0 {
+		out.Cpus = new(item.Cpus)
+	}
+	if item.MemoryMb > 0 {
+		out.MemoryMb = new(item.MemoryMb)
+	}
+	return out
 }

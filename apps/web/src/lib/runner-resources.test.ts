@@ -28,6 +28,9 @@ describe("Runner resource comparisons", () => {
     const reading = readResources({ ...next, sampledAt: 61000, receivedBytes: 220 }, first);
     expect(reading).toMatchObject({ cpu: 85, received: 2, sent: 0 });
   });
+  it("clamps CPU usage when quota periods cross the sample boundary", () => {
+    expect(readResources({ ...next, busyTicks: 71 }, first).cpu).toBe(100);
+  });
   it("discards old counters after a replacement, gap or reset", () => {
     for (const change of [
       { generation: "b" },

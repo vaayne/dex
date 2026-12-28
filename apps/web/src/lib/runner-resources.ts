@@ -31,8 +31,9 @@ export function readResources(sample: RunnerResources, previous?: Reading): Read
   const busy = delta(sample.busyTicks, last.busyTicks);
   const total = delta(sample.totalTicks, last.totalTicks);
 
-  if (total && busy != null && busy <= total) {
-    next.cpu = (busy / total) * 100;
+  if (total && busy != null) {
+    // A cgroup can spend its quota on either side of the sample boundary.
+    next.cpu = Math.min(100, (busy / total) * 100);
     next.trend = [
       ...previous.trend.filter((p) => sample.sampledAt - p.at <= 300_000),
       { at: sample.sampledAt, cpu: next.cpu },

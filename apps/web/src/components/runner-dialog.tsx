@@ -10,12 +10,12 @@ import type {
   SshHostEntry,
 } from "../api/generated/types.gen";
 import {
-  createRunnerMutation,
   forgetRunnerHostKeyMutation,
   probeRunnerMutation,
   revokeRunnerMutation,
   updateRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
+import { createRunner } from "../api/generated/sdk.gen";
 import { useApp } from "../lib/app-state";
 import { refreshRunners } from "../lib/queries";
 import {
@@ -53,6 +53,7 @@ export const runnerChoices = {
 
 export function RunnerDialog({
   existing,
+  dockerManagement,
   initialKind,
   initialAction,
   runners,
@@ -70,6 +71,7 @@ export function RunnerDialog({
   onClose,
 }: {
   existing?: Runner;
+  dockerManagement?: boolean;
   initialKind: RunnerKind | null;
   initialAction?: "desktop" | "install";
   runners: readonly Runner[];
@@ -114,12 +116,16 @@ export function RunnerDialog({
   const sandbox = useSandboxRunnerForm(existing?.kind === "e2b" ? existing : undefined, resetProbe);
 
   const create = useMutation({
-    ...createRunnerMutation(),
-    onSuccess: async (saved) => {
-      if (saved.kind === "runner") setPaired(saved);
+    mutationFn: async ({ body }: { body: RunnerInput; pair?: boolean }) => {
+      const result = await createRunner({ body, throwOnError: true });
+
+      return result.data;
+    },
+    onSuccess: async (saved, { pair }) => {
+      if (pair) setPaired(saved);
       await refreshRunners();
 
-      if (saved.kind === "runner") return;
+      if (pair) return;
 
       onClose();
       notify(`Added ${saved.name}.`);
@@ -183,7 +189,7 @@ export function RunnerDialog({
     }
   }
 
-  function submit() {
+  function submit(pair = true) {
     setTried(true);
 
     if (!kind || paired || pending || testPending || descTooLong || idError) return;
@@ -198,7 +204,11 @@ export function RunnerDialog({
     const body: RunnerInput = { ...fields, desc };
 
     if (existing) update.mutate({ path: { runnerId: existing.id }, body });
-    else create.mutate({ body: runnerId.trim() ? { ...body, id: runnerId.trim() } : body });
+    else
+      create.mutate({
+        body: runnerId.trim() ? { ...body, id: runnerId.trim() } : body,
+        pair: kind === "runner" && pair,
+      });
   }
 
   function choose(next: RunnerKind | null) {
@@ -296,7 +306,12 @@ export function RunnerDialog({
             ) : null}
             {!existing ? sandboxWarning : null}
             {kind !== "runner" && !existing ? testButton : null}
-            <Button onClick={submit} disabled={pending || testPending}>
+            {dockerManagement && !existing && kind === "runner" && !tailcat ? (
+              <Button variant="outline" className="min-h-11" onClick={() => submit(false)} disabled={pending}>
+                Save without pairing
+              </Button>
+            ) : null}
+            <Button onClick={() => submit()} disabled={pending || testPending}>
               {pending
                 ? "Saving…"
                 : existing

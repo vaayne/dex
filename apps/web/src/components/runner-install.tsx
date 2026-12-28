@@ -15,17 +15,16 @@ export function RunnerInstall({
   tailcat = false,
   runnerId,
   autoIssue = false,
+  origin = window.location.origin,
 }: {
   tailcat?: boolean;
   runnerId: string;
   // autoIssue creates the first command without another click, for a new environment.
   autoIssue?: boolean;
+  origin?: string;
 }) {
   const { notify } = useApp();
   const [issued, setIssued] = useState<IssueRunnerCodeResponse | null>(null);
-
-  // Only HTTPS machines use the browser origin.
-  const origin = window.location.origin;
 
   const manual =
     issued && tailcat ? tailcatCommand(runnerId, issued.code, issued.tailcatAddress ?? "") : null;
@@ -144,7 +143,7 @@ export function RunnerInstall({
         <Button
           size="sm"
           variant="outline"
-          className="self-start"
+          className="min-h-11 self-start"
           disabled={issue.isPending}
           onClick={() => {
             setIssued(null);

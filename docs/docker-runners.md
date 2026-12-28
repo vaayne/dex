@@ -12,28 +12,25 @@ image ID and never pulls an image during provisioning.
    ordinary execution accounts. Do not expose its socket over TCP. Do not
    register another Runner, SSH account, or MCP server that gives ordinary
    Sessions access to this account or socket.
-2. Run `mise run docker:build-runner` on the management host from the matching
-   Dex checkout. Record the full `sha256:…` image ID from the last line. The image
-   includes git, a C/C++ toolchain, Python, and the matching `dex-agent`.
-3. Start Dex with Owner token authentication and a trusted HTTPS console origin
-   that containers can reach. Treat any legacy Bot with access to Local or an
-   equivalent control-host shell as an Owner-trusted Bot. The control process
-   and Local execution can use the same OS identity.
-4. Save a new, dedicated HTTPS Outbound Runner. Before pairing it, call
-   `PUT /api/settings/docker-runners/hosts/{runnerId}` with the exact ID of that
-   Runner and a body such as
-   `{"imageId":"sha256:<full-image-id>","origin":"https://dex.example.org"}`.
-   Use the Owner's authenticated console session or Bearer token. Configure the
-   management host before enrollment so it cannot acquire an ordinary execution
-   lease. Pair the host with its own current Linux `dex-agent`.
-5. Check that the host is online in **Settings → Runners**. Set `DOCKER_HOST`
-   for the management agent if its Docker CLI does not use the dedicated socket
-   by default. Keep the Docker CLI and its configuration under Owner control.
+2. Build a Runner image on the management host from the matching Dex
+   checkout. Copy the full image ID from the last line of the build output.
+3. Start Dex with Owner token authentication and a trusted HTTPS origin that
+   the management host and containers can reach. Treat any legacy Bot with
+   access to Local or an equivalent control-host shell as an Owner-trusted
+   Bot. The control process and Local execution can use the same OS identity.
+4. Open **Settings → Runners → Add Runner → Connect a Machine**. Choose
+   **HTTPS** and **Save without pairing**. Under **Docker Runners**, choose
+   **Configure Host**, select the new machine, and enter the full image ID
+   and HTTPS origin. Save the configuration before you issue an install
+   command. This reserves the management host and blocks ordinary execution.
+5. Choose **Pair Host** and run the install command as the dedicated Linux
+   user. Set `DOCKER_HOST` for the management agent if its Docker CLI uses a
+   different socket by default. Keep the Docker CLI and its configuration under
+   Owner control. Wait for the host to show **Online** before creating instances.
 
-Dex keeps a management host reserved after configuration. Use the existing
-Outbound Runner enrollment controls to revoke or renew its device identity. Keep the same Docker
-daemon and data store when you renew. Destroy its managed Runners before you
-replace the daemon or move the registration to another host.
+Keep the same Docker daemon and data store when you renew the device identity.
+Destroy the managed Runners before you replace the daemon or move the
+registration to another host.
 
 A shell with the daemon owner's UID can use the rootless Docker socket directly.
 A Dex policy check cannot stop a process that already has that OS access.
@@ -41,21 +38,43 @@ Ordinary Session execution rejects the management Runner by default and by
 explicit ID or name. If the owner account or the management agent is
 compromised, treat all of its containers as compromised.
 
-## Create and share a workspace
+## Choose a local image
 
-Use the following Owner endpoints under `/api/settings/docker-runners`.
+- **Base**. Run `mise run docker:build-runner` or `mise run docker:build-runner base`.
+  This builds `dex-runner:base` with Git, a C/C++ toolchain, Python, and the
+  matching `dex-agent`.
+- **Dex**. Run `mise run docker:build-runner dex`. This builds `dex-runner:dex`
+  with mise and the Go, Bun, Node.js, golangci-lint, sqlc, Goose, dprint, and
+  prek versions in [mise.toml](../mise.toml).
+- **Custom**. Extend one of the templates on the management host. Keep
+  `/usr/local/bin/dex-docker-runner`, the matching `dex-agent`, and the account
+  with UID/GID 10001. Use the full local `sha256:…` ID in **Edit configuration**
+  for future instances, or set it on one instance at creation.
 
-| Request                                             | Result                                                                                  |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `POST /` with `{"hostId":"<management-runner-id>"}` | Creates the outbound Runner and its container.                                          |
-| `GET /` or `GET /{runnerId}`                        | Reads the stored identity, operation phase, inspected container state and agent status. |
-| `POST /{runnerId}/stop` or `POST /{runnerId}/start` | Stops or starts the same container.                                                     |
-| `DELETE /{runnerId}`                                | Revokes the device identity and removes the container and its data.                     |
+## Create and manage a workspace
 
-For the collection, use the base path without a final slash. Wait for
-`phase=ready`, `state=running`, and `online=true` before using the Runner. A
-running container can be offline while the agent reconnects. An `unknown`
-state means Dex could not verify the container on the management host.
+1. Choose **New Instance** next to an online Docker host.
+2. Select the host and enter any custom name, local image ID, CPU quota, or
+   memory limit in MiB. A blank image ID uses the host default.
+3. Choose **Create Instance**. Wait for **Phase: ready**, **Container: running**,
+   and **Agent online** before using the Runner.
+
+CPU and memory limits require Docker support on the management host. Dex
+returns a configuration error if Docker cannot enforce a requested limit.
+On cgroup v2, CPU utilization measures usage against the CPU quota and memory
+use measures usage against the memory limit. A resource with no limit is
+shared and its reading comes from the host. Disk reports the filesystem that
+backs the container workspace.
+
+**Stop** keeps the files and Agent identity. **Start** restarts the same
+container. **Destroy** permanently deletes the container filesystem, unpushed
+changes, and Agent identity. Type the instance name or ID to confirm. If the
+instance has active work, Dex returns HTTP 409 and keeps the instance intact.
+Use **Force Destroy** and confirm again to interrupt active work and delete it.
+
+Owner clients can use [the Docker Runners API](../api/openapi.yaml), including
+`GET /api/settings/docker-runners/hosts` and
+`DELETE /api/settings/docker-runners/{runnerId}?force=true`.
 
 Set the Bot workdir in the Owner console or with the Owner bot settings
 endpoint. Its saved Runner ID grants access. Session selections, child
@@ -83,6 +102,15 @@ A process with the same container UID can read that identity. Use a separate
 instance for each trust boundary. Existing Session transcript sharing rules
 apply. Use network controls appropriate to the host. This feature does not configure outbound network policy.
 
+## Choose where the CLI runs
+
+- **Mode A (planned for P1)**. The CLI and its credentials stay on the Provider
+  Runner. Build and file tools run inside the container. Task authorization
+  will grant access to the container for those tools.
+- **Mode B**. Install the CLI inside the container and log in there with
+  credentials for that instance. Dex never mounts credentials from the host.
+  Use an instance dedicated to the Bots that can share those credentials.
+
 ## Recover a Docker Runner
 
 The control database saves the host and a unique ownership label before Docker
@@ -105,8 +133,7 @@ remove a container based on its name alone.
 
 After destruction, update Bots and Sessions that still select the old ID.
 Stop/start preserves the writable layer and agent token. Destruction removes
-both. To change the image or origin for future instances, call the host
-configuration endpoint again. Existing instances keep their image and origin.
+both. To change the image or origin for future instances, use **Edit configuration**. Existing instances keep their image and origin.
 
 ## Run the local acceptance test
 
