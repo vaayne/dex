@@ -59,6 +59,9 @@ func Recover(ctx context.Context, conn *sql.DB, code string) (token, replacement
 	if err = q.InvalidateAccountLogin(ctx, id); err != nil {
 		return "", "", err
 	}
+	if err := rotateInstallationToken(ctx, q, id, now.UnixMilli()); err != nil {
+		return "", "", err
+	}
 	token, err = issueToken(ctx, q, id, now.UnixMilli())
 	if err != nil {
 		return "", "", err

@@ -48,6 +48,52 @@ func (s *Submission) Wait(ctx context.Context) (Outcome, error) {
 	}
 }
 
+// RecordUnansweredInput retains unadmitted input in history without starting a turn.
+func (a *Bots) RecordUnansweredInput(ctx context.Context, ref Ref, input Input, at int64, reason string) error {
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		record, err := tx.SubmissionByRequest(conversation.ID(), input.RequestID)
+		if err != nil || record != nil && record.Entry != nil {
+			return nil, err
+		}
+		if record != nil {
+			// Cold recovery removed this queued native receipt before resume.
+			key := fmt.Sprintf("%d/%s", conversation.ID(), input.RequestID)
+			doc, err := tx.Document(durable.DocumentAddress{
+				Kind: withdrawnInputs.Kind, Scope: durable.DocumentRecordScope{Kind: durable.ScopeSession}, Key: &key,
+			}, withdrawnInputs)
+			if err != nil || doc.Has("projected") {
+				return nil, err
+			}
+			if err := doc.Set("projected", true); err != nil {
+				return nil, err
+			}
+		}
+		data, err := durable.ToJSONValue(inputMetadata{
+			Kind: "message", RequestID: input.RequestID, Content: input.Content, At: at,
+			Origin: "web", Attachments: input.Attachments, Reason: reason,
+		})
+		if err != nil {
+			return nil, err
+		}
+		entry, err := tx.AppendEntry(conversation.ID(), durable.EntryDraft{Kind: "dex.unanswered", Data: data})
+		if err != nil || record != nil {
+			return nil, err
+		}
+		_, err = tx.CreateSubmission(durable.SubmissionCreate{
+			ConversationID: conversation.ID(), RequestID: &input.RequestID,
+			Type: durable.SubmissionTypeInput, Status: durable.SubmissionUnanswered,
+			Entry: &entry.ID, Reason: &reason,
+		})
+		return nil, err
+	})
+	return err
+}
+
 func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, error) {
 	if input.RequestID == "" {
 		return nil, fmt.Errorf("%w: request ID is required", ErrInvalidInput)

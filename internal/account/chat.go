@@ -201,7 +201,21 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 	for _, row := range aborts {
 		refs = append(refs, engine.Ref{BotID: row.RuntimeID, ID: row.ExecutionID.Int64})
 	}
-	if err := bots.Recover(ctx, refs); err != nil {
+	history, err := q.UnpinnedInstallationHistory(ctx, sqlc.UnpinnedInstallationHistoryParams{
+		UserID: user, Reason: sql.NullString{String: ErrDenied.Error(), Valid: true},
+	})
+	if err != nil {
+		return nil, errors.Join(err, c.Close(ctx))
+	}
+	var withdrawals []engine.RecoveryWithdrawal
+	for _, row := range history {
+		if row.ExecutionID.Valid {
+			withdrawals = append(withdrawals, engine.RecoveryWithdrawal{
+				Ref: engine.Ref{BotID: row.RuntimeID, ID: row.ExecutionID.Int64}, RequestID: row.ID,
+			})
+		}
+	}
+	if err := bots.Recover(ctx, refs, withdrawals...); err != nil {
 		return nil, errors.Join(err, c.Close(ctx))
 	}
 	if machines != nil {
@@ -214,6 +228,23 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 	reloads, cancel := context.WithCancel(ctx)
 	c.reloadCancel, c.reloadDone = cancel, make(chan struct{})
 	go c.runReloads(reloads)
+	for _, row := range history {
+		input := engine.Input{RequestID: row.ID, Content: row.Content}
+		if err := json.Unmarshal([]byte(row.Attachments), &input.Attachments); err != nil {
+			return nil, errors.Join(err, c.Close(ctx))
+		}
+		conv, err := q.GetSession(ctx, row.SessionID)
+		if err != nil {
+			return nil, errors.Join(err, c.Close(ctx))
+		}
+		ref, err := c.conversation(ctx, row.RuntimeID, conv)
+		if err == nil {
+			err = bots.RecordUnansweredInput(ctx, ref, input, row.CreatedAt, ErrDenied.Error())
+		}
+		if err != nil {
+			return nil, errors.Join(err, c.Close(ctx))
+		}
+	}
 	return c, nil
 }
 

@@ -428,6 +428,7 @@ func TestUserManagesPersonalRunner(t *testing.T) {
 	}
 	adminRunnerPath := fmt.Sprintf("/api/bots/default/sessions/%d/runner", adminMain.Id)
 	call(owner, "PUT", adminRunnerPath, localRunner, 200)
+	call("", "POST", "/api/cli/mcp", nil, 401)
 	for _, credential := range tokens {
 		call(credential, "POST", "/api/cli/mcp", nil, 403)
 	}

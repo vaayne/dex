@@ -44,18 +44,7 @@ func InitializeInstallation(ctx context.Context, conn *sql.DB, configured string
 		return err
 	}
 	if token != "" {
-		digest := sha256.Sum256([]byte(token))
-		if err := q.ImportInstallationToken(ctx, sqlc.ImportInstallationTokenParams{Digest: digest[:], CreatedAt: now}); err != nil {
-			return err
-		}
-		owner, err := Authenticate(ctx, q, token)
-		if err != nil {
-			return err
-		}
-		if owner.ID != "owner" {
-			return ErrDenied
-		}
-		if err := q.LinkInstallationToken(ctx, digest[:]); err != nil {
+		if err := linkInstallationToken(ctx, q, token, now); err != nil {
 			return err
 		}
 	}
@@ -73,5 +62,50 @@ func InitializeInstallation(ctx context.Context, conn *sql.DB, configured string
 			return err
 		}
 	}
+	settled, err := q.SettleUnpinnedInstallationInputs(ctx, sqlc.SettleUnpinnedInstallationInputsParams{
+		Reason:    sql.NullString{String: ErrDenied.Error(), Valid: true},
+		SettledAt: sql.NullInt64{Int64: now, Valid: true},
+	})
+	if err != nil {
+		return err
+	}
+	for _, id := range settled {
+		if _, err := q.ReopenQuestion(ctx, sql.NullString{String: id, Valid: true}); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+func linkInstallationToken(ctx context.Context, q *sqlc.Queries, token string, now int64) error {
+	digest := sha256.Sum256([]byte(token))
+	if err := q.ImportInstallationToken(ctx, sqlc.ImportInstallationTokenParams{Digest: digest[:], CreatedAt: now}); err != nil {
+		return err
+	}
+	owner, err := Authenticate(ctx, q, token)
+	if err != nil {
+		return err
+	}
+	if owner.ID != "owner" {
+		return ErrDenied
+	}
+	return q.LinkInstallationToken(ctx, digest[:])
+}
+
+// rotateInstallationToken gives the host service its own new credential.
+func rotateInstallationToken(ctx context.Context, q *sqlc.Queries, user string, now int64) error {
+	if user != "owner" {
+		return nil
+	}
+	if _, err := accountAdminEpoch(ctx, q, user); err != nil {
+		if errors.Is(err, ErrDenied) {
+			return nil
+		}
+		return err
+	}
+	token := rand.Text() + rand.Text()
+	if err := q.CreateAccessTokenIfMissing(ctx, token); err != nil {
+		return err
+	}
+	return linkInstallationToken(ctx, q, token, now)
 }

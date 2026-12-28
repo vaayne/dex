@@ -103,6 +103,7 @@ func TestUserUpgradesRollsBackAndKeepsTheOriginalAdmin(t *testing.T) {
 	if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
 		t.Fatal(err)
 	}
+	assertTaskBoardRows(t, conn, "SELECT status || ':' || reason || ':' || content FROM submissions WHERE id = 'drill-web'", "unanswered:resource access denied:Legacy queued message")
 	if owner, err := account.Authenticate(ctx, sqlc.New(conn), "fixture"); err != nil || owner.ID != "owner" {
 		t.Fatalf("stored credential for initial admin: %v", err)
 	}
@@ -119,8 +120,11 @@ func TestUserUpgradesRollsBackAndKeepsTheOriginalAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(latest)
+	if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
+		t.Fatal(err)
+	}
 	assertTaskBoardRows(t, conn, "SELECT owner_id || ':' || shareable || ':' || builtin_id FROM providers WHERE id = 'openai'", "owner:0:openai")
-	assertTaskBoardRows(t, conn, "SELECT status FROM submissions WHERE id = 'drill-web'", "pending")
+	assertTaskBoardRows(t, conn, "SELECT status FROM submissions WHERE id = 'drill-web'", "unanswered")
 	// Legacy tables do not all have a foreign key to users. The downgrade
 	// must keep a non-owner resource even if its user record is missing.
 	if _, err := conn.ExecContext(ctx, "UPDATE providers SET owner_id='unregistered' WHERE id='aws'"); err != nil {
@@ -130,6 +134,9 @@ func TestUserUpgradesRollsBackAndKeepsTheOriginalAdmin(t *testing.T) {
 		t.Fatalf("downgrade with non-owner data should fail: %v", err)
 	}
 	check(latest)
+	if err := account.InitializeInstallation(ctx, conn, ""); err != nil {
+		t.Fatal(err)
+	}
 	assertTaskBoardRows(t, conn, "SELECT owner_id FROM providers WHERE id = 'aws'", "unregistered")
 	if _, err := conn.ExecContext(ctx, "UPDATE providers SET owner_id='owner' WHERE id='aws'"); err != nil {
 		t.Fatal(err)

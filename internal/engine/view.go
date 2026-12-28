@@ -156,7 +156,10 @@ func metadata(value any) inputMetadata {
 		return inputMetadata{}
 	}
 	text := func(key string) string { v := obj[key]; s, _ := v.(string); return s }
-	m := inputMetadata{RequestID: text("requestId"), ChatGrant: text("chatGrant"), Content: text("content"), Kind: text("kind"), Origin: text("origin"), Source: text("source"), Title: text("taskTitle")}
+	m := inputMetadata{RequestID: text("requestId"), ChatGrant: text("chatGrant"), Content: text("content"), Kind: text("kind"), Origin: text("origin"), Source: text("source"), Title: text("taskTitle"), Reason: text("reason")}
+	if at, ok := obj["at"].(float64); ok {
+		m.At = int64(at)
+	}
 	flag := obj["hasTask"]
 	m.HasTask, _ = flag.(bool)
 	suffixFlag := obj["hasSuffix"]
@@ -368,6 +371,9 @@ func (p projection) render() []Item {
 				break
 			}
 			rendered = []Item{{Kind: "boundary", ID: key, Boundary: "compaction", Status: note.Outcome, Reason: note.Error}}
+		case "dex.unanswered":
+			item := inputItem(m, key, m.At, m.Content)
+			rendered = []Item{item, {Kind: "error", ID: item.ID + ":error", Reason: m.Reason}}
 		case "dex.withdrawn":
 			m.Kind = inputKindForEntry(e.Kind, m)
 			item := inputItem(m, key, 0, m.Content)

@@ -96,6 +96,13 @@ removes the startup switch used by earlier Draft builds. It retains existing
 account credentials and workspace IDs. An earlier Draft might have deleted
 the original access token when the operator enabled accounts. Sign in with
 the remaining account credential or its recovery code in that case.
+Recovery for the initial administrator installs a separate service
+credential. The service uses it for health and maintenance checks.
+Recovery revokes the previous bearer and browser devices.
+
+On startup, an old pending Web input without an account grant settles as
+unanswered. Its text stays in history. Review it before you send a new
+message. An already dispatched CLI turn keeps its existing receipt.
 
 Run an explicit schema rollback before you start a pre-account release.
 Rollback checks for other user IDs and other owners before it removes
@@ -103,7 +110,9 @@ account data. A disabled account still blocks rollback. Archived Bots
 also block rollback because an old release would open them as active Bots.
 For a downgrade to the previous Draft, the migration restores its
 account startup marker if account credentials exist. A rollback to the
-pre-account schema retains the original access token if it is still valid.
+pre-account schema retains the current stored installation token. Remove
+any revoked `DEX_TOKEN` value from the service environment before you start
+the old binary. The old binary cannot check account revocations.
 
 ## Access and execution
 
@@ -417,10 +426,11 @@ MCP declaration. They discard results when access changes during execution.
 
 OAuth binds the attempt to the initiating user, declaration and access
 version. Native start and browser callback require that account's login.
-New account browser logins use a SameSite=Lax cookie for the OAuth
-return. Sign in again if the browser has a Strict cookie from an older
-version. The callback checks the original host and the browser binding. The commit checks the
-declaration and access version again before storing the encrypted token.
+The login cookie stays SameSite=Strict. OAuth uses a separate
+SameSite=Lax cookie for the callback. The callback checks the original
+host and the browser binding, then revalidates the initiating credential.
+The commit checks the declaration and access version again before it
+stores the encrypted token.
 Host plugin installation, source, settings, secrets, and tools require
 an administrator. The application checks the initiating account before
 it opens host access.

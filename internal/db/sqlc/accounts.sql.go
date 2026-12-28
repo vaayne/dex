@@ -1543,6 +1543,46 @@ func (q *Queries) SetAccountQuietHours(ctx context.Context, arg SetAccountQuietH
 	return result.RowsAffected()
 }
 
+const settleUnpinnedInstallationInputs = `-- name: SettleUnpinnedInstallationInputs :many
+UPDATE submissions AS s
+SET status='unanswered', answer=NULL, reason=?1, settled_at=?2
+WHERE s.source='user' AND s.origin='web' AND s.status='pending'
+    AND NOT EXISTS (SELECT 1 FROM account_web_inputs w WHERE w.submission_id=s.id)
+    AND NOT EXISTS (SELECT 1 FROM account_channel_inputs c WHERE c.submission_id=s.id)
+    AND NOT EXISTS (SELECT 1 FROM cli_attempts a WHERE a.submission_id=s.id AND a.unsent=0)
+RETURNING id
+`
+
+type SettleUnpinnedInstallationInputsParams struct {
+	Reason    sql.NullString `json:"reason"`
+	SettledAt sql.NullInt64  `json:"settled_at"`
+}
+
+// A previous build accepted these Web inputs without an execution grant.
+// Dispatched CLI turns already have a separate durable completion path.
+func (q *Queries) SettleUnpinnedInstallationInputs(ctx context.Context, arg SettleUnpinnedInstallationInputsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, settleUnpinnedInstallationInputs, arg.Reason, arg.SettledAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const shareBot = `-- name: ShareBot :execrows
 UPDATE bots SET shareable=? WHERE id=? AND owner_id=? AND deleted_at IS NULL
 `
@@ -1651,6 +1691,66 @@ func (q *Queries) StoreUserToken(ctx context.Context, arg StoreUserTokenParams) 
 		arg.UserID,
 	)
 	return err
+}
+
+const unpinnedInstallationHistory = `-- name: UnpinnedInstallationHistory :many
+SELECT s.id, s.session_id, s.content, s.attachments, s.created_at,
+    c.bot_id, c.execution_id, w.runtime_id
+FROM submissions s
+JOIN sessions c ON c.id=s.session_id AND c.user_id=s.user_id
+JOIN bot_workspaces w ON w.user_id=c.user_id AND w.bot_id=c.bot_id
+WHERE s.user_id=?1 AND s.source='user' AND s.origin='web'
+    AND s.status='unanswered' AND s.reason=?2
+    AND NOT EXISTS (SELECT 1 FROM account_web_inputs i WHERE i.submission_id=s.id)
+ORDER BY s.created_at, s.rowid
+`
+
+type UnpinnedInstallationHistoryParams struct {
+	UserID string         `json:"user_id"`
+	Reason sql.NullString `json:"reason"`
+}
+
+type UnpinnedInstallationHistoryRow struct {
+	ID          string        `json:"id"`
+	SessionID   int64         `json:"session_id"`
+	Content     string        `json:"content"`
+	Attachments string        `json:"attachments"`
+	CreatedAt   int64         `json:"created_at"`
+	BotID       string        `json:"bot_id"`
+	ExecutionID sql.NullInt64 `json:"execution_id"`
+	RuntimeID   string        `json:"runtime_id"`
+}
+
+func (q *Queries) UnpinnedInstallationHistory(ctx context.Context, arg UnpinnedInstallationHistoryParams) ([]UnpinnedInstallationHistoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, unpinnedInstallationHistory, arg.UserID, arg.Reason)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UnpinnedInstallationHistoryRow{}
+	for rows.Next() {
+		var i UnpinnedInstallationHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.Content,
+			&i.Attachments,
+			&i.CreatedAt,
+			&i.BotID,
+			&i.ExecutionID,
+			&i.RuntimeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const visibleBots = `-- name: VisibleBots :many

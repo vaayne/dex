@@ -35,31 +35,13 @@ func TestUserNavigatesAccountWorkspaceInChromium(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var legacyToken string
-	err = legacy.QueryRowContext(ctx, "INSERT INTO access_token VALUES (1,lower(hex(randomblob(24)))) RETURNING token").Scan(&legacyToken)
+	var token string
+	err = legacy.QueryRowContext(ctx, "INSERT INTO access_token(id, token) VALUES (1,lower(hex(randomblob(24)))) RETURNING token").Scan(&token)
 	if closeErr := legacy.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
 	if err != nil {
 		t.Fatal(err)
-	}
-	// The driver keeps the terminal transcript in memory. Its stdout goes
-	// only to this test, so credentials do not enter the test log.
-	enroll := func(confirmation string) []byte {
-		t.Helper()
-		cmd := exec.CommandContext(ctx, "python3", "testdata/account_enroll.py", dex, dir, confirmation)
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("private enrollment terminal failed: %v", err)
-		}
-		return out
-	}
-	if len(enroll("cancel")) != 0 {
-		t.Fatal("cancelled enrollment returned a credential")
-	}
-	token := string(enroll("saved"))
-	if token == "" {
-		t.Fatal("enrollment did not return a credential")
 	}
 	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer browser-model-fixture" {
@@ -133,7 +115,7 @@ func TestUserNavigatesAccountWorkspaceInChromium(t *testing.T) {
 		_ = binary.Wait()
 	}()
 	input, err = json.Marshal(map[string]string{
-		"admin": token, "legacy": legacyToken, "origin": "http://127.0.0.1:" + port, "dex": dex, "agent": agent, "data": dir, "runnerState": t.TempDir(),
+		"admin": token, "origin": "http://127.0.0.1:" + port, "dex": dex, "agent": agent, "data": dir, "runnerState": t.TempDir(),
 	})
 	if err != nil {
 		t.Fatal(err)

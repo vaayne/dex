@@ -1,3 +1,25 @@
+-- name: SettleUnpinnedInstallationInputs :many
+-- A previous build accepted these Web inputs without an execution grant.
+-- Dispatched CLI turns already have a separate durable completion path.
+UPDATE submissions AS s
+SET status='unanswered', answer=NULL, reason=@reason, settled_at=@settled_at
+WHERE s.source='user' AND s.origin='web' AND s.status='pending'
+    AND NOT EXISTS (SELECT 1 FROM account_web_inputs w WHERE w.submission_id=s.id)
+    AND NOT EXISTS (SELECT 1 FROM account_channel_inputs c WHERE c.submission_id=s.id)
+    AND NOT EXISTS (SELECT 1 FROM cli_attempts a WHERE a.submission_id=s.id AND a.unsent=0)
+RETURNING id;
+
+-- name: UnpinnedInstallationHistory :many
+SELECT s.id, s.session_id, s.content, s.attachments, s.created_at,
+    c.bot_id, c.execution_id, w.runtime_id
+FROM submissions s
+JOIN sessions c ON c.id=s.session_id AND c.user_id=s.user_id
+JOIN bot_workspaces w ON w.user_id=c.user_id AND w.bot_id=c.bot_id
+WHERE s.user_id=@user_id AND s.source='user' AND s.origin='web'
+    AND s.status='unanswered' AND s.reason=@reason
+    AND NOT EXISTS (SELECT 1 FROM account_web_inputs i WHERE i.submission_id=s.id)
+ORDER BY s.created_at, s.rowid;
+
 -- name: EnsureInitialAccountBot :exec
 INSERT INTO bots(id,name,model_provider,model_id,created_at)
 SELECT 'default','Dex','','',@created_at WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id='default');

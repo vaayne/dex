@@ -108,6 +108,7 @@ type Input struct {
 }
 type inputMetadata struct {
 	RequestID string `json:"requestId"`
+	At        int64  `json:"at,omitzero"`
 	ChatGrant string `json:"chatGrant,omitempty"`
 	Content   string `json:"content"`
 	// The field name is part of saved PiG transcripts.
