@@ -280,6 +280,7 @@ async function browserScenario() {
         const taskLink = page.getByRole("link", { name: /Prepare the materials/ });
         await taskLink.waitFor();
         await page.getByText("Loading attention items…", { exact: true }).waitFor({ state: "hidden" });
+
         if (mobile) {
           await taskLink.click();
         } else {
@@ -288,8 +289,12 @@ async function browserScenario() {
             .getByRole("link", { name: /^Studio/ })
             .waitFor();
         }
+
         await page.getByRole("heading", { name: "Prepare the materials", exact: true }).waitFor();
-        await page.getByRole("button", { name: "Assignee Bot" }).getByText("Studio", { exact: true }).waitFor();
+        await page
+          .getByRole("button", { name: "Assignee Bot" })
+          .getByText("Studio", { exact: true })
+          .waitFor();
         await page.getByRole("status", { name: "Loading", exact: true }).first().waitFor({ state: "hidden" });
 
         await page.waitForFunction(
