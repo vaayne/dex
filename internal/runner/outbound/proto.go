@@ -80,8 +80,8 @@ const (
 	// DesktopAddressTailnet is the Tailscale HTTPS address (`URL:` in
 	// `tailremote status`). The viewer device must be on the same tailnet.
 	DesktopAddressTailnet = "tailscale"
-	// DesktopAddressDirect is a LAN/VPN address from the Direct section of
-	// `tailremote status`. It carries the host's access token in the URL
+	// DesktopAddressDirect is a LAN/VPN address from the local CLI's Direct list.
+	// It carries the host's access token in the URL
 	// path or query; it is for the viewing device only and must never be
 	// logged or shown as text.
 	DesktopAddressDirect = "direct"

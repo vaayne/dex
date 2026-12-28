@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -45,11 +46,7 @@ func desktopSupported() bool {
 	}
 }
 
-// queryTailRemote reads the addresses `tailremote status` reports on this
-// machine: the Tailnet HTTPS URL, then any Direct LAN/VPN URLs listed under
-// the `Direct: enabled` section. Peer URLs elsewhere in the output are not
-// this host's addresses and are ignored. Linux hosts report no Direct URLs,
-// so they yield at most the Tailnet address.
+// queryTailRemote reads the local Host addresses within one discovery deadline.
 func queryTailRemote(ctx context.Context) []DesktopAddress {
 	runCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -61,37 +58,88 @@ func queryTailRemote(ctx context.Context) []DesktopAddress {
 	if err != nil {
 		return nil
 	}
-	return parseTailRemoteStatus(string(out))
+
+	addresses, needsDirect := parseTailRemoteStatus(string(out), false)
+	if runtime.GOOS != "linux" || !needsDirect || slices.ContainsFunc(addresses, func(address DesktopAddress) bool {
+		return address.Kind == DesktopAddressDirect
+	}) {
+		return addresses
+	}
+	direct := exec.CommandContext(runCtx, cmd.Path, "direct", "status") //nolint:gosec // Reuse the executable resolved for the first status command.
+	// Linux "status" uses the default control port. Query the same port
+	// and prevent the CLI from reading saved credentials if the Host stops.
+	direct.Env = append(direct.Environ(), "TAILREMOTE_HOST_PORT=", "TAILREMOTE_SETTINGS_PATH="+tailRemoteLiveSettingsPath())
+	out, err = direct.Output()
+	if err != nil {
+		return addresses
+	}
+	extra, _ := parseTailRemoteStatus(string(out), true)
+	return validatedDesktopAddresses(Desktop{Addresses: append(addresses, extra...)})
 }
 
-func parseTailRemoteStatus(out string) []DesktopAddress {
-	var addresses []DesktopAddress
-	seen := map[DesktopAddress]bool{}
-	add := func(kind, raw string) {
-		address := DesktopAddress{Kind: kind, URL: raw}
-		if !validDesktopAddress(address) || seen[address] || len(addresses) >= maxDesktopAddresses {
-			return
+// TailRemote v2.5.1 reads local.key beside its settings file. Point the
+// CLI at the directory itself to keep live authentication and reject
+// settings reads, which require a regular file.
+func tailRemoteLiveSettingsPath() string {
+	if path := os.Getenv("TAILREMOTE_SETTINGS_PATH"); path != "" {
+		if dir, _, ok := strings.CutLast(path, "/"); ok && dir != "" {
+			return dir + "/."
 		}
-		seen[address] = true
-		addresses = append(addresses, address)
+		// Keep the bare local.key lookup to avoid changing cwd permissions.
+		return "."
 	}
-	inDirect := false
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return dir + "/tailremote/."
+	}
+	if home := os.Getenv("HOME"); home != "" {
+		return home + "/.config/tailremote/."
+	}
+	// With no config directory, keep the CLI from finding a key in its cwd.
+	return os.DevNull + "/."
+}
+
+func parseTailRemoteStatus(out string, directOnly bool) (addresses []DesktopAddress, needsDirect bool) {
+	running, enabled, inDirect, inList := false, false, false, false
 	for line := range strings.Lines(out) {
 		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "Peers:") {
+			break
+		}
+		key, value, _ := strings.Cut(trimmed, ":")
+		value = strings.TrimSpace(value)
 		switch {
-		case strings.HasPrefix(trimmed, "URL:"):
-			inDirect = false
-			raw, _ := strings.CutPrefix(trimmed, "URL:")
-			add(DesktopAddressTailnet, strings.TrimSpace(raw))
-		case strings.HasPrefix(trimmed, "Direct:"):
-			inDirect = strings.Contains(trimmed, "enabled") && !strings.Contains(trimmed, "disabled")
+		case key == "Direct" && !inDirect:
+			enabled = (value == "enabled" || strings.HasPrefix(value, "enabled (")) &&
+				!strings.Contains(value, "starts on next")
+			if directOnly && !enabled {
+				return nil, false
+			}
+			inDirect = enabled
+			inList = false
+		case inDirect && !inList && key == "Token":
+			continue
+		case inDirect && !inList && trimmed == "URLs:":
+			inList = true
 		case inDirect && strings.HasPrefix(trimmed, "- "):
-			add(DesktopAddressDirect, strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")))
-		case inDirect && trimmed != "":
+			inList = true
+			addresses = append(addresses, DesktopAddress{Kind: DesktopAddressDirect, URL: strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))})
+		case directOnly:
+			// A later section cannot add addresses to the local Direct list.
+			return validatedDesktopAddresses(Desktop{Addresses: addresses}), false
+		default:
 			inDirect = false
+			switch key {
+			case "Status":
+				running = value == "Running"
+			case "URL":
+				addresses = append(addresses, DesktopAddress{Kind: DesktopAddressTailnet, URL: value})
+			}
 		}
 	}
-	return addresses
+	return validatedDesktopAddresses(Desktop{Addresses: addresses}), running && enabled
 }
 
 func validDesktopAddress(address DesktopAddress) bool {
