@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
-  echo "Usage: mise run release:bump <patch|minor|major|X.Y.Z|X.Y.Z-rc.N>" >&2
+  echo "Usage: mise run release:bump <YY.MDD.R|YY.MDD.R-rc.N|patch|minor|major|X.Y.Z|X.Y.Z-rc.N>" >&2
   exit 1
 fi
 
@@ -14,13 +14,15 @@ current="${current#v}"
 IFS='.-' read -r major minor patch _rest <<< "$current"
 
 case "$target" in
-  major) next="$((major + 1)).0.0" ;;
-  minor) next="${major}.$((minor + 1)).0" ;;
-  patch) next="${major}.${minor}.$((patch + 1))" ;;
+  major) next="$((10#$major + 1)).0.0" ;;
+  minor) next="${major}.$((10#$minor + 1)).0" ;;
+  patch) next="${major}.${minor}.$((10#$patch + 1))" ;;
   *)
     next="${target#v}"
-    if [[ ! "$next" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-      echo "Invalid version: $target (expected patch, minor, major, or SemVer)" >&2
+    semver_num='(0|[1-9][0-9]*)'
+    pre_id='(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)'
+    if [[ ! "$next" =~ ^${semver_num}\.${semver_num}\.${semver_num}(-${pre_id}(\.${pre_id})*)?$ ]]; then
+      echo "Invalid version: $target (expected YY.MDD.R without leading zeros, YY.MDD.R-rc.N, or legacy patch|minor|major|X.Y.Z[-prerelease])" >&2
       exit 1
     fi
     ;;
@@ -33,7 +35,7 @@ fi
 
 prev_tag="v${current}"
 next_tag="v${next}"
-today="$(date +%Y-%m-%d)"
+today="$(date -u +%Y-%m-%d)"
 
 printf '%s\n' "$next" > VERSION
 
