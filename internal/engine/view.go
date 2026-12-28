@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -569,8 +570,32 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 // The transcript shows these bodies only in an opened step, and they are most of a long chat.
 const detailLimit = 2048
 
-// The Web client reads these results to render session and task cards.
-var cardCalls = []string{"session_new", "session_fork", "session_send", "task_new", "task_update"}
+// Only a single return of a Dex call identifies the source of a CodeMode result.
+// A script can mention a tool in a comment or return unrelated data after a call.
+var returnedTool = regexp.MustCompile(`^\s*return[ \t]+(?:await\s+)?tools(?:\.([a-z_]+)|\[\s*["']([a-z_]+)["']\s*\])\s*\((?:[\w\s.,:{}[\]-]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')*\)\s*;?\s*$`)
+
+func cardResult(item *Item) bool {
+	if item.CLIKind != "" {
+		return false
+	}
+	name := item.Name
+	if name == "codemode" {
+		code, _ := item.Args["code"].(string)
+		match := returnedTool.FindStringSubmatch(code)
+		if match == nil {
+			return false
+		}
+		name = cmp.Or(match[1], match[2])
+	}
+	switch name {
+	case "session_new", "session_fork", "session_send", "task_new", "task_update", "artifact_publish":
+		return true
+	case "notify_user":
+		// CodeMode can quote the Outbox receipt. The client checks the Version URL.
+		return strings.Contains(item.Output, "/api/artifacts/")
+	}
+	return false
+}
 
 // brief leaves out long bodies that the transcript shows only in an opened step. A thought keeps
 // its first line. Failed calls and calls that supply cards keep their output because the Web
@@ -579,7 +604,7 @@ func brief(items []Item) []Item {
 	for i := range items {
 		item := &items[i]
 		switch {
-		case item.Kind == "tool" && item.Status == "done" && len(item.Output) > detailLimit && (item.CLIKind != "" || !slices.Contains(cardCalls, item.Name)):
+		case item.Kind == "tool" && item.Status == "done" && len(item.Output) > detailLimit && !cardResult(item):
 			item.Output, item.Truncated = "", true
 		case item.Kind == "thinking" && item.EntryID != 0 && len(item.Text) > detailLimit:
 			line, _, _ := strings.Cut(item.Text, "\n")

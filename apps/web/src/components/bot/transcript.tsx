@@ -202,11 +202,11 @@ function formatRunnerBadge(runnerId: string, runners?: ReadonlyMap<string, strin
  * The server leaves out a long tool output or thought until its step opens. A committed item does
  * not change, so its full form loads once.
  */
-function useFull<T extends Step>(step: T) {
+function useFull(step: Step, shown: boolean) {
   const botId = useBotId();
   const sessionId = useContext(TranscriptSession);
 
-  const enabled = !!step.truncated && !!step.entryId && sessionId > 0;
+  const enabled = shown && !!step.truncated && !!step.entryId && sessionId > 0;
 
   const full = useQuery({
     ...getSessionItemOptions({
@@ -217,14 +217,14 @@ function useFull<T extends Step>(step: T) {
     staleTime: Infinity,
   });
 
-  // SAFETY: the item has the ID of the step and the same kind, so it is the full form of the step.
-  const data = full.data?.kind === step.kind ? (full.data as T) : undefined;
+  const data = full.data?.kind === step.kind ? full.data : undefined;
 
   return { step: data ?? step, loading: enabled && !data && !full.isError, failed: full.isError };
 }
 
-function Output({ tool: brief }: { tool: ToolItem }) {
-  const { step: tool, loading, failed } = useFull(brief);
+type DetailState = { loading: boolean; failed: boolean };
+
+function Output({ tool, loading, failed }: DetailState & { tool: ToolItem }) {
   const command = toolCommand(tool);
 
   return (
@@ -288,11 +288,9 @@ function ToolStatus({ status, icon, named }: { status: ToolItem["status"]; icon:
   );
 }
 
-function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking" }> }) {
-  const { step, loading, failed } = useFull(brief);
-
+function Thought({ step, loading, failed }: DetailState & { step: Extract<Step, { kind: "thinking" }> }) {
   const text = loading
-    ? `${brief.text}…`
+    ? `${step.text}…`
     : failed
       ? "Could not load the thought. Close and open the step to try again."
       : step.text || "The provider did not share its thought process.";
@@ -302,7 +300,7 @@ function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking"
 
 /** A timeline or exploration row. Open it to see the output or thought. */
 const StepLine = memo(function StepLine({
-  step,
+  step: brief,
   memory,
   shown,
   activeThought = false,
@@ -318,6 +316,7 @@ const StepLine = memo(function StepLine({
   dispatch?: ThreadCall;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { step, loading, failed } = useFull(brief, shown);
   const thought = step.kind === "thinking";
   const runners = useContext(TranscriptRunners);
   const runnerId = thought ? "" : toolRunnerId(step);
@@ -349,7 +348,7 @@ const StepLine = memo(function StepLine({
     }
   }
 
-  const target = thought ? step.text : (dispatch?.title ?? description?.target ?? "");
+  const target = brief.kind === "thinking" ? brief.text : (dispatch?.title ?? description?.target ?? "");
 
   const lineStatus: "running" | "error" | undefined =
     activeThought || (!thought && step.status === "running")
@@ -457,7 +456,11 @@ const StepLine = memo(function StepLine({
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
-        {thought ? <Thought thought={step} /> : <Output tool={step} />}
+        {thought ? (
+          <Thought step={step} loading={loading} failed={failed} />
+        ) : (
+          <Output tool={step} loading={loading} failed={failed} />
+        )}
       </TraceCollapsibleContent>
     </TraceCollapsible>
   );

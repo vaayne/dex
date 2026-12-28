@@ -249,9 +249,12 @@ The HTTP contract is [`api/openapi.yaml`](../../api/openapi.yaml): schemas
   load as history. The window start stays fixed for one subscription.
 - Snapshots, events, and history pages leave out a done tool output or a
   committed thought longer than 2 KiB and set `truncated`. A thought keeps its
-  first line. Failed calls and Dex calls that supply session or task cards
-  (`session_new`, `session_fork`, `session_send`, `task_new`, `task_update`) keep
-  their output so the Web client can show it without a click.
+  first line. Failed calls and Dex calls that supply cards keep their output
+  so the Web client can show it without a click. These calls are
+  `session_new`, `session_fork`, `session_send`, `task_new`, `task_update`,
+  `artifact_publish`, and `notify_user` with an Artifact. CodeMode supports a
+  single direct return such as `return await tools.task_new({title: "Review"})`.
+  General scripts have no reliable link between a call and the returned data.
   `GET .../sessions/{sessionId}/items/{itemId}?entry=`
   returns the full item when the user opens the step.
 - A text-only increase sends `append`. Other item changes send `item`.

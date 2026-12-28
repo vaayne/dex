@@ -743,3 +743,22 @@ test("only the last standalone exit line can describe the tool result", () => {
   expect(toolExitCode({ ...command, status: "error", output: "exit code: 0" })).toBeUndefined();
   expect(toolExitCode({ ...command, output: "exit code: 1" })).toBeUndefined();
 });
+
+test("a CodeMode example or a replacement result cannot publish a Version", () => {
+  const output = JSON.stringify({ url: versionUrl });
+
+  for (const code of [
+    "// tools.artifact_publish({})\nreturn {}",
+    "return tools.artifact_publish({}).then(() => ({}))",
+  ]) {
+    expect(versionRef({ ...base, name: "codemode", args: { code }, output })).toBeUndefined();
+  }
+});
+
+test("CodeMode can return the queued attachment as a JSON string", () => {
+  const output = JSON.stringify(`Queued via Outbox: ${JSON.stringify({ artifact: { url: versionUrl } })}`);
+
+  expect(
+    versionRef({ ...base, name: "codemode", args: { code: "return tools.notify_user({})" }, output })?.url,
+  ).toBe(versionUrl);
+});
