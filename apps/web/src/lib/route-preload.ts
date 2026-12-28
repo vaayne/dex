@@ -24,23 +24,28 @@ let corePreload: Promise<void> | undefined;
  * retains its on-demand contract.
  */
 export function preloadCoreRoutes(): Promise<void> {
-  if (corePreload) return corePreload;
-
-  corePreload = Promise.allSettled([
-    loadBoardPage(),
-    loadSettingsIndexPage(),
-    loadGeneralSettingsPage(),
-    loadProvidersPage(),
-    loadRunnersPage(),
-    loadPromptsPage(),
-    loadAboutPage(),
-    loadIntegrationsPage(),
-    loadArtifactsPage(),
-    loadBotsPage(),
-    loadBotPage(),
-    loadSessionsPage(),
-    loadAutomationsPage(),
-  ]).then(() => undefined);
+  corePreload ??= warmCoreRoutes();
 
   return corePreload;
+}
+
+async function warmCoreRoutes() {
+  for (const load of [
+    loadBoardPage,
+    loadSettingsIndexPage,
+    loadGeneralSettingsPage,
+    loadProvidersPage,
+    loadRunnersPage,
+    loadPromptsPage,
+    loadAboutPage,
+    loadIntegrationsPage,
+    loadArtifactsPage,
+    loadBotsPage,
+    loadBotPage,
+    loadSessionsPage,
+    loadAutomationsPage,
+  ]) {
+    // eslint-disable-next-line no-await-in-loop -- Parallel warmup can block the active chat stream.
+    await load().catch(() => undefined);
+  }
 }
