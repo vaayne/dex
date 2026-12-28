@@ -6229,6 +6229,11 @@ components:
         enabledAutomations,
       ]
       properties:
+        mainSessionId: {
+          type: integer,
+          format: int64,
+          description: ID of the existing Main session.,
+        }
         automationFailed: { type: boolean }
         activeSessions: { type: integer, format: int64 }
         runningChannels: { type: integer, format: int64 }

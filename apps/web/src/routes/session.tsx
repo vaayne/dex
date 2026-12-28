@@ -119,9 +119,19 @@ export function SessionPage({ sessionId, readOnly }: { sessionId?: number; readO
   );
 }
 
-export function MainTimeline({ settings, visible = true }: { settings: Settings; visible?: boolean }) {
+export function MainTimeline({
+  settings,
+  visible = true,
+  mainId,
+}: {
+  settings: Settings;
+  visible?: boolean;
+  mainId?: number;
+}) {
   const botId = useBotId();
-  const main = useQuery(getMainSessionOptions({ path: { botId } }));
+  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: !mainId });
+
+  if (mainId) return <Session key={mainId} sessionId={mainId} settings={settings} main visible={visible} />;
 
   return main.isPending ? (
     <MainPane>

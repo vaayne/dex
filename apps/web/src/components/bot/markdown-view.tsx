@@ -438,6 +438,8 @@ export const Markdown = memo(function Markdown({
       className={cn(
         "dex-markdown max-w-[var(--dex-chat-prose-max,680px)] text-dex-prose [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         cjk && "dex-prose-cjk",
+        // Chromium can spend hundreds of milliseconds wrapping a long token with kerning.
+        text.length >= 1024 && /(?:^|\s)\S{1024}/.test(text) && "[&_p]:[font-kerning:none]",
         user
           ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/60 [&_code]:text-current [&_pre:not(.dex-code-pre)]:bg-background/60 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"
           : compact
