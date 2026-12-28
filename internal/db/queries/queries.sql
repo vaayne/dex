@@ -139,10 +139,10 @@ AND (status = 'pending' OR (status = 'unanswered' AND reason = 'aborted'));
 
 -- name: GetSubmissionReply :one
 SELECT
-    s.origin,
-    c.id AS session_id
+    EXISTS (SELECT 1 FROM questions q WHERE q.source_submission_id = s.id) AS has_question,
+    a.answer
 FROM submissions s
-JOIN sessions c ON c.id = s.session_id
+LEFT JOIN cli_attempts a ON a.submission_id = s.id
 WHERE s.id = ?;
 
 -- name: ListPendingSubmissions :many

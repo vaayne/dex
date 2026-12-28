@@ -393,14 +393,24 @@ func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub 
 		if owns, err := ownsReply(ctx, q, sub, event); err != nil || !owns {
 			return "", err
 		}
+		msg.Body = event.Answer
 		if sub.ExitAction == "ask_user" {
 			msg.Kind = "question"
-		} else if _, err := q.GetQuestionBySource(ctx, sub.ID); err == nil {
-			msg.Kind = "question"
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return "", err
+		} else {
+			reply, err := q.GetSubmissionReply(ctx, sub.ID)
+			if err != nil {
+				return "", err
+			}
+			if reply.HasQuestion {
+				msg.Kind = "question"
+			} else if reply.Answer.Valid {
+				// An explicit empty answer is silent. NULL keeps the native answer.
+				msg.Body = reply.Answer.String
+				if strings.TrimSpace(msg.Body) == "" {
+					return "", nil
+				}
+			}
 		}
-		msg.Body = event.Answer
 		if event.AnswerID > 0 {
 			msg.EventID = fmt.Sprintf("reply:%s:%d:%d", route.botID, conv.ID, event.AnswerID)
 		}

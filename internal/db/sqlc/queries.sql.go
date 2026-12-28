@@ -1155,22 +1155,22 @@ func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, err
 
 const getSubmissionReply = `-- name: GetSubmissionReply :one
 SELECT
-    s.origin,
-    c.id AS session_id
+    EXISTS (SELECT 1 FROM questions q WHERE q.source_submission_id = s.id) AS has_question,
+    a.answer
 FROM submissions s
-JOIN sessions c ON c.id = s.session_id
+LEFT JOIN cli_attempts a ON a.submission_id = s.id
 WHERE s.id = ?
 `
 
 type GetSubmissionReplyRow struct {
-	Origin    string `json:"origin"`
-	SessionID int64  `json:"session_id"`
+	HasQuestion bool           `json:"has_question"`
+	Answer      sql.NullString `json:"answer"`
 }
 
 func (q *Queries) GetSubmissionReply(ctx context.Context, id string) (GetSubmissionReplyRow, error) {
 	row := q.db.QueryRowContext(ctx, getSubmissionReply, id)
 	var i GetSubmissionReplyRow
-	err := row.Scan(&i.Origin, &i.SessionID)
+	err := row.Scan(&i.HasQuestion, &i.Answer)
 	return i, err
 }
 
