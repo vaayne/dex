@@ -2,8 +2,11 @@ package outbound_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +169,105 @@ func TestUserSeesDirectDesktopWhenTailnetURLUnavailable(t *testing.T) {
 		status.Addresses[0].Kind != outbound.DesktopAddressDirect ||
 		!strings.Contains(status.Addresses[0].URL, "token=") {
 		t.Fatalf("status = %+v, want one Direct address and no legacy Tailnet URL", status)
+	}
+}
+
+func TestUserDiscoversWaylandDesktopAddresses(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux split status output")
+	}
+
+	// Given the Linux CLI status and Direct status formats from TailRemote v2.5.1.
+	const tailnet = "https://runner.example.ts.net:7443/"
+	const direct = "http://192.0.2.42:7444/t/FIXTURE"
+	const vpn = "http://198.51.100.42:7444/t/FIXTURE"
+	primary := "TailRemote 2.5.1 (linux/wayland)\nStatus:     Running\nURL:        %s\nDirect:     %s\nDisplays:   none\nSessions:   none"
+	supplement := "Direct:   enabled (port 7444)\nToken:    FIXTURE\nURLs:\n  - " + direct + "\n  - " + direct + "\n  - " + vpn
+	tail := outbound.DesktopAddress{Kind: outbound.DesktopAddressTailnet, URL: tailnet}
+	lan := outbound.DesktopAddress{Kind: outbound.DesktopAddressDirect, URL: direct}
+	other := outbound.DesktopAddress{Kind: outbound.DesktopAddressDirect, URL: vpn}
+	for _, tc := range []struct {
+		name, status, directStatus, after string
+		want                              []outbound.DesktopAddress
+	}{
+		{"both networks", fmt.Sprintf(primary, tailnet, "enabled (port 7444)"), supplement, "", []outbound.DesktopAddress{tail, lan, other}},
+		{"Direct only", fmt.Sprintf(primary, "(unavailable)", "enabled (port 7444)"), supplement, "", []outbound.DesktopAddress{lan, other}},
+		{"settings file in working directory", fmt.Sprintf(primary, "(unavailable)", "enabled (port 7444)"), supplement, "", []outbound.DesktopAddress{lan, other}},
+		{"Tailnet only", fmt.Sprintf(primary, tailnet, "disabled"), supplement, "", []outbound.DesktopAddress{tail}},
+		{"old CLI", fmt.Sprintf(primary, tailnet, "enabled (port 7444)"), supplement, "exit 1", []outbound.DesktopAddress{tail}},
+		{"offline config", fmt.Sprintf(primary, tailnet, "enabled (port 7444)"), strings.Replace(supplement, "7444)", "7444; starts on next `tailremote start`)", 1), "", []outbound.DesktopAddress{tail}},
+		{"Host disappears", fmt.Sprintf(primary, tailnet, "enabled (port 7444)"), supplement, "", []outbound.DesktopAddress{tail}},
+		{"no live host", "Status: Not running\nDirect: enabled (port 7444)", supplement, "", nil},
+		{"peer only", "Status: Running\nPeers:\n  URL: " + tailnet + "\n  Direct: enabled (port 7444)", supplement, "", nil},
+		{"disabled supplement", fmt.Sprintf(primary, tailnet, "enabled (port 7444)"), strings.Replace(supplement, "enabled", "disabled", 1), "", []outbound.DesktopAddress{tail}},
+		{"later sections", fmt.Sprintf(primary, tailnet, "enabled (port 7444)"), "Direct: enabled (port 7444)\nURLs:\n  - " + direct + "\nPeers:\n  - " + vpn + "\n  URL: https://peer.example.ts.net/", "", []outbound.DesktopAddress{tail, lan}},
+		{"invalid address", fmt.Sprintf(primary, tailnet, "enabled (port 7444)"), "Direct: enabled (port 7444)\nURLs:\n  - http://127.0.0.1:7444/t/FIXTURE\n  - http://192.0.2.42:7444/t/FIXTURE#fragment", "", []outbound.DesktopAddress{tail}},
+		{"timed out", fmt.Sprintf(primary, tailnet, "enabled (port 7444)"), supplement, "exec /bin/sleep 30", []outbound.DesktopAddress{tail}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			directPrefix := ""
+			if tc.name == "Host disappears" {
+				// The CLI can fall back to saved settings without an offline marker.
+				directPrefix = `[ -f "$TAILREMOTE_SETTINGS_PATH" ] || exit 0`
+			}
+			settings := filepath.Join(dir, "settings.json")
+			if err := os.WriteFile(settings, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "local.key"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "settings file in working directory" {
+				t.Chdir(dir)
+				settings = "settings.json"
+				// A bare settings filename must keep the CLI's bare key lookup.
+				directPrefix = `[ "$TAILREMOTE_SETTINGS_PATH" = "." ] || exit 1`
+			}
+			t.Setenv("TAILREMOTE_SETTINGS_PATH", settings)
+			t.Setenv("TAILREMOTE_HOST_PORT", "7552")
+			script := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+status)
+cat <<'PRIMARY'
+%s
+PRIMARY
+;;
+"direct status")
+[ -z "$TAILREMOTE_HOST_PORT" ] || exit 1
+[ -f "$(dirname "$TAILREMOTE_SETTINGS_PATH")/local.key" ] || exit 1
+%s
+cat <<'DIRECT'
+%s
+DIRECT
+%s
+;;
+*) exit 2 ;;
+esac
+`, tc.status, directPrefix, tc.directStatus, tc.after)
+			if err := os.WriteFile(filepath.Join(dir, "tailremote"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			// When Local and a connected outbound Runner report their desktop.
+			local := outbound.DesktopStatus(t.Context())
+			client, _ := connect(t)
+			remote, err := client.DesktopStatus(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Then both entry points report only the expected addresses.
+			for _, got := range []struct {
+				name   string
+				status outbound.Desktop
+			}{{"Local", local}, {"outbound", remote}} {
+				if !slices.Equal(got.status.Addresses, tc.want) || got.status.Running != (len(tc.want) != 0) {
+					t.Errorf("%s: got %d desktop addresses, want %d with the expected kinds and URLs", got.name, len(got.status.Addresses), len(tc.want))
+				}
+			}
+		})
 	}
 }
 

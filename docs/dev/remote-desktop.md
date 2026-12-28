@@ -38,22 +38,28 @@ signal, so Dex never calls a cross-device Viewer same-device by mistake.
 The authenticated request `GET /api/settings/runners/{runnerId}/desktop`
 checks the local Host or calls `desktop-status` over the outbound Runner
 session. The agent advertises `tailremote`. Upgrade older agents to use it.
-The Runner runs `tailremote status` with a three-second timeout. On macOS,
-it also checks the standard application path if the CLI is absent.
+The Runner runs `tailremote status`. On macOS, it also checks the standard
+application path if the CLI is absent. On Linux, when the local Host reports
+`Status: Running` and `Direct: enabled` without a valid Direct address, the
+Runner also runs `tailremote direct status`. Both calls share a three-second
+deadline.
 
 The status reply is a structured address list, validated on the agent and
 again on the server:
 
-| Kind        | Source in `tailremote status` | Shape                                                                                 | Viewer must share     |
-| ----------- | ----------------------------- | ------------------------------------------------------------------------------------- | --------------------- |
-| `tailscale` | `URL:` line                   | Bare HTTPS root, no credentials/query/fragment                                        | The tailnet           |
-| `direct`    | `Direct: enabled` list items  | `http://<LAN-IP>:<port>/t/<token>`, or legacy `http://<LAN-IP>:<port>/?token=<token>` | The host's LAN or VPN |
+| Kind        | Source                        | Shape                                                                                 | Viewer needs                   |
+| ----------- | ----------------------------- | ------------------------------------------------------------------------------------- | ------------------------------ |
+| `tailscale` | `URL:` in `status`            | Bare HTTPS root, no credentials/query/fragment                                        | Access to the tailnet          |
+| `direct`    | Local `Direct: enabled` lists | `http://<LAN-IP>:<port>/t/<token>`, or legacy `http://<LAN-IP>:<port>/?token=<token>` | A route to the Host IP address |
 
-Peer URLs elsewhere in the status output are not this host's addresses and
-are ignored. Linux (Omarchy) builds print the Direct port but no Direct
-URLs, so they yield at most the Tailnet address. When no address validates,
-the UI explains both network requirements and links to the official setup
-instructions.
+Dex skips peer URLs and Direct output marked as offline. A failed or timed
+out supplemental command leaves any address from the first command available.
+TailRemote v2.5.1 can print saved Direct settings without an offline marker
+if its live query fails. For the supplemental command, Dex uses the
+settings directory as the settings path. The CLI uses the same local
+authentication key and cannot read saved credentials from a directory.
+When no address validates, the UI shows the network requirements and the
+official setup guides.
 
 A Direct token is the host's bearer credential: the official host sets it
 as an HttpOnly cookie on first visit and never expires it on its own
@@ -62,8 +68,29 @@ the authenticated desktop-status response for the viewing device. It is
 never logged, shown as UI text (labels show kind and host only), or stored
 (the remembered choice is a kind+host key in local storage).
 
-The viewing device needs its own network path to the Host. The agent does
-not relay video, credentials, or input.
+### Tailcat and Viewer traffic
+
+The agent uses its existing outbound session for discovery. With Tailcat,
+that session runs over the embedded tunnel. The browser uses its own
+network path to the Host for every step after discovery.
+
+| Step                              | Path and requirements                                                                                                                                                                                                   |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discover addresses                | The authenticated Dex API asks the paired Runner for status over its session. The viewing device can be on a different network.                                                                                         |
+| Load the Viewer and exchange SDP  | The browser connects to the selected Host origin. Direct uses the Host HTTP port and exchanges the share token for a Host cookie. The Viewer reads `/api/status` and posts an SDP offer to `/api/offer` at that origin. |
+| Show the desktop and send input   | The browser and the Host need a working WebRTC UDP path. TailRTC transports video over SRTP and input over SCTP data channels. The Host needs an available desktop and capture and input permission.                    |
+| Connect across LANs without a VPN | The device needs a route to the Host HTTP origin and its advertised UDP endpoints. Tailcat pairs the Runner with Dex. Its DERP fallback has no Viewer route.                                                            |
+
+TailRemote v2.5.1 Direct uses local IPs as ICE host candidates. Its Viewer
+sets an empty ICE server list, and TailRTC has no TURN relay. A reachable
+HTTP page alone does not establish a media path. The Tailnet address also
+requires the viewing device to join the tailnet.
+
+Dex authentication gates discovery. Runner revocation closes the outbound
+session and invalidates the Runner credential. The official Host enforces
+the same-device restriction and owns its Direct credential and Viewer
+sessions. A previously obtained Viewer address remains subject to Host
+authentication after Runner revocation.
 
 ## Viewer
 
