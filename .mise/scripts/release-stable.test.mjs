@@ -136,7 +136,9 @@ function scenario(t, { notes = initialNotes, changed = true, newTag = sameDayTag
     }
     if (path === "actions/workflows/release.yml/dispatches") {
       assert.equal(extra.GH_TOKEN, undefined);
-      assert.deepEqual(fields, { ref: branch, "inputs[expected_sha]": pr.merge_commit_sha });
+      assert.deepEqual(fields, {
+        ref: branch, "inputs[expected_sha]": pr.merge_commit_sha, "inputs[self_hosted_mac]": state.macRunner ?? "true",
+      });
       writes.push("dispatch");
       if (state.dispatchError) throw new Error("dispatch response lost");
       child = { id: 16, workflow_id: 11, event: "workflow_dispatch", head_branch: branch,
@@ -172,13 +174,20 @@ function scenario(t, { notes = initialNotes, changed = true, newTag = sameDayTag
       await releaseStable({ now, run,
         pause: async () => { if (!state.checkBelongs) throw new Error("Waiting for the PR's own checks."); },
         report: (message) => log.push(message),
-        env: { GITHUB_REPOSITORY: repo.full_name, GITHUB_REF: main, GITHUB_EVENT_NAME: "workflow_dispatch",
+        env: { SELF_HOSTED_MAC: state.macRunner, GITHUB_REPOSITORY: repo.full_name, GITHUB_REF: main, GITHUB_EVENT_NAME: "workflow_dispatch",
           GITHUB_SHA: refs.get(main), GH_TOKEN: "read-dispatch", RELEASE_APP_TOKEN: "write", RELEASE_APP_SLUG: "release-test" },
       });
     },
     read: (path) => readFileSync(join(cwd, path), "utf8"),
   };
 }
+
+test("User selects GitHub-hosted macOS for the pinned stable release", async (t) => {
+  const release = scenario(t);
+  release.state.macRunner = "false";
+  await release.start();
+  assert.equal(release.writes.at(-1), "dispatch");
+});
 
 test("User publishes the next official version from main with the maintained notes", async (t) => {
   const release = scenario(t);

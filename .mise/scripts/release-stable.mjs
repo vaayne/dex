@@ -275,7 +275,9 @@ export async function releaseStable({
     post("git/refs", { ref: fullRef, sha: merge }, true);
     requireThat(ref(fullRef) === merge, "The release branch changed before dispatch.");
     report(`Pinned ${branch} to ${merge}. If dispatch is uncertain, inspect Release runs before dispatching manually.`);
-    const dispatch = post("actions/workflows/release.yml/dispatches", { ref: branch, "inputs[expected_sha]": merge }, false);
+    const dispatch = post("actions/workflows/release.yml/dispatches", {
+      ref: branch, "inputs[expected_sha]": merge, "inputs[self_hosted_mac]": env.SELF_HOSTED_MAC ?? "true",
+    }, false);
     requireThat(Number.isSafeInteger(dispatch?.workflow_run_id), "Dispatch did not return a run ID. Inspect Release history before retrying.");
     const id = dispatch.workflow_run_id;
     report(`Dispatched https://github.com/${repository}/actions/runs/${id}.`);

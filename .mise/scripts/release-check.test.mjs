@@ -155,3 +155,107 @@ test("stable and candidate publication survive only the intended skip", () => {
   }
   expect(simulate({ mac: true })).toEqual(["add-mac"]);
 });
+
+const apple = Bun.YAML.parse(await Bun.file(workflows + "/apple-client.yml").text());
+const nightly = Bun.YAML.parse(await Bun.file(workflows + "/nightly.yml").text());
+const mini = ["self-hosted", "macOS", "ARM64", "dex-release"];
+const hosted = ["macos-26"];
+
+function stepScript(step) {
+  return `GITHUB_OUTPUT=$(mktemp)
+trap 'rm -f "$GITHUB_OUTPUT"' EXIT
+${step.run}
+cat "$GITHUB_OUTPUT"`;
+}
+
+test("Apple client and Nightly select the Mini only for trusted runs", () => {
+  for (const entry of [apple.on.workflow_dispatch, apple.on.workflow_call, nightly.on.workflow_dispatch]) {
+    expect(entry.inputs.self_hosted_mac.default).toBe(true);
+  }
+  expect(nightly.jobs.apple.with.self_hosted_mac).toBe("${{ github.event_name == 'schedule' || inputs.self_hosted_mac }}");
+  const route = apple.jobs.prepare.steps[0];
+  expect(apple.jobs.apple["runs-on"]).toBe("${{ fromJSON(needs.prepare.outputs.mac_runner) }}");
+  for (const [event, ref, enabled, runner] of [
+    ["schedule", "heads/main", true, mini], ["workflow_dispatch", "heads/main", true, mini],
+    ["workflow_dispatch", "heads/release/v1", true, mini], ["workflow_dispatch", "heads/main", false, hosted],
+    ["workflow_dispatch", "heads/topic", true, hosted], ["workflow_dispatch", "tags/topic", true, hosted],
+    ["pull_request", "pull/1/merge", true, hosted], ["pull_request_target", "heads/main", true, hosted],
+  ]) {
+    const result = Bun.spawnSync(["bash", "-e", "-c", stepScript(route)], { env: {
+      GITHUB_REPOSITORY: repo, GITHUB_EVENT_NAME: event, GITHUB_REF: "refs/" + ref,
+      SELF_HOSTED_MAC: String(enabled),
+    } });
+    expect(result.stdout.toString().trim()).toBe("mac_runner=" + JSON.stringify(runner));
+  }
+});
+
+test("Release defaults to the Mini without requesting a Mac resume", async () => {
+  const inputs = release.on.workflow_dispatch.inputs;
+  expect(inputs.self_hosted_mac.default).toBe(true);
+  expect(inputs.resume_mac.default).toBe(false);
+  const resolve = release.jobs.prepare.steps.find(step => step.id === "resolve");
+  const { mkdtempSync, rmSync, copyFileSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const cwd = mkdtempSync("/tmp/dex-mac-");
+  try {
+    mkdirSync(cwd + "/.mise/scripts", { recursive: true });
+    for (const script of ["release-notes", "release-mac-assets", "release-updates"]) {
+      copyFileSync(".mise/scripts/" + script, cwd + "/.mise/scripts/" + script);
+    }
+    // Serve legacy XML release assets at the GitHub CLI boundary.
+    writeFileSync(cwd + "/go.mod", "  github.com/nsgo-dev/nsgo v0.6.0\n");
+    writeFileSync(cwd + "/gh", `#!/bin/bash
+case "$1" in
+  api) echo '{"assets":[{"name":"appcast-macos_arm64.xml","state":"uploaded"}]}' ;;
+  release) echo "/download/$3/" > "$7"
+           if [[ $COMPLETE == true ]]; then echo dex-agent_1_darwin_arm64.tar.gz >> "$7"; fi ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(cwd + "/VERSION", "1.0.0\n");
+    writeFileSync(cwd + "/CHANGELOG.md", "## [v1.0.0]\nNotes\n");
+    function git(...args) {
+      const result = Bun.spawnSync(["git", ...args], { cwd });
+      expect(result.exitCode).toBe(0);
+      return result.stdout.toString().trim();
+    }
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "release");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    const sha = git("rev-parse", "HEAD");
+    function run(env = {}, error = "") {
+      const result = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", stepScript(resolve)], { cwd, env: {
+        PATH: cwd + ':' + process.env.PATH, GITHUB_REPOSITORY: repo, GITHUB_EVENT_NAME: "workflow_dispatch",
+        GITHUB_REF: "refs/heads/release/v1.0.0", GITHUB_REF_TYPE: "branch",
+        SELF_HOSTED_MAC: "true", RESUME_MAC: "false", ...env,
+      } });
+      expect(result.exitCode, result.stderr.toString()).toBe(error ? 1 : 0);
+      expect(result.stderr.toString()).toContain(error);
+      return result.stdout.toString();
+    }
+    expect(run()).toContain(JSON.stringify(mini));
+    expect(run({ EXPECTED_SHA: sha })).toContain(JSON.stringify(mini));
+    expect(run({ SELF_HOSTED_MAC: "false" })).toContain(JSON.stringify(hosted));
+    run({ EXPECTED_SHA: "bad" }, "branch moved");
+    run({ GITHUB_REF: "refs/heads/topic" }, "trusted release");
+    run({ INPUT_TAG: "v1.0.0" }, "trusted release");
+    run({ RESUME_MAC: "true" }, "does not exist");
+    git("tag", "v1.0.0");
+    expect(run()).toContain("should_release=false");
+    expect(run({ EXPECTED_SHA: sha })).toContain("mac_only=false");
+    expect(run({ RESUME_MAC: "true" })).toContain("mac_only=true");
+    run({ RESUME_MAC: "true", COMPLETE: "true" }, "already published");
+    const push = { GITHUB_EVENT_NAME: "push", GITHUB_REF_TYPE: "tag", GITHUB_REF: "refs/tags/v1.0.0",
+      GITHUB_REF_NAME: "v1.0.0", SELF_HOSTED_MAC: "" };
+    expect(run(push)).toContain(JSON.stringify(mini));
+    writeFileSync(cwd + "/changed", "different");
+    git("add", ".");
+    git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "other");
+    expect(run(push)).toContain(JSON.stringify(hosted));
+    git("update-ref", "refs/remotes/origin/release/v1.0.0", "HEAD");
+    expect(run(push)).toContain(JSON.stringify(mini));
+    run({ RESUME_MAC: "true" }, "changes release inputs");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
