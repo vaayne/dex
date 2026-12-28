@@ -95,7 +95,7 @@ func (a *Bots) accountIntegrationTools(runtime string, cli CLITools) *Extension 
 		})
 		if cli.tools != nil {
 			cli.tools[wrapped] = cliMCPTool{
-				tool: ContextJSONTool{name: name, description: description, schema: wrapped.Parameters},
+				tool:     ContextJSONTool{name: name, description: description, schema: wrapped.Parameters},
 				readOnly: name == "skill_read",
 				rich: func(ctx context.Context, call TaskContext, args map[string]any) (durable.ToolExecutionResult, error) {
 					return runSkill(ctx, call, args, nil)
