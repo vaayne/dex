@@ -6113,6 +6113,31 @@ export type GetMainSessionResponses = {
 
 export type GetMainSessionResponse = GetMainSessionResponses[keyof GetMainSessionResponses];
 
+export type ListWorkSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/work/sessions';
+};
+
+export type ListWorkSessionsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListWorkSessionsError = ListWorkSessionsErrors[keyof ListWorkSessionsErrors];
+
+export type ListWorkSessionsResponses = {
+    /**
+     * The Sessions available in Work.
+     */
+    200: SessionList;
+};
+
+export type ListWorkSessionsResponse = ListWorkSessionsResponses[keyof ListWorkSessionsResponses];
+
 export type ListSessionsData = {
     body?: never;
     path: {

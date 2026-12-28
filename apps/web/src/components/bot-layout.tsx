@@ -1,3 +1,4 @@
+import { WorkContext } from "./work-state";
 import {
   lazy,
   Suspense,
@@ -19,7 +20,7 @@ import {
   getMainSessionOptions,
   listBotsOptions,
   listRunnersOptions,
-  listSessionsOptions,
+  listWorkSessionsOptions,
   listTasksOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { MainTimeline } from "../routes/session";
@@ -32,7 +33,9 @@ import {
   readSessionRailPreference,
   sessionRailMediaQuery,
   sessionRailMode,
-  sessionRailShortcutTargets,
+  workLink,
+  workView,
+  type WorkBot,
   sessionRailVisible,
   writeSessionRailPreference,
 } from "../lib/session-rail";
@@ -48,9 +51,8 @@ import { isEventSession, refreshRunningSessions } from "../lib/sessions";
 import {
   stepSessionCycle,
   switcherCycleTargets,
-  switcherSessions,
+  type SwitcherSession,
   switcherTaskAttentionMap,
-  switcherView,
   type SwitcherCycleSnapshot,
   type SwitcherCycleTarget,
 } from "../lib/session-switcher";
@@ -234,19 +236,24 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const eventSession = segment === "event" || isEventSession(confirmedShown);
   const chatRoute = onMain || (openSession > 0 && !eventSession);
 
-  const botSessionsQuery = useQuery({
-    ...listSessionsOptions({ path: { botId } }),
+  const work = useContext(WorkContext)!;
+  const bots = useQuery(listBotsOptions()).data?.bots.filter((bot): bot is WorkBot => !!bot.id) ?? [];
+
+  const sessionsQuery = useQuery({
+    ...listWorkSessionsOptions(),
     enabled: chatRoute,
     refetchInterval: refreshRunningSessions,
   });
+
+  const workSessions = sessionsQuery.data?.sessions;
 
   const boardAttentionQuery = useQuery({
     ...boardAttentionOptions(),
     enabled: chatRoute,
   });
 
-  const botTasksQuery = useQuery({
-    ...listTasksOptions({ query: { botId, includeClosed: false } }),
+  const tasksQuery = useQuery({
+    ...listTasksOptions({ query: { includeClosed: true } }),
     enabled: chatRoute,
   });
 
@@ -341,7 +348,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       otherPanelOpen: otherRightPanelOpen,
     });
 
-  if (railDrawerOpen && (railLayout || otherRightPanelOpen || !isChat || phone)) {
+  if (railDrawerOpen && (railLayout || otherRightPanelOpen || !isChat)) {
     setRailDrawerOpen(false);
   }
 
@@ -361,12 +368,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   const onToggleRail = useEffectEvent(toggleRail);
 
   useEffect(() => {
-    if (!isChat || phone || !registerSessionRail) return;
+    if (!isChat || !registerSessionRail) return;
 
     registerSessionRail(() => onToggleRail());
 
     return () => registerSessionRail(null);
-  }, [isChat, phone, registerSessionRail]);
+  }, [isChat, registerSessionRail]);
 
   const isMain = onMain || Boolean(shown?.main);
   const currentCycleTarget: SwitcherCycleTarget = isMain ? "main" : openSession;
@@ -392,28 +399,28 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
   );
 
   const attentionTasks = useMemo(
-    () => switcherTaskAttentionMap(botTasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention),
-    [botTasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention],
+    () => switcherTaskAttentionMap(tasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention),
+    [tasksQuery.data?.tasks, boardAttentionQuery.data?.taskAttention],
   );
 
-  const railRows = useMemo(
-    () => switcherSessions(botId, botSessionsQuery.data?.sessions ?? []),
-    [botId, botSessionsQuery.data?.sessions],
-  );
+  const rows = workSessions?.filter((row): row is SwitcherSession => !!row.botId) ?? [];
 
-  const sessionShortcuts = useMemo(
-    () =>
-      sessionRailShortcutTargets(
-        switcherView(railRows, {
-          query: "",
-          now,
-          recent: unreadKeys,
-          current: !onMain && openSession > 0 ? `${botId}:${openSession}` : undefined,
-          attentionTasks,
-        }).groups,
-      ),
-    [railRows, now, unreadKeys, onMain, openSession, botId, attentionTasks],
-  );
+  const view = workView(bots, rows, tasksQuery.data?.tasks ?? [], boardAttentionQuery.data, work.filter, now);
+
+  const sessionShortcuts = view.shortcuts;
+
+  const railProps = {
+    view,
+    bots,
+    botId,
+    currentSessionId: onMain ? undefined : openSession,
+    now,
+    loading: sessionsQuery.isPending || tasksQuery.isPending,
+    error: sessionsQuery.error ?? tasksQuery.error,
+    onRetry: () => {
+      for (const q of [sessionsQuery, tasksQuery]) if (q.error) void q.refetch();
+    },
+  };
 
   useEffect(() => {
     if (!isChat) return;
@@ -431,14 +438,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
         event.preventDefault();
         setRailDrawerOpen(false);
 
-        if (match.target === "main") {
-          void navigate({ to: "/b/$botId", params: { botId } });
-        } else {
-          void navigate({
-            to: "/b/$botId/s/$sessionId",
-            params: { botId: match.botId, sessionId: String(match.sessionId) },
-          });
-        }
+        void navigate(workLink(match));
 
         return;
       }
@@ -450,7 +450,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
       const direction = event.key === "[" ? 1 : -1;
 
       const stepped = stepSessionCycle(cycleRef.current, botId, currentCycleTarget, direction, () =>
-        switcherCycleTargets(botId, currentCycleTarget, recents, botSessionsQuery.data?.sessions ?? [], {
+        switcherCycleTargets(botId, currentCycleTarget, recents, workSessions ?? [], {
           now: Date.now(),
           unreadKeys,
           attentionTasks,
@@ -480,7 +480,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     botId,
     currentCycleTarget,
     recents,
-    botSessionsQuery.data?.sessions,
+    workSessions,
     unreadKeys,
     attentionTasks,
     sessionShortcuts,
@@ -671,13 +671,13 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                     setDesktopOpen((value) => !value);
                   }}
                 />
-                {!phone && !otherRightPanelOpen ? (
+                {!otherRightPanelOpen ? (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={sessionsShown ? "Collapse sessions" : "Expand sessions"}
-                    title={sessionsShown ? "Collapse sessions (⌘⌥B)" : "Expand sessions (⌘⌥B)"}
+                    aria-label={sessionsShown ? "Collapse Work" : "Expand Work"}
+                    title={sessionsShown ? "Collapse Work (⌘⌥B)" : "Expand Work (⌘⌥B)"}
                     aria-expanded={sessionsShown}
                     aria-controls="chat-session-rail"
                     onClick={toggleRail}
@@ -726,42 +726,19 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
         </div>
       </section>
       {isChat && railLayout ? (
-        <SessionRail
-          key={botId}
-          open={railOpen}
-          botId={botId}
-          bot={settings.bot}
-          currentSessionId={onMain ? undefined : openSession || undefined}
-          onMain={onMain}
-          sessions={botSessionsQuery.data?.sessions}
-          loading={botSessionsQuery.isPending}
-          error={botSessionsQuery.isError ? botSessionsQuery.error : undefined}
-          onRetry={() => void botSessionsQuery.refetch()}
-          board={boardAttentionQuery.data}
-          tasks={botTasksQuery.data?.tasks}
-        />
-      ) : isChat && !phone && !otherRightPanelOpen ? (
+        <SessionRail {...railProps} open={railOpen} />
+      ) : isChat && !otherRightPanelOpen ? (
         <SideDrawer
           open={railDrawerOpen}
           onOpenChange={setRailDrawerOpen}
-          title="Sessions"
-          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-72 max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 shadow-raised outline-none"
+          title="Work"
+          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 shadow-raised outline-none"
         >
           <SessionRail
-            key={botId}
+            {...railProps}
             drawer
             open={railDrawerOpen}
             onNavigate={() => setRailDrawerOpen(false)}
-            botId={botId}
-            bot={settings.bot}
-            currentSessionId={onMain ? undefined : openSession || undefined}
-            onMain={onMain}
-            sessions={botSessionsQuery.data?.sessions}
-            loading={botSessionsQuery.isPending}
-            error={botSessionsQuery.isError ? botSessionsQuery.error : undefined}
-            onRetry={() => void botSessionsQuery.refetch()}
-            board={boardAttentionQuery.data}
-            tasks={botTasksQuery.data?.tasks}
           />
         </SideDrawer>
       ) : null}

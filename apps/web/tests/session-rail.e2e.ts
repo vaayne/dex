@@ -131,7 +131,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
     };
   }, railSelector);
 
-  expect(geometry.railWidth).toBe(272);
+  expect(geometry.railWidth).toBe(sessionRailWidth);
   expect(geometry.railLeft).toBeGreaterThanOrEqual(geometry.paneRight - 1);
   expect(Math.abs(geometry.railTop - geometry.paneTop)).toBeLessThanOrEqual(1);
   expect(geometry.titlebarRight).toBeLessThanOrEqual(geometry.paneRight + 1);
@@ -143,12 +143,8 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   expect(geometry.title).toBe("Main chat");
   expect(geometry.overflow).toBeLessThanOrEqual(0);
 
-  await expect(rail.getByRole("link", { name: "Main chat", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(inRail('[aria-current="page"]')).toHaveCount(1);
-  await expect(rail.getByRole("button", { name: "New session", exact: true })).toBeVisible();
+  await expect(inRail('a[href="/b/' + bot.id + '"]')).toHaveCount(0);
+  await expect(inRail('[aria-current="page"]')).toHaveCount(0);
   const alphaLink = inRail(`a[href="/b/${bot.id}/s/${alpha.id}"]`);
   const betaLink = inRail(`a[href="/b/${bot.id}/s/${beta.id}"]`);
 
@@ -162,31 +158,24 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(rail).toBeVisible();
   await expect(alphaLink).toHaveAttribute("aria-current", "page");
   await expect(inRail('[aria-current="page"]')).toHaveCount(1);
-  await expect(rail.getByRole("link", { name: "Return to Main chat", exact: true })).not.toHaveAttribute(
-    "aria-current",
-    "page",
-  );
   await expect(browser.locator("#page-title")).toHaveText("Rail alpha");
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
 
-  // The rail returns to Main.
-  await rail.getByRole("link", { name: "Return to Main chat", exact: true }).click();
+  // The sidebar returns to Main.
+  await browser.locator(`#desktop-sidebar a[href="${main}"]`).click();
   await expect(browser).toHaveURL(main);
-  await expect(rail.getByRole("link", { name: "Main chat", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(inRail('[aria-current="page"]')).toHaveCount(1);
+  await expect(inRail('[aria-current="page"]')).toHaveCount(0);
 
   // New creates a Session and stays inside the rail.
-  await rail.getByRole("button", { name: "New session", exact: true }).click();
+  await rail.getByRole("button", { name: "New task or session" }).click();
+  await screen.getByRole("button", { name: "New session · " + bot.name }).click();
   await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
   await expect(rail).toBeVisible();
   await expect(browser.locator("#page-title")).toHaveText("New session");
 
   // Collapse releases the full column and stays collapsed after reload.
   const widthBefore = (await browser.locator(".dex-pane-body").boundingBox())!.width;
-  const collapse = screen.getByRole("button", { name: "Collapse sessions", exact: true });
+  const collapse = screen.getByRole("button", { name: "Collapse Work", exact: true });
 
   await expect(collapse).toHaveAttribute("aria-expanded", "true");
   await collapse.click();
@@ -194,7 +183,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect
     .poll(async () => (await browser.locator(".dex-pane-body").boundingBox())?.width ?? 0)
     .toBeGreaterThanOrEqual(widthBefore + 270);
-  await expect(screen.getByRole("button", { name: "Expand sessions", exact: true })).toHaveAttribute(
+  await expect(screen.getByRole("button", { name: "Expand Work", exact: true })).toHaveAttribute(
     "aria-expanded",
     "false",
   );
@@ -207,8 +196,8 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await browser.reload();
   await expect(browser).toHaveURL(currentPath);
   await expect(rail).toBeHidden();
-  await expect(screen.getByRole("button", { name: "Expand sessions", exact: true })).toBeVisible();
-  await screen.getByRole("button", { name: "Expand sessions", exact: true }).click();
+  await expect(screen.getByRole("button", { name: "Expand Work", exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Expand Work", exact: true }).click();
   await expect(rail).toBeVisible();
   await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-chat-session-rail"))).toBe("open");
 
@@ -250,11 +239,11 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(rail).toBeHidden();
   await expect(screen.getByRole("button", { name: /^Switch session:/ })).toHaveCount(0);
 
-  const expandDrawer = screen.getByRole("button", { name: "Expand sessions", exact: true });
+  const expandDrawer = screen.getByRole("button", { name: "Expand Work", exact: true });
 
   await expect(expandDrawer).toBeVisible();
   await expandDrawer.click();
-  const drawer = screen.getByRole("dialog", "Sessions");
+  const drawer = screen.getByRole("dialog", "Work");
 
   await expect(drawer).toBeVisible();
   await browser.keyboard.press("Escape");
@@ -264,7 +253,7 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(rail).toBeVisible();
   await expect(screen.getByRole("button", { name: /^Switch session:/ })).toHaveCount(0);
 
-  // Phones keep the original two-line trigger and sheet, without a rail.
+  // Phones keep the title switcher and open Work in a separate drawer.
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${bot.id}/s/${beta.id}`);
   await expect(rail).toBeHidden();
@@ -273,6 +262,10 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
     name: new RegExp(`^Switch session: ${bot.name}, Rail beta$`),
   });
 
+  await expandDrawer.click();
+  await expect(drawer).toBeVisible();
+  await rail.getByRole("button", "Close Work").click();
+  await expect(drawer).toBeHidden();
   await expect(phoneTrigger).toBeVisible();
   await phoneTrigger.click();
   await expect(screen.getByRole("dialog", "Search bots and sessions")).toBeVisible();
@@ -301,7 +294,7 @@ test("remote desktop temporarily yields the rail and restores it on close", asyn
 
   await expect(desktop).toBeVisible();
   await expect(rail).toBeHidden();
-  await expect(screen.getByRole("button", { name: "Collapse sessions", exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("button", { name: "Collapse Work", exact: true })).toHaveCount(0);
   await expect(browser.locator("#page-title")).toHaveText("Main chat");
   await screen.getByRole("button", { name: "Close desktop", exact: true }).click();
   await expect(desktop).toHaveCount(0);
@@ -405,6 +398,7 @@ test("session rail switches in place with child Sessions, unread and running sta
     const betaLink = inRail(`a[href="/b/${bot.id}/s/${beta.id}"]`);
     const unreadLink = inRail(`a[href="/b/${bot.id}/s/${unread.id}"]`);
     const runningLink = inRail(`a[href="/b/${bot.id}/s/${running.id}"]`);
+    await rail.getByRole("combobox").selectOption({ value: bot.id });
 
     await expect(rail).toBeVisible();
     await expect(alphaLink).toBeVisible();
@@ -461,7 +455,7 @@ test("session rail switches in place with child Sessions, unread and running sta
     await expect(screen.getByRole("button", { name: "Remove alpha-note.txt", exact: true })).toHaveCount(0);
 
     // Main kept its original draft and has no Session attachments.
-    await rail.getByRole("link", { name: "Return to Main chat", exact: true }).click();
+    await browser.locator(`#desktop-sidebar a[href="${main}"]`).click();
     await expect(browser).toHaveURL(main);
     await expect(composer()).toHaveValue("Draft in Main");
     await expect(screen.getByRole("button", { name: /^Remove .*-note\.txt$/ })).toHaveCount(0);
@@ -518,7 +512,7 @@ test("session rail switches in place with child Sessions, unread and running sta
     await expect(stop).toBeEnabled({ timeout: 15_000 });
 
     // Background run continues after switching back to the drafts.
-    await rail.getByRole("link", { name: "Return to Main chat", exact: true }).click();
+    await browser.locator(`#desktop-sidebar a[href="${main}"]`).click();
     await expect(browser).toHaveURL(main);
     await expect(inRail(`a[href="/b/${bot.id}/s/${running.id}"]`)).toHaveAttribute("aria-label", /Running/);
     await betaLink.click();
@@ -563,8 +557,10 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
     }, scrollerSelector);
 
   await expect(rail).toBeVisible();
-  await expect(inRail('nav[aria-label="Sessions"] a[href*="/s/"]')).toHaveCount(20);
   await expect(screen.getByRole("textbox", `Message ${bot.name}`, { exact: true })).toBeFocused();
+  await expect(inRail('section[aria-label="Recent"] [data-rail-row]')).toHaveCount(5);
+  await rail.getByRole("button", /^Show more/).click();
+  await expect(inRail('a[href^="/b/' + bot.id + '/s/"]')).toHaveCount(20);
 
   // Settle unread state so every row keeps the quiet single-line height.
   const markAll = rail.getByRole("button", /^Mark all read/);
@@ -586,7 +582,7 @@ test("the rail scrolls a long list and keeps scroll position across switches", a
     if (el) el.scrollTop = el.scrollHeight;
   }, scrollerSelector);
   const before = (await scrollerState())!.top;
-  const lastRow = inRail('nav[aria-label="Sessions"] a[href*="/s/"]').last();
+  const lastRow = inRail('nav[aria-label="Work"] a[href*="/s/"]').last();
   const targetHref = (await lastRow.getAttribute("href"))!;
 
   await lastRow.click();
@@ -1103,4 +1099,34 @@ test("a late failure does not restore old text over a newer successful send", as
     release.resolve();
     await browser.unroute(pattern);
   }
+});
+
+test("Work keeps both Bots visible across navigation and excludes Main", async ({ app, browser }) => {
+  await browser.setViewport({ width: 1360, height: 940 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const a = await seedBot(client, "Planner");
+  const b = await seedBot(client, "Coder");
+  const first = await seedSession(client, a.id, "Plan work");
+  const second = await seedSession(client, b.id, "Implement work");
+  await app.open(`/b/${a.id}`);
+  const link = (bot: string, id: number) => browser.locator(`${railSelector} a[href="/b/${bot}/s/${id}"]`);
+  await expect(link(a.id, first.id)).toBeVisible();
+  await expect(link(b.id, second.id)).toBeVisible();
+  const rail = browser.locator(railSelector);
+  const filter = rail.getByRole("combobox");
+  await filter.selectOption({ value: b.id });
+  await expect(link(a.id, first.id)).toHaveCount(0);
+  await rail.getByRole("button", /^Mark all read/).click();
+  await expect(link(b.id, second.id)).not.toHaveAttribute("aria-label", /Unread/);
+  await filter.selectOption({ value: "" });
+  await expect(link(a.id, first.id)).toHaveAttribute("aria-label", /Unread/);
+  await rail.getByRole("button", "Pin Implement work").click();
+  await browser.keyboard.press("Meta+Alt+1");
+  await expect(browser).toHaveURL(`/b/${b.id}/s/${second.id}`);
+  await rail.getByRole("button", "Unpin Implement work").click();
+  await expect(browser).toHaveURL(`/b/${b.id}/s/${second.id}`);
+  await expect(browser.locator(`${railSelector} a[href="/b/${b.id}"]`)).toHaveCount(0);
+  await link(a.id, first.id).click();
+  await expect(browser).toHaveURL(`/b/${a.id}/s/${first.id}`);
 });

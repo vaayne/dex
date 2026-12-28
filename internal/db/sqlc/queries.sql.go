@@ -2083,7 +2083,7 @@ LEFT JOIN tasks tk ON tk.id = coalesce(
      ORDER BY ts.linked_at DESC, ts.task_id DESC
      LIMIT 1)
 )
-WHERE (c.bot_id = ?1 OR p.bot_id = ?1)
+WHERE (CAST(?1 AS INTEGER) = 1 OR c.bot_id = ?2 OR p.bot_id = ?2)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
@@ -2092,6 +2092,11 @@ WHERE (c.bot_id = ?1 OR p.bot_id = ?1)
 GROUP BY c.id
 ORDER BY last_activity_at DESC, c.id DESC
 `
+
+type ListSessionSummariesParams struct {
+	AllBots int64  `json:"all_bots"`
+	BotID   string `json:"bot_id"`
+}
 
 type ListSessionSummariesRow struct {
 	ID                int64          `json:"id"`
@@ -2128,8 +2133,8 @@ type ListSessionSummariesRow struct {
 
 // The sessions of one bot, and the children of its sessions that belong to another bot.
 // The input that ended last decides the unread result.
-func (q *Queries) ListSessionSummaries(ctx context.Context, botID string) ([]ListSessionSummariesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionSummaries, botID)
+func (q *Queries) ListSessionSummaries(ctx context.Context, arg ListSessionSummariesParams) ([]ListSessionSummariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionSummaries, arg.AllBots, arg.BotID)
 	if err != nil {
 		return nil, err
 	}

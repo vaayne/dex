@@ -1,3 +1,4 @@
+import { WorkProvider } from "./work-state";
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
 import { KeyboardHelp } from "./keyboard-help";
 import { buttonVariants } from "./ui/button";
@@ -743,7 +744,9 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
-              <Outlet />
+              <WorkProvider>
+                <Outlet />
+              </WorkProvider>
             </BotContext.Provider>
           </main>
           {!nativeNav.active && phone && tabRoot && overlays === 0 && !keyboardOpen ? (

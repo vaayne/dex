@@ -338,13 +338,18 @@ const listCurrentQuestions = `-- name: ListCurrentQuestions :many
 SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q
 JOIN sessions c ON c.id = q.session_id
 LEFT JOIN sessions p ON p.id = c.parent_id
-WHERE (q.bot_id = ?1 OR p.bot_id = ?1)
+WHERE (CAST(?1 AS INTEGER) = 1 OR q.bot_id = ?2 OR p.bot_id = ?2)
   AND q.status IN ('open', 'answered')
 `
 
+type ListCurrentQuestionsParams struct {
+	AllBots int64  `json:"all_bots"`
+	BotID   string `json:"bot_id"`
+}
+
 // Match the Bot and cross-Bot children in ListSessionSummaries.
-func (q *Queries) ListCurrentQuestions(ctx context.Context, botID string) ([]Question, error) {
-	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, botID)
+func (q *Queries) ListCurrentQuestions(ctx context.Context, arg ListCurrentQuestionsParams) ([]Question, error) {
+	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, arg.AllBots, arg.BotID)
 	if err != nil {
 		return nil, err
 	}

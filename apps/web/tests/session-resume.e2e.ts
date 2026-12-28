@@ -101,7 +101,7 @@ for (const native of [false, true]) {
       expect(sends).toEqual([]);
       expect(streams).toBe(2);
 
-      await page.getByTestId("rail-main").getByRole("link").click();
+      await page.locator(`#desktop-sidebar a[href="/b/${bot.id}"]`).click();
       await page.waitForURL(`/b/${bot.id}`);
       await expect.poll(() => input.inputValue()).toBe("");
       await input.fill("second draft");

@@ -69,15 +69,24 @@ func sessionView(c session.Session) api.Session {
 }
 
 func (h *handler) ListSessions(ctx context.Context, _ api.ListSessionsRequestObject) (api.ListSessionsResponseObject, error) {
-	return h.listSessions(ctx, botID(ctx))
+	id := botID(ctx)
+	sessions, err := h.Sessions.List(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return api.ListSessions200JSONResponse(h.sessionList(ctx, id, sessions)), nil
 }
 
-func (h *handler) listSessions(ctx context.Context, botID string) (api.ListSessions200JSONResponse, error) {
-	sessions, err := h.Sessions.List(ctx, botID)
+func (h *handler) ListWorkSessions(ctx context.Context, _ api.ListWorkSessionsRequestObject) (api.ListWorkSessionsResponseObject, error) {
+	sessions, err := h.Sessions.ListWork(ctx)
 	if err != nil {
-		return api.ListSessions200JSONResponse{}, err
+		return nil, err
 	}
-	out := api.ListSessions200JSONResponse{Sessions: make([]api.Session, len(sessions))}
+	return api.ListWorkSessions200JSONResponse(h.sessionList(ctx, "", sessions)), nil
+}
+
+func (h *handler) sessionList(ctx context.Context, botID string, sessions []session.Session) api.SessionList {
+	out := api.SessionList{Sessions: make([]api.Session, len(sessions))}
 	sources := make([]sessionActivitySource, len(sessions))
 	for i, c := range sessions {
 		out.Sessions[i] = sessionView(c)
@@ -86,7 +95,7 @@ func (h *handler) listSessions(ctx context.Context, botID string) (api.ListSessi
 	for i, activity := range h.sessionActivities(ctx, sources) {
 		activity.apply(&out.Sessions[i])
 	}
-	return out, nil
+	return out
 }
 
 func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObject) (api.GetSessionResponseObject, error) {

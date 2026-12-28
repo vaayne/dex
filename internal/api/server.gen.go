@@ -5908,6 +5908,9 @@ type ServerInterface interface {
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/work/sessions)
+	ListWorkSessions(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -11189,6 +11192,20 @@ func (siw *ServerInterfaceWrapper) SetTelegramManager(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkSessions operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkSessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkSessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -11419,6 +11436,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runners", wrapper.ListBotRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/runner/reset", wrapper.ResetBotRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/main", wrapper.GetMainSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work/sessions", wrapper.ListWorkSessions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.ListSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.CreateBotSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}", wrapper.GetSession)
@@ -21563,6 +21581,44 @@ func (response SetTelegramManagerdefaultJSONResponse) VisitSetTelegramManagerRes
 	return err
 }
 
+type ListWorkSessionsRequestObject struct {
+}
+
+type ListWorkSessionsResponseObject interface {
+	VisitListWorkSessionsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkSessions200JSONResponse SessionList
+
+func (response ListWorkSessions200JSONResponse) VisitListWorkSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkSessionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkSessionsdefaultJSONResponse) VisitListWorkSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -22120,6 +22176,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(ctx context.Context, request SetTelegramManagerRequestObject) (SetTelegramManagerResponseObject, error)
+
+	// (GET /api/work/sessions)
+	ListWorkSessions(ctx context.Context, request ListWorkSessionsRequestObject) (ListWorkSessionsResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -27469,6 +27528,30 @@ func (sh *strictHandler) SetTelegramManager(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetTelegramManagerResponseObject); ok {
 		if err := validResponse.VisitSetTelegramManagerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkSessions operation middleware
+func (sh *strictHandler) ListWorkSessions(w http.ResponseWriter, r *http.Request) {
+	var request ListWorkSessionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkSessions(ctx, request.(ListWorkSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkSessions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkSessionsResponseObject); ok {
+		if err := validResponse.VisitListWorkSessionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

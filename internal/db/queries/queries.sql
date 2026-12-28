@@ -241,7 +241,7 @@ LEFT JOIN tasks tk ON tk.id = coalesce(
      ORDER BY ts.linked_at DESC, ts.task_id DESC
      LIMIT 1)
 )
-WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id)
+WHERE (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id OR p.bot_id = @bot_id)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (

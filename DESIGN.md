@@ -140,19 +140,18 @@ scrolling Bots list. Keep Session navigation out of the left sidebar.
 
 **Session rail and Session Switcher.** On wide desktop Chat (desktop pointer
 input, 1024 px or wider, and a main stage beside the left sidebar at least
-840 px wide), show a 272 px right Sessions sidebar by default beside the inset
+840 px wide), show a 320 px right Work sidebar by default beside the inset
 `.dex-main-pane` card, matching the outer left sidebar and macOS vibrancy
-surface. Narrow desktop and tablet Chat open the same Sessions list as a right
+surface. Narrow windows and phones open Work as a right
 slide-over drawer from the symmetric `PanelRight` toggle or `⌘⌥B`. Keep the
 Chat header title static on desktop and tablet (phones keep the two-line
 switcher trigger), with trailing controls ordered `[⋮] [PanelRight]`. The `⋮`
 menu groups concise icon-backed actions (`Wide width` / `Centered width`,
 `Desktop <Runner>`, separator, `Artifacts`, `Automations`, `Bot settings`).
-The Sessions header shows only `Sessions` and a quiet `+` button (no duplicate
-search box). It pins the current Bot's Main chat, leads Main chat and every
-session row with a 20px `BotAvatar` slot so titles share one vertical edge,
-and keeps unread and running signals, child expansion, and mark-read actions.
-One click switches Sessions and keeps the rail open with its scroll position.
+The Work header contains a Bot filter and a create button. Search matches Tasks and Sessions.
+Keep Main chat in the Bot navigation. Group work by pins, decisions, activity, and recent history.
+Show five recent roots until the user expands the list. Keep the Bot avatar on each row.
+Preserve the filter, child expansion, and scroll position across navigation.
 Collapse or expand the rail from `PanelRight` or `⌘⌥B`; a collapse releases
 the full width and the explicit local choice survives reload. A narrow window,
 a coarser pointer, another right panel, or less than 840 px for the stage
@@ -162,7 +161,7 @@ Use the Session Switcher dialog for global search and phone Chat. Open it from
 the sidebar or `⌘K` to search all Bots, Sessions, and workspace pages. Use
 `⌘J` to open it with the current Bot, and the Chat title trigger on phone
 layouts. Use All bots on pages outside a Bot. Direct shortcuts switch Bots
-(`⌘1`–`⌘9`) and Sessions (`⌘⌥1`–`⌘⌥9`, with `1` pinned to Main chat). Holding
+(`⌘1`–`⌘9`) and visible Work roots (`⌘⌥1`–`⌘⌥9`). Holding
 `⌘` (or `Ctrl` off Apple platforms) displays matching shortcut hint badges.
 macOS forwards unhandled `Escape` presses from the native shell to Web so
 dialogs and stop-run respond consistently. Keep the scope selector and search

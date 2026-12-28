@@ -861,7 +861,11 @@ test("reopening a visited session shows cached preview immediately while SSE rec
 
   await browser
     .locator("#chat-session-rail")
-    .getByRole("button", { name: "New session", exact: true })
+    .getByRole("button", { name: "New task or session", exact: true })
+    .click();
+  await browser
+    .locator('[data-slot="popover-content"]')
+    .getByRole("button", { name: /^New session/ })
     .click();
   await expect(browser).not.toHaveURL(`/b/default/s/${sessionA.id}`);
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);

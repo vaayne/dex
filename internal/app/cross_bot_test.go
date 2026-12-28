@@ -388,6 +388,24 @@ func TestUserWebSeesAChildInAnotherBotWithItsBots(t *testing.T) {
 	waitResults(t, s.conn, parent.id, 2)
 	other := s.echoSession(s.b.ID, "session of b")
 	childA, childB := inA.conversation(t), inB.conversation(t)
+	// Work lists each Session once and identifies the execution Bot and parent.
+	var work struct {
+		Sessions []crossBotSession `json:"sessions"`
+	}
+	s.d.must(t, http.MethodGet, "/api/work/sessions", nil, &work)
+	owners := map[int64]string{parent.id: "default", childA: "default", childB: s.b.ID, other.id: s.b.ID}
+	for _, row := range work.Sessions {
+		if row.BotID == "" || row.BotID != owners[row.ID] {
+			t.Fatalf("unexpected Work session %+v", row)
+		}
+		if row.ID == childB && (row.ParentBotID != "default" || row.ParentID == nil || *row.ParentID != parent.id) {
+			t.Fatalf("Work child lost its parent %+v", row)
+		}
+		delete(owners, row.ID)
+	}
+	if len(owners) > 0 {
+		t.Fatalf("missing Work sessions %v", owners)
+	}
 	// When the web lists the sessions of A, the child in B shows with its bot, and the child in A does not.
 	listA := s.webList("default")
 	if got := listA[childB]; got.BotID != s.b.ID || got.BotName != "Coder" || got.ParentID == nil || *got.ParentID != parent.id || got.ParentBotID != "" {

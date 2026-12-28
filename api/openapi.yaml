@@ -1889,6 +1889,17 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/work/sessions:
+    get:
+      operationId: listWorkSessions
+      description: Session summaries across the Owner’s Bots. Each non-Main Session appears once with its execution Bot ID.
+      responses:
+        "200":
+          description: The Sessions available in Work.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionList" }
+        default: { $ref: "#/components/responses/Error" }
   /api/bots/{botId}/sessions:
     parameters:
       - in: path

@@ -17,7 +17,7 @@ ORDER BY rowid DESC LIMIT 1;
 SELECT q.* FROM questions q
 JOIN sessions c ON c.id = q.session_id
 LEFT JOIN sessions p ON p.id = c.parent_id
-WHERE (q.bot_id = @bot_id OR p.bot_id = @bot_id)
+WHERE (CAST(@all_bots AS INTEGER) = 1 OR q.bot_id = @bot_id OR p.bot_id = @bot_id)
   AND q.status IN ('open', 'answered');
 
 -- name: GetQuestion :one

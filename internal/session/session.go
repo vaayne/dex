@@ -787,11 +787,20 @@ func title(content string) string {
 
 // List returns the sessions of botID, newest activity first.
 func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
-	rows, err := s.q.ListSessionSummaries(ctx, botID)
+	return s.list(ctx, botID, false)
+}
+
+// ListWork returns each Session once and identifies both sides of a cross-Bot link.
+func (s *Service) ListWork(ctx context.Context) ([]Session, error) {
+	return s.list(ctx, "", true)
+}
+
+func (s *Service) list(ctx context.Context, botID string, all bool) ([]Session, error) {
+	rows, err := s.q.ListSessionSummaries(ctx, sqlc.ListSessionSummariesParams{BotID: botID, AllBots: boolInt(all)})
 	if err != nil {
 		return nil, err
 	}
-	questions, err := s.q.ListCurrentQuestions(ctx, botID)
+	questions, err := s.q.ListCurrentQuestions(ctx, sqlc.ListCurrentQuestionsParams{BotID: botID, AllBots: boolInt(all)})
 	if err != nil {
 		return nil, err
 	}

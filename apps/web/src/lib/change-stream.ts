@@ -6,7 +6,7 @@ const queries = new Map([
   ["bots", ["listBots", "getBot"]],
   ["settings", ["getSettings", "listModels"]],
   // Live CLI requests can change while the session stays active.
-  ["sessions", ["listSessions", "getMainSession", "getSession"]],
+  ["sessions", ["listWorkSessions", "listSessions", "getMainSession", "getSession"]],
   ["board", ["getBoardAttention", "listHeldEvents", "listTasks", "getTask"]],
   ["automations", ["listAutomationResults", "listAutomations", "listAllAutomations", "listAutomationRuns"]],
   ["prompts", ["listPrompts", "getPrompt"]],

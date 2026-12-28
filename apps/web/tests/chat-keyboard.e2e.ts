@@ -31,7 +31,11 @@ test("the composer takes focus after creating a Session and returning to Main", 
   // When the user creates a Session from the rail, then focus goes to the empty composer.
   await browser
     .locator("#chat-session-rail")
-    .getByRole("button", { name: "New session", exact: true })
+    .getByRole("button", { name: "New task or session", exact: true })
+    .click();
+  await browser
+    .locator('[data-slot="popover-content"]')
+    .getByRole("button", { name: /^New session/ })
     .click();
   await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));
   await expect(composer).toHaveValue("");
@@ -99,7 +103,11 @@ test("Escape stops the visible run after menus and composition finish", async ({
     await expect(suggestions).toBeVisible();
     await browser
       .locator("#chat-session-rail")
-      .getByRole("button", { name: "New session", exact: true })
+      .getByRole("button", { name: "New task or session", exact: true })
+      .click();
+    await browser
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: /^New session/ })
       .click();
     await expect(browser).toHaveURL(new RegExp(`${main}/s/\\d+$`));
     await startRun();
