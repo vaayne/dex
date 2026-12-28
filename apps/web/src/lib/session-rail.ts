@@ -8,8 +8,35 @@ import { sessionDisplayTitle } from "./session-title";
 
 export const sessionRailStorageKey = "dex-chat-session-rail";
 
-/** The rail width in CSS pixels. The Chat column keeps at least 512px at the fit threshold. */
 export const sessionRailWidth = 320;
+export const sessionRailMinWidth = 280;
+const sessionRailMaxWidth = 480;
+const widthKey = sessionRailStorageKey + "-width";
+
+export function readSessionRailWidth() {
+  try {
+    const saved = Number(globalThis.localStorage?.getItem(widthKey));
+
+    if (saved >= sessionRailMinWidth && saved <= sessionRailMaxWidth) return saved;
+  } catch {
+    // Storage can be blocked in restricted contexts.
+  }
+
+  return sessionRailWidth;
+}
+
+export function writeSessionRailWidth(width: number) {
+  try {
+    globalThis.localStorage?.setItem(widthKey, String(width));
+  } catch {
+    // Keep the in-memory width.
+  }
+}
+
+// Reserve the actual shell gap and 512px for Chat without overwriting the preferred width.
+export function sessionRailLimit(paneWidth: number, gap: number) {
+  return Math.min(sessionRailMaxWidth, Math.floor(paneWidth - gap - 512));
+}
 
 /** The minimum stage width beside the left sidebar that fits the Chat column and the rail together. */
 export const sessionRailMinPaneWidth = 840;

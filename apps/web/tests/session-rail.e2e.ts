@@ -287,6 +287,62 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   await expect(screen.getByRole("dialog", "Search bots and sessions")).toBeVisible();
 });
 
+test("Work resizes from the left edge and remembers its width independently", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1360, height: 940 });
+  await app.open("/b/default");
+  const rail = browser.locator(railSelector);
+  const handle = rail.getByRole("separator", "Resize Work");
+  const left = screen.getByRole("separator", "Resize sidebar", { exact: true });
+
+  const expectWidth = (width: number) =>
+    expect.poll(async () => (await rail.boundingBox())?.width).toBe(width);
+
+  await expectWidth(320);
+  const box = (await rail.boundingBox())!;
+
+  await browser.mouse.move(box.x, box.y + 100);
+  await browser.mouse.down();
+  await browser.mouse.move(box.x - 100, box.y + 100);
+  await browser.mouse.up();
+  await expectWidth(420);
+  await expect(handle).toHaveAttribute("aria-valuenow", "420");
+  await browser.reload();
+  await expectWidth(420);
+  await handle.press("ArrowRight");
+  await expectWidth(400);
+  await handle.press("ArrowLeft");
+  await expectWidth(420);
+  await handle.press("End");
+  await expectWidth(480);
+
+  // The left column can limit the displayed width without replacing the saved choice.
+  await browser.setViewport({ width: 1280, height: 900 });
+  await left.press("End");
+  await expect.poll(async () => (await browser.locator(".dex-main-pane").boundingBox())?.width).toBe(512);
+  await left.press("Home");
+  await expectWidth(480);
+  await handle.press("Home");
+  await expectWidth(280);
+  await handle.press("Enter");
+  await expect(rail).toBeHidden();
+  const expand = screen.getByRole("button", "Expand Work", { exact: true });
+
+  await expect(expand).toBeFocused();
+  await expand.click();
+  await expectWidth(280);
+  await handle.dblclick();
+  await expectWidth(320);
+  await expect.poll(async () => (await browser.locator("#desktop-sidebar").boundingBox())?.width).toBe(180);
+  await browser.setViewport({ width: 390, height: 844 });
+  await expand.click();
+  await expect(screen.getByRole("dialog", "Work")).toBeVisible();
+  await expect(handle).toHaveCount(0);
+});
+
 test("remote desktop temporarily yields the rail and restores it on close", async ({
   app,
   browser,

@@ -32,6 +32,7 @@ import {
   nextSessionRailPreference,
   readSessionRailPreference,
   sessionRailMediaQuery,
+  sessionRailLimit,
   sessionRailMode,
   workLink,
   workView,
@@ -164,7 +165,8 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     () => globalThis.matchMedia?.(sessionRailMediaQuery).matches ?? false,
   );
 
-  const [paneWidth, setPaneWidth] = useState(0);
+  const [{ width: paneWidth, gap }, setPane] = useState({ width: 0, gap: 0 });
+  const railToggle = useRef<HTMLButtonElement>(null);
   // Read the matched path with the Bot params. The pending location can already name another Bot.
   const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
 
@@ -184,7 +186,12 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
     const target = paneRef.current?.parentElement ?? paneRef.current;
 
     if (!target) return;
-    const update = () => setPaneWidth(target.getBoundingClientRect().width);
+
+    const update = () =>
+      setPane({
+        width: target.getBoundingClientRect().width,
+        gap: parseFloat(getComputedStyle(target).columnGap) || 0,
+      });
 
     update();
     const observer = new ResizeObserver(update);
@@ -722,6 +729,7 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
                     aria-label={sessionsShown ? "Collapse Work" : "Expand Work"}
                     title={sessionsShown ? "Collapse Work (⌘⌥B)" : "Expand Work (⌘⌥B)"}
                     aria-expanded={sessionsShown}
+                    ref={railToggle}
                     aria-controls="chat-session-rail"
                     onClick={toggleRail}
                     className="size-8 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground hover:aria-expanded:bg-muted hover:aria-expanded:text-foreground dark:hover:aria-expanded:bg-muted/50"
@@ -769,7 +777,17 @@ function BotPane({ settings, botConfirmed }: { settings: Settings; botConfirmed:
         </div>
       </section>
       {isChat && railLayout ? (
-        <SessionRail {...railProps} open={railOpen} />
+        <SessionRail
+          {...railProps}
+          open={railOpen}
+          resize={{
+            max: sessionRailLimit(paneWidth, gap),
+            onCollapse: () => {
+              railToggle.current?.focus();
+              toggleRail();
+            },
+          }}
+        />
       ) : isChat && !otherRightPanelOpen ? (
         <SideDrawer
           open={railDrawerOpen}

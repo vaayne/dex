@@ -724,7 +724,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
             compact={false}
             resize={{
               width,
-              onCommit: (_compact, nextWidth) => commit("open", nextWidth),
+              onCommit: (nextWidth) => commit("open", nextWidth),
               onCollapse: toggleSidebar,
             }}
             onSearch={shell.openSearch}

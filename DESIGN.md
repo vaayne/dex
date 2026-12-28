@@ -142,7 +142,10 @@ scrolling Bots list. Keep Session navigation out of the left sidebar.
 input, 1024 px or wider, and a main stage beside the left sidebar at least
 840 px wide), show a 320 px right Work sidebar by default beside the inset
 `.dex-main-pane` card, matching the outer left sidebar and macOS vibrancy
-surface. Narrow windows and phones open Work as a right
+surface. Use the same separator on both Web sidebars. Drag the left edge of Work
+to set its width from 280 to 480 px. Keep at least 512 px for Chat. Save each
+width separately and restore it when space permits. Double-click to reset.
+Narrow windows and phones open Work as a right
 slide-over drawer from the symmetric `PanelRight` toggle or `⌘⌥B`. Keep the
 Chat header title static on desktop and tablet (phones keep the two-line
 switcher trigger), with trailing controls ordered `[⋮] [PanelRight]`. The `⋮`
@@ -150,7 +153,7 @@ menu groups concise icon-backed actions (`Wide width` / `Centered width`,
 `Desktop <Runner>`, separator, `Artifacts`, `Automations`, `Bot settings`).
 The Work header contains a Bot filter and a create button. Search matches Tasks and Sessions.
 Keep Main chat in the Bot navigation. Group work by pins, decisions, activity, and recent history.
-Show five recent roots first. Expand by 25 roots per page. Show all search matches. Keep the Bot avatar on each row.
+Show five recent roots first. Show 30 roots on the first expansion, then double the limit. Show all search matches. Keep the Bot avatar on each row.
 Preserve the filter, child expansion, and scroll position across navigation.
 Collapse or expand the rail from `PanelRight` or `⌘⌥B`; a collapse releases
 the full width and the explicit local choice survives reload. A narrow window,

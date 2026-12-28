@@ -55,8 +55,12 @@ state from the Runner list. The user can close the drawer while Dex waits.
 
 ## Session controls
 
-Wide desktop Chat uses a 320 px right Work sidebar beside the inset
-`.dex-main-pane` card, matching the outer left sidebar. It requires
+Wide desktop Chat places Work on the right beside the inset
+`.dex-main-pane` card, matching the outer left sidebar. Work defaults to 320 px.
+The Web sidebars share a window pointer listener and keyboard controls. Work
+stores its own width (280 to 480 px). The layout reserves 512 px for Chat
+without changing the saved width. The native left sidebar stays host-owned.
+Docking Work requires
 `(min-width: 1024px) and (pointer: fine)` and a main stage beside the left
 sidebar at least 840 px wide, measured with `ResizeObserver`. Other Chat layouts
 open Work in a right drawer. The visible panel reads one Owner-scoped page from

@@ -488,6 +488,11 @@ html.dex-thin-shell.dex-mobile .dex-shell {
     container: sidebar / inline-size;
   }
 
+  /* The native macOS window reserves its top eight points for window dragging. */
+  html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-sidebar-resize {
+    top: 8px;
+  }
+
   html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-pane-titlebar,
   html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-session-rail-header {
     height: max(36px, calc(var(--dex-titlebar-height) - var(--dex-shell-inset) * 2));

@@ -16,7 +16,16 @@ import {
 } from "lucide-react";
 import { playHaptic } from "../lib/native-host";
 import { cancelHoverPrefetch, prefetchSession, scheduleHoverPrefetch } from "../lib/prefetch";
-import { workLink, type WorkBot, type WorkRow, type workView } from "../lib/session-rail";
+import {
+  readSessionRailWidth,
+  sessionRailMinWidth,
+  sessionRailWidth,
+  writeSessionRailWidth,
+  workLink,
+  type WorkBot,
+  type WorkRow,
+  type workView,
+} from "../lib/session-rail";
 import { markWorkSeen } from "../api/generated/sdk.gen";
 import { refreshBoardAttention, queryClient } from "../lib/queries";
 import { useShortcutHints } from "../lib/shortcut-hints";
@@ -27,6 +36,7 @@ import { BotAvatar } from "./bot-avatar";
 import { useNewSession } from "./bot-navigation";
 import { Failure, Loading } from "./feedback";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
+import { SidebarResizer } from "./sidebar-resizer";
 import { ShortcutBadge } from "./shortcut-badge";
 import { Button } from "./ui/button";
 import { Input, fieldClass } from "./ui/input";
@@ -37,6 +47,7 @@ import { WorkContext } from "./work-state";
 type SessionRailProps = {
   open: boolean;
   drawer?: boolean;
+  resize?: { max: number; onCollapse: () => void };
   onNavigate?: () => void;
   botId: string;
   bots: WorkBot[];
@@ -51,6 +62,7 @@ type SessionRailProps = {
 export function SessionRail({
   open,
   drawer,
+  resize,
   onNavigate,
   botId,
   bots,
@@ -67,6 +79,8 @@ export function SessionRail({
   const showHints = useShortcutHints();
   const scroller = useRef<HTMLDivElement>(null);
   const fade = useScrollFade(scroller, "bottom", open);
+  const [preferredWidth, setPreferredWidth] = useState(readSessionRailWidth);
+  const width = resize ? Math.min(preferredWidth, resize.max) : undefined;
   const [add, setAdd] = useState(false);
   const [taskForm, setTaskForm] = useState(false);
   const target = bots.find((b) => b.id === (filter.bot || botId));
@@ -233,9 +247,10 @@ export function SessionRail({
       data-testid="session-rail"
       aria-label="Work"
       hidden={!drawer && !open}
+      style={resize ? { width, maxWidth: resize.max } : undefined}
       className={cn(
-        "dex-session-rail flex min-h-0 shrink-0 flex-col overflow-hidden bg-sidebar",
-        drawer ? "w-full flex-1" : "w-80 border-l border-border",
+        "dex-session-rail relative flex min-h-0 shrink-0 flex-col bg-sidebar",
+        drawer ? "w-full flex-1 overflow-hidden" : "border-l border-border",
         !drawer && !open && "hidden",
       )}
     >
@@ -257,7 +272,7 @@ export function SessionRail({
         ) : null}
         <select
           aria-label="Filter work by Bot"
-          className={cn(fieldClass, "h-9 w-auto max-w-28 px-2 text-sm")}
+          className={cn(fieldClass, "h-9 w-auto min-w-0 max-w-28 px-2 text-sm")}
           value={filter.bot}
           onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
         >
@@ -409,6 +424,22 @@ export function SessionRail({
         View all tasks
         <ArrowUpRight className="ml-auto size-4" />
       </Link>
+      {open && resize && width !== undefined ? (
+        <SidebarResizer
+          side="right"
+          label="Resize Work"
+          controls="chat-session-rail"
+          min={sessionRailMinWidth}
+          max={resize.max}
+          defaultWidth={sessionRailWidth}
+          width={width}
+          onCommit={(next) => {
+            setPreferredWidth(next);
+            writeSessionRailWidth(next);
+          }}
+          onCollapse={resize.onCollapse}
+        />
+      ) : null}
     </aside>
   );
 }
