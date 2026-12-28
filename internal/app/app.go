@@ -129,22 +129,23 @@ type Config struct {
 
 // App is a running control process.
 type App struct {
-	chats          *account.Chats
-	dataLock       *os.File
-	db             *sql.DB
-	engine         *engine.Bots
-	pluginHost     *pluginhost.Service
-	envs           *runner.Manager
-	accountRunners *runner.Runners
-	sysops         *sysops.Manager
-	handler        http.Handler
-	bots           *channelRegistry
-	jobs           *scheduler.Scheduler
-	background     *background.Manager
-	cancel         context.CancelFunc
-	wg             sync.WaitGroup
-	deletionMu     sync.Mutex
-	deletionClosed bool
+	chats           *account.Chats
+	dataLock        *os.File
+	db              *sql.DB
+	engine          *engine.Bots
+	pluginHost      *pluginhost.Service
+	envs            *runner.Manager
+	accountRunners  *runner.Runners
+	accountChannels *accountChannelHub
+	sysops          *sysops.Manager
+	handler         http.Handler
+	bots            *channelRegistry
+	jobs            *scheduler.Scheduler
+	background      *background.Manager
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
+	deletionMu      sync.Mutex
+	deletionClosed  bool
 }
 
 // SetDexOARScript overrides the embedded dex-oar bundle script path for tests.
@@ -271,23 +272,19 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			}
 		}
 		chats.SetCLI(machines, accountMCP)
-		// These services read existing configuration while its account runtime is off.
-		channelMu := new(sync.Mutex)
-		channelStatus := func(string) channel.Status { return channel.Status{State: "off"} }
-		telegramSetup := telegram.NewSetup(q, conn, channelMu, cfg.TelegramAPIURL, secrets, nil, channelStatus)
-		feishuSetup := feishu.NewSetup(q, conn, channelMu, cfg.FeishuAPIURL, cfg.FeishuAccountsURL, nil, channelStatus)
-		wechatSetup := wechat.NewSetup(q, conn, channelMu, wechat.Options{}, nil, channelStatus)
-		channelPairing := pairing.New(q, channelMu, telegramSetup, feishuSetup, wechatSetup)
+		channelHub := newAccountChannelHub(runCtx, conn, cfg, sessions, chats, changes, secrets)
 		apiHandler := server.NewWithContext(runCtx, server.Config{
 			AccountDB: conn, AccountChat: chats.For, AccountProviderTransport: cfg.AccountProviderTransport, AccountVault: secrets, Settings: prefs, Tasks: tasks, Sessions: sessions,
 			Automations: automations, Changes: changes, Version: cfg.Version, Events: events, PluginHost: eventHost,
 			Runners: machines, CLIMCP: accountMCP, DataDir: cfg.DataDir, ReleaseBase: cfg.ReleaseBase,
-			Pairing: channelPairing, Feishu: feishuSetup,
+			Pairing: channelHub.pairing, Feishu: channelHub.feishu, Wechat: channelHub.wechat, Telegram: channelHub.telegram,
+			ChannelWebhooks: http.HandlerFunc(channelHub.webhook),
 			SkillCatalogURL: cfg.SkillCatalogURL, McpRegistryURL: cfg.McpRegistryURL,
 		})
 		mux := http.NewServeMux()
 		mux.Handle("/api/", apiHandler)
 		mux.Handle("/hooks/", apiHandler)
+		mux.Handle(pairing.ChannelApprovalPath, apiHandler)
 		mux.Handle("/machine/", apiHandler)
 		mux.Handle("GET /mcp/oauth/start", apiHandler)
 		mux.Handle("GET /mcp/oauth/callback", apiHandler)
@@ -326,7 +323,14 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			machines.Close()
 			return nil, errors.Join(err, eventHost.Close(), conn.Close())
 		}
-		app := &App{dataLock: lock, db: conn, chats: chats, accountRunners: machines, pluginHost: eventHost, jobs: jobs, cancel: cancel, handler: mux}
+		if err := channelHub.restore(); err != nil { //nolint:contextcheck // Channel transports use the app lifetime.
+			cancel()
+			channelHub.close() //nolint:contextcheck // Shutdown joins the app lifetime.
+			jobs.Close()
+			machines.Close()
+			return nil, errors.Join(err, chats.Close(context.WithoutCancel(ctx)), eventHost.Close(), conn.Close())
+		}
+		app := &App{dataLock: lock, db: conn, chats: chats, accountRunners: machines, accountChannels: channelHub, pluginHost: eventHost, jobs: jobs, cancel: cancel, handler: mux}
 		app.wg.Go(func() { sessions.Run(runCtx) })
 		jobs.Start(runCtx)
 		return app, nil
@@ -890,6 +894,7 @@ func (a *App) Cancel() { a.cancel() }
 func (a *App) Close() error {
 	if a.chats != nil {
 		a.Cancel()
+		a.accountChannels.close()
 		a.accountRunners.Close()
 		a.jobs.Close()
 		a.wg.Wait()

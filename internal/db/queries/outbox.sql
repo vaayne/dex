@@ -71,6 +71,8 @@ JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending'
   AND o.bot_id = @bot_id AND o.channel = @channel AND o.deliver_after <= @now
+  AND (sqlc.narg(account_user) IS NULL OR c.user_id = sqlc.narg(account_user)
+       AND EXISTS (SELECT 1 FROM account_channel_inputs a WHERE a.submission_id = src.id AND a.runtime_id = sqlc.narg(runtime_id)))
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
@@ -78,7 +80,7 @@ WHERE o.status = 'pending'
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
-            AND pc.bot_id = o.bot_id
+            AND pc.bot_id = o.bot_id AND pc.user_id = c.user_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
                 WHERE prior.source_submission_id = p.id

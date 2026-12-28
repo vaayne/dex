@@ -431,5 +431,8 @@ func (s *SetupService) checkTelegramAccount(ctx context.Context, botID, account 
 	if err != nil {
 		return err
 	}
+	if db.ChannelWorkspaceGrant(ctx) != "" {
+		return ErrCredentialInUse
+	}
 	return fmt.Errorf("%w: telegram is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
 }

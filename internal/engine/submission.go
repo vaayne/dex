@@ -250,6 +250,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 		automation := input.Kind == "message" && input.Origin == "automation" &&
 			input.ChatGrant != "" && input.BeforeAdmission != nil
 		event := input.Kind == "message" && input.Origin == "event" && input.ChatGrant != "" && input.BeforeAdmission != nil
+		channel := input.Kind == "message" && input.AccountChannel && input.ChatGrant != "" && input.BeforeAdmission != nil
 		if input.CLI {
 			if !webMessage || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
 				input.ChatGrant == "" || input.RunnerID == "" || input.RunnerID == runner.LocalID ||
@@ -261,7 +262,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			}
 			return "", a.Catalog.ModelReady(input.Model.Provider)
 		}
-		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !automation && !event) {
+		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !automation && !event && !channel) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {

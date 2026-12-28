@@ -20,29 +20,19 @@ const (
 )
 
 func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Duration, error) {
-	commands, err := m.q.ListChannelCommands(ctx, m.botID)
-	if err != nil {
-		return 0, err
+	params := sqlc.ListPendingOutboxMessagesParams{
+		BotID: m.botID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
 	}
-	for _, c := range commands {
-		if strings.HasPrefix(c.Peer, name+":") {
-			if err := m.CompleteCommand(ctx, c.SourceKey); err != nil {
-				return 0, err
-			}
-		}
-	}
-	acks, err := m.q.ListChannelCommandReplies(ctx, sqlc.ListChannelCommandRepliesParams{BotID: m.botID, Prefix: sql.NullString{String: name + ":", Valid: true}})
-	if err != nil {
-		return 0, err
-	}
-	for _, r := range acks {
-		if err := m.queueCommandReply(ctx, rt.bot, r); err != nil {
+	if m.account == nil {
+		if err := m.flushCommands(ctx, name, rt); err != nil {
 			return 0, err
 		}
+	} else {
+		params.BotID = m.account.Bot
+		params.AccountUser = sql.NullString{String: m.account.User, Valid: true}
+		params.RuntimeID = sql.NullString{String: m.botID, Valid: true}
 	}
-	replies, err := m.q.ListPendingOutboxMessages(ctx, sqlc.ListPendingOutboxMessagesParams{
-		BotID: m.botID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
-	})
+	replies, err := m.q.ListPendingOutboxMessages(ctx, params)
 	if err != nil {
 		return 0, err
 	}
@@ -152,6 +142,30 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 	return nextWake, nil
 }
 
+func (m *Manager) flushCommands(ctx context.Context, name string, rt *runtime) error {
+	commands, err := m.q.ListChannelCommands(ctx, m.botID)
+	if err != nil {
+		return err
+	}
+	for _, c := range commands {
+		if strings.HasPrefix(c.Peer, name+":") {
+			if err := m.CompleteCommand(ctx, c.SourceKey); err != nil {
+				return err
+			}
+		}
+	}
+	acks, err := m.q.ListChannelCommandReplies(ctx, sqlc.ListChannelCommandRepliesParams{BotID: m.botID, Prefix: sql.NullString{String: name + ":", Valid: true}})
+	if err != nil {
+		return err
+	}
+	for _, r := range acks {
+		if err := m.queueCommandReply(ctx, rt.bot, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func unconfirmed(err error) error {
 	if err == nil {
 		return errors.New("platform did not confirm one message")
@@ -164,12 +178,15 @@ func (m *Manager) recordSendError(ctx context.Context, r sqlc.ListPendingOutboxM
 	if flood, ok := errors.AsType[*channel.RetryError](err); ok {
 		delay = max(delay, flood.After)
 	}
-	if r.Kind == "feedback" {
-		// A platform error can quote the private draft.
-		if errors.Is(err, channel.ErrPermanent) {
+	if r.Kind == "feedback" || m.account != nil {
+		// A platform error can quote private configuration or content.
+		switch {
+		case errors.Is(err, channel.ErrPermanent):
 			err = channel.ErrPermanent
-		} else {
+		case r.Kind == "feedback":
 			err = errors.New("feedback reply delivery failed")
+		default:
+			err = errors.New("channel reply delivery failed")
 		}
 	}
 	now := m.now()

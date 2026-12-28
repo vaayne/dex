@@ -15,6 +15,7 @@ import (
 
 	"github.com/vaayne/dex/internal/artifact"
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/privatepath"
@@ -116,6 +117,9 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			}
 			if events != nil {
 				ext = append(ext, events.AccountEventExtension(runtime))
+			}
+			if integrations != nil && integrations.channels != nil {
+				ext = append(ext, pairing.ChannelExtensions(runtime, c.accountChannelTools(integrations.channels))...)
 			}
 			return ext
 		},
@@ -381,6 +385,7 @@ func (c *Chat) Send(ctx context.Context, bot, requestID, text string, model engi
 
 type chatIntegrations struct {
 	vault        *vault.Store
+	channels     *pairing.Service
 	mcpTransport http.RoundTripper
 }
 
@@ -417,6 +422,9 @@ func (c *Chats) SetEventTools(events *session.Service) { c.events = events }
 func (c *Chats) SetIntegrationVault(store *vault.Store, transport http.RoundTripper) {
 	c.integrations = &chatIntegrations{vault: store, mcpTransport: transport}
 }
+
+// SetChannelTools supplies private channel tools before an account runtime opens.
+func (c *Chats) SetChannelTools(channels *pairing.Service) { c.integrations.channels = channels }
 
 // SetArtifactChanges supplies account Artifact notifications before the first engine opens.
 func (c *Chats) SetArtifactChanges(changes *change.Broker) { c.changes = changes }

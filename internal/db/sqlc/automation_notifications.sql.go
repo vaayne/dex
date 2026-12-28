@@ -185,3 +185,28 @@ func (q *Queries) SetPrimaryNotificationTarget(ctx context.Context, arg SetPrima
 	}
 	return result.RowsAffected()
 }
+
+const setWorkspaceNotificationTarget = `-- name: SetWorkspaceNotificationTarget :exec
+UPDATE bot_workspaces SET primary_notification_target = ? WHERE runtime_id = ?
+`
+
+type SetWorkspaceNotificationTargetParams struct {
+	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
+	RuntimeID                 string         `json:"runtime_id"`
+}
+
+func (q *Queries) SetWorkspaceNotificationTarget(ctx context.Context, arg SetWorkspaceNotificationTargetParams) error {
+	_, err := q.db.ExecContext(ctx, setWorkspaceNotificationTarget, arg.PrimaryNotificationTarget, arg.RuntimeID)
+	return err
+}
+
+const workspaceNotificationTarget = `-- name: WorkspaceNotificationTarget :one
+SELECT primary_notification_target FROM bot_workspaces WHERE runtime_id = ?
+`
+
+func (q *Queries) WorkspaceNotificationTarget(ctx context.Context, runtimeID string) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, workspaceNotificationTarget, runtimeID)
+	var primary_notification_target sql.NullString
+	err := row.Scan(&primary_notification_target)
+	return primary_notification_target, err
+}

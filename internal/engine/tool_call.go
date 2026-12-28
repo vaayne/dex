@@ -59,6 +59,11 @@ func (c ToolCall) Context(ctx context.Context) (TaskContext, error) {
 	return toolCall(ctx, c.api, c.botID)
 }
 
+// AccountContext returns the persisted grant and model of the invoking input.
+func (c ToolCall) AccountContext(ctx context.Context) (TaskContext, error) {
+	return accountToolContext(ctx, c.api, c.botID, true)
+}
+
 func (c ToolCall) TurnEnding(ctx context.Context, name string) (TaskContext, error) {
 	return turnEndingCall(ctx, c.api, c.botID, name)
 }

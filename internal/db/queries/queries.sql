@@ -157,7 +157,8 @@ SELECT
     s.admitted_at,
     s.session_id,
     c.bot_id,
-    c.channel_key
+    c.channel_key,
+    EXISTS (SELECT 1 FROM account_channel_inputs i WHERE i.submission_id = s.id) AS account_channel
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)

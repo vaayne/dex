@@ -102,7 +102,9 @@ func (q *Queries) CreateFeedbackCommand(ctx context.Context, arg CreateFeedbackC
 }
 
 const feishuCredentialOwner = `-- name: FeishuCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN feishu_settings s ON s.bot_id = a.id WHERE s.app_id = ?
+SELECT s.bot_id AS id, b.name FROM feishu_settings s
+JOIN bot_workspaces w ON w.runtime_id = s.bot_id JOIN bots b ON b.id = w.bot_id
+WHERE s.app_id = ?
 `
 
 type FeishuCredentialOwnerRow struct {
@@ -349,9 +351,10 @@ func (q *Queries) SaveChannelCommandAnswer(ctx context.Context, arg SaveChannelC
 }
 
 const telegramCredentialOwner = `-- name: TelegramCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN telegram_settings s ON s.bot_id = a.id
+SELECT s.bot_id AS id, b.name FROM telegram_settings s
+JOIN bot_workspaces w ON w.runtime_id = s.bot_id JOIN bots b ON b.id = w.bot_id
 WHERE substr(s.token, 1, instr(s.token, ':') - 1) = ?1 AND s.bot_id != ?2
-ORDER BY a.id LIMIT 1
+ORDER BY s.bot_id LIMIT 1
 `
 
 type TelegramCredentialOwnerParams struct {
@@ -372,7 +375,9 @@ func (q *Queries) TelegramCredentialOwner(ctx context.Context, arg TelegramCrede
 }
 
 const wechatCredentialOwner = `-- name: WechatCredentialOwner :one
-SELECT a.id, a.name FROM bots a JOIN wechat_settings s ON s.bot_id = a.id WHERE s.wechat_bot_id = ?
+SELECT s.bot_id AS id, b.name FROM wechat_settings s
+JOIN bot_workspaces w ON w.runtime_id = s.bot_id JOIN bots b ON b.id = w.bot_id
+WHERE s.wechat_bot_id = ?
 `
 
 type WechatCredentialOwnerRow struct {

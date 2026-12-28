@@ -14,6 +14,7 @@ import (
 	"github.com/vaayne/dex/internal/channel"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 var (
@@ -32,6 +33,7 @@ type Wechat struct {
 
 type loginSession struct {
 	id        string
+	grant     string
 	login     *qrLogin
 	confirmed LoginView
 }
@@ -39,6 +41,7 @@ type loginSession struct {
 // SetupService owns saved settings and in-flight QR logins for WeChat.
 // The app shares mu with the channel coordinator. Locked methods require that lock.
 type SetupService struct {
+	vault    *vault.Store
 	q        *sqlc.Queries
 	db       *sql.DB
 	mu       *sync.Mutex
@@ -54,6 +57,9 @@ func NewSetup(q *sqlc.Queries, conn *sql.DB, mu *sync.Mutex, options Options, on
 }
 
 // Config returns the saved account, or nil when WeChat is off.
+// ConfigureAccountVault connects the control Vault before the service starts.
+func (s *SetupService) ConfigureAccountVault(store *vault.Store) { s.vault = store }
+
 func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error) {
 	row, err := s.q.GetWechatSettings(ctx, botID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -62,7 +68,11 @@ func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error
 	if err != nil {
 		return nil, err
 	}
-	cfg := &Config{Token: row.Token, BaseURL: row.BaseUrl, BotID: row.WechatBotID, Owner: row.Owner}
+	token, err := s.vault.ResolveChannelCredential(ctx, vault.ChannelCredentialName(botID, "wechat", "token"), row.Token)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &Config{Token: token, BaseURL: row.BaseUrl, BotID: row.WechatBotID, Owner: row.Owner}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -110,7 +120,7 @@ func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sh
 
 // Begin replaces a temporary QR session. No credential is stored yet.
 func (s *SetupService) Begin(ctx context.Context, botID string) (LoginView, error) {
-	session := &loginSession{id: uuid.NewV7().String()}
+	session := &loginSession{id: uuid.NewV7().String(), grant: db.ChannelWorkspaceGrant(ctx)}
 	s.mu.Lock()
 	s.sessions[botID] = session
 	s.mu.Unlock()
@@ -123,7 +133,7 @@ func (s *SetupService) Begin(ctx context.Context, botID string) (LoginView, erro
 	if s.sessions[botID] != session {
 		return view, fmt.Errorf("%w: WeChat login was replaced", ErrInvalid)
 	}
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if err := db.RequireActiveChannel(ctx, s.q, botID); err != nil {
 		return view, err
 	}
 	session.login = login
@@ -137,12 +147,15 @@ func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginV
 	}
 	s.mu.Lock()
 	session := s.sessions[botID]
-	if session == nil || id != session.id {
+	if session == nil || id != session.id || session.grant != db.ChannelWorkspaceGrant(ctx) {
 		s.mu.Unlock()
+		if db.ChannelWorkspaceGrant(ctx) != "" {
+			return LoginView{}, sql.ErrNoRows
+		}
 		return LoginView{}, fmt.Errorf("%w: start a new WeChat login", ErrInvalid)
 	}
 	if session.confirmed.ID != "" {
-		view, err := session.confirmed, db.RequireBotExists(ctx, s.q, botID)
+		view, err := session.confirmed, db.RequireActiveChannel(ctx, s.q, botID)
 		s.mu.Unlock()
 		return view, err
 	}
@@ -164,7 +177,7 @@ func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginV
 	if err != nil {
 		return view, err
 	}
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if err := db.RequireActiveChannel(ctx, s.q, botID); err != nil {
 		return view, err
 	}
 	if login.candidate == nil {
@@ -192,15 +205,28 @@ func (s *SetupService) activateLocked(ctx context.Context, botID string, cfg *Co
 			return err
 		}
 		if err == nil && owner.ID != botID {
+			if db.ChannelWorkspaceGrant(ctx) != "" {
+				return ErrCredentialInUse
+			}
 			return fmt.Errorf("%w: wechat is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
 		}
-		if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: botID, Token: cfg.Token, BaseUrl: cfg.BaseURL, WechatBotID: cfg.BotID, Owner: cfg.Owner}); err != nil {
+		token := cfg.Token
+		if s.vault != nil {
+			token, err = s.vault.SaveChannelCredential(ctx, q, vault.ChannelCredentialName(botID, "wechat", "token"), token)
+			if err != nil {
+				return err
+			}
+		}
+		if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: botID, Token: token, BaseUrl: cfg.BaseURL, WechatBotID: cfg.BotID, Owner: cfg.Owner}); err != nil {
 			return err
 		}
 		if _, err := q.EnsureWechatRuntime(ctx, sqlc.EnsureWechatRuntimeParams{BotID: cfg.BotID, Owner: cfg.Owner}); err != nil {
 			return err
 		}
-		return q.SetWechatPause(ctx, sqlc.SetWechatPauseParams{BotID: cfg.BotID, Owner: cfg.Owner, PauseUntil: 0})
+		if err := q.SetWechatPause(ctx, sqlc.SetWechatPauseParams{BotID: cfg.BotID, Owner: cfg.Owner, PauseUntil: 0}); err != nil {
+			return err
+		}
+		return db.SaveChannelBinding(ctx, q, botID, "wechat")
 	}); err != nil {
 		if previous != nil && db.CanStartChannel(ctx, s.q, botID) {
 			s.onChange(botID, previous)
@@ -229,7 +255,13 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 	}
 	s.onChange(botID, nil)
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		return q.DeleteWechatSettings(ctx, botID)
+		if err := q.DeleteWechatSettings(ctx, botID); err != nil {
+			return err
+		}
+		if err := db.DeleteChannelBinding(ctx, q, botID, "wechat"); err != nil {
+			return err
+		}
+		return vault.DeleteCredentials(ctx, q, vault.ChannelCredentialName(botID, "wechat", "token"))
 	}); err != nil {
 		if previous != nil && db.CanStartChannel(ctx, s.q, botID) {
 			s.onChange(botID, previous)

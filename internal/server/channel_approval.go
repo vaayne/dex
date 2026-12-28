@@ -53,6 +53,14 @@ func (h *handler) channelApproval(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	user := ""
+	if h.AccountDB != nil {
+		user = accountID(r.Context())
+		if user == "" || h.Pairing == nil {
+			deny(http.StatusForbidden, "Channel approval is unavailable.")
+			return
+		}
+	}
 	id := r.PathValue("id")
 	var review *pairing.ChannelApproval
 	if r.Method == http.MethodPost {
@@ -60,12 +68,16 @@ func (h *handler) channelApproval(w http.ResponseWriter, r *http.Request) {
 			deny(http.StatusBadRequest, "Use the confirmation button on the review page.")
 			return
 		}
-		if err := h.Pairing.ConfirmChannelChange(r.Context(), id); err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
+		if err := h.Pairing.ConfirmChannelChangeFor(r.Context(), id, user); err != nil {
+			status := http.StatusConflict
+			if user != "" {
+				status = http.StatusNotFound
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 	} else {
-		p, err := h.Pairing.ChannelApproval(id)
+		p, err := h.Pairing.ChannelApprovalFor(id, user)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return

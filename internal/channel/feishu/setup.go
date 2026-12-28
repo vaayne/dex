@@ -17,6 +17,7 @@ import (
 	"github.com/vaayne/dex/internal/channel"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 var (
@@ -47,13 +48,14 @@ type Setup struct {
 }
 
 type registrationSession struct {
-	id, device, brand string
-	expires, next     time.Time
+	id, device, brand, grant string
+	expires, next            time.Time
 }
 
 // SetupService owns saved settings and in-flight registrations for Feishu and Lark.
 // The app shares mu with the channel coordinator. Locked methods require that lock.
 type SetupService struct {
+	vault     *vault.Store
 	q         *sqlc.Queries
 	db        *sql.DB
 	mu        *sync.Mutex
@@ -69,6 +71,9 @@ func NewSetup(q *sqlc.Queries, conn *sql.DB, mu *sync.Mutex, apiURL, accountsURL
 	return &SetupService{q: q, db: conn, mu: mu, apiURL: apiURL, registrar: Registrar{AccountsURL: accountsURL}, onChange: onChange, status: status, sessions: make(map[string]*registrationSession)}
 }
 
+// ConfigureAccountVault connects the control Vault before the service starts.
+func (s *SetupService) ConfigureAccountVault(store *vault.Store) { s.vault = store }
+
 // Config returns the saved credentials, or nil when off.
 func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error) {
 	row, err := s.q.GetFeishuSettings(ctx, botID)
@@ -82,8 +87,20 @@ func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error
 	if row.Reactions.Valid {
 		reactions = new(row.Reactions.Int64 == 1)
 	}
-	return &Config{Reactions: reactions, AppID: row.AppID, AppSecret: row.AppSecret, Brand: row.Brand, OwnerID: row.OwnerID, APIURL: s.apiURL,
-		Webhook: WebhookConfig{VerificationToken: row.VerificationToken, EncryptKey: row.EncryptKey}}, nil
+	secret, err := s.vault.ResolveChannelCredential(ctx, vault.ChannelCredentialName(botID, "feishu", "app-secret"), row.AppSecret)
+	if err != nil {
+		return nil, err
+	}
+	token, err := s.vault.ResolveChannelCredential(ctx, vault.ChannelCredentialName(botID, "feishu", "verification-token"), row.VerificationToken)
+	if err != nil {
+		return nil, err
+	}
+	key, err := s.vault.ResolveChannelCredential(ctx, vault.ChannelCredentialName(botID, "feishu", "encrypt-key"), row.EncryptKey)
+	if err != nil {
+		return nil, err
+	}
+	return &Config{Reactions: reactions, AppID: row.AppID, AppSecret: secret, Brand: row.Brand, OwnerID: row.OwnerID, APIURL: s.apiURL,
+		Webhook: WebhookConfig{VerificationToken: token, EncryptKey: key}}, nil
 }
 
 // View returns the saved public configuration.
@@ -213,9 +230,26 @@ func (s *SetupService) save(ctx context.Context, botID string, cfg Config, pairi
 			return err
 		}
 		if err == nil && owner.ID != botID {
+			if db.ChannelWorkspaceGrant(ctx) != "" {
+				return ErrCredentialInUse
+			}
 			return fmt.Errorf("%w: feishu is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
 		}
-		return q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{Reactions: reactions, BotID: botID, AppID: cfg.AppID, AppSecret: cfg.AppSecret, Brand: cfg.Brand, OwnerID: cfg.OwnerID, PairingCode: pairing, PairingExpiresAt: time.Now().Add(10 * time.Minute).UnixMilli(), VerificationToken: cfg.Webhook.VerificationToken, EncryptKey: cfg.Webhook.EncryptKey})
+		if s.vault != nil {
+			if cfg.AppSecret, err = s.vault.SaveChannelCredential(ctx, q, vault.ChannelCredentialName(botID, "feishu", "app-secret"), cfg.AppSecret); err != nil {
+				return err
+			}
+			if cfg.Webhook.VerificationToken, err = s.vault.SaveChannelCredential(ctx, q, vault.ChannelCredentialName(botID, "feishu", "verification-token"), cfg.Webhook.VerificationToken); err != nil {
+				return err
+			}
+			if cfg.Webhook.EncryptKey, err = s.vault.SaveChannelCredential(ctx, q, vault.ChannelCredentialName(botID, "feishu", "encrypt-key"), cfg.Webhook.EncryptKey); err != nil {
+				return err
+			}
+		}
+		if err := q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{Reactions: reactions, BotID: botID, AppID: cfg.AppID, AppSecret: cfg.AppSecret, Brand: cfg.Brand, OwnerID: cfg.OwnerID, PairingCode: pairing, PairingExpiresAt: time.Now().Add(10 * time.Minute).UnixMilli(), VerificationToken: cfg.Webhook.VerificationToken, EncryptKey: cfg.Webhook.EncryptKey}); err != nil {
+			return err
+		}
+		return db.SaveChannelBinding(ctx, q, botID, "feishu")
 	})
 }
 
@@ -268,7 +302,14 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 	}
 	s.onChange(botID, nil)
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		return q.DeleteFeishuSettings(ctx, botID)
+		if err := q.DeleteFeishuSettings(ctx, botID); err != nil {
+			return err
+		}
+		if err := db.DeleteChannelBinding(ctx, q, botID, "feishu"); err != nil {
+			return err
+		}
+		return vault.DeleteCredentials(ctx, q, vault.ChannelCredentialName(botID, "feishu", "app-secret"),
+			vault.ChannelCredentialName(botID, "feishu", "verification-token"), vault.ChannelCredentialName(botID, "feishu", "encrypt-key"))
 	}); err != nil {
 		if saved != nil && db.CanStartChannel(ctx, s.q, botID) {
 			s.onChange(botID, saved)
@@ -309,7 +350,7 @@ func (s *SetupService) Begin(ctx context.Context, botID, brand string) (Setup, e
 	if !validBrand(brand) {
 		return Setup{}, fmt.Errorf("%w: choose Feishu or Lark", ErrInvalid)
 	}
-	session := &registrationSession{id: uuid.NewV7().String(), brand: brand}
+	session := &registrationSession{id: uuid.NewV7().String(), brand: brand, grant: db.ChannelWorkspaceGrant(ctx)}
 	s.mu.Lock()
 	s.sessions[botID] = session
 	s.mu.Unlock()
@@ -322,7 +363,7 @@ func (s *SetupService) Begin(ctx context.Context, botID, brand string) (Setup, e
 	if s.sessions[botID] != session {
 		return Setup{}, fmt.Errorf("%w: registration was replaced or canceled", ErrInvalid)
 	}
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if err := db.RequireActiveChannel(ctx, s.q, botID); err != nil {
 		return Setup{}, err
 	}
 	now := time.Now()
@@ -336,8 +377,11 @@ func (s *SetupService) Begin(ctx context.Context, botID, brand string) (Setup, e
 func (s *SetupService) Poll(ctx context.Context, botID, id string) (Setup, error) {
 	s.mu.Lock()
 	session := s.sessions[botID]
-	if session == nil || id != session.id || time.Now().After(session.expires) {
+	if session == nil || id != session.id || session.grant != db.ChannelWorkspaceGrant(ctx) || time.Now().After(session.expires) {
 		s.mu.Unlock()
+		if db.ChannelWorkspaceGrant(ctx) != "" {
+			return Setup{}, sql.ErrNoRows
+		}
 		return Setup{}, fmt.Errorf("%w: registration expired; create a new QR code", ErrInvalid)
 	}
 	if time.Now().Before(session.next) {
@@ -357,7 +401,7 @@ func (s *SetupService) Poll(ctx context.Context, botID, id string) (Setup, error
 	if err != nil {
 		return Setup{}, err
 	}
-	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+	if err := db.RequireActiveChannel(ctx, s.q, botID); err != nil {
 		return Setup{}, err
 	}
 	if data.Error != "" {

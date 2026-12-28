@@ -160,7 +160,11 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			}
 		}
 	}
-	if (!result.automation || s.accountAutomation == nil) && (sub.Source != db.SourceEvent || s.accountEvents == nil) {
+	if sub.Source == db.SourceUser && isChannelOrigin(sub.Origin) && s.accountChannels != nil {
+		if result.outboxPeer, err = s.queueAccountChannelReply(ctx, q, conv, sub, event, now); err != nil {
+			return settlement{}, err
+		}
+	} else if (!result.automation || s.accountAutomation == nil) && (sub.Source != db.SourceEvent || s.accountEvents == nil) {
 		if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
 			return settlement{}, err
 		}

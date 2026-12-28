@@ -1,0 +1,203 @@
+package session
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/notify"
+)
+
+// AccountChannelExecution binds channel receipts and replies to their initiating account.
+type AccountChannelExecution struct {
+	Check  func(context.Context, *sqlc.Queries, sqlc.Session, string, string, ChannelContext, string) error
+	Submit func(context.Context, sqlc.Session, engine.Input, string) (*engine.Submission, error)
+	Denied error
+}
+
+func (s *Service) ConfigureAccountChannels(execution AccountChannelExecution) {
+	s.accountChannels = &execution
+}
+
+func (s *Service) AcceptAccountChannelMessage(ctx context.Context, user, bot, runtime, peer, source, grant string, message Message) error {
+	if s.accountChannels == nil || source == "" || message.ChannelContext.AccountID == "" || !isChannelOrigin(peer) ||
+		len(message.Attachments) > 10 || (strings.TrimSpace(message.Content) == "" && len(message.Attachments) == 0) {
+		return ErrChannelUnauthorized
+	}
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	identity := sqlc.Session{UserID: user, BotID: bot}
+	if err := s.accountChannels.Check(ctx, q, identity, runtime, peer, message.ChannelContext, grant); err != nil {
+		return err
+	}
+	if id, err := SubmissionSourceIn(ctx, q, user, source); err != nil || id != "" {
+		return err
+	}
+	now := s.now().UnixMilli()
+	conv, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: bot, UserID: user, ChannelKey: MainKey, CreatedAt: now})
+	if err != nil {
+		return err
+	}
+	files, err := json.Marshal(message.Attachments)
+	if err != nil {
+		return err
+	}
+	actor, err := json.Marshal(message.ChannelContext)
+	if err != nil {
+		return err
+	}
+	id := uuid.NewV7().String()
+	received := ChannelReceiptAt(ctx)
+	if received <= 0 || received > now {
+		received = now
+	}
+	if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+		ID: id, SessionID: conv.ID, Content: message.Content, Attachments: string(files), Origin: peer,
+		SourceKey: sql.NullString{String: source, Valid: true}, Source: db.SourceUser, ChannelContext: string(actor),
+		CreatedAt: now, ReceivedAt: received,
+	}); err != nil {
+		return err
+	}
+	if err := q.SaveAccountChannelInput(ctx, sqlc.SaveAccountChannelInputParams{SubmissionID: id, RuntimeID: runtime, AccountGrant: grant}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.WakeSession(conv.ID)
+	return nil
+}
+
+func (s *Service) accountChannelGrant(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id string) (string, error) {
+	binding, err := q.AccountChannelInput(ctx, sqlc.AccountChannelInputParams{ID: id, SessionID: conv.ID, UserID: conv.UserID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", s.accountChannels.Denied
+	}
+	if err != nil {
+		return "", err
+	}
+	sub, err := q.GetSubmission(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	var actor ChannelContext
+	if err := json.Unmarshal([]byte(sub.ChannelContext), &actor); err != nil {
+		return "", err
+	}
+	return binding.AccountGrant, s.accountChannels.Check(ctx, q, conv, binding.RuntimeID, sub.Origin, actor, binding.AccountGrant)
+}
+
+func (s *Service) admitAccountChannel(parent context.Context, pending sqlc.ListPendingSubmissionsRow) error {
+	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+	defer cancel()
+	sub, err := pendingInput(ctx, s.q, pending.ID)
+	if errors.Is(err, errInputSettled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	conv, err := s.q.GetSession(ctx, sub.SessionID)
+	if err != nil {
+		return err
+	}
+	if conv.AbortPending != 0 {
+		return errStopPending
+	}
+	grant, err := s.accountChannelGrant(ctx, s.q, conv, sub.ID)
+	if err != nil {
+		return s.accountTaskAdmissionError(parent, sub.ID, err)
+	}
+	input := engine.Input{
+		RequestID: sub.ID, Content: sub.Content, Kind: "message", Origin: sub.Origin, AccountChannel: true,
+		Source: "dex:" + conv.BotID + "/channel", WhenBusy: sub.WhenBusy,
+		BeforeAdmission: func(ctx context.Context) error {
+			if _, err := s.accountChannelGrant(ctx, s.q, conv, sub.ID); err != nil {
+				return err
+			}
+			return checkAdmission(ctx, s.q, sub.ID)
+		},
+	}
+	if err := json.Unmarshal([]byte(sub.Attachments), &input.Attachments); err != nil {
+		return err
+	}
+	native, err := s.accountChannels.Submit(ctx, conv, input, grant)
+	if err != nil {
+		return s.accountTaskAdmissionError(parent, sub.ID, err)
+	}
+	if err := s.markAdmitted(ctx, sub.ID); err != nil {
+		return err
+	}
+	s.signal(conv.ID)
+	s.waitForNative(conv.ID, sub.ID, native)
+	return nil
+}
+
+func (s *Service) queueAccountChannelReply(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sub sqlc.Submission, outcome engine.Outcome, now int64) (string, error) {
+	if outcome.Status != "done" || strings.TrimSpace(outcome.Answer) == "" {
+		return "", nil
+	}
+	if _, err := s.accountChannelGrant(ctx, q, conv, sub.ID); errors.Is(err, s.accountChannels.Denied) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	delivered, err := notify.EnqueueInTx(ctx, q, notify.Message{
+		ID: sub.ID, EventID: "reply:" + sub.ID, BotID: conv.BotID, SessionID: conv.ID,
+		Kind: "reply", SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
+		Peer: sub.Origin, ChannelContext: sub.ChannelContext, Body: outcome.Answer, Now: time.UnixMilli(now),
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: delivered.ID}); err != nil {
+		return "", err
+	}
+	return sub.Origin, nil
+}
+
+// CanSendAccountChannelReply checks the source grant and pairing in the outbox writer.
+func (s *Service) CanSendAccountChannelReply(ctx context.Context, runtime, id string) (bool, error) {
+	if s.accountChannels == nil {
+		return false, ErrChannelUnauthorized
+	}
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	row, err := q.GetOutboxMessage(ctx, id)
+	if err != nil || row.Status != "pending" || !row.SourceSubmissionID.Valid {
+		return false, err
+	}
+	conv, err := q.GetSession(ctx, row.SessionID)
+	if err != nil {
+		return false, err
+	}
+	binding, err := q.AccountChannelInput(ctx, sqlc.AccountChannelInputParams{ID: row.SourceSubmissionID.String, SessionID: conv.ID, UserID: conv.UserID})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && binding.RuntimeID != runtime {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := s.accountChannelGrant(ctx, q, conv, row.SourceSubmissionID.String); errors.Is(err, s.accountChannels.Denied) {
+		if err := q.FailOutboxMessage(ctx, sqlc.FailOutboxMessageParams{ID: id, Reason: s.accountChannels.Denied.Error()}); err != nil {
+			return false, err
+		}
+		return false, tx.Commit()
+	} else if err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}

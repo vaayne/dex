@@ -7,7 +7,6 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
-	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
@@ -50,11 +49,7 @@ func (h *accountHandler) GetNotificationTargets(ctx context.Context, req api.Get
 	if err != nil {
 		return nil, err
 	}
-	if runtime != req.BotId {
-		// Personal channel setup is required to create destinations in this workspace.
-		return api.GetNotificationTargets200JSONResponse{Targets: []pairing.NotificationTarget{}}, nil
-	}
-	targets, err := h.Pairing.NotificationTargets(ctx, runtime)
+	targets, err := h.Pairing.WorkspaceNotificationTargets(ctx, req.BotId, runtime)
 	if err != nil {
 		return nil, err
 	}
@@ -71,20 +66,19 @@ func (h *accountHandler) SetPrimaryNotificationTarget(ctx context.Context, req a
 		if err != nil {
 			return err
 		}
-		if runtime != req.BotId {
-			// A shared Bot's default belongs to its owner.
-			if targetID != "" {
-				return bot.ErrNotFound
-			}
-			return nil
-		}
 		if targetID != "" {
 			if _, err := q.GetConfiguredChannelAddress(ctx, sqlc.GetConfiguredChannelAddressParams{ID: targetID, BotID: runtime}); err != nil {
 				return err
 			}
 		}
+		primary := sql.NullString{String: targetID, Valid: targetID != ""}
+		if runtime != req.BotId {
+			return q.SetWorkspaceNotificationTarget(ctx, sqlc.SetWorkspaceNotificationTargetParams{
+				RuntimeID: runtime, PrimaryNotificationTarget: primary,
+			})
+		}
 		_, err = q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{
-			ID: runtime, PrimaryNotificationTarget: sql.NullString{String: targetID, Valid: targetID != ""},
+			ID: runtime, PrimaryNotificationTarget: primary,
 		})
 		return err
 	})
@@ -92,4 +86,118 @@ func (h *accountHandler) SetPrimaryNotificationTarget(ctx context.Context, req a
 		return nil, err
 	}
 	return api.SetPrimaryNotificationTarget200JSONResponse(ok), nil
+}
+
+// channelSettingsContext scopes one platform operation to the signed-in workspace.
+func (h *accountHandler) channelSettingsContext(ctx context.Context, bot string) (context.Context, error) {
+	runtime, err := h.channelWorkspace(ctx, bot)
+	if err != nil {
+		return ctx, err
+	}
+	ctx, err = db.WithChannelWorkspace(ctx, sqlc.New(h.AccountDB), accountID(ctx), runtime)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, botKey{}, runtime), nil
+}
+
+func (h *accountHandler) SetTelegram(ctx context.Context, req api.SetTelegramRequestObject) (api.SetTelegramResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return h.handler.SetTelegram(ctx, req)
+}
+
+func (h *accountHandler) DeleteTelegram(ctx context.Context, req api.DeleteTelegramRequestObject) (api.DeleteTelegramResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	config, err := h.Telegram.Config(ctx, botID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if config == nil {
+		return nil, bot.ErrNotFound
+	}
+	return h.handler.DeleteTelegram(ctx, req)
+}
+
+func (h *accountHandler) CreateTelegramPairing(ctx context.Context, req api.CreateTelegramPairingRequestObject) (api.CreateTelegramPairingResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return h.handler.CreateTelegramPairing(ctx, req)
+}
+
+func (h *accountHandler) SetFeishu(ctx context.Context, req api.SetFeishuRequestObject) (api.SetFeishuResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return h.handler.SetFeishu(ctx, req)
+}
+
+func (h *accountHandler) DeleteFeishu(ctx context.Context, req api.DeleteFeishuRequestObject) (api.DeleteFeishuResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	config, err := h.Feishu.Config(ctx, botID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if config == nil {
+		return nil, bot.ErrNotFound
+	}
+	return h.handler.DeleteFeishu(ctx, req)
+}
+
+func (h *accountHandler) BeginFeishu(ctx context.Context, req api.BeginFeishuRequestObject) (api.BeginFeishuResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return h.handler.BeginFeishu(ctx, req)
+}
+
+func (h *accountHandler) PollFeishu(ctx context.Context, req api.PollFeishuRequestObject) (api.PollFeishuResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return h.handler.PollFeishu(ctx, req)
+}
+
+func (h *accountHandler) BeginWechatLogin(ctx context.Context, req api.BeginWechatLoginRequestObject) (api.BeginWechatLoginResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return h.handler.BeginWechatLogin(ctx, req)
+}
+
+func (h *accountHandler) PollWechatLogin(ctx context.Context, req api.PollWechatLoginRequestObject) (api.PollWechatLoginResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return h.handler.PollWechatLogin(ctx, req)
+}
+
+func (h *accountHandler) DeleteWechat(ctx context.Context, req api.DeleteWechatRequestObject) (api.DeleteWechatResponseObject, error) {
+	ctx, err := h.channelSettingsContext(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	config, err := h.Wechat.Config(ctx, botID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if config == nil {
+		return nil, bot.ErrNotFound
+	}
+	return h.handler.DeleteWechat(ctx, req)
 }

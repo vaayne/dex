@@ -52,9 +52,14 @@ func (m *Manager) Webhook(w http.ResponseWriter, r *http.Request, platform strin
 		}{Challenge: event.Challenge})
 		return
 	}
-	if err := m.q.EnqueueChannelWebhook(r.Context(), sqlc.EnqueueChannelWebhookParams{
+	params := sqlc.EnqueueChannelWebhookParams{
 		Platform: platform, Account: hook.Account, EventID: event.ID, BotID: m.botID, ReceivedAt: time.Now().UnixMilli(), Payload: event.Payload,
-	}); err != nil {
+	}
+	if err := m.enqueueWebhook(r.Context(), params); err != nil {
+		if m.account != nil && errors.Is(err, m.account.Denied) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		slog.Warn("channel: callback could not commit", "channel", platform, "err", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -64,6 +69,29 @@ func (m *Manager) Webhook(w http.ResponseWriter, r *http.Request, platform strin
 	case active.inboundWake <- struct{}{}:
 	default:
 	}
+}
+
+func (m *Manager) enqueueWebhook(ctx context.Context, params sqlc.EnqueueChannelWebhookParams) error {
+	if m.account == nil {
+		return m.q.EnqueueChannelWebhook(ctx, params)
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := m.q.WithTx(tx)
+	if err := q.LockTaskWriter(ctx); err != nil {
+		return err
+	}
+	params.AccountGrant, err = m.account.PinWebhook(ctx, q, params.Platform)
+	if err != nil {
+		return err
+	}
+	if err := q.EnqueueChannelWebhook(ctx, params); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // HandledWebhook reports whether the webhook receiver finished the event.
@@ -89,7 +117,11 @@ func (m *Manager) DrainWebhookInbox(ctx context.Context, platform, account strin
 		m.intakeMu.Unlock()
 		if err == nil {
 			// A verified callback was received when its queue row committed, not when it drains.
-			err = receive(session.WithChannelReceipt(ctx, row.ReceivedAt), row.Payload)
+			intake := session.WithChannelReceipt(ctx, row.ReceivedAt)
+			if row.AccountGrant != "" {
+				intake = session.WithChannelExecutionGrant(intake, row.AccountGrant)
+			}
+			err = receive(intake, row.Payload)
 			if err == nil {
 				err = m.q.FinishChannelWebhook(ctx, row.ID)
 				if err == nil {

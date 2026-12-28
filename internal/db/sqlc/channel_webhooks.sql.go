@@ -28,18 +28,19 @@ func (q *Queries) CountHandledChannelWebhook(ctx context.Context, arg CountHandl
 }
 
 const enqueueChannelWebhook = `-- name: EnqueueChannelWebhook :exec
-INSERT INTO channel_webhook_queue (platform, account, event_id, bot_id, received_at, payload)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO channel_webhook_queue (platform, account, event_id, bot_id, received_at, payload, account_grant)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (platform, account, event_id) DO NOTHING
 `
 
 type EnqueueChannelWebhookParams struct {
-	Platform   string `json:"platform"`
-	Account    string `json:"account"`
-	EventID    string `json:"event_id"`
-	BotID      string `json:"bot_id"`
-	ReceivedAt int64  `json:"received_at"`
-	Payload    []byte `json:"payload"`
+	Platform     string `json:"platform"`
+	Account      string `json:"account"`
+	EventID      string `json:"event_id"`
+	BotID        string `json:"bot_id"`
+	ReceivedAt   int64  `json:"received_at"`
+	Payload      []byte `json:"payload"`
+	AccountGrant string `json:"account_grant"`
 }
 
 func (q *Queries) EnqueueChannelWebhook(ctx context.Context, arg EnqueueChannelWebhookParams) error {
@@ -50,6 +51,7 @@ func (q *Queries) EnqueueChannelWebhook(ctx context.Context, arg EnqueueChannelW
 		arg.BotID,
 		arg.ReceivedAt,
 		arg.Payload,
+		arg.AccountGrant,
 	)
 	return err
 }
@@ -64,7 +66,7 @@ func (q *Queries) FinishChannelWebhook(ctx context.Context, id int64) error {
 }
 
 const nextChannelWebhook = `-- name: NextChannelWebhook :one
-SELECT id, payload, received_at FROM channel_webhook_queue
+SELECT id, payload, received_at, account_grant FROM channel_webhook_queue
 WHERE bot_id = ? AND platform = ? AND account = ? AND payload IS NOT NULL
 ORDER BY id LIMIT 1
 `
@@ -76,15 +78,21 @@ type NextChannelWebhookParams struct {
 }
 
 type NextChannelWebhookRow struct {
-	ID         int64  `json:"id"`
-	Payload    []byte `json:"payload"`
-	ReceivedAt int64  `json:"received_at"`
+	ID           int64  `json:"id"`
+	Payload      []byte `json:"payload"`
+	ReceivedAt   int64  `json:"received_at"`
+	AccountGrant string `json:"account_grant"`
 }
 
 func (q *Queries) NextChannelWebhook(ctx context.Context, arg NextChannelWebhookParams) (NextChannelWebhookRow, error) {
 	row := q.db.QueryRowContext(ctx, nextChannelWebhook, arg.BotID, arg.Platform, arg.Account)
 	var i NextChannelWebhookRow
-	err := row.Scan(&i.ID, &i.Payload, &i.ReceivedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Payload,
+		&i.ReceivedAt,
+		&i.AccountGrant,
+	)
 	return i, err
 }
 

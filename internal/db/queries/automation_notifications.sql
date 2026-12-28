@@ -42,3 +42,9 @@ SELECT id FROM sessions
 WHERE bot_id = ? AND parent_id IS NULL
 ORDER BY (channel_key = 'main') DESC, id
 LIMIT 1;
+
+-- name: WorkspaceNotificationTarget :one
+SELECT primary_notification_target FROM bot_workspaces WHERE runtime_id = ?;
+
+-- name: SetWorkspaceNotificationTarget :exec
+UPDATE bot_workspaces SET primary_notification_target = ? WHERE runtime_id = ?;

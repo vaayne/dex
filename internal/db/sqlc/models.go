@@ -13,6 +13,19 @@ type AccessToken struct {
 	Token string `json:"token"`
 }
 
+type AccountChannelBinding struct {
+	RuntimeID  string `json:"runtime_id"`
+	Platform   string `json:"platform"`
+	Generation string `json:"generation"`
+	BotGrant   string `json:"bot_grant"`
+}
+
+type AccountChannelInput struct {
+	SubmissionID string `json:"submission_id"`
+	RuntimeID    string `json:"runtime_id"`
+	AccountGrant string `json:"account_grant"`
+}
+
 type AccountClaim struct {
 	Digest    []byte `json:"digest"`
 	Name      string `json:"name"`
@@ -161,9 +174,10 @@ type BotPluginTool struct {
 }
 
 type BotWorkspace struct {
-	UserID    string `json:"user_id"`
-	BotID     string `json:"bot_id"`
-	RuntimeID string `json:"runtime_id"`
+	UserID                    string         `json:"user_id"`
+	BotID                     string         `json:"bot_id"`
+	RuntimeID                 string         `json:"runtime_id"`
+	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
 }
 
 type CancelUnpairedChannelWork struct {
@@ -185,13 +199,14 @@ type ChannelCommand struct {
 }
 
 type ChannelWebhookQueue struct {
-	ID         int64  `json:"id"`
-	Platform   string `json:"platform"`
-	Account    string `json:"account"`
-	EventID    string `json:"event_id"`
-	BotID      string `json:"bot_id"`
-	ReceivedAt int64  `json:"received_at"`
-	Payload    []byte `json:"payload"`
+	ID           int64  `json:"id"`
+	Platform     string `json:"platform"`
+	Account      string `json:"account"`
+	EventID      string `json:"event_id"`
+	BotID        string `json:"bot_id"`
+	ReceivedAt   int64  `json:"received_at"`
+	Payload      []byte `json:"payload"`
+	AccountGrant string `json:"account_grant"`
 }
 
 type CliAttempt struct {

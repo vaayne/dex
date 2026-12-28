@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
@@ -36,14 +37,36 @@ func (s *Service) notificationTargetsLocked(ctx context.Context, botID string) (
 	if err != nil {
 		return NotificationTargets{}, err
 	}
-	rows, err := s.q.ListConfiguredChannelAddresses(ctx, botID)
+	return configuredNotificationTargets(ctx, s.q, botID, bot.PrimaryNotificationTarget)
+}
+
+// WorkspaceNotificationTargets lists paired addresses for one account Bot workspace.
+func (s *Service) WorkspaceNotificationTargets(ctx context.Context, botID, runtime string) (NotificationTargets, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.workspaceNotificationTargetsLocked(ctx, botID, runtime)
+}
+
+func (s *Service) workspaceNotificationTargetsLocked(ctx context.Context, botID, runtime string) (NotificationTargets, error) {
+	if botID == runtime {
+		return s.notificationTargetsLocked(ctx, botID)
+	}
+	primary, err := s.q.WorkspaceNotificationTarget(ctx, runtime)
+	if err != nil {
+		return NotificationTargets{}, err
+	}
+	return configuredNotificationTargets(ctx, s.q, runtime, primary)
+}
+
+func configuredNotificationTargets(ctx context.Context, q *sqlc.Queries, scope string, primary sql.NullString) (NotificationTargets, error) {
+	rows, err := q.ListConfiguredChannelAddresses(ctx, scope)
 	if err != nil {
 		return NotificationTargets{}, err
 	}
 	out := NotificationTargets{Targets: make([]NotificationTarget, 0, len(rows))}
 	for _, row := range rows {
 		out.Targets = append(out.Targets, NotificationTarget{ID: row.ID, Platform: row.Platform, Peer: row.Peer})
-		if bot.PrimaryNotificationTarget.Valid && bot.PrimaryNotificationTarget.String == row.ID {
+		if primary.Valid && primary.String == row.ID {
 			out.PrimaryID = row.ID
 		}
 	}
@@ -73,4 +96,28 @@ func (s *Service) setPrimaryNotificationTargetLocked(ctx context.Context, botID,
 		PrimaryNotificationTarget: sql.NullString{String: id, Valid: id != ""},
 	})
 	return err
+}
+
+func (s *Service) setAccountApprovalTarget(ctx context.Context, p channelApproval) error {
+	if s.accountDB == nil {
+		return ErrChannelApproval
+	}
+	return db.WriteActiveChannel(ctx, s.accountDB, p.runtime, func(q *sqlc.Queries) error {
+		if p.target != "" {
+			target, err := q.GetConfiguredChannelAddress(ctx, sqlc.GetConfiguredChannelAddressParams{BotID: p.runtime, ID: p.target})
+			if err != nil || target.Peer != p.Destination {
+				return ErrNotificationTargetUnavailable
+			}
+		}
+		primary := sql.NullString{String: p.target, Valid: p.target != ""}
+		if p.runtime != p.BotID {
+			return q.SetWorkspaceNotificationTarget(ctx, sqlc.SetWorkspaceNotificationTargetParams{
+				RuntimeID: p.runtime, PrimaryNotificationTarget: primary,
+			})
+		}
+		_, err := q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{
+			ID: p.BotID, PrimaryNotificationTarget: primary,
+		})
+		return err
+	})
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/channel/pairing"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/pluginhost"
 	"github.com/vaayne/dex/internal/upload"
@@ -57,6 +58,20 @@ func (h *handler) accountRoutes(mux *http.ServeMux) http.Handler {
 		case "GET /api/bots/{botId}/channels", "GET /api/bots/{botId}/channels/feishu", "GET /api/bots/{botId}/notification-targets",
 			"PUT /api/bots/{botId}/notification-targets":
 			if h.Pairing == nil || h.Feishu == nil {
+				writeError(w, http.StatusForbidden, "channels unavailable")
+				return
+			}
+		case "GET " + pairing.ChannelApprovalPath + "{id}", "POST " + pairing.ChannelApprovalPath + "{id}":
+		case "POST /hooks/channels/{platform}/{botId}":
+			mux.ServeHTTP(w, r)
+			return
+		case "PUT /api/bots/{botId}/channels/telegram", "DELETE /api/bots/{botId}/channels/telegram",
+			"POST /api/bots/{botId}/channels/telegram/pairing",
+			"PUT /api/bots/{botId}/channels/feishu", "DELETE /api/bots/{botId}/channels/feishu",
+			"POST /api/bots/{botId}/channels/feishu/registration", "POST /api/bots/{botId}/channels/feishu/registration/poll",
+			"POST /api/bots/{botId}/channels/wechat/login", "POST /api/bots/{botId}/channels/wechat/login/{loginId}/poll",
+			"DELETE /api/bots/{botId}/channels/wechat":
+			if h.Telegram == nil || h.Wechat == nil || h.Feishu == nil {
 				writeError(w, http.StatusForbidden, "channels unavailable")
 				return
 			}

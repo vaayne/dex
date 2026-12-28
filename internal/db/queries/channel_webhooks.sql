@@ -1,10 +1,10 @@
 -- name: EnqueueChannelWebhook :exec
-INSERT INTO channel_webhook_queue (platform, account, event_id, bot_id, received_at, payload)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO channel_webhook_queue (platform, account, event_id, bot_id, received_at, payload, account_grant)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (platform, account, event_id) DO NOTHING;
 
 -- name: NextChannelWebhook :one
-SELECT id, payload, received_at FROM channel_webhook_queue
+SELECT id, payload, received_at, account_grant FROM channel_webhook_queue
 WHERE bot_id = ? AND platform = ? AND account = ? AND payload IS NOT NULL
 ORDER BY id LIMIT 1;
 

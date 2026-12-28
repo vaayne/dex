@@ -185,6 +185,13 @@ func NewWithContext(ctx context.Context, cfg Config) http.Handler {
 		if cfg.PluginHost != nil {
 			mux.HandleFunc("POST /hooks/events/{id}", cfg.PluginHost.ServeWebhook)
 		}
+		if cfg.Pairing != nil {
+			mux.HandleFunc("GET "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
+			mux.HandleFunc("POST "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
+		}
+		if cfg.ChannelWebhooks != nil {
+			mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
+		}
 		mux.HandleFunc("POST "+engine.CLIMCPPath, h.accountCLIMCP)
 		mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
 		mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)

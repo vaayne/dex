@@ -74,7 +74,7 @@ func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID string, write f
 	if err := q.LockBotWriter(ctx); err != nil {
 		return err
 	}
-	if err := RequireBotExists(ctx, q, botID); err != nil {
+	if err := RequireActiveChannel(ctx, q, botID); err != nil {
 		return err
 	}
 	if err := write(q); err != nil {
@@ -84,7 +84,7 @@ func WriteActiveChannel(ctx context.Context, conn *sql.DB, botID string, write f
 }
 
 func CanStartChannel(ctx context.Context, q *sqlc.Queries, botID string) bool {
-	err := RequireBotExists(context.WithoutCancel(ctx), q, botID)
+	err := RequireActiveChannel(context.WithoutCancel(ctx), q, botID)
 	if err != nil && !errors.Is(err, ErrBotMissing) {
 		slog.WarnContext(ctx, "check bot before starting channel", "bot", botID, "err", err)
 	}

@@ -310,14 +310,25 @@ returns 404. The image route reads no workspace files.
 
 ## Channels
 
-AccountMode uses the caller's Bot workspace to read saved channel settings.
-The original Bot owner can read existing Telegram, WeChat and Feishu
-settings and choose a saved notification destination. Other accounts that
-share the Bot have separate workspaces. They cannot see or select the
-owner's destinations. The API omits saved credentials and reports the
-channel runtime as off. Personal channel setup and delivery require
-account-scoped runtime support. The host Telegram Manager and its managed
-setup operations return HTTP 403 in AccountMode.
+Each account configures Telegram, Feishu, and WeChat in its own Bot
+workspace. Other accounts that share the Bot cannot read or change those
+settings or select its notification targets. The API omits credentials.
+The control Vault stores new platform credentials under the workspace
+runtime ID. Existing settings remain visible to the original owner. Save
+the configuration again to activate an existing channel in AccountMode.
+
+A verified Telegram or Feishu webhook goes to the workspace that installed
+the credentials. WeChat uses the account's QR login and polling worker.
+Each inbound submission pins the Bot and model grants. The service checks
+them again before execution, outcome storage, and reply delivery. A later
+grant cannot authorize an old submission. After a Bot grant changes,
+save the channel configuration again to start its transport.
+
+Channel approvals require the account that requested the change. The
+confirmation checks its grants again before it writes settings. The
+host Telegram Manager and its managed setup operations return 403 in
+AccountMode. Legacy channel menus and automatic IM notifications from
+AccountMode Automations still require separate support.
 
 ## Skills and Vault
 

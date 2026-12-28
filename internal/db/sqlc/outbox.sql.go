@@ -383,6 +383,8 @@ JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending'
   AND o.bot_id = ?1 AND o.channel = ?2 AND o.deliver_after <= ?3
+  AND (?4 IS NULL OR c.user_id = ?4
+       AND EXISTS (SELECT 1 FROM account_channel_inputs a WHERE a.submission_id = src.id AND a.runtime_id = ?5))
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
@@ -390,7 +392,7 @@ WHERE o.status = 'pending'
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
-            AND pc.bot_id = o.bot_id
+            AND pc.bot_id = o.bot_id AND pc.user_id = c.user_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
                 WHERE prior.source_submission_id = p.id
@@ -402,9 +404,11 @@ ORDER BY (o.kind IN ('control', 'feedback')) DESC, coalesce(src.rowid, o.rowid),
 `
 
 type ListPendingOutboxMessagesParams struct {
-	BotID   string         `json:"bot_id"`
-	Channel sql.NullString `json:"channel"`
-	Now     int64          `json:"now"`
+	BotID       string         `json:"bot_id"`
+	Channel     sql.NullString `json:"channel"`
+	Now         int64          `json:"now"`
+	AccountUser any            `json:"account_user"`
+	RuntimeID   sql.NullString `json:"runtime_id"`
 }
 
 type ListPendingOutboxMessagesRow struct {
@@ -426,7 +430,13 @@ type ListPendingOutboxMessagesRow struct {
 // can hold later rows for the same peer. An earlier input without a terminal reply
 // can also hold the queue before it has an Outbox row.
 func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]ListPendingOutboxMessagesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.BotID, arg.Channel, arg.Now)
+	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages,
+		arg.BotID,
+		arg.Channel,
+		arg.Now,
+		arg.AccountUser,
+		arg.RuntimeID,
+	)
 	if err != nil {
 		return nil, err
 	}

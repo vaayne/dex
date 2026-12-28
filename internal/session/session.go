@@ -166,6 +166,7 @@ type Service struct {
 	tasks             *tasksvc.Service
 	accountTasks      *AccountTaskExecution
 	accountAutomation *AccountAutomationExecution
+	accountChannels   *AccountChannelExecution
 	accountEvents     *AccountEventExecution
 
 	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
@@ -262,7 +263,7 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 		return err
 	}
 	for _, p := range pending {
-		if s.accountTasks != nil && !s.acceptsAccountInput(p.Source) {
+		if s.accountTasks != nil && !s.acceptsAccountInput(p) {
 			continue
 		}
 		if blocked && p.WhenBusy != "steer" {
@@ -921,6 +922,9 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		}
 		if p.Source == db.SourceEvent && s.accountEvents != nil {
 			return s.admitAccountEvent(parent, p)
+		}
+		if p.Source == db.SourceUser && s.accountChannels != nil {
+			return s.admitAccountChannel(parent, p)
 		}
 		return s.admitAccountTask(parent, p)
 	}
