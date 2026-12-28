@@ -47,7 +47,7 @@ export function BotsPage() {
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Search bots and sessions"
+            aria-label="Search workspace"
             aria-haspopup="dialog"
             onClick={openSearch}
             className="size-11 rounded-lg sm:hidden"
@@ -57,7 +57,7 @@ export function BotsPage() {
           <Button
             variant="outline"
             size="icon"
-            aria-label="Search bots and sessions"
+            aria-label="Search workspace"
             aria-haspopup="dialog"
             onClick={openSearch}
             className="hidden size-10 sm:inline-flex"

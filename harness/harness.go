@@ -25,10 +25,12 @@ type Options struct {
 	OnWake   func(Wake)
 	Registry Registry
 	Models   durable.Models
-	Settings func() *Settings
-	Env      func(context.Context, EnvTarget) (env.ExecutionEnv, error)
-	Now      func() float64
-	OnReport func(durable.Report)
+	// ModelSessionID identifies a conversation across model attempts and restarts.
+	ModelSessionID func(durable.ConversationID) string
+	Settings       func() *Settings
+	Env            func(context.Context, EnvTarget) (env.ExecutionEnv, error)
+	Now            func() float64
+	OnReport       func(durable.Report)
 }
 
 type Harness interface {

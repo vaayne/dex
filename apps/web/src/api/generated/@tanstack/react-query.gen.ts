@@ -1999,7 +1999,7 @@ export const getMainSessionOptions = (options: Options<GetMainSessionData>) => q
 export const listWorkSessionsQueryKey = (options?: Options<ListWorkSessionsData>) => createQueryKey('listWorkSessions', options);
 
 /**
- * Open Work groups and a consistent prefix of Recent. Search returns all matches.
+ * Open Board groups and a consistent prefix of Recent. Search returns all matches.
  */
 export const listWorkSessionsOptions = (options?: Options<ListWorkSessionsData>) => queryOptions<ListWorkSessionsResponse, ListWorkSessionsError, ListWorkSessionsResponse, ReturnType<typeof listWorkSessionsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

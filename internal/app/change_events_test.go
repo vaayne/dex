@@ -22,7 +22,7 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	d := startDex(t, data, "")
 	seedHistoricalHold(t, controlWriteDB(t, data), "held-issue", "issue.opened", "issue", "1", "Held issue")
 	// Given a connected UI stream.
-	stream, disconnect := openTestSSE(t, d, "/api/events/stream")
+	stream, disconnect := openTestSSE(t, d)
 	if frame := readTestSSE(t, stream); frame != "event: ready\ndata: {}" {
 		t.Fatalf("initial frame = %q", frame)
 	}
@@ -79,15 +79,16 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	// Then a reconnect gets a fresh ready frame without a replay cursor.
 	disconnect()
 	d.newSession(t)
-	stream, disconnect = openTestSSE(t, d, "/api/events/stream")
+	stream, disconnect = openTestSSE(t, d)
 	defer disconnect()
 	if frame := readTestSSE(t, stream); frame != "event: ready\ndata: {}" {
 		t.Fatalf("reconnect frame = %q", frame)
 	}
 }
 
-func openTestSSE(t *testing.T, d *dex, path string) (*bufio.Scanner, func()) {
+func openTestSSE(t *testing.T, d *dex) (*bufio.Scanner, func()) {
 	t.Helper()
+	const path = "/api/events/stream"
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.srv.URL+path, nil)

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -551,6 +552,10 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	cli := cliCatalog{tools: cliTools, defaults: extensions, registry: registry.Snapshot()}
 	h, err := harness.OpenHarness(ctx, store, harness.Options{
 		Models: a.modelsFor(botID, store), Registry: registry,
+		ModelSessionID: func(id durable.ConversationID) string {
+			// Conversation IDs are local to each bot's SQLite database.
+			return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "dex:model-session:v1\x00%s\x00%d", botID, id)))
+		},
 		Settings: func() *harness.Settings {
 			return &harness.Settings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 		},

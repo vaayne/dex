@@ -36,9 +36,10 @@ test("phone Back returns from Chat to the Bots tab", async ({ app, browser, scre
 test("phone Chat keeps Bot settings in More for child Sessions", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/b/default");
-  await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
-  const sheet = screen.getByRole("dialog", "Search bots and sessions");
-  await sheet.getByRole("button", { name: "New session", exact: true }).click();
+  await screen.getByRole("button", /^Board(?: |$)/).click();
+  const sheet = screen.getByRole("dialog", "Board");
+  await sheet.getByRole("button", "New task or session").click();
+  await screen.getByRole("button", "New session · Dex").click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   const session = await browser.url();
   const more = screen.getByRole("button", "More", { exact: true });
@@ -186,8 +187,8 @@ test("resizes the desktop sidebar and opens the drawer on narrow desktop", async
   await expectWidth(180);
   await dragTo(120);
 
-  await sidebar.getByRole("button", "Search bots and sessions").click();
-  const search = screen.getByRole("dialog", "Search bots and sessions");
+  await sidebar.getByRole("button", "Search workspace").click();
+  const search = screen.getByRole("dialog", "Search workspace");
   await expect(search).toBeVisible();
   await browser.keyboard.press("Escape");
   await sidebar.getByRole("button", "New bot").click();
@@ -271,7 +272,7 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
-  const prefix = `Switcher fixture ${randomUUID().slice(0, 8)}`;
+  const prefix = `Board fixture ${randomUUID().slice(0, 8)}`;
 
   const bots = await Promise.all(
     Array.from({ length: 10 }, (_, index) =>
@@ -284,176 +285,25 @@ test("opens every Bot choice even when the current Bot has no child sessions", a
   );
 
   const first = bots[0].data;
-
+  const last = bots.at(-1)!.data;
   await app.open(`/b/${first.id}`);
   await browser.keyboard.press("Meta+j");
-  const switcher = browser.locator('[data-testid="session-switcher"]');
-  await expect(switcher.getByRole("link", { name: "All sessions · 0" })).toBeVisible();
-  const options = screen.getByRole("button", { name: new RegExp(`^Show ${prefix}`) });
-  await expect(options).toHaveCount(10);
-  const scope = switcher.getByRole("group", "Bot scope");
-
-  async function checkRows(columns: number) {
-    const rows = await browser.evaluate(() => {
-      const group = document.querySelector('[aria-label="Bot scope"]')!;
-      const bounds = group.getBoundingClientRect();
-      const lines = new Map<number, DOMRect[]>();
-
-      for (const button of group.querySelectorAll("button")) {
-        const rect = button.getBoundingClientRect();
-        lines.set(rect.top, [...(lines.get(rect.top) ?? []), rect]);
-      }
-
-      return Array.from(lines.values(), (line) => ({
-        count: line.length,
-        offset: line[0]!.left + line.at(-1)!.right - bounds.left - bounds.right,
-      }));
-    });
-
-    expect(rows[0]?.count).toBe(columns);
-    expect(rows.length).toBeGreaterThan(1);
-
-    for (const row of rows) expect(Math.abs(row.offset)).toBeLessThan(2);
-  }
-
-  const strip = await browser.evaluate(() => {
-    const group = document.querySelector('[aria-label="Bot scope"]')!;
-    const bounds = group.getBoundingClientRect();
-    const buttons = Array.from(group.querySelectorAll("button"), (button) => button.getBoundingClientRect());
-
-    return {
-      lines: new Set(buttons.map((rect) => Math.round(rect.top))).size,
-      height: bounds.height,
-      buttonHeight: Math.max(...buttons.map((rect) => rect.height)),
-      inside: buttons.every((rect) => rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1),
-      scrollable: group.scrollWidth > group.clientWidth,
-    };
-  });
-
-  expect(strip.lines).toBe(1);
-  expect(strip.height).toBeLessThanOrEqual(40);
-  expect(strip.buttonHeight).toBeLessThanOrEqual(40);
-  expect(strip.inside).toBe(true);
-  expect(strip.scrollable).toBe(true);
-  await browser.keyboard.press("Escape");
-  await expect(switcher).toBeHidden();
-
-  // Start at All. Locator clicks can scroll a clipped Bot into view.
-  async function clickVisible(button: typeof scope) {
-    const box = (await button.boundingBox())!;
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-
-    const hit = await browser.evaluate(
-      (point) =>
-        document.elementFromPoint(point.x, point.y)?.closest("button")?.getAttribute("aria-label") ?? null,
-      { x, y },
-    );
-
-    expect(hit).toBe(await button.getAttribute("aria-label"));
-    await browser.mouse.move(x, y);
-    await browser.mouse.down();
-    await browser.mouse.up();
-  }
-
-  async function pageTo(target: typeof scope, direction: "left" | "right") {
-    const arrow = switcher.getByRole("button", `Scroll bots ${direction}`);
-    await expect(arrow).toBeVisible();
-    const bounds = (await scope.boundingBox())!;
-    await expect
-      .poll(async () => {
-        const box = (await target.boundingBox())!;
-
-        if (box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width) return true;
-
-        await clickVisible(arrow);
-
-        return false;
-      })
-      .toBe(true);
-    await clickVisible(target);
-    await expect(target).toHaveAttribute("aria-pressed", "true");
-    await expect(switcher.getByRole("textbox")).toBeFocused();
-  }
-
-  await clickVisible(screen.getByRole("button", "Search bots and sessions"));
-  const all = scope.getByRole("button", "Show all bots");
-  await expect(all).toHaveAttribute("aria-pressed", "true");
-  const end = scope.getByRole("button").last();
-  const endName = (await end.textContent())!;
-  const pinned = switcher.getByTestId("switcher-pinned-main");
-  await pageTo(end, "right");
-  await expect(pinned).toContainText(endName);
-  await pageTo(all, "left");
-  await expect(pinned).toContainText(first.name);
-  await expect(switcher.getByRole("link", /^All sessions · /)).toHaveAttribute("href", "/sessions");
-  await browser.keyboard.press("Escape");
-  await expect(switcher).toBeHidden();
+  const board = screen.getByTestId("session-rail");
+  const filter = board.getByRole("combobox", "Filter Board by Bot");
+  await expect(board.getByRole("searchbox")).toBeFocused();
+  await expect(filter.getByRole("option", new RegExp(prefix))).toHaveCount(10);
+  await filter.selectOption({ value: last.id });
+  await expect(board.getByRole("link", `Open ${last.name} Main`)).toBeVisible();
 
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${first.id}`);
-  await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
-  await checkRows(5);
-  const input = switcher.getByRole("textbox");
-  await input.press("Control+j");
-  await input.press("ArrowLeft");
-  const selected = browser.locator('[aria-label="Bot scope"] button[aria-pressed="true"]');
-  await expect(selected).not.toHaveAttribute("aria-label", "Show all bots");
-  const box = (await selected.boundingBox())!;
-  const bounds = (await scope.boundingBox())!;
-  expect(bounds.height).toBeLessThan(box.height * 3);
-  expect(box.y).toBeGreaterThanOrEqual(bounds.y);
-  expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
-  const last = options.last();
-  await last.click({ timeout: 5000 });
-  await expect(last).toHaveAttribute("aria-pressed", "true");
-  await expect(switcher.getByRole("textbox")).toBeFocused();
-  await expect(switcher).toBeVisible();
-
-  // A wide native window uses the desktop dialog with touch targets.
-  await browser.addInitScript(() => {
-    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
-  });
-  await browser.setViewport({ width: 844, height: 390 });
-  await app.open(`/b/${first.id}`);
-  await browser.keyboard.press("Meta+k");
-  await expect(browser.locator("html.dex-mobile")).toHaveCount(1);
-  await expect(all).toHaveAttribute("aria-pressed", "true");
-
-  async function checkTouchTarget(target: typeof scope) {
-    const rect = (await target.boundingBox())!;
-    expect(rect.width).toBeGreaterThanOrEqual(44);
-    expect(rect.height).toBeGreaterThanOrEqual(44);
-
-    const edges = await browser.evaluate(({ x, y, width, height }) => {
-      const cx = x + width / 2;
-      const cy = y + height / 2;
-      const hit = (a: number, b: number) => document.elementFromPoint(a, b)?.closest("button, a");
-      const center = hit(cx, cy);
-
-      return (
-        !!center &&
-        [hit(cx - 21.5, cy), hit(cx + 21.5, cy), hit(cx, cy - 21.5), hit(cx, cy + 21.5)].every(
-          (node) => node === center,
-        )
-      );
-    }, rect);
-
-    expect(edges).toBe(true);
-  }
-
-  await checkTouchTarget(switcher.getByRole("button", "Scroll bots right"));
-  await checkTouchTarget(all);
-  await checkTouchTarget(switcher.getByRole("link", /^All sessions · /));
-  await pageTo(end, "right");
-  await checkTouchTarget(end);
-  await checkTouchTarget(switcher.getByRole("button", "Scroll bots left"));
-  await pageTo(all, "left");
+  await screen.getByRole("button", /^Board(?: |$)/).click();
+  await filter.selectOption({ value: last.id });
+  await expect(board.getByRole("link", `Open ${last.name} Main`)).toBeVisible();
+  expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
-test("Session Switcher shows statuses, marks unread without navigating, and searches", async ({
+test("Board shows statuses, marks unread without navigating, and searches", async ({
   app,
   browser,
   screen,
@@ -528,82 +378,44 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
 
     await app.open("/b/default");
     await browser.keyboard.press("Meta+j");
-    const switcher = browser.locator('[data-testid="session-switcher"]');
-    await expect(switcher.getByRole("button", { name: "New session", exact: true })).toBeVisible();
-    await expect(switcher.getByRole("link", "Back to Dex")).toHaveCount(0);
-    const botOption = screen.getByRole("button", { name: `Show ${bot.name} sessions` });
-    await botOption.click();
-    await expect(switcher.getByRole("link", `Open ${bot.name}`)).toBeVisible();
+    const board = screen.getByTestId("session-rail");
+    await board.getByRole("combobox").selectOption({ value: bot.id });
+    await expect(board.getByRole("link", `Open ${bot.name} Main`)).toBeVisible();
 
-    const runningRow = browser.locator(
-      `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${runningPath}"]`,
-    );
-
-    const unreadRow = browser.locator(
-      `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${unreadPath}"]`,
-    );
-
-    const recentRow = browser.locator(
-      `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${recentPath}"]`,
-    );
+    const runningRow = board.locator(`a[href="${runningPath}"]`);
+    const unreadRow = board.locator(`a[href="${unreadPath}"]`);
+    const recentRow = board.locator(`a[href="${recentPath}"]`);
 
     await expect(runningRow).toBeVisible({ timeout: 15_000 });
     await expect(runningRow).toHaveAttribute("aria-label", /Running/);
     await expect(unreadRow).toHaveAttribute("aria-label", /Unread/);
     await expect(recentRow).toBeVisible();
-    await expect(switcher.getByRole("link", { name: /All sessions · 3/ })).toHaveAttribute(
-      "href",
-      `/sessions?bot=${bot.id}`,
-    );
-
-    // One unread row can be marked read without leaving the current Session.
     const urlBefore = await browser.url();
-
-    const singleButton = browser.locator(
-      `[data-testid="session-switcher"] div:has(> a[href="${unreadPath}"]) > button[aria-label^="Mark "]`,
-    );
-
+    const singleButton = board.locator(`div:has(> a[href="${unreadPath}"]) button[aria-label^="Mark "]`);
     await singleButton.click();
-    await expect(singleButton).toHaveCount(0, { timeout: 15_000 });
+    await expect(singleButton).toHaveCount(0);
     await expect(unreadRow).not.toHaveAttribute("aria-label", /Unread/);
     expect(await browser.url()).toBe(urlBefore);
 
-    // Search filters the same tree and returns every match, with a clear empty state.
-    const search = switcher.getByRole("textbox", "Search bots and sessions");
+    const search = board.getByRole("searchbox");
     await search.fill(`Session #${running.id}`);
     await expect(runningRow).toBeVisible();
-
     await search.fill("no-such-session");
-    await expect(switcher.getByText("No matching sessions.", { exact: true })).toBeVisible();
-    await switcher.getByRole("button", "Clear search", { exact: true }).click();
+    await expect(board.getByText("No matching items.", { exact: true })).toBeVisible();
+    await search.fill("");
     await expect(runningRow).toBeVisible();
     await sendWork(unreadSession.id, 'bash {"command":"echo another-unread-result"}');
     await awaitDone(unreadSession.id);
-    await expect(unreadRow).toHaveAttribute("aria-label", /Unread/, { timeout: 15_000 });
-    await expect(switcher.getByRole("button", /Mark all read/)).toBeVisible({ timeout: 15_000 });
-    await switcher.getByRole("button", /Mark all read/).click();
-    await expect(switcher.getByRole("button", /Mark all read/)).toHaveCount(0);
-    await browser.keyboard.press("Escape");
-
-    await expect(switcher).toHaveCount(0);
-
-    // New session uses secondary emphasis and opens the created Session.
-    await browser.keyboard.press("Meta+j");
-    await screen.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
-
-    const newSessionButton = browser
-      .locator('[data-testid="session-switcher"]')
-      .getByRole("button", { name: "New session", exact: true });
-
-    await expect(newSessionButton).toHaveAttribute("data-emphasis", "secondary");
-    await newSessionButton.click();
-    await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
+    await expect(unreadRow).toHaveAttribute("aria-label", /Unread/);
+    const markPage = board.getByRole("button", /Mark this page as read/);
+    await markPage.click();
+    await expect(markPage).toHaveCount(0);
   } finally {
     await rm(gate, { recursive: true, force: true });
   }
 });
 
-test("Session Switcher opens from the title and supports the Bot Main link, ⌘[/⌘] cycling, and mobile Main return", async ({
+test("Board keeps the title read-only and supports ⌘[/⌘] cycling and mobile Main return", async ({
   app,
   browser,
   screen,
@@ -661,19 +473,13 @@ test("Session Switcher opens from the title and supports the Bot Main link, ⌘[
     await expect(screen.getByRole("textbox", `Message ${botName}`)).toBeVisible();
   }
 
-  const switcher = browser.locator('[data-testid="session-switcher"]');
-
-  // The wide desktop header keeps a static title and the rail in place. ⌘J opens the focused palette.
-  await expect(
-    screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, `) }),
-  ).toHaveCount(0);
-  await expect(browser.locator("#chat-session-rail")).toBeVisible();
+  const board = screen.getByTestId("session-rail");
+  await browser.locator("#page-title").click();
+  await expect(screen.getByRole("dialog", "Board")).toBeHidden();
+  await expect(board).toBeVisible();
   await browser.keyboard.press("Meta+j");
-  await expect(switcher.getByTestId("switcher-pinned-main")).toBeVisible();
-  await expect(switcher.getByRole("textbox", "Search bots and sessions")).toBeFocused();
-  await browser.keyboard.press("Escape");
-  await expect(switcher).toHaveCount(0);
-  await expect(screen.getByRole("textbox", `Message ${botA.name}`, { exact: true })).toBeFocused();
+  await expect(board.getByRole("searchbox")).toBeFocused();
+  await expect(board.getByRole("link", `Back to ${botA.name} Main`)).toBeVisible();
 
   // Consecutive Ctrl+[ steps across 3 sessions of the same Bot (C -> B -> A) and Ctrl+] returns to B.
   await browser.keyboard.press("Control+[");
@@ -701,18 +507,17 @@ test("Session Switcher opens from the title and supports the Bot Main link, ⌘[
   await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
 
   // Clicking the left Bot avatar/name link returns to Main chat in 1 step and clears the old cycle.
-  await screen.getByRole("link", { name: `Back to ${botA.name} Main chat` }).click();
+  await board.getByRole("link", `Back to ${botA.name} Main`).click();
   await expect(browser).toHaveURL(`/b/${botA.id}`);
   await browser.keyboard.press("Control+[");
   await expect(browser).toHaveURL(pathD);
 
-  // Mobile Bottom Sheet pins Main chat for 1-tap return from a non-Main session.
+  // Mobile Board offers the Main link from a non-Main session.
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(pathB);
   await expect(screen.getByRole("textbox", `Message ${botA.name}`)).toBeVisible();
-  await screen.getByRole("button", { name: new RegExp(`^Switch session: ${botA.name}, `) }).click();
-  await expect(switcher.getByTestId("switcher-pinned-main")).toBeVisible();
-  await switcher.getByTestId("switcher-pinned-main").getByRole("link").click();
+  await screen.getByRole("button", /^Board(?: |$)/).click();
+  await board.getByRole("link", `Back to ${botA.name} Main`).click();
   await expect(browser).toHaveURL(`/b/${botA.id}`);
 });
 
@@ -1112,57 +917,35 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
     markSessionSeen({ client, path: { botId: owner.id, sessionId: childId }, throwOnError: true }),
   ]);
   const path = `/b/${owner.id}/s/${childId}`;
-  // Given a child that runs for another Bot, the parent filter still finds one row.
+  // The legacy sessions URL routes to Board. The executing Bot owns the row.
   await app.open("/sessions");
-  const link = browser.locator(`main a[href="${path}"]`);
-  await expect(link).toHaveCount(1);
-  await app.open(`/b/${parent.id}/sessions`);
-  await expect(browser).toHaveURL(`/sessions?bot=${parent.id}`);
+  await expect(browser).toHaveURL("/board");
+  const board = screen.getByTestId("session-rail");
+  await board.getByRole("searchbox").fill(title);
+  const link = board.locator(`a[href="${path}"]`);
   await expect(link).toHaveCount(1);
   await link.click();
-  await expect(browser).toHaveURL(path);
-  // The parent Bot's Session Switcher lists the cross-Bot child once and opens it on its
-  // executing Bot.
-  await app.open(`/b/${parent.id}`);
-  await browser.keyboard.press("Meta+j");
-  const switcher = browser.locator('[data-testid="session-switcher"]');
-
-  const childLink = browser.locator(
-    `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${path}"]`,
-  );
-
-  const children = switcher.getByRole("button", { name: /1 child session$/ });
-  await expect(children).toHaveAttribute("aria-expanded", "false");
-  await expect(childLink).toHaveCount(0);
-  await children.click();
-  await expect(children).toHaveAttribute("aria-expanded", "true");
-  await expect(childLink).toHaveCount(1);
-  const input = switcher.getByRole("textbox", "Search bots and sessions");
-  await input.fill(title);
-  await expect(childLink).toHaveCount(1);
-  await input.press("ArrowDown");
-  await input.press("Enter");
   await expect(browser).toHaveURL(path);
   await browser.reload();
   await screen.getByRole("textbox", `Message ${owner.name}`).fill("Owner follow-up");
   await screen.getByRole("button", "Send message", { exact: true }).click();
   await expect(screen.getByText("echo: Owner follow-up", { exact: true })).toBeVisible();
-  await app.open(`/b/${parent.id}/sessions`);
-
+  await app.open(`/b/${owner.id}/sessions`);
+  await expect(browser).toHaveURL(`/board?bot=${owner.id}`);
+  await board.getByRole("searchbox").fill(title);
   await expect(link).toHaveCount(1);
-  await expect(browser.locator(`main li:has(a[href="${path}"])`).getByRole("button")).toHaveCount(0);
 });
 
 test("returns keyboard focus to search after Escape", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/board");
-  const search = screen.getByRole("button", "Search bots and sessions");
+  const search = screen.getByRole("button", "Search workspace");
   await search.click();
-  await expect(screen.getByRole("dialog", "Search bots and sessions")).toBeVisible();
+  await expect(screen.getByRole("dialog", "Search workspace")).toBeVisible();
   await browser.keyboard.press("Escape");
   await expect
     .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
-    .toBe("Search bots and sessions");
+    .toBe("Search workspace");
 });
 
 test("opens automation settings directly without opening the main chat", async ({ app, browser, screen }) => {
@@ -1171,33 +954,6 @@ test("opens automation settings directly without opening the main chat", async (
   await expect
     .poll(() => browser.evaluate(() => document.querySelectorAll("[inert] [data-chat-width]").length))
     .toBe(0);
-});
-
-test("limits the recent picker without hiding older matches", async ({ app, browser, screen }) => {
-  await browser.setViewport({ width: 1280, height: 800 });
-  await browser.route("**/api/bots/default/sessions", (route) =>
-    route.fulfill({
-      json: {
-        sessions: Array.from({ length: 45 }, (_, index) => ({
-          id: 100 + index,
-          title: index === 0 ? "A singular earlier example" : `Recent example ${index}`,
-          channel: "web",
-          main: false,
-          cwd: "",
-          createdAt: index,
-          updatedAt: index,
-          busy: false,
-        })),
-      },
-    }),
-  );
-  await app.open("/board");
-  await screen.getByRole("button", "Search bots and sessions").click();
-  const dialog = screen.getByRole("dialog", "Search bots and sessions");
-  await expect(dialog.getByText(/Showing 30 of \d+ recent sessions/)).toBeVisible();
-  await expect(dialog.getByRole("link", /A singular earlier example/)).toBeHidden();
-  await dialog.getByRole("textbox", "Search bots and sessions").fill("singular earlier");
-  await expect(dialog.getByRole("link", /A singular earlier example/)).toBeVisible();
 });
 
 test("keeps the portrait tablet sidebar choice while typing", async ({ app, browser }) => {
@@ -1229,7 +985,7 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
 
     async function checkToggle() {
       const box = (await show.boundingBox())!;
-      const search = (await sidebar.getByRole("button", { name: "Search bots and sessions" }).boundingBox())!;
+      const search = (await sidebar.getByRole("button", { name: "Search workspace" }).boundingBox())!;
 
       for (const item of [
         search,
@@ -1243,9 +999,9 @@ test("keeps the portrait tablet sidebar choice while typing", async ({ app, brow
       expect(box.y + box.height).toBeLessThanOrEqual(search.y);
       const header = page.locator(".dex-chat-titlebar");
       const title = (await header.locator("#page-title").boundingBox())!;
-      const avatar = (await header.getByRole("link", { name: "Tablet Main chat" }).boundingBox())!;
+      const botName = (await header.getByText(bot.name, { exact: true }).boundingBox())!;
 
-      for (const item of [title, avatar]) {
+      for (const item of [title, botName]) {
         expect(Math.abs(box.y + box.height / 2 - item.y - item.height / 2)).toBeLessThanOrEqual(1);
       }
     }

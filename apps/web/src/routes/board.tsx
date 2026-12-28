@@ -1,541 +1,166 @@
-import { QuickAddTask } from "../components/quick-add-task";
-import { ReviewSummary } from "../components/task-review";
-import { lazy, Suspense, useContext, useEffect, useState, type MouseEvent } from "react";
-import { Link } from "@tanstack/react-router";
+import { useContext, useEffect, useState, type MouseEvent } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, ListFilter, X } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
-import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
-import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
-import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
-import { ResultGroupRow, groupResults } from "../components/board-results";
-import { Failure, Loading, Spinner } from "../components/feedback";
+import type { TaskSummary } from "../api/generated/types.gen";
+import { RowBot, RowTime, rowLinkClass } from "../components/board-rows";
+import { type RowBotIdentity } from "../components/bot-avatar";
+import { Failure, Spinner } from "../components/feedback";
 import { InsetCard, MainPane, ShellContext } from "../components/page";
-import { Button } from "../components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu";
+import { QuickAddTask } from "../components/quick-add-task";
+import { SessionRail } from "../components/session-rail";
+import { ReviewSummary } from "../components/task-review";
 import { StatusBadge } from "../components/ui/status-badge";
-import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
-import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
-import { isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
+import { WorkContext, useWorkQuery } from "../components/work-state";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
+import { useNow } from "../lib/clock";
+import { commandDigit, isEditable, isPlainKey, hasOpenOverlay } from "../lib/keyboard";
 import { cancelHoverPrefetch, prefetchTask, scheduleHoverPrefetch } from "../lib/prefetch";
-import { cn } from "../lib/utils";
+import { workLink, workView, type WorkBot } from "../lib/session-rail";
 import { taskPrimaryStatus, waitDescription, isClosed, partitionBoardTasks } from "../lib/tasks";
+import { cn } from "../lib/utils";
 
-const LazyTaskDetailPane = lazy(() =>
-  import("./task-detail").then((module) => ({ default: module.TaskDetailPane })),
-);
-
-// Add a Bot filter control here when active tasks routinely exceed 30.
-export function BoardPage({
-  bot,
-  task,
-  onBotChange,
-  onTaskChange,
-}: {
-  bot?: string;
-  task?: string;
-  onBotChange: (bot?: string) => void;
-  onTaskChange?: (taskKey?: string) => void;
-}) {
+export function BoardPage({ initialBot, initialQuery }: { initialBot?: string; initialQuery?: string }) {
   const { phone } = useContext(ShellContext);
-  const [selectionActive, setSelectionActive] = useState(false);
+  const { filter, setFilter } = useContext(WorkContext)!;
   const [showCompleted, setShowCompleted] = useState(false);
-
-  const [desktopSplit, setDesktopSplit] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(width >= 64rem)").matches,
-  );
+  const now = useNow();
+  const navigate = useNavigate();
+  const bots = useQuery(listBotsOptions()).data?.bots.filter((bot): bot is WorkBot => !!bot.id) ?? [];
+  const { page, loading, error, refetch } = useWorkQuery(true);
+  const view = workView(bots, page, now);
 
   useEffect(() => {
-    const media = window.matchMedia("(width >= 64rem)");
-    const update = () => setDesktopSplit(media.matches);
-
-    update();
-    media.addEventListener("change", update);
-
-    return () => media.removeEventListener("change", update);
-  }, []);
+    if (initialBot !== undefined || initialQuery !== undefined) {
+      setFilter((previous) => ({
+        ...previous,
+        bot: initialBot ?? "",
+        query: initialQuery ?? "",
+        limit: 5,
+      }));
+    }
+  }, [initialBot, initialQuery, setFilter]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!isPlainKey(event) || isEditable(event.target) || hasOpenOverlay()) return;
+      if (hasOpenOverlay()) return;
 
-      const key = event.key.toLowerCase();
+      const digit = commandDigit(event, true);
 
-      if (key === "n") {
-        const input = document.querySelector<HTMLInputElement>('input[aria-label="Task title"]');
+      if (digit !== undefined) {
+        const match = view.shortcuts[digit - 1];
 
-        if (input) {
+        if (match) {
           event.preventDefault();
-          input.focus();
+          void navigate(workLink(match));
         }
 
         return;
       }
 
-      if (key !== "j" && key !== "k") return;
+      if (!isPlainKey(event) || isEditable(event.target)) return;
+      const key = event.key.toLowerCase();
 
-      const rows = [...document.querySelectorAll<HTMLElement>("[data-board-row]")];
+      if (key === "n") {
+        document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.focus();
+
+        return;
+      }
+
+      if (key !== "j" && key !== "k") return;
+      const rows = [...document.querySelectorAll<HTMLElement>("[data-board-row], [data-rail-row]")];
 
       const active =
         document.activeElement instanceof HTMLElement ? rows.indexOf(document.activeElement) : -1;
 
       const next = nextBoardFocusIndex(active, rows.length, key === "j" ? 1 : -1);
 
-      if (next >= 0) {
+      if (next !== undefined && rows[next]) {
         event.preventDefault();
-        rows[next]?.focus();
+        rows[next].focus();
       }
     }
 
     document.addEventListener("keydown", onKeyDown);
 
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
-  const botList = useQuery(listBotsOptions());
-  const summary = useQuery(boardAttentionOptions());
-  const held = useQuery(heldEventsOptions());
+  }, [navigate, view.shortcuts]);
+
+  const bot = filter.bot || undefined;
   const tasks = useQuery(listTasksOptions({ query: { botId: bot, includeClosed: true } }));
 
-  const bots = botList.data?.bots ?? [];
-  const botById = new Map<string | undefined, Bot>(bots.map((item) => [item.id, item]));
+  const dailyKeys = new Set(
+    Object.values(view.groups).flatMap((branches) => branches.map(({ root }) => root.task?.key)),
+  );
 
-  const botOf = (id: string): RowBotIdentity => {
-    const found = botById.get(id);
+  const groups = partitionBoardTasks((tasks.data?.tasks ?? []).filter(({ key }) => !dailyKeys.has(key)));
 
-    return { id, name: found?.name ?? id, avatar: found?.avatar };
-  };
-
-  const items = attentionItems(summary.data, held.data, bot);
-  const { questions, results, setup, held: heldEvents } = items;
-
-  const groups = partitionBoardTasks(tasks.data?.tasks ?? []);
-  const completedDoneCount = groups.completed.filter((item) => item.status === "done").length;
-
-  // The same items as attentionItems().count. Tasks come from the full list so each row can show
-  // its state; the server counts the same Tasks in taskAttention.
-  const boardNeedsYouCount =
-    questions.length +
-    groups.inReview.length +
-    groups.needsAttention.length +
-    setup.length +
-    (heldEvents?.total ?? 0);
-
-  const upNextPrimary = groups.upNextReady;
-  const waiting = groups.waiting;
-
-  const upNextCount = upNextPrimary.length;
-  const openColumnCount = (groups.inProgress.length > 0 ? 1 : 0) + (upNextCount > 0 ? 1 : 0);
-
-  const allTasks = tasks.data?.tasks ?? [];
-
-  const defaultTaskKey =
-    groups.inReview[0]?.key ??
-    groups.needsAttention[0]?.key ??
-    groups.inProgress[0]?.key ??
-    waiting[0]?.key ??
-    upNextPrimary[0]?.key ??
-    groups.completed[0]?.key;
-
-  const selectedTaskKey = task && allTasks.some((item) => item.key === task) ? task : defaultTaskKey;
-
-  const selectTaskOnDesktop = (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => {
-    if (
-      !onTaskChange ||
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
-
-    if (typeof window !== "undefined" && window.matchMedia("(width >= 64rem)").matches) {
-      event.preventDefault();
-      onTaskChange(taskKey);
-    }
-  };
-
-  const hasAnyContent =
-    boardNeedsYouCount > 0 ||
-    results.length > 0 ||
-    groups.waiting.length > 0 ||
-    groups.inProgress.length > 0 ||
-    upNextCount > 0 ||
-    groups.completed.length > 0;
-
-  const loadingAttention = summary.isPending || held.isPending;
-
-  const headerActions = (
-    <div className="flex items-center gap-2">
-      <span className="hidden font-mono text-xs text-muted-foreground xl:inline">J/K navigate · N new</span>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Filter by Bot"
-              className="dex-touch-row max-sm:min-w-11 pointer-coarse:min-w-11"
-            >
-              <ListFilter className="size-4" aria-hidden />
-            </Button>
-          }
-        />
-        <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuRadioGroup
-            value={bot ?? ""}
-            onValueChange={(value) => onBotChange(value || undefined)}
-          >
-            <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
-            <DropdownMenuRadioItem value="">All Bots</DropdownMenuRadioItem>
-            {bots.map((item) => (
-              <DropdownMenuRadioItem key={item.id} value={item.id}>
-                <BotAvatar bot={item} className="size-5 text-xs" />
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {bot ? (
-        <Button variant="secondary" size="sm" onClick={() => onBotChange(undefined)}>
-          <span>{botOf(bot).name}</span>
-          <X className="size-3.5" aria-hidden />
-        </Button>
+  const footer = (
+    <div className="space-y-5 py-4">
+      <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} />
+      {tasks.isError ? (
+        <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
       ) : null}
+      {tasks.isPending ? (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner /> Loading tasks…
+        </p>
+      ) : null}
+      {(
+        [
+          ["Up Next", groups.upNextReady],
+          ["Waiting", groups.waiting],
+          ["Completed", groups.completed],
+        ] as const
+      ).map(([title, rows]) =>
+        rows.length ? (
+          <BoardSection
+            key={title}
+            title={title}
+            count={rows.length}
+            disclosure={
+              title === "Completed"
+                ? { expanded: showCompleted, toggle: () => setShowCompleted((open) => !open) }
+                : undefined
+            }
+          >
+            {rows.map((item) => (
+              <TaskRow
+                key={item.id}
+                task={item}
+                bot={
+                  bots.find((candidate) => candidate.id === item.assigneeBotId) ?? {
+                    id: item.assigneeBotId,
+                    name: item.assigneeBotId,
+                  }
+                }
+                muted={title === "Completed"}
+              />
+            ))}
+          </BoardSection>
+        ) : null,
+      )}
     </div>
   );
 
   return (
-    <MainPane
-      headerTitle={
-        phone ? <span className="truncate text-base font-semibold text-foreground">Board</span> : ""
-      }
-      headerActions={headerActions}
-    >
-      <div className="flex h-full min-h-0 flex-1 overflow-hidden">
-        <div className="w-full overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-6 lg:w-[380px] lg:shrink-0 lg:border-r lg:border-border/60 lg:bg-card lg:p-4">
-          <h1
-            id="page-title"
-            tabIndex={-1}
-            className="mb-4 font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground outline-none max-sm:sr-only max-sm:mb-0"
-          >
-            Board
-          </h1>
-
-          <div
-            data-board-kpi-strip
-            className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
-          >
-            <BoardKpi
-              name="needs-you"
-              label="Needs you"
-              count={tasks.isSuccess && summary.isSuccess && held.isSuccess ? boardNeedsYouCount : "—"}
-            />
-            <BoardKpi
-              name="in-progress"
-              label="In progress"
-              count={tasks.isSuccess ? groups.inProgress.length : "—"}
-            />
-            <BoardKpi name="completed" label="Completed" count={tasks.isSuccess ? completedDoneCount : "—"} />
-          </div>
-
-          <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} selectionActive={selectionActive} />
-
-          {tasks.isError ? (
-            <div className="mt-4">
-              <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
-            </div>
-          ) : null}
-          {summary.isError ? (
-            <div className="mt-4">
-              <Failure
-                title="Could not load attention items"
-                error={summary.error}
-                retry={() => void summary.refetch()}
-              />
-            </div>
-          ) : null}
-          {held.isError ? (
-            <div className="mt-4">
-              <Failure
-                title="Could not load held events"
-                error={held.error}
-                retry={() => void held.refetch()}
-              />
-            </div>
-          ) : null}
-
-          <div className="mt-6 space-y-6">
-            {loadingAttention ? (
-              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Spinner /> Loading attention items…
-              </p>
-            ) : null}
-            {boardNeedsYouCount > 0 ? (
-              <BoardSection title="Needs you" count={boardNeedsYouCount} dotClass="bg-orange-solid">
-                <NeedsYouRows
-                  tasks={tasks.data?.tasks}
-                  items={items}
-                  groups={groups}
-                  botOf={botOf}
-                  selectedTaskKey={selectedTaskKey}
-                  onSelectTask={selectTaskOnDesktop}
-                />
-              </BoardSection>
-            ) : null}
-
-            {tasks.isPending ? (
-              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Spinner /> Loading tasks…
-              </p>
-            ) : null}
-
-            {groups.waiting.length > 0 ? (
-              <BoardSection title="Waiting" count={waiting.length}>
-                {waiting.map((item) => (
-                  <TaskRow
-                    key={item.id}
-                    task={item}
-                    bot={botOf(item.assigneeBotId)}
-                    selected={selectedTaskKey === item.key}
-                    onSelectTask={selectTaskOnDesktop}
-                  />
-                ))}
-              </BoardSection>
-            ) : null}
-            {openColumnCount > 0 ? (
-              <div className={openLaneGridClass}>
-                {groups.inProgress.length > 0 ? (
-                  <BoardSection
-                    title="In Progress"
-                    count={groups.inProgress.length}
-                    dotClass="bg-green-solid"
-                  >
-                    {groups.inProgress.map((item) => (
-                      <TaskRow
-                        key={item.id}
-                        task={item}
-                        bot={botOf(item.assigneeBotId)}
-                        selected={selectedTaskKey === item.key}
-                        onSelectTask={selectTaskOnDesktop}
-                      />
-                    ))}
-                  </BoardSection>
-                ) : null}
-
-                {upNextCount > 0 ? (
-                  <BoardSection title="Up Next" count={upNextCount} dotClass="border border-foreground/60">
-                    {upNextPrimary.map((item) => (
-                      <TaskRow
-                        key={item.id}
-                        task={item}
-                        bot={botOf(item.assigneeBotId)}
-                        selected={selectedTaskKey === item.key}
-                        onSelectTask={selectTaskOnDesktop}
-                      />
-                    ))}
-                  </BoardSection>
-                ) : null}
-              </div>
-            ) : null}
-
-            <BoardUpdates
-              key={bot ?? "all"}
-              results={results}
-              botOf={botOf}
-              onSelectionActiveChange={setSelectionActive}
-            />
-
-            {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
-              <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
-            ) : null}
-
-            {groups.completed.length > 0 ? (
-              <BoardSection
-                title="Completed"
-                count={groups.completed.length}
-                disclosure={{ expanded: showCompleted, toggle: () => setShowCompleted((open) => !open) }}
-              >
-                {groups.completed.map((item) => (
-                  <TaskRow
-                    key={item.id}
-                    task={item}
-                    bot={botOf(item.assigneeBotId)}
-                    muted
-                    selected={selectedTaskKey === item.key}
-                    onSelectTask={selectTaskOnDesktop}
-                  />
-                ))}
-              </BoardSection>
-            ) : null}
-          </div>
-        </div>
-
-        <aside
-          aria-label="Selected task"
-          className="hidden min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-card p-6 lg:block"
-        >
-          {desktopSplit && selectedTaskKey ? (
-            <Suspense fallback={<Loading className="p-4" />}>
-              <LazyTaskDetailPane key={selectedTaskKey} taskKey={selectedTaskKey} embedded />
-            </Suspense>
-          ) : (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              Select a task
-            </div>
-          )}
-        </aside>
+    <MainPane headerTitle={phone ? "Board" : null}>
+      <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col px-2 sm:px-6">
+        <SessionRail
+          full
+          open
+          botId=""
+          bots={bots}
+          view={view}
+          now={now}
+          loading={loading}
+          error={error}
+          onRetry={() => void refetch()}
+          footer={footer}
+        />
       </div>
     </MainPane>
-  );
-}
-
-function BoardUpdates({
-  onSelectionActiveChange,
-  results,
-  botOf,
-}: {
-  results: AutomationResultSummary[];
-  botOf: (id: string) => RowBotIdentity;
-  onSelectionActiveChange?: (active: boolean) => void;
-}) {
-  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
-  const selected = new Set(results.filter((run) => selection.has(run.runId)).map((run) => run.runId));
-  useEffect(() => {
-    onSelectionActiveChange?.(selected.size > 0);
-  }, [selected.size, onSelectionActiveChange]);
-  const batch = useBatchResults();
-  const dismissAll = useDismissResults();
-  const pending = batch.isPending || dismissAll.isPending;
-
-  function select(runId: string, checked: boolean) {
-    batch.reset();
-    const next = new Set(selected);
-
-    if (checked) next.add(runId);
-    else next.delete(runId);
-    setSelection(next);
-  }
-
-  // The toolbar can disappear after the last selected result is handled.
-  function returnKeyboardFocus(event: MouseEvent) {
-    if (event.detail === 0) document.getElementById("main")?.focus({ preventScroll: true });
-  }
-
-  async function apply(action: "read" | "done", event: MouseEvent) {
-    returnKeyboardFocus(event);
-
-    try {
-      await batch.mutateAsync({ action, ids: [...selected] });
-      setSelection(new Set());
-    } catch (error) {
-      if (error instanceof ResultUpdateError) setSelection(new Set(error.runIds));
-    }
-  }
-
-  if (!results.length) return null;
-  const failed = batch.error instanceof ResultUpdateError ? batch.error.runIds.length : selected.size;
-  const failedAction = batch.variables?.action === "read" ? "read" : "done";
-
-  return (
-    <BoardSection
-      title="Updates"
-      count={results.length}
-      footer={
-        selected.size || results.length > 1 || batch.error || dismissAll.error ? (
-          <>
-            {selected.size ? (
-              <div
-                className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
-                role="group"
-                aria-label="Selected updates"
-              >
-                <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
-                  <span className="text-xs font-medium tabular-nums sm:mr-auto" role="status">
-                    {selected.size} selected
-                  </span>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={(event) => {
-                      returnKeyboardFocus(event);
-                      batch.reset();
-                      setSelection(new Set());
-                    }}
-                  >
-                    Clear selection
-                  </Button>
-                </div>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={pending}
-                  onClick={(event) => void apply("read", event)}
-                >
-                  Mark selected read
-                </Button>
-                <Button size="sm" disabled={pending} onClick={(event) => void apply("done", event)}>
-                  Mark selected done
-                </Button>
-              </div>
-            ) : results.length > 1 ? (
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={pending}
-                onClick={(event) => {
-                  returnKeyboardFocus(event);
-                  dismissAll.mutate(results.map((run) => run.runId));
-                }}
-              >
-                Mark all done
-              </Button>
-            ) : null}
-            {batch.error ? (
-              <Failure
-                title={`Could not mark ${failed} ${failed === 1 ? "update" : "updates"} ${failedAction}`}
-                error={batch.error}
-              />
-            ) : null}
-            {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
-          </>
-        ) : null
-      }
-    >
-      {groupResults(results).map((group) => (
-        <ResultGroupRow
-          key={group.automationId}
-          group={group}
-          bot={botOf(group.botId)}
-          selected={selected}
-          onSelect={select}
-          pending={pending}
-        />
-      ))}
-    </BoardSection>
-  );
-}
-
-const openLaneGridClass = "grid grid-cols-1 gap-6";
-
-function BoardKpi({ name, label, count }: { name: string; label: string; count: number | "—" }) {
-  return (
-    <div data-board-kpi={name} className="flex items-baseline gap-1">
-      <span>{label}</span>
-      <strong className="text-dex-detail font-semibold text-foreground tabular-nums">{count}</strong>
-    </div>
   );
 }
 

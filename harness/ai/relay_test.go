@@ -318,3 +318,34 @@ func TestUserClaudeRejectsReorderedThinking(t *testing.T) {
 		t.Fatalf("converted response: %+v", got)
 	}
 }
+
+func TestUserOpenCodeGoCompletionHeaders(t *testing.T) {
+	t.Parallel()
+	// Given the three wire formats used by the built-in gateway.
+	for _, id := range []string{"deepseek-v4.1-flash", "gpt-5.4", "claude-sonnet-4"} {
+		t.Run(id, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if values := r.Header.Values("x-opencode-session"); len(values) != 1 || values[0] != "conversation" {
+					t.Errorf("unexpected session headers %q", values)
+				}
+				if r.Header.Get("X-Trace") != "trace" || r.Header.Get("Accept") != "application/json" {
+					t.Error("missing completion headers")
+				}
+				w.WriteHeader(http.StatusBadRequest)
+			}))
+			defer server.Close()
+			model := ai.LegacyProviderModel("opencode-go", server.URL+"/anthropic", ai.APIAnthropicMessages, id)
+			model.ProviderMeta.Headers = map[string]string{"X-Opencode-Session": "model"}
+			models := ai.CreateModels()
+			defer models.Close()
+			models.SetProvider(ai.CreateProvider(ai.CreateProviderOptions{ID: "custom", API: ai.StreamProvider, Models: []*ai.Model{model}}))
+			// When a non-streaming completion has a conflicting request header.
+			headers := map[string]string{"X-OpenCode-Session": "stale", "X-Trace": "trace"}
+			got := models.CompleteSimple(t.Context(), models.GetModel("custom", id), ai.Context{Messages: []ai.Message{ai.UserMessage{Content: ai.UserText("summary")}}}, ai.StreamOptions{SessionID: "conversation", Headers: headers})
+			// Then the session wins only on the outgoing HTTP request.
+			if got.FailureResponse == nil || got.FailureResponse.Status != http.StatusBadRequest || headers["X-OpenCode-Session"] != "stale" || model.ProviderMeta.Headers["X-Opencode-Session"] != "model" {
+				t.Fatalf("unexpected result or mutated headers: %s", got.ErrorMessage)
+			}
+		})
+	}
+}

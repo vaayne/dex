@@ -217,6 +217,7 @@ SELECT
     CAST(coalesce(b.total, 0) AS INTEGER) AS pending,
     CAST(coalesce(b.started, 0) AS INTEGER) AS running_since,
     c.seen_at,
+    e.source AS last_source,
     e.status AS last_status,
     e.reason AS last_reason,
     e.settled_at AS last_settled_at,

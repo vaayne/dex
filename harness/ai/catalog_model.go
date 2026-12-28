@@ -273,6 +273,7 @@ func resolveModel(id string, p ModelOptions, spec CatalogModel, known bool) (*Mo
 		m = LegacyProviderModel(p.LegacyRoute, p.BaseURL, p.API, id)
 		m.ProviderMeta.ProviderID = p.ProviderID
 	}
+	m.ProviderMeta.DirectoryID = cmp.Or(p.DirectoryID, m.ProviderMeta.DirectoryID)
 	if p.DirectoryID == "cloudflare-ai-gateway" && p.LegacyRoute == "" && (p.API == APIOpenAICompletions || p.APIMode == APIAuto) {
 		m.ProviderMeta.AuthHeader = "cf-aig-authorization"
 	}

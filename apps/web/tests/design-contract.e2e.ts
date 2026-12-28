@@ -139,7 +139,7 @@ test.describe("design contracts", () => {
 
       return {
         sidebarWidth: sidebar.getBoundingClientRect().width,
-        search: row(sidebar.querySelector('button[aria-label="Search bots and sessions"]')),
+        search: row(sidebar.querySelector('button[aria-label="Search workspace"]')),
         board: row(sidebar.querySelector('nav[aria-label="Workspace"] a[href="/board"]')),
         bot: row(sidebar.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')),
         settings: row(sidebar.querySelector('nav[aria-label="Settings"] a[href="/settings"]')),
@@ -233,64 +233,39 @@ test.describe("design contracts", () => {
     expect((await bot.boundingBox())!.height).toBeGreaterThanOrEqual(52);
   });
 
-  test("Session Switcher rows hide machine payload titles and keep bracketed readable titles", async ({
+  test("Board rows hide machine payload titles and keep bracketed readable titles", async ({
     app,
     browser,
   }) => {
-    await browser.setViewport({ width: 1280, height: 800 });
-    await browser.route("**/api/bots/default/sessions", (route) =>
+    await browser.setViewport({ width: 1440, height: 900 });
+
+    const recent = [
+      'bash {"command":"echo hello"}',
+      'session_report {"text":"done"}',
+      "[iOS] 修复设置页",
+    ].map((title, offset) => ({
+      root: {
+        key: `default:${421 + offset}`,
+        botId: "default",
+        updatedAt: 3 - offset,
+        session: { id: 421 + offset, title, activity: { state: "idle" }, main: false },
+      },
+      children: [],
+    }));
+
+    await browser.route("**/api/work/sessions**", (route) =>
       route.fulfill({
-        json: {
-          sessions: [
-            {
-              id: 421,
-              title: 'bash {"command":"echo hello"}',
-              channel: "web",
-              main: false,
-              runnerEditable: false,
-              cwd: "",
-              createdAt: 3,
-              updatedAt: 3,
-              busy: false,
-              settings: {},
-            },
-            {
-              id: 422,
-              title: 'session_report {"text":"done"}',
-              channel: "web",
-              main: false,
-              runnerEditable: false,
-              cwd: "",
-              createdAt: 2,
-              updatedAt: 2,
-              busy: false,
-              settings: {},
-            },
-            {
-              id: 423,
-              title: "[iOS] 修复设置页",
-              channel: "web",
-              main: false,
-              runnerEditable: false,
-              cwd: "",
-              createdAt: 1,
-              updatedAt: 1,
-              busy: false,
-              settings: {},
-            },
-          ],
-        },
+        json: { pinned: [], needs: [], active: [], recent, remaining: 0, unread: [], attentionCount: 0 },
       }),
     );
-    await app.open("/b/default");
-    await browser.keyboard.press("Meta+j");
-    const switcher = browser.locator('[data-testid="session-switcher"]');
+    await app.open("/board");
+    const board = browser.locator('[data-testid="session-rail"]');
 
-    await expect(switcher.getByText("[iOS] 修复设置页", { exact: true })).toBeVisible();
-    await expect(switcher.getByText("Session #421", { exact: true })).toBeVisible();
-    await expect(switcher.getByText("Session #422", { exact: true })).toBeVisible();
-    await expect(switcher.getByText(/bash \{"command"/)).toHaveCount(0);
-    await expect(switcher.getByText(/session_report/)).toHaveCount(0);
+    await expect(board.getByText("[iOS] 修复设置页", { exact: true })).toBeVisible();
+    await expect(board.getByText("Session #421", { exact: true })).toBeVisible();
+    await expect(board.getByText("Session #422", { exact: true })).toBeVisible();
+    await expect(board.getByText(/bash \{"command"/)).toHaveCount(0);
+    await expect(board.getByText(/session_report/)).toHaveCount(0);
   });
 
   test("core pages carry at most one accent-emphasis action", async ({ browser }) => {
@@ -597,7 +572,7 @@ test.describe("design contracts", () => {
 
       await app.open(`/board?bot=${owner}`);
       const needs = screen.getByRole("region", "Needs you", { exact: true });
-      const active = screen.getByRole("region", "In Progress", { exact: true });
+      const active = screen.getByRole("region", "In progress", { exact: true });
       const completed = screen.getByRole("region", "Completed", { exact: true });
 
       await expect(needs.getByText(question, { exact: true })).toBeVisible();
@@ -613,7 +588,7 @@ test.describe("design contracts", () => {
         const ink = getComputedStyle(probe).color;
         probe.remove();
 
-        const labels = ["Needs you", "In Progress", "Up Next", "Completed"];
+        const labels = ["Needs you", "In progress", "Up Next", "Completed"];
 
         const groups = labels.map((label) => {
           const section = document.querySelector(`section[aria-label="${label}"]`)!;
@@ -626,50 +601,24 @@ test.describe("design contracts", () => {
             border: parseFloat(getComputedStyle(card).borderLeftWidth),
             color: style.color,
             font: style.fontFamily,
-            count: card.querySelectorAll("ul > li").length,
+            count: card.querySelectorAll("ul > li, [data-rail-row]").length,
           };
         });
 
         const nestedTrays = document.querySelectorAll('[data-slot="tray"]').length;
 
-        const cards = [...document.querySelectorAll("[data-board-kpi-strip] > [data-board-kpi]")].map(
-          (card) => {
-            const number = card.lastElementChild!;
-
-            return {
-              inset: card.hasAttribute("data-dex-inset-card"),
-              label: card.firstElementChild?.textContent?.trim(),
-              count: Number(number.textContent),
-              height: card.getBoundingClientRect().height,
-            };
-          },
-        );
-
         const edges = groups.map((group) => group.left);
 
-        return { ink, groups, cards, nestedTrays, edgeDelta: Math.max(...edges) - Math.min(...edges) };
+        return { ink, groups, nestedTrays, edgeDelta: Math.max(...edges) - Math.min(...edges) };
       });
 
       expect(board.nestedTrays, "Board has no nested Tray wrappers").toBe(0);
       expect(board.edgeDelta, "Board inset cards share one left edge").toBeLessThanOrEqual(1);
-      expect(board.cards.map((card) => card.label)).toEqual(["Needs you", "In progress", "Completed"]);
 
       for (const group of board.groups) {
         expect(group.border).toBe(1);
-        expect(group.color).toBe(board.ink);
         expect(group.font).toContain("Newsreader");
         expect(group.count).toBe(1);
-      }
-
-      expect(board.cards.map((card) => card.count)).toEqual([
-        board.groups[0]!.count,
-        board.groups[1]!.count,
-        0, // The Completed group contains only the cancelled task.
-      ]);
-
-      for (const card of board.cards) {
-        expect(card.inset).toBe(false);
-        expect(card.height).toBeLessThanOrEqual(28);
       }
     } finally {
       await updateTask({
@@ -848,7 +797,7 @@ test.describe("design contracts", () => {
     );
   });
 
-  test("mobile /settings opens one Settings list and desktop /board uses master-detail", async ({
+  test("mobile /settings opens one Settings list and desktop Board opens task detail", async ({
     app,
     browser,
     screen,
@@ -861,8 +810,18 @@ test.describe("design contracts", () => {
     await expect(screen.getByRole("link", "General")).toBeVisible();
 
     await browser.setViewport({ width: 1280, height: 800 });
-    await app.open("/board");
-    await expect(browser.locator('aside[aria-label="Selected task"]')).toBeVisible();
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+    const { data: task } = await createTask({
+      client,
+      body: { title: "Board detail " + randomUUID(), assigneeBotId: "default" },
+      throwOnError: true,
+    });
+
+    await app.open("/board?bot=default");
+    await expect(screen.getByTestId("session-rail")).toBeVisible();
+    await screen.getByRole("link", new RegExp(task.title)).click();
+    await expect(browser).toHaveURL(`/board/${task.key}`);
   });
 
   test("surface layers stay distinct in both light and dark modes", async ({ app, browser }) => {
@@ -896,14 +855,14 @@ test.describe("design contracts", () => {
     await app.open("/board");
 
     const quickAdd = browser.locator('input[aria-label="Task title"]');
-    const filter = browser.locator('button[aria-label="Filter by Bot"]');
+    const filter = browser.locator('select[aria-label="Filter Board by Bot"]');
 
     await expect(quickAdd).toBeVisible();
     await expect(filter).toBeVisible();
 
     const heights = await browser.evaluate(() => {
       const quick = document.querySelector<HTMLElement>('input[aria-label="Task title"]');
-      const botFilter = document.querySelector<HTMLElement>('button[aria-label="Filter by Bot"]');
+      const botFilter = document.querySelector<HTMLElement>('select[aria-label="Filter Board by Bot"]');
 
       return {
         quickAdd: quick?.getBoundingClientRect().height ?? 0,
@@ -1323,11 +1282,12 @@ for (const theme of ["light", "dark"] as const) {
     expect(geometry.scrollWidth).toBeLessThanOrEqual(390);
   });
 
-  test(`the desktop Open session link has readable gradient endpoints in ${theme}`, async ({
+  test(`the phone Open session link has readable gradient endpoints in ${theme}`, async ({
     app,
     browser,
+    screen,
   }) => {
-    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.setViewport({ width: 390, height: 844 });
     await browser.emulateMedia({ colorScheme: theme });
     await app.open("/board");
     await expect
@@ -1344,17 +1304,14 @@ for (const theme of ["light", "dark"] as const) {
 
     if (!task.responsibleSessionId) throw new Error("Missing the active task's delivery Session");
 
-    await app.open("/board");
-    await browser.locator(`[data-board-row][href="/board/${task.key}"]`).click();
-
-    const pane = browser.locator('aside[aria-label="Selected task"]');
-    const link = pane.getByRole("link", "Open session", { exact: true });
+    await app.open(`/board/${task.key}`);
+    const link = screen.getByRole("link", "Open session", { exact: true });
     const href = `/b/default/s/${task.responsibleSessionId}`;
 
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("href", href);
 
-    const selector = `aside[aria-label="Selected task"] header a[href="${href}"]`;
+    const selector = `a.dex-primary-surface[href="${href}"]`;
 
     const measure = (state: ":hover" | ":not(:hover)") =>
       Promise.all(
@@ -1518,33 +1475,16 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("Board leaves KPI counts unknown until the task request succeeds", async ({ app, browser, screen }) => {
-  const respond = Promise.withResolvers<void>();
-  const requested = Promise.withResolvers<void>();
-  await browser.route(/\/api\/tasks\?/, async (route) => {
-    requested.resolve();
-    await respond.promise;
-    await route.abort();
-  });
-
-  const numbers = browser.locator("[data-board-kpi] > strong");
-
-  let pending: string[];
-
-  try {
-    await app.open("/board");
-    await requested.promise;
-    await expect(numbers).toHaveCount(3);
-    pending = await numbers.allTextContents();
-  } finally {
-    respond.resolve();
-  }
-
+test("Board keeps its daily list available when planning tasks fail to load", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.route(/\/api\/tasks\?/, (route) => route.abort());
+  await app.open("/board");
   await expect(screen.getByText("Could not load tasks", { exact: true })).toBeVisible();
-  expect({ pending, failed: await numbers.allTextContents() }).toEqual({
-    pending: ["—", "—", "—"],
-    failed: ["—", "—", "—"],
-  });
+  await expect(screen.getByRole("searchbox", "Search tasks and sessions")).toBeEnabled();
+  await expect(screen.getByRole("combobox", "Filter Board by Bot")).toBeEnabled();
 });
 
 test("the Settings switch keeps its compact track and a 44px hit area", async ({ app, browser }) => {

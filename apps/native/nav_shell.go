@@ -41,6 +41,7 @@ func (s *workspaceShell) initNavSignals(cx *core.Scope, target string) {
 	s.nativeNavActive = core.NewSignal(cx, false)
 	s.sidebarOpen = core.NewSignal(cx, initialSidebarOpen)
 	s.currentPath = core.NewSignal(cx, initialPath)
+	s.boardAttentionInWeb = core.NewSignal(cx, false)
 	s.isTabRoot = core.NewSignal(cx, true)
 	s.webOverlays = core.NewSignal(cx, 0)
 	s.providerErrors = core.NewSignal(cx, 0)
@@ -174,7 +175,10 @@ func (s *workspaceShell) recordPath(path string) {
 	}
 }
 
-func (s *workspaceShell) applyRouteState(path string, tabRoot bool, overlays, providerErrors int) {
+func (s *workspaceShell) applyRouteState(path string, tabRoot bool, overlays, providerErrors int, boardAttentionInWeb bool) {
+	if s.boardAttentionInWeb != nil {
+		s.boardAttentionInWeb.Set(boardAttentionInWeb)
+	}
 	if s.currentPath != nil && path != "" && strings.HasPrefix(path, "/") {
 		s.currentPath.Set(path)
 	}
@@ -461,7 +465,7 @@ func (s *workspaceShell) nativeSidebar(cx *core.Scope) core.Node {
 
 	boardBadge := func() core.Node {
 		count := s.attentionCount()
-		if count <= 0 {
+		if count <= 0 || strings.TrimRight(s.activePath(), "/") == "/board" || s.boardAttentionInWeb != nil && s.boardAttentionInWeb.Get() {
 			return nil
 		}
 		text := strconv.Itoa(count)
@@ -786,7 +790,7 @@ func (s *workspaceShell) nativeTabBar(cx *core.Scope) core.Node {
 		Label:  locales.NavNavigation(cx),
 		ItemsFunc: func() []mobile.TabBarItem {
 			var boardBadge mobile.TabBadge
-			if n := s.attentionCount(); n > 0 {
+			if n := s.attentionCount(); n > 0 && strings.TrimRight(s.activePath(), "/") != "/board" {
 				if n > 99 {
 					boardBadge = mobile.TabBadge{Text: "99+"}
 				} else {

@@ -146,9 +146,9 @@ func TestUserGetsMacCommandsAndAppearanceInTheSameWorkspace(t *testing.T) {
 		{"File", "New Session", "new-session"},
 		{"File", "Open Board", "board"},
 		{"View", "Search…", "search"},
-		{"View", "Sessions…", "switcher"},
+		{"View", "Search Board…", "switcher"},
 		{"View", "Toggle Sidebar", "toggle-sidebar"},
-		{"View", "Toggle Sessions", "toggle-session-rail"},
+		{"View", "Toggle Board Rail", "toggle-session-rail"},
 	} {
 		app.ChooseMenu(cmd.menu, cmd.label)
 		if !webCommand(app, "dex-native-command", strconv.Quote(cmd.name)) {

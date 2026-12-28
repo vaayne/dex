@@ -484,6 +484,9 @@ func sessionWaits(c api.BoardAttentionSession) bool {
 
 func workspaceCounts(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) (int, int) {
 	count, working := attentionForBot(attention, "")
+	if attention != nil && attention.AttentionCount != nil {
+		return *attention.AttentionCount, working
+	}
 	if held != nil {
 		count += int(held.Total)
 	}
