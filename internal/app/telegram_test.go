@@ -894,3 +894,19 @@ func TestUserGetsLongCLIReplyWithoutProgressInTelegram(t *testing.T) {
 		t.Fatalf("unexpected Telegram parts: %d bytes", body.Len())
 	}
 }
+
+func TestUserGetsWholeCLIMessageAcrossToolCalls(t *testing.T) {
+	t.Parallel()
+	// Given a provider that identifies messages without reporting their phase.
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	id := useTelegramCLI(t, d)
+	f.message(1, 42, 7, "telegram-empty-fixture")
+	d.watch(t, id).until(t, "progress with an empty final answer", answered("Starting"))
+	// When the answer starts before the last tool and continues after it.
+	f.message(2, 42, 7, "telegram-message-id-fixture")
+	// Then the reply includes both fragments of the answer.
+	if got := f.next(t); got.RichHTML != "<p>First</p>\n\n<p>Second</p>" {
+		t.Fatalf("reply: %s", got.RichHTML)
+	}
+}

@@ -114,6 +114,8 @@ type inputMetadata struct {
 	CLI       *CLITarget `json:"cli,omitempty"`
 }
 type Outcome struct {
+	// Answer includes transcript text. Reply overrides it for automatic replies only.
+	Reply                  *string
 	Status, Answer, Reason string
 	AnswerID               int64
 	// RunInputIDs lists the request IDs of inputs answered by AnswerID, in PiG placement order.
@@ -123,6 +125,7 @@ type Outcome struct {
 func (o Outcome) Equal(other Outcome) bool {
 	return o.Status == other.Status &&
 		o.Answer == other.Answer &&
+		(o.Reply == other.Reply || o.Reply != nil && other.Reply != nil && *o.Reply == *other.Reply) &&
 		o.Reason == other.Reason &&
 		o.AnswerID == other.AnswerID &&
 		slices.Equal(o.RunInputIDs, other.RunInputIDs)

@@ -142,7 +142,16 @@ rl.on("line", (line) => {
       const finish = () => {
         active.abortState = null;
         const emit = (event) => send({ jsonrpc: "2.0", method: "session.event", params: { handleId: active.handleId, sessionId: active.sessionId, event } });
-        if (text.includes("telegram-unphased-fixture")) {
+        if (text.includes("telegram-message-id-fixture")) {
+          emit({ kind: "tool_call_started", callId: "read", tool: "read" });
+          emit({ kind: "tool_call_ended", callId: "read", result: "completed" });
+          emit({ kind: "text_delta", messageId: "progress", text: "Working" });
+          emit({ kind: "text_delta", messageId: "answer", text: "First\n\n" });
+          emit({ kind: "tool_call_started", callId: "check", tool: "check" });
+          emit({ kind: "tool_call_ended", callId: "check", result: "completed" });
+          emit({ kind: "text_delta", messageId: "status", text: "Checking" });
+          emit({ kind: "text_delta", messageId: "answer", text: "Second" });
+        } else if (text.includes("telegram-unphased-fixture")) {
           emit({ kind: "text_delta", text: "Working" });
           emit({ kind: "tool_call_started", callId: "read", tool: "read" });
           emit({ kind: "tool_call_ended", callId: "read", result: "completed" });
@@ -150,6 +159,9 @@ rl.on("line", (line) => {
           emit({ kind: "text_delta", text: "Second" });
         } else if (text.includes("telegram-progress-fixture")) {
           emit({ kind: "text_delta", text: "Working", phase: "commentary" });
+        } else if (text.includes("telegram-empty-fixture")) {
+          emit({ kind: "text_delta", messageId: "start", text: "Starting" });
+          emit({ kind: "text_delta", messageId: "empty", phase: "final_answer", text: "" });
         } else if (text.includes("telegram-long-fixture")) {
           emit({ kind: "text_delta", text: "First\n\n" });
           emit({ kind: "text_delta", text: "x".repeat(34000) });

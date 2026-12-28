@@ -382,3 +382,48 @@ func TestUserGetsConfirmedAnswerAfterCLIProviderRemoval(t *testing.T) {
 		t.Fatalf("missing confirmed answer: %+v", got)
 	}
 }
+
+func TestUserCLIReplySurvivesColdRecovery(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that streams progress before an optional final answer.
+	ctx := t.Context()
+	cfg := Config{DataDir: t.TempDir(), Home: t.TempDir(), CLITurn: func(_ context.Context, r CLIRequest, s CLIStream) (string, string) {
+		s.OnText("Working")
+		reply := ""
+		if r.RequestID == "complete" {
+			reply = "Done"
+		}
+		s.OnText(reply)
+		return reply, ""
+	}}
+	a := coreEngine(t, cfg)
+	if _, err := a.Catalog.ConfigureAsync(ctx, []ProviderSettings{{ID: "fixture", API: "oar", Args: "demo", Command: "fixture-cli", Models: []string{"default"}}}); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{CLI: true, Model: ModelRef{Provider: "fixture", ModelID: "default"}}
+	ref := coreCreate(t, a, "alpha", opts)
+	// When the engine settles both turns and closes.
+	saved := map[string]Outcome{}
+	for id, reply := range map[string]string{"complete": "Done", "silent": ""} {
+		sub, err := a.Submit(ctx, ref, Input{Options: opts, Kind: "message", RequestID: id, Content: "prompt", Origin: "web"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := coreWait(t, sub)
+		if got.Answer != "Working"+reply || got.Reply == nil || *got.Reply != reply {
+			t.Fatalf("%s: %+v", id, got)
+		}
+		saved[id] = got
+	}
+	if err := a.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Then recovery retains both the transcript text and the explicit reply.
+	cold := coreEngine(t, cfg)
+	for id, want := range saved {
+		got, err := cold.RecoveryOutcome(ctx, ref, id)
+		if err != nil || got.State != RecoverySettled || !got.Outcome.Equal(want) {
+			t.Fatalf("%s: %+v, %v", id, got, err)
+		}
+	}
+}

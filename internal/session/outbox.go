@@ -401,18 +401,10 @@ func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub 
 			return "", err
 		}
 		msg.Body = event.Answer
-		if msg.Kind == "reply" {
-			// A CLI transcript includes progress. Its durable receipt holds the
-			// final reply for both normal settlement and recovery.
-			attempt, err := q.GetCliAttempt(ctx, sub.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return "", err
-			}
-			if attempt.Answer.Valid {
-				msg.Body = attempt.Answer.String
-				if strings.TrimSpace(msg.Body) == "" {
-					return "", nil
-				}
+		if msg.Kind == "reply" && event.Reply != nil {
+			msg.Body = *event.Reply
+			if strings.TrimSpace(msg.Body) == "" {
+				return "", nil
 			}
 		}
 		if event.AnswerID > 0 {

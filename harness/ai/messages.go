@@ -153,6 +153,8 @@ const (
 )
 
 type AssistantMessage struct {
+	// Reply overrides the transcript text for delivery. An empty reply is silent.
+	Reply           *string                 `json:"reply,omitzero"`
 	Content         []AssistantContentBlock `json:"content"`
 	API             API                     `json:"api"`
 	Provider        string                  `json:"provider"`

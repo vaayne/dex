@@ -207,19 +207,35 @@ type oarText struct {
 // streamed text intact and select the reply only when the turn ends.
 func (r *oarRun) reply() string {
 	var final, fallback strings.Builder
+	// Without a phase, a message ID can join text across a tool call.
+	// Do not split ordinary multi-message answers when no tool ran.
+	var lastID string
+	if r.afterTool > 0 && r.afterTool < len(r.parts) {
+		lastID = r.parts[len(r.parts)-1].id
+	}
 	for i, part := range r.parts {
 		phase := part.phase
 		if part.id != "" {
 			phase = r.phases[part.id]
 		}
+		include := i >= r.afterTool
+		if lastID != "" {
+			include = part.id == lastID
+		}
 		if phase == "final_answer" {
 			final.WriteString(part.text.String())
-		} else if phase != "commentary" && i >= r.afterTool {
+		} else if phase != "commentary" && include {
 			fallback.WriteString(part.text.String())
 		}
 	}
 	if final.Len() > 0 {
 		return final.String()
+	}
+	// An explicitly empty final message must not expose unphased progress.
+	for _, phase := range r.phases {
+		if phase == "final_answer" {
+			return ""
+		}
 	}
 	return fallback.String()
 }
