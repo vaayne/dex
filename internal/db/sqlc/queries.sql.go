@@ -873,7 +873,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs FROM providers WHERE id = ?
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token FROM providers WHERE id = ?
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) {
@@ -891,6 +891,10 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 		&i.RunnerID,
 		&i.Args,
 		&i.ModelConfigs,
+		&i.DirectoryID,
+		&i.LegacyRoute,
+		&i.Connection,
+		&i.SessionToken,
 	)
 	return i, err
 }
@@ -1891,7 +1895,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 }
 
 const listProviders = `-- name: ListProviders :many
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs FROM providers ORDER BY created_at
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token FROM providers ORDER BY created_at
 `
 
 func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
@@ -1915,6 +1919,10 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 			&i.RunnerID,
 			&i.Args,
 			&i.ModelConfigs,
+			&i.DirectoryID,
+			&i.LegacyRoute,
+			&i.Connection,
+			&i.SessionToken,
 		); err != nil {
 			return nil, err
 		}
@@ -2624,8 +2632,8 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 }
 
 const upsertProvider = `-- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs, directory_id, legacy_route, connection, session_token)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -2635,7 +2643,11 @@ ON CONFLICT (id) DO UPDATE SET
     command = excluded.command,
     runner_id = excluded.runner_id,
     args = excluded.args,
-    model_configs = excluded.model_configs
+    model_configs = excluded.model_configs,
+    directory_id = excluded.directory_id,
+    legacy_route = excluded.legacy_route,
+    connection = excluded.connection,
+    session_token = excluded.session_token
 `
 
 type UpsertProviderParams struct {
@@ -2650,6 +2662,10 @@ type UpsertProviderParams struct {
 	RunnerID     string `json:"runner_id"`
 	Args         string `json:"args"`
 	ModelConfigs string `json:"model_configs"`
+	DirectoryID  string `json:"directory_id"`
+	LegacyRoute  string `json:"legacy_route"`
+	Connection   string `json:"connection"`
+	SessionToken string `json:"session_token"`
 }
 
 func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) error {
@@ -2665,6 +2681,10 @@ func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) 
 		arg.RunnerID,
 		arg.Args,
 		arg.ModelConfigs,
+		arg.DirectoryID,
+		arg.LegacyRoute,
+		arg.Connection,
+		arg.SessionToken,
 	)
 	return err
 }

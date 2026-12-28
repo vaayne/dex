@@ -50,7 +50,7 @@ func (h *handler) ListProviderModels(ctx context.Context, req api.ListProviderMo
 	}
 	b := req.Body
 	models, err := h.Settings.ListProviderModels(ctx, settings.Provider{
-		ID: deref(b.ProviderId), API: b.Api, BaseURL: strings.TrimSpace(deref(b.BaseUrl)),
+		ID: deref(b.ProviderId), DirectoryID: deref(b.DirectoryId), API: b.Api, BaseURL: strings.TrimSpace(deref(b.BaseUrl)),
 		APIKey: strings.TrimSpace(deref(b.ApiKey)), Command: deref(b.Command), Args: deref(b.Args), RunnerID: deref(b.RunnerId),
 	})
 	if err != nil {

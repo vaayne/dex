@@ -1,12 +1,15 @@
+import { useState } from "react";
 import { ChevronRight } from "lucide-react";
-import type { Settings } from "../api/generated/types.gen";
+import type { CatalogProvider, Settings } from "../api/generated/types.gen";
 import { ProviderLogo, providerKind } from "./provider-logo";
 import { Button } from "./ui/button";
+import { Field, Input } from "./form";
 
 export type ProviderChoice =
-  | { kind: "builtin"; id: string; name: string }
-  | { kind: "custom"; name: string }
+  | { kind: "custom"; name: string; directory?: CatalogProvider }
   | { kind: "oar"; runnerId: string; runnerName: string; runtime: string; name: string };
+
+const pinned = ["openai", "anthropic", "deepseek", "openrouter", "groq", "xai"];
 
 export function ApiChoices({
   settings,
@@ -15,35 +18,57 @@ export function ApiChoices({
   settings: Settings;
   onChoose: (choice: ProviderChoice) => void;
 }) {
-  const choices: ProviderChoice[] = [];
+  const [query, setQuery] = useState("");
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
 
-  for (const id of ["openai", "anthropic", "deepseek", "openrouter"]) {
-    const item = settings.builtins.find((b) => b.id === id);
+  const items = (settings.directory ?? []).filter((item) =>
+    terms.every((term) => `${item.id} ${item.name}`.toLowerCase().includes(term)),
+  );
 
-    if (item && !settings.providers.some((p) => p.id === id))
-      choices.push({ kind: "builtin", id, name: item.name });
-  }
-
-  choices.push({ kind: "custom", name: "Generic" });
+  const first = pinned.flatMap((id) => items.find((item) => item.id === id && item.api) ?? []);
+  const ordered = [...first, ...items.filter((item) => !item.api || !pinned.includes(item.id))];
 
   return (
-    <div className="divide-y divide-border" role="group" aria-label="API provider">
-      {choices.map((item) => (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Field label="Search providers">
+        {({ id }) => <Input id={id} type="search" value={query} onChange={(e) => setQuery(e.target.value)} />}
+      </Field>
+      <div className="divide-y divide-border" role="group" aria-label="API providers">
         <Button
-          key={item.name}
-          aria-label={item.name}
           className="h-12 w-full justify-start gap-3 rounded-none px-1"
           variant="ghost"
-          onClick={() => onChoose(item)}
+          aria-label="Generic"
+          onClick={() => onChoose({ kind: "custom", name: "Generic" })}
         >
-          <ProviderLogo kind={item.kind === "builtin" ? providerKind(item) : "http"} />
-          {item.name}
-          {item.kind === "custom" && (
-            <span className="text-xs font-normal text-muted-foreground">Local or custom API</span>
-          )}
-          <ChevronRight className="ml-auto text-muted-foreground" aria-hidden />
+          <ProviderLogo kind="http" />
+          Generic
+          <span className="text-xs font-normal text-muted-foreground">Local or custom API</span>
+          <ChevronRight className="ml-auto shrink-0 text-muted-foreground" aria-hidden />
         </Button>
-      ))}
+        {ordered.length === 0 && (
+          <p className="py-2 text-sm text-muted-foreground">No matching directory providers.</p>
+        )}
+        <div className="max-h-64 divide-y divide-border overflow-y-auto">
+          {ordered.map((item) => (
+            <Button
+              key={item.id}
+              aria-label={item.api ? item.name : `${item.name}, unsupported protocol`}
+              className="h-12 w-full justify-start gap-3 rounded-none px-1"
+              variant="ghost"
+              disabled={!item.api}
+              onClick={() => onChoose({ kind: "custom", name: item.name, directory: item })}
+            >
+              <ProviderLogo kind={providerKind(item)} className="shrink-0" />
+              <span className="truncate">{item.name}</span>
+              {item.api ? (
+                <ChevronRight className="ml-auto shrink-0 text-muted-foreground" aria-hidden />
+              ) : (
+                <span className="ml-auto shrink-0 text-xs font-normal">Unsupported protocol</span>
+              )}
+            </Button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

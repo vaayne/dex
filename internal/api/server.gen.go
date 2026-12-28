@@ -2094,6 +2094,9 @@ type CLITask struct {
 // CLIUsage defines model for CLIUsage.
 type CLIUsage = engine.CLIUsage
 
+// CatalogProvider defines model for CatalogProvider.
+type CatalogProvider = engine.CatalogProvider
+
 // ChannelStatus defines model for ChannelStatus.
 type ChannelStatus = channel.Status
 
@@ -3004,7 +3007,6 @@ type PromptUpdate struct {
 
 // Provider defines model for Provider.
 type Provider struct {
-	// Api Empty for a built-in provider.
 	Api string `json:"api"`
 
 	// Args OAR runtime ID.
@@ -3013,7 +3015,9 @@ type Provider struct {
 	CliCapabilities *CLICapabilities `json:"cliCapabilities,omitempty"`
 
 	// Command Executable for an OAR provider.
-	Command *string `json:"command,omitempty"`
+	Command     *string             `json:"command,omitempty"`
+	Connection  *ProviderConnection `json:"connection,omitempty"`
+	DirectoryId *string             `json:"directoryId,omitempty"`
 
 	// Error Why the engine could not list this provider's models.
 	Error *string `json:"error,omitempty"`
@@ -3029,13 +3033,17 @@ type Provider struct {
 	// ModelCount The number of models in the catalog for this provider.
 	ModelCount *int `json:"modelCount,omitempty"`
 
-	// Models Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+	// Models An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
 	Models []string `json:"models"`
 	Name   string   `json:"name"`
 
 	// RunnerId Runner that lists models and runs this CLI. Empty selects Local.
-	RunnerId *string `json:"runnerId,omitempty"`
+	RunnerId        *string `json:"runnerId,omitempty"`
+	SessionTokenSet *bool   `json:"sessionTokenSet,omitempty"`
 }
+
+// ProviderConnection defines model for ProviderConnection.
+type ProviderConnection = engine.ProviderConnection
 
 // ProviderGroup defines model for ProviderGroup.
 type ProviderGroup = db.ProviderGroup
@@ -3059,17 +3067,22 @@ type ProviderInput struct {
 	BaseUrl *string `json:"baseUrl,omitempty"`
 
 	// Command Executable for an OAR provider.
-	Command *string `json:"command,omitempty"`
+	Command     *string             `json:"command,omitempty"`
+	Connection  *ProviderConnection `json:"connection,omitempty"`
+	DirectoryId *string             `json:"directoryId,omitempty"`
 
 	// ModelConfigs Per-model capability overrides for custom HTTP providers, keyed by model ID.
 	ModelConfigs *map[string]ModelConfig `json:"modelConfigs,omitempty"`
 
-	// Models Built-in providers need explicit IDs. An empty list enables discovery for custom providers.
+	// Models An empty list uses the directory for catalog instances or endpoint discovery for Generic instances.
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
 
 	// RunnerId Runner that lists models and runs this CLI. Empty selects Local. A saved OAR provider cannot change its Runner.
 	RunnerId *string `json:"runnerId,omitempty"`
+
+	// SessionToken Write-only Bedrock session token.
+	SessionToken *string `json:"sessionToken,omitempty"`
 }
 
 // ProviderModel defines model for ProviderModel.
@@ -3104,7 +3117,8 @@ type ProviderModelsInput struct {
 	BaseUrl *string `json:"baseUrl,omitempty"`
 
 	// Command Executable for an OAR provider.
-	Command *string `json:"command,omitempty"`
+	Command     *string `json:"command,omitempty"`
+	DirectoryId *string `json:"directoryId,omitempty"`
 
 	// ProviderId Use the saved key only if apiKey is empty and api and baseUrl match.
 	ProviderId *string `json:"providerId,omitempty"`
@@ -3524,8 +3538,9 @@ type Settings struct {
 	Builtins []ProviderInfo `json:"builtins"`
 
 	// ContextWindow Default API model context window cap in tokens. Absent to use the model window.
-	ContextWindow  *int            `json:"contextWindow,omitempty"`
-	ProviderGroups []ProviderGroup `json:"providerGroups"`
+	ContextWindow  *int               `json:"contextWindow,omitempty"`
+	Directory      *[]CatalogProvider `json:"directory,omitempty"`
+	ProviderGroups []ProviderGroup    `json:"providerGroups"`
 
 	// Providers The providers that the user added, in the order of addition.
 	Providers []Provider `json:"providers"`

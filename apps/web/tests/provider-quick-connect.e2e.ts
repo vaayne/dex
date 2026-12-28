@@ -81,32 +81,54 @@ test("the owner switches API endpoints and types without carrying a key", async 
   // Then a common API provider still requires a new key.
   await drawer.getByRole("button", "OpenAI", { exact: true }).click();
   await drawer.getByRole("button", "Save provider").click();
-  await expect(drawer.getByText("Enter an API key.")).toBeVisible();
+  await expect(drawer.getByText("Enter a key for this connection.")).toBeVisible();
 });
 
-test("the owner saves exact model IDs for a built-in provider", async ({ app, browser, screen }) => {
+test("the owner saves offline directory models and a manual model ID", async ({ app, browser, screen }) => {
   await app.open("/settings/providers");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
   try {
     await screen.getByRole("button", "Add provider", { exact: true }).click();
     const library = screen.getByRole("dialog", "Add provider");
-    await library.getByRole("button", "Anthropic", { exact: true }).click();
-    const form = screen.getByRole("dialog", "Connect Anthropic");
+    await library.getByRole("searchbox", "Search providers").fill("deepseek");
+    await library.getByRole("button", "DeepSeek", { exact: true }).click();
+    const form = screen.getByRole("dialog", "Connect DeepSeek");
+    await expect(form.getByLabel("API Base", { exact: true })).toHaveValue("https://api.deepseek.com");
     await form.getByLabel("API Key", { exact: true }).fill("test-key");
+    await expect(form.getByRole("checkbox", "All models Includes new ones")).toBeVisible();
+    await form.getByRole("checkbox", "All models Includes new ones").click();
+    await form.getByLabel("Filter or add a model ID").fill("manual-private-id");
+    await form.getByRole("button", "Add", { exact: true }).click();
     await form.getByRole("button", "Save provider").click();
-    // The offline server keeps the saved provider open for manual entry.
-    const edit = screen.getByRole("dialog", "Edit Anthropic");
-    await expect(edit.getByText("Listing failed", { exact: true })).toBeVisible();
-    const ids = screen.getByLabel("Model IDs", { exact: true });
-    await expect(ids).toHaveValue("");
-    await ids.fill("alpha, beta");
-    await screen.getByRole("button", "Save changes").click();
-    await screen.getByRole("button", "Edit Anthropic").click();
-    await expect(screen.getByRole("button", "Replace key")).toBeVisible();
-    await screen.getByRole("button", "Advanced").click();
-    await expect(ids).toHaveValue("alpha, beta");
+    await screen.getByRole("button", "Edit DeepSeek").click();
+    const edit = screen.getByRole("dialog", "Edit DeepSeek");
+    await expect(edit.getByRole("checkbox", "manual-private-id")).toBeVisible();
+    await expect(edit.getByRole("button", "Replace key")).toBeVisible();
   } finally {
-    await deleteProvider({ client, path: { providerId: "anthropic" } });
+    await deleteProvider({ client, path: { providerId: "deepseek-connection" } });
   }
+});
+
+test("the owner can connect xAI and Cerebras and find unsupported Google", async ({ app, screen }) => {
+  await app.open("/settings/providers");
+  await screen.getByRole("button", "Add provider").click();
+  const search = screen.getByRole("searchbox", "Search providers");
+
+  await search.fill("xai");
+  await screen.getByRole("button", "SpaceXSI", { exact: true }).click();
+  await expect(screen.getByLabel("API Base", { exact: true })).toHaveValue("https://api.x.ai/v1");
+  await screen.getByRole("button", "Advanced").click();
+  await expect(screen.getByLabel("Protocol", { exact: true })).toHaveValue("openai-responses");
+
+  await screen.getByRole("button", "Change provider").click();
+  await search.fill("cerebras");
+  await screen.getByRole("button", "Cerebras", { exact: true }).click();
+  await expect(screen.getByLabel("API Base", { exact: true })).toHaveValue("https://api.cerebras.ai/v1");
+  await screen.getByRole("button", "Advanced").click();
+  await expect(screen.getByLabel("Protocol", { exact: true })).toHaveValue("openai-completions");
+
+  await screen.getByRole("button", "Change provider").click();
+  await search.fill("google");
+  await expect(screen.getByRole("button", "Google, unsupported protocol", { exact: true })).toBeDisabled();
 });

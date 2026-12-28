@@ -271,7 +271,7 @@ func TestUserRestoresBuiltinFromProviderCatalog(t *testing.T) {
 	}))
 	defer server.Close()
 	dir := t.TempDir()
-	p := ProviderSettings{ID: "openai", APIKey: "test"}
+	p := ProviderSettings{ID: "openai", API: "openai-responses", BaseURL: "https://api.openai.com/v1", DirectoryID: "openai", LegacyRoute: "openai", APIKey: "test"}
 	start := func() *Catalog {
 		c := newCatalog(false)
 		t.Cleanup(func() { _ = c.Close() })
@@ -345,7 +345,7 @@ func TestUserKeepsBindingAcrossCatalogVersions(t *testing.T) {
 	c := newCatalog(true)
 	defer c.Close()
 	c.modelsDev = newModelsDevStore(dir, server.URL, false)
-	p := ProviderSettings{ID: "openai", APIKey: "test"}
+	p := ProviderSettings{ID: "openai", API: "openai-responses", BaseURL: "https://api.openai.com/v1", DirectoryID: "openai", LegacyRoute: "openai", APIKey: "test"}
 	if _, err := c.ConfigureStartup(t.Context(), []ProviderSettings{p}); err != nil {
 		t.Fatal(err)
 	}
