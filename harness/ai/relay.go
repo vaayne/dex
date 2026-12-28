@@ -188,7 +188,7 @@ func relayRequest(ctx context.Context, meta *convmeta.Values, format types.Relay
 		return nil, err
 	}
 	if len(tools) > 0 {
-		source.Tools, err = json.Marshal(tools)
+		source.Tools, err = json.Marshal(tools, json.Deterministic(true))
 		if err != nil {
 			return nil, err
 		}
