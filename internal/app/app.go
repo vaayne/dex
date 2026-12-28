@@ -195,6 +195,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	sessions.Changes = changes
 	sessions.SetRuntimeMaintenance(chats)
+	sessions.ConfigureAccountArtifacts(func(user string) (*artifact.Service, error) {
+		chat, err := chats.For(user)
+		if err != nil {
+			return nil, err
+		}
+		return chat.Artifacts(), nil
+	})
 	machines.OnOnline(func(id string) {
 		envs.Docker().Reconcile(runCtx, id)
 		sessions.RetryNow()
@@ -221,14 +228,22 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	tasks.SetDeliveryAuthorization(account.PinTaskDelivery)
 	sessions.ConfigureTasks(tasks)
 	sessions.ConfigureAccountTasks(session.AccountTaskExecution{
-		ToolSource: account.TaskToolSource,
-		Check:      account.CheckTaskDelivery,
+		ToolSource:   account.TaskToolSource,
+		Check:        account.CheckTaskDelivery,
+		CheckSession: account.CheckSession,
 		Submit: func(ctx context.Context, delivery sqlc.Session, input engine.Input) (*engine.Submission, error) {
 			chat, err := chats.For(delivery.UserID)
 			if err != nil {
 				return nil, err
 			}
 			return chat.SubmitTaskDelivery(ctx, delivery, input)
+		},
+		SubmitSession: func(ctx context.Context, conv sqlc.Session, input engine.Input) (*engine.Submission, error) {
+			chat, err := chats.For(conv.UserID)
+			if err != nil {
+				return nil, err
+			}
+			return chat.SubmitSession(ctx, conv, input)
 		},
 		Stop: func(ctx context.Context, delivery sqlc.Session) error {
 			chat, err := chats.For(delivery.UserID)

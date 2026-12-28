@@ -100,7 +100,7 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 			return NotifyResult{}, err
 		}
 		// Filesystem reads must not hold SQLite's writer.
-		attachment, ref, err = s.notifyArtifact(a.ArtifactID, a.Version, r.Key)
+		attachment, ref, err = s.notifyArtifact(conv.UserID, a.ArtifactID, a.Version, r.Key)
 		if err != nil {
 			return NotifyResult{}, err
 		}

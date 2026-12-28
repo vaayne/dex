@@ -84,6 +84,11 @@ func (s *Service) ConfigureArtifacts(store *artifact.Service) {
 	s.artifacts = store
 }
 
+// ConfigureAccountArtifacts resolves each user's isolated Artifact store.
+func (s *Service) ConfigureAccountArtifacts(resolve func(string) (*artifact.Service, error)) {
+	s.accountArtifacts = resolve
+}
+
 // artifactCaller applies the source rules of a file hand-off. A Dream has no Artifact tools. Any
 // Artifact is in reach of a caller that passes these checks.
 func (s *Service) artifactCaller(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
@@ -154,8 +159,16 @@ func (s *Service) ToolArtifactGet(ctx context.Context, r engine.TaskContext, a A
 }
 
 // notifyArtifact reads one published Version for a notice. A retry reads the same Version again.
-func (s *Service) notifyArtifact(id string, version int, operationKey string) (*notify.Attachment, *ArtifactRef, error) {
-	return notificationArtifact(s.artifacts, id, version, operationKey)
+func (s *Service) notifyArtifact(userID, id string, version int, operationKey string) (*notify.Attachment, *ArtifactRef, error) {
+	store := s.artifacts
+	if s.accountArtifacts != nil {
+		var err error
+		store, err = s.accountArtifacts(userID)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return notificationArtifact(store, id, version, operationKey)
 }
 
 func notificationArtifact(store *artifact.Service, id string, version int, operationKey string) (*notify.Attachment, *ArtifactRef, error) {

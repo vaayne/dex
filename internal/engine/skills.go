@@ -403,7 +403,13 @@ func (a *botExtensions) syncSkillResult(ctx context.Context, api durable.ToolExe
 	}
 	bound, ok := api.Env().(*sessionPromptEnv)
 	if !ok {
-		return durable.ToolExecutionResult{}, errors.New("skill changed on the control host, but the session environment is unavailable")
+		if api.Env() != nil {
+			return durable.ToolExecutionResult{}, errors.New("skill changed on the control host, but the session environment is unavailable")
+		}
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		result := skillText(p)
+		result.StructuredOutput, result.HasStructuredOutput = map[string]any{"path": p}, true
+		return result, nil
 	}
 	if err := bound.files.syncRemoteSkills(ctx, bound); err != nil {
 		return durable.ToolExecutionResult{}, fmt.Errorf("skill changed on the control host, but sync failed: %w", err)

@@ -127,6 +127,7 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 			return engine.ExtensionEdit{Remove: []string{
 				"artifact-tools", "automations", "automation-check", "automation-reporting", "tasks", "event-tools", "ask-user",
 				"channel-read", "channel-manage", "account-integrations", "account-mcp", "uploads", "plugin-management", "previews", "monitors",
+				"outbox", "child-outbox", "sessions", "session-read", "mcp-servers",
 			}}
 		},
 		AccountCLITools: func(runtime string, cli engine.CLITools) []*engine.Extension {
@@ -156,7 +157,34 @@ func openChatWithCLI(ctx context.Context, conn *sql.DB, root, user string, trans
 				}))
 			}
 			if events != nil {
-				extensions = append(extensions, events.AccountMonitorExtension(runtime, cli),
+				sessionHandlers := session.Handlers{
+					Sessions: session.Tools{
+						Update: events.ToolSessionUpdate,
+						New:    events.ToolSessionNew, Send: events.ToolSessionSend,
+						Stop: events.ToolSessionStop, Compact: events.ToolSessionCompact,
+						Fork: events.ToolSessionFork, List: events.ToolSessionList,
+						Read: events.ToolSessionRead, Search: events.ToolSessionSearch,
+					},
+					Runners: func(ctx context.Context, call engine.TaskContext) ([]engine.RunnerInfo, error) {
+						return prefs.SessionRunners(ctx, call.BotID)
+					},
+				}
+				outbox := session.OutboxTools{
+					NotifyUser:   events.ToolNotify,
+					ReportParent: events.ToolReportParent,
+				}
+				extensions = append(extensions,
+					session.FrontDeskExtension(cli),
+					session.OutboxExtension(runtime, cli, outbox),
+					session.ChildOutboxExtension(runtime, cli, outbox),
+					session.ChildExtension(cli),
+					session.Extension(runtime, cli, sessionHandlers),
+					session.ReadExtension(runtime, cli, sessionHandlers),
+					session.WorkLoopExtension(cli),
+					session.RoutineCheckInstructions(),
+					session.GenUIExtension(),
+					engine.TaskDeliveryTools(),
+					events.AccountMonitorExtension(runtime, cli),
 					session.AccountDreamMessageExtension(runtime, cli, func(ctx context.Context, call engine.TaskContext, args session.DreamMessageRequest) (session.DreamMessagePage, error) {
 						if _, err := dreamToolUser(ctx, q, user, call); err != nil {
 							return session.DreamMessagePage{}, err
@@ -723,18 +751,29 @@ func (c *Chat) readSession(ctx context.Context, bot string, id int64) (sqlc.Sess
 }
 
 func (c *Chat) Stop(ctx context.Context, bot, target string) error {
+	return c.StopSession(ctx, bot, 0, target)
+}
+
+func (c *Chat) StopSession(ctx context.Context, bot string, sessionID int64, target string) error {
 	runtime, err := c.q.HistoryWorkspace(ctx, sqlc.HistoryWorkspaceParams{UserID: c.user, BotID: bot})
 	if err != nil {
 		return err
 	}
-	s, err := c.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{UserID: c.user, BotID: bot, ChannelKey: "main"})
+	s, err := c.readSession(ctx, bot, sessionID)
 	if err != nil {
 		return err
 	}
 	if !s.ExecutionID.Valid {
-		return engine.ErrStaleRunTarget
+		if target != "" {
+			return engine.ErrStaleRunTarget
+		}
+		return nil
 	}
-	return c.bots.StopTask(ctx, engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}, target)
+	ref := engine.Ref{BotID: runtime, ID: s.ExecutionID.Int64}
+	if target == "" {
+		return c.bots.StopSession(ctx, ref)
+	}
+	return c.bots.StopTask(ctx, ref, target)
 }
 
 func (c *Chat) Uploads(ctx context.Context, bot string, write bool) (*upload.Store, error) {

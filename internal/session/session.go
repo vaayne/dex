@@ -138,6 +138,7 @@ type Service struct {
 	now                  func() time.Time
 	notify               func(origin string)
 	artifacts            *artifact.Service
+	accountArtifacts     func(string) (*artifact.Service, error)
 	channelIntake        func(bot, origin, id string, source ChannelContext)
 	channelAdmission     func(bot, origin, id string, sub *engine.Submission)
 	channelPolicy        ChannelPolicy
@@ -941,7 +942,13 @@ func (s *Service) admit(parent context.Context, p sqlc.ListPendingSubmissionsRow
 		if p.Source == db.SourceEvent && s.accountEvents != nil {
 			return s.admitAccountEvent(parent, p)
 		}
+		if (p.Source == db.SourceParent || p.Source == db.SourceChild) && s.accountTasks.SubmitSession != nil {
+			return s.admitAccountSession(parent, p)
+		}
 		if p.Source == db.SourceUser && s.accountChannels != nil {
+			if !p.AccountChannel && s.accountTasks.SubmitSession != nil {
+				return s.admitAccountSession(parent, p)
+			}
 			return s.admitAccountChannel(parent, p)
 		}
 		return s.admitAccountTask(parent, p)

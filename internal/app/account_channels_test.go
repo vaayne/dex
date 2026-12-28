@@ -364,13 +364,17 @@ func TestAccountTelegramUsesPrivateModelAndRejectsLateReply(t *testing.T) {
 		if body := call("GET", base+"/channels", token, "", 200); strings.Contains(body, secret) || strings.Contains(body, `"botId":"123"`) {
 			t.Fatal("foreign workspace read the member platform")
 		}
-		call("DELETE", settings, token, "", 404)
+		// Deleting an unconfigured workspace is idempotent and must not affect the member's channel.
+		call("DELETE", settings, token, "", 200)
+	}
+	if body := call("GET", base+"/channels", member, "", 200); !strings.Contains(body, `"botId":"123"`) {
+		t.Fatal("foreign workspace delete affected the member Telegram channel")
 	}
 	post := func(id int64, text, key string, status int) {
 		t.Helper()
 		call("POST", telegramHook, key, string(telegramHookMessage(t, id, 42, text)), status)
 	}
-	post(100, "forged update", "wrong", 404)
+	post(100, "forged update", "wrong", 401)
 	plans <- plan{answer: "visible channel answer"}
 	post(101, "first private channel turn", secret, 200)
 	eventually(t, "channel receipt and reply", func() (bool, any) {
@@ -505,7 +509,7 @@ func TestAccountTelegramUsesPrivateModelAndRejectsLateReply(t *testing.T) {
 	poll := wxPath + "/login/" + login.ID + "/poll"
 	for _, token := range []string{owner, other} {
 		call("POST", poll, token, "{}", 404)
-		call("DELETE", wxPath, token, "", 404)
+		call("DELETE", wxPath, token, "", 200)
 	}
 	if err := json.Unmarshal([]byte(call("POST", poll, member, "{}", 200)), &login); err != nil || login.Status != "confirmed" {
 		t.Fatalf("WeChat confirmation failed: %v", err)

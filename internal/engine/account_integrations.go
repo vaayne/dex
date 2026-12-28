@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"fmt"
+	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -40,37 +42,71 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 		}
 		return nil
 	}
-	read := a.files(runtime, nil).wrapSkillFileTool(builtinSkillStore{}, tools.CreateReadTool(nil), "skill_read",
+	wrapSkill := func(base *durable.ToolRegistration, name, description string) *durable.ToolRegistration {
+		wrapped := a.files(runtime, nil).wrapSkillFileTool(builtinSkillStore{}, base, name, description)
+		execute := wrapped.Execute
+		wrapped.Execute = BindTool(runtime, func(ctx context.Context, args any, call ToolCall) (durable.ToolExecutionResult, error) {
+			source, err := accountToolContext(ctx, call.api, runtime, false)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			if err := check(ctx, source); err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			var input struct {
+				Path string `json:"path"`
+			}
+			input, err = durable.FromJSONValue[struct {
+				Path string `json:"path"`
+			}](args)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			scope, _, _ := strings.Cut(input.Path, "/")
+			if scope != "agent" && scope != "dex" {
+				return durable.ToolExecutionResult{}, ErrInvalidInput
+			}
+			if err := a.CheckAccountSkillDirs(runtime); err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			if name == "skill_write" {
+				root := filepath.Join(a.config.DataDir, ".agents", "skills")
+				if scope == "agent" {
+					root = filepath.Join(a.config.DataDir, "agents", runtime, ".agents", "skills")
+				}
+				if err := os.MkdirAll(root, 0o700); err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
+			}
+			result, err := execute(ctx, args, call.api)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			if err := check(ctx, source); err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			if name != "skill_read" {
+				a.MarkStale(runtime, "account "+name)
+			}
+			return result, nil
+		})
+		return wrapped
+	}
+	writeBase := tools.CreateWriteTool()
+	writeBase.Parameters = maps.Clone(writeBase.Parameters)
+	if properties, ok := writeBase.Parameters["properties"].(map[string]any); ok {
+		props := maps.Clone(properties)
+		props["mode"] = map[string]any{"type": "string", "pattern": "^0?[0-7]{3}$", "description": "Optional octal mode, for example 0755 for an executable script."}
+		writeBase.Parameters["properties"] = props
+	}
+	read := wrapSkill(tools.CreateReadTool(nil), "skill_read",
 		"Read a Skill file from your account using <dex|agent>/<directory>/<file>.")
-	execute := read.Execute
-	read.Execute = BindTool(runtime, func(ctx context.Context, args any, call ToolCall) (durable.ToolExecutionResult, error) {
-		source, err := accountToolContext(ctx, call.api, runtime, false)
-		if err != nil {
-			return durable.ToolExecutionResult{}, err
-		}
-		if err := check(ctx, source); err != nil {
-			return durable.ToolExecutionResult{}, err
-		}
-		input, err := durable.FromJSONValue[tools.ReadToolInput](args)
-		if err != nil {
-			return durable.ToolExecutionResult{}, err
-		}
-		scope, _, _ := strings.Cut(input.Path, "/")
-		if scope != "agent" && scope != "dex" {
-			return durable.ToolExecutionResult{}, ErrInvalidInput
-		}
-		if err := a.CheckAccountSkillDirs(runtime); err != nil {
-			return durable.ToolExecutionResult{}, err
-		}
-		result, err := execute(ctx, args, call.api)
-		if err != nil {
-			return durable.ToolExecutionResult{}, err
-		}
-		if err := check(ctx, source); err != nil {
-			return durable.ToolExecutionResult{}, err
-		}
-		return result, nil
-	})
+	write := wrapSkill(writeBase, "skill_write",
+		"Write a Skill file in your account using <dex|agent>/<directory>/<file>.")
+	edit := wrapSkill(tools.CreateEditTool(), "skill_edit",
+		"Edit a Skill file in your account with exact oldText replacements.")
+	remove := wrapSkill(nil, "skill_delete",
+		"Delete <dex|agent>/<directory>/<file> or a whole Skill at <dex|agent>/<directory>.")
 	list := NewContextJSONTool("skill_list", "List your personal and Bot Skills. Use skill_read to read a Skill.",
 		ObjectSchema(nil, map[string]any{}), true,
 		func(ctx context.Context, call TaskContext, _ struct{}) ([]SkillInfo, error) {
@@ -83,7 +119,7 @@ func (a *Bots) accountIntegrationTools(runtime string) *Extension {
 			}
 			return info.Skills, check(ctx, call)
 		}).AccountNative(runtime)
-	tools := []*durable.ToolRegistration{list, read}
+	tools := []*durable.ToolRegistration{list, read, write, edit, remove}
 	if a.config.AccountVaultMetadata != nil {
 		tool := NewContextJSONTool("secret_list", "List the names of the secrets in your Bot workspace Vault. It does not return their values.",
 			ObjectSchema(nil, map[string]any{}), true,

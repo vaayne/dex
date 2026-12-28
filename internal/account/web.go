@@ -34,6 +34,58 @@ func PinLegacyMonitor(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) (
 	return out, nil
 }
 
+func (c *Chat) SubmitSession(ctx context.Context, s sqlc.Session, input engine.Input) (*engine.Submission, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.user != s.UserID || s.AbortPending != 0 {
+		return nil, ErrDenied
+	}
+	ref, resolved, err := resolveSessionInput(ctx, c.q, c.user, s)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err = c.pinSessionInput(ctx, c.q, s, ref, resolved)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.configureProviders(ctx); err != nil {
+		return nil, err
+	}
+	convRef, err := c.conversation(ctx, ref.BotID, s)
+	if err != nil {
+		return nil, err
+	}
+	input.Options = resolved.Options
+	input.ChatGrant = resolved.ChatGrant
+	return c.bots.Submit(ctx, convRef, input)
+}
+
+func CheckSession(ctx context.Context, q *sqlc.Queries, s sqlc.Session) error {
+	if s.AbortPending != 0 {
+		return ErrDenied
+	}
+	ref, input, err := resolveSessionInput(ctx, q, s.UserID, s)
+	if err != nil {
+		return err
+	}
+	if _, err := pinChatAuthorization(ctx, q, s.UserID, s.BotID, ref.BotID, input.Model, runnerGrant{}); err == nil {
+		return nil
+	} else if !errors.Is(err, ErrDenied) {
+		return err
+	}
+	p, err := q.GetOwnedAccountProvider(ctx, sqlc.GetOwnedAccountProviderParams{UserID: s.UserID, ID: input.Model.Provider})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrDenied
+	}
+	if err != nil {
+		return err
+	}
+	if p.Api != "oar" {
+		return ErrDenied
+	}
+	return nil
+}
+
 func (c *Chat) PinWeb(ctx context.Context, q *sqlc.Queries, s sqlc.Session, id string, delivery bool) (session.AccountWebGrant, error) {
 	if s.UserID != c.user || s.AbortPending != 0 {
 		return session.AccountWebGrant{}, ErrDenied

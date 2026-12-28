@@ -463,6 +463,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return nil, errors.Join(err, store.Close(context.WithoutCancel(ctx)))
 		}
 		extensions = append(extensions, loaded.Extension)
+		if tools := a.mcpServerTools(botID, loaded); len(tools) > 0 {
+			extensions = append(extensions, &Extension{Name: "mcp-servers", Tools: tools})
+		}
 		if a.config.AccountTools != nil {
 			extensions = append(extensions, a.config.AccountTools(botID)...)
 		}

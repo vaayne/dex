@@ -1049,11 +1049,13 @@ func (q *Queries) InvalidateAccountLogin(ctx context.Context, id string) error {
 const isPersonalAccountSession = `-- name: IsPersonalAccountSession :one
 SELECT EXISTS (
     SELECT 1 FROM sessions s
-    WHERE s.id = ?1 AND s.user_id = ?2 AND s.parent_id IS NULL
-      AND (s.channel_key = 'main' OR s.channel_key LIKE 'chat:%')
+    WHERE s.id = ?1 AND s.user_id = ?2
+      AND s.channel_key NOT LIKE 'event:%'
+      AND s.channel_key NOT LIKE 'automation:%'
+      AND s.channel_key NOT LIKE 'dream:%'
       AND NOT EXISTS (
           SELECT 1 FROM submissions i WHERE i.session_id = s.id
-            AND i.source IN ('task', 'automation', 'dream', 'parent')
+            AND i.source IN ('task', 'automation', 'dream')
       )
       AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = s.id)
       AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.responsible_session_id = s.id)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
@@ -16,12 +17,14 @@ import (
 
 // AccountTaskExecution binds the receipt worker to an account's native engine.
 type AccountTaskExecution struct {
-	ToolSource func(context.Context, *sqlc.Queries, engine.TaskContext) (sqlc.Session, sqlc.Submission, error)
-	Check      func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
-	Submit     func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
-	Stop       func(context.Context, sqlc.Session) error
-	FollowCLI  func(context.Context, sqlc.Session, string) (*engine.Submission, error)
-	Denied     error
+	ToolSource    func(context.Context, *sqlc.Queries, engine.TaskContext) (sqlc.Session, sqlc.Submission, error)
+	Check         func(context.Context, *sqlc.Queries, sqlc.Session, string) (string, error)
+	Submit        func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
+	CheckSession  func(context.Context, *sqlc.Queries, sqlc.Session) error
+	SubmitSession func(context.Context, sqlc.Session, engine.Input) (*engine.Submission, error)
+	Stop          func(context.Context, sqlc.Session) error
+	FollowCLI     func(context.Context, sqlc.Session, string) (*engine.Submission, error)
+	Denied        error
 }
 
 func (s *Service) ConfigureAccountTasks(execution AccountTaskExecution) {
@@ -54,6 +57,65 @@ func (s *Service) followDispatchedCLI(ctx context.Context, pending sqlc.ListPend
 	}
 	s.sessionGate(conv.ID).cliBlocked.Store(true)
 	s.waitForNative(conv.ID, pending.ID, sub)
+	return nil
+}
+
+func (s *Service) admitAccountSession(parent context.Context, pending sqlc.ListPendingSubmissionsRow) error {
+	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+	defer cancel()
+	current, err := pendingInput(ctx, s.q, pending.ID)
+	if errors.Is(err, errInputSettled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	conv, err := s.q.GetSession(ctx, current.SessionID)
+	if err != nil {
+		return err
+	}
+	if conv.AbortPending != 0 {
+		return errStopPending
+	}
+	var attachments []engine.Attachment
+	if err := json.Unmarshal([]byte(current.Attachments), &attachments); err != nil {
+		return s.settle(parent, current.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
+	}
+	input, err := inputForSession(ctx, s.q, conv, engine.Options{})
+	if err != nil {
+		return err
+	}
+	input.OwnerInput = s.ownerInput(current)
+	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(current.Source), cmp.Or(nativeOrigin(current), "web")
+	input.Source = "dex:" + conv.BotID + "/" + conv.ChannelKey
+	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
+	input.Changed = func() {
+		s.Changes.PublishFor(conv.UserID, change.TopicSessions, change.TopicBoard)
+	}
+	if current.Source == db.SourceParent || current.Source == db.SourceChild {
+		input.ModelSuffix = systemTurnSuffix
+	}
+	if current.Source == db.SourceUser && isChannelOrigin(current.Origin) {
+		return s.accountTaskAdmissionError(parent, current.ID, s.accountTasks.Denied)
+	}
+	input.BeforeAdmission = func(ctx context.Context) error {
+		if s.accountTasks.CheckSession != nil {
+			if err := s.accountTasks.CheckSession(ctx, s.q, conv); err != nil {
+				return err
+			}
+		}
+		return checkAdmission(ctx, s.q, current.ID)
+	}
+	sub, err := s.accountTasks.SubmitSession(ctx, conv, input)
+	if err != nil {
+		return s.accountTaskAdmissionError(parent, current.ID, err)
+	}
+	if err := s.markAdmitted(ctx, current.ID); err != nil {
+		return err
+	}
+	s.activityChanged()
+	s.signal(conv.ID)
+	s.waitForNative(conv.ID, current.ID, sub)
 	return nil
 }
 
@@ -215,6 +277,14 @@ func (s *Service) authorizeAccountOutcome(ctx context.Context, q *sqlc.Queries, 
 		check = s.accountAutomation.Check
 	case current.Source == db.SourceEvent && s.accountEvents != nil:
 		check = s.accountEventGrant
+	case (current.Source == db.SourceParent || current.Source == db.SourceChild) && s.accountTasks.CheckSession != nil:
+		check = func(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, _ string) (string, error) {
+			return "", s.accountTasks.CheckSession(ctx, q, conv)
+		}
+	case current.Source == db.SourceUser && !isChannelOrigin(current.Origin) && s.accountTasks.CheckSession != nil:
+		check = func(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, _ string) (string, error) {
+			return "", s.accountTasks.CheckSession(ctx, q, conv)
+		}
 	case current.Source == db.SourceUser && s.accountChannels != nil:
 		check = s.accountChannelGrant
 	}

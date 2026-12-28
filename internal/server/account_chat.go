@@ -351,17 +351,15 @@ func (h *accountHandler) PatchSessionSettings(ctx context.Context, req api.Patch
 }
 
 func (h *accountHandler) AbortSession(ctx context.Context, req api.AbortSessionRequestObject) (api.AbortSessionResponseObject, error) {
-	if req.Params.RunTarget == nil {
-		return nil, errInvalid
-	}
-	if _, err := h.main(ctx, req.BotId, req.SessionId); err != nil {
-		return nil, err
+	var target string
+	if req.Params.RunTarget != nil {
+		target = *req.Params.RunTarget
 	}
 	chat, err := h.AccountChat(accountID(ctx))
 	if err != nil {
 		return nil, err
 	}
-	if err = chat.Stop(ctx, req.BotId, *req.Params.RunTarget); err != nil {
+	if err = chat.StopSession(ctx, req.BotId, req.SessionId, target); err != nil {
 		return nil, err
 	}
 	return api.AbortSession200JSONResponse{Status: api.OkStatusOk}, nil

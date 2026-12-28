@@ -231,7 +231,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		return s.ref(ctx, s.q, c)
 	}
-	target, err := s.q.GetBot(ctx, r.BotID)
+	target, err := s.q.GetBot(ctx, parent.BotID)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -243,7 +243,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	// A child in the same bot starts from the settings and the project of its parent. A child in
 	// another bot starts from the model and workdir of that bot.
 	inherited := parent
-	if target.ID != r.BotID {
+	if target.ID != parent.BotID {
 		inherited = sqlc.Session{}
 	}
 	inheritedOptions := sessionOptions(target, inherited)
@@ -278,17 +278,21 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	cwd := inherited.Cwd
-	if source, err := s.q.GetBot(ctx, r.BotID); err != nil {
+	if source, err := s.q.GetBot(ctx, parent.BotID); err != nil {
 		return Ref{}, err
 	} else if effectiveRunner(target, environment) != effectiveRunner(source, parent.RunnerID) {
 		cwd = ""
 	}
-	if err := runner.CheckRunnerAccess(ctx, s.q, r.BotID, effectiveRunner(target, environment)); err != nil {
+	if err := runner.CheckRunnerAccess(ctx, s.q, parent.BotID, effectiveRunner(target, environment)); err != nil {
 		return Ref{}, err
 	}
 	if a.Cwd != "" {
-		if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
-			return Ref{}, err
+		if s.engine != nil {
+			if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
+				return Ref{}, err
+			}
+		} else {
+			cwd = strings.TrimSpace(a.Cwd)
 		}
 	}
 	return s.sendChildTurn(ctx, r, parent, a.Message, "followUp", func(q *sqlc.Queries, now int64) (sqlc.Session, error) {

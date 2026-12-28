@@ -1534,7 +1534,7 @@ test("the Settings switch keeps its compact track and a 44px hit area", async ({
   await browser.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await app.open("/settings/general");
   const selector = '[data-slot="switch"][data-size="default"]';
-  const control = browser.locator(selector);
+  const control = browser.locator(selector).first();
 
   await expect(control).toBeVisible();
 
@@ -1837,6 +1837,7 @@ test("Integrations pages use flat single-layer cards and aligned controls across
   // Mobile 390px keeps the 44px icon button in the header with zero horizontal overflow.
   await browser.setViewport({ width: 390, height: 844 });
   await app.open("/integrations?section=mcp");
+  await expect(browser.locator('button[aria-label="Add MCP server"]').first()).toBeVisible();
 
   const mobile = await browser.evaluate(() => {
     const btn = [...document.querySelectorAll<HTMLElement>('button[aria-label="Add MCP server"]')].find(

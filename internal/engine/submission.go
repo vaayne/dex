@@ -311,8 +311,10 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			input.BeforeAdmission != nil && len(input.Attachments) == 0
 		channel := input.Kind == "message" && input.AccountChannel && input.ChatGrant != "" && input.BeforeAdmission != nil
 		monitor := input.Kind == "wake" && input.AccountMonitor && input.ChatGrant != "" && input.BeforeAdmission != nil && len(input.Attachments) == 0
+		sessionTurn := (input.Kind == "session_result" || (input.Kind == "message" && (input.Child || strings.HasPrefix(input.Origin, IndependentRequestOrigin)))) &&
+			input.ChatGrant != "" && input.BeforeAdmission != nil
 		if input.CLI {
-			if (!webMessage && !monitor && !dreamInput) || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
+			if (!webMessage && !monitor && !dreamInput && !sessionTurn) || a.config.CLITurn == nil || input.BeforeAdmission == nil ||
 				input.ChatGrant == "" || input.RunnerID == "" ||
 				input.RunnerID != runner.LocalID && input.Cwd == "" || len(input.Attachments) != 0 || input.WhenBusy == "steer" {
 				return "", ErrInvalidInput
@@ -322,7 +324,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 			}
 			return "", a.Catalog.ModelReady(input.Model.Provider)
 		}
-		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel && !monitor && !dreamInput) {
+		if input.RunnerID != "" || input.Cwd != "" || (!webMessage && !deliveryWake && !taskAttention && !automation && !event && !channel && !monitor && !dreamInput && !sessionTurn) {
 			return "", ErrInvalidInput
 		}
 		if input.Model.ModelID == "" {

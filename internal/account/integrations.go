@@ -52,6 +52,23 @@ func (c *Chat) ListIntegrationVault(ctx context.Context, botID string, store *va
 }
 
 func (c *Chat) EditIntegrationVault(ctx context.Context, botID, scope, name string, value *string, store *vault.Store) error {
+	if scope == "dex" {
+		if _, err := accountAdminEpoch(ctx, c.q, c.user); err != nil {
+			return err
+		}
+		runtime, err := c.integrationRuntime(ctx, c.q, botID)
+		if err != nil {
+			return err
+		}
+		if err := store.Edit(ctx, botID, scope, name, value); err != nil {
+			if errors.Is(err, vault.ErrInvalid) {
+				return errors.Join(engine.ErrInvalidInput, err)
+			}
+			return err
+		}
+		c.bots.MarkStale(runtime, "dex Vault write")
+		return nil
+	}
 	if scope != "agent" {
 		return ErrDenied
 	}

@@ -134,7 +134,9 @@ func (s *Service) CreateEventSubscription(ctx context.Context, req api.CreateEve
 	}
 	body := req.Body
 	if s.accountEvents != nil && body.Plugin != "webhook" {
-		return nil, s.accountEvents.Denied
+		if _, err := s.q.AccountAdminEpoch(ctx, eventUser(ctx)); err != nil {
+			return nil, s.accountEvents.Denied
+		}
 	}
 	input := api.EventSubscriptionSettings{Name: body.Name, Enabled: body.Enabled, Config: body.Config, Processing: body.Processing}
 	var items []feedEntry
@@ -196,7 +198,7 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	var out api.EventSubscription
 	var previous sqlc.EventSubscription
 	enableBuiltin := activateBuiltin && settings.Enabled
-	if s.accountEvents != nil {
+	if s.accountEvents != nil && plugin == "webhook" {
 		activateBuiltin = id == ""
 		enableBuiltin = false
 	}
@@ -207,10 +209,12 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 		}
 		previous = row
 		plugin, botID = row.PluginName, row.BotID
-		enableBuiltin = s.accountEvents == nil && row.Enabled == 0 && settings.Enabled && s.builtins[plugin] != nil
+		enableBuiltin = (s.accountEvents == nil || plugin != "webhook") && row.Enabled == 0 && settings.Enabled && s.builtins[plugin] != nil
 	}
 	if s.accountEvents != nil && plugin != "webhook" {
-		return out, s.accountEvents.Denied
+		if _, err := s.q.AccountAdminEpoch(ctx, eventUser(ctx)); err != nil {
+			return out, s.accountEvents.Denied
+		}
 	}
 	if activateBuiltin {
 		if s.builtins[plugin] == nil {
@@ -291,12 +295,19 @@ func (s *Service) saveSubscription(ctx context.Context, plugin, botID, id string
 	var grant string
 	if s.accountEvents != nil {
 		if target.Valid {
-			return out, s.accountEvents.Denied
+			if _, err := q.AccountAdminEpoch(ctx, user); err != nil {
+				return out, s.accountEvents.Denied
+			}
 		}
 		if err := q.LockTaskWriter(ctx); err != nil {
 			return out, err
 		}
 		grant, err = s.accountEvents.Pin(ctx, q, user, botID)
+		if errors.Is(err, s.accountEvents.Denied) && mode == "collect" {
+			if _, wsErr := q.ExecutionWorkspace(ctx, sqlc.ExecutionWorkspaceParams{UserID: user, BotID: botID}); wsErr == nil {
+				grant, err = "", nil
+			}
+		}
 		if err != nil {
 			return out, err
 		}

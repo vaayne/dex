@@ -240,7 +240,7 @@ func TestUserManagesAccountIntegrations(t *testing.T) {
 	call(second, "PUT", foreignVault, map[string]string{"scope": "agent", "name": "DUPLICATE", "value": "synthetic"}, 404)
 	call(owner, "DELETE", foreignVault+"?scope=agent&name=DUPLICATE", nil, 404)
 	call(first, "PUT", vaultPath, map[string]string{"scope": "dex", "name": "DUPLICATE", "value": "synthetic"}, 403)
-	call(first, "GET", botIntegrations+"/mcp", nil, 403)
+	call(first, "GET", botIntegrations+"/mcp", nil, 404)
 	call(first, "DELETE", vaultPath+"?scope=agent&name=DUPLICATE", nil, 200)
 	if !strings.Contains(call(second, "GET", vaultPath, nil, 200), "DUPLICATE") {
 		t.Fatal("member deleted another account's Vault entry")

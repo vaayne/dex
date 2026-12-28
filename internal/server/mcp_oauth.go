@@ -152,14 +152,17 @@ func (h *handler) beginNativeMcpOAuth(w http.ResponseWriter, r *http.Request) {
 	if err == nil && len(query["ticket"]) == 1 && ticket != "" {
 		var caller string
 		if h.AccountDB != nil {
-			if token := requestToken(r); token != "" {
-				user, err := account.Authenticate(r.Context(), sqlc.New(h.AccountDB), token)
-				if err != nil {
-					writeError(w, http.StatusUnauthorized, signIn)
-					return
-				}
-				caller = user.ID
+			token := requestToken(r)
+			if token == "" {
+				writeError(w, http.StatusUnauthorized, signIn)
+				return
 			}
+			user, err := account.Authenticate(r.Context(), sqlc.New(h.AccountDB), token)
+			if err != nil {
+				writeError(w, http.StatusUnauthorized, signIn)
+				return
+			}
+			caller = user.ID
 		}
 		if state, p, ok := h.mcpOAuth.takeStartTicket(ticket, r.Host, caller); ok {
 			err := h.withMCPAccount(r.Context(), p, func(ctx context.Context, bots *engine.Bots) error {
@@ -200,7 +203,7 @@ func (requests *mcpOAuthRequests) takeStartTicket(ticket, host, user string) (st
 	defer requests.mu.Unlock()
 	now := time.Now()
 	for state, p := range requests.pending {
-		if (user == "" || p.user == user) && p.startTicket != "" && subtle.ConstantTimeCompare([]byte(p.startTicket), []byte(ticket)) == 1 {
+		if (p.user == "" || p.user == user) && p.startTicket != "" && subtle.ConstantTimeCompare([]byte(p.startTicket), []byte(ticket)) == 1 {
 			// Spend the ticket even if the browser used the wrong origin or arrived too late.
 			p.startTicket = ""
 			requests.pending[state] = p
