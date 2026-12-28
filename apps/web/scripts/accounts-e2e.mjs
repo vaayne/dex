@@ -123,6 +123,7 @@ async function browserScenario() {
     const board = member
       .getByRole("link", { name: "Board", exact: true })
       .filter({ visible: true });
+
     await board.click();
     await member.getByRole("combobox", { name: "Assignee Bot" }).selectOption({ label: "Studio" });
     const taskTitle = member.getByRole("textbox", { name: "Task title" });
