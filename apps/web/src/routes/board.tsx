@@ -98,7 +98,7 @@ export function BoardPage({ initialBot, initialQuery }: { initialBot?: string; i
 
   const footer = (
     <div className="space-y-5 py-4">
-      <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} />
+      <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} withDialog />
       {tasks.isError ? (
         <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
       ) : null}
