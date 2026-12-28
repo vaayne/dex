@@ -145,7 +145,7 @@ func openDatabase(path string, readOnly bool) (*sql.DB, error) {
 		location := url.URL{
 			Scheme:   "file",
 			Path:     path,
-			RawQuery: url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)"}}.Encode(),
+			RawQuery: url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)"}}.Encode(),
 		}
 		if readOnly {
 			location.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)"}}.Encode()
