@@ -116,9 +116,10 @@ func (h *accountHandler) ListDirectories(ctx context.Context, req api.ListDirect
 		return nil, err
 	}
 	var listing runner.DirectoryListing
-	if host {
+	switch {
+	case host:
 		listing, err = h.listHostDirectories(ctx, bot, req.Params.Path)
-	} else if requester(ctx).role == "admin" && h.Envs != nil {
+	case requester(ctx).role == "admin" && h.Envs != nil:
 		if saved, rErr := sqlc.New(h.AccountDB).GetRunner(ctx, id); rErr == nil && saved.OwnerID == accountID(ctx) &&
 			(saved.Kind == string(runner.KindSSH) || saved.Kind == string(runner.KindE2B)) {
 			handle, oErr := h.Envs.Open(ctx, bot, id)
@@ -130,7 +131,7 @@ func (h *accountHandler) ListDirectories(ctx context.Context, req api.ListDirect
 		} else {
 			listing, err = h.Runners.PersonalDirectories(ctx, accountID(ctx), id, req.Params.Path)
 		}
-	} else {
+	default:
 		listing, err = h.Runners.PersonalDirectories(ctx, accountID(ctx), id, req.Params.Path)
 	}
 	if err != nil {
@@ -178,7 +179,8 @@ func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRec
 		return nil, err
 	}
 	var projects []string
-	if host {
+	switch {
+	case host:
 		chat, err := h.AccountChat(accountID(ctx))
 		if err != nil {
 			return nil, err
@@ -187,7 +189,7 @@ func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRec
 		if err != nil {
 			return nil, err
 		}
-	} else if requester(ctx).role == "admin" {
+	case requester(ctx).role == "admin":
 		if saved, rErr := sqlc.New(h.AccountDB).GetRunner(ctx, id); rErr == nil && saved.OwnerID == accountID(ctx) &&
 			(saved.Kind == string(runner.KindSSH) || saved.Kind == string(runner.KindE2B)) {
 			if strings.TrimSpace(deref(req.Params.RunnerId)) == "" {
@@ -198,7 +200,7 @@ func (h *accountHandler) ListRecentProjects(ctx context.Context, req api.ListRec
 		} else {
 			projects, err = h.Runners.PersonalRecentProjects(ctx, accountID(ctx), req.BotId, id)
 		}
-	} else {
+	default:
 		projects, err = h.Runners.PersonalRecentProjects(ctx, accountID(ctx), req.BotId, id)
 	}
 	if err != nil {
