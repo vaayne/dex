@@ -341,6 +341,7 @@ type Settings struct {
 	SteeringMode        QueueMode
 	FollowUpMode        QueueMode
 	ContextRetentionMs  float64
+	ContextRetentionSet bool // Distinguish an explicit zero from the default ten minutes.
 	DocumentRetentionMs float64
 	AfterFailedRun      AfterFailedRun
 	RestartLimit        float64

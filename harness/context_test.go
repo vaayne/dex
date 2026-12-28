@@ -166,6 +166,8 @@ func TestUserGenerationKeepsForkAndEditsAcrossConcurrentReset(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+	checkHistory(t, child)
+
 	// Closing between pages must not return a partial prompt to the caller.
 	store.paused, store.resume = make(chan struct{}), make(chan struct{})
 	go func() {

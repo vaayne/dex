@@ -92,6 +92,8 @@ type harness struct {
 	signals          sync.Mutex
 	changed          chan struct{}
 	convChanged      map[durable.ConversationID]chan struct{}
+	contexts         map[durable.ConversationID]*keptContext
+	activeContexts   map[durable.ConversationID]bool
 	convEntryRev     map[durable.ConversationID]uint64
 	docChanged       map[docWatchKey]chan struct{}
 	revision         uint64
@@ -113,6 +115,7 @@ func OpenHarness(ctx context.Context, store durable.Storage, options Options) (H
 		closed:        make(chan struct{}),
 		changed:       make(chan struct{}),
 		convChanged:   make(map[durable.ConversationID]chan struct{}),
+		contexts:      make(map[durable.ConversationID]*keptContext),
 		convEntryRev:  make(map[durable.ConversationID]uint64),
 		docChanged:    make(map[docWatchKey]chan struct{}),
 		running:       make(map[durable.TaskID]context.CancelFunc),
@@ -174,6 +177,9 @@ func (h *harness) publishSessionChange(change durable.SessionChange) {
 		h.revision++
 		close(h.changed)
 		h.changed = make(chan struct{})
+	}
+	for _, entry := range change.Entries {
+		h.advanceContext(entry)
 	}
 	for _, id := range change.EntryConvs {
 		h.convEntryRev[id]++
@@ -575,6 +581,11 @@ func (h *harness) shutdown(ctx context.Context, cause error) {
 	}
 	h.closing = true
 	h.cancel()
+	h.signals.Lock()
+	for id := range h.contexts {
+		h.dropContext(id)
+	}
+	h.signals.Unlock()
 	closeCtx := context.WithoutCancel(ctx)
 	go func() {
 		h.workers.Wait()

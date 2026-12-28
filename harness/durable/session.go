@@ -68,6 +68,7 @@ type SessionChange struct {
 	Control       bool
 	Conversations []ConversationID
 	EntryConvs    []ConversationID
+	Entries       []EntryRecord
 	Documents     []DocumentAddress
 }
 
@@ -438,6 +439,7 @@ func (s *Session) flush(ctx context.Context, batches []sessionBatch) error {
 					change.Control = true
 				case EntryWrite:
 					addEntryConv(v.Value.ConversationID)
+					change.Entries = append(change.Entries, v.Value)
 				case DocumentCopyWrite:
 					change.Documents = append(change.Documents, DocumentAddress{Kind: v.Record.Kind, Scope: v.Record.Scope, Key: v.Record.Key})
 					if v.Record.Scope.Kind == ScopeConversation {
