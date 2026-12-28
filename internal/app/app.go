@@ -128,7 +128,6 @@ type App struct {
 	sysops          *sysops.Manager
 	handler         http.Handler
 	sessions        *session.Service
-	bots            *channelRegistry
 	jobs            *scheduler.Scheduler
 	cancel          context.CancelFunc
 	wg              sync.WaitGroup

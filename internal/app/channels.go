@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
-	"sync"
 
-	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/channel"
 	"github.com/vaayne/dex/internal/channel/delivery"
 	"github.com/vaayne/dex/internal/channel/feishu"
@@ -116,67 +114,4 @@ func newBotChannels(ctx context.Context, db *sql.DB, sessions *session.Service, 
 
 func (b *botChannels) ClaimTelegramCallback(ctx context.Context, id, peer, remote string, identity session.ChannelContext) (bool, error) {
 	return b.Policy.ClaimTelegramCallback(ctx, id, peer, remote, identity, b.CompleteCommand)
-}
-
-type channelRegistry struct {
-	mu       sync.Mutex
-	ctx      context.Context
-	db       *sql.DB
-	sessions *session.Service
-	changes  *change.Broker
-	managers map[string]*botChannels
-}
-
-func (r *channelRegistry) Bot(id string) *botChannels {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.managers[id] == nil {
-		manager := newBotChannels(r.ctx, r.db, r.sessions, id)
-		manager.Changes = r.changes
-		r.managers[id] = manager
-	}
-	return r.managers[id]
-}
-
-func (r *channelRegistry) Status(botID, platform string) channel.Status {
-	r.mu.Lock()
-	m := r.managers[botID]
-	r.mu.Unlock()
-	if m == nil {
-		return channel.Status{State: "off"}
-	}
-	return m.Status(platform)
-}
-
-func (r *channelRegistry) RunningCount(botID string) int64 {
-	var count int64
-	for _, platform := range []string{"telegram", "wechat", "feishu"} {
-		if r.Status(botID, platform).State == "running" {
-			count++
-		}
-	}
-	return count
-}
-
-func (r *channelRegistry) Notify(key string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// Global fan-out; route by bot if the number of bots makes wakeups costly.
-	// Each manager filters durable replies and commands by bot.
-	for _, manager := range r.managers {
-		manager.Notify(key)
-	}
-}
-
-func (r *channelRegistry) Close() {
-	r.mu.Lock()
-	managers := make([]*botChannels, 0, len(r.managers))
-	for _, manager := range r.managers {
-		managers = append(managers, manager)
-	}
-	r.mu.Unlock()
-	// Bots can notify the registry while they finish an in-flight message.
-	for _, manager := range managers {
-		manager.Close()
-	}
 }

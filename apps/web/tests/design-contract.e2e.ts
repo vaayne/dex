@@ -50,6 +50,7 @@ async function openFixturePage(page: Page, url: string) {
       data: { token: fixtureToken },
       maxRedirects: 0,
     });
+
     expect(response.status(), "The browser signed in for the design contract").toBe(204);
   }
 
