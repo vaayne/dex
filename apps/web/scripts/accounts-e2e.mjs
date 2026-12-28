@@ -107,9 +107,7 @@ async function browserScenario() {
 
       if (!(await toggle.isChecked())) {
         await Promise.all([
-          owner.waitForResponse(
-            (r) => r.url().endsWith("/api/settings/users/grants") && r.status() === 204,
-          ),
+          owner.waitForResponse((r) => r.url().endsWith("/api/settings/users/grants") && r.status() === 204),
           toggle.click(),
         ]);
       }
@@ -120,19 +118,14 @@ async function browserScenario() {
       assigneeBotId: "studio",
     });
 
-    const board = member
-      .getByRole("link", { name: "Board", exact: true })
-      .filter({ visible: true });
-
-    await board.click();
+    await member.getByRole("link", { name: "Board", exact: true }).filter({ visible: true }).click();
     await member.getByRole("combobox", { name: "Assignee Bot" }).selectOption({ label: "Studio" });
     const taskTitle = member.getByRole("textbox", { name: "Task title" });
     await taskTitle.fill("Prepare the materials");
 
     const [savedTask] = await Promise.all([
       member.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/tasks") && response.request().method() === "POST",
+        (response) => response.url().endsWith("/api/tasks") && response.request().method() === "POST",
       ),
       taskTitle.press("Enter"),
     ]);
@@ -173,8 +166,7 @@ async function browserScenario() {
     ]) {
       await call(page.request, "POST", "/api/integrations/skills", 201, {
         name,
-        content:
-          "---\nname: " + name + "\ndescription: Studio checklist\n---\nPrepare the workspace.",
+        content: "---\nname: " + name + "\ndescription: Studio checklist\n---\nPrepare the workspace.",
       });
       await call(page.request, "PUT", bot + "/vault", 200, {
         scope: "agent",
@@ -217,10 +209,7 @@ async function browserScenario() {
     await editProvider.getByLabel("API Base").fill("https://provider.example.invalid/v1");
     assert.equal(await editProvider.getByLabel("API Key").inputValue(), "");
     await editProvider.getByRole("button", { name: "Save changes" }).click();
-    await editProvider
-      .getByText("Enter a key for the new endpoint.", { exact: true })
-      .last()
-      .waitFor();
+    await editProvider.getByText("Enter a key for the new endpoint.", { exact: true }).last().waitFor();
     await editProvider.getByRole("button", { name: "Cancel", exact: true }).click();
 
     await member.goto(origin + "/artifacts");
@@ -235,10 +224,7 @@ async function browserScenario() {
     });
 
     await member.goto(origin + "/integrations?section=events");
-    await member
-      .getByRole("button", { name: "Add Event", exact: true })
-      .filter({ visible: true })
-      .click();
+    await member.getByRole("button", { name: "Add Event", exact: true }).filter({ visible: true }).click();
     const eventEditor = member.getByRole("dialog", { name: "Add Webhook" });
     await eventEditor.getByLabel("Event name").fill("Studio updates");
     await eventEditor.getByLabel("Bot", { exact: true }).selectOption("studio");
@@ -274,8 +260,7 @@ async function browserScenario() {
 
     const [sent] = await Promise.all([
       member.waitForResponse(
-        (response) =>
-          response.url().endsWith("/messages") && response.request().method() === "POST",
+        (response) => response.url().endsWith("/messages") && response.request().method() === "POST",
       ),
       member.getByRole("button", { name: "Send message", exact: true }).click(),
     ]);
@@ -294,9 +279,7 @@ async function browserScenario() {
     await owner.getByRole("button", { name: /Studio Member/ }).click();
     const previousDocument = await member.evaluate(() => performance.timeOrigin);
     await owner.getByRole("switch", { name: "Studio", exact: true }).click();
-    await member
-      .getByText("Read only. You can still view your conversation.", { exact: true })
-      .waitFor();
+    await member.getByText("Read only. You can still view your conversation.", { exact: true }).waitFor();
     assert.equal(await member.evaluate(() => performance.timeOrigin), previousDocument);
     await member.getByText("Local fixture reply.", { exact: true }).waitFor();
     await composer.waitFor({ state: "hidden" });
@@ -307,9 +290,7 @@ async function browserScenario() {
 
     console.log("Desktop and mobile captures, with both themes");
     await Promise.all([
-      owner.waitForResponse(
-        (r) => r.url().endsWith("/api/settings/users/grants") && r.status() === 204,
-      ),
+      owner.waitForResponse((r) => r.url().endsWith("/api/settings/users/grants") && r.status() === 204),
       owner.getByRole("switch", { name: "Studio", exact: true }).click(),
     ]);
     await mkdir(screenshots, { recursive: true, mode: 0o700 });
@@ -334,9 +315,7 @@ async function browserScenario() {
           .getByRole("link", { name: /Prepare the materials/ });
 
         await taskLink.waitFor();
-        await page
-          .getByText("Loading attention items…", { exact: true })
-          .waitFor({ state: "hidden" });
+        await page.getByText("Loading attention items…", { exact: true }).waitFor({ state: "hidden" });
 
         if (mobile) {
           await taskLink.click();
@@ -352,10 +331,7 @@ async function browserScenario() {
           .getByRole("button", { name: "Assignee Bot" })
           .getByText("Studio", { exact: true })
           .waitFor();
-        await page
-          .getByRole("status", { name: "Loading", exact: true })
-          .first()
-          .waitFor({ state: "hidden" });
+        await page.getByRole("status", { name: "Loading", exact: true }).first().waitFor({ state: "hidden" });
 
         await page.waitForFunction(
           (dark) => document.documentElement.classList.contains("dark") === dark,
@@ -392,9 +368,7 @@ async function cliScenario() {
     let ready = false;
 
     for (let attempt = 0; attempt < 50; attempt++) {
-      const health = await client
-        .get(origin + "/api/health", { timeout: 1000 })
-        .catch(() => undefined);
+      const health = await client.get(origin + "/api/health", { timeout: 1000 }).catch(() => undefined);
 
       if (health?.status() === 401) {
         ready = true;
@@ -447,15 +421,11 @@ async function cliScenario() {
     privateValues.push(code);
 
     const enroll = () =>
-      spawnSync(
-        agent,
-        ["enroll", "-url", origin, "-id", runner.id, "-state", runnerState, "-mode", "user"],
-        {
-          input: code + "\n",
-          stdio: ["pipe", "ignore", "ignore"],
-          timeout: 20000,
-        },
-      ).status;
+      spawnSync(agent, ["enroll", "-url", origin, "-id", runner.id, "-state", runnerState, "-mode", "user"], {
+        input: code + "\n",
+        stdio: ["pipe", "ignore", "ignore"],
+        timeout: 20000,
+      }).status;
 
     assert.equal(enroll(), 0, "dex-agent enrolled the personal outbound Runner");
     assert.notEqual(enroll(), 0, "dex-agent replayed a consumed pairing code");
