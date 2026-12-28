@@ -98,7 +98,7 @@ func (p builtinProvider) model(id string) *Model {
 	}
 	m := &Model{
 		ID: id, DisplayName: id, Input: []string{ModelInputText},
-		ProviderMeta: ProviderMetadata{ProviderID: p.ID, BaseURL: base, API: api},
+		ProviderMeta: ProviderMetadata{ProviderID: p.ID, DirectoryID: p.ID, BaseURL: base, API: api},
 		Capabilities: ModelCapabilities{SupportsToolUse: true, ContextWindow: 272000, MaxOutputTokens: 65536},
 	}
 	if claude || strings.HasPrefix(id, "gpt-5.") || strings.Contains(id, "anthropic.claude-") {

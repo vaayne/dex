@@ -350,6 +350,13 @@ func (h *harness) recordModelAttempt(ctx context.Context, task durable.RawTask, 
 	return err
 }
 
+func (h *harness) modelSessionID(id durable.ConversationID) string {
+	if h.options.ModelSessionID == nil {
+		return ""
+	}
+	return h.options.ModelSessionID(id)
+}
+
 func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, agent durable.Agent, model *ai.Model, request ai.Context, attempt int) (*ai.AssistantMessage, error) {
 	settings := h.settings()
 	timeout := settings.Stream.TimeoutMs
@@ -359,7 +366,8 @@ func (h *harness) streamGeneration(ctx context.Context, task durable.RawTask, ag
 		defer cancel()
 	}
 	stream := h.options.Models.StreamSimple(ctx, model, request, ai.StreamOptions{
-		Thinking: ai.ThinkingLevel(agent.ThinkingLevel), Headers: settings.Stream.Headers,
+		SessionID: h.modelSessionID(task.ConversationID),
+		Thinking:  ai.ThinkingLevel(agent.ThinkingLevel), Headers: settings.Stream.Headers,
 	})
 	last := time.Now()
 	interval := time.Duration(max(100, settings.Progress.PartialIntervalMs)) * time.Millisecond
